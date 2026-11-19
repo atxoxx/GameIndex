@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { Gamepad2 } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { ItchGameSummary } from "../../types/itch";
@@ -18,28 +17,23 @@ interface ItchCardProps {
   density: ViewDensity;
   index: number;
   onOpenUrl: (url: string | null | undefined) => void;
+  onInspect: (game: ItchGameSummary) => void;
 }
 
 /**
- * One itch.io browse card. Opens the in-app game page; the external icon keeps
- * the store page one click away for purchases and comments.
+ * One itch.io browse card. Opens the in-app detail modal; the external icon
+ * keeps the store page one click away for purchases and comments.
  */
 export default function ItchCard({
   game,
   density,
   index,
   onOpenUrl,
+  onInspect,
 }: ItchCardProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
-
-  const detailPath = useMemo(() => {
-    const [author, name] = game.slug.split("/");
-    if (author && name) return `/itch/${author}/${name}`;
-    return `/itch/${encodeURIComponent(game.id)}`;
-  }, [game.slug, game.id]);
 
   const copyLink = async () => {
     const ok = await copyTextToClipboard(game.url);
@@ -107,7 +101,7 @@ export default function ItchCard({
           onClick: () => onOpenUrl(game.url),
         },
       }}
-      onOpen={() => navigate(detailPath)}
+      onOpen={() => onInspect(game)}
       ariaLabel={t("itch.openGame", { game: game.title })}
       index={index}
       density={density}

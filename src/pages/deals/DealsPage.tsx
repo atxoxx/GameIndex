@@ -34,11 +34,13 @@ import GamePassPanel from "../../components/deals/GamePassPanel";
 import GiveawaysPanel from "../../components/deals/GiveawaysPanel";
 import PlaytesterPanel from "../../components/deals/PlaytesterPanel";
 import ItchPanel from "../../components/deals/ItchPanel";
+import ItchGameDetailModal from "../../components/deals/ItchGameDetailModal";
 import WebGameDetailModal from "../../components/deals/WebGameDetailModal";
 import WebGamesPanel from "../../components/deals/WebGamesPanel";
 import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
 import { WEBGAMES_FACETS } from "./webgamesConstants";
 import type { WebGameSummary } from "../../types/webgames";
+import type { ItchGameSummary } from "../../types/itch";
 import DealDetailModal, {
   type ModalDealTarget,
 } from "../../components/deals/DealDetailModal";
@@ -75,6 +77,7 @@ export default function DealsPage() {
   const [selectedGiveaway, setSelectedGiveaway] = useState<Giveaway | null>(null);
   const [selectedPlaytester, setSelectedPlaytester] = useState<PlaytesterGame | null>(null);
   const [selectedWebGame, setSelectedWebGame] = useState<WebGameSummary | null>(null);
+  const [selectedItchGame, setSelectedItchGame] = useState<ItchGameSummary | null>(null);
 
   const handleOpenUrl = useCallback(
     async (url: string | null | undefined) => {
@@ -456,6 +459,7 @@ export default function DealsPage() {
                   authenticated={feeds.itch.authenticated}
                   onLoadMore={feeds.itch.loadMore}
                   onOpenUrl={handleOpenUrl}
+                  onInspect={setSelectedItchGame}
                   onReload={feeds.itch.reload}
                   onResetFilters={toolbar?.onReset ?? (() => undefined)}
                   onSignIn={signInToItch}
@@ -498,6 +502,12 @@ export default function DealsPage() {
       <WebGameDetailModal
         game={selectedWebGame}
         onClose={() => setSelectedWebGame(null)}
+        onOpenUrl={handleOpenUrl}
+      />
+
+      <ItchGameDetailModal
+        game={selectedItchGame}
+        onClose={() => setSelectedItchGame(null)}
         onOpenUrl={handleOpenUrl}
       />
     </div>

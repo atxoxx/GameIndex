@@ -18,6 +18,7 @@ interface ItchPanelProps {
   authenticated: boolean;
   onLoadMore: () => void;
   onOpenUrl: (url: string | null | undefined) => void;
+  onInspect: (game: ItchGameSummary) => void;
   onReload: () => void;
   onResetFilters: () => void;
   onSignIn: () => void;
@@ -36,6 +37,7 @@ export default function ItchPanel({
   authenticated,
   onLoadMore,
   onOpenUrl,
+  onInspect,
   onReload,
   onResetFilters,
   onSignIn,
@@ -72,6 +74,7 @@ export default function ItchPanel({
             density={density}
             index={index}
             onOpenUrl={onOpenUrl}
+            onInspect={onInspect}
           />
         )}
         skeletonCount={12}
