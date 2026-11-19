@@ -28,6 +28,7 @@ export type ReleaseHeadingLevel = 1 | 2 | 3 | 4;
 export type ReleaseBlock =
   | { type: "heading"; level: ReleaseHeadingLevel; text: string }
   | { type: "list"; ordered: boolean; items: string[] }
+  | { type: "commits"; category: CommitCategory; commits: ParsedCommit[] }
   | { type: "quote"; text: string }
   | { type: "rule" }
   | { type: "paragraph"; text: string };
@@ -111,10 +112,69 @@ export const COMMIT_CATEGORY_ORDER: CommitCategory[] = [
   "other",
 ];
 
+/**
+ * Section headings used by hand-written release bodies (`## Features`,
+ * `## Fixes`, `## Build & CI`, …). Generated notes carry the type on every
+ * bullet instead, so both layouts end up as the same colour-coded groups.
+ * `Highlights`, `What's Changed` and prose headings deliberately stay untyped.
+ */
+const CATEGORY_BY_HEADING: Record<string, CommitCategory> = {
+  feature: "feat",
+  features: "feat",
+  "new features": "feat",
+  fix: "fix",
+  fixes: "fix",
+  "bug fix": "fix",
+  "bug fixes": "fix",
+  bugs: "fix",
+  performance: "perf",
+  perf: "perf",
+  "performance improvements": "perf",
+  refactor: "refactor",
+  refactors: "refactor",
+  refactoring: "refactor",
+  refactorings: "refactor",
+  build: "build",
+  "build and ci": "build",
+  ci: "build",
+  documentation: "docs",
+  doc: "docs",
+  docs: "docs",
+  test: "test",
+  tests: "test",
+  testing: "test",
+  chore: "chore",
+  chores: "chore",
+  maintenance: "chore",
+  housekeeping: "chore",
+  other: "other",
+  "other changes": "other",
+  misc: "other",
+  miscellaneous: "other",
+  general: "other",
+  release: "release",
+  releases: "release",
+};
+
+/** Map a `## Section` heading to a commit category, or null for prose headings. */
+export function categoryFromHeading(text: string): CommitCategory | null {
+  const key = text
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return CATEGORY_BY_HEADING[key] ?? null;
+}
+
 const TRAILING_LINK_RE = /\(\[([^\]]+)\]\(([^)]+)\)\)\s*$/;
 const TRAILING_PLAIN_LINK_RE = /\[([^\]]+)\]\(([^)]+)\)\s*$/;
 const TRAILING_HASH_RE = /\(([0-9a-f]{6,40})\)\s*$/i;
 const CONVENTIONAL_RE = /^([a-zA-Z]+)(?:\(([^)]*)\))?(!)?\s*:\s*(.+)$/;
+/** `**scope:** description` — the hand-written bodies bold the scope. */
+const BOLD_SCOPE_RE = /^(?:\*\*|__)\s*([^*_]+?)\s*(?:\*\*|__)\s*(.+)$/;
+/** `scope: description` with a short, code-like scope (commas allowed). */
+const PLAIN_SCOPE_RE = /^([a-z0-9][a-z0-9._/()-]*(?:\s*,\s*[a-z0-9._/()-]+)*)\s*:\s+(.+)$/i;
 
 /** Peel the trailing `([hash](url))` (or plain `(hash)`) off a note line. */
 function extractTrailingCommit(raw: string): {
@@ -140,25 +200,61 @@ function stripEmphasis(text: string): string {
 }
 
 /**
- * Parse one release-note bullet into a typed commit. Non-conventional lines
- * (plain prose bullets) fall back to `other` with the raw text as description.
+ * Parse one release-note bullet into a typed commit.
+ *
+ * Conventional subjects (`feat(ui): …`) carry their own category. Otherwise
+ * the bullet inherits the category of the `## Section` it sits under and its
+ * `**scope:**` / `scope:` prefix becomes the scope chip. Free-form prose with
+ * no section falls back to `other` with the raw text as description.
  */
-export function parseCommit(item: string): ParsedCommit {
+export function parseCommit(item: string, fallback: CommitCategory = "other"): ParsedCommit {
   const { text, hash, href } = extractTrailingCommit(item);
   const subject = stripEmphasis(text);
-  const match = CONVENTIONAL_RE.exec(subject);
-  if (!match) {
-    return { category: "other", scope: null, description: subject, hash, href, breaking: false };
+  const conventional = CONVENTIONAL_RE.exec(subject);
+  if (conventional) {
+    return {
+      category: CATEGORY_BY_TYPE[conventional[1].toLowerCase()] ?? fallback,
+      scope: conventional[2]?.trim() || null,
+      description: conventional[4].trim(),
+      hash,
+      href,
+      breaking:
+        conventional[3] === "!" || /^breaking change\b/i.test(conventional[4]),
+    };
   }
-  const category = CATEGORY_BY_TYPE[match[1].toLowerCase()] ?? "other";
-  return {
-    category,
-    scope: match[2]?.trim() || null,
-    description: match[4].trim(),
-    hash,
-    href,
-    breaking: match[3] === "!" || /^breaking change\b/i.test(match[4]),
-  };
+
+  const bold = BOLD_SCOPE_RE.exec(subject);
+  if (bold) {
+    // The colon may sit inside the bold (`**ui:** desc`) or after it.
+    const rawScope = bold[1].trim();
+    const rest = bold[2].trim();
+    if (rawScope.endsWith(":") || rest.startsWith(":")) {
+      return {
+        category: fallback,
+        scope: rawScope.replace(/:\s*$/, "").trim(),
+        description: rest.replace(/^:\s*/, ""),
+        hash,
+        href,
+        breaking: false,
+      };
+    }
+  }
+
+  // Any typed section (`## Fixes`, `## Other changes`, …) labels its bullets,
+  // so a leading `scope:` belongs in the chip. Bare prose has no colon there.
+  const scoped = PLAIN_SCOPE_RE.exec(subject);
+  if (scoped) {
+    return {
+      category: fallback,
+      scope: scoped[1].trim(),
+      description: scoped[2].trim(),
+      hash,
+      href,
+      breaking: false,
+    };
+  }
+
+  return { category: fallback, scope: null, description: subject, hash, href, breaking: false };
 }
 
 export interface InfoNote {
@@ -207,6 +303,22 @@ export function countCommits(items: string[]): number {
   return items.reduce((total, item) => {
     const category = parseCommit(item).category;
     return category !== "other" && category !== "release" ? total + 1 : total;
+  }, 0);
+}
+
+/**
+ * Total changes a parsed release body advertises: typed sections plus grouped
+ * commit lists. Version bumps (`release:`) are never counted.
+ */
+export function countReleaseChanges(blocks: ReleaseBlock[]): number {
+  return blocks.reduce((total, block) => {
+    if (block.type === "commits") {
+      return total + block.commits.filter((commit) => commit.category !== "release").length;
+    }
+    if (block.type === "list" && !block.ordered) {
+      return total + countCommits(block.items);
+    }
+    return total;
   }, 0);
 }
 
@@ -326,7 +438,35 @@ export function parseReleaseNotes(body: string): ReleaseBlock[] {
   }
 
   flushAll();
-  return blocks;
+  return applySectionHeadings(blocks);
+}
+
+/**
+ * Turn `## Features` + bullet list pairs into typed commit sections so the
+ * hand-written release bodies render with the same colour-coded groups as the
+ * generated conventional-commit notes. Headings without a known category (or
+ * without a following list) stay plain headings.
+ */
+function applySectionHeadings(blocks: ReleaseBlock[]): ReleaseBlock[] {
+  const result: ReleaseBlock[] = [];
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    const next = blocks[index + 1];
+    if (block.type === "heading" && next?.type === "list" && !next.ordered) {
+      const category = categoryFromHeading(block.text);
+      if (category && next.items.length) {
+        result.push({
+          type: "commits",
+          category,
+          commits: next.items.map((item) => parseCommit(item, category)),
+        });
+        index += 1;
+        continue;
+      }
+    }
+    result.push(block);
+  }
+  return result;
 }
 
 const INLINE_PATTERN =

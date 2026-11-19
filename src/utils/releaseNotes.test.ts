@@ -9,6 +9,8 @@ import {
   parseCommit,
   groupCommits,
   countCommits,
+  countReleaseChanges,
+  categoryFromHeading,
   parseInfoNote,
   GITHUB_RELEASES_API,
 } from "./releaseNotes";
@@ -198,6 +200,116 @@ describe("parseCommit", () => {
       scope: null,
       description: "Just a note about the release",
     });
+  });
+});
+
+describe("categoryFromHeading", () => {
+  it("maps the hand-written section headings to categories", () => {
+    expect(categoryFromHeading("Features")).toBe("feat");
+    expect(categoryFromHeading("Fixes")).toBe("fix");
+    expect(categoryFromHeading("Performance")).toBe("perf");
+    expect(categoryFromHeading("Refactors")).toBe("refactor");
+    expect(categoryFromHeading("Build & CI")).toBe("build");
+    expect(categoryFromHeading("Documentation")).toBe("docs");
+    expect(categoryFromHeading("Tests")).toBe("test");
+    expect(categoryFromHeading("Maintenance")).toBe("chore");
+    expect(categoryFromHeading("Other changes")).toBe("other");
+  });
+
+  it("leaves prose headings untyped", () => {
+    expect(categoryFromHeading("What's Changed")).toBeNull();
+    expect(categoryFromHeading("Highlights")).toBeNull();
+    expect(categoryFromHeading("Notes")).toBeNull();
+  });
+});
+
+describe("parseCommit with a section fallback", () => {
+  it("inherits the section category and peels off the bold scope", () => {
+    expect(
+      parseCommit(
+        "**discord:** add article, itch.io and section-aware presence states ([e91f7501](https://x/commit/e91f7501))",
+        "feat",
+      ),
+    ).toEqual({
+      category: "feat",
+      scope: "discord",
+      description: "add article, itch.io and section-aware presence states",
+      hash: "e91f7501",
+      href: "https://x/commit/e91f7501",
+      breaking: false,
+    });
+  });
+
+  it("reads plain and comma-listed scopes inside a typed section", () => {
+    expect(parseCommit("i18n: complete itch.io strings", "chore")).toMatchObject({
+      category: "chore",
+      scope: "i18n",
+      description: "complete itch.io strings",
+    });
+    expect(parseCommit("stores,overlay: account library import", "feat")).toMatchObject({
+      category: "feat",
+      scope: "stores,overlay",
+    });
+  });
+
+  it("keeps unscoped bullets in their section and prefers known prefixes", () => {
+    expect(parseCommit("fix release asset pruning jq ([baba894b](https://x/commit/baba894b))", "build")).toMatchObject({
+      category: "build",
+      scope: null,
+      description: "fix release asset pruning jq",
+    });
+    expect(parseCommit("feat(ui): add a shelf", "build")).toMatchObject({
+      category: "feat",
+      scope: "ui",
+    });
+  });
+});
+
+describe("sectioned release notes", () => {
+  const BODY = [
+    "## Highlights",
+    "- Electron 38 desktop shell.",
+    "",
+    "## Features",
+    "- **discord:** add presence states ([e91f7501](https://x/commit/e91f7501))",
+    "- **deals:** add an itch.io subtab ([38a1b55a](https://x/commit/38a1b55a))",
+    "",
+    "## Fixes",
+    "- **ci:** sync lock ([5c40fc62](https://x/commit/5c40fc62))",
+    "",
+    "## Other changes",
+    "- align page shells ([78d44e67](https://x/commit/78d44e67))",
+  ].join("\n");
+
+  it("turns typed headings and their lists into commit sections", () => {
+    const blocks = parseReleaseNotes(BODY);
+
+    expect(blocks).toEqual([
+      { type: "heading", level: 2, text: "Highlights" },
+      { type: "list", ordered: false, items: ["Electron 38 desktop shell."] },
+      {
+        type: "commits",
+        category: "feat",
+        commits: [
+          expect.objectContaining({ scope: "discord", hash: "e91f7501" }),
+          expect.objectContaining({ scope: "deals", hash: "38a1b55a" }),
+        ],
+      },
+      {
+        type: "commits",
+        category: "fix",
+        commits: [expect.objectContaining({ scope: "ci", hash: "5c40fc62" })],
+      },
+      {
+        type: "commits",
+        category: "other",
+        commits: [expect.objectContaining({ description: "align page shells" })],
+      },
+    ]);
+  });
+
+  it("counts every section entry except version bumps", () => {
+    expect(countReleaseChanges(parseReleaseNotes(BODY))).toBe(4);
   });
 });
 

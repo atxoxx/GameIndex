@@ -249,6 +249,17 @@ export function ReleaseNotesView({ blocks, compact = false, className }: Release
         ));
         return block.ordered ? <ol key={key}>{items}</ol> : <ul key={key}>{items}</ul>;
       }
+      case "commits": {
+        // A `## Section` already names the category; version bumps are hidden
+        // the same way as in the generated-notes grouping above.
+        if (block.category === "release" || block.commits.length === 0) return null;
+        return (
+          <CommitSection
+            key={key}
+            group={{ category: block.category, commits: block.commits }}
+          />
+        );
+      }
       case "quote":
         return <blockquote key={key}>{renderInline(block.text, key)}</blockquote>;
       case "rule":

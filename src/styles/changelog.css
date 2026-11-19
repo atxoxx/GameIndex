@@ -292,11 +292,17 @@
   margin-top: var(--space-sm);
 }
 
+/* Section blocks (`## Features`) sit directly under the notes; keep the same
+   rhythm as the grouped-commit wrapper above. */
+.release-notes > .release-group {
+  margin-top: var(--space-sm);
+}
+
 .release-group {
   --group-color: var(--color-accent);
-  border: 1px solid var(--color-border);
+  border: 1px solid color-mix(in srgb, var(--group-color) 30%, var(--color-border));
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-bg-tertiary) 60%, transparent);
+  background: color-mix(in srgb, var(--group-color) 5%, var(--color-bg-secondary));
   overflow: hidden;
 }
 
@@ -336,9 +342,9 @@
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  padding: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
   border: 0;
-  background: color-mix(in srgb, var(--group-color) 8%, transparent);
+  background: color-mix(in srgb, var(--group-color) 10%, transparent);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -347,11 +353,11 @@
 }
 
 .release-group-head:hover {
-  background: color-mix(in srgb, var(--group-color) 14%, transparent);
+  background: color-mix(in srgb, var(--group-color) 18%, transparent);
 }
 
 .release-group.open .release-group-head {
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--group-color) 22%, var(--color-border));
 }
 
 .release-group-chevron {

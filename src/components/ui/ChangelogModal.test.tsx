@@ -113,6 +113,47 @@ describe("ChangelogModal", () => {
     expect(screen.queryByRole("link", { name: "ccc3333" })).not.toBeInTheDocument();
   });
 
+  it("renders sectioned release bodies as colour-coded groups", async () => {
+    fetchMock.mockResolvedValue([
+      {
+        tag: "v1.4.0",
+        name: "v1.4.0",
+        body: [
+          "## Highlights",
+          "- Electron 38 desktop shell.",
+          "",
+          "## Features",
+          "- **ui:** add a shelf ([bbb2222](https://github.com/atxoxx/GameIndex/commit/bbb2222))",
+          "- **deals:** add an itch.io subtab ([ddd4444](https://github.com/atxoxx/GameIndex/commit/ddd4444))",
+          "",
+          "## Fixes",
+          "- **db:** index sessions ([ccc3333](https://github.com/atxoxx/GameIndex/commit/ccc3333))",
+        ].join("\n"),
+        publishedAt: "2026-09-21T12:00:00Z",
+        url: "https://github.com/atxoxx/GameIndex/releases/tag/v1.4.0",
+        prerelease: false,
+      },
+    ] satisfies ReleaseEntry[]);
+    renderModal();
+
+    // Section headings replace the raw `## Features` markdown.
+    expect(await screen.findByText("updater.changelogGroup.features")).toBeInTheDocument();
+    expect(screen.queryByText("Features")).not.toBeInTheDocument();
+    expect(screen.getByText("updater.changelogGroup.fixes")).toBeInTheDocument();
+    // `Highlights` is prose, so it keeps its heading and plain bullets.
+    expect(screen.getByText("Highlights")).toBeInTheDocument();
+    expect(screen.getByText("Electron 38 desktop shell.")).toBeInTheDocument();
+
+    // Sections stay collapsed until opened.
+    expect(screen.queryByRole("link", { name: "bbb2222" })).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByText("updater.changelogGroup.features").closest("button") as HTMLButtonElement,
+    );
+    expect(screen.getByRole("link", { name: "bbb2222" })).toBeInTheDocument();
+    expect(screen.getByText("ui")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "ccc3333" })).not.toBeInTheDocument();
+  });
+
   it("expands collapsed releases on demand", async () => {
     fetchMock.mockResolvedValue(RELEASES);
     renderModal();

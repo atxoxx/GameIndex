@@ -10,7 +10,7 @@ import { useAppVersion } from "../../hooks/useAppVersion";
 import { formatDate } from "../../utils/localeFormat";
 import {
   GITHUB_RELEASES_PAGE,
-  countCommits,
+  countReleaseChanges,
   fetchGithubReleases,
   parseReleaseNotes,
   type ReleaseEntry,
@@ -79,13 +79,7 @@ export function ChangelogModal({ open, onClose }: ChangelogModalProps) {
     () =>
       releases.map((release) => {
         const blocks = release.body.trim() ? parseReleaseNotes(release.body) : [];
-        const commitCount = blocks.reduce(
-          (total, block) =>
-            block.type === "list" && !block.ordered
-              ? total + countCommits(block.items)
-              : total,
-          0,
-        );
+        const commitCount = countReleaseChanges(blocks);
         return { release, blocks, commitCount };
       }),
     [releases],
