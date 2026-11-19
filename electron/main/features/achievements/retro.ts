@@ -20,7 +20,7 @@ import { safeStorage } from "electron";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import type {
   Achievement,
   AchievementLink,
@@ -612,7 +612,7 @@ function readZipEntry(zipPath: string): Buffer | null {
   try {
     const stat = fs.statSync(zipPath);
     if (stat.size > ZIP_EXTRACT_MAX_BYTES) return null;
-    const zip = new AdmZip(zipPath);
+    const zip = createZip(zipPath);
     for (const entry of zip.getEntries()) {
       if (entry.isDirectory) continue;
       return entry.getData();

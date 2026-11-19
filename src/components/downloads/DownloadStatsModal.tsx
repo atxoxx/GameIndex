@@ -10,6 +10,7 @@ import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import type { TorrentDownload, DownloadHistory } from "../../types/download";
 import { formatBytesShort, formatBytesPerSecond, formatProgress } from "../../types/download";
 import { Button, ConfirmModal } from "../ui";
+import "../../styles/download.css";
 
 interface DownloadStatsModalProps {
   open: boolean;

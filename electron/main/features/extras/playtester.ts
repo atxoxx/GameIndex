@@ -10,7 +10,7 @@
  * Feed cache: 15 minutes (`extras-cache.json`), stale served on an outage.
  * Detail cache: 1 hour.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync, loadCheerio } from "../../lib/lazyDeps";
 
 import { httpText } from "../../lib/http";
 import { cached, EXTRA_TTL } from "./cache";
@@ -277,7 +277,7 @@ export function parsePlaytesterFlightFixture(html: string): PlaytesterGame[] {
 
 /** Pure parser exported for the harness. */
 export function parsePlaytesterCards(html: string): PlaytesterGame[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const games: PlaytesterGame[] = [];
   $("a.focus-ring-lg").each((_index, element) => {
     const card = $(element);
@@ -418,7 +418,7 @@ function sanitizeSlug(raw: string): string {
 }
 
 function jsonLd(html: string): Record<string, unknown> | null {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const script = $('script[type="application/ld+json"]').first().html();
   if (!script) return null;
   try {
@@ -438,7 +438,7 @@ function ldString(value: unknown, key: string): string | null {
 
 async function fetchDetail(slug: string): Promise<PlaytesterGameDetail> {
   const html = await fetchPage(`${HOMEPAGE}${slug}`);
-  const $ = cheerio.load(html);
+  const $ = (await loadCheerio()).load(html);
 
   const title =
     collapse($("h1 span").first().text()) || collapse($("h1").first().text()) || slug;

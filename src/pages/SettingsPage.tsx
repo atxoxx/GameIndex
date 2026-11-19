@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useLanguage } from "../context/LanguageContext";
 import { Button, PageHeader } from "../components/ui";
+import "../styles/settings.css";
 import "../styles/page-settings.css";
 import "../styles/settings-ui.css";
 import "../styles/settings-tabs-b.css";

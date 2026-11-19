@@ -220,6 +220,108 @@ describe("DownloadProvider queue state", () => {
     expect(rowAAfter.downloaded).toBe(0);
   });
 
+  it("keeps the cached file list when a summary-only tick omits files (happy path)", async () => {
+    // The engine ships `files` only when the list changed. A routine byte tick
+    // omits it entirely (not as an empty array), so the renderer must carry
+    // the previous list forward instead of blanking the expanded file view.
+    const initialFiles = [
+      { name: "a.bin", size: 500, downloaded: 0, progress: 0, selected: true },
+      { name: "b.bin", size: 500, downloaded: 0, progress: 0, selected: false },
+    ];
+    installInvoke({
+      torrent_get_all: () => [
+        makeDownload({ id: "d1", downloaded: 0, files: initialFiles }),
+      ],
+    });
+
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(result.current.downloads).toHaveLength(1));
+    const filesBefore = result.current.downloads[0].files;
+    expect(filesBefore).toHaveLength(2);
+
+    const wireRow = makeDownload({
+      id: "d1",
+      downloaded: 400,
+      progress: 0.4,
+      downloadSpeed: 100,
+    });
+    delete (wireRow as { files?: unknown }).files;
+    emitProgress([wireRow]);
+
+    await waitFor(() => expect(result.current.downloads[0].downloaded).toBe(400));
+    expect(result.current.downloads[0].files).toBe(filesBefore);
+    expect(result.current.downloads[0].files.map((f) => f.name)).toEqual([
+      "a.bin",
+      "b.bin",
+    ]);
+  });
+
+  it("merges files for a row inserted by a command before its first event (happy path)", async () => {
+    // `addDownload` inserts the command's full record straight into state, so
+    // it never passes through `smoothSnapshot`. A summary-only tick that
+    // arrives before the next full row must still find its file list.
+    const addedFiles = [
+      { name: "new.bin", size: 800, downloaded: 0, progress: 0, selected: true },
+    ];
+    installInvoke({
+      torrent_add: () => makeDownload({ id: "new-1", files: addedFiles }),
+    });
+
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await result.current.addDownload("magnet:x", "C:/dl");
+    });
+    expect(result.current.downloads.find((d) => d.id === "new-1")!.files).toHaveLength(1);
+
+    const wire = makeDownload({ id: "new-1", downloaded: 10, progress: 0.01 });
+    delete (wire as { files?: unknown }).files;
+    emitProgress([wire]);
+
+    await waitFor(() =>
+      expect(result.current.downloads.find((d) => d.id === "new-1")!.downloaded).toBe(10),
+    );
+    expect(result.current.downloads.find((d) => d.id === "new-1")!.files).toEqual(
+      addedFiles,
+    );
+  });
+
+  it("adopts a changed file list carried by a progress row (happy path)", async () => {
+    installInvoke({
+      torrent_get_all: () => [
+        makeDownload({
+          id: "d1",
+          files: [
+            { name: "a.bin", size: 500, downloaded: 0, progress: 0, selected: true },
+            { name: "b.bin", size: 500, downloaded: 0, progress: 0, selected: false },
+          ],
+        }),
+      ],
+    });
+
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(result.current.downloads).toHaveLength(1));
+
+    const updatedFiles = [
+      { name: "a.bin", size: 500, downloaded: 500, progress: 1, selected: true },
+      { name: "b.bin", size: 500, downloaded: 100, progress: 0.2, selected: true },
+      { name: "c.bin", size: 500, downloaded: 0, progress: 0, selected: true },
+    ];
+    emitProgress([
+      makeDownload({
+        id: "d1",
+        downloaded: 600,
+        totalSize: 1500,
+        progress: 0.4,
+        files: updatedFiles,
+      }),
+    ]);
+
+    await waitFor(() => expect(result.current.downloads[0].files).toHaveLength(3));
+    expect(result.current.downloads[0].files).toEqual(updatedFiles);
+    expect(result.current.downloads[0].files[1].selected).toBe(true);
+  });
+
   it("keeps several active downloads side by side (single-active enforcement is backend-owned)", async () => {
     installInvoke({
       torrent_get_all: () => [

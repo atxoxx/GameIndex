@@ -10,7 +10,7 @@
  * Grouping by game matters: a page of 100 rows covers far fewer distinct games,
  * so enrichment costs a few hundred requests instead of ~1.3K.
  */
-import { load } from "cheerio";
+import { cheerioSync } from "../../../lib/lazyDeps";
 
 import type { PortSourceProject } from "../../../../../src/types/port";
 import { httpText } from "../../../lib/http";
@@ -133,7 +133,7 @@ interface DecompsRow {
  * can enrich later without re-parsing; the exported wrapper drops it.
  */
 function parseRows(html: string, pageUrl: string): DecompsRow[] {
-  const $ = load(html);
+  const $ = cheerioSync().load(html);
   const rows: DecompsRow[] = [];
 
   $("div.row.thr").each((_, element) => {
@@ -227,7 +227,7 @@ export function parseDecompsList(html: string, pageUrl: string): PortSourceProje
 export function parseDecompsGamePage(
   html: string,
 ): Map<string, { targets: string[]; stars: number | null }> {
-  const $ = load(html);
+  const $ = cheerioSync().load(html);
   const result = new Map<string, { targets: string[]; stars: number | null }>();
 
   $("div.row.thr.gprow").each((_, element) => {

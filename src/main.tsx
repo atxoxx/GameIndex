@@ -14,12 +14,12 @@ import {
 import "./index.css";
 import "./styles/animations.css";
 import "./styles/ui.css";
+import { loadSavedUiStyle } from "./styles/uiStyleLoader";
 // Shared feature stylesheets: loaded globally because the components they
-// style (DownloadModal/DownloadButton, store cards + density toggle, ...)
-// render on many routes, not just the pages that used to import them.
+// style (store cards + density toggle) render on many routes. Download UI
+// styles load with the download surfaces instead of the boot sheet.
 import "./styles/store-discover.css";
 import "./styles/store-polish.css";
-import "./styles/download.css";
 
 // The friends page resolves its Nostr signing key lazily via `getNostrKeys`,
 // which falls back to a session-stable placeholder when the backend key
@@ -73,6 +73,9 @@ async function bootstrap() {
     const { default: OverlayWindow } = await import(
       "./components/OverlayWindow"
     );
+    // The overlay imports the shared tokens but not the UI-style packs; load
+    // only the active one before the HUD's first frame.
+    await loadSavedUiStyle();
     ReactDOM.createRoot(root).render(
       <React.StrictMode>
         <BootstrapErrorBoundary>
@@ -89,6 +92,9 @@ async function bootstrap() {
     const { default: GameDetailWindow } = await import(
       "./components/GameDetailWindow"
     );
+    // App.css loads with the component; append the active style pack after it
+    // so its overrides keep the documented cascade position.
+    await loadSavedUiStyle();
     ReactDOM.createRoot(root).render(
       <React.StrictMode>
         <BootstrapErrorBoundary>
@@ -99,16 +105,20 @@ async function bootstrap() {
     return;
   }
 
-  // Deferred to idle so this ~190 KB chunk does not compete with the App
-  // chunk for parse time while the shell is starting. FriendsSyncProvider
-  // performs the same init on mount, so this is only an early head start —
-  // opening Friends before it lands still uses the documented session fallback.
-  deferToIdle(() => {
-    void import("./pages/friendsStorage")
-      .then((m) => m.initNostrKeys())
-      .catch(() => {});
-  }, 2500);
+  // Deferred after the shell has settled: `deferToIdle`'s second argument is
+  // an idle deadline, not a delay, so wrap it in a real timer. FriendsSync
+  // performs the same init on mount; this is only an early head start.
+  window.setTimeout(() => {
+    deferToIdle(() => {
+      void import("./pages/friendsStorage")
+        .then((m) => m.initNostrKeys())
+        .catch(() => {});
+    }, 1000);
+  }, 3000);
   const { default: App } = await import("./App");
+  // Load the active UI style after App.css so its `[data-ui-style]` overrides
+  // stay last in the cascade, then paint the first frame fully styled.
+  await loadSavedUiStyle();
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
       <BootstrapErrorBoundary>

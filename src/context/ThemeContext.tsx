@@ -17,6 +17,7 @@ import {
   type CustomThemeColors,
   type CustomThemeMode,
 } from "../utils/customTheme";
+import { loadUiStyle } from "../styles/uiStyleLoader";
 
 /**
  * Describes the "feel" of a theme so the UI can tag it with the right
@@ -416,7 +417,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       if (event.key === UI_STYLE_STORAGE_KEY) {
         const next = event.newValue as UiStyleId;
         if (next && UI_STYLES.some((style) => style.id === next)) {
-          setUiStyleState((prev) => (prev === next ? prev : next));
+          // Another window changed the style; load its pack here too before
+          // repainting this renderer.
+          void loadUiStyle(next)
+            .catch(() => undefined)
+            .then(() => setUiStyleState((prev) => (prev === next ? prev : next)));
         }
         return;
       }
@@ -461,12 +466,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setUiStyle = useCallback(
     (styleId: UiStyleId) => {
-      setUiStyleState(styleId);
-      try {
-        localStorage.setItem(UI_STYLE_STORAGE_KEY, styleId);
-      } catch {
-        /* ignore */
-      }
+      // Load the pack before flipping the attribute, so the new geometry never
+      // paints unstyled for a frame. Repeat switches share the import.
+      void loadUiStyle(styleId)
+        .catch(() => {
+          /* a missing pack keeps the previous style on screen */
+        })
+        .then(() => {
+          setUiStyleState(styleId);
+          try {
+            localStorage.setItem(UI_STYLE_STORAGE_KEY, styleId);
+          } catch {
+            /* ignore */
+          }
+        });
     },
     []
   );

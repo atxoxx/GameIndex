@@ -30,6 +30,13 @@ import {
 import { debridProvider, resolveFileUrl } from "./debrid";
 import { TorrentEngine, TorrentEngineUnavailableError, parseTorrentFiles } from "./torrentEngine";
 import {
+  bumpFileRevision,
+  buildProgressPayload,
+  createFileRevisionState,
+  fileRevision,
+  forgetFileRevision,
+} from "./progressPayload";
+import {
   readDebridKey,
   readQueue,
   readState,
@@ -174,6 +181,13 @@ export class DownloadManager {
   private readonly postActionRan = new Set<string>();
   private readonly samples = new Map<string, { bytes: number; at: number; speed: number }>();
   private readonly stallSince = new Map<string, number>();
+  /**
+   * Per-record file-list revisions. `emitProgress` only attaches `files` when
+   * the current revision differs from the one last sent, so routine byte
+   * ticks stay summary-only instead of re-serialising every file twice a
+   * second (see `progressPayload.ts`).
+   */
+  private readonly fileRevisions = createFileRevisionState();
 
   private state: DownloadsState;
   private readonly torrent: TorrentEngine;
@@ -310,6 +324,9 @@ export class DownloadManager {
         record.progress,
         record.name,
         record.files.length,
+        // A structural file-list change must emit even when the summary is
+        // otherwise identical, so the revision participates in the signature.
+        fileRevision(this.fileRevisions, record.id),
         record.queuePosition ?? -1,
         record.priority ?? 0,
         record.uploaded ?? 0,
@@ -326,11 +343,7 @@ export class DownloadManager {
     if (!force && signature === this.lastSignature) return;
     this.lastSignature = signature;
     this.lastEmit = now;
-    const payload = this.list().map((record) => ({
-      ...record,
-      files: record.files.map((file) => ({ ...file })),
-    }));
-    emit("download-progress", payload);
+    emit("download-progress", buildProgressPayload(this.list(), this.fileRevisions));
   }
 
   // ── Bootstrap / tick ────────────────────────────────────────────────
@@ -411,12 +424,37 @@ export class DownloadManager {
       const selected = record.onlyFiles ? new Set(record.onlyFiles) : null;
       let downloaded = 0;
       let totalSize = 0;
+      // Reuse the existing `DownloadFile` objects while the shape is stable.
+      // A routine byte tick then allocates nothing per file; a structural
+      // change (file set / selection / completion) bumps the revision so the
+      // next emit ships the list exactly once.
+      const previousFiles = record.files;
+      let structureChanged = previousFiles.length !== stats.files.length;
       const files: DownloadFile[] = stats.files.map((file, index) => {
         const isSelected = selected ? selected.has(index) : true;
         if (isSelected) {
           downloaded += file.downloaded;
           totalSize += file.length;
         }
+        const cached = previousFiles[index];
+        if (
+          !structureChanged &&
+          cached &&
+          cached.name === file.path &&
+          cached.size === file.length
+        ) {
+          const wasComplete = cached.size > 0 && cached.downloaded >= cached.size;
+          cached.downloaded = file.downloaded;
+          cached.progress = file.progress;
+          if (cached.selected !== isSelected) {
+            cached.selected = isSelected;
+            structureChanged = true;
+          }
+          const isComplete = cached.size > 0 && cached.downloaded >= cached.size;
+          if (isComplete !== wasComplete) structureChanged = true;
+          return cached;
+        }
+        structureChanged = true;
         return {
           name: file.path,
           size: file.length,
@@ -428,6 +466,7 @@ export class DownloadManager {
 
       if (files.length > 0) {
         record.files = files;
+        if (structureChanged) bumpFileRevision(this.fileRevisions, record.id);
       }
       if (stats.name) record.name = stats.name;
       record.downloaded = downloaded;
@@ -771,9 +810,13 @@ export class DownloadManager {
               if (total !== null) record.totalSize = total;
               if (record.files[0]) {
                 const file = record.files[0];
+                const sizeChanged = total !== null && file.size !== total;
                 file.downloaded = bytes;
                 if (total !== null) file.size = total;
                 file.progress = fileProgress(file.size, bytes);
+                // The size becomes known a moment after the transfer starts;
+                // ship the list once so the expanded row shows the real size.
+                if (sizeChanged) bumpFileRevision(this.fileRevisions, record.id);
               }
               record.progress = record.totalSize
                 ? Math.min(1, bytes / record.totalSize)
@@ -824,6 +867,7 @@ export class DownloadManager {
       record.files[0].downloaded = bytes;
       record.files[0].progress = 1;
       record.files[0].selected = true;
+      bumpFileRevision(this.fileRevisions, record.id);
     }
     recordHistory(record);
     this.markDirty();
@@ -982,6 +1026,7 @@ export class DownloadManager {
       progress: 0,
       selected: !selectedSet || selectedSet.has(index),
     }));
+    bumpFileRevision(this.fileRevisions, record.id);
     record.magnetUri = record.magnetUri ?? record.sourceUri;
     record.status = { kind: "downloading" };
     record.progress = 0;
@@ -1028,6 +1073,7 @@ export class DownloadManager {
           if (fileRecord) {
             fileRecord.downloaded = stats.size;
             fileRecord.progress = 1;
+            bumpFileRevision(this.fileRevisions, record.id);
           }
           continue;
         }
@@ -1064,6 +1110,7 @@ export class DownloadManager {
           fileRecord.downloaded = result.bytes;
           if (result.bytes > 0) fileRecord.size = Math.max(fileRecord.size, result.bytes);
           fileRecord.progress = 1;
+          bumpFileRevision(this.fileRevisions, record.id);
         }
       } catch (error) {
         if (!this.isCurrent(record.id, generation) || signal.aborted) return;
@@ -1133,6 +1180,7 @@ export class DownloadManager {
     if (newId && newId !== record.id && !this.records.has(newId)) {
       const oldId = record.id;
       this.records.delete(oldId);
+      forgetFileRevision(this.fileRevisions, oldId);
       record.id = newId;
       this.records.set(newId, record);
       this.aliases.set(oldId, newId);
@@ -1150,6 +1198,7 @@ export class DownloadManager {
       progress: record.files[index]?.progress ?? 0,
       selected: !selectedSet || selectedSet.has(index),
     }));
+    bumpFileRevision(this.fileRevisions, record.id);
     const selectedTotal = info.files.reduce(
       (sum, file, index) => sum + (!selectedSet || selectedSet.has(index) ? file.size : 0),
       0,
@@ -1192,6 +1241,8 @@ export class DownloadManager {
     record.downloaded = record.totalSize ?? record.downloaded;
     record.progress = 1;
     record.downloadSpeed = 0;
+    // Ship the final per-file state (all files complete) with this emit.
+    bumpFileRevision(this.fileRevisions, record.id);
     const seed = record.shouldSeed ?? this.state.seedAfterComplete;
     record.shouldSeed = seed;
     record.status = seed ? { kind: "seeding" } : { kind: "completed" };
@@ -1536,6 +1587,7 @@ export class DownloadManager {
     this.stallSince.delete(record.id);
     this.automationPaused.delete(record.id);
     this.requested.delete(record.id);
+    forgetFileRevision(this.fileRevisions, record.id);
 
     const historyRecord: DownloadRecord = { ...record };
     if (record.status.kind !== "completed" && record.status.kind !== "seeding") {
@@ -1670,6 +1722,7 @@ export class DownloadManager {
     for (let index = 0; index < record.files.length; index += 1) {
       record.files[index].selected = onlyFiles.includes(index);
     }
+    bumpFileRevision(this.fileRevisions, record.id);
     const selectedTotal = record.files
       .filter((file) => file.selected)
       .reduce((sum, file) => sum + file.size, 0);
@@ -1706,6 +1759,7 @@ export class DownloadManager {
     for (const [index, file] of record.files.entries()) {
       file.selected = onlyFiles.includes(index);
     }
+    bumpFileRevision(this.fileRevisions, record.id);
     const selectedTotal = record.files
       .filter((file) => file.selected)
       .reduce((sum, file) => sum + file.size, 0);

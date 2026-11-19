@@ -72,6 +72,12 @@ export default function VirtualCursor() {
   // breathing idle pulse to keep ticking on the render thread even
   // when the cursor hasn't moved.
   const fadeRef = useRef<number>(0); // 1.0 = full opacity, 0 = min
+  // Last values written to the DOM. The loop runs at 60 Hz while the cursor
+  // is shown; without these guards it re-writes opacity and toggles classes
+  // every frame even when nothing changed.
+  const lastOpacityRef = useRef<number>(ACTIVE_OPACITY);
+  const lastDraggingRef = useRef(false);
+  const lastPressedRef = useRef(false);
 
   useEffect(() => {
     // Park the element and stop the frame loop while the cursor is hidden.
@@ -107,6 +113,7 @@ export default function VirtualCursor() {
         if (el && lastVisible !== false) {
           el.style.display = "none";
           el.style.opacity = "0";
+          lastOpacityRef.current = 0;
           lastVisible = false;
         }
         if (document.hidden) {
@@ -133,6 +140,7 @@ export default function VirtualCursor() {
         // from a stale opacity.
         el.style.opacity = String(ACTIVE_OPACITY);
         fadeRef.current = ACTIVE_OPACITY;
+        lastOpacityRef.current = ACTIVE_OPACITY;
         lastVisible = true;
         halfRef.current = (el.offsetWidth || 26) / 2;
       }
@@ -164,18 +172,27 @@ export default function VirtualCursor() {
       const prev = fadeRef.current;
       const next = prev + (target - prev) * 0.18;
       fadeRef.current = next;
-      el.style.opacity = String(next);
+      if (Math.abs(next - lastOpacityRef.current) > 0.003) {
+        el.style.opacity = String(next);
+        lastOpacityRef.current = next;
+      }
 
-      // Drag ring pulse — toggles a secondary class for the
+      // Drag ring pulse - toggles a secondary class for the
       // outer ring's animated glow during click-and-drag.
-      el.classList.toggle("virtual-cursor--dragging", isDragging);
-      if (isDragging) el.style.setProperty("--drag-opacity", String(DRAG_OPACITY));
+      if (isDragging !== lastDraggingRef.current) {
+        el.classList.toggle("virtual-cursor--dragging", isDragging);
+        lastDraggingRef.current = isDragging;
+        if (isDragging) el.style.setProperty("--drag-opacity", String(DRAG_OPACITY));
+      }
 
       // Any press (A click, or a held trigger) flashes the squash state so
       // every click has visible feedback, even on a plain div target.
       const pressed =
         isDragging || now - cur.lastClickMs < PRESS_FLASH_MS;
-      el.classList.toggle("virtual-cursor--pressed", pressed);
+      if (pressed !== lastPressedRef.current) {
+        el.classList.toggle("virtual-cursor--pressed", pressed);
+        lastPressedRef.current = pressed;
+      }
 
       // Target affordance: only re-probe when the pointer actually moved
       // (elementFromPoint forces a hit test), so an idle cursor costs

@@ -143,11 +143,11 @@ export function scheduleIdleRoutePreloading(): () => void {
   };
 
   // Phase 1: the two pages a session almost always opens.
-  later(() => warm(HIGH_PRIORITY_KEYS), 2500);
+  later(() => warm(HIGH_PRIORITY_KEYS), 4_000);
   // Phase 2: the next most visited surfaces, once the shell has settled.
-  later(() => warm(SECONDARY_KEYS), 7000);
+  later(() => warm(SECONDARY_KEYS), 9_000);
   // Phase 3: small but common pages, long after the session has started.
-  later(() => warm(TERTIARY_KEYS), 12000);
+  later(() => warm(TERTIARY_KEYS), 15_000);
 
   return () => {
     cancelled = true;

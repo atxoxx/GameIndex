@@ -147,15 +147,9 @@ export function scheduleCorePrefetch(): () => void {
     [
       preloadCommandPalette,
       preloadDownloadModal,
-      preloadDownloadPopover,
       preloadEditGameModal,
-      preloadImportModal,
-      preloadStoreCompareModal,
-      preloadDownloadStatsModal,
-      preloadAddDownloadModal,
-      preloadEmulatorEditorModal,
     ],
-    3_500,
-    350,
+    5_000,
+    800,
   );
 }

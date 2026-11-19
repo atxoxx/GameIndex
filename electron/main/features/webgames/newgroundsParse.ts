@@ -2,7 +2,7 @@
  * Pure parsing for the Newgrounds pages, kept apart from the fetch/cache layer
  * so it can be tested without Electron.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 import type { WebGameSummary } from "../../../../src/types/webgames";
 
 const ORIGIN = "https://www.newgrounds.com";
@@ -37,7 +37,7 @@ function cardScore(text: string | undefined): number | null {
 
 /** Parse the portal grid (`.portalsubmission-cell`) into normalised rows. */
 export function parseNewgroundsCards(html: string): WebGameSummary[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const games: WebGameSummary[] = [];
 
   $(".portalsubmission-cell").each((_, node) => {

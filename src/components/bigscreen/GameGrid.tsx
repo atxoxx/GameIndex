@@ -143,10 +143,24 @@ export default function GameGrid({
       }
     : {};
 
-  // Identity of the current list — focus restore keys off this so
+  // Identity of the current list - focus restore keys off this so
   // unrelated `games` array churn (running-state flips, playtime
-  // ticks) doesn't fight the user's scroll position.
-  const gamesKey = useMemo(() => games.map((g) => g.id).join("|"), [games]);
+  // ticks) doesn't fight the user's scroll position. Compare ids with an
+  // early-out instead of rebuilding a large joined string on every patch.
+  const gamesKeyRef = useRef<{ ids: string[]; key: string }>({ ids: [], key: "" });
+  const gamesKey = useMemo(() => {
+    const prev = gamesKeyRef.current;
+    if (
+      prev.ids.length === games.length &&
+      games.every((game, index) => game.id === prev.ids[index])
+    ) {
+      return prev.key;
+    }
+    const ids = games.map((game) => game.id);
+    const key = ids.join("|");
+    gamesKeyRef.current = { ids, key };
+    return key;
+  }, [games]);
 
   const measure = useCallback(() => {
     const el = scrollRef.current;

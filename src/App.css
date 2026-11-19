@@ -1,20 +1,16 @@
 @import "./styles/theme.css";
 @import "./styles/themes.css";
-@import "./styles/ui-styles/index.css";
+/* UI style packs are lazy: `styles/uiStyleLoader.ts` loads only the active
+   `[data-ui-style]` pack before the first paint and on every switch. */
 @import "./styles/layout.css";
 @import "./styles/topnav.css";
 @import "./styles/sidebar.css";
 @import "./styles/shelves.css";
-@import "./styles/settings.css";
 @import "./styles/game-cards.css";
 @import "./styles/game-page.css";
 @import "./styles/toasts.css";
 @import "./styles/modals.css";
-@import "./styles/changelog.css";
-@import "./styles/imports.css";
 @import "./styles/crackwatch.css";
-@import "./styles/game-edit.css";
-@import "./styles/dlc.css";
 @import "./styles/status-badges.css";
 @import "./styles/platform-linux.css";
 @import "./styles/perf.css";

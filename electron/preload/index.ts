@@ -17,8 +17,11 @@ interface WindowInfo {
 
 function readWindowInfo(): WindowInfo {
   try {
-    const info = ipcRenderer.sendSync("gi:window-info") as WindowInfo | undefined;
-    return info ?? { label: "main", id: 0 };
+    // `loadRenderer` already passes the window kind as a query param, so the
+    // label is available without a synchronous IPC round-trip on the critical
+    // path of every window. Keep the fallback cheap.
+    const params = new URLSearchParams(window.location.search);
+    return { label: params.get("window") ?? "main", id: 0 };
   } catch {
     return { label: "main", id: 0 };
   }

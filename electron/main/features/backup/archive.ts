@@ -27,7 +27,8 @@
  * `.zip` remains a legacy alias for list/verify/diff/restore/delete, but new
  * archives are always written with the `.gibak` extension.
  */
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import { app } from "electron";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -299,7 +300,7 @@ export function getStatus(config: BackupConfig): BackupStatus {
 
 function openArchive(filePath: string): AdmZip {
   try {
-    return new AdmZip(filePath);
+    return createZip(filePath);
   } catch (error) {
     throw new Error(
       `Invalid zip archive: ${error instanceof Error ? error.message : String(error)}`,
@@ -836,7 +837,7 @@ export async function createArchive(options: CreateArchiveOptions): Promise<Back
     await fsp.writeFile(path.join(staging, MANIFEST_JSON), manifestJson, "utf8");
 
     reporter.phase("compressing", "Compressing archive...", { percent: 90, force: true });
-    const zip = new AdmZip();
+    const zip = createZip();
     const addStaged = async (dir: string, rel: string): Promise<void> => {
       const items = await fsp.readdir(dir, { withFileTypes: true });
       for (const item of items) {

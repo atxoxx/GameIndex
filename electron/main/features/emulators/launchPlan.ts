@@ -10,7 +10,8 @@
  * through this build; the command says so instead of handing the emulator an
  * unextracted archive.
  */
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -73,7 +74,7 @@ async function extractRomArchive(
 
   let zip: AdmZip;
   try {
-    zip = new AdmZip(romPath);
+    zip = createZip(romPath);
   } catch (error) {
     throw new Error(
       `Could not read archive ${romPath}: ${error instanceof Error ? error.message : String(error)}`,

@@ -31,19 +31,16 @@
  * is stashed on the private `__pluginSearch` global; every search re-evaluates
  * the source (cheap, no network during `definePlugin`) so nothing persists.
  */
-import {
-  isFail,
-  newAsyncContext,
-  shouldInterruptAfterDeadline,
-  type QuickJSAsyncContext,
-  type QuickJSHandle,
-  type VmCallResult,
+import type {
+  QuickJSAsyncContext,
+  QuickJSHandle,
+  VmCallResult,
 } from "quickjs-emscripten";
 
 import { normalizeManifest, type PluginManifest } from "./manifest";
 import type { PluginRawResult } from "./types";
 import { parseFeed } from "./xml";
-import * as cheerio from "cheerio";
+import { cheerioSync, loadQuickJs } from "../../lib/lazyDeps";
 
 export const DEFAULT_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_TIMEOUT_MS = 20_000;
@@ -311,7 +308,7 @@ export function selectHtml(
   selector: string,
   limit: number,
 ): Array<{ text: string; html: string; attrs: Record<string, string> }> {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const rows: Array<{ text: string; html: string; attrs: Record<string, string> }> = [];
   $(selector)
     .slice(0, limit)
@@ -334,6 +331,10 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
   const network = options.network ?? { allowNetwork: false };
   const allowedHosts = network.allowedHosts ?? [];
   const logger = options.logger ?? (() => {});
+
+  // QuickJS is loaded with the first sandbox so its 250 ms cold start does not
+  // delay the first window; the module is cached for every later sandbox.
+  const { isFail, newAsyncContext, shouldInterruptAfterDeadline } = await loadQuickJs();
 
   // A dedicated WebAssembly module per sandbox: asyncify allows only one
   // in-flight async action per module, and availability probes run plugins

@@ -715,6 +715,11 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   padding: var(--space-2xs) var(--space-xs);
   margin: 0 0 var(--space-4xs);
   border: 0;
+  /* A large library mounts one row per game. Skip layout/paint for the rows
+     outside the scrollport; the remembered intrinsic size keeps the
+     scrollbar and alphabet jumps stable. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
   border-radius: var(--radius-sm);
   background: transparent;
   box-sizing: border-box;

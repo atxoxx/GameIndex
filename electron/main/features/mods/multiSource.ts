@@ -3,7 +3,7 @@
  * mod.io). Ported from `src-tauri/src/mods/sources/*` with the same public
  * endpoints and defensive JSON parsing.
  */
-import { load } from "cheerio";
+import { loadCheerio } from "../../lib/lazyDeps";
 import { net } from "electron";
 import { httpJson, httpText } from "../../lib/http";
 import { createSqliteStore } from "../../state/sqliteStore";
@@ -748,7 +748,7 @@ async function moddbBrowse(
       : `https://www.moddb.com/games/${slug}/mods`;
   const html = await moddbText(base);
   if (!html) throw new Error("moddb browse: request failed");
-  const $ = load(html);
+  const $ = (await loadCheerio()).load(html);
   const seen = new Set<string>();
   const results: RemoteModSummary[] = [];
   $('a[href^="/mods/"]').each((_index, element) => {
@@ -785,7 +785,7 @@ async function moddbDetail(_externalId: string, modId: string): Promise<RemoteMo
   const url = `https://www.moddb.com/mods/${modId}`;
   const html = await moddbText(url);
   if (!html) throw new Error("moddb detail: request failed");
-  const $ = load(html);
+  const $ = (await loadCheerio()).load(html);
   const title = $("h1").first().text().trim() || modId.replace(/-/g, " ");
   const description =
     $('div[class*="description"]').first().text().trim() ||

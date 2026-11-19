@@ -28,8 +28,8 @@ const updaterCommands: Record<string, CommandHandler> = {
   },
 
   /** Quit and install the downloaded NSIS/AppImage update. */
-  updater_install: () => {
-    installUpdate();
+  updater_install: async () => {
+    await installUpdate();
     return null;
   },
 

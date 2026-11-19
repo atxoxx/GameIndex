@@ -117,6 +117,7 @@ export interface TorrentDownload {
   completedAt?: number;
   /** Highest observed download speed in bytes/sec (only set once completed). */
   peakSpeed?: number;
+  /** Per-file breakdown. Omitted on summary-only `download-progress` rows (see {@link DownloadProgressRow}). */
   files: TorrentFile[];
   autoExtract?: boolean;
   extracted?: boolean;
@@ -154,6 +155,29 @@ export interface TorrentDownload {
   /** Human-readable summary of the last post-action run, if any. */
   postActionStatus?: string;
 }
+
+/**
+ * One row of the `download-progress` IPC event.
+ *
+ * Identical to {@link TorrentDownload} except that `files` is optional. The
+ * main process ships the file list only when it changed (file set, per-file
+ * `selected` flag, or per-file completion) and omits it on routine byte
+ * ticks, where re-serialising a large list twice a second would dominate the
+ * event payload. Consumers must merge a missing list with the last row they
+ * saw for the same id instead of replacing it with an empty array.
+ */
+export type DownloadProgressRow = Omit<TorrentDownload, "files"> & {
+  files?: TorrentFile[];
+  /**
+   * Monotonic revision of the record's file list. It changes when `files`
+   * changes; the main process attaches `files` on the event that carries the
+   * new revision.
+   */
+  filesRevision?: number;
+};
+
+/** Payload of one `download-progress` event (summary rows + optional files). */
+export type DownloadProgressEvent = DownloadProgressRow[];
 
 /**
  * Aggregate peer-state counters for one torrent, plus librqbit's ETA and

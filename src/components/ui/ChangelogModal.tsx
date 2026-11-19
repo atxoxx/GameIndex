@@ -8,6 +8,7 @@ import { Skeleton } from "./Skeleton";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAppVersion } from "../../hooks/useAppVersion";
 import { formatDate } from "../../utils/localeFormat";
+import "../../styles/changelog.css";
 import {
   GITHUB_RELEASES_PAGE,
   countReleaseChanges,

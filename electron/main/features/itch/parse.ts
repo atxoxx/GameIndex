@@ -16,7 +16,8 @@
  *   div[data-iframe] inside .game_frame — the ready-made playable iframe
  *   .upload_list_widget a.download_btn[data-upload_id]
  */
-import * as cheerio from "cheerio";
+import type { Cheerio, CheerioAPI } from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 import type {
   ItchGameDetail,
   ItchGameSummary,
@@ -80,7 +81,7 @@ function normaliseUrl(raw: string | undefined | null): string | null {
   return raw;
 }
 
-function coverFromCell(cell: cheerio.Cheerio<never>): string | null {
+function coverFromCell(cell: Cheerio<never>): string | null {
   const img = cell.find(".game_thumb img").first();
   const candidates = [
     img.attr("data-lazy_src"),
@@ -96,12 +97,12 @@ function coverFromCell(cell: cheerio.Cheerio<never>): string | null {
 }
 
 export function parseItchGrid(html: string): ItchGridParse {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const games: ItchGameSummary[] = [];
   const seen = new Set<string>();
 
   $(".game_cell").each((_, element) => {
-    const cell = $(element) as unknown as cheerio.Cheerio<never>;
+    const cell = $(element) as unknown as Cheerio<never>;
     const link = cell.find(".game_title .title, .title.game_link").first();
     const href = normaliseUrl(link.attr("href"));
     const title = link.text().replace(/\s+/g, " ").trim();
@@ -154,7 +155,7 @@ export function parseItchGrid(html: string): ItchGridParse {
 }
 
 function ldProducts(html: string): Record<string, unknown>[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const out: Record<string, unknown>[] = [];
   $('script[type="application/ld+json"]').each((_, script) => {
     try {
@@ -173,7 +174,7 @@ function ldProducts(html: string): Record<string, unknown>[] {
 }
 
 /** The `src` of the iframe itch pre-builds for browser play. */
-function playableIframe(html: string, $: cheerio.CheerioAPI): string | null {
+function playableIframe(html: string, $: CheerioAPI): string | null {
   const dataIframe = $(".game_frame [data-iframe]").first().attr("data-iframe");
   if (dataIframe) {
     const match = dataIframe.match(/src=["']([^"']+)["']/i);
@@ -185,7 +186,7 @@ function playableIframe(html: string, $: cheerio.CheerioAPI): string | null {
   return direct?.[0] ?? null;
 }
 
-function infoRows($: cheerio.CheerioAPI): ItchInfoRow[] {
+function infoRows($: CheerioAPI): ItchInfoRow[] {
   const rows: ItchInfoRow[] = [];
   $(".game_info_panel_widget tr").each((_, row) => {
     const cells = $(row).find("td, .table_cell");
@@ -203,7 +204,7 @@ function infoValue(rows: ItchInfoRow[], label: string): string | null {
 }
 
 export function parseItchDetail(html: string, url: string): ItchGameDetail {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const rows = infoRows($);
   const products = ldProducts(html);
   const product = products[0] ?? {};

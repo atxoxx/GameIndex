@@ -20,18 +20,8 @@
 
 /* ── Brand tints (fixed across every theme). Keep values stable so persisted
  *    settings keep resolving; Lane B's integration tiles consume these. ──── */
-:root {
-  --brand-steam: #66c0f4;
-  --brand-epic: #e6e6e6;
-  --brand-humble: #1fb6a6;
-  --brand-uplay: #00aae4;
-  --brand-gog: #86328a;
-  --brand-rockstar: #ffd344;
-  --brand-battlenet: #4381c3;
-  --brand-ea: #ff4747;
-  --brand-xbox: #107c10;
-  --brand-itch: #fa5c5c;
-}
+/* Brand tints live in theme.css (shared by store, downloads, achievements
+ * and web links, not just settings). */
 
 /* Uniform control height for every settings input / select / button.
  * Lane B defines the same token on .settings-shell — identical value, so the
@@ -40,13 +30,8 @@
   --settings-ctl-h: 30px;
 }
 
-/* =============================================================================
- * Topnav far-right Settings button
- * ========================================================================== */
-
-.topnav-btn-settings {
-  -webkit-app-region: no-drag;
-}
+/* Brand tints live in theme.css (shared by store, downloads, achievements
+ * and web links, not just settings). */
 
 .topnav-btn-settings.active {
   color: var(--color-accent);

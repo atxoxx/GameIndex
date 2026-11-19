@@ -10,6 +10,7 @@ import { Button } from "../ui";
 import { formatBytesShort, type TorrentFile, type PostAction } from "../../types/download";
 import { getFileCategory } from "../download-modal/helpers";
 import PostActionEditor from "./PostActionEditor";
+import "../../styles/download.css";
 
 const URI_PATTERN = /^(magnet:|https?:\/\/|[a-zA-Z]:\\|\/)/i;
 

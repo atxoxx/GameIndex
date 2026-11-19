@@ -16,10 +16,13 @@ export const rendererBuild: UserConfig["build"] = {
   // stay lazy: they download + parse only when the view that needs them
   // actually loads.
   modulePreload: {
-    polyfill: true,
+    // Electron ships modulepreload natively; the polyfill is dead weight.
+    polyfill: false,
     resolveDependencies(_currentModule, deps) {
+      // `deps` is string[] (Vite 7); keep the heavy, purely-on-demand
+      // chunks out of the startup preload graph.
       const excluded = /\/(bigscreen|html2canvas|hls|nostr|qrcode)-/;
-      return deps.filter((d) => !excluded.test(d.fileName ?? ""));
+      return deps.filter((dep) => !excluded.test(dep));
     },
   },
   rollupOptions: {
@@ -39,6 +42,9 @@ export const rendererBuild: UserConfig["build"] = {
         if (id.includes("react-dom") || id.includes("/react/") || id.includes("scheduler")) {
           return "react-vendor";
         }
+        // Icons co-locate with their importer: a global vendor bucket used to
+        // pull icons that only lazy pages need into the boot chunk.
+        if (id.includes("lucide-react")) return undefined;
         return "vendor";
       },
     },

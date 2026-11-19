@@ -153,38 +153,43 @@ export function AdaptiveThemeSync() {
 
     let cancelled = false;
 
-    sampleArtworkColors(targetArtworkUrl).then((sampled) => {
-      if (cancelled) return;
-      if (!sampled) {
-        if (!lastAppliedTokensRef.current) {
-          lastAppliedTokensRef.current = deriveAdaptiveTheme(DEFAULT_ADAPTIVE_COLORS);
+    // Enrichment can replace a cover URL several times in a burst. Debounce
+    // the canvas sample so only the final URL is decoded and quantized.
+    const timer = window.setTimeout(() => {
+      sampleArtworkColors(targetArtworkUrl).then((sampled) => {
+        if (cancelled) return;
+        if (!sampled) {
+          if (!lastAppliedTokensRef.current) {
+            lastAppliedTokensRef.current = deriveAdaptiveTheme(DEFAULT_ADAPTIVE_COLORS);
+          }
+          applyAdaptiveTheme(root, lastAppliedTokensRef.current);
+          return;
         }
-        applyAdaptiveTheme(root, lastAppliedTokensRef.current);
-        return;
-      }
-      // Hysteresis: artwork that is perceptually a continuation of the
-      // applied palette keeps the current tokens, so browsing similar covers
-      // does not produce a small distracting drift. The sampled refs keep
-      // pointing at the applied palette so a chain of near-identical covers
-      // can never drift away from what is actually on screen.
-      if (
-        lastAppliedTokensRef.current &&
-        lastSampledColorsRef.current &&
-        sampledPaletteClose(lastSampledColorsRef.current, sampled)
-      ) {
-        applyAdaptiveTheme(root, lastAppliedTokensRef.current);
-        return;
-      }
-      const tokens = deriveAdaptiveTheme(sampled);
-      lastAppliedTokensRef.current = tokens;
-      lastSampledUrlRef.current = targetArtworkUrl;
-      lastSampledColorsRef.current = sampled;
-      crossfadeAdaptiveTheme(root, tokens);
-      persistAdaptivePalette(tokens);
-    });
+        // Hysteresis: artwork that is perceptually a continuation of the
+        // applied palette keeps the current tokens, so browsing similar covers
+        // does not produce a small distracting drift. The sampled refs keep
+        // pointing at the applied palette so a chain of near-identical covers
+        // can never drift away from what is actually on screen.
+        if (
+          lastAppliedTokensRef.current &&
+          lastSampledColorsRef.current &&
+          sampledPaletteClose(lastSampledColorsRef.current, sampled)
+        ) {
+          applyAdaptiveTheme(root, lastAppliedTokensRef.current);
+          return;
+        }
+        const tokens = deriveAdaptiveTheme(sampled);
+        lastAppliedTokensRef.current = tokens;
+        lastSampledUrlRef.current = targetArtworkUrl;
+        lastSampledColorsRef.current = sampled;
+        crossfadeAdaptiveTheme(root, tokens);
+        persistAdaptivePalette(tokens);
+      });
+    }, 400);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [isAdaptive, targetArtworkUrl]);
 

@@ -16,12 +16,13 @@
  * `updater_*` commands and listens for `updater-progress` events.
  */
 import { app } from "electron";
-import { autoUpdater, type UpdateInfo as ElectronUpdateInfo } from "electron-updater";
+import type { AppUpdater, UpdateInfo as ElectronUpdateInfo } from "electron-updater";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { emit } from "../../ipc";
+import { loadAutoUpdater } from "../../lib/lazyDeps";
 import {
   digestToSha256,
   isNewerVersion,
@@ -141,8 +142,13 @@ function releaseNotesToText(info: ElectronUpdateInfo | null | undefined): string
 
 let updaterConfigured = false;
 
-function configureUpdater(): void {
-  if (updaterConfigured) return;
+/**
+ * Load `electron-updater` on first use and wire its progress events once.
+ * Deferring the import keeps the package out of the boot graph.
+ */
+async function configureUpdater(): Promise<AppUpdater> {
+  const autoUpdater = await loadAutoUpdater();
+  if (updaterConfigured) return autoUpdater;
   updaterConfigured = true;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -170,6 +176,7 @@ function configureUpdater(): void {
   autoUpdater.on("error", (error) => {
     console.error("[updater] electron-updater error:", error);
   });
+  return autoUpdater;
 }
 
 /** True when the error means "the feed has no release yet", not a real failure. */
@@ -185,7 +192,7 @@ function isMissingFeedError(error: unknown): boolean {
 }
 
 async function checkInstalledBuild(): Promise<UpdaterCheckResult> {
-  configureUpdater();
+  const autoUpdater = await configureUpdater();
   try {
     const result = await autoUpdater.checkForUpdates();
     if (!result?.updateInfo) return { available: false, target: getUpdaterInstallInfo().target };
@@ -311,16 +318,17 @@ export async function downloadUpdate(): Promise<void> {
   if (info.mode !== "nsis" && info.mode !== "appimage") {
     throw new Error(`This build updates through a different channel (${info.mode})`);
   }
-  configureUpdater();
+  const autoUpdater = await configureUpdater();
   emit("updater-progress", { event: "Started", data: { contentLength: 0 } });
   await autoUpdater.downloadUpdate();
 }
 
-export function installUpdate(): void {
+export async function installUpdate(): Promise<void> {
   const info = getUpdaterInstallInfo();
   if (info.mode !== "nsis" && info.mode !== "appimage") {
     throw new Error(`This build updates through a different channel (${info.mode})`);
   }
+  const autoUpdater = await loadAutoUpdater();
   // `isSilent = false` keeps the installer UI, `isForceRunAfter = true`
   // relaunches GameIndex when it finishes.
   setImmediate(() => autoUpdater.quitAndInstall(false, true));

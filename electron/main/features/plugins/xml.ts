@@ -14,7 +14,7 @@
  * Parsing happens in the host, never in the sandbox: QuickJS has no XML
  * parser, and regex-parsing feeds inside plugins is fragile.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 
 export interface ParsedFeedEnclosure {
   url?: string;
@@ -55,7 +55,7 @@ export function parseFeed(xml: string): ParsedFeed {
   if (typeof xml !== "string" || !xml.trim()) {
     throw new Error("httpGetXml: empty feed body");
   }
-  const $ = cheerio.load(xml, { xmlMode: true });
+  const $ = cheerioSync().load(xml, { xmlMode: true });
 
   const channelText = (name: string): string | null => {
     const scoped = $(`channel > ${name}`).first().text().trim();

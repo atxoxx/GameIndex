@@ -10,7 +10,7 @@
  * cached on disk (`extras-cache.json`) and stale copies are served when Steam
  * is unreachable so a store page does not lose its content on a hiccup.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 
 import { httpJson, httpText } from "../../lib/http";
 import { cacheLookup, cacheStore, EXTRA_TTL } from "./cache";
@@ -191,7 +191,7 @@ export function parseSteamFeaturesHtml(
   html: string,
   appId: number,
 ): SteamStoreFeaturesPayload | null {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const block = $("#category_block, .responsive_apppage_details_left").first();
   const features: SteamFeatureItem[] = [];
   const notices: SteamNoticeItem[] = [];

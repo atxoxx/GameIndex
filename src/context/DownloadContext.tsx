@@ -49,6 +49,8 @@ import {
   type TorrentDownload,
   type DownloadStatus,
   type DownloadHistory,
+  type DownloadProgressEvent,
+  type DownloadProgressRow,
   type SchedulerConfig,
   type DownloadSettings,
   type PostAction,
@@ -298,7 +300,7 @@ function sortDownloads(a: TorrentDownload, b: TorrentDownload): number {
  * make the derived-state sort/filter helpers dereference `status.kind` on
  * undefined during render, so such entries never reach state.
  */
-function hasUsableStatus(entry: unknown): entry is TorrentDownload {
+function hasUsableStatus(entry: unknown): entry is DownloadProgressRow {
   if (!entry || typeof entry !== "object") return false;
   const status = (entry as { status?: unknown }).status;
   return (
@@ -306,6 +308,46 @@ function hasUsableStatus(entry: unknown): entry is TorrentDownload {
     typeof status === "object" &&
     typeof (status as { kind?: unknown }).kind === "string"
   );
+}
+
+/** A progress row after merging: always carries the file list plus the wire revision hint. */
+type ProgressRow = TorrentDownload & { filesRevision?: number };
+
+/** Shared empty list so rows first seen without files allocate nothing. */
+const EMPTY_FILES: TorrentDownload["files"] = [];
+
+/**
+ * Merge summary-only progress rows with the file lists we already hold.
+ *
+ * The engine attaches `files` only when the list changed structurally (file
+ * set, selection or per-file completion). A routine byte tick omits it, and
+ * replacing the cached list with `undefined`/`[]` would blank the expanded
+ * file list and every derived per-file value.
+ *
+ * Sources, in order: the last event row for the id (freshest, and updated
+ * synchronously inside this handler), then the committed state (which also
+ * carries rows inserted by command wrappers or a `torrent_get_all` refresh
+ * that never went through the event path). A list is only ever cleared when
+ * the engine sends `files: []` explicitly, so preferring a non-empty cache is
+ * safe. Keeping the previous array also preserves object identity, so
+ * memoized rows stay stable.
+ */
+function mergeProgressRows(
+  incoming: DownloadProgressRow[],
+  prevRows: { current: Map<string, ProgressRow> },
+  cachedRows: TorrentDownload[],
+): ProgressRow[] {
+  let cachedById: Map<string, TorrentDownload> | null = null;
+  return incoming.map((row) => {
+    const files = row.files;
+    if (files) return { ...row, files };
+    const fromEvent = prevRows.current.get(row.id)?.files;
+    if (fromEvent && fromEvent.length > 0) return { ...row, files: fromEvent };
+    cachedById ??= new Map(cachedRows.map((cached) => [cached.id, cached]));
+    const fromState = cachedById.get(row.id)?.files;
+    if (fromState && fromState.length > 0) return { ...row, files: fromState };
+    return { ...row, files: fromEvent ?? fromState ?? EMPTY_FILES };
+  });
 }
 
 function downloadsEqual(a: TorrentDownload, b: TorrentDownload): boolean {
@@ -420,10 +462,10 @@ const SPEED_FLOOR = 1;
  * a re-render even though their content never changed.
  */
 function smoothSnapshot(
-  snapshot: TorrentDownload[],
+  snapshot: ProgressRow[],
   speedState: { current: Map<string, { down: number; up: number }> },
-  prevRows: { current: Map<string, TorrentDownload> },
-): TorrentDownload[] {
+  prevRows: { current: Map<string, ProgressRow> },
+): ProgressRow[] {
   const liveIds = new Set<string>();
   const smoothed = snapshot.map((d) => {
     liveIds.add(d.id);
@@ -444,7 +486,7 @@ function smoothSnapshot(
     } else {
       speedState.current.delete(d.id);
     }
-    const candidate: TorrentDownload = { ...d, downloadSpeed: down, uploadSpeed: up };
+    const candidate: ProgressRow = { ...d, downloadSpeed: down, uploadSpeed: up };
     if (prevRow && downloadsEqual(prevRow, candidate)) {
       // Same content as the tick before: keep the reference so memoized
       // rows bail out instead of re-rendering.
@@ -558,7 +600,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   // Latest smoothed row per download id, used by `smoothSnapshot` to hand
   // unchanged rows back their previous object identity (memoized rows can
   // then bail out of re-renders during active transfers).
-  const prevRowsRef = useRef<Map<string, TorrentDownload>>(new Map());
+  const prevRowsRef = useRef<Map<string, ProgressRow>>(new Map());
 
   /**
    * Compare an incoming list against the last-seen statuses and fire
@@ -710,24 +752,29 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
         //    running. (In practice, the engine isn't init'd until
         //    lib.rs's `setup` closure finishes, which happens before
         //    any routes mount — but this ordering is still safer.)
-        const unlistenFn = await listen<TorrentDownload[]>("download-progress", (event) => {
+        const unlistenFn = await listen<DownloadProgressEvent>("download-progress", (event) => {
           if (!Array.isArray(event.payload)) return;
           // Sanitise at the boundary before the payload reaches any derived
           // state. A payload that contains entries but none of them usable is
           // treated as malformed (ignored) rather than as an empty queue, so a
           // bad tick can't wipe out a valid list.
+          const usable = event.payload.filter(hasUsableStatus);
+          if (event.payload.length > 0 && usable.length === 0) return;
+          // Summary-only ticks omit `files` to avoid shipping the whole file
+          // list twice a second; merge with the last row per id so consumers
+          // always see a complete row (and keep the previous array identity).
           const snapshot = smoothSnapshot(
-            event.payload.filter(hasUsableStatus),
+            mergeProgressRows(usable, prevRowsRef, downloadsRef.current),
             speedStateRef,
             prevRowsRef,
           );
-          if (event.payload.length > 0 && snapshot.length === 0) return;
           // Skip the identical-snapshot case before doing any work: a
           // byte-identical payload (idle seed / paused / stalled) needs no
-          // completion scan and no deep compare. Field order is preserved by
-          // the Rust serde output, so the JSON string is a stable fingerprint.
+          // completion scan and no deep compare. The file revision joins the
+          // fingerprint so a structural file-list change is never skipped
+          // even when the summary counters happen to match.
           const sig = snapshot
-            .map((d) => `${d.id}:${d.status.kind}:${d.downloaded}:${d.totalSize}:${d.progress}:${d.downloadSpeed}:${d.uploadSpeed}:${d.peers}:${d.seeds}`)
+            .map((d) => `${d.id}:${d.status.kind}:${d.downloaded}:${d.totalSize}:${d.progress}:${d.downloadSpeed}:${d.uploadSpeed}:${d.peers}:${d.seeds}:${d.filesRevision ?? -1}:${d.files.length}`)
             .join("|");
           if (sig === lastSnapshotSigRef.current) return;
           lastSnapshotSigRef.current = sig;
@@ -987,7 +1034,12 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const list = await invoke<TorrentDownload[]>("torrent_get_all");
-      if (Array.isArray(list)) setDownloads(list);
+      if (Array.isArray(list)) {
+        // Seed the row cache with this full snapshot so subsequent
+        // summary-only progress ticks keep the files it just fetched.
+        prevRowsRef.current = new Map(list.map((row) => [row.id, row]));
+        setDownloads(list);
+      }
     } catch (err) {
       // Engine not initialised yet. Ignore — the next progress event
       // will populate state.

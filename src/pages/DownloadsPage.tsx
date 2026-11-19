@@ -49,6 +49,7 @@ import "../styles/downloads-v2.css";
 import "../styles/download-stats-v2.css";
 import "../styles/download-scheduler-v2.css";
 import "../styles/download-history-v2.css";
+import "../styles/download.css";
 
 export default function DownloadsPage() {
   const { t } = useLanguage();

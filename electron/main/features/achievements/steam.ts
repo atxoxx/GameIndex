@@ -15,7 +15,7 @@
  * Every call goes through `lib/http.ts`, so the shared user-agent, timeout and
  * retry policy (including 429 backoff) apply.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 import type { Achievement, GameAchievementData } from "../../../../src/types/game";
 import { httpText } from "../../lib/http";
 import { getSecret } from "../../lib/secrets";
@@ -285,7 +285,7 @@ export async function fetchSteamSchema(
  * matches against.
  */
 export function parseCommunityAchievements(html: string): Achievement[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const out: Achievement[] = [];
   $("div.achieveRow").each((index, element) => {
     const row = $(element);

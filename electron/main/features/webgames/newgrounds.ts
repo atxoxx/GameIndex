@@ -5,7 +5,8 @@
  * The play URL is the game's own uploads host, extracted from the portal page
  * (see `newgroundsParse.ts` for the escaping quirk).
  */
-import * as cheerio from "cheerio";
+import type { CheerioAPI } from "cheerio";
+import { loadCheerio } from "../../lib/lazyDeps";
 import type {
   WebGameDetail,
   WebGamesFeed,
@@ -77,7 +78,7 @@ export async function fetchNewgroundsGames(rawQuery: unknown): Promise<WebGamesF
   });
 }
 
-function valueAfter($: cheerio.CheerioAPI, label: string): string | null {
+function valueAfter($: CheerioAPI, label: string): string | null {
   let value: string | null = null;
   $("#sidestats dt").each((_, node) => {
     if ($(node).text().trim().toLowerCase() !== label.toLowerCase()) return;
@@ -95,7 +96,7 @@ export async function fetchNewgroundsDetail(rawId: unknown): Promise<WebGameDeta
     const response = await fetchPortalText(url);
     ensureOk(response, "game page");
     const html = response.text;
-    const $ = cheerio.load(html);
+    const $ = (await loadCheerio()).load(html);
 
     const title = $('h2[itemprop="name"]').first().text().trim();
     if (!title) throw new Error("Newgrounds: could not read this game.");

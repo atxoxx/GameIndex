@@ -14,7 +14,8 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import { emit } from "../../ipc";
 import { downloadToFile, httpJson } from "../../lib/http";
 import { isSafeArchiveEntry } from "../emulators/naming";
@@ -220,7 +221,7 @@ async function extractRunnerArchive(archive: string, destination: string): Promi
   if (lower.endsWith(".zip")) {
     let zip: AdmZip;
     try {
-      zip = new AdmZip(archive);
+      zip = createZip(archive);
     } catch (error) {
       throw new Error(
         `Could not read archive ${path.basename(archive)}: ${error instanceof Error ? error.message : String(error)}`,

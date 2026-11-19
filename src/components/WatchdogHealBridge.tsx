@@ -4,7 +4,7 @@
 // deliberate user choice, and "don't ask again" silences a game for
 // good (games the user always quit quickly stay quiet).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, FolderOpen, Terminal, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -38,16 +38,28 @@ export default function WatchdogHealBridge() {
   const { showToast } = useToast();
   const [failure, setFailure] = useState<WatchdogFailure | null>(null);
 
+  // `games` changes on every enrichment/playtime patch. Keep it in a ref so
+  // the IPC subscription is registered once instead of torn down and
+  // re-registered on every library mutation.
+  const gamesRef = useRef(games);
+  gamesRef.current = games;
+
   useEffect(() => {
     const unlisten = listen<WatchdogFailure>("game-failed", (event) => {
       const f = event.payload;
-      if (!shouldSurfaceFailure(f, (id) => games.some((g) => g.id === id))) return;
+      if (
+        !shouldSurfaceFailure(f, (id) =>
+          gamesRef.current.some((g) => g.id === id),
+        )
+      ) {
+        return;
+      }
       setFailure(f);
     });
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [games]);
+  }, []);
 
   const game = failure ? games.find((g) => g.id === failure.gameId) ?? null : null;
   const close = useCallback(() => setFailure(null), []);

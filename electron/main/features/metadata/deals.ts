@@ -5,7 +5,7 @@
  * so the only failure mode is the provider being unreachable; commands throw
  * a short message the Deals page can show.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 
 import { httpJson, httpText } from "../../lib/http";
 import { cached, cacheGet, cacheSet, TTL } from "./cache";
@@ -86,7 +86,7 @@ function parsePrice(raw: string): number | null {
 }
 
 function parseItadDeals(html: string): DealItem[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const deals: DealItem[] = [];
   $("a.deal").each((_index, element) => {
     const deal = $(element);

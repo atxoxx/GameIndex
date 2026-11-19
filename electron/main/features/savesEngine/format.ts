@@ -26,7 +26,8 @@
  * This module is deliberately free of Electron and SQLite imports so the
  * archive logic can be exercised by a plain Node harness.
  */
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -214,7 +215,7 @@ export function parseManifest(raw: string): SaveManifest | null {
 /** Read the manifest entry of a zip archive. */
 export function readZipManifest(archivePath: string): SaveManifest | null {
   try {
-    const zip = new AdmZip(archivePath);
+    const zip = createZip(archivePath);
     const entry = zip.getEntry(MANIFEST_JSON);
     if (!entry || entry.isDirectory) return null;
     return parseManifest(entry.getData().toString("utf8"));
@@ -299,7 +300,7 @@ export function writeSnapshotArchive(
   manifest: SaveManifest,
   entries: PendingEntry[],
 ): void {
-  const zip = new AdmZip();
+  const zip = createZip();
   for (const item of entries) zip.addFile(item.entry, item.data);
   zip.addFile(MANIFEST_JSON, Buffer.from(JSON.stringify(manifest, null, 2), "utf8"));
 
@@ -359,7 +360,7 @@ export async function openSnapshotReader(backup: {
 
   if (stat.isFile()) {
     try {
-      return zipReader(new AdmZip(root));
+      return zipReader(createZip(root));
     } catch {
       return { get: async () => null };
     }
@@ -368,7 +369,7 @@ export async function openSnapshotReader(backup: {
   const legacyZip = path.join(root, LEGACY_ARCHIVE_NAME);
   try {
     if ((await fsp.stat(legacyZip)).isFile()) {
-      return zipReader(new AdmZip(legacyZip));
+      return zipReader(createZip(legacyZip));
     }
   } catch {
     /* legacy directory snapshot */

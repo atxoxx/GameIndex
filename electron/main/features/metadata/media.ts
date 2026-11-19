@@ -7,7 +7,7 @@ import { app } from "electron";
 import fsp from "node:fs/promises";
 import fs from "node:fs";
 import path from "node:path";
-import * as cheerio from "cheerio";
+import { cheerioSync, loadCheerio } from "../../lib/lazyDeps";
 
 import { httpText } from "../../lib/http";
 import { cached, TTL } from "./cache";
@@ -116,7 +116,7 @@ async function launchboxDetailHref(gameName: string): Promise<string | null> {
   );
   if (!search.ok) throw new Error(`LaunchBox search returned HTTP ${search.status}.`);
 
-  const $ = cheerio.load(search.text);
+  const $ = (await loadCheerio()).load(search.text);
   const hrefs: { first?: string; windows?: string } = {};
   $(".games-grid-card").slice(0, 12).each((_index, element) => {
     const card = $(element);
@@ -132,7 +132,7 @@ async function launchboxDetailHref(gameName: string): Promise<string | null> {
 }
 
 function parseLaunchboxImages(html: string): LaunchBoxImageResult[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const results: LaunchBoxImageResult[] = [];
   $("article").each((_index, element) => {
     const article = $(element);

@@ -153,40 +153,86 @@ export function tokenizeSearchQuery(query: string): string[] {
  * twice per game is pure waste. Game objects are replaced (never mutated) on
  * update, so object identity is a safe cache key.
  */
-const searchFieldsCache = new WeakMap<Game, string[]>();
+const searchIndexCache = new WeakMap<Game, GameSearchIndex>();
 
-export function getGameSearchFields(game: Game): string[] {
-  const cached = searchFieldsCache.get(game);
-  if (cached) return cached;
-  const fields = buildGameSearchFields(game);
-  searchFieldsCache.set(game, fields);
-  return fields;
+interface GameSearchIndex {
+  /** Every searchable field, lower-cased (token matching). */
+  fields: string[];
+  /** Display name, lower-cased and trimmed (relevance tiers). */
+  nameLower: string;
+  /** Developer / publisher / genres / tags / themes / collection / franchise. */
+  highFields: string[];
 }
 
-function buildGameSearchFields(game: Game): string[] {
+export function getGameSearchFields(game: Game): string[] {
+  return getGameSearchIndex(game).fields;
+}
+
+function getGameSearchIndex(game: Game): GameSearchIndex {
+  const cached = searchIndexCache.get(game);
+  if (cached) return cached;
+  const index = buildGameSearchIndex(game);
+  searchIndexCache.set(game, index);
+  return index;
+}
+
+function buildGameSearchIndex(game: Game): GameSearchIndex {
   const fields: string[] = [];
+  const highFields: string[] = [];
+
+  const nameLower = gameDisplayName(game).toLowerCase().trim();
   if (game.name) fields.push(game.name.toLowerCase());
-  const displayName = gameDisplayName(game);
-  if (displayName && displayName !== game.name) fields.push(displayName.toLowerCase());
-  if (game.developer) fields.push(game.developer.toLowerCase());
-  if (game.publisher) fields.push(game.publisher.toLowerCase());
-  if (game.description) fields.push(game.description.toLowerCase());
-  if (game.storyline) fields.push(game.storyline.toLowerCase());
-  if (game.collection) fields.push(game.collection.toLowerCase());
-  if (game.franchise) fields.push(game.franchise.toLowerCase());
+  if (nameLower && nameLower !== game.name?.toLowerCase()) fields.push(nameLower);
+  if (game.developer) {
+    fields.push(game.developer.toLowerCase());
+    highFields.push(game.developer.toLowerCase());
+  }
+  if (game.publisher) {
+    fields.push(game.publisher.toLowerCase());
+    highFields.push(game.publisher.toLowerCase());
+  }
+  if (game.description) {
+    fields.push(game.description.toLowerCase());
+  }
+  if (game.storyline) {
+    fields.push(game.storyline.toLowerCase());
+  }
+  if (game.collection) {
+    fields.push(game.collection.toLowerCase());
+    highFields.push(game.collection.toLowerCase());
+  }
+  if (game.franchise) {
+    fields.push(game.franchise.toLowerCase());
+    highFields.push(game.franchise.toLowerCase());
+  }
   if (game.genres) {
-    for (const g of game.genres) if (g) fields.push(g.toLowerCase());
+    for (const g of game.genres) {
+      if (!g) continue;
+      fields.push(g.toLowerCase());
+      highFields.push(g.toLowerCase());
+    }
   }
   // Optional tags field (future-proof; not on current Game type but may exist on raw data)
   const tags = (game as unknown as { tags?: string[] }).tags;
   if (Array.isArray(tags)) {
-    for (const t of tags) if (typeof t === "string" && t) fields.push(t.toLowerCase());
+    for (const t of tags) {
+      if (typeof t !== "string" || !t) continue;
+      fields.push(t.toLowerCase());
+      highFields.push(t.toLowerCase());
+    }
   }
   if (game.themes) {
-    for (const t of game.themes) if (t) fields.push(t.toLowerCase());
+    for (const t of game.themes) {
+      if (!t) continue;
+      fields.push(t.toLowerCase());
+      highFields.push(t.toLowerCase());
+    }
   }
   if (game.alternativeNames) {
-    for (const n of game.alternativeNames) if (n) fields.push(n.toLowerCase());
+    for (const n of game.alternativeNames) {
+      if (!n) continue;
+      fields.push(n.toLowerCase());
+    }
   }
   // Also include gameModes / perspectives as low-weight searchable noise
   if (game.gameModes) {
@@ -195,7 +241,8 @@ function buildGameSearchFields(game: Game): string[] {
   if (game.playerPerspectives) {
     for (const p of game.playerPerspectives) if (p) fields.push(p.toLowerCase());
   }
-  return fields;
+
+  return { fields, nameLower, highFields };
 }
 
 /**
@@ -226,34 +273,17 @@ export function gameMatchesSearchTokens(game: Game, tokens: string[]): boolean {
 export function getSearchRelevanceScore(game: Game, normalizedQuery: string, tokens: string[]): number {
   if (!normalizedQuery || tokens.length === 0) return 0;
   const q = normalizedQuery.toLowerCase().trim();
-  const nameLower = gameDisplayName(game).toLowerCase().trim();
+  const { nameLower, highFields } = getGameSearchIndex(game);
 
   if (nameLower === q) return 100;
   if (q && nameLower.startsWith(q)) return 80;
   if (q && nameLower.includes(q)) return 60;
   if (tokens.length > 0 && tokens.every((t) => nameLower.includes(t))) return 50;
 
-  // Metadata tiering
-  const highFields: string[] = [];
-  const lowFields: string[] = [];
-  if (game.developer) highFields.push(game.developer.toLowerCase());
-  if (game.publisher) highFields.push(game.publisher.toLowerCase());
-  if (game.genres) for (const g of game.genres) if (g) highFields.push(g.toLowerCase());
-  const tags = (game as unknown as { tags?: string[] }).tags;
-  if (Array.isArray(tags)) for (const t of tags) if (typeof t === "string" && t) highFields.push(t.toLowerCase());
-  if (game.themes) for (const t of game.themes) if (t) highFields.push(t.toLowerCase());
-  if (game.collection) highFields.push(game.collection.toLowerCase());
-  if (game.franchise) highFields.push(game.franchise.toLowerCase());
-
-  if (game.description) lowFields.push(game.description.toLowerCase());
-  if (game.storyline) lowFields.push(game.storyline.toLowerCase());
-  if (game.alternativeNames) for (const n of game.alternativeNames) if (n) lowFields.push(n.toLowerCase());
-
   // Determine if all tokens are satisfied by high-value fields
   const allInHigh = tokens.every((tok) => highFields.some((f) => f.includes(tok)));
   if (allInHigh && highFields.length > 0) return 30;
   // Otherwise it's a low metadata match (still filtered, so must be somewhere)
-  // Verify at least low fields contain tokens, else fallback to 20
   return 20;
 }
 

@@ -1,9 +1,9 @@
 /** Text / title helpers shared by the metadata providers. */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 
 /** Decode the HTML entities that show up in scraped titles and snippets. */
 export function decodeEntities(input: string): string {
-  return cheerio.load(`<span>${input}</span>`)("span").text();
+  return cheerioSync().load(`<span>${input}</span>`)("span").text();
 }
 
 /** Collapse whitespace and trim. */
@@ -14,7 +14,7 @@ export function collapse(input: string): string {
 /** Strip tags from an HTML fragment and collapse whitespace. */
 export function htmlToText(html: string): string {
   if (!html) return "";
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   $("script, style, noscript").remove();
   return collapse($.root().text());
 }

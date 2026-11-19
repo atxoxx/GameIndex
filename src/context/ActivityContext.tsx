@@ -623,21 +623,23 @@ function computeStats(sessions: GameSession[], games: Game[]): ActivityStats {
     }
   });
 
+  const gameById = new Map(games.map((game) => [game.id, game]));
+
   // Most played game
   let mostPlayedGame = "-";
   let mostPlayedGameTimeMin = 0;
   gameTotals.forEach((entry, gameId) => {
     if (entry.minutes > mostPlayedGameTimeMin) {
       mostPlayedGameTimeMin = entry.minutes;
-      mostPlayedGame = games.find((g) => g.id === gameId)?.name ?? entry.name;
+      mostPlayedGame = gameById.get(gameId)?.name ?? entry.name;
     }
   });
 
-  // Top played games — ranked by total playtime, with session counts
+  // Top played games - ranked by total playtime, with session counts
   const topGames = Array.from(gameTotals.entries())
     .map(([gameId, entry]) => ({
       gameId,
-      gameName: games.find((g) => g.id === gameId)?.name ?? entry.name,
+      gameName: gameById.get(gameId)?.name ?? entry.name,
       minutes: entry.minutes,
       sessions: entry.sessions,
     }))
@@ -701,17 +703,18 @@ function computeStats(sessions: GameSession[], games: Game[]): ActivityStats {
 
   // ─── Real genre & platform breakdown from GameContext ────────────────────
 
-  // Pre-compute per-game playtime for efficient lookups
-  const sessionGameIds = [...new Set(sessions.map((s) => s.gameId))];
+  // Pre-compute per-game playtime in one pass (the previous per-id
+  // `sessions.filter` was O(sessions × games)).
   const gameIdToMinutes = new Map<string, number>();
-  for (const gid of sessionGameIds) {
-    gameIdToMinutes.set(gid, sessions.filter((s) => s.gameId === gid).reduce((sum, s) => sum + s.durationMin, 0));
+  for (const s of sessions) {
+    gameIdToMinutes.set(s.gameId, (gameIdToMinutes.get(s.gameId) ?? 0) + s.durationMin);
   }
+  const sessionGameIds = [...gameIdToMinutes.keys()];
 
-  // Genre breakdown — aggregate playtime by real game genres (no mock fallback)
+  // Genre breakdown - aggregate playtime by real game genres (no mock fallback)
   const genreMap = new Map<string, number>();
   for (const gid of sessionGameIds) {
-    const game = games.find((g) => g.id === gid);
+    const game = gameById.get(gid);
     const gMins = gameIdToMinutes.get(gid) || 0;
     if (game?.genres && game.genres.length > 0) {
       for (const genre of game.genres) {
@@ -727,7 +730,7 @@ function computeStats(sessions: GameSession[], games: Game[]): ActivityStats {
   // Platform breakdown — aggregate playtime by real game platforms
   const platformMap = new Map<string, number>();
   for (const gid of sessionGameIds) {
-    const game = games.find((g) => g.id === gid);
+    const game = gameById.get(gid);
     if (game) {
       const platMins = gameIdToMinutes.get(gid) || 0;
       platformMap.set(game.platform, (platformMap.get(game.platform) || 0) + platMins);

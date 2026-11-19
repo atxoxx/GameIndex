@@ -13,7 +13,7 @@
  * Domains whose tables do not exist in this build are skipped, never guessed
  * into another table.
  */
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { userDataPath } from "../../lib/paths";

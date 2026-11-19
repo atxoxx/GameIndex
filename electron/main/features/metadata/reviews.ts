@@ -6,7 +6,7 @@
  * Metacritic score summary is what `useMetacriticScore` renders; reviews are
  * what `fetch_external_reviews` returns.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync, loadCheerio } from "../../lib/lazyDeps";
 
 import { getSecret } from "../../lib/secrets";
 import { httpJson, httpText } from "../../lib/http";
@@ -57,7 +57,7 @@ async function resolveGameUrl(
     { timeoutMs: 15_000, retries: 1 },
   );
   if (!search.ok) return directUrl;
-  const $ = cheerio.load(search.text);
+  const $ = (await loadCheerio()).load(search.text);
   for (const anchor of $("a.result__a").toArray()) {
     let href = $(anchor).attr("href") ?? "";
     if (!href) continue;
@@ -69,7 +69,7 @@ async function resolveGameUrl(
 }
 
 function parseMetacriticScores(html: string, url: string): MetacriticScore {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const summary: MetacriticScore = { url };
   $("[data-testid='global-score-wrapper']").each((_index, element) => {
     const wrapper = $(element);
@@ -243,7 +243,7 @@ async function fetchOpenCriticHtmlReviews(gameName: string): Promise<SteamReview
       : " — set OPENCRITIC_RAPIDAPI_KEY for reliable results";
     throw new Error(`OpenCritic returned HTTP ${response.status}${hint}.`);
   }
-  const $ = cheerio.load(response.text);
+  const $ = (await loadCheerio()).load(response.text);
   const reviews: SteamReviewShape[] = [];
   $("app-review-card").each((_index, element) => {
     const card = $(element);
@@ -275,7 +275,7 @@ export async function fetchMetacriticReviews(gameName: string): Promise<SteamRev
     retries: 1,
   });
   if (!response.ok) throw new Error(`Metacritic returned HTTP ${response.status}.`);
-  const $ = cheerio.load(response.text);
+  const $ = (await loadCheerio()).load(response.text);
   const reviews: SteamReviewShape[] = [];
   $(
     "[data-testid='review-card'], .c-reviews-container--multi-column > div, .review.user_review",

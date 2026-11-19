@@ -16,7 +16,8 @@
  * rejected up front with an actionable message instead of pretending the
  * archive was extracted — this build has no 7-Zip decoder.
  */
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -124,7 +125,7 @@ export async function extractArchive(
   }
   let zip: AdmZip;
   try {
-    zip = new AdmZip(archive);
+    zip = createZip(archive);
   } catch (error) {
     throw new Error(
       `Could not read archive ${archive}: ${error instanceof Error ? error.message : String(error)}`,

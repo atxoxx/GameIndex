@@ -9,6 +9,20 @@
      render white dropdowns. Light theme overrides this in themes.css. */
   color-scheme: dark;
 
+  /* Brand tints (fixed across every theme). These are shared by settings
+     integration tiles, store cards, downloads, achievements and web links,
+     so they live in the global token sheet rather than settings.css. */
+  --brand-steam: #66c0f4;
+  --brand-epic: #e6e6e6;
+  --brand-humble: #1fb6a6;
+  --brand-uplay: #00aae4;
+  --brand-gog: #86328a;
+  --brand-rockstar: #ffd344;
+  --brand-battlenet: #4381c3;
+  --brand-ea: #ff4747;
+  --brand-xbox: #107c10;
+  --brand-itch: #fa5c5c;
+
   /* ── Font Stack System ─────────────────────────────────────────────
      Outfit (display) + Plus Jakarta Sans (body) — single source of truth.
      Fallback metric: size-adjust:97% to keep Inter fallback close (see index.html font-display:swap).

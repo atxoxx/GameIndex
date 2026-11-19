@@ -831,4 +831,10 @@ html[data-game-accent] .window-controls-btn:active {
   -webkit-backdrop-filter: none;
 }
 
+/* Frameless window drag region: the Settings button must stay clickable
+   even before the settings stylesheet loads. */
+.topnav-btn-settings {
+  -webkit-app-region: no-drag;
+}
+
 

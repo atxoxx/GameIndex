@@ -47,6 +47,7 @@ import { useSizeUnit } from "../hooks/useSizeUnit";
 import { useSpeedUnit } from "../hooks/useSpeedUnit";
 import { useLanguage } from "../context/LanguageContext";
 import { ConfirmModal } from "./ui";
+import "../styles/download.css";
 
 import React from "react";
 import {

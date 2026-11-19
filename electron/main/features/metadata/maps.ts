@@ -8,7 +8,7 @@
  * matched locally, so opening the Map tab costs no provider request when the
  * catalogue is warm.
  */
-import * as cheerio from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 
 import { httpText } from "../../lib/http";
 import { cacheGet, cacheSet, TTL } from "./cache";
@@ -457,7 +457,7 @@ function parseGameMappersSitemap(xml: string): IndexedGame[] {
 }
 
 function parseWandMaps(html: string): IndexedGame[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const out: IndexedGame[] = [];
   const seen = new Set<string>();
   $("a[href^='/maps/']").each((_index, element) => {
@@ -472,7 +472,7 @@ function parseWandMaps(html: string): IndexedGame[] {
 }
 
 function parseWandSubmaps(html: string, baseUrl: string): MapSourceMap[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const base = baseUrl.replace(/\/+$/, "");
   const out: MapSourceMap[] = [];
   const seen = new Set<string>();
@@ -527,7 +527,7 @@ function cleanGamemapsComTitle(text: string): string | null {
 }
 
 function parseGamemapsComHome(html: string): IndexedGame[] {
-  const $ = cheerio.load(html);
+  const $ = cheerioSync().load(html);
   const out: IndexedGame[] = [];
   const seen = new Set<string>();
   const add = (title: string | null, url: string) => {

@@ -4,7 +4,7 @@
  * Kept free of Electron/network imports so it can be unit-tested against a
  * fixture. `catalog.ts` owns fetching, caching and the offline fallback.
  */
-import { load } from "cheerio";
+import { cheerioSync } from "../../lib/lazyDeps";
 
 import { PORTS_SOURCE_URL, type PortSourceProject } from "../../../../src/types/port";
 
@@ -32,7 +32,7 @@ function linkKind(url: string): "github" | "gitlab" | "website" {
  * The wiki emits one table per platform and occasional `h1` group headings.
  */
 export function parsePortsHtml(html: string): PortSourceProject[] {
-  const $ = load(html);
+  const $ = cheerioSync().load(html);
   const root = $(".mw-parser-output").length ? $(".mw-parser-output") : $("body");
   const projects: PortSourceProject[] = [];
   const seen = new Set<string>();

@@ -83,6 +83,7 @@ import { parseQuery } from "./searchQuery";
 import { compareVersions, parseVersionFromTitle } from "../../utils/gameVersions";
 import { thumbVariantUrl } from "../../utils/artworkUrl";
 import { rankByRecommendation, recommendationScore } from "./ranking";
+import "../../styles/download.css";
 import { useSourceReliability } from "./useSourceReliability";
 import {
   DEFAULT_FILTERS,

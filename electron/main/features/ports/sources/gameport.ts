@@ -11,7 +11,8 @@
  * Enrichment fetches one page per project (~7.1K), which is why the crawl uses a
  * small pool and tolerates a slice of failures instead of dropping rows.
  */
-import { load, type CheerioAPI } from "cheerio";
+import type { CheerioAPI } from "cheerio";
+import { cheerioSync } from "../../../lib/lazyDeps";
 
 import type { PortLink, PortSourceProject } from "../../../../../src/types/port";
 import { httpText } from "../../../lib/http";
@@ -129,7 +130,7 @@ function normalizeStatus(text: string): string {
  * is kept in `gamesText`, so a description cannot leak in as a game name.
  */
 export function parseGameportList(html: string): RawGameportCard[] {
-  const $ = load(html);
+  const $ = cheerioSync().load(html);
   const cards: RawGameportCard[] = [];
   const seen = new Set<string>();
 
@@ -236,7 +237,7 @@ function projectFromCard(card: RawGameportCard): PortSourceProject {
  * because dropping the row would lose its repo/stars/rating entirely.
  */
 export function parseGameportDetail(html: string, card: RawGameportCard): PortSourceProject {
-  const $ = load(html);
+  const $ = cheerioSync().load(html);
   const header = $("main header").first();
 
   const title = cleanText(header.find("h1").first().text()) || card.title;

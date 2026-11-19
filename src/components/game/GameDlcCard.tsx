@@ -5,6 +5,7 @@ import type { SteamGameDlcsResult } from "../../types/steam";
 import { useLanguage } from "../../context/LanguageContext";
 import { steamCodeForUi } from "../../i18n/languages";
 import { IconDlc, IconFamily } from "./icons";
+import "../../styles/dlc.css";
 import { Button } from "../ui";
 
 interface GameDlcCardProps {

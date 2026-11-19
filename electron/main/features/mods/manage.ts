@@ -9,7 +9,8 @@
  * Every operation that mutates disk leaves a backup under
  * `<userData>/mod-backups/<gameId>/` and an entry in `<userData>/mod-journal/`.
  */
-import AdmZip from "adm-zip";
+import type AdmZip from "adm-zip";
+import { createZip } from "../../lib/lazyDeps";
 import fs from "node:fs";
 import path from "node:path";
 import { userDataPath } from "../../lib/paths";
@@ -450,7 +451,7 @@ export async function installArchive(archivePath: string, destination: string): 
   try {
     let zip: AdmZip;
     try {
-      zip = new AdmZip(archivePath);
+      zip = createZip(archivePath);
     } catch (error) {
       throw new Error(`archive_read: ${error instanceof Error ? error.message : String(error)}`);
     }

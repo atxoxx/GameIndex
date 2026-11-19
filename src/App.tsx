@@ -60,7 +60,7 @@ import AppNavigationBridge from "./components/AppNavigationBridge";
 import { LandingRedirect } from "./components/LandingRedirect";
 import AppContextMenu from "./components/AppContextMenu";
 import GamePopoutBridge from "./components/GamePopoutBridge";
-import Splashscreen from "./components/Splashscreen";
+const Splashscreen = lazy(() => import("./components/Splashscreen"));
 import LaunchSplashBridge from "./components/LaunchSplashBridge";
 import WindowReveal from "./components/WindowReveal";
 import { AdaptiveThemeSync } from "./components/AdaptiveThemeSync";
@@ -246,7 +246,11 @@ function AppShell() {
  */
 function InlineSplashFallback() {
   const { inline } = useSplash();
-  return inline ? <Splashscreen /> : null;
+  return inline ? (
+    <Suspense fallback={null}>
+      <Splashscreen />
+    </Suspense>
+  ) : null;
 }
 
 function App() {
