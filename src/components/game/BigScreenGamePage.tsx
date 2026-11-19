@@ -18,6 +18,7 @@ import XboxDetail from "../bigscreen/layouts/detail/XboxDetail";
 import SteamDetail from "../bigscreen/layouts/detail/SteamDetail";
 import PlayStationDetail from "../bigscreen/layouts/detail/PlayStationDetail";
 import SwitchDetail from "../bigscreen/layouts/detail/SwitchDetail";
+import HandheldDetail from "../bigscreen/layouts/detail/HandheldDetail";
 
 export default function BigScreenGamePage() {
   const { gameId } = useParams<{ gameId: string }>();
@@ -50,6 +51,8 @@ export default function BigScreenGamePage() {
       return <PlayStationDetail game={game} />;
     case "switch":
       return <SwitchDetail game={game} />;
+    case "handheld":
+      return <HandheldDetail game={game} />;
     case "gameindex":
     default:
       return <GameIndexDetail game={game} />;

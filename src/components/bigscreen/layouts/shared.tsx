@@ -16,6 +16,7 @@ import {
 import type { Game } from "../../../types/game";
 import { gameDisplayName } from "../../../types/game";
 import { useFocusable } from "../../../hooks/useFocusable";
+import { useLongPress } from "../../../hooks/bigscreen/useLongPress";
 import { useGameCardArt } from "../../../hooks/useGameCardArt";
 import { useRunningIds } from "../../../context/GameContext";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -35,6 +36,11 @@ export interface GameTileProps {
   minimal?: boolean;
   /** Index inside its grid, used for a staggered entrance. */
   index?: number;
+  /**
+   * Press-and-hold (touch) action, usually the game action sheet. When
+   * omitted the tile only reacts to click / controller activation.
+   */
+  onLongPress?: (game: Game) => void;
 }
 
 /**
@@ -49,6 +55,7 @@ export function GameTile({
   autoFocus = false,
   minimal = false,
   index = 0,
+  onLongPress,
 }: GameTileProps) {
   const runningIds = useRunningIds();
   const { t } = useLanguage();
@@ -56,7 +63,22 @@ export function GameTile({
   const [focused, setFocused] = useState(false);
   const isRunning = runningIds.includes(game.id);
 
-  const focusable = useFocusable(() => onSelect(game));
+  const longPress = useLongPress({
+    onLongPress: () => onLongPress?.(game),
+    disabled: !onLongPress,
+  });
+
+  // A long press usually emits a trailing click. Swallow exactly that
+  // click so the sheet does not immediately trigger the card's primary
+  // action (open the game page). Keyboard/controller activation never
+  // sets the flag and keeps working unchanged.
+  const focusable = useFocusable(() => {
+    if (longPress.longPressFired.current) {
+      longPress.longPressFired.current = false;
+      return;
+    }
+    onSelect(game);
+  });
   const { staticPosterUrl, displayUrl, animatedPosterUrl, handleError } =
     useGameCardArt({
       game,
@@ -78,6 +100,7 @@ export function GameTile({
       data-bs-autofocus={autoFocus ? "true" : undefined}
       style={index ? { ["--bst-index" as string]: index } : undefined}
       {...focusable}
+      {...(onLongPress ? longPress.handlers : {})}
       role="link"
       aria-label={gameDisplayName(game)}
       onMouseEnter={() => setHovered(true)}
@@ -155,6 +178,8 @@ export interface GameShelfProps {
   /** Grid-like wrap instead of a horizontal rail (Switch home). */
   wrap?: boolean;
   className?: string;
+  /** Forwarded to every tile's press-and-hold action. */
+  onLongPress?: (game: Game) => void;
 }
 
 /**
@@ -174,6 +199,7 @@ export function GameShelf({
   autoFocusFirst = false,
   wrap = false,
   className,
+  onLongPress,
 }: GameShelfProps) {
   const { t } = useLanguage();
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -228,6 +254,7 @@ export function GameShelf({
             onSelect={onSelect}
             autoFocus={autoFocusFirst && index === 0}
             index={index}
+            onLongPress={onLongPress}
           />
         ))}
       </div>

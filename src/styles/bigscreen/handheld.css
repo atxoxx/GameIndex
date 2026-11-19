@@ -1,0 +1,974 @@
+/* ============================================================
+   Big Screen — Handheld (Steam Deck) layout
+   ============================================================
+   Sixth interface preset (`data-layout="handheld"`): a SteamOS-style
+   bottom dock plus the deck compositions (home / library / detail).
+   Everything is scoped to `.bs-shell[data-layout="handheld"]`, except
+   the action sheet (all Big Screen layouts) and the opt-in
+   performance block (`[data-bigscreen-perf="low"]`).
+
+   Size tiers; 1rem = 16px:
+     800p  — 1280x800, the Deck's own panel: dock 64px (4rem), dock
+             icons 24px, labels 12px, gutter 16px, card gap 12px,
+             touch targets 44px, library grid 3 columns.
+     1080p — from 1600px wide: dock 72px (4.5rem), dock icons 28px,
+             labels 14px, gutter 24px, card gap 16px, touch targets
+             48px, library grid 4 columns.
+
+   All colour comes from tokens; no palette is introduced here.
+   ============================================================ */
+
+/* ============================================================
+   Layout tokens — dock height, gutters, card metrics
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] {
+  /* The dock owns the bottom edge; the footer legend is folded away. */
+  --bs-nav-h: 4rem; /* 64px */
+  --bs-gutter: clamp(1rem, 1.25vw, 1.5rem); /* 16px → 24px */
+  --bs-card-gap: clamp(0.75rem, 1vw, 1rem); /* 12px → 16px */
+  --bs-card-aspect: 16 / 9;
+  --bs-card-min: 11rem;
+  --bs-card-radius: var(--bs-radius-md);
+  --bs-card-lift: 1.015;
+  --bs-dur: 140ms;
+  /* Content margins for the spatial engine / page scroll. The footer is
+     hidden below, so the safe area is just the dock (plus the Deck's
+     hardware inset on portaled screens). */
+  --bs-safe-top: calc(var(--bs-topbar-h) + 0.5rem);
+  --bs-safe-bottom: calc(
+    var(--bs-nav-h) + 0.5rem + env(safe-area-inset-bottom, 0px)
+  );
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] {
+    --bs-nav-h: 4.5rem; /* 72px */
+    --bs-gutter: 1.5rem; /* 24px */
+    --bs-card-gap: 1rem; /* 16px */
+    --bs-card-lift: 1.02;
+  }
+}
+
+/* ============================================================
+   Bottom dock (section navigation)
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] .bs-footer {
+  display: none;
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav {
+  justify-content: center;
+  min-height: var(--bs-nav-h);
+  padding: 0.3rem clamp(0.75rem, 1.5vw, 1.5rem);
+  /* The dock sits on the hardware edge: keep the home indicator clear. */
+  padding-bottom: calc(0.3rem + env(safe-area-inset-bottom, 0px));
+  background: color-mix(in srgb, var(--bs-bg) 96%, var(--bs-text) 4%);
+  border-top: 1px solid var(--bs-border);
+  border-bottom: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-track {
+  justify-content: center;
+  gap: clamp(0.15rem, 0.6vw, 0.4rem);
+  padding: 0.1rem;
+  overflow: visible;
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-item {
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 4.5rem;
+  min-height: 2.75rem; /* 44px touch target */
+  padding: 0.25rem 0.6rem;
+  border: 2px solid transparent;
+  border-radius: var(--bs-radius-sm);
+  background: transparent;
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-icon {
+  width: 1.5rem; /* 24px */
+  height: 1.5rem;
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bs-nav-item {
+    min-height: 3rem; /* 48px */
+  }
+
+  .bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-icon {
+    width: 1.75rem; /* 28px */
+    height: 1.75rem;
+  }
+}
+
+/* Labels are part of the dock, never a hover/focus reveal. The 1080p
+   step raises them to 14px. */
+.bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-label {
+  max-width: 6rem;
+  opacity: 1;
+  font-size: 0.75rem; /* 12px */
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--bs-text-dim);
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-label {
+    font-size: 0.875rem; /* 14px */
+  }
+}
+
+/* `data-nav-labels="always"` (set by BigScreenNav for this preset)
+   guarantees labels even if the user later switches nav visibility to
+   compact. The second selector out-ranks the shell's compact collapse. */
+.bs-shell[data-layout="handheld"]
+  .bs-nav[data-nav-labels="always"]
+  .bs-nav-item
+  .bs-nav-label,
+.bs-shell[data-layout="handheld"][data-nav-mode="compact"]
+  .bs-nav[data-nav-labels="always"]
+  .bs-nav-item:not([data-active])
+  .bs-nav-label {
+  max-width: 6rem;
+  opacity: 1;
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-item[data-active] {
+  color: var(--bs-text);
+  background: var(--bs-brand-soft);
+  border-color: var(--bs-brand-line);
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-item[data-active] .bs-nav-label {
+  color: var(--bs-text);
+  font-weight: var(--bs-weight-bold);
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-item[data-active]::after {
+  left: 42%;
+  right: 42%;
+  bottom: 0.2rem;
+  height: 0.12rem;
+  background: var(--bs-selection);
+}
+
+.bs-shell[data-layout="handheld"] .bs-nav-dock-mark {
+  display: none;
+}
+
+/* ============================================================
+   Touch targets — 44px at 800p, 48px from 1080p
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] .bst-btn,
+.bs-shell[data-layout="handheld"] .bstd-back,
+.bs-shell[data-layout="handheld"] .bsh-quick-tile,
+.bs-shell[data-layout="handheld"] .bst-filter-chip,
+.bs-shell[data-layout="handheld"] .bst-filter-option,
+.bs-shell[data-layout="handheld"] .bst-filter-search,
+.bs-shell[data-layout="handheld"] .setting-cycle-btn,
+.bs-shell[data-layout="handheld"] .bsh-lib-filters button,
+.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav-tab {
+  min-height: 2.75rem; /* 44px */
+}
+
+.bs-shell[data-layout="handheld"] .bs-utility,
+.bs-shell[data-layout="handheld"] .bs-quick-close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bst-btn,
+  .bs-shell[data-layout="handheld"] .bstd-back,
+  .bs-shell[data-layout="handheld"] .bsh-quick-tile,
+  .bs-shell[data-layout="handheld"] .bst-filter-chip,
+  .bs-shell[data-layout="handheld"] .bst-filter-option,
+  .bs-shell[data-layout="handheld"] .bst-filter-search,
+  .bs-shell[data-layout="handheld"] .setting-cycle-btn,
+  .bs-shell[data-layout="handheld"] .bsh-lib-filters button,
+  .bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav-tab {
+    min-height: 3rem; /* 48px */
+  }
+
+  .bs-shell[data-layout="handheld"] .bs-utility,
+  .bs-shell[data-layout="handheld"] .bs-quick-close {
+    min-width: 3rem;
+    min-height: 3rem;
+  }
+}
+
+/* ============================================================
+   Home — deck composition
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] .bsh-home {
+  gap: var(--bs-space-3);
+  padding: var(--bs-space-3) var(--bs-gutter) var(--bs-space-5);
+  background: var(--bs-bg);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  grid-template-areas:
+    "art copy"
+    "art actions";
+  align-items: center;
+  column-gap: var(--bs-space-4);
+  row-gap: var(--bs-space-2);
+  padding: var(--bs-space-3) var(--bs-space-4);
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-lg);
+  background: var(--bs-surface-1);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-art {
+  grid-area: art;
+  align-self: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--bs-radius-md);
+  overflow: hidden;
+  background: var(--bs-surface-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-art img,
+.bs-shell[data-layout="handheld"] .bsh-selected-art img,
+.bs-shell[data-layout="handheld"] .bsh-detail-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-copy {
+  grid-area: copy;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-copy h2 {
+  margin: 0;
+  font-size: var(--bs-title-sm);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-meta,
+.bs-shell[data-layout="handheld"] .bsh-selected-meta {
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-xs);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-copy p {
+  margin: 0;
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-sm);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-actions {
+  grid-area: actions;
+  min-width: 0;
+}
+
+/* The shared action pair keeps its gap but loses the hero margin. */
+.bs-shell[data-layout="handheld"] .bsh-hero-actions .bst-hero-actions {
+  margin: 0;
+  gap: var(--bs-space-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-hero-actions .bst-btn {
+  padding: 0 var(--bs-space-4);
+  font-size: var(--bs-text-sm);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-3);
+  min-width: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-shelves .bst-shelf-track {
+  gap: var(--bs-card-gap);
+  padding: 0.15rem 0.15rem 0.35rem;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-shelves .bst-tile[data-tile="wide"] {
+  --bst-tile-w: clamp(11rem, 14vw, 16rem);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-quick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--bs-card-gap);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-quick-tile {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--bs-space-2);
+  padding: 0 var(--bs-space-3);
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface-1);
+  color: var(--bs-text);
+  font: inherit;
+  font-size: var(--bs-text-sm);
+  font-weight: var(--bs-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-quick-tile svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--bs-brand-strong);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-quick-tile:hover {
+  background: var(--bs-surface-2);
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bsh-hero {
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+    padding: var(--bs-space-4);
+  }
+}
+
+/* ============================================================
+   Library — deck composition
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] .bsh-library {
+  padding: 0 var(--bs-gutter) var(--bs-space-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem var(--bs-space-3);
+  min-width: 0;
+  padding: var(--bs-space-2) 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-head h1 {
+  margin: 0;
+  min-width: 0;
+  font-size: clamp(1.2rem, 1.6vw, 1.55rem);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-count {
+  color: var(--bs-text-faint);
+  font-size: var(--bs-text-xs);
+  white-space: nowrap;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-filters {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+  padding: 0.1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+/* 800p needs its own row: five filter buttons plus a title do not fit
+   a 1280/1440 wide frame without shrinking the targets. */
+@media (max-width: 1599px) {
+  .bs-shell[data-layout="handheld"] .bsh-lib-filters {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-filters::-webkit-scrollbar {
+  height: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-filters .bst-filters {
+  flex-wrap: nowrap;
+  gap: var(--bs-space-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-lib-filters .bst-filter-chip {
+  padding: 0 var(--bs-space-3);
+  white-space: nowrap;
+}
+
+/* Focused-card strip: art, title, actions on one line. */
+.bs-shell[data-layout="handheld"] .bsh-selected {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--bs-space-3);
+  margin-bottom: var(--bs-space-3);
+  padding: var(--bs-space-2) var(--bs-space-3);
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface-1);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-selected-art {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--bs-radius-sm);
+  overflow: hidden;
+  background: var(--bs-surface-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-selected-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-selected-copy h2 {
+  margin: 0;
+  font-size: var(--bs-text-md);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-selected-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-selected-actions .bst-hero-actions {
+  margin: 0;
+  gap: var(--bs-space-2);
+  flex-wrap: nowrap;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-selected-actions .bst-btn {
+  padding: 0 var(--bs-space-3);
+  font-size: var(--bs-text-sm);
+}
+
+/* The scroll container (`.bst-grid-scroll`) carries `.bsh-grid`; the
+   inner `.bst-grid` owns the columns. Three up at 800p so exactly two
+   rows sit above the dock. */
+.bs-shell[data-layout="handheld"] .bsh-grid {
+  min-height: 0;
+  padding-top: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-grid .bst-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--bs-card-gap);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-grid .bst-tile {
+  width: 100%;
+  border-radius: var(--bs-radius-md);
+  aspect-ratio: 16 / 9;
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bsh-grid .bst-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ============================================================
+   Detail — deck composition
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] .bsh-detail {
+  padding: 0 var(--bs-gutter) var(--bs-space-3);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 9rem) minmax(0, 1fr);
+  grid-template-areas: "back art copy";
+  align-items: start;
+  gap: var(--bs-space-3);
+  padding: var(--bs-space-2) 0 var(--bs-space-3);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-head > .bstd-back {
+  grid-area: back;
+  align-self: start;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-art {
+  grid-area: art;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--bs-radius-md);
+  overflow: hidden;
+  background: var(--bs-surface-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-copy {
+  grid-area: copy;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-copy h1 {
+  margin: 0;
+  font-size: var(--bs-title-md);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-copy p {
+  margin: 0;
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-sm);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-actions .bstd-actions {
+  margin-top: var(--bs-space-2);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-actions .bstd-actions::-webkit-scrollbar {
+  height: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-facts {
+  padding: var(--bs-space-2) 0;
+  border-top: 1px solid var(--bs-border-soft);
+  border-bottom: 1px solid var(--bs-border-soft);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-facts .bstd-facts {
+  gap: var(--bs-space-5);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-tabs {
+  padding-top: var(--bs-space-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav {
+  position: static;
+  justify-content: flex-start;
+  padding: 0 0 var(--bs-space-2);
+  border-bottom: 1px solid var(--bs-border-soft);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav::-webkit-scrollbar {
+  height: 0;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav[data-variant="segments"] {
+  padding: 0 0 var(--bs-space-2);
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav-tab {
+  padding: 0 var(--bs-space-3);
+  white-space: nowrap;
+}
+
+.bs-shell[data-layout="handheld"] .bsh-detail-panels {
+  min-height: 0;
+  padding-top: var(--bs-space-3);
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bsh-detail-head {
+    grid-template-columns: auto minmax(0, 13rem) minmax(0, 1fr);
+  }
+}
+
+/* ============================================================
+   Cards — landscape tiles, flat hover, strong focus
+   ============================================================ */
+
+.bs-shell[data-layout="handheld"] .bst-tile {
+  border-radius: var(--bs-radius-md);
+  aspect-ratio: 16 / 9;
+  transform: none;
+}
+
+.bs-shell[data-layout="handheld"] .bst-tile:hover {
+  transform: none;
+}
+
+.bs-shell[data-layout="handheld"] .bst-tile[data-focused="true"],
+.bs-shell[data-layout="handheld"] .bst-tile:focus-visible {
+  outline: 3px solid var(--bs-accent);
+  outline-offset: 2px;
+  box-shadow: var(--bs-focus-glow);
+  transform: scale(var(--bs-card-lift, 1.015));
+  z-index: 3;
+}
+
+/* Touch screens get no mouse-only lift or elevation. */
+@media (hover: none) {
+  .bs-shell[data-layout="handheld"] .bst-tile:hover,
+  .bs-shell[data-layout="handheld"] .bigscreen-game-card:hover,
+  .bs-shell[data-layout="handheld"] .bsh-quick-tile:hover,
+  .bs-shell[data-layout="handheld"] .bigscreen-system-tile:hover {
+    transform: none;
+    box-shadow: none;
+  }
+}
+
+/* ============================================================
+   Touch parity — nothing may be hover-only
+   ============================================================ */
+
+/* Action rows and card copy that the TV shell reveals on hover stay
+   visible at rest on the Deck. */
+.bs-shell[data-layout="handheld"] .bst-hero-actions,
+.bs-shell[data-layout="handheld"] .bstd-actions,
+.bs-shell[data-layout="handheld"] .bigscreen-game-card-body,
+.bs-shell[data-layout="handheld"] .bigscreen-store-card-rating {
+  opacity: 1;
+}
+
+/* List and setting rows grow to a 44px finger target. */
+.bs-shell[data-layout="handheld"] .bigscreen-system-menu-item,
+.bs-shell[data-layout="handheld"] .bigscreen-system-tile,
+.bs-shell[data-layout="handheld"] .bigscreen-system-section-view .setting-cycle-btn,
+.bs-shell[data-layout="handheld"] .system-setting-row {
+  min-height: 2.75rem;
+}
+
+.bs-shell[data-layout="handheld"] .bigscreen-system-menu-item {
+  padding: var(--bs-space-2) var(--bs-space-3);
+}
+
+.bs-shell[data-layout="handheld"] .system-setting-row {
+  padding: var(--bs-space-3) var(--bs-space-4);
+}
+
+@media (min-width: 1600px) {
+  .bs-shell[data-layout="handheld"] .bigscreen-system-menu-item,
+  .bs-shell[data-layout="handheld"] .bigscreen-system-tile,
+  .bs-shell[data-layout="handheld"] .system-setting-row {
+    min-height: 3rem;
+  }
+}
+
+/* ============================================================
+   Performance mode (`[data-bigscreen-perf="low"]`)
+   ============================================================
+   Opt-in for low-powered handhelds and works with or without this
+   layout. Drops glass and motion while keeping borders and the focus
+   ring, so navigation stays legible.
+   ============================================================ */
+
+[data-bigscreen-perf="low"] .bs-topbar,
+[data-bigscreen-perf="low"] .bs-nav,
+[data-bigscreen-perf="low"] .bs-guide,
+[data-bigscreen-perf="low"] .bs-quick,
+[data-bigscreen-perf="low"] .bs-quick-settings,
+[data-bigscreen-perf="low"] .bs-modal,
+[data-bigscreen-perf="low"] .bs-guide-scrim,
+[data-bigscreen-perf="low"] .bs-quick-scrim,
+[data-bigscreen-perf="low"] .bst-btn--ghost,
+[data-bigscreen-perf="low"] .bst-tile-art,
+[data-bigscreen-perf="low"] .bigscreen-store-card-rating,
+[data-bigscreen-perf="low"] .bs-actionsheet__backdrop,
+[data-bigscreen-perf="low"] .bs-actionsheet__sheet {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-bigscreen-perf="low"] .bs-topbar {
+  background: color-mix(in srgb, var(--bs-bg) 94%, var(--bs-text) 6%);
+}
+
+[data-bigscreen-perf="low"] .bs-nav {
+  background: color-mix(in srgb, var(--bs-bg) 96%, var(--bs-text) 4%);
+}
+
+[data-bigscreen-perf="low"] .bs-guide,
+[data-bigscreen-perf="low"] .bs-quick,
+[data-bigscreen-perf="low"] .bs-modal,
+[data-bigscreen-perf="low"] .bs-actionsheet__sheet {
+  background: color-mix(in srgb, var(--bs-bg) 96%, var(--bs-text) 4%);
+}
+
+[data-bigscreen-perf="low"] .bs-guide-scrim,
+[data-bigscreen-perf="low"] .bs-quick-scrim,
+[data-bigscreen-perf="low"] .bs-actionsheet__backdrop {
+  background: color-mix(in srgb, var(--bs-bg-deep) 82%, transparent);
+}
+
+[data-bigscreen-perf="low"] .bst-btn--ghost,
+[data-bigscreen-perf="low"] .bst-tile-art,
+[data-bigscreen-perf="low"] .bigscreen-store-card-rating {
+  background: var(--bs-surface-solid);
+}
+
+/* No background video, no animated ambient wash. */
+[data-bigscreen-perf="low"] .bs-backdrop video,
+[data-bigscreen-perf="low"] .bst-home video,
+[data-bigscreen-perf="low"] .bigscreen-dashboard-backdrop-animated {
+  display: none;
+}
+
+[data-bigscreen-perf="low"] .bs-spotlight,
+[data-bigscreen-perf="low"] .bigscreen-spotlight {
+  animation: none !important;
+}
+
+/* Flat cards and panels; the focus ring below is restored on purpose. */
+[data-bigscreen-perf="low"] .bst-tile,
+[data-bigscreen-perf="low"] .bigscreen-game-card,
+[data-bigscreen-perf="low"] .bsh-hero,
+[data-bigscreen-perf="low"] .bsh-selected,
+[data-bigscreen-perf="low"] .bsh-quick-tile,
+[data-bigscreen-perf="low"] .bs-guide,
+[data-bigscreen-perf="low"] .bs-quick,
+[data-bigscreen-perf="low"] .bs-modal,
+[data-bigscreen-perf="low"] .bs-actionsheet__sheet {
+  box-shadow: none;
+}
+
+[data-bigscreen-perf="low"] .bst-tile[data-focused="true"],
+[data-bigscreen-perf="low"] .bst-tile:focus-visible,
+[data-bigscreen-perf="low"] .bigscreen-game-card[data-focused="true"],
+[data-bigscreen-perf="low"] .bigscreen-game-card:focus-visible,
+[data-bigscreen-perf="low"] .bs-actionsheet__item:focus-visible,
+[data-bigscreen-perf="low"] .bs-actionsheet__cancel:focus-visible {
+  box-shadow: var(--bs-focus-ring);
+}
+
+/* Short, non-decorative motion. `1ms` keeps `animationend` firing. */
+[data-bigscreen-perf="low"] .bs-nav,
+[data-bigscreen-perf="low"] .bs-nav-item,
+[data-bigscreen-perf="low"] .bst-tile,
+[data-bigscreen-perf="low"] .bst-tile-art-static,
+[data-bigscreen-perf="low"] .bst-tile-art-animated,
+[data-bigscreen-perf="low"] .bst-shelf-track,
+[data-bigscreen-perf="low"] .bst-btn,
+[data-bigscreen-perf="low"] .bs-frame.bigscreen-page-enter {
+  transition-duration: 80ms;
+  animation-duration: 1ms;
+}
+
+/* ============================================================
+   Action sheet (bottom sheet, all Big Screen layouts)
+   ============================================================ */
+
+.bs-actionsheet {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-bigscreen-float);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.bs-actionsheet__backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bs-bg-deep) 62%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: bs-actionsheet-fade var(--bs-dur) var(--bs-ease);
+}
+
+@keyframes bs-actionsheet-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bs-actionsheet__sheet {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 30rem; /* 480px */
+  max-height: min(80dvh, 34rem);
+  padding: var(--bs-space-3) var(--bs-space-4);
+  /* Keep the last row above the Deck's home indicator. */
+  padding-bottom: calc(var(--bs-space-4) + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--bs-border);
+  border-bottom: 0;
+  border-radius: var(--bs-radius-lg) var(--bs-radius-lg) 0 0;
+  background: var(--bs-surface-solid);
+  box-shadow: var(--bs-shadow-panel);
+  animation: bs-actionsheet-rise var(--bs-dur) var(--bs-ease-enter);
+}
+
+@keyframes bs-actionsheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bs-actionsheet__handle {
+  width: 2.5rem;
+  height: 0.28rem;
+  margin: 0 auto var(--bs-space-2);
+  border-radius: var(--bs-radius-pill);
+  background: var(--bs-border-strong);
+}
+
+.bs-actionsheet__title {
+  margin: 0 0 var(--bs-space-2);
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-sm);
+  font-weight: var(--bs-weight-bold);
+  letter-spacing: var(--bs-tracking-wide);
+  text-transform: uppercase;
+}
+
+.bs-actionsheet__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.bs-actionsheet__item {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-3);
+  width: 100%;
+  /* 52px row */
+  min-height: 3.25rem;
+  padding: 0 var(--bs-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-surface-1);
+  color: var(--bs-text);
+  font: inherit;
+  font-size: var(--bs-text-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bs-actionsheet__item:hover {
+  background: var(--bs-surface-2);
+  border-color: var(--bs-border-soft);
+}
+
+.bs-actionsheet__item:focus-visible,
+.bs-actionsheet__cancel:focus-visible {
+  outline: 0.14rem solid var(--bs-accent);
+  outline-offset: 0.16rem;
+  box-shadow: var(--bs-focus-glow);
+}
+
+.bs-actionsheet__item-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--bs-accent);
+}
+
+.bs-actionsheet__item-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bs-actionsheet__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bs-actionsheet__cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.25rem;
+  margin-top: var(--bs-space-2);
+  padding: 0 var(--bs-space-3);
+  border: 1px solid var(--bs-border);
+  border-radius: var(--bs-radius-sm);
+  background: transparent;
+  color: var(--bs-text);
+  font: inherit;
+  font-size: var(--bs-text-md);
+  font-weight: var(--bs-weight-medium);
+  cursor: pointer;
+}
+
+.bs-actionsheet__cancel:hover {
+  background: var(--bs-surface-1);
+}
+
+/* ============================================================
+   Reduced motion (alongside the perf block)
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-shell[data-layout="handheld"] .bst-tile,
+  .bs-shell[data-layout="handheld"] .bst-tile-art-static,
+  .bs-shell[data-layout="handheld"] .bst-tile-art-animated,
+  .bs-shell[data-layout="handheld"] .bsh-quick-tile,
+  .bs-shell[data-layout="handheld"] .bsh-hero-art img,
+  [data-bigscreen-perf="low"] .bs-nav,
+  [data-bigscreen-perf="low"] .bs-topbar {
+    transition: none;
+    animation: none;
+  }
+
+  .bs-actionsheet__backdrop,
+  .bs-actionsheet__sheet {
+    animation: none;
+  }
+}

@@ -33,6 +33,7 @@ import type { Game } from "../../types/game";
 import BigScreenGameCard from "../library/BigScreenGameCard";
 import { isBigScreenOverlayOpen } from "../../context/BigScreenContext";
 import { scrollElementIntoViewControlled, scrollMargins } from "../../hooks/gamepad/gamepadUtils";
+import { useLongPress } from "../../hooks/bigscreen/useLongPress";
 import { parseFocusGameKey, recallFocus } from "../../utils/focusMemory";
 import "../../library.css";
 
@@ -64,6 +65,11 @@ interface GameGridProps {
    * lands on a game instead of the filter chips above the grid.
    */
   autoFocusFirst?: boolean;
+  /**
+   * Press-and-hold (touch) action for a card, usually the game action
+   * sheet. Omitted on controller-only pages.
+   */
+  onLongPress?: (game: Game) => void;
 }
 
 export default function GameGrid({
@@ -72,6 +78,7 @@ export default function GameGrid({
   emptyState,
   railId = "library-grid",
   autoFocusFirst = false,
+  onLongPress,
 }: GameGridProps) {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportH, setViewportH] = useState(0);
@@ -87,6 +94,54 @@ export default function GameGrid({
   const location = useLocation();
 
   const useVirtual = games.length > VIRTUALIZE_THRESHOLD;
+
+  // Touch long-press for the handheld preset. `BigScreenGameCard` owns
+  // its own DOM and takes no pointer props, so the gesture is delegated
+  // from the grid element: the pointerdown resolves the card under the
+  // finger, and the capture-phase click guard swallows the trailing
+  // click a long press leaves behind (it would otherwise open the game
+  // page behind the action sheet). Keyboard/controller activation never
+  // sets the flag, so it is untouched.
+  const pressedGameRef = useRef<Game | null>(null);
+  const longPress = useLongPress({
+    onLongPress: () => {
+      const pressed = pressedGameRef.current;
+      pressedGameRef.current = null;
+      if (pressed) onLongPress?.(pressed);
+    },
+    disabled: !onLongPress,
+  });
+
+  const findGameForTarget = useCallback(
+    (target: EventTarget | null): Game | null => {
+      if (!(target instanceof Element)) return null;
+      const id = target.closest<HTMLElement>("[data-game-id]")?.dataset.gameId;
+      if (!id) return null;
+      return games.find((game) => game.id === id) ?? null;
+    },
+    [games],
+  );
+
+  const gridGestureHandlers = onLongPress
+    ? {
+        onPointerDown: (event: React.PointerEvent) => {
+          const pressed = findGameForTarget(event.target);
+          pressedGameRef.current = pressed;
+          if (!pressed) return;
+          longPress.handlers.onPointerDown(event);
+        },
+        onPointerMove: longPress.handlers.onPointerMove,
+        onPointerUp: longPress.handlers.onPointerUp,
+        onPointerCancel: longPress.handlers.onPointerCancel,
+        onContextMenu: longPress.handlers.onContextMenu,
+        onClickCapture: (event: React.MouseEvent) => {
+          if (!longPress.longPressFired.current) return;
+          longPress.longPressFired.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+      }
+    : {};
 
   // Identity of the current list — focus restore keys off this so
   // unrelated `games` array churn (running-state flips, playtime
@@ -276,7 +331,7 @@ export default function GameGrid({
         data-rail-id={railId}
         onFocusCapture={handleFocusCapture}
       >
-        <div className="bigscreen-library-grid">
+        <div className="bigscreen-library-grid" {...gridGestureHandlers}>
           {games.map((game, index) => (
             <BigScreenGameCard
               key={game.id}
@@ -325,6 +380,7 @@ export default function GameGrid({
       <div style={{ position: "relative", height: totalHeight }}>
         <div
           className="bigscreen-library-grid"
+          {...gridGestureHandlers}
           style={{
             position: "absolute",
             top: 0,

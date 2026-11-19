@@ -30,6 +30,8 @@ interface TileGridProps {
   autoFocusFirst?: boolean;
   empty?: ReactNode;
   className?: string;
+  /** Forwarded to every tile's press-and-hold action. */
+  onLongPress?: (game: Game) => void;
 }
 
 export default function TileGrid({
@@ -40,6 +42,7 @@ export default function TileGrid({
   autoFocusFirst = false,
   empty,
   className,
+  onLongPress,
 }: TileGridProps) {
   const location = useLocation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -220,6 +223,7 @@ export default function TileGrid({
           onSelect={onSelect}
           index={i}
           autoFocus={autoFocusFirst && offset === 0 && i === 0}
+          onLongPress={onLongPress}
         />
       ))}
     </div>

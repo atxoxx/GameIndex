@@ -34,6 +34,11 @@
   --pv-brand: #e60012;
 }
 
+/* Handheld borrows the active accent so the schematic matches the theme. */
+.bst-preview[data-preview="handheld"] {
+  --pv-brand: var(--accent);
+}
+
 .bst-preview[data-preview="gameindex"] {
   --pv-brand: #7c6cff;
 }

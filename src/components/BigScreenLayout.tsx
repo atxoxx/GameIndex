@@ -40,6 +40,9 @@ import {
   useBigScreen,
 } from "../context/BigScreenContext";
 import { useBigScreenPrefs } from "../context/BigScreenPrefsContext";
+import { useSettings } from "../context/SettingsContext";
+import { useHandheldMode } from "../hooks/useHandheldMode";
+import { useEdgeSwipeBack } from "../hooks/bigscreen/useEdgeSwipeBack";
 import {
   BACK_PRIORITY_SHELL,
   CYCLER_PRIORITY_SHELL,
@@ -79,6 +82,8 @@ export default function BigScreenLayout() {
   const navigate = useNavigate();
   const { t } = useLanguage();
   const { prefs } = useBigScreenPrefs();
+  const { handheldPerformanceEnabled } = useSettings();
+  const { enabled: handheldMode } = useHandheldMode();
   const { exitConfirmOpen, requestExit, cancelExit, setBigScreen } =
     useBigScreen();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -143,14 +148,30 @@ export default function BigScreenLayout() {
   }, []);
 
   // Shell-owned Back resolver: parent route → navigate up, otherwise
-  // offer the exit confirmation (never drop out silently).
+  // offer the exit confirmation (never drop out silently). The edge-swipe
+  // gesture on handhelds calls the same callback, so touch and controller
+  // share one navigation path.
+  const handleShellBack = useCallback(() => {
+    const parent = bigScreenParentOf(location.pathname);
+    if (parent) navigate(parent);
+    else requestExit();
+  }, [location.pathname, navigate, requestExit]);
+
   useEffect(() => {
-    return gamepad.registerBackHandler(() => {
-      const parent = bigScreenParentOf(location.pathname);
-      if (parent) navigate(parent);
-      else requestExit();
-    }, BACK_PRIORITY_SHELL);
-  }, [gamepad.registerBackHandler, location.pathname, navigate, requestExit]);
+    return gamepad.registerBackHandler(handleShellBack, BACK_PRIORITY_SHELL);
+  }, [gamepad.registerBackHandler, handleShellBack]);
+
+  const handheldLayout = prefs.preset === "handheld";
+  const swipeHandlers = useEdgeSwipeBack({
+    enabled:
+      handheldLayout &&
+      !searchOpen &&
+      !guideOpen &&
+      !quickOpen &&
+      !layoutOpen &&
+      !exitConfirmOpen,
+    onBack: handleShellBack,
+  });
 
   // Shell-level LB/RB: step through the primary sections with wrap.
   // Registered at shell priority so any page cycler (tabs on a game page,
@@ -373,6 +394,11 @@ export default function BigScreenLayout() {
       data-nav-mode={prefs.navVisibility}
       data-nav-engaged={navEngaged ? "true" : undefined}
       data-nav-reveal={navReveal ? "true" : undefined}
+      data-bigscreen-perf={
+        handheldMode && handheldLayout && handheldPerformanceEnabled
+          ? "low"
+          : undefined
+      }
     >
       <BigScreenTopBar
         onOpenSearch={() => setSearchOpen(true)}
@@ -386,7 +412,12 @@ export default function BigScreenLayout() {
 
       <BigScreenNav onEngagedChange={setNavEngaged} />
 
-      <main ref={mainRef} className="bs-main" aria-label="Big Screen content">
+      <main
+        ref={mainRef}
+        className="bs-main"
+        aria-label="Big Screen content"
+        {...swipeHandlers.handlers}
+      >
         <div ref={frameRef} className="bs-frame bigscreen-page-enter">
           {/* Content-only boundary: a slow page chunk must not unmount the TV
               shell (nav, footer, controller focus registry). */}

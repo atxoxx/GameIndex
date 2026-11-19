@@ -18,7 +18,8 @@ export type BigScreenPresetId =
   | "xbox"
   | "steam"
   | "playstation"
-  | "switch";
+  | "switch"
+  | "handheld";
 
 /** Backwards-compatible alias so persisted "classic" keeps working. */
 export const LEGACY_PRESET_ALIASES: Record<string, BigScreenPresetId> = {
@@ -45,7 +46,8 @@ export type HomeParadigm =
   | "dashboard"
   | "shelves"
   | "cinematic"
-  | "grid";
+  | "grid"
+  | "deck";
 
 /** How the library organises the collection. */
 export type LibraryParadigm =
@@ -53,7 +55,8 @@ export type LibraryParadigm =
   | "dashboard"
   | "docs"
   | "carousel"
-  | "grid";
+  | "grid"
+  | "deck";
 
 /** How the game detail page is composed. */
 export type DetailParadigm =
@@ -61,7 +64,8 @@ export type DetailParadigm =
   | "hub"
   | "dossier"
   | "cinematic"
-  | "simple";
+  | "simple"
+  | "deck";
 
 export type CardShape = "landscape" | "poster" | "square";
 
@@ -150,6 +154,19 @@ export const PRESETS: readonly BigScreenPreset[] = [
     library: "grid",
     detail: "simple",
     cardShape: "square",
+    motion: "flat",
+    placement: "bottom",
+    navVisibility: "always",
+  },
+  {
+    id: "handheld",
+    labelKey: "bigscreen.presets.handheld",
+    blurbKey: "bigscreen.presets.handheldBlurb",
+    nav: "icons",
+    home: "deck",
+    library: "deck",
+    detail: "deck",
+    cardShape: "landscape",
     motion: "flat",
     placement: "bottom",
     navVisibility: "always",

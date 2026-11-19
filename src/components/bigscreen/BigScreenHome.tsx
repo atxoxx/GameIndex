@@ -11,6 +11,7 @@ import XboxHome from "./layouts/home/XboxHome";
 import SteamHome from "./layouts/home/SteamHome";
 import PlayStationHome from "./layouts/home/PlayStationHome";
 import SwitchHome from "./layouts/home/SwitchHome";
+import HandheldHome from "./layouts/home/HandheldHome";
 
 export default function BigScreenHome() {
   const { id } = useActivePreset();
@@ -24,6 +25,8 @@ export default function BigScreenHome() {
       return <PlayStationHome />;
     case "switch":
       return <SwitchHome />;
+    case "handheld":
+      return <HandheldHome />;
     case "gameindex":
     default:
       return <GameIndexHome />;

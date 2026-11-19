@@ -20,6 +20,7 @@ import XboxLibrary from "../bigscreen/layouts/library/XboxLibrary";
 import SteamLibrary from "../bigscreen/layouts/library/SteamLibrary";
 import PlayStationLibrary from "../bigscreen/layouts/library/PlayStationLibrary";
 import SwitchLibrary from "../bigscreen/layouts/library/SwitchLibrary";
+import HandheldLibrary from "../bigscreen/layouts/library/HandheldLibrary";
 
 function LibraryEmpty() {
   const { t } = useLanguage();
@@ -136,6 +137,8 @@ export default function BigScreenLibrary() {
       return <PlayStationLibrary {...props} />;
     case "switch":
       return <SwitchLibrary {...props} />;
+    case "handheld":
+      return <HandheldLibrary {...props} />;
     case "gameindex":
     default:
       return <GameIndexLibrary {...props} />;

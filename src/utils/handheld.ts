@@ -39,12 +39,24 @@ export function saveHandheldPref(
   }
 }
 
+/** Optional main-process answer injected before the user-agent fallback. */
+export interface HandheldHardwareHint {
+  isHandheld?: boolean;
+}
+
 /**
- * Detect SteamOS-family handheld hardware from the user agent. Only
- * explicit signals count — a Windows tablet or a narrow window is NOT
+ * Detect SteamOS-family handheld hardware. The main process probe wins when
+ * it reports an explicit boolean; otherwise fall back to the user agent.
+ * Only explicit signals count — a Windows tablet or a narrow window is NOT
  * a handheld, because guessing wrong would hijack the desktop shell.
  */
-export function detectHandheldHost(userAgent: string): boolean {
+export function detectHandheldHost(
+  userAgent: string,
+  hardware?: HandheldHardwareHint | null,
+): boolean {
+  if (hardware && typeof hardware.isHandheld === "boolean") {
+    return hardware.isHandheld;
+  }
   const ua = (userAgent || "").toLowerCase();
   return (
     ua.includes("steamdeck") ||

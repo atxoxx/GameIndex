@@ -49,10 +49,19 @@ export function toggleHandheldMode(): void {
   setHandheldPref(nextHandheldPref(enabled));
 }
 
+/**
+ * Apply the main-process hardware probe. Called once by
+ * `HandheldModeBridge`; also doubles as the test seam for SteamOS emulation.
+ */
+export function setHandheldDetected(next: boolean): void {
+  if (detected === next) return;
+  detected = next;
+  emit();
+}
+
 /** Test seam: override device detection (SteamOS emulation). */
 export function __setHandheldDetectedForTests(value: boolean): void {
-  detected = value;
-  emit();
+  setHandheldDetected(value);
 }
 
 export function useHandheldMode(): {

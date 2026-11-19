@@ -16,6 +16,7 @@ import {
   getHardwareSummary,
   refreshHardware,
 } from "../features/hardware/detect";
+import { detectHandheldHostInfo } from "../features/hardware/handheld";
 
 function ramGb(): number {
   return Math.round(os.totalmem() / (1024 * 1024 * 1024));
@@ -44,4 +45,7 @@ export const systemCommands: Record<string, CommandHandler> = {
   refresh_hardware: () => refreshHardware(),
 
   get_platform: () => platformName(),
+
+  /** One-shot handheld / SteamOS probe used by `HandheldModeBridge`. */
+  get_handheld_info: () => detectHandheldHostInfo(),
 };

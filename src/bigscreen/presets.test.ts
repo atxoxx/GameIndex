@@ -11,13 +11,14 @@ import {
 import { DEFAULT_PREFS, sanitizePrefs } from "./prefs";
 
 describe("layout presets", () => {
-  it("ships five layouts with unique ids and labels", () => {
+  it("ships six layouts with unique ids and labels", () => {
     expect(PRESETS.map((preset) => preset.id)).toEqual([
       "gameindex",
       "xbox",
       "steam",
       "playstation",
       "switch",
+      "handheld",
     ]);
     expect(new Set(PRESETS.map((preset) => preset.labelKey)).size).toBe(
       PRESETS.length,
@@ -33,11 +34,17 @@ describe("layout presets", () => {
     expect(details.size).toBe(PRESETS.length);
   });
 
-  it("keeps the side rail exclusive to the Steam layout", () => {
+  it("keeps the side rail exclusive to Steam and docks Switch and Handheld", () => {
+    const placement: Record<string, "top" | "side" | "bottom"> = {
+      gameindex: "top",
+      xbox: "top",
+      steam: "side",
+      playstation: "top",
+      switch: "bottom",
+      handheld: "bottom",
+    };
     for (const preset of PRESETS) {
-      expect(preset.placement).toBe(
-        preset.id === "steam" ? "side" : preset.id === "switch" ? "bottom" : "top",
-      );
+      expect(preset.placement).toBe(placement[preset.id]);
     }
   });
 

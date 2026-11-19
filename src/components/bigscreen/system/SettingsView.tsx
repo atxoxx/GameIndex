@@ -8,14 +8,30 @@ import { useLanguage } from "../../../context/LanguageContext";
 import { useSettings } from "../../../context/SettingsContext";
 import { useTheme } from "../../../context/ThemeContext";
 import { useBigScreenPrefs } from "../../../context/BigScreenPrefsContext";
+import { useHandheldMode } from "../../../hooks/useHandheldMode";
+import type { HandheldPref } from "../../../utils/handheld";
 import { useFocusable } from "../../../hooks/useFocusable";
 import PresetPicker from "../shell/PresetPicker";
+
+const HANDHELD_MODE_LABEL: Record<HandheldPref, string> = {
+  auto: "settings.handheld.auto",
+  on: "settings.handheld.on",
+  off: "settings.handheld.off",
+};
+
+const HANDHELD_MODE_CYCLE: readonly HandheldPref[] = ["auto", "on", "off"];
 
 export default function SettingsView() {
   const { t } = useLanguage();
   const { currentTheme, setTheme, themes } = useTheme();
-  const { landingPage, setLandingPage } = useSettings();
+  const {
+    landingPage,
+    setLandingPage,
+    handheldPerformanceEnabled,
+    setHandheldPerformanceEnabled,
+  } = useSettings();
   const { prefs, setPreset } = useBigScreenPrefs();
+  const { pref: handheldPref, setPref: setHandheldPref } = useHandheldMode();
 
   const handleCycleTheme = useCallback(() => {
     const ids = themes.map((t) => t.id);
@@ -39,6 +55,19 @@ export default function SettingsView() {
 
   const themeBtnProps = useFocusable(handleCycleTheme);
   const landingBtnProps = useFocusable(handleCycleLanding);
+
+  const handleCycleHandheldMode = useCallback(() => {
+    const index = HANDHELD_MODE_CYCLE.indexOf(handheldPref);
+    const next = HANDHELD_MODE_CYCLE[(index + 1) % HANDHELD_MODE_CYCLE.length];
+    setHandheldPref(next ?? "auto");
+  }, [handheldPref, setHandheldPref]);
+
+  const handleToggleHandheldPerformance = useCallback(() => {
+    setHandheldPerformanceEnabled(!handheldPerformanceEnabled);
+  }, [handheldPerformanceEnabled, setHandheldPerformanceEnabled]);
+
+  const handheldBtnProps = useFocusable(handleCycleHandheldMode);
+  const handheldPerfBtnProps = useFocusable(handleToggleHandheldPerformance);
 
   return (
     <div className="bigscreen-system-section-view">
@@ -76,6 +105,34 @@ export default function SettingsView() {
           </div>
           <button type="button" className="setting-cycle-btn" {...landingBtnProps}>
             {landingPage.toUpperCase()}
+          </button>
+        </div>
+
+        <div className="system-setting-row">
+          <div className="setting-info">
+            <span className="setting-label">{t("settings.handheld.mode")}</span>
+            <span className="setting-desc">{t("settings.handheld.modeDesc")}</span>
+          </div>
+          <button type="button" className="setting-cycle-btn" {...handheldBtnProps}>
+            {t(HANDHELD_MODE_LABEL[handheldPref]).toUpperCase()}
+          </button>
+        </div>
+
+        <div className="system-setting-row">
+          <div className="setting-info">
+            <span className="setting-label">
+              {t("settings.handheld.performance")}
+            </span>
+            <span className="setting-desc">
+              {t("settings.handheld.performanceDesc")}
+            </span>
+          </div>
+          <button type="button" className="setting-cycle-btn" {...handheldPerfBtnProps}>
+            {t(
+              handheldPerformanceEnabled
+                ? "settings.handheld.on"
+                : "settings.handheld.off",
+            ).toUpperCase()}
           </button>
         </div>
       </div>

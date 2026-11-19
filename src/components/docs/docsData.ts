@@ -2060,7 +2060,15 @@ Configure Valve's micro-compositor directly inside GameIndex:
 - Enter with the monitor button or \`F11\` / \`Ctrl+B\`; leave with \`Escape\` or the B button.
 - Rails and grids respond to the D-pad, stick and arrow keys. Rails wrap end-to-start and grids flow to the next row.
 - GameIndex remembers the focused card per page, so returning to Library drops you exactly where you left off.
-- Animated SteamGridDB backdrops cross-fade behind dashboards and game heroes.`,
+- Animated SteamGridDB backdrops cross-fade behind dashboards and game heroes.
+
+## Handheld mode
+- On a Steam Deck or SteamOS handheld, GameIndex enters Big Screen automatically and selects the **Handheld** layout: a bottom dock, larger touch targets and compact home, library and game pages.
+- Touch and controller are equal. Tap a card to open it, hold a card for **Play**, **Details** and **Favorite**, and swipe from the left edge to go back.
+- Change the mode in **Settings → Interface → Handheld / Steam Deck** (Auto, On or Off), or re-run the setup wizard.
+- The layout picker still works; a different layout chosen while handheld is on is remembered and not overwritten.
+- **Reduce effects on handheld** removes backdrop blur, background video and longer animations to protect battery life and frame rate.
+- On a desktop, the Handheld layout is always selectable in Big Screen; it is tuned for 1280x800 and 1920x1080.`,
       },
       {
         id: "tips",

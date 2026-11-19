@@ -155,6 +155,9 @@ const LS_DETAIL_SECTIONS_VISIBLE = "gamelib.detail_sections_visible";
 // Per-item UI visibility (Settings → Interface tab). Same overrides-object
 // pattern as detail sections: only OFF entries are persisted.
 const LS_INTERFACE_VISIBILITY = "gamelib.interface_visibility";
+// Handheld / Steam Deck performance mode (Settings → Interface → Handheld).
+// Read by the Big Screen shell, which mirrors it to `data-bigscreen-perf`.
+const LS_HANDHELD_PERF = "gamelib.handheld_perf";
 // Top navbar tab order (Settings → Interface → Navbar Tabs). Persisted as
 // the full array of InterfaceItemKey values so the user's arrangement is
 // explicit; normalization on read drops unknown/duplicate keys and
@@ -556,6 +559,11 @@ export interface SettingsContextValue {
   setShowHeroBackdropControls: (next: boolean) => void;
   showHeroInteractiveControls: boolean;
   setShowHeroInteractiveControls: (next: boolean) => void;
+  /** Reduce visual effects on handheld hardware. The Big Screen shell applies
+   *  the `data-bigscreen-perf="low"` attribute when this and handheld mode are
+   *  both on. Defaults to ON. */
+  handheldPerformanceEnabled: boolean;
+  setHandheldPerformanceEnabled: (next: boolean) => void;
   /** Which side the app sidebar docks to (Layout Studio → Global). */
   sidebarPosition: SidebarPosition;
   setSidebarPosition: (next: SidebarPosition) => void;
@@ -1043,9 +1051,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     lsSet(LS_AUTO_GAME_ACCENT, String(next));
   }, []);
 
-  // Accent + auto-game-accent are localStorage-backed and edited only from
-  // the main window. Secondary windows (the overlay) listen here so a change
-  // re-tints an already-open HUD without restarting it.
+  // Handheld performance mode. ON by default: the compact shell targets a
+  // battery-powered 7-inch screen, where blur and long animations cost more
+  // than they add. Only an explicit "false" disables it.
+  const [handheldPerformanceEnabled, setHandheldPerformanceEnabledState] =
+    useState<boolean>(() => lsGet(LS_HANDHELD_PERF) !== "false");
+  const setHandheldPerformanceEnabled = useCallback((next: boolean) => {
+    setHandheldPerformanceEnabledState(next);
+    lsSet(LS_HANDHELD_PERF, String(next));
+  }, []);
+
+  // Accent, auto-game-accent and handheld performance are localStorage-backed
+  // and edited only from the main window. Secondary windows (the overlay)
+  // listen here so a change re-tints an already-open HUD (and the performance
+  // mode reaches a second window) without restarting it.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === LS_ACCENT_COLOR) {
@@ -1058,6 +1077,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       }
       if (event.key === LS_AUTO_GAME_ACCENT) {
         setAutoGameAccentState(event.newValue === "true");
+      }
+      if (event.key === LS_HANDHELD_PERF) {
+        setHandheldPerformanceEnabledState(event.newValue !== "false");
       }
     };
     window.addEventListener("storage", onStorage);
@@ -1955,6 +1977,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setShowHeroBackdropControls,
       showHeroInteractiveControls,
       setShowHeroInteractiveControls,
+      handheldPerformanceEnabled,
+      setHandheldPerformanceEnabled,
       sidebarPosition,
       setSidebarPosition,
       launchSplashEnabled,
@@ -2065,6 +2089,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setShowHeroBackdropControls,
       showHeroInteractiveControls,
       setShowHeroInteractiveControls,
+      handheldPerformanceEnabled,
+      setHandheldPerformanceEnabled,
       sidebarPosition,
       setSidebarPosition,
       launchSplashEnabled,

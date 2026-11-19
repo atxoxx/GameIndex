@@ -6,6 +6,7 @@
 //   steam        persistent vertical rail
 //   playstation  centred hub row
 //   switch       bottom icon dock
+//   handheld     bottom icon dock, labels permanently visible
 //
 // One DOM shape (a list of section buttons) with layout-specific
 // wrappers and CSS, so focus registration, section resolution and
@@ -83,7 +84,7 @@ export default function BigScreenNav({ onEngagedChange }: BigScreenNavProps) {
   }, []);
 
   const isRail = layout === "steam";
-  const isDock = layout === "switch";
+  const isDock = layout === "switch" || layout === "handheld";
 
   return (
     <nav
@@ -91,6 +92,7 @@ export default function BigScreenNav({ onEngagedChange }: BigScreenNavProps) {
       className="bs-nav"
       data-layout={layout}
       data-engaged={engaged ? "true" : undefined}
+      data-nav-labels={layout === "handheld" ? "always" : undefined}
       aria-label={t("bigscreen.mainSections")}
     >
       {isRail ? (

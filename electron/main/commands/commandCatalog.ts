@@ -162,6 +162,7 @@ export const COMMAND_CATALOG = [
   "get_game_detail",
   "get_game_relations",
   "get_game_wine_logs",
+  "get_handheld_info",
   "get_igdb_game_by_id",
   "get_igdb_platforms",
   "get_language",
