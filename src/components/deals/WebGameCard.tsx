@@ -1,34 +1,31 @@
-import { useNavigate } from "react-router-dom";
 import { Gamepad2, Star } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
-import type { WebGameSource, WebGameSummary } from "../../types/webgames";
+import type { WebGameSummary } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatNumber } from "../../utils/localeFormat";
 import DealsCard from "./DealsCard";
-import { storeTint } from "../../pages/deals/dealsConstants";
-
-/** Brand accent per portal, from the shared store-tint table. */
-const SOURCE_TINT_NAME: Record<WebGameSource, string> = {
-  gx: "gx.games",
-  newgrounds: "Newgrounds",
-  browsercraft: "BrowserCraft",
-  foundplay: "FoundPlay",
-};
+import { webGameTint } from "../../pages/deals/dealsConstants";
 
 interface WebGameCardProps {
   game: WebGameSummary;
   density: ViewDensity;
   index: number;
   onOpenUrl: (url: string | null | undefined) => void;
+  onInspect: (game: WebGameSummary) => void;
 }
 
 /**
- * One web-game portal card. Opens the in-app game page; the external icon keeps
- * the portal page one click away.
+ * One web-game portal card. Opens the in-app detail modal; the external icon
+ * keeps the portal page one click away.
  */
-export default function WebGameCard({ game, density, index, onOpenUrl }: WebGameCardProps) {
+export default function WebGameCard({
+  game,
+  density,
+  index,
+  onOpenUrl,
+  onInspect,
+}: WebGameCardProps) {
   const { t } = useLanguage();
-  const navigate = useNavigate();
 
   return (
     <DealsCard
@@ -37,7 +34,7 @@ export default function WebGameCard({ game, density, index, onOpenUrl }: WebGame
       subtitle={game.author}
       image={game.coverUrl}
       fallbackLabel={game.source}
-      tint={storeTint(SOURCE_TINT_NAME[game.source])}
+      tint={webGameTint(game.source)}
       price={null}
       priceNote={game.genres[0] ?? null}
       meta={
@@ -70,7 +67,7 @@ export default function WebGameCard({ game, density, index, onOpenUrl }: WebGame
           onClick: () => onOpenUrl(game.url),
         },
       }}
-      onOpen={() => navigate(`/webgames/${game.source}/${encodeURIComponent(game.id)}`)}
+      onOpen={() => onInspect(game)}
       ariaLabel={t("webgames.openGame", { game: game.title })}
       index={index}
       density={density}

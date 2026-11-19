@@ -213,9 +213,14 @@ export async function fetchGxGameDetail(rawId: unknown): Promise<WebGameDetail> 
       ? game.gallery.map((entry) => imageUrl(entry)).filter((url): url is string => Boolean(url))
       : [];
 
+    const longDescription = text(game.longDescription);
+
     return {
       ...summary,
-      descriptionHtml: text(game.longDescription),
+      // gx descriptions are Markdown; without a renderer, keep the readable
+      // text in the blurb rather than injecting raw markup.
+      blurb: stripTags(longDescription) ?? summary.blurb,
+      descriptionHtml: null,
       screenshots,
       tags: Array.isArray(game.tags)
         ? game.tags

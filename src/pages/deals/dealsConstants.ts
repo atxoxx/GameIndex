@@ -1,4 +1,5 @@
 import type { DealItem, DealsFilters, GamePassFilters } from "../../types/deals";
+import type { WebGameSource } from "../../types/webgames";
 import { normalizeTitle, titleToSlug } from "../../utils/gameTitle";
 import { formatDate } from "../../utils/localeFormat";
 
@@ -245,6 +246,18 @@ export function storeTint(storeName: string): string {
     }
   }
   return "#3a4a63";
+}
+
+/** Brand accent for a web-game portal, from the shared tint table. */
+const WEBGAME_TINT_NAME: Record<WebGameSource, string> = {
+  gx: "gx.games",
+  newgrounds: "Newgrounds",
+  browsercraft: "BrowserCraft",
+  foundplay: "FoundPlay",
+};
+
+export function webGameTint(source: WebGameSource): string {
+  return storeTint(WEBGAME_TINT_NAME[source]);
 }
 
 export function discountTier(pct: number): "mega" | "large" | "" {

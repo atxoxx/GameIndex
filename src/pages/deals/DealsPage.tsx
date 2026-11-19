@@ -34,9 +34,11 @@ import GamePassPanel from "../../components/deals/GamePassPanel";
 import GiveawaysPanel from "../../components/deals/GiveawaysPanel";
 import PlaytesterPanel from "../../components/deals/PlaytesterPanel";
 import ItchPanel from "../../components/deals/ItchPanel";
+import WebGameDetailModal from "../../components/deals/WebGameDetailModal";
 import WebGamesPanel from "../../components/deals/WebGamesPanel";
 import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
 import { WEBGAMES_FACETS } from "./webgamesConstants";
+import type { WebGameSummary } from "../../types/webgames";
 import DealDetailModal, {
   type ModalDealTarget,
 } from "../../components/deals/DealDetailModal";
@@ -72,6 +74,7 @@ export default function DealsPage() {
   const [selectedGamePass, setSelectedGamePass] = useState<GamePassGame | null>(null);
   const [selectedGiveaway, setSelectedGiveaway] = useState<Giveaway | null>(null);
   const [selectedPlaytester, setSelectedPlaytester] = useState<PlaytesterGame | null>(null);
+  const [selectedWebGame, setSelectedWebGame] = useState<WebGameSummary | null>(null);
 
   const handleOpenUrl = useCallback(
     async (url: string | null | undefined) => {
@@ -470,6 +473,7 @@ export default function DealsPage() {
                   topOnly={WEBGAMES_FACETS[webSource].topOnly === true}
                   onLoadMore={feeds.web.loadMore}
                   onOpenUrl={handleOpenUrl}
+                  onInspect={setSelectedWebGame}
                   onReload={feeds.web.reload}
                   onResetFilters={toolbar?.onReset ?? (() => undefined)}
                 />
@@ -488,6 +492,12 @@ export default function DealsPage() {
       <PlaytesterDetailModal
         game={selectedPlaytester}
         onClose={() => setSelectedPlaytester(null)}
+        onOpenUrl={handleOpenUrl}
+      />
+
+      <WebGameDetailModal
+        game={selectedWebGame}
+        onClose={() => setSelectedWebGame(null)}
         onOpenUrl={handleOpenUrl}
       />
     </div>

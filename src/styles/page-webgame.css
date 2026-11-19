@@ -203,6 +203,34 @@
   color: var(--color-text-muted);
 }
 
+/* Detail modal */
+.webgame-modal__source {
+  display: inline-flex;
+  padding: var(--space-4xs) var(--space-xs);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--deals-tint, var(--color-accent)) 20%, transparent);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.webgame-modal__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.webgame-modal__note {
+  margin: var(--space-sm) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
 @media (max-width: 760px) {
   .webgame-hero {
     flex-direction: column;

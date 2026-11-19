@@ -18,6 +18,7 @@ interface WebGamesPanelProps {
   topOnly: boolean;
   onLoadMore: () => void;
   onOpenUrl: (url: string | null | undefined) => void;
+  onInspect: (game: WebGameSummary) => void;
   onReload: () => void;
   onResetFilters: () => void;
 }
@@ -35,6 +36,7 @@ export default function WebGamesPanel({
   topOnly,
   onLoadMore,
   onOpenUrl,
+  onInspect,
   onReload,
   onResetFilters,
 }: WebGamesPanelProps) {
@@ -57,6 +59,7 @@ export default function WebGamesPanel({
             density={density}
             index={index}
             onOpenUrl={onOpenUrl}
+            onInspect={onInspect}
           />
         )}
         skeletonCount={12}
