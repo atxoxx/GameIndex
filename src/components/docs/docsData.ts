@@ -5,6 +5,7 @@ import {
   BookOpen,
   Command,
   Compass,
+  Clapperboard,
   Cpu,
   Database,
   Download,
@@ -131,6 +132,50 @@ Unlike launcher wrappers that are web wrappers or rely on remote servers, GameIn
 
 > [!PRO TIP]
 > Press \`Ctrl+K\` from anywhere in the app to open the Command Palette. It lets you launch games, jump to settings, and search the store with just a few keystrokes.`,
+      },
+      {
+        id: "setup-wizard",
+        categoryId: "getting-started",
+        title: "First-Run Setup Wizard",
+        summary: "The guided tour that configures language, theme, features, libraries, hardware, overlay and privacy in ten short steps.",
+        badge: "setup",
+        icon: Sparkles,
+        keywords: ["setup", "wizard", "onboarding", "first run", "language", "theme", "features", "privacy"],
+        relatedIds: ["firststeps", "welcome", "interface"],
+        body: `The **Setup Wizard** opens by itself on a fresh install and asks the handful of questions that shape everything else. Nothing it sets is permanent — every answer has a home in **Settings**.
+
+## The ten steps
+### Step 1: Welcome
+Pick the interface language. The wizard switches to it immediately, so the rest of the tour is readable.
+
+### Step 2: Look & feel
+Choose light or dark, a theme palette, an accent family and a view density. The preview changes live, so pick by eye rather than by name.
+
+### Step 3: Features
+Toggle navigation tabs and the optional masters: save backups, the overlay, capture, Discord presence, hardware monitoring and local achievements. Anything switched off here can be switched back on in **Settings → Interface**.
+
+### Step 4: Library & accounts
+Scan a games folder or connect a store account — the step that turns an empty library into your collection. Skipping it is fine; **Import** works at any time.
+
+### Step 5: Hardware
+On a machine with more than one GPU, choose the adapter telemetry should read. Integrated and discrete GPUs expose different sensors, so a wrong pick shows the wrong FPS.
+
+### Step 6: Overlay & capture
+Enable the in-game HUD if you want it and set screenshot and recording defaults. The overlay stays off unless you turn it on.
+
+### Step 7: Startup & window
+Decide whether GameIndex starts with the system, closes to the tray, minimizes when a game launches and comes back when it exits.
+
+### Step 8: Privacy & online
+Optional online features are off by default and approved here: metadata providers, Discord presence and Friends relay sharing.
+
+### Step 9: Downloads
+Set the download folder, concurrent transfers and a bandwidth cap.
+
+### Step 10: All set
+Review the choices and press **Start using GameIndex**. **Skip setup** records the wizard as seen, so it will not interrupt the next launch.
+
+> **Tip:** to run it again, open **Settings → General** and press **Run setup wizard** — the same action appears on the Settings overview.`,
       },
       {
         id: "layout",
@@ -1051,6 +1096,44 @@ Automatically trigger cleanups when the game process terminates:
 
 > **Tip:** wishlist a giveaway game before it goes free and GameIndex highlights the offer, so you never miss the window.`,
       },
+      {
+        id: "webgames",
+        categoryId: "discovery",
+        title: "Web Games & Browser Portals",
+        summary: "Browse five browser-game portals and play them in a dedicated window without leaving GameIndex.",
+        badge: "guide",
+        icon: MonitorPlay,
+        keywords: ["web games", "browser games", "itch.io", "gx.games", "newgrounds", "browsercraft", "foundplay", "play in app"],
+        relatedIds: ["store-search", "giveaways", "deals"],
+        body: `GameIndex can browse and play browser games without a separate browser tab. Everything lives on the **Deals** page under the **Web games** tab.
+
+## The portals
+| Portal | What it is good for |
+| :--- | :--- |
+| **itch.io** | Independent and jam games, with the richest detail pages |
+| **gx.games** | GameMaker titles, with genre and desktop/mobile filters |
+| **Newgrounds** | Classic web games, filtered by day, week, month or all time |
+| **BrowserCraft** | Multiplayer and phone-friendly browser titles |
+| **FoundPlay** | A curated top list rather than a paged catalog |
+
+## Browsing
+- Pick a portal in the source tabs, then search inside that portal and combine it with its own sorts and categories.
+- Filters are remembered **per portal**, so itch.io and Newgrounds keep separate setups.
+- Cards page in as you scroll, and each portal only offers the sorts and facets it actually supports.
+
+## Playing
+- Open any card for a detail view with art, description, screenshots, tags, plays and rating.
+- **Play** opens the game in a dedicated player window, so it keeps running while you browse the rest of the app.
+- **Open portal page** sends the game to your default browser instead.
+- Some portal entries have no playable link yet; those show **Not playable** with a hint to open the portal page.
+
+> **Note:** web games stream from their portal, so they need an internet connection and are not added to your local library, playtime totals or achievements.
+
+## Good to know
+- Web games are a discovery surface, not a download source — nothing is installed to disk.
+- A portal that returns nothing is usually rate-limiting; try again later or switch portal.
+- The tab sits beside Deals, Game Pass and Giveaways, so it is one click from the rest of discovery.`,
+      },
     ],
   },
 
@@ -1252,7 +1335,18 @@ Automatically trigger cleanups when the game process terminates:
 - Everything is end-to-end encrypted between you and each friend. A relay only sees that two keys exchanged an event, never its contents.
 - Direct messages are end-to-end encrypted: only the two of you can read them.
 - Nothing is shared with a friend until they accept, and blocking someone stops their events from being read.
-- Your store passwords, API keys and your private key stay in the OS keychain. Files, downloads and saves never leave the machine.`,
+- Your store passwords, API keys and your private key stay in the OS keychain. Files, downloads and saves never leave the machine.
+
+## Circles, sessions and the activity feed
+- Group friends into **Circles** (for example *Co-op squad* or *Weekend racers*), then filter the list by circle or invite a whole circle at once.
+- Schedule a session for a game, invite friends and collect **Going**, **Maybe** and **Can't** answers. The host can appoint a co-host and add a +1 guest.
+- The **Activity feed** brings sessions, recommendations, wishlist shares, unlocks and messages into one timeline, and the **digest** summarises what changed while you were away.
+- **Compare libraries** shows shared games, what each of you owns and where you are ahead, and lets you add a friend's pick straight to your wishlist or backlog.
+
+## Good to know
+- Friends is optional: hide the page in **Settings → Interface** if you never use it.
+- **Publish to public relays** can be turned off; local sync through a shared folder keeps working either way.
+- A blocked friend's outbox is skipped entirely until you unblock them.`,
       },
       {
         id: "retroachievements",
@@ -1679,6 +1773,47 @@ Picking a release opens a rebuilt source browser with ranked results, a filter p
 
 > **Note:** Discover installs mod files, not mod loaders. Install BepInEx or MelonLoader first if a mod needs one.`,
       },
+      {
+        id: "ports",
+        categoryId: "emulators-mods",
+        title: "Unofficial PC Ports",
+        summary: "Recompilations, decompilations, recreations and wrappers merged from five public catalogs — plus a VR mods browser.",
+        badge: "guide",
+        icon: Cpu,
+        keywords: ["ports", "recompilation", "decompilation", "source port", "uevr", "vr mods", "gameport", "recomp.fyi"],
+        relatedIds: ["emulators", "mods", "compatibility"],
+        body: `Some of the best ways to play an old game are unofficial ports: static recompilations, decompilations, engine recreations and wrappers. The **Ports** page collects them in one searchable catalog.
+
+## Where the data comes from
+The catalog merges five public sources, so a project listed on several sites appears once:
+- **gameport.games** for status, ratings and the widest coverage.
+- **recomp.fyi**, **unbaked.games** and **decomps.net** for recompilation and decompilation projects.
+- **PCGamingWiki** for its list of unofficial ports and wiki links.
+
+When two sources describe the same project, the more complete record wins and every source stays linked in the detail view.
+
+## Finding a port
+- Start with the stat band: **games**, **playable**, **in progress** and **platforms** describe the catalog at a glance.
+- Filter by platform, status, origin (recompilation, decompilation, recreation, wrapper), source and **runs on**.
+- Sort by game name, project name, platform or status, and switch direction.
+- Each card shows the original game and platform, the port's status, GitHub stars and a community rating.
+
+## The detail view
+- Open a card for the README, repository metadata, licence, last update, open issues and every source link.
+- **Open project** takes you to the repository, **Open on repository** fetches the file from there, and the source buttons open the catalog page that listed it.
+- Covers and screenshots are matched where the catalogs provide art.
+
+> **Note:** the Ports page is a catalog, not an installer. It points you at the project; you download and install from the repository or its release page.
+
+## VR Mods tab
+- The **VR Mods** tab lists flat-to-VR mods and **UEVR** conversions, deduplicated from VR Port News and PCVR Central.
+- Filter by mod type, platform and source, then sort by game, mod name or when it was added.
+- Use it when a game has no official VR mode but the community has already solved it.
+
+## Keeping it fresh
+- The first sync downloads all five catalogs and can take a few minutes; later visits start from the saved copy and refresh in the background.
+- Press **Refresh** to force a sync. If a source is unreachable, the page keeps showing the saved catalog and says so.`,
+      },
     ],
   },
 
@@ -2052,7 +2187,7 @@ Configure Valve's micro-compositor directly inside GameIndex:
         badge: "guide",
         icon: Monitor,
         keywords: ["capture", "screenshot", "recording", "replay", "clip", "video", "f12"],
-        relatedIds: ["overlay", "activity", "storage"],
+        relatedIds: ["overlay", "reels", "storage"],
         body: `The overlay doubles as a capture toolkit for screenshots, video and instant replay.
 
 ## Screenshots
@@ -2070,6 +2205,40 @@ Configure Valve's micro-compositor directly inside GameIndex:
 - Windows records with native Windows Graphics Capture; on Linux video needs the external \`gpu-screen-recorder\` tool.
 
 > **Note:** capture hotkeys only work while the overlay is enabled.`,
+      },
+      {
+        id: "reels",
+        categoryId: "customization",
+        title: "Highlight Reels",
+        summary: "Build ordered highlight playlists from your recorded clips — no copying and no re-encoding.",
+        badge: "guide",
+        icon: Clapperboard,
+        keywords: ["reels", "highlights", "clips", "capture", "playlist", "montage", "favorites"],
+        relatedIds: ["capture", "overlay", "storage"],
+        body: `**Reels** turns the clips you already recorded into ordered highlight playlists. A reel is a list of references, not a new video: nothing is copied, trimmed or re-encoded, so it costs almost no disk space.
+
+## The two halves of the page
+- **Reels** on the left: create, rename and delete playlists. Each row shows its clip count.
+- Below the selected reel: the **Clip registry**, with every clip GameIndex knows about, its duration, size and favourite state.
+
+## Building a reel
+1. Press **Import captures** to register clips from your capture folder.
+2. Select a reel, then add clips from the registry with **Add to reel**.
+3. Use **Move up** and **Move down** to set the running order.
+4. Press **Play** to open a clip in your operating system's video player — playback walks the reel in order.
+
+## Managing clips
+- **Favorite** a clip to find it quickly in the registry.
+- **Remove from reel** takes a clip out of the playlist but leaves it in the registry, so you can add it again later.
+- **Show in folder** jumps to the file on disk.
+- Deleting a reel removes the playlist only; the clip files stay exactly where they are.
+
+> **Tip:** record with the overlay's replay buffer, then import captures after the session and cut a short reel of the night's best moments.
+
+## Good to know
+- Reels follow the files: if you move or delete a clip outside GameIndex, the entry can no longer play until you import it again.
+- Recording settings, hotkeys and output folders live in **Settings → Overlay** and are described in **Capture: Screenshots & Video**.
+- Because only paths are stored, a reel is tiny — keep as many as you like.`,
       },
     ],
   },
