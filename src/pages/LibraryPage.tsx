@@ -90,8 +90,9 @@ export default function LibraryPage() {
     launchGame,
     forceCloseGame,
     removeGame,
-    updateGame,
+    updateGames,
     importLocalGames,
+    removeGames,
   } = useGames();
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -358,23 +359,23 @@ export default function LibraryPage() {
   const handleBulkSetPlayStatus = useCallback(
     (status: PlayStatus) => {
       if (selectedGameIds.size === 0) return;
-      selectedGameIds.forEach((id) => updateGame(id, { playStatus: status }));
+      updateGames(selectedGameIds, { playStatus: status });
       showToast(t("library.bulk.updatedStatus", { count: selectedGameIds.size }), "success");
       clearSelection();
       setBulkMode(false);
     },
-    [selectedGameIds, updateGame, showToast, t, clearSelection]
+    [selectedGameIds, updateGames, showToast, t, clearSelection]
   );
 
   const handleConfirmBulkRemove = useCallback(() => {
     setBulkRemoveConfirmOpen(false);
     if (selectedGameIds.size === 0) return;
     const count = selectedGameIds.size;
-    selectedGameIds.forEach((id) => removeGame(id));
+    removeGames((game) => selectedGameIds.has(game.id));
     showToast(t("library.bulk.removedGames", { count }), "info");
     clearSelection();
     setBulkMode(false);
-  }, [selectedGameIds, removeGame, showToast, t, clearSelection]);
+  }, [selectedGameIds, removeGames, showToast, t, clearSelection]);
 
   // ── Grid ─────────────────────────────────────────────────────────────────
   const runningSet = useMemo(() => new Set(runningGameIds), [runningGameIds]);

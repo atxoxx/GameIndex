@@ -26,11 +26,10 @@ const BUDGETS = {
   // electron-vite production builds). The gate catches a lost lazy-split or an
   // accidental eager import, not a few weeks of new strings.
   locale: 850_000,
-  // All JS combined. The Electron build ships the VR mods browser as two
-  // lazy chunks (VrModsTab ~2.75 MB + vr-mods.details ~1.17 MB) that the
-  // Tauri-era 11 MB calibration predates, so the ceiling moves to 16 MB:
-  // enough headroom for normal churn, still tight enough to fail on a lost
-  // lazy-split (~14.7 MB now).
+  // All JS combined. The VR mods catalogue and details JSON now ship as
+  // `out/renderer/data` assets fetched at runtime, so the old 16 MB ceiling
+  // keeps ample headroom (~11.5 MB now) while still failing on a lost
+  // lazy-split elsewhere.
   total: 16_000_000,
 };
 

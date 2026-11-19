@@ -2,9 +2,10 @@
  * Community VR mods: flat-to-VR mods, UEVR conversions and dedicated ports.
  *
  * The catalog is generated ahead of time by `scripts/build-vr-mods-catalog.mts`
- * from vrportnews.com and pcvrcentral.com, then bundled with the renderer. The
- * renderer groups entries by game and dedupes repository links; GitHub metadata
- * and READMEs are fetched lazily by the main process when a modal is opened.
+ * from vrportnews.com and pcvrcentral.com, then written to `public/data` and
+ * shipped as JSON assets. The renderer fetches the body when the VR tab opens,
+ * groups entries by game and dedupes repository links; GitHub metadata and
+ * READMEs are fetched lazily by the main process when a modal is opened.
  */
 
 export type VrSourceId = "vrportnews" | "pcvrcentral";

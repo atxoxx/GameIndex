@@ -33,9 +33,14 @@ import type {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
-const OUTPUT = path.join(ROOT, "src", "data", "vr-mods.catalog.json");
+/**
+ * Written under `public/` so Vite copies both files verbatim into
+ * `out/renderer/data`; the renderer fetches them at runtime instead of
+ * bundling ~3.9 MB of JSON into the lazy tab chunk.
+ */
+const OUTPUT = path.join(ROOT, "public", "data", "vr-mods.catalog.json");
 /** Heavy structured details live apart so the grid chunk stays small. */
-const OUTPUT_DETAILS = path.join(ROOT, "src", "data", "vr-mods.details.json");
+const OUTPUT_DETAILS = path.join(ROOT, "public", "data", "vr-mods.details.json");
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 GameIndex-CatalogBuilder/1.0";

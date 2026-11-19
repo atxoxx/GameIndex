@@ -6,12 +6,12 @@ import { PageHeader } from "../../../components/ui/PageHeader";
 import { StatBand } from "../../../components/ui/StatBand";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { VrModGameGroup, VrModKind, VrModsCatalog, VrSourceId } from "../../../types/vrMod";
-import catalogJson from "../../../data/vr-mods.catalog.json";
 import PortsVirtualGrid, { type PortsVirtualSection } from "../PortsVirtualGrid";
 import { formatDate } from "../portFormat";
 import VrModCard from "./VrModCard";
 import VrModDetailModal from "./VrModDetailModal";
-import { groupVrMods } from "./vrModData";
+import { loadVrModsCatalog } from "./vrModAssets";
+import { buildVrCatalogIndex, type VrGroupMeta } from "./vrModCatalog";
 import "./VrMods.css";
 
 type VrSort = "name" | "mod" | "date";
@@ -27,7 +27,6 @@ interface VrFilters {
 }
 
 const FILTERS_KEY = "gamelib_vr_mods_filters_v1";
-const catalog = catalogJson as VrModsCatalog;
 const KIND_IDS = new Set<string>(["dedicated", "uevr", "conversion", "unknown"]);
 const SOURCE_IDS = new Set<string>(["vrportnews", "pcvrcentral"]);
 
@@ -56,75 +55,31 @@ function parseStoredFilters(raw: unknown): VrFilters {
   };
 }
 
-/* ---------------------------------------------------------------------------
- * The catalog is immutable. Everything derived from it is computed once at
- * module load, while the lazy chunk is being parsed, instead of on every
- * keystroke or scroll frame. Sorting 2,461 groups with localeCompare costs
- * ~70 ms; one Intl.Collator plus pre-sorted orders makes filtering ~1 ms.
- * ------------------------------------------------------------------------- */
-const ALL_GROUPS = groupVrMods(catalog.entries ?? []);
-const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-
-const NAME_ORDER = [...ALL_GROUPS].sort((a, b) => collator.compare(a.title, b.title));
-const MOD_ORDER = [...ALL_GROUPS].sort(
-  (a, b) =>
-    collator.compare(a.entries[0]?.modName ?? "", b.entries[0]?.modName ?? "") ||
-    collator.compare(a.title, b.title),
-);
-const DATE_ORDER = [...ALL_GROUPS].sort(
-  (a, b) =>
-    (b.date ?? "").localeCompare(a.date ?? "") || collator.compare(a.title, b.title),
-);
-
-interface GroupMeta {
-  haystack: string;
-  platforms: Set<string>;
-  sources: Set<string>;
-}
-
-const GROUP_META = new Map<string, GroupMeta>();
-for (const group of ALL_GROUPS) {
-  GROUP_META.set(group.key, {
-    haystack: [
-      group.title,
-      ...group.platforms,
-      ...group.sources.map((source) => source.name),
-      ...group.entries.flatMap((entry) => [entry.modName, entry.description, entry.author ?? ""]),
-    ]
-      .join(" ")
-      .toLowerCase(),
-    platforms: new Set(group.platforms),
-    sources: new Set(group.sources.map((source) => source.id)),
-  });
-}
-
-const PLATFORMS = [...new Set(ALL_GROUPS.flatMap((group) => group.platforms))].sort((a, b) =>
-  collator.compare(a, b),
-);
-const STATS = {
-  games: ALL_GROUPS.length,
-  mods: catalog.entries?.length ?? 0,
-  repos: new Set(ALL_GROUPS.flatMap((group) => group.githubLinks.map((link) => link.repoKey ?? link.url))).size,
-  sources: catalog.sources?.length ?? 0,
-};
-
 function matchesFilters(
   group: VrModGameGroup,
   filters: VrFilters,
   tokens: string[],
+  meta: Map<string, VrGroupMeta>,
 ): boolean {
   if (filters.kind !== "all" && !group.kinds.includes(filters.kind)) return false;
-  const meta = GROUP_META.get(group.key);
-  if (filters.platform !== "all" && !meta?.platforms.has(filters.platform)) return false;
-  if (filters.source !== "all" && !meta?.sources.has(filters.source)) return false;
+  const groupMeta = meta.get(group.key);
+  if (filters.platform !== "all" && !groupMeta?.platforms.has(filters.platform)) return false;
+  if (filters.source !== "all" && !groupMeta?.sources.has(filters.source)) return false;
   if (tokens.length === 0) return true;
-  const haystack = meta?.haystack ?? group.title.toLowerCase();
+  const haystack = groupMeta?.haystack ?? group.title.toLowerCase();
   return tokens.every((token) => haystack.includes(token));
 }
 
-/** The VR Mods subtab. Derived data is precomputed, so this paints fast. */
+/**
+ * The catalog is fetched as an asset (see `vrModAssets`) instead of being part
+ * of the lazy tab chunk. `buildVrCatalogIndex` then groups and sorts it once per
+ * load, so filtering stays a cheap pass over pre-sorted arrays.
+ */
 export default function VrModsTab() {
   const { t, language } = useLanguage();
+  const [catalog, setCatalog] = useState<VrModsCatalog | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [selected, setSelected] = useState<VrModGameGroup | null>(null);
   const [filters, setFilters] = useState<VrFilters>(() => {
     try {
@@ -144,17 +99,49 @@ export default function VrModsTab() {
     }
   }, [filters]);
 
+  useEffect(() => {
+    let mounted = true;
+    setLoadError(null);
+    loadVrModsCatalog()
+      .then((loaded) => {
+        if (mounted) setCatalog(loaded);
+      })
+      .catch((error: unknown) => {
+        if (mounted) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [reloadToken]);
+
+  const index = useMemo(
+    () => (catalog ? buildVrCatalogIndex(catalog) : null),
+    [catalog],
+  );
+
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setReloadToken((token) => token + 1);
+  }, []);
+
   const tokens = useMemo(
     () => filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean),
     [filters.search],
   );
 
   const sortedGroups = useMemo(() => {
+    if (!index) return [];
     const base =
-      filters.sort === "mod" ? MOD_ORDER : filters.sort === "date" ? DATE_ORDER : NAME_ORDER;
-    const matched = base.filter((group) => matchesFilters(group, filters, tokens));
+      filters.sort === "mod"
+        ? index.modOrder
+        : filters.sort === "date"
+          ? index.dateOrder
+          : index.nameOrder;
+    const matched = base.filter((group) => matchesFilters(group, filters, tokens, index.meta));
     return filters.direction === "desc" ? matched.reverse() : matched;
-  }, [filters, tokens]);
+  }, [index, filters, tokens]);
 
   const sections = useMemo<PortsVirtualSection<VrModGameGroup>[]>(
     () => [{ key: "all", label: "", groups: sortedGroups }],
@@ -172,29 +159,69 @@ export default function VrModsTab() {
     filters.platform !== "all" ||
     filters.source !== "all";
 
+  const header = (
+    <PageHeader
+      eyebrow={t("ports.vrMods.eyebrow")}
+      title={t("ports.vrMods.title")}
+      description={t("ports.vrMods.subtitle")}
+      icon={<Sparkles size={22} />}
+    />
+  );
+
+  // The catalogue arrives over fetch; until then the tab shows the same
+  // skeleton shape the lazily-loaded page used, and a retryable error after.
+  if (!index) {
+    return (
+      <div className="ports-page vrmods-page">
+        {header}
+        {loadError ? (
+          <div className="ports-empty ports-empty--error">
+            <CircuitBoard size={38} strokeWidth={1.4} aria-hidden="true" />
+            <h2>{t("ports.error.title")}</h2>
+            <p>{loadError}</p>
+            <Button variant="primary" onClick={retryLoad}>
+              {t("ports.retry")}
+            </Button>
+          </div>
+        ) : (
+          <div role="status" aria-label={t("ports.vrMods.loading")}>
+            <div className="ports-grid" aria-busy="true">
+              {Array.from({ length: 12 }).map((_, skeletonIndex) => (
+                <div key={skeletonIndex} className="ports-card ports-card--skeleton">
+                  <span className="ports-card__art" />
+                  <span className="ports-card__body">
+                    <span className="ports-skeleton-line" />
+                    <span className="ports-skeleton-line is-short" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const stats = index.stats;
+
   return (
     <div className="ports-page vrmods-page">
-      <PageHeader
-        eyebrow={t("ports.vrMods.eyebrow")}
-        title={t("ports.vrMods.title")}
-        description={t("ports.vrMods.subtitle")}
-        icon={<Sparkles size={22} />}
-      />
+      {header}
 
-      {catalog.stale ? (
+      {index.catalog.stale ? (
         <div className="ports-stale" role="status">
           <span>{t("ports.vrMods.stale")}</span>
         </div>
       ) : null}
 
-      {STATS.games > 0 ? (
+      {stats.games > 0 ? (
         <StatBand
           ariaLabel={t("ports.stats.label")}
           items={[
-            { id: "games", label: t("ports.vrMods.stats.games"), value: STATS.games, icon: <Layers size={14} />, tone: "accent" },
-            { id: "mods", label: t("ports.vrMods.stats.mods"), value: STATS.mods, icon: <Sparkles size={14} /> },
-            { id: "repos", label: t("ports.vrMods.stats.repos"), value: STATS.repos, icon: <GitBranch size={14} />, tone: "success" },
-            { id: "sources", label: t("ports.vrMods.stats.sources"), value: STATS.sources, icon: <CircuitBoard size={14} /> },
+            { id: "games", label: t("ports.vrMods.stats.games"), value: stats.games, icon: <Layers size={14} />, tone: "accent" },
+            { id: "mods", label: t("ports.vrMods.stats.mods"), value: stats.mods, icon: <Sparkles size={14} /> },
+            { id: "repos", label: t("ports.vrMods.stats.repos"), value: stats.repos, icon: <GitBranch size={14} />, tone: "success" },
+            { id: "sources", label: t("ports.vrMods.stats.sources"), value: stats.sources, icon: <CircuitBoard size={14} /> },
           ]}
         />
       ) : null}
@@ -253,7 +280,7 @@ export default function VrModsTab() {
               onChange={(event) => patchFilters({ platform: event.target.value })}
             >
               <option value="all">{t("ports.filter.allPlatforms")}</option>
-              {PLATFORMS.map((platform) => (
+              {index.platforms.map((platform) => (
                 <option key={platform} value={platform}>
                   {platform}
                 </option>
@@ -307,11 +334,11 @@ export default function VrModsTab() {
 
         <div className="ports-toolbar__meta">
           <span>
-            {t("ports.vrMods.resultCount", { shown: sortedGroups.length, total: STATS.games })}
+            {t("ports.vrMods.resultCount", { shown: sortedGroups.length, total: stats.games })}
           </span>
           <span>
             {t("ports.vrMods.updated", {
-              date: formatDate(new Date(catalog.generatedAt).toISOString(), language) ?? "-",
+              date: formatDate(new Date(index.catalog.generatedAt).toISOString(), language) ?? "-",
             })}
           </span>
           {hasFilters ? (

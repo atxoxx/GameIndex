@@ -46,6 +46,8 @@ interface GameContextType {
    *  an integration's imported library in one action. */
   removeGames: (predicate: (game: Game) => boolean) => void;
   updateGame: (id: string, updates: Partial<Game>) => void;
+  /** Coalesced bulk patch: one library map for the whole selection. */
+  updateGames: (ids: Iterable<string>, updates: Partial<Game>) => void;
   getGame: (id: string) => Game | undefined;
   /**
    * Fetch and merge the full game record (screenshots, videos, reviews,
@@ -492,6 +494,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
     scheduleWatcherIndexRebuild();
   }, [scheduleWatcherIndexRebuild]);
 
+  /**
+   * Coalesced bulk patch: one array map for the whole selection instead of
+   * one per game (bulk status changes used to copy the library k times and
+   * schedule k watcher rebuilds).
+   */
+  const updateGames = useCallback(
+    (ids: Iterable<string>, updates: Partial<Game>) => {
+      const idSet = new Set(ids);
+      if (idSet.size === 0) return;
+      setGames((prev) =>
+        prev.map((g) => (idSet.has(g.id) ? { ...g, ...updates } : g))
+      );
+      scheduleWatcherIndexRebuild();
+    },
+    [scheduleWatcherIndexRebuild]
+  );
+
   // ── Enrich: IGDB metadata + reviews + image batch + background queue ──
   const {
     enrichGameMetadata,
@@ -912,6 +931,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     removeGame,
     removeGames,
     updateGame,
+    updateGames,
     getGame,
     loadGameDetail,
     isGameDetailLoaded,
@@ -937,6 +957,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     removeGame,
     removeGames,
     updateGame,
+    updateGames,
     getGame,
     loadGameDetail,
     isGameDetailLoaded,

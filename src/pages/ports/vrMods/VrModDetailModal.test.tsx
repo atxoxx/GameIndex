@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import type { VrModEntry, VrModGameGroup } from "../../../types/vrMod";
+import { resetVrModAssetCache } from "./vrModAssets";
 import { makeLink } from "./vrModData";
 import VrModDetailModal from "./VrModDetailModal";
 
@@ -102,8 +103,47 @@ function itemSelect(): HTMLSelectElement {
   return screen.getByRole("combobox", { name: "ports.vrMods.itemSelect" }) as HTMLSelectElement;
 }
 
+const detailsPayload = {
+  keys: ["d:fetched", "d:slow"],
+  lines: {
+    "d:fetched": "Fetched detail: yes",
+    "d:slow": "Slow detail: loaded",
+  },
+};
+
+const fetchMock = vi.fn(async (_input: RequestInfo | URL) => jsonResponse(detailsPayload));
+
+function jsonResponse(value: unknown): Response {
+  return new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function detailsGroup(key: string, detailKey: string): VrModGameGroup {
+  return {
+    ...group,
+    key,
+    entries: [
+      entry({
+        id: `${key}-entry`,
+        modName: "Alyssa VR",
+        gameKey: key,
+        details: detailKey,
+        links: [makeLink("Source", "https://github.com/alice/alyssa-vr")],
+      }),
+    ],
+    githubLinks: [makeLink("Source", "https://github.com/alice/alyssa-vr")],
+  };
+}
+
 describe("VrModDetailModal", () => {
-  beforeEach(() => cleanup());
+  beforeEach(() => {
+    cleanup();
+    resetVrModAssetCache();
+    fetchMock.mockClear();
+    vi.stubGlobal("fetch", fetchMock);
+  });
 
   it("shows the first mod's description, details and repository", async () => {
     render(<VrModDetailModal group={group} onClose={() => {}} />);
@@ -170,5 +210,31 @@ describe("VrModDetailModal", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "ports.vrMods.tab.readme" }));
     expect(await screen.findByText("ports.vrMods.readme.noRepo")).toBeInTheDocument();
+  });
+
+  it("fetches structured details from the asset and renders them", async () => {
+    render(<VrModDetailModal group={detailsGroup("fetched-game", "d:fetched")} onClose={() => {}} />);
+
+    expect(await screen.findByText("yes")).toBeInTheDocument();
+    expect(screen.getByText("Fetched detail")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/data\/vr-mods\.details\.json$/);
+  });
+
+  it("shows the details skeleton until the details asset arrives", async () => {
+    let resolveFetch!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+    fetchMock.mockImplementationOnce(() => pending);
+
+    render(<VrModDetailModal group={detailsGroup("slow-game", "d:slow")} onClose={() => {}} />);
+
+    expect(document.querySelector(".vrmod-details-skeleton")).toBeInTheDocument();
+
+    await act(async () => resolveFetch(jsonResponse(detailsPayload)));
+
+    expect(await screen.findByText("loaded")).toBeInTheDocument();
+    expect(document.querySelector(".vrmod-details-skeleton")).not.toBeInTheDocument();
   });
 });

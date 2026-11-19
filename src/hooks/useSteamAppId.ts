@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
 import { extractSteamAppId, extractSteamAppIdFromWebsites } from "../types/game";
-import { useGames } from "../context/GameContext";
+import { useGameCardActions } from "../context/GameContext";
 
 /**
  * useSteamAppId
@@ -229,7 +229,7 @@ export interface UseSteamAppIdResult {
 }
 
 export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResult {
-  const { updateGame } = useGames();
+  const { updateGame } = useGameCardActions();
 
   /* Three-state model:
    *   number  — resolved appid (positive cache hit, freshly resolved,

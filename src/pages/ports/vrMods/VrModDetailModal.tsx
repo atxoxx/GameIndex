@@ -23,7 +23,6 @@ import { SubTabs } from "../../../components/ui/SubTabs";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import type {
-  VrModDetails,
   VrModEntry,
   VrModGameGroup,
   VrModLink,
@@ -33,6 +32,7 @@ import type {
 import "../../../styles/game-notes.css";
 import { formatCount, formatDate, platformAccent } from "../portFormat";
 import { RepoMark } from "../portIcons";
+import { loadVrModDetails } from "./vrModAssets";
 import { dedupeLinks } from "./vrModData";
 import { formatVrDate, vrKindLabelKey, vrKindTone } from "./vrModFormat";
 import "./VrMods.css";
@@ -47,15 +47,6 @@ interface VrModDetailModalProps {
 const repoMetaCache = new Map<string, VrRepoMeta | null>();
 const readmeCache = new Map<string, VrReadme>();
 const detailsCache = new Map<string, string[]>();
-
-/** The heavy details payload is one lazily fetched chunk, shared by every modal. */
-let detailsPayload: Promise<VrModDetails> | null = null;
-function getDetails(): Promise<VrModDetails> {
-  detailsPayload ??= import("../../../data/vr-mods.details.json").then(
-    (module) => (module.default ?? module) as VrModDetails,
-  );
-  return detailsPayload;
-}
 
 function linkHost(url: string): string {
   try {
@@ -169,8 +160,9 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
     setTab("overview");
   }, [group.key]);
 
-  // Structured details live in a separate chunk: fetch it once, on first
-  // Overview open, instead of shipping 1 MB in the grid bundle.
+  // Structured details are a separate JSON asset, fetched once on first
+  // Overview open (`loadVrModDetails` memoises the request), instead of
+  // shipping 1.1 MB in the tab bundle.
   useEffect(() => {
     if (tab !== "overview") return;
     if (!detailKey) {
@@ -187,7 +179,7 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
     }
     let mounted = true;
     setDetailsLoading(true);
-    getDetails()
+    loadVrModDetails()
       .then((payload) => {
         const lines = [
           ...new Set(
