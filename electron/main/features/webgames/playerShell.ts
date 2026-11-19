@@ -1,9 +1,13 @@
 /**
  * The player window's host document.
  *
- * Kept free of Electron imports so the generated HTML (and its inline script)
- * can be validated in tests: a syntax error in that script would otherwise
- * only show up as a blank player at runtime.
+ * This is a static `file://` page written to the temp directory on first use
+ * (a `data:` URL cannot use `localStorage`, which used to abort the whole
+ * control-bar script). Game-specific values arrive as query parameters and are
+ * applied with DOM APIs, never interpolated into HTML.
+ *
+ * Kept free of Electron imports so the generated document (and its inline
+ * script) can be validated in tests.
  */
 import type { WebGameSource } from "../../../../src/types/webgames";
 
@@ -13,14 +17,6 @@ export const PLAYER_PARTITIONS: Record<WebGameSource, string> = {
   browsercraft: "persist:webgames-browsercraft",
   foundplay: "persist:webgames-foundplay",
 };
-
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 /**
  * Runs inside the game page. Kept as a string so it can be sent through
@@ -102,21 +98,13 @@ export function volumeScript(level: number): string {
 })();`;
 }
 
-export interface PlayerShellOptions {
-  title: string;
-  source: WebGameSource;
-  playUrl: string;
-  pageUrl: string;
-  volume: number;
-}
-
-export function playerShellHtml(options: PlayerShellOptions): string {
-  const { title, source, playUrl, pageUrl, volume } = options;
+/** The static player shell; values are filled in from `location.search`. */
+export function playerShellHtml(): string {
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>${escapeHtml(title)}</title>
+<title>Web game</title>
 <style>
   :root { color-scheme: dark; }
   html, body { height: 100%; margin: 0; background: #000; color: #e8e8ee;
@@ -132,48 +120,74 @@ export function playerShellHtml(options: PlayerShellOptions): string {
   button { height: 28px; min-width: 28px; padding: 0 8px; border-radius: 6px;
     border: 1px solid #33333f; background: #1c1c24; color: inherit; cursor: pointer; font: inherit; }
   button:hover { background: #262633; }
-  #game { flex: 1; min-height: 0; border: 0; width: 100%; background: #000; }
-  .loading { position: absolute; inset: 44px 0 0 0; display: flex; align-items: center;
+  #stage { position: relative; flex: 1; min-height: 0; display: flex; }
+  #stage webview { flex: 1; width: 100%; min-height: 0; border: 0; background: #000; }
+  .loading { position: absolute; inset: 0; display: flex; align-items: center;
     justify-content: center; color: #8b8b9c; pointer-events: none; transition: opacity .2s; }
   .loading.done { opacity: 0; }
 </style>
 </head>
 <body>
   <div class="bar">
-    <span class="title">${escapeHtml(title)}</span>
-    <span class="source">${escapeHtml(source)}</span>
+    <span class="title" id="title">Web game</span>
+    <span class="source" id="source"></span>
     <span class="spacer"></span>
     <div class="vol">
-      <button id="mute" title="Mute">${volume > 0 ? "🔊" : "🔇"}</button>
-      <input id="level" type="range" min="0" max="100" step="1" value="${Math.round(volume * 100)}"
-        aria-label="Volume">
+      <button id="mute" title="Mute">🔊</button>
+      <input id="level" type="range" min="0" max="100" step="1" value="70" aria-label="Volume">
     </div>
     <button id="full" title="Fullscreen (F11)">⛶</button>
     <button id="open" title="Open on the portal">↗</button>
-    <button id="close" title="Close (Ctrl+W)">✕</button>
+    <button id="close" title="Close">✕</button>
   </div>
-  <webview id="game" src="${escapeHtml(playUrl)}" allowpopups
-    partition="${PLAYER_PARTITIONS[source]}"></webview>
-  <div class="loading" id="loading">Loading…</div>
+  <div id="stage">
+    <div class="loading" id="loading">Loading…</div>
+  </div>
 <script>
-  const KEY = "gi.volume.${source}";
-  const view = document.getElementById("game");
+  const params = new URLSearchParams(location.search);
+  const source = params.get("source") || "web";
+  const title = params.get("title") || "Web game";
+  const playUrl = params.get("play") || "";
+  const pageUrl = params.get("page") || "";
+  const fallbackVolume = Number(params.get("volume"));
+  const KEY = "gi.volume." + source;
+
+  const titleEl = document.getElementById("title");
+  const sourceEl = document.getElementById("source");
   const level = document.getElementById("level");
   const mute = document.getElementById("mute");
   const loading = document.getElementById("loading");
 
-  let volume = Number(localStorage.getItem(KEY));
-  if (!Number.isFinite(volume)) volume = ${volume};
+  titleEl.textContent = title;
+  sourceEl.textContent = source;
+  document.title = title + " — " + source;
+
+  let volume;
+  try {
+    const raw = localStorage.getItem(KEY);
+    const stored = raw === null ? NaN : Number(raw);
+    volume = Number.isFinite(stored) && stored >= 0 && stored <= 1 ? stored : NaN;
+  } catch {
+    volume = NaN;
+  }
+  if (!Number.isFinite(volume)) volume = Number.isFinite(fallbackVolume) ? fallbackVolume : 0.7;
+
+  const view = document.createElement("webview");
+  view.setAttribute("id", "game");
+  view.setAttribute("allowpopups", "");
+  view.setAttribute("partition", "persist:webgames-" + source);
+  view.setAttribute("src", playUrl);
+  document.getElementById("stage").appendChild(view);
 
   const volumeScript = ${volumeScript.toString()};
 
   function applyVolume() {
-    localStorage.setItem(KEY, String(volume));
+    try { localStorage.setItem(KEY, String(volume)); } catch {}
     level.value = String(Math.round(volume * 100));
     mute.textContent = volume > 0 ? "🔊" : "🔇";
     try { view.setAudioMuted(volume === 0); } catch {}
     try {
-      // The injected function is idempotent: it re-applies the new level.
+      // Idempotent: the injected function re-applies the new level.
       view.executeJavaScript(volumeScript(volume)).catch(() => {});
     } catch {}
   }
@@ -200,7 +214,7 @@ export function playerShellHtml(options: PlayerShellOptions): string {
     else document.documentElement.requestFullscreen();
   });
   document.getElementById("open").addEventListener("click", () => {
-    window.open(${JSON.stringify(pageUrl)}, "_blank");
+    if (pageUrl) window.open(pageUrl, "_blank");
   });
   document.getElementById("close").addEventListener("click", () => window.close());
   document.addEventListener("keydown", (event) => {
@@ -209,6 +223,8 @@ export function playerShellHtml(options: PlayerShellOptions): string {
       document.getElementById("full").click();
     }
   });
+
+  applyVolume();
 </script>
 </body>
 </html>`;

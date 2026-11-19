@@ -10,14 +10,31 @@
  * The guest is untrusted third-party content: it gets its own session
  * partition, no preload, no Node, and every popup goes to the system browser.
  */
-import { BrowserWindow, shell, type WebContents } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { app, BrowserWindow, shell, type WebContents } from "electron";
 import type { WebGameSource } from "../../../../src/types/webgames";
 import { getWindowByLabel } from "../../ipc";
-import { PLAYER_PARTITIONS, playerShellHtml } from "./playerShell";
+import { playerShellHtml } from "./playerShell";
 
 const players = new Map<string, BrowserWindow>();
 const volumes = new Map<WebGameSource, number>();
 const DEFAULT_VOLUME = 0.7;
+const SHELL_FILE = "gi-webgame-player-v1.html";
+
+/**
+ * Write the static shell once. A real `file://` document is required: `data:`
+ * URLs cannot use localStorage, and setting the player's volume there threw
+ * before the control bar could bind its handlers.
+ */
+let shellPath: string | null = null;
+function playerShellPath(): string {
+  if (shellPath) return shellPath;
+  const file = path.join(app.getPath("temp"), SHELL_FILE);
+  fs.writeFileSync(file, playerShellHtml(), "utf8");
+  shellPath = file;
+  return file;
+}
 
 export interface WebGamePlayerRequest {
   source: WebGameSource;
@@ -79,7 +96,8 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
     webPreferences.webSecurity = true;
-    params.partition = PLAYER_PARTITIONS[source];
+    // The shell sets the partition from its query; keep a source fallback.
+    if (!params.partition) params.partition = `persist:webgames-${source}`;
   });
 
   window.webContents.on("did-attach-webview", (_event, contents) => {
@@ -88,7 +106,7 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
 
   // Keep the shell itself from navigating anywhere.
   window.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith("data:text/html")) {
+    if (!url.startsWith("file://") && !url.startsWith("data:text/html")) {
       event.preventDefault();
       if (/^https?:/i.test(url)) void shell.openExternal(url);
     }
@@ -100,15 +118,16 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
   });
   players.set(gameKey, window);
 
-  const html = playerShellHtml({
-    title: request.title || "Web game",
-    source,
-    playUrl,
-    pageUrl: request.pageUrl,
-    volume,
-  });
   void window
-    .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+    .loadFile(playerShellPath(), {
+      query: {
+        source,
+        title: request.title || "Web game",
+        play: playUrl,
+        page: request.pageUrl,
+        volume: String(volume),
+      },
+    })
     .catch((error: unknown) => {
       console.error(`[webgames] failed to open ${source} player:`, error);
     });
