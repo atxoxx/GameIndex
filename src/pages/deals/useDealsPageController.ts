@@ -36,6 +36,12 @@ import {
   type DealFilterContext,
 } from "./dealsFilters";
 import { useItchFeed } from "./useItchFeed";
+import { useWebGameFeed } from "./useWebGameFeed";
+import { WEB_GAME_SOURCES } from "../../types/webgames";
+import type { WebGamesGroupSource } from "../../components/deals/WebGamesSourceTabs";
+
+/** Which portal the Web games group is showing; persisted like the tab. */
+const WEBGAMES_SOURCE_KEY = "gamelib.deals.webgames.source_v1";
 
 interface FeedState<T> {
   data: T | null;
@@ -48,7 +54,13 @@ export interface DealsFeed<T> extends FeedState<T> {
 }
 
 /** Sources the page can fetch. "overview" fans out to all four. */
-export type DealsSource = "deals" | "gamepass" | "giveaways" | "playtester" | "itch";
+export type DealsSource =
+  | "deals"
+  | "gamepass"
+  | "giveaways"
+  | "playtester"
+  | "itch"
+  | "webgames";
 
 function errorMessage(err: unknown, fallback: string): string {
   if (typeof err === "string") return err;
@@ -132,6 +144,27 @@ export function useDealsPageController() {
     SUB_TABS,
   );
 
+  const [webSource, setWebSource] = usePersistedState<WebGamesGroupSource>(
+    WEBGAMES_SOURCE_KEY,
+    "gx",
+    ["itch", ...WEB_GAME_SOURCES] as WebGamesGroupSource[],
+  );
+
+  // The itch.io tab became the Web games group. Anyone who had it selected
+  // lands on the group with itch still chosen instead of on Overview.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(DEALS_FILTER_KEYS.tab) !== '"itch"') return;
+      localStorage.setItem(DEALS_FILTER_KEYS.tab, '"webgames"');
+      setWebSource("itch");
+      setActiveTab("webgames");
+    } catch {
+      // Storage unavailable: the default tab is fine.
+    }
+    // One-shot migration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [dealFilters, setDealFilters] = usePersistedJson<DealsFiltersState>(
     DEALS_FILTER_KEYS.deals,
     DEFAULT_DEAL_FILTERS,
@@ -193,7 +226,16 @@ export function useDealsPageController() {
 
   // itch.io paginates server-side, so it owns its own first-page + load-more
   // state (and its own persisted filter document).
-  const itch = useItchFeed(activeTab === "itch", t("itch.errorFeed"));
+  const itch = useItchFeed(activeTab === "webgames" && webSource === "itch", t("itch.errorFeed"));
+
+  // The other portals share one generic feed, keyed by the selected source.
+  // Neither this hook nor `useItchFeed` fetches until the group is opened, so
+  // the five portals cost nothing while the user browses deals or Game Pass.
+  const web = useWebGameFeed(
+    webSource === "itch" ? "gx" : webSource,
+    activeTab === "webgames" && webSource !== "itch",
+    t("webgames.errorFeed"),
+  );
 
   // ── Playtester pagination ────────────────────────────────────────────────
   const [ptExtra, setPtExtra] = useState<PlaytesterGame[]>([]);
@@ -324,9 +366,12 @@ export function useDealsPageController() {
       else if (source === "gamepass") gamepass.reload();
       else if (source === "giveaways") giveaways.reload();
       else if (source === "itch") itch.reload();
-      else playtester.reload();
+      else if (source === "webgames") {
+        if (webSource === "itch") itch.reload();
+        else web.reload();
+      } else playtester.reload();
     },
-    [deals, gamepass, giveaways, playtester, itch],
+    [deals, gamepass, giveaways, playtester, itch, web, webSource],
   );
 
   const reloadAll = useCallback(() => {
@@ -334,18 +379,24 @@ export function useDealsPageController() {
     gamepass.reload();
     giveaways.reload();
     playtester.reload();
-    if (activeTab === "itch") itch.reload();
-  }, [deals, gamepass, giveaways, playtester, itch, activeTab]);
+    if (activeTab === "webgames") {
+      if (webSource === "itch") itch.reload();
+      else web.reload();
+    }
+  }, [deals, gamepass, giveaways, playtester, itch, web, activeTab, webSource]);
 
   return {
     activeTab,
     setActiveTab,
+    webSource,
+    setWebSource,
     filters: {
       deals: dealFilters,
       gamepass: gpFilters,
       giveaways: giveawayFilters,
       playtester: ptFilters,
       itch: itch.filters,
+      web: web.filters,
     },
     setFilters: {
       deals: setDealFilters,
@@ -353,6 +404,7 @@ export function useDealsPageController() {
       giveaways: setGiveawayFilters,
       playtester: setPtFilters,
       itch: itch.setFilters,
+      web: web.setFilters,
     },
     feeds: {
       deals: {
@@ -389,6 +441,16 @@ export function useDealsPageController() {
         authenticated: itch.authenticated,
         loadMore: itch.loadMore,
         reload: itch.reload,
+      },
+      web: {
+        items: web.games,
+        total: web.total,
+        loading: web.loading,
+        loadingMore: web.loadingMore,
+        error: web.error,
+        hasMore: web.hasMore,
+        loadMore: web.loadMore,
+        reload: web.reload,
       },
     },
     rails,

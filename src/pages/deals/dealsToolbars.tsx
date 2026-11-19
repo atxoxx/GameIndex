@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Gamepad2, Heart, Library, Timer } from "lucide-react";
+import { Gamepad2, Heart, Library, Timer, Users } from "lucide-react";
 import type {
   DealsToolbarFilter,
   DealsToolbarToggle,
@@ -28,6 +28,12 @@ import {
   ITCH_SORTS,
   type ItchFiltersState,
 } from "./itchConstants";
+import {
+  WEBGAMES_FACETS,
+  defaultWebGamesFilters,
+  type WebGamesFiltersState,
+} from "./webgamesConstants";
+import type { WebGameSource } from "../../types/webgames";
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -408,5 +414,91 @@ function scopeToggle(
     icon: <Heart size={13} fill={active ? "currentColor" : "none"} aria-hidden="true" />,
     active,
     onToggle,
+  };
+}
+
+/**
+ * Web-games toolbar: one shape, filled from the portal's own facet table.
+ * Sorts use i18n keys; portal genre labels are proper nouns passed through.
+ */
+export function webgamesToolbar(
+  filters: WebGamesFiltersState,
+  setFilters: Setter<WebGamesFiltersState>,
+  source: WebGameSource,
+  t: Translate,
+): DealsTabToolbar {
+  const facets = WEBGAMES_FACETS[source];
+
+  const categoryFilter: DealsToolbarFilter = {
+    id: "category",
+    label: t("webgames.category"),
+    value: filters.category,
+    neutral: "all",
+    options: [
+      { value: "all", label: t("webgames.categoryAll") },
+      ...facets.categories,
+    ],
+    onChange: (value) => setFilters((prev) => ({ ...prev, category: value })),
+  };
+
+  const extraFilters: DealsToolbarFilter[] = [];
+  if (facets.platform) {
+    extraFilters.push({
+      id: "platform",
+      label: t("deals.platform"),
+      value: filters.platform,
+      neutral: "all",
+      options: facets.platform.map((option) => ({
+        value: option.value,
+        label: t(option.label),
+      })),
+      onChange: (value) => setFilters((prev) => ({ ...prev, platform: value })),
+    });
+  }
+  if (facets.interval) {
+    extraFilters.push({
+      id: "interval",
+      label: t("webgames.interval"),
+      value: filters.interval,
+      neutral: "week",
+      options: facets.interval.map((option) => ({
+        value: option.value,
+        label: t(option.label),
+      })),
+      onChange: (value) => setFilters((prev) => ({ ...prev, interval: value })),
+    });
+  }
+
+  const toggles: DealsToolbarToggle[] = [];
+  if (facets.multiplayer) {
+    toggles.push({
+      id: "multiplayer",
+      label: t("webgames.multiplayer"),
+      icon: <Users size={13} aria-hidden="true" />,
+      active: filters.multiplayer,
+      onToggle: () =>
+        setFilters((prev) => ({ ...prev, multiplayer: !prev.multiplayer })),
+    });
+  }
+  if (facets.phone) {
+    toggles.push({
+      id: "phone",
+      label: t("webgames.phone"),
+      icon: <Gamepad2 size={13} aria-hidden="true" />,
+      active: filters.phone,
+      onToggle: () => setFilters((prev) => ({ ...prev, phone: !prev.phone })),
+    });
+  }
+
+  return {
+    searchPlaceholder: t("webgames.searchPlaceholder"),
+    sort: {
+      value: filters.sort,
+      onChange: (value) => setFilters((prev) => ({ ...prev, sort: value })),
+      options: facets.sorts.map((sort) => ({ value: sort.value, label: t(sort.label) })),
+    },
+    filters: [categoryFilter, ...extraFilters],
+    toggles,
+    onReset: () => setFilters(defaultWebGamesFilters(source)),
   };
 }

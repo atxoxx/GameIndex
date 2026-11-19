@@ -30,6 +30,7 @@ const ROUTE_CHUNK_MAP: Record<string, Importer> = {
   "/ports": () => import("../pages/ports/PortsPage"),
   "/mods": () => import("../pages/mods/ModsPage"),
   "/itch": () => import("../pages/itch/ItchGamePage"),
+  "/webgames": () => import("../pages/webgames/WebGamePage"),
   "/saves": () => import("../pages/saves/SavesPage"),
   "/reels": () => import("../pages/ReelsPage"),
   "/settings": () => import("../pages/SettingsPage"),

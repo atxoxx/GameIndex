@@ -548,6 +548,12 @@ export const COMMAND_CATALOG = [
   "itch_start_login",
   "itch_sync_library",
   "itch_logout",
+  "fetch_webgames",
+  "fetch_webgame_detail",
+  "resolve_webgame_play",
+  "open_webgame_player",
+  "close_webgame_player",
+  "webgame_player_volume",
 ] as const;
 
 export type CommandName = (typeof COMMAND_CATALOG)[number];

@@ -4,7 +4,7 @@ import {
   CircleDollarSign,
   Gamepad2,
   Gift,
-  Joystick,
+  Globe,
   LayoutDashboard,
   MonitorPlay,
   RefreshCw,
@@ -25,6 +25,7 @@ import {
   giveawaysToolbar,
   itchToolbar,
   playtesterToolbar,
+  webgamesToolbar,
 } from "./dealsToolbars";
 import DealsToolbar from "../../components/deals/DealsToolbar";
 import OverviewTab from "../../components/deals/OverviewTab";
@@ -33,6 +34,9 @@ import GamePassPanel from "../../components/deals/GamePassPanel";
 import GiveawaysPanel from "../../components/deals/GiveawaysPanel";
 import PlaytesterPanel from "../../components/deals/PlaytesterPanel";
 import ItchPanel from "../../components/deals/ItchPanel";
+import WebGamesPanel from "../../components/deals/WebGamesPanel";
+import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
+import { WEBGAMES_FACETS } from "./webgamesConstants";
 import DealDetailModal, {
   type ModalDealTarget,
 } from "../../components/deals/DealDetailModal";
@@ -53,7 +57,16 @@ export default function DealsPage() {
   const { density, setDensity } = useViewDensity();
 
   const controller = useDealsPageController();
-  const { activeTab, setActiveTab, filters, setFilters, feeds, rails } = controller;
+  const {
+    activeTab,
+    setActiveTab,
+    filters,
+    setFilters,
+    feeds,
+    rails,
+    webSource,
+    setWebSource,
+  } = controller;
 
   const [selectedDeal, setSelectedDeal] = useState<DealGroup | null>(null);
   const [selectedGamePass, setSelectedGamePass] = useState<GamePassGame | null>(null);
@@ -126,8 +139,10 @@ export default function DealsPage() {
           playtesterFacets,
           t,
         );
-      case "itch":
-        return itchToolbar(filters.itch, setFilters.itch, t);
+      case "webgames":
+        return webSource === "itch"
+          ? itchToolbar(filters.itch, setFilters.itch, t)
+          : webgamesToolbar(filters.web, setFilters.web, webSource, t);
       default:
         return null;
     }
@@ -143,6 +158,9 @@ export default function DealsPage() {
     filters.giveaways,
     filters.playtester,
     filters.itch,
+    filters.web,
+    setFilters.web,
+    webSource,
     giveawayStores,
     playtesterFacets,
     t,
@@ -157,8 +175,10 @@ export default function DealsPage() {
           ? feeds.giveaways
           : activeTab === "playtester"
             ? feeds.playtester
-            : activeTab === "itch"
-              ? feeds.itch
+            : activeTab === "webgames"
+              ? webSource === "itch"
+                ? feeds.itch
+                : feeds.web
               : null;
 
   const searchValue =
@@ -168,8 +188,10 @@ export default function DealsPage() {
         ? filters.gamepass.searchQuery
         : activeTab === "giveaways"
           ? filters.giveaways.searchQuery
-          : activeTab === "itch"
-            ? filters.itch.query
+          : activeTab === "webgames"
+            ? webSource === "itch"
+              ? filters.itch.query
+              : filters.web.query
             : filters.playtester.searchQuery;
 
   const setSearch = (value: string) => {
@@ -179,8 +201,9 @@ export default function DealsPage() {
       setFilters.gamepass((prev) => ({ ...prev, searchQuery: value }));
     } else if (activeTab === "giveaways") {
       setFilters.giveaways((prev) => ({ ...prev, searchQuery: value }));
-    } else if (activeTab === "itch") {
-      setFilters.itch((prev) => ({ ...prev, query: value }));
+    } else if (activeTab === "webgames") {
+      if (webSource === "itch") setFilters.itch((prev) => ({ ...prev, query: value }));
+      else setFilters.web((prev) => ({ ...prev, query: value }));
     } else {
       setFilters.playtester((prev) => ({ ...prev, searchQuery: value }));
     }
@@ -239,16 +262,11 @@ export default function DealsPage() {
       icon: MonitorPlay,
     },
     {
-      id: "itch",
-      label: t("itch.tab"),
-      // itch reports a six-digit catalogue total; a badge reading "1,804,720"
-      // is noise, so large catalogues show the loaded page instead.
-      count: feeds.itch.loading
-        ? null
-        : feeds.itch.total > 999
-          ? feeds.itch.items.length
-          : feeds.itch.total,
-      icon: Joystick,
+      id: "webgames",
+      label: t("webgames.tab"),
+      // Each portal reports a different total; the group has no single count.
+      count: null,
+      icon: Globe,
     },
   ];
 
@@ -419,23 +437,44 @@ export default function DealsPage() {
             />
           )}
 
-          {activeTab === "itch" && (
-            <ItchPanel
-              games={feeds.itch.items}
-              total={feeds.itch.total}
-              loading={feeds.itch.loading}
-              error={feeds.itch.error}
-              density={density}
-              hasMore={feeds.itch.hasMore}
-              loadingMore={feeds.itch.loadingMore}
-              ownedOnly={filters.itch.ownedOnly}
-              authenticated={feeds.itch.authenticated}
-              onLoadMore={feeds.itch.loadMore}
-              onOpenUrl={handleOpenUrl}
-              onReload={feeds.itch.reload}
-              onResetFilters={toolbar?.onReset ?? (() => undefined)}
-              onSignIn={signInToItch}
-            />
+          {activeTab === "webgames" && (
+            <>
+              <WebGamesSourceTabs value={webSource} onChange={setWebSource} />
+              {webSource === "itch" ? (
+                <ItchPanel
+                  games={feeds.itch.items}
+                  total={feeds.itch.total}
+                  loading={feeds.itch.loading}
+                  error={feeds.itch.error}
+                  density={density}
+                  hasMore={feeds.itch.hasMore}
+                  loadingMore={feeds.itch.loadingMore}
+                  ownedOnly={filters.itch.ownedOnly}
+                  authenticated={feeds.itch.authenticated}
+                  onLoadMore={feeds.itch.loadMore}
+                  onOpenUrl={handleOpenUrl}
+                  onReload={feeds.itch.reload}
+                  onResetFilters={toolbar?.onReset ?? (() => undefined)}
+                  onSignIn={signInToItch}
+                />
+              ) : (
+                <WebGamesPanel
+                  source={webSource}
+                  games={feeds.web.items}
+                  total={feeds.web.total}
+                  loading={feeds.web.loading}
+                  error={feeds.web.error}
+                  density={density}
+                  hasMore={feeds.web.hasMore}
+                  loadingMore={feeds.web.loadingMore}
+                  topOnly={WEBGAMES_FACETS[webSource].topOnly === true}
+                  onLoadMore={feeds.web.loadMore}
+                  onOpenUrl={handleOpenUrl}
+                  onReload={feeds.web.reload}
+                  onResetFilters={toolbar?.onReset ?? (() => undefined)}
+                />
+              )}
+            </>
           )}
         </div>
       </PageWidget>

@@ -18,7 +18,7 @@ export type SubTab =
   | "gamepass"
   | "giveaways"
   | "playtester"
-  | "itch";
+  | "webgames";
 
 export type DealsSortOption =
   | "discount_desc"
@@ -232,6 +232,10 @@ export function storeTint(storeName: string): string {
     "Battle.net": "#148eff",
     Blizzard: "#148eff",
     "itch.io": "#fa5c5c",
+    "gx.games": "#ff5a1f",
+    Newgrounds: "#e8b21c",
+    BrowserCraft: "#6aa9ff",
+    FoundPlay: "#37d39a",
     Microsoft: "#107c10",
     Amazon: "#ff9900",
   };
@@ -470,5 +474,5 @@ export const SUB_TABS: SubTab[] = [
   "gamepass",
   "giveaways",
   "playtester",
-  "itch",
+  "webgames",
 ];

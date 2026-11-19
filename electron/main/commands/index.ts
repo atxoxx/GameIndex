@@ -45,6 +45,7 @@ import { registerCaptureCommands } from "./capture";
 import { registerMediaCommands } from "./media";
 import { registerExtrasCommands } from "./extras";
 import { registerItchCommands } from "./itch";
+import { registerWebGameCommands } from "./webgames";
 import { registerPortCommands } from "./ports";
 import { registerVrModCommands } from "./vrMods";
 import { registerUpdaterCommands } from "./updater";
@@ -81,6 +82,7 @@ export function registerCommandHandlers(): void {
   registerMediaCommands();
   registerExtrasCommands();
   registerItchCommands();
+  registerWebGameCommands();
   registerPortCommands();
   registerVrModCommands();
   registerUpdaterCommands();
