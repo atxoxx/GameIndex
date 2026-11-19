@@ -20,7 +20,8 @@ export const itchCommands: Record<string, CommandHandler> = {
 
   fetch_itch_owned_games: (args) => fetchItchOwnedGames(args.page),
 
-  resolve_itch_download: (args) => resolveItchDownload(args.url, args.uploadId),
+  resolve_itch_download: (args) =>
+    resolveItchDownload(args.url, args.uploadId, args.fileName),
 
   open_itch_player: (args) =>
     openItchPlayer({

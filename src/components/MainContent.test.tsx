@@ -12,6 +12,7 @@ function NavProbe() {
       </button>
       <button onClick={() => navigate("/game/1?tab=reviews")}>switch tab</button>
       <button onClick={() => navigate("/library")}>leave game</button>
+      <button onClick={() => navigate(-1)}>back</button>
       <MainContent />
     </>
   );
@@ -74,5 +75,22 @@ describe("MainContent scroll reset", () => {
 
     expect(appMainScroll).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
     expect(windowScroll).toHaveBeenCalledWith(0, 0);
+  });
+
+  it("returns to the remembered offset on back navigation", () => {
+    renderProbe();
+    appMainScroll.mockClear();
+    windowScroll.mockClear();
+
+    // The reader scrolled the library, then opened a game.
+    appMain.scrollTop = 720;
+    fireEvent.click(screen.getByText("leave game"));
+    expect(appMainScroll).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
+
+    // The game page starts at the top; going back restores the library row.
+    appMain.scrollTop = 0;
+    fireEvent.click(screen.getByText("back"));
+
+    expect(appMain.scrollTop).toBe(720);
   });
 });

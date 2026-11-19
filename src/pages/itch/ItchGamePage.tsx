@@ -123,20 +123,23 @@ export default function ItchGamePage() {
       }
       setDownloading(upload.id);
       try {
-        const target = await invoke<{ url: string; external: boolean }>(
+        const target = await invoke<{ url: string; external: boolean; fileName: string }>(
           "resolve_itch_download",
           { url: detail.url, uploadId: upload.id, fileName: upload.name },
         );
         const folder = defaultDownloadPath.replace(/[\\/]+$/, "");
-        const savePath = `${folder}/${upload.name}`;
+        // itch labels uploads ("Windows build"); the resolver appends the
+        // extension the CDN actually serves, so archives land as .zip/.rar.
+        const fileName = target.fileName || upload.name;
+        const savePath = `${folder}/${fileName}`;
         await addDirectDownload(
           target.url,
           savePath,
           null,
           "itch.io",
-          /\.(zip|rar|7z|tar|gz)$/i.test(upload.name),
+          /\.(zip|rar|7z|tar|gz|bz2|xz)$/i.test(fileName),
         );
-        showToast(t("itch.downloadQueued", { name: upload.name }), "success");
+        showToast(t("itch.downloadQueued", { name: fileName }), "success");
       } catch (err) {
         showToast(err instanceof Error ? err.message : t("itch.downloadFailed"), "error");
       } finally {

@@ -43,6 +43,17 @@ function message(err: unknown, fallback: string): string {
 }
 
 /**
+ * Last successfully loaded feed, kept for the life of the renderer.
+ *
+ * The Deals page unmounts when its itch.io game route opens, so coming back
+ * used to refetch page 1 and drop every "load more" page. Restoring the feed
+ * keeps the grid at the height the reader left it and lets the shell put the
+ * scroll position back where it was. `reload` and filter changes still start
+ * from a fresh page 1.
+ */
+let feedCache: { key: string; state: ItchFeedState } | null = null;
+
+/**
  * itch.io feed: first page + server-side "load more" pages.
  *
  * The store paginates with `?page=N`, so unlike the other deals sources this
@@ -67,12 +78,16 @@ export function useItchFeed(enabled: boolean, fallbackError: string) {
   );
 
   const [nonce, setNonce] = useState(0);
-  // Start in the loading state so the first paint is a skeleton, not a flash of
-  // "no games match these filters" before the effect runs.
-  const [state, setState] = useState<ItchFeedState>({ ...EMPTY, loading: true });
   const requestRef = useRef(0);
 
   const key = `${JSON.stringify(payload)}|${filters.ownedOnly ? "owned" : "browse"}#${nonce}`;
+  // Start in the loading state so the first paint is a skeleton, not a flash of
+  // "no games match these filters" before the effect runs - unless this exact
+  // feed is already cached, in which case the grid is back instantly.
+  const [state, setState] = useState<ItchFeedState>(() =>
+    feedCache && feedCache.key === key ? feedCache.state : { ...EMPTY, loading: true },
+  );
+
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   const ownedRef = useRef(filters.ownedOnly);
@@ -121,6 +136,15 @@ export function useItchFeed(enabled: boolean, fallbackError: string) {
       }
     })();
   }, [enabled, key, state.key, loadPage, fallbackError]);
+
+  // Keep the last settled feed so a remount (opening a game and coming back)
+  // restores the same pages instead of refetching page 1. In-flight states are
+  // skipped so a navigation mid-"load more" cannot cache a stuck spinner.
+  useEffect(() => {
+    if (state.key && !state.loading && !state.loadingMore) {
+      feedCache = { key: state.key, state };
+    }
+  }, [state]);
 
   const loadMore = useCallback(async () => {
     if (!state.hasMore || state.loading || state.loadingMore) return;

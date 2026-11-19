@@ -20,6 +20,12 @@ import type {
 } from "../../../../src/types/itch";
 import { parseItchCsrfToken, parseItchDetail, parseItchGrid } from "./parse";
 import {
+  extensionFromContentType,
+  extensionFromDisposition,
+  extensionFromUrl,
+  itchDownloadFileName,
+} from "./fileName";
+import {
   buildItchBrowseUrl,
   itchGameUrl,
   matchesPrice,
@@ -268,6 +274,29 @@ export async function fetchItchOwnedGames(rawPage: unknown): Promise<ItchOwnedFe
 export interface ItchDownloadTarget {
   url: string;
   external: boolean;
+  /** Name to save as: upload label plus the extension itch actually serves. */
+  fileName: string;
+}
+
+/**
+ * The signed CDN URL usually ends in the real file name, but when it is a bare
+ * opaque id only a HEAD tells us what it is. Cheap, best effort, 60s URL.
+ */
+async function extensionFromSignedUrl(url: string): Promise<string | null> {
+  try {
+    const response = await httpText(url, {
+      method: "HEAD",
+      retries: 0,
+      timeoutMs: 10_000,
+    });
+    if (response.status < 200 || response.status >= 300) return null;
+    return (
+      extensionFromDisposition(response.headers.get("content-disposition")) ??
+      extensionFromContentType(response.headers.get("content-type"))
+    );
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -281,6 +310,7 @@ export interface ItchDownloadTarget {
 export async function resolveItchDownload(
   rawUrl: unknown,
   rawUploadId: unknown,
+  rawFileName?: unknown,
 ): Promise<ItchDownloadTarget> {
   const pageUrl = itchGameUrl(typeof rawUrl === "string" ? rawUrl : "");
   const uploadId = String(rawUploadId ?? "").trim();
@@ -347,5 +377,10 @@ export async function resolveItchDownload(
     throw new Error("itch.io: the download URL was missing from the response.");
   }
 
-  return { url, external: payload.external === true };
+  const external = payload.external === true;
+  // Off-site links pose as any content type, but the mapping only trusts
+  // archive/binary types, so an HTML landing page still resolves to no name.
+  const extension = extensionFromUrl(url) ?? (await extensionFromSignedUrl(url));
+
+  return { url, external, fileName: itchDownloadFileName(rawFileName, extension) };
 }
