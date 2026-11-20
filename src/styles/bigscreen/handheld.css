@@ -805,8 +805,8 @@
   position: absolute;
   inset: 0;
   background: color-mix(in srgb, var(--bs-bg-deep) 62%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   animation: bs-actionsheet-fade var(--bs-dur) var(--bs-ease);
 }
 

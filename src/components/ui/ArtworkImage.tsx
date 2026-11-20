@@ -20,7 +20,7 @@ function ensureObserver(): IntersectionObserver | null {
       },
       // Start decoding a little before the image enters the viewport so the
       // card is painted, not empty, by the time it is seen.
-      { rootMargin: "400px 0px", threshold: 0 }
+      { rootMargin: "800px 0px", threshold: 0 }
     );
   }
   return observer;
@@ -47,7 +47,7 @@ interface ArtworkImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, "s
  */
 export function ArtworkImage({
   src,
-  unloadDelay = 1500,
+  unloadDelay = 3000,
   keepLoaded = false,
   ref: externalRef,
   alt = "",

@@ -141,8 +141,8 @@
   font-size: var(--bs-text-xs);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 }
 
 .bigscreen-store-card-rating svg {

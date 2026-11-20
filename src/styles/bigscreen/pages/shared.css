@@ -958,8 +958,8 @@
   position: absolute;
   inset: 0;
   background: color-mix(in srgb, var(--bs-bg-deep) 62%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 }
 
 .bigscreen-overlay-drawer-panel {
@@ -1153,8 +1153,8 @@
   position: absolute;
   inset: 0;
   background: color-mix(in srgb, var(--bs-bg-deep) 66%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .bigscreen-search-panel {
@@ -1245,8 +1245,8 @@
   place-items: center;
   padding: var(--bs-gutter);
   background: color-mix(in srgb, var(--bs-bg-deep) 82%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
 .bigscreen-lightbox-frame {

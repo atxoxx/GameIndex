@@ -139,8 +139,8 @@
 .bs-btn--ghost {
   background: color-mix(in srgb, var(--bs-bg) 45%, transparent);
   border-color: var(--bs-border-strong);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
 .bs-btn:disabled {

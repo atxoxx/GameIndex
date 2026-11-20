@@ -196,8 +196,8 @@
   border: 1px solid var(--bs-border-soft);
   border-radius: var(--bs-radius-md);
   background: color-mix(in srgb, var(--bs-bg) 66%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
 .bs-sel-chips {

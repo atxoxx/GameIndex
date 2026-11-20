@@ -249,8 +249,8 @@
   font-size: var(--bs-text-sm);
   font-weight: var(--bs-weight-bold);
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   transition:
     color var(--bs-dur-fast) var(--bs-ease),
     background-color var(--bs-dur-fast) var(--bs-ease),
@@ -390,8 +390,8 @@
   border-radius: var(--bs-radius-lg);
   background: color-mix(in srgb, var(--bs-bg) 52%, transparent);
   box-shadow: var(--bs-shadow-card);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(7px) saturate(140%);
+  -webkit-backdrop-filter: blur(7px) saturate(140%);
 }
 
 .bigscreen-gamepage-hero-facts .bigscreen-fact__value {

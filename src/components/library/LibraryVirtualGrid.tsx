@@ -4,7 +4,7 @@ import { PLAY_STATUS_DETAILS } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import type { LibraryGroupBy } from "./LibraryGroupMenu";
 
-const VIRTUALIZE_THRESHOLD = 40;
+const VIRTUALIZE_THRESHOLD = 24;
 
 interface LibraryVirtualGridProps {
   items: Game[];

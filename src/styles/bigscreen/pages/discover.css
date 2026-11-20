@@ -326,7 +326,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: brightness(0.4) saturate(1.15) blur(3px);
+  filter: brightness(0.4) saturate(1.15) blur(2px);
   transform: scale(1.04);
 }
 

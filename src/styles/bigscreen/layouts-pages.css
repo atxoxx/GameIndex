@@ -148,7 +148,7 @@
   justify-content: center;
   padding: var(--bs-space-6);
   background: color-mix(in srgb, var(--bs-bg-deep) 66%, transparent);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(3px);
 }
 
 .bst-filter-drawer-panel {
@@ -797,7 +797,7 @@
   font: inherit;
   font-size: var(--bs-text-sm);
   cursor: pointer;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
 }
 
 .bstd-back svg {
@@ -866,7 +866,7 @@
   position: sticky;
   top: 0;
   z-index: 5;
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(7px);
 }
 
 .bstd-nav-tab {
@@ -1261,7 +1261,7 @@
   border: 1px solid var(--bs-border-soft);
   border-radius: var(--bs-radius-md);
   background: color-mix(in srgb, var(--bs-bg-deep) 45%, transparent);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
 }
 
 .bstd-hero-content > .bstd-facts > div {

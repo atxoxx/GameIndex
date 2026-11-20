@@ -455,7 +455,7 @@
   justify-content: center;
   padding: var(--space-xl) var(--bs-gutter);
   background: color-mix(in srgb, var(--bs-bg-deep) 78%, transparent);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(7px);
   animation: bst-fade-in var(--duration-normal) var(--ease-standard) both;
 }
 
