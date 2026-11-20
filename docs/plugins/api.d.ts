@@ -155,6 +155,8 @@ interface PluginResult {
   provenance?: string;
   /** `Referer` header the downloader must send when fetching this hit. */
   referer?: string;
+  /** Page for the in-app browser resolver when the download needs a browser-only challenge. */
+  browserUrl?: string;
   /** The matched title, when the source exposes one separate from `title`. */
   matchTitle?: string;
   /** Files contained in the release, as reported by the plugin. */

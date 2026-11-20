@@ -137,6 +137,8 @@ export interface PluginRawResult {
   /** Upstream site a meta-search hit was cached from. */
   provenance?: string;
   referer?: string;
+  /** Page to open in the in-app browser resolver when the download needs a challenge. */
+  browserUrl?: string;
   matchTitle?: string;
   fileList?: { name: string; size: number }[];
   checksums?: { algo: string; value: string }[];
@@ -188,6 +190,13 @@ export interface DownloadSearchResult extends MatchedDownload {
    * `.torrent` URL (anti-hotlink hosts reject the request without it).
    */
   referer?: string;
+  /**
+   * Optional page to open in GameIndex's in-app download resolver when the
+   * download link itself is behind a browser-only challenge (Turnstile,
+   * interstitial, JS-generated token). The plugin keeps the real download
+   * URL in `torrentUrl`/`directUrls` for the engine.
+   */
+  browserUrl?: string | null;
   /**
    * Broad platform class of the hit: "pc" | "console" | "hybrid".
    * Built-in sources are "pc"; plugin hits inherit their plugin's

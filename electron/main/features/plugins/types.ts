@@ -28,6 +28,8 @@ export interface PluginRawResult {
   directUrls?: string[];
   provenance?: string;
   referer?: string;
+  /** Page to open in the in-app browser resolver when the download needs a challenge. */
+  browserUrl?: string;
   matchTitle?: string;
   fileList?: { name: string; size: number }[];
   checksums?: { algo: string; value: string }[];
@@ -106,6 +108,7 @@ export interface PluginDownloadResult {
   platform: string | null;
   provenance: string | null;
   referer: string | null;
+  browserUrl?: string | null;
   platformCategory: string;
   matchTitle: string | null;
   fileList: { name: string; size: number }[] | null;

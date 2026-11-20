@@ -107,6 +107,30 @@ describe("PluginRuntime search", () => {
     }
   });
 
+  it("preserves a browserUrl for challenge-gated downloads", async () => {
+    const harness = createHarness(`
+definePlugin({
+  id: "${PLUGIN_ID}",
+  name: "Probe",
+  version: "1.0.0",
+  allowedHosts: ["example.com"],
+  search: function () {
+    return [{
+      id: "1",
+      title: "Doom",
+      matchTitle: "Doom",
+      torrentUrl: "https://freetp.org/index.php?do=download&id=1&area=",
+      browserUrl: "https://freetp.org/getfile-1",
+    }];
+  },
+});
+`);
+
+    const rows = await harness.runtime.searchWithPlugins("doom");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].browserUrl).toBe("https://freetp.org/getfile-1");
+  });
+
   it("passes aliases and the release year into the search context", async () => {
     const harness = createHarness(`
 console.log("eval:context");

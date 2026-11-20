@@ -246,6 +246,10 @@ export function hosterNeedsBrowser(uri: string | null | undefined): boolean {
       host.includes("bowfile.com") ||
       host.includes("modsfire.com") ||
       host.includes("qiwi.gg") ||
+      host.includes("freetp.org") ||
+      host.includes("datavaults.co") ||
+      host.includes("fileditchfiles") ||
+      host.includes("privatebin.axekin.com") ||
       (host.includes("vikingfile") && path.startsWith("/f/")) ||
       (host.includes("datanodes.to") && !path.startsWith("/d/"))
     ) {
@@ -277,6 +281,29 @@ export function browserOnlyHoster(uri: string | null | undefined): boolean {
     ) {
       return true;
     }
+
+    // FreeTP's DLE download endpoint only serves .torrent bytes after a
+    // Turnstile challenge on the /getfile-<id> page. Plugins provide that
+    // page as `browserUrl`; when it becomes the source URI, open the resolver
+    // instead of saving the 403/interstitial HTML as a download.
+    if (
+      host.includes("freetp.org") &&
+      (urlObj.searchParams.get("do") === "download" || path.includes("getfile-"))
+    ) {
+      return true;
+    }
+
+    // Hoster mirrors that hand a plain HTTP client an interstitial page
+    // instead of the file; only the in-app browser can run their JS.
+    if (
+      host.includes("datavaults.co") ||
+      host.includes("fileditchfiles") ||
+      host.includes("privatebin.axekin.com") ||
+      (host.includes("datanodes.to") && !path.startsWith("/d/"))
+    ) {
+      return true;
+    }
+
     if (host.includes("filecrypt.cc") || host.includes("filecrypt.co")) return true;
     if (host.includes("ouo.io") || host.includes("ouo.press")) return true;
     return false;
@@ -299,6 +326,10 @@ export function hostLabelForUri(uri: string, fallbackIndex = 0): string {
     if (host.includes("arweave.net")) return "Arweave Direct";
     if (host.includes("vimm.net")) return "Vimm Vault Direct";
     if (host.includes("buzzheavier.com")) return "Buzzheavier";
+    if (host.includes("datavaults.co")) return "DataVaults";
+    if (host.includes("fileditchfiles")) return "FileDitch";
+    if (host.includes("akirabox.com")) return "AkiraBox";
+    if (host.includes("privatebin.axekin.com")) return "Paste Container";
     if (host.includes("gofile.io") || host.includes("gofilecdn")) return "Gofile";
     if (host.includes("datanodes.to")) return "Datanodes";
     if (host.includes("1fichier.com")) return "1fichier";

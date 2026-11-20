@@ -223,6 +223,7 @@ more lets the host merge, sort and download more accurately.
 | `directUrls` | string[] | Direct HTTP mirrors (non-torrent). |
 | `provenance` | string | Upstream site a meta-search hit came from. |
 | `referer` | string | `Referer` the downloader must send for this hit. |
+| `browserUrl` | string | Page for GameIndex's in-app browser resolver when the download needs a browser-only challenge (captcha, interstitial). The real download URL stays in `torrentUrl`/`directUrls`. |
 | `matchTitle` | string | Matched title when distinct from `title`. |
 | `fileList` | `{name, size}[]` | Files contained in the release. |
 | `checksums` | `{algo, value}[]` | Checksums computed by the plugin. |

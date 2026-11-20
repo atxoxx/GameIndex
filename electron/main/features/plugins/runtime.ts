@@ -1016,6 +1016,7 @@ export function toDownloadResult(
     platform: raw.platform ?? null,
     provenance: raw.provenance ?? null,
     referer: raw.referer ?? null,
+    browserUrl: raw.browserUrl ?? null,
     platformCategory,
     matchTitle: raw.matchTitle?.trim() ? raw.matchTitle : null,
     fileList: raw.fileList && raw.fileList.length > 0 ? raw.fileList : null,
@@ -1052,6 +1053,7 @@ function mergeInto(kept: PluginDownloadResult, incoming: PluginDownloadResult): 
     peers: max(winner.peers, loser.peers),
     verified: winner.verified ?? loser.verified,
     torrentUrl: winner.torrentUrl ?? loser.torrentUrl,
+    browserUrl: winner.browserUrl ?? loser.browserUrl,
     uploadDate: winner.uploadDate ?? loser.uploadDate,
     // A duplicate listing that knows its size can fill in for one that does not.
     fileSize: winner.fileSize && winner.fileSize.trim() ? winner.fileSize : loser.fileSize,

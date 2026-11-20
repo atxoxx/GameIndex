@@ -174,6 +174,12 @@ describe("browser-only hosters", () => {
   it("keeps the known challenge hosts browser-only", () => {
     expect(browserOnlyHoster("https://filecrypt.cc/Container/ABC123.html")).toBe(true);
     expect(browserOnlyHoster("https://ouo.io/abc")).toBe(true);
+    expect(browserOnlyHoster("https://datavaults.co/qg1pyxcfkk5k/game.rar")).toBe(true);
+    expect(browserOnlyHoster("https://fileditchfiles.st/abc/file.zip")).toBe(true);
+    expect(browserOnlyHoster("https://privatebin.axekin.com/?abc")).toBe(true);
+    expect(browserOnlyHoster("https://datanodes.to/x/file")).toBe(true);
+    expect(browserOnlyHoster("https://freetp.org/index.php?do=download&id=874&area=")).toBe(true);
+    expect(hosterNeedsBrowser("https://datavaults.co/qg1pyxcfkk5k/game.rar")).toBe(true);
     expect(browserOnlyHoster(null)).toBe(false);
     expect(browserOnlyHoster("not a url")).toBe(false);
   });

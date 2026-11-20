@@ -864,6 +864,7 @@ export default function DownloadModal({
     async (targetUrl?: string) => {
       const urlToOpen =
         targetUrl ||
+        selectedMatch?.browserUrl ||
         selectedWebUrl ||
         (selectedMatch ? resolveSourceUri(selectedMatch, selectedMirrorIndex) : null) ||
         selectedMatch?.detailUrl;

@@ -1154,6 +1154,8 @@ function normalizeRawResult(value: unknown): PluginRawResult | null {
   if (provenance) row.provenance = provenance;
   const referer = asOptionalString(input.referer, 4_000);
   if (referer) row.referer = referer;
+  const browserUrl = asOptionalString(input.browserUrl, 4_000);
+  if (browserUrl) row.browserUrl = browserUrl;
   const matchTitle = asOptionalString(input.matchTitle);
   if (matchTitle) row.matchTitle = matchTitle;
   const version = asOptionalString(input.version, 200);
