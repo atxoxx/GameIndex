@@ -68,8 +68,25 @@ interface PluginDescriptor {
   /**
    * The search entry point. Called once per query inside a fresh sandbox.
    * Return an array of {@link PluginResult}; return `[]` when nothing matches.
+   *
+   * `context.aliases` carries alternative titles for the same game
+   * (localized names, abbreviations) and `context.releaseYear` the year when
+   * the host knows it. Use them when a site indexes a game under a different
+   * name.
    */
-  search: (query: string, config?: Record<string, unknown>) => PluginResult[];
+  search: (
+    query: string,
+    config?: Record<string, unknown>,
+    context?: PluginSearchContext,
+  ) => PluginResult[];
+}
+
+/** Extra, optional hints for one search. */
+export interface PluginSearchContext {
+  /** Alternative titles for the requested game (at most 8). */
+  aliases: string[];
+  /** Release year of the requested game, or null when unknown. */
+  releaseYear: number | null;
 }
 
 /** Register a plugin. Must be called exactly once. */

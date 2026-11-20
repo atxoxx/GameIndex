@@ -85,9 +85,14 @@ definePlugin({
   // Called once per query in a fresh sandbox. Return an array of results
   // (empty when nothing matches). `config` carries the resolved `config`
   // values declared above; it is `undefined` when no config is declared.
-  search: function (query, config) {
+  search: function (query, config, context) {
     var q = String(query == null ? "" : query).trim();
     if (!q) return [];
+
+    // `context.aliases` lists alternative titles for the same game and
+    // `context.releaseYear` the year when known. A site may index only one
+    // of them; use these before retrying the query by hand.
+    var aliases = context && context.aliases ? context.aliases : [];
 
     // One HTTP GET. `httpGet` throws on failure, so wrap it and fail soft —
     // a single source going down must never break the whole search.

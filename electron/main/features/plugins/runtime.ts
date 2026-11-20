@@ -675,12 +675,16 @@ export class PluginRuntime {
     source: string,
     manifest: PluginManifest,
     query: string,
+    aliases: readonly string[] = [],
+    releaseYear: number | null = null,
   ): Promise<PluginRawResult[]> {
     return runPluginSearch({
       pluginId: record.id,
       source,
       manifest,
       query,
+      aliases: [...aliases],
+      releaseYear,
       config: this.registry.configValues(record.id),
       limits: this.limits,
       httpText: this.httpText,
@@ -745,8 +749,13 @@ export class PluginRuntime {
   private async searchRecord(
     record: PluginRecord,
     query: string,
+    aliases: readonly string[] = [],
+    releaseYear: number | null = null,
   ): Promise<PluginRawResult[]> {
-    const key = `${record.id}\u0000${query}`;
+    // Aliases are part of the answer: the same title with a different alias
+    // set can match different rows, so they belong in the cache key.
+    const aliasKey = aliases.length > 0 ? `\u0001${aliases.join("\u0001")}` : "";
+    const key = `${record.id}\u0000${query}${aliasKey}`;
     const ttl = this.cacheTtlMs(record);
     if (ttl > 0) {
       const cached = this.cache.get(key);
@@ -763,7 +772,14 @@ export class PluginRuntime {
     const task = (async (): Promise<PluginRawResult[]> => {
       const source = this.registry.readSource(record.id);
       const manifest = await this.manifestFor(record, source);
-      const results = await this.runSandbox(record, source, manifest, query);
+      const results = await this.runSandbox(
+        record,
+        source,
+        manifest,
+        query,
+        aliases,
+        releaseYear,
+      );
 
       if (ttl > 0) {
         const now = Date.now();
@@ -806,7 +822,12 @@ export class PluginRuntime {
     const settled = await Promise.allSettled(
       records.map(async (record) => ({
         record,
-        results: await this.searchRecord(record, query),
+        results: await this.searchRecord(
+          record,
+          query,
+          options.aliases,
+          options.releaseYear,
+        ),
       })),
     );
 
@@ -867,13 +888,23 @@ export class PluginRuntime {
     };
 
     try {
-      const results = await this.searchRecord(record, query);
+      const results = await this.searchRecord(record, query, aliases, releaseYear);
       let matches = this.countMatches(record, results, query, aliases, releaseYear);
       if (matches === 0) {
         const cleaned = cleanSearchQuery(query);
         if (cleaned && cleaned !== query) {
-          const retry = await this.searchRecord(record, cleaned);
+          const retry = await this.searchRecord(record, cleaned, aliases, releaseYear);
           matches = this.countMatches(record, retry, cleaned, aliases, releaseYear);
+        }
+      }
+      // The site may index a game only under an alias (an abbreviation,
+      // localized title or renamed release). Probe the top aliases before
+      // declaring the plugin unavailable for this game.
+      if (matches === 0) {
+        for (const alias of aliases.slice(0, 1)) {
+          const retry = await this.searchRecord(record, alias, aliases, releaseYear);
+          matches = this.countMatches(record, retry, alias, aliases, releaseYear);
+          if (matches > 0) break;
         }
       }
       this.clearError(record.id);

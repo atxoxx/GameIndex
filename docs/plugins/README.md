@@ -141,9 +141,14 @@ definePlugin({
   sourceUrl: "https://example.com",
   platformCategory: "pc",
 
-  search: function (query) {
+  search: function (query, config, context) {
     var q = String(query == null ? "" : query).trim();
     if (!q) return [];
+
+    // `context.aliases` contains alternative titles (localized names,
+    // abbreviations) the host knows for this game. A site may index a title
+    // under one of them, so use it when the exact query has no hits.
+    var candidates = [q].concat(context && context.aliases ? context.aliases : []);
 
     var url = "https://example.com/api/search?q=" + encodeURIComponent(q);
     var data;
@@ -250,7 +255,7 @@ schema.
 | `homepage` | | string | Project homepage. |
 | `capabilities` | | string[] | Declared capability flags. |
 | `config` | | object | JSON-Schema-like user settings. |
-| `search` | ✅ | function | `search(query, config) -> PluginResult[]`. |
+| `search` | ✅ | function | `search(query, config, context) -> PluginResult[]`; `context.aliases` carries alternative titles and `context.releaseYear` the known year. |
 
 ## Authoring checklist
 

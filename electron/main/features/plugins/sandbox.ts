@@ -979,11 +979,14 @@ export interface RunSearchOptions extends SandboxOptions {
   source: string;
   manifest: PluginManifest;
   query: string;
+  /** Alternative titles for the same game (aliases, localized names). */
+  aliases?: string[];
+  releaseYear?: number | null;
   /** Values for the keys the manifest declares in `config`. */
   config?: Record<string, string>;
 }
 
-/** Run `search(query, config)` in a fresh sandbox and return raw results. */
+/** Run `search(query, config, context)` in a fresh sandbox and return raw results. */
 export async function runPluginSearch(
   options: RunSearchOptions,
 ): Promise<PluginRawResult[]> {
@@ -1022,9 +1025,31 @@ export async function runPluginSearch(
     );
     configHandle.dispose();
 
+    const contextJson = JSON.stringify({
+      aliases: Array.isArray(options.aliases)
+        ? options.aliases
+            .filter((alias): alias is string => typeof alias === "string")
+            .map((alias) => alias.trim())
+            .filter(Boolean)
+            .slice(0, 8)
+        : [],
+      releaseYear:
+        typeof options.releaseYear === "number" &&
+        Number.isFinite(options.releaseYear)
+          ? Math.trunc(options.releaseYear)
+          : null,
+    });
+    const contextHandle = sandbox.context.newString(contextJson);
+    sandbox.context.setProp(
+      sandbox.context.global,
+      "__pluginContextJson",
+      contextHandle,
+    );
+    contextHandle.dispose();
+
     const text = await sandbox.evaluate(
       `(function () {
-        var result = __pluginSearch(__pluginQuery, JSON.parse(__pluginConfigJson));
+        var result = __pluginSearch(__pluginQuery, JSON.parse(__pluginConfigJson), JSON.parse(__pluginContextJson));
         if (result == null) result = [];
         if (!Array.isArray(result)) {
           throw new Error("plugin search() must return an array");

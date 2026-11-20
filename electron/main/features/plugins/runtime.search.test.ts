@@ -107,6 +107,59 @@ describe("PluginRuntime search", () => {
     }
   });
 
+  it("passes aliases and the release year into the search context", async () => {
+    const harness = createHarness(`
+console.log("eval:context");
+definePlugin({
+  id: "${PLUGIN_ID}",
+  name: "Probe",
+  version: "1.0.0",
+  allowedHosts: ["example.com"],
+  search: function (query, config, context) {
+    return [{
+      id: "1",
+      title: "ctx:" + (context && context.aliases ? context.aliases.join("|") : "none") +
+        ":" + (context ? context.releaseYear : "none"),
+      matchTitle: "doom",
+    }];
+  },
+});
+`);
+
+    const rows = await harness.runtime.searchWithPlugins("doom", [], {
+      aliases: ["DOOM 1993", "Doom Classic"],
+      releaseYear: 1993,
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toContain("DOOM 1993|Doom Classic");
+    expect(rows[0].title).toContain(":1993");
+  });
+
+  it("probes host aliases when the exact title finds nothing", async () => {
+    const harness = createHarness(`
+definePlugin({
+  id: "${PLUGIN_ID}",
+  name: "Probe",
+  version: "1.0.0",
+  allowedHosts: ["example.com"],
+  search: function (query) {
+    if (query !== "short alias") return [];
+    return [{ id: "1", title: "short alias", matchTitle: "short alias" }];
+  },
+});
+`);
+
+    const hits = await harness.runtime.checkAvailability({
+      query: "a very long localized title",
+      aliases: ["short alias"],
+      releaseYear: null,
+    });
+
+    expect(hits).toHaveLength(1);
+    expect(hits[0].matches).toBeGreaterThan(0);
+  });
+
   it("evaluates the plugin once per search, not twice", async () => {
     const harness = createHarness(pluginSource("v1"));
 
