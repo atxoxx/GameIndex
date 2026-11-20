@@ -208,6 +208,21 @@ function namesMatch(a: string, b: string): boolean {
   return normalizeName(a) === normalizeName(b);
 }
 
+/** First library game per normalized name (same semantics as `library.find`). */
+const libraryIndexCache = new WeakMap<Game[], Map<string, Game>>();
+
+function libraryIndexFor(library: Game[]): Map<string, Game> {
+  let index = libraryIndexCache.get(library);
+  if (index) return index;
+  index = new Map<string, Game>();
+  for (const game of library) {
+    const key = normalizeName(game.name);
+    if (!index.has(key)) index.set(key, game);
+  }
+  libraryIndexCache.set(library, index);
+  return index;
+}
+
 /** Count overlapping elements between two string arrays. */
 function countOverlap(a: string[] | undefined, b: string[] | undefined): number {
   if (!a || !b || a.length === 0 || b.length === 0) return 0;
@@ -256,7 +271,7 @@ function appendExternal(
     const key = normalizeName(ext.name);
     if (seen.has(key)) continue;
     seen.add(key);
-    const inLib = library.find((lg) => namesMatch(lg.name, ext.name));
+    const inLib = libraryIndexFor(library).get(normalizeName(ext.name));
     matches.push({
       ...ext,
       coverUrl: inLib?.coverArtUrl ?? ext.coverUrl ?? null,
@@ -476,7 +491,7 @@ function buildLibraryGroups(
       const key = normalizeName(s.name);
       if (seen.has(key)) continue;
       seen.add(key);
-      const inLib = library.find((lg) => namesMatch(lg.name, s.name));
+      const inLib = libraryIndexFor(library).get(normalizeName(s.name));
       matches.push({
         id: s.id,
         name: s.name,
@@ -503,7 +518,7 @@ function buildLibraryGroups(
       const key = normalizeName(sg.name);
       if (seen.has(key)) continue;
       seen.add(key);
-      const inLib = library.find((lg) => namesMatch(lg.name, sg.name));
+      const inLib = libraryIndexFor(library).get(normalizeName(sg.name));
       matches.push({
         id: sg.id,
         name: sg.name,
@@ -588,7 +603,7 @@ function buildStoreGroups(
       const key = normalizeName(s.name);
       if (seen.has(key)) continue;
       seen.add(key);
-      const inLib = library.find((lg) => namesMatch(lg.name, s.name));
+      const inLib = libraryIndexFor(library).get(normalizeName(s.name));
       matches.push({
         id: s.id,
         name: s.name,
@@ -615,7 +630,7 @@ function buildStoreGroups(
       const key = normalizeName(sg.name);
       if (seen.has(key)) continue;
       seen.add(key);
-      const inLib = library.find((lg) => namesMatch(lg.name, sg.name));
+      const inLib = libraryIndexFor(library).get(normalizeName(sg.name));
       matches.push({
         id: sg.id,
         name: sg.name,

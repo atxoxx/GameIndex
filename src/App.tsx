@@ -63,9 +63,8 @@ import GamePopoutBridge from "./components/GamePopoutBridge";
 const Splashscreen = lazy(() => import("./components/Splashscreen"));
 import LaunchSplashBridge from "./components/LaunchSplashBridge";
 import WindowReveal from "./components/WindowReveal";
-import { AdaptiveThemeSync } from "./components/AdaptiveThemeSync";
+import { ThemeAccentSync } from "./components/ThemeAccentSync";
 import PageLayoutBridge from "./components/PageLayoutBridge";
-import { GameAccentSync } from "./components/GameAccentSync";
 import PageLoadingFallback from "./components/PageLoadingFallback";
 import { scheduleIdleRoutePreloading } from "./utils/routePreload";
 import { scheduleCorePrefetch } from "./utils/preloads";
@@ -292,8 +291,7 @@ function App() {
                                               <BigScreenPrefsProvider>
                                               <PresenceProvider>
                                                 <SetupWizardProvider>
-                                                  <AdaptiveThemeSync />
-                                                  <GameAccentSync />
+                                                  <ThemeAccentSync />
                                                   <ShellBridges />
                                                   <AppShell />
                                                   <Suspense fallback={null}>

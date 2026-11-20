@@ -42,9 +42,6 @@ export const rendererBuild: UserConfig["build"] = {
         if (id.includes("react-dom") || id.includes("/react/") || id.includes("scheduler")) {
           return "react-vendor";
         }
-        // Icons co-locate with their importer: a global vendor bucket used to
-        // pull icons that only lazy pages need into the boot chunk.
-        if (id.includes("lucide-react")) return undefined;
         return "vendor";
       },
     },
