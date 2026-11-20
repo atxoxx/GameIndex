@@ -262,6 +262,38 @@ export default function WishlistPage() {
     [wishlist]
   );
 
+  const statItems = useMemo(
+    () => [
+      {
+        id: "saved",
+        label: t("wishlist.stats.saved"),
+        value: formatNumber(wishlist.length, language),
+        icon: <Heart size={14} />,
+      },
+      {
+        id: "out",
+        label: t("wishlist.stats.outNow"),
+        value: formatNumber(releasedCount, language),
+        tone: "success" as const,
+        icon: <Check size={14} />,
+      },
+      {
+        id: "upcoming",
+        label: t("wishlist.stats.comingSoon"),
+        value: formatNumber(wishlist.length - releasedCount, language),
+        tone: "accent" as const,
+        icon: <CalendarDays size={14} />,
+      },
+      {
+        id: "notes",
+        label: t("wishlist.stats.withNotes"),
+        value: formatNumber(noteCount, language),
+        icon: <Pencil size={14} />,
+      },
+    ],
+    [wishlist.length, releasedCount, noteCount, language, t]
+  );
+
   // ── Clear-wishlist confirm dialog ────────────────────────────────────
   const [confirmClear, setConfirmClear] = useState(false);
   const handleClear = useCallback(() => {
@@ -326,34 +358,7 @@ export default function WishlistPage() {
             <StatBand
               className="wl-stats"
               ariaLabel={t("wishlist.statsAria")}
-              items={[
-                {
-                  id: "saved",
-                  label: t("wishlist.stats.saved"),
-                  value: formatNumber(wishlist.length, language),
-                  icon: <Heart size={14} />,
-                },
-                {
-                  id: "out",
-                  label: t("wishlist.stats.outNow"),
-                  value: formatNumber(releasedCount, language),
-                  tone: "success",
-                  icon: <Check size={14} />,
-                },
-                {
-                  id: "upcoming",
-                  label: t("wishlist.stats.comingSoon"),
-                  value: formatNumber(wishlist.length - releasedCount, language),
-                  tone: "accent",
-                  icon: <CalendarDays size={14} />,
-                },
-                {
-                  id: "notes",
-                  label: t("wishlist.stats.withNotes"),
-                  value: formatNumber(noteCount, language),
-                  icon: <Pencil size={14} />,
-                },
-              ]}
+              items={statItems}
             />
           )}
         </div>

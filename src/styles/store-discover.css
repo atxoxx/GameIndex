@@ -592,7 +592,7 @@
   gap: var(--space-lg);
   overflow-x: auto;
   overflow-y: hidden;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   scrollbar-width: thin;
   padding: var(--space-2xs) var(--space-3xs) var(--space-sm) var(--space-3xs);
   scroll-snap-type: x mandatory;

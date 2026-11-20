@@ -161,7 +161,10 @@ export default function AchievementsPage() {
     epic: achStats?.bySource.epic ?? 0,
   }), [achStats]);
 
-  const bySourceTotal = ACHIEVEMENT_SOURCES.reduce((sum, s) => sum + bySource[s], 0);
+  const bySourceTotal = useMemo(
+    () => ACHIEVEMENT_SOURCES.reduce((sum, s) => sum + bySource[s], 0),
+    [bySource]
+  );
 
   // Rarity distribution across all achievements (backend-computed).
   const rarityTotal = achStats?.rarityTotal ?? {

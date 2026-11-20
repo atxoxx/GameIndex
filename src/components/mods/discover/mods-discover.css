@@ -2135,7 +2135,7 @@
   inset: 0;
   background-size: cover;
   background-position: center;
-  filter: blur(36px) saturate(1.4);
+  filter: blur(16px) saturate(1.4);
   opacity: 0.18;
   pointer-events: none;
   transform: scale(1.1);

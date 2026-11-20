@@ -130,7 +130,7 @@
   overflow-y: hidden;
   padding: var(--space-3xs) var(--space-xs) var(--space-lg);
   scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
 }

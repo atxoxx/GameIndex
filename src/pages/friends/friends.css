@@ -1118,6 +1118,8 @@
   flex-direction: column;
   gap: var(--space-4xs);
   scrollbar-width: thin;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
 }
 
 /* ── Friend rows ───────────────────────────────────────────────────────── */

@@ -111,7 +111,7 @@ html[data-sidebar-position="right"] .app-layout.sidebar-collapsed .app-sidebar {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
   /* Flush workspace: the app reads as one desktop surface (chrome above, a

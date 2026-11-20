@@ -459,8 +459,8 @@
   padding-inline: var(--space-lg);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-bg-secondary) 92%, transparent);
-  backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
   box-shadow: 0 8px 24px -16px color-mix(in srgb, var(--color-text-primary) 45%, transparent);
 }
 

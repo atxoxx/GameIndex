@@ -37,7 +37,7 @@ export interface GameRowProps {
   columns: Set<TableColumn>;
   selectMode: boolean;
   selected: boolean;
-  onToggleSelect: () => void;
+  onToggleSelect: (id: string) => void;
   onSizeUpdated: () => void;
   onOpenFolder: (game: Game) => void;
   onMove: (game: Game) => void;
@@ -222,7 +222,7 @@ function GameRowBase({
               <input
                 type="checkbox"
                 checked={selected}
-                onChange={onToggleSelect}
+                onChange={() => onToggleSelect(game.id)}
                 aria-label={t("storageRow.selectGame", { name: displayName })}
               />
             </label>

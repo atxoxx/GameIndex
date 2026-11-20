@@ -109,7 +109,7 @@ export function startLiveMetrics(
   // Seed the baseline so the first emitted sample covers one real interval.
   lastCpu = readCpuTimes();
   startTelemetry();
-  const interval = Math.max(100, Math.round(intervalMs) || 1000);
+  const interval = Math.max(250, Math.round(intervalMs) || 1000);
   timer = setInterval(() => {
     try {
       onSample(readSample(target));

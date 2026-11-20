@@ -5,7 +5,7 @@
 import { screen, type BrowserWindow } from "electron";
 import { emitTo } from "../ipc";
 
-const THROTTLE_MS = 50;
+const THROTTLE_MS = 100;
 
 function throttled(fn: () => void): () => void {
   let timer: NodeJS.Timeout | null = null;

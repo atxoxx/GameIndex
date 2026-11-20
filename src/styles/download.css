@@ -60,7 +60,7 @@
   background-size: cover;
   background-position: center;
   opacity: 0.14;
-  filter: blur(40px) saturate(1.4);
+  filter: blur(16px) saturate(1.4);
   pointer-events: none;
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
   -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);

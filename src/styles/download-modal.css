@@ -65,7 +65,7 @@
   top: 0;
   height: 240px;
   opacity: 0.18;
-  filter: blur(52px) saturate(1.5);
+  filter: blur(20px) saturate(1.5);
   -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 92%);
   mask-image: linear-gradient(to bottom, black 0%, transparent 92%);
   pointer-events: none;

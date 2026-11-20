@@ -982,6 +982,15 @@ export default function DownloadModal({
     const match = selectedMatch;
     const sourceUri = resolveSourceUri(match, selectedMirrorIndex);
     const webUrl = webUrlFor(match);
+    // Plugin sources that expose no magnet/.torrent/direct URL hand us a
+    // `browserUrl` instead. Open that page in the in-app resolver directly;
+    // falling through to the plain "open page" path would only show the
+    // game's site page and leave the user with no way to download.
+    if (!sourceUri && match.browserUrl) {
+      setError(null);
+      await handleOpenBrowserResolver(match.browserUrl);
+      return;
+    }
     if (!sourceUri && webUrl) {
       setError(null);
       await handleOpenPage(webUrl);
@@ -1002,6 +1011,14 @@ export default function DownloadModal({
 
       if (isDirect) {
         if (browserOnlyHoster(sourceUri)) {
+          // A plugin may have supplied the exact challenge page for this
+          // host; opening it in the resolver is more useful than just
+          // showing a "needs browser" error the user has to act on.
+          if (match.browserUrl) {
+            setError(null);
+            await handleOpenBrowserResolver(match.browserUrl);
+            return;
+          }
           setNeedsBrowserHint(true);
           setError(t("downloadModal.resolverNeedsBrowser"));
           setStep("results");
@@ -1106,6 +1123,7 @@ export default function DownloadModal({
     useDebrid,
     debridConfigured,
     handleOpenPage,
+    handleOpenBrowserResolver,
     step,
     t,
   ]);

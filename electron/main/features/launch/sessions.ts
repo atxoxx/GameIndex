@@ -42,7 +42,7 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
  * The watcher polls every 3 s while a session runs, so a 2.5 s threshold makes
  * almost every poll take a real sample.
  */
-export const SAMPLE_INTERVAL_MS = 2_500;
+export const SAMPLE_INTERVAL_MS = 5_000;
 
 export interface ActiveSession {
   gameId: string;

@@ -38,7 +38,7 @@
   --fluent-acrylic: color-mix(in srgb, var(--color-surface-raised) 76%, transparent);
   --fluent-acrylic-strong: color-mix(in srgb, var(--color-surface-raised) 84%, transparent);
   --fluent-acrylic-blur: blur(30px) saturate(125%);
-  --fluent-acrylic-blur-strong: blur(40px) saturate(130%);
+  --fluent-acrylic-blur-strong: blur(16px) saturate(130%);
   --fluent-reveal: linear-gradient(180deg, color-mix(in srgb, var(--color-text-primary) 8%, transparent) 0%, transparent 42%);
   --fluent-reveal-strong: linear-gradient(180deg, color-mix(in srgb, var(--color-text-primary) 11%, transparent) 0%, transparent 52%);
   --fluent-ring: var(--ring-accent-soft);

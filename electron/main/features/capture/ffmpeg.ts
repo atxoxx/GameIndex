@@ -575,7 +575,7 @@ function spawnCapture(
         }
         if (params.kind === "replay") {
           pruneSegments(params.tempPath, params.keepMs);
-          const timer = setInterval(() => pruneSegments(params.tempPath, params.keepMs), 5_000);
+          const timer = setInterval(() => pruneSegments(params.tempPath, params.keepMs), 10_000);
           timer.unref?.();
           handle.pruneTimer = timer;
         }

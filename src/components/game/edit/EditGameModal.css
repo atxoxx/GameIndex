@@ -465,7 +465,7 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   padding: var(--space-xl) var(--space-2xl) var(--space-3xl);
 }
 

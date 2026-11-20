@@ -254,6 +254,12 @@ export default function Sidebar() {
     [games]
   );
 
+  // Avoid O(n) scans over running ids while rendering every sidebar row.
+  const runningGameIdSet = useMemo(() => new Set(runningGameIds), [runningGameIds]);
+
+  // Stable array for the import modal; avoids remapping on every render.
+  const importExistingPaths = useMemo(() => games.map((g) => g.path), [games]);
+
   useEffect(() => {
     if (bulkSelectedIds.size === 0) return;
     function onKey(e: KeyboardEvent) {
@@ -996,7 +1002,7 @@ export default function Sidebar() {
                         key={`pinned-${game.id}`}
                         game={game}
                         isSelected={selectedGameId === game.id}
-                        isRunning={runningGameIds.includes(game.id)}
+                        isRunning={runningGameIdSet.has(game.id)}
                         isPinned={true}
                         bulkSelected={bulkSelectedIds.has(game.id)}
                         isRandomHighlight={randomPickedGameId === game.id}
@@ -1047,7 +1053,7 @@ export default function Sidebar() {
                         key={`recent-${game.id}`}
                         game={game}
                         isSelected={selectedGameId === game.id}
-                        isRunning={runningGameIds.includes(game.id)}
+                        isRunning={runningGameIdSet.has(game.id)}
                         isPinned={pinnedIds.has(game.id)}
                         bulkSelected={bulkSelectedIds.has(game.id)}
                         isRandomHighlight={randomPickedGameId === game.id}
@@ -1088,7 +1094,7 @@ export default function Sidebar() {
                               key={`${group.key}-${game.id}`}
                               game={game}
                               isSelected={selectedGameId === game.id}
-                              isRunning={runningGameIds.includes(game.id)}
+                              isRunning={runningGameIdSet.has(game.id)}
                               isPinned={pinnedIds.has(game.id)}
                               bulkSelected={bulkSelectedIds.has(game.id)}
                               isRandomHighlight={randomPickedGameId === game.id}
@@ -1159,7 +1165,7 @@ export default function Sidebar() {
                       key={game.id}
                       game={game}
                       isSelected={selectedGameId === game.id}
-                      isRunning={runningGameIds.includes(game.id)}
+                      isRunning={runningGameIdSet.has(game.id)}
                       isPinned={pinnedIds.has(game.id)}
                       bulkSelected={bulkSelectedIds.has(game.id)}
                       isRandomHighlight={randomPickedGameId === game.id}
@@ -1227,7 +1233,7 @@ export default function Sidebar() {
             x={contextMenu.x}
             y={contextMenu.y}
             game={contextMenu.game}
-            isRunning={runningGameIds.includes(contextMenu.game.id)}
+            isRunning={runningGameIdSet.has(contextMenu.game.id)}
             isPinned={pinnedIds.has(contextMenu.game.id)}
             onClose={() => setContextMenu(null)}
             onLaunch={() => handleLaunchFromContextMenu(contextMenu.game)}
@@ -1276,7 +1282,7 @@ export default function Sidebar() {
           <ImportModal
             exeInfos={scannedExes}
             rootPath={importRootPath}
-            existingPaths={games.map((g) => g.path)}
+            existingPaths={importExistingPaths}
             onConfirm={handleConfirmImport}
             onCancel={() => setShowImportModal(false)}
           />

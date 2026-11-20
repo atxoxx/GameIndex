@@ -36,7 +36,7 @@ body,
 .drawer-body,
 .panel-body,
 [data-scroll-container] {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }

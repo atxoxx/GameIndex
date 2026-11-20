@@ -339,7 +339,7 @@ export async function openAuthWindow(options: AuthWindowOptions): Promise<AuthWi
       pollTimer = setInterval(() => {
         if (settled) return;
         void handleCandidate(win.webContents.getURL());
-      }, 750);
+      }, 1500);
     }
 
     win.on("closed", () => {

@@ -771,7 +771,7 @@
   backdrop-filter: blur(16px);
   padding: var(--space-sm) var(--space-lg) var(--space-sm);
   overflow-x: auto;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--scrim-border-strong) transparent;
   position: relative;

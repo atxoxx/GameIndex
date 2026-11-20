@@ -168,7 +168,7 @@ export function GamesTable({
               columns={columns}
               selectMode={selectMode}
               selected={selected.has(game.id)}
-              onToggleSelect={() => onToggleSelect(game.id)}
+              onToggleSelect={onToggleSelect}
               onSizeUpdated={() => onSizeUpdated(game.id)}
               onOpenFolder={onOpenFolder}
               onMove={onMove}

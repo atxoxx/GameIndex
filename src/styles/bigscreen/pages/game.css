@@ -484,7 +484,7 @@
   flex: 1 1 auto;
   min-width: 0;
   gap: var(--bs-space-1);
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 
 .bigscreen-gamepage .bigscreen-tab-bar-tab {

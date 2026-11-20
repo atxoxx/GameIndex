@@ -378,7 +378,7 @@
   overflow-y: hidden;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-border-light) 75%, var(--color-border)) color-mix(in srgb, var(--color-bg-primary) 65%, transparent);
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   flex: 1;
   min-width: 0;
 }
@@ -717,7 +717,7 @@
   overflow-y: hidden;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border)) transparent;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   padding: var(--space-3xs) var(--space-xs) var(--space-2xs);
   background: color-mix(in srgb, var(--color-bg-primary) 85%, transparent);
   border: 1px solid var(--color-border);

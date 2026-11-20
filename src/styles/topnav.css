@@ -276,7 +276,7 @@
   min-width: 0;
   flex-shrink: 1;
   scrollbar-width: none;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   /* A plain row of destinations: the header is chrome, not another card. */
   padding: var(--space-2xs) 0;
   background: transparent;

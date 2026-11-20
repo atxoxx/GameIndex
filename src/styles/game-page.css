@@ -3532,7 +3532,7 @@
   gap: var(--space-sm);
   overflow-x: auto;
   padding-bottom: var(--space-2xs);
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 
 .media-spotlight__filmstrip::-webkit-scrollbar {
