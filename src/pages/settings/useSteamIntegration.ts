@@ -314,11 +314,22 @@ export function useSteamIntegration() {
         }
 
         if (removedAppIds.length > 0) {
-          removeGames((g) => {
-            const appId = resolveSteamAppId(g);
-            return appId != null && removedAppIds.includes(appId);
-          });
-          showToast(t("settings.steamUninstalledRemoved", { count: removedAppIds.length, plural: removedAppIds.length === 1 ? "" : "s" }), "info");
+          const syncedCount = result.syncedGames?.length ?? 0;
+          // A failed local install scan makes every previously-installed game
+          // look uninstalled. If the "removed" set is implausibly large — more
+          // than the whole sync result — treat it as a scan failure and keep
+          // the library instead of deleting hundreds of games.
+          if (removedAppIds.length > 50 && removedAppIds.length > syncedCount) {
+            console.warn(
+              `[steam] refusing to drop ${removedAppIds.length} entries: local install scan likely failed (sync returned ${syncedCount} games)`,
+            );
+          } else {
+            removeGames((g) => {
+              const appId = resolveSteamAppId(g);
+              return appId != null && removedAppIds.includes(appId);
+            });
+            showToast(t("settings.steamUninstalledRemoved", { count: removedAppIds.length, plural: removedAppIds.length === 1 ? "" : "s" }), "info");
+          }
         }
 
         const achMsg = steamSettings.syncAchievements ? ` · ${a} games achievements synced` : "";

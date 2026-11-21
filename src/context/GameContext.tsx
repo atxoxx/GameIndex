@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useState,
   useCallback,
@@ -9,6 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import {
   gameNameFromPath,
@@ -147,34 +147,11 @@ export interface GameCardActions {
 // bails out of re-renders when the snapshot reference is unchanged.
 const EMPTY_LIVE_ELAPSED: Record<string, number> = {};
 
-// Persist the React context instances across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalGameObj = globalThis as unknown as {
-  __gamelib_game_context__?: React.Context<GameContextType | null>;
-  __gamelib_game_by_id_context__?: React.Context<GameByIdValue | null>;
-  __gamelib_live_elapsed_context__?: React.Context<LiveElapsedValue | null>;
-  __gamelib_game_card_actions_context__?: React.Context<GameCardActions | null>;
-  __gamelib_running_ids_context__?: React.Context<RunningIdsValue | null>;
-};
-const GameContext =
-  globalGameObj.__gamelib_game_context__ ??
-  (globalGameObj.__gamelib_game_context__ = createContext<GameContextType | null>(null));
-
-const GameByIdContext =
-  globalGameObj.__gamelib_game_by_id_context__ ??
-  (globalGameObj.__gamelib_game_by_id_context__ = createContext<GameByIdValue | null>(null));
-
-const LiveElapsedContext =
-  globalGameObj.__gamelib_live_elapsed_context__ ??
-  (globalGameObj.__gamelib_live_elapsed_context__ = createContext<LiveElapsedValue | null>(null));
-
-const GameCardActionsContext =
-  globalGameObj.__gamelib_game_card_actions_context__ ??
-  (globalGameObj.__gamelib_game_card_actions_context__ = createContext<GameCardActions | null>(null));
-
-const RunningIdsContext =
-  globalGameObj.__gamelib_running_ids_context__ ??
-  (globalGameObj.__gamelib_running_ids_context__ = createContext<RunningIdsValue | null>(null));
+const GameContext = createPersistentContext<GameContextType | null>("__gamelib_game_context__", null);
+const GameByIdContext = createPersistentContext<GameByIdValue | null>("__gamelib_game_by_id_context__", null);
+const LiveElapsedContext = createPersistentContext<LiveElapsedValue | null>("__gamelib_live_elapsed_context__", null);
+const GameCardActionsContext = createPersistentContext<GameCardActions | null>("__gamelib_game_card_actions_context__", null);
+const RunningIdsContext = createPersistentContext<RunningIdsValue | null>("__gamelib_running_ids_context__", null);
 
 export const NO_IGDB_MATCH_SOURCE = "Steam (no IGDB match)";
 
@@ -232,6 +209,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // Shared ref for watcher index filtering (untracked games are excluded)
   const untrackedGameIdsRef = useRef<Set<string>>(new Set());
+
+  // Ids the user explicitly asked to delete. Only these are ever written to
+  // disk as deletions: a truncated in-memory snapshot (HMR / failed load)
+  // must never be interpreted as "delete the rest of the library".
+  const explicitRemovalsRef = useRef<Set<string>>(new Set());
 
   // Ref to `removeGames` for the Steam-uninstall listener in
   // `useWatcherIndex`. Passed by ref because `removeGames` depends on
@@ -482,6 +464,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     untrackedGameIdsRef,
     isDetailLoaded: isGameDetailLoaded,
     onLoaded: () => setGamesHydrated(true),
+    consumeExplicitRemovals: () => {
+      const ids = explicitRemovalsRef.current;
+      explicitRemovalsRef.current = new Set();
+      return ids;
+    },
   });
 
   // ── Update helper (used by enrich and library mutations) ─────────
@@ -613,6 +600,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const removeGame = useCallback(
     (id: string) => {
       detailLoadedIdsRef.current.delete(id);
+      explicitRemovalsRef.current.add(id);
       setGames((prev) => prev.filter((g) => g.id !== id));
       setSelectedGameId((current) => (current === id ? null : current));
       sessions.setUntrackedGameIds((prev) => {
@@ -644,6 +632,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const removedIds = gamesRef.current.filter(predicate).map((g) => g.id);
       for (const removedId of removedIds) {
         detailLoadedIdsRef.current.delete(removedId);
+        explicitRemovalsRef.current.add(removedId);
         invoke("delete_game_notes_for_game", { gameId: removedId }).catch((err) =>
           console.error("Failed to delete game notes:", err)
         );

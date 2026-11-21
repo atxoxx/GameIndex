@@ -16,8 +16,12 @@ export function usePersistence(options: {
    *  failure) so the provider can flip its hydration flag. Page shells use
    *  it to avoid flashing an "empty library" while the async load runs. */
   onLoaded?: () => void;
+  /** Drains ids the user explicitly deleted via removeGame/removeGames.
+   *  Deletions not in this set are ignored: a truncated snapshot must never
+   *  be mistaken for a mass deletion and wipe the library on disk. */
+  consumeExplicitRemovals?: () => Set<string>;
 }) {
-  const { games, setGames, untrackedGameIdsRef, isDetailLoaded, onLoaded } = options;
+  const { games, setGames, untrackedGameIdsRef, isDetailLoaded, onLoaded, consumeExplicitRemovals } = options;
 
   const loadedRef = useRef(false);
   // Arrays `load_games` handed to state. The first `[games]` effect run
@@ -128,7 +132,17 @@ export function usePersistence(options: {
       }
     }
     if (plan.removedIds.length > 0) {
-      writes.push(invoke("delete_games", { ids: plan.removedIds }));
+      const explicit = consumeExplicitRemovals?.() ?? new Set<string>();
+      const safeToDelete = plan.removedIds.filter((id) => explicit.has(id));
+      const ignored = plan.removedIds.length - safeToDelete.length;
+      if (ignored > 0) {
+        console.warn(
+          `[persistence] refusing ${ignored} unrequested deletion(s) from a truncated snapshot; library on disk was preserved`,
+        );
+      }
+      if (safeToDelete.length > 0) {
+        writes.push(invoke("delete_games", { ids: safeToDelete }));
+      }
     }
 
     Promise.all(writes)
