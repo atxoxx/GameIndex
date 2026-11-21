@@ -20,6 +20,7 @@ import { HealthArtworkTab } from "./HealthArtworkTab";
 import { HealthSizesTab } from "./HealthSizesTab";
 import { HealthBacklogTab } from "./HealthBacklogTab";
 import type { HealthCategory } from "./health";
+import { mergeStoreFields } from "../../utils/storeIdentity";
 import "./health.css";
 
 function parentDir(path: string): string {
@@ -51,7 +52,10 @@ export function LibraryHealthCenter() {
     ["overview", "paths", "duplicates", "metadata", "artwork", "sizes", "backlog"],
   );
 
-  const [pendingDuplicates, setPendingDuplicates] = useState<string[] | null>(null);
+  const [pendingDuplicates, setPendingDuplicates] = useState<{
+    keepId: string;
+    removeIds: string[];
+  } | null>(null);
   const [pendingUninstall, setPendingUninstall] = useState<Game | null>(null);
   const [pendingOrphans, setPendingOrphans] = useState<string[] | null>(null);
 
@@ -286,19 +290,34 @@ export function LibraryHealthCenter() {
 
   // ── Confirmed destructive actions ──────────────────────────────────────
 
-  const confirmRemoveDuplicates = useCallback(() => {
+  // Duplicate cleanup is a merge, not a delete: store ids, install data and
+  // metadata from the rows being dropped move onto the row the user kept, then
+  // the emptied rows are removed. Notes, play history and user settings stay
+  // on the kept row because only `mergeStoreFields` fields are copied.
+  const confirmMergeDuplicates = useCallback(() => {
     if (!pendingDuplicates) return;
-    for (const id of pendingDuplicates) removeGame(id);
+    const { keepId, removeIds } = pendingDuplicates;
+    const keepGame = gameById.get(keepId);
+    if (!keepGame) {
+      setPendingDuplicates(null);
+      return;
+    }
+    const removedGames = removeIds
+      .map((id) => gameById.get(id))
+      .filter((game): game is Game => !!game);
+    const patch = mergeStoreFields(keepGame, removedGames);
+    if (Object.keys(patch).length > 0) updateGame(keepId, patch);
+    for (const id of removeIds) removeGame(id);
     showToast(
-      t("storage.health.duplicates.removed", {
-        count: pendingDuplicates.length,
-        plural: pendingDuplicates.length === 1 ? "" : "s",
+      t("storage.health.duplicates.merged", {
+        count: removeIds.length,
+        plural: removeIds.length === 1 ? "" : "s",
       }),
       "success"
     );
     setPendingDuplicates(null);
     health.scan();
-  }, [pendingDuplicates, removeGame, showToast, t, health]);
+  }, [pendingDuplicates, gameById, updateGame, removeGame, showToast, t, health]);
 
   const confirmUninstall = useCallback(async () => {
     if (!pendingUninstall) return;
@@ -413,7 +432,10 @@ export function LibraryHealthCenter() {
           />
         )}
         {activeTab === "duplicates" && (
-          <HealthDuplicatesTab groups={health.duplicateGroups} onRemove={setPendingDuplicates} />
+          <HealthDuplicatesTab
+            groups={health.duplicateGroups}
+            onMerge={(keepId, removeIds) => setPendingDuplicates({ keepId, removeIds })}
+          />
         )}
         {activeTab === "metadata" && (
           <HealthMetadataTab
@@ -448,14 +470,15 @@ export function LibraryHealthCenter() {
       {/* ── Confirmations ────────────────────────────────────────────── */}
       <ConfirmModal
         open={pendingDuplicates !== null}
-        title={t("storage.health.duplicates.confirmTitle", {
-          count: pendingDuplicates?.length ?? 0,
-          plural: (pendingDuplicates?.length ?? 0) === 1 ? "" : "s",
+        title={t("storage.health.duplicates.merge", {
+          count: pendingDuplicates?.removeIds.length ?? 0,
+          plural: (pendingDuplicates?.removeIds.length ?? 0) === 1 ? "" : "s",
         })}
         message={t("storage.health.duplicates.confirmBody")}
-        confirmLabel={t("storage.health.duplicates.confirmLabel")}
+        warning={t("storage.health.duplicates.mergeNote")}
+        confirmLabel={t("common.confirm")}
         cancelLabel={t("common.cancel")}
-        onConfirm={confirmRemoveDuplicates}
+        onConfirm={confirmMergeDuplicates}
         onCancel={() => setPendingDuplicates(null)}
       />
 

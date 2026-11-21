@@ -1,5 +1,6 @@
 import type { Game } from "../../types/game";
-import { parsePlayTime, slugify } from "../../types/game";
+import { parsePlayTime } from "../../types/game";
+import { completenessScore, normalizedTitleKey } from "../../utils/storeIdentity";
 import { gameTotalBytes } from "./utils";
 
 // ─── Tunables ──────────────────────────────────────────────────────────────
@@ -157,19 +158,6 @@ function normalizedFsPath(value: string | undefined): string | null {
   return trimmed.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
-/** Rank how "complete" an entry is so the scan keeps the healthiest copy
- *  of a duplicate and offers the rest for removal. */
-function duplicateRank(game: Game): number {
-  let score = 0;
-  if (game.installed) score += 8;
-  if (game.coverArtUrl) score += 2;
-  if (game.description) score += 1;
-  if (game.metadataSource) score += 1;
-  if (game.lastPlayed) score += 2;
-  if (game.sizeBytes && game.sizeBytes > 0) score += 1;
-  return score;
-}
-
 /** Group near-identical library rows. Exact install-path matches are
  *  reported as `samePath` (almost always a real duplicate import); rows
  *  that only share a normalized title are `sameName` and should be
@@ -189,7 +177,7 @@ export function findDuplicates(games: Game[]): DuplicateGroup[] {
   for (const [key, list] of byPath) {
     if (list.length < 2) continue;
     list.forEach((g) => claimed.add(g.id));
-    const sorted = [...list].sort((a, b) => duplicateRank(b) - duplicateRank(a));
+    const sorted = [...list].sort((a, b) => completenessScore(b) - completenessScore(a));
     groups.push({
       key,
       reason: "samePath",
@@ -202,7 +190,7 @@ export function findDuplicates(games: Game[]): DuplicateGroup[] {
   const byName = new Map<string, Game[]>();
   for (const game of games) {
     if (claimed.has(game.id)) continue;
-    const key = slugify(game.name);
+    const key = normalizedTitleKey(game.name);
     if (!key) continue;
     const list = byName.get(key);
     if (list) list.push(game);
@@ -210,7 +198,7 @@ export function findDuplicates(games: Game[]): DuplicateGroup[] {
   }
   for (const [key, list] of byName) {
     if (list.length < 2) continue;
-    const sorted = [...list].sort((a, b) => duplicateRank(b) - duplicateRank(a));
+    const sorted = [...list].sort((a, b) => completenessScore(b) - completenessScore(a));
     groups.push({
       key,
       reason: "sameName",

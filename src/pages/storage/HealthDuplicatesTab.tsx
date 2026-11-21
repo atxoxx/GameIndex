@@ -7,10 +7,11 @@ import { HealthEmptyState } from "./HealthEmptyState";
 
 interface Props {
   groups: DuplicateGroup[];
-  onRemove: (ids: string[]) => void;
+  /** Merge `removeIds` into the row the user chose to keep. */
+  onMerge: (keepId: string, removeIds: string[]) => void;
 }
 
-export function HealthDuplicatesTab({ groups, onRemove }: Props) {
+export function HealthDuplicatesTab({ groups, onMerge }: Props) {
   const { t } = useLanguage();
   const [keepers, setKeepers] = useState<Record<string, string>>({});
 
@@ -68,8 +69,13 @@ export function HealthDuplicatesTab({ groups, onRemove }: Props) {
               ))}
             </ul>
             <div className="health-duplicate-actions">
-              <Button variant="danger" size="sm" onClick={() => onRemove(removeIds)}>
-                {t("storage.health.duplicates.remove", {
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => onMerge(keepId, removeIds)}
+                disabled={removeIds.length === 0}
+              >
+                {t("storage.health.duplicates.merge", {
                   count: removeIds.length,
                   plural: removeIds.length === 1 ? "" : "s",
                 })}

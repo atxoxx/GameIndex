@@ -11,8 +11,13 @@ import {
 } from "../../sync/stores/syncStatus";
 import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
 import { formatPlayTime, formatSyncedPlayTime, type Game } from "../../types/game";
-import type { EpicAuthState, EpicSyncResult } from "../../types/epic";
+import type { EpicAuthState, EpicSyncedGame, EpicSyncResult } from "../../types/epic";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
+import {
+  applyLinkedStorePatch,
+  mergeStoreFields,
+  pickSameTitleCandidate,
+} from "../../utils/storeIdentity";
 
 /** Shared shape of the "may we delete library rows?" guard for account
  *  stores whose sync result can be partial. */
@@ -57,6 +62,37 @@ export function summarizeEpicSyncResult(
     warnings: [...new Set(context.warnings)],
     error: result.success || cancelled ? undefined : result.errors?.[0],
   };
+}
+
+/**
+ * Every field an Epic sync writes onto a library row, shared by the
+ * store-id-matched refresh and the title-based link pass.
+ */
+function epicLibraryPatch(game: Game, entry: EpicSyncedGame): Partial<Game> {
+  const patch: Partial<Game> = {};
+  if (!game.epicNamespace || !game.epicCatalogItemId) {
+    patch.epicNamespace = entry.namespace;
+    patch.epicCatalogItemId = entry.catalogItemId;
+  }
+  if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
+  if (entry.installPath && entry.installPath !== game.path) patch.path = entry.installPath;
+  if (entry.sizeBytes !== undefined) {
+    patch.sizeBytes = entry.sizeBytes;
+    patch.sizeRootPath = entry.sizeRootPath;
+    patch.sizeDetectedAt = new Date().toISOString();
+  }
+  const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
+  if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
+    patch.lastPlayed = syncedLastPlayed;
+  }
+  // Store playtime is authoritative: overwrite whatever value the game was
+  // imported with. A store reporting no playtime leaves the existing value
+  // alone rather than blanking it to "0h".
+  const syncedPlayTime = formatSyncedPlayTime(entry.playtimeMinutes);
+  if (syncedPlayTime && game.playTime !== syncedPlayTime) {
+    patch.playTime = syncedPlayTime;
+  }
+  return patch;
 }
 
 /**
@@ -191,9 +227,10 @@ export function useEpicIntegration() {
             .map((gm) => `${gm.epicNamespace}-${gm.epicCatalogItemId}`)
         );
         const newGames: Game[] = [];
+        const linkedIds = new Set<string>();
         for (const entry of result.syncedGames ?? []) {
           if (existingEpicIds.has(`${entry.namespace}-${entry.catalogItemId}`)) continue;
-          newGames.push({
+          const incoming: Game = {
             id: entry.id,
             name: entry.title,
             path: entry.installPath ?? "",
@@ -208,7 +245,27 @@ export function useEpicIntegration() {
             sizeRootPath: entry.sizeRootPath,
             sizeDetectedAt: entry.sizeBytes !== undefined ? new Date().toISOString() : undefined,
             lastPlayed: entry.lastPlayed ? entry.lastPlayed * 1000 : undefined,
-          });
+          };
+          // Second pass: link to a row that already carries this title but no
+          // Epic id (local import / another store) instead of adding a row.
+          const candidate = pickSameTitleCandidate(
+            games,
+            incoming,
+            (game) => Boolean(game.epicNamespace && game.epicCatalogItemId),
+          );
+          if (candidate && !linkedIds.has(candidate.id)) {
+            linkedIds.add(candidate.id);
+            updateGame(
+              candidate.id,
+              applyLinkedStorePatch(
+                candidate,
+                mergeStoreFields(candidate, [incoming]),
+                epicLibraryPatch(candidate, entry),
+              ),
+            );
+            continue;
+          }
+          newGames.push(incoming);
         }
         if (newGames.length > 0) {
           addedCount = newGames.length;
@@ -227,25 +284,7 @@ export function useEpicIntegration() {
             (g) => g.epicNamespace === entry.namespace && g.epicCatalogItemId === entry.catalogItemId
           );
           if (!game) continue;
-          const patch: Partial<Game> = {};
-          if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
-          if (entry.installPath && entry.installPath !== game.path) patch.path = entry.installPath;
-          if (entry.sizeBytes !== undefined) {
-            patch.sizeBytes = entry.sizeBytes;
-            patch.sizeRootPath = entry.sizeRootPath;
-            patch.sizeDetectedAt = new Date().toISOString();
-          }
-          const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
-          if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
-            patch.lastPlayed = syncedLastPlayed;
-          }
-          // Store playtime is authoritative: overwrite whatever value the
-          // game was imported with. A store reporting no playtime leaves
-          // the existing value alone rather than blanking it to "0h".
-          const syncedPlayTime = formatSyncedPlayTime(entry.playtimeMinutes);
-          if (syncedPlayTime && game.playTime !== syncedPlayTime) {
-            patch.playTime = syncedPlayTime;
-          }
+          const patch = epicLibraryPatch(game, entry);
           if (Object.keys(patch).length > 0) updateGame(game.id, patch);
         }
 

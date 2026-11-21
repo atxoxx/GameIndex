@@ -11,8 +11,13 @@ import {
 } from "../../sync/stores/syncStatus";
 import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
 import { formatPlayTime, formatSyncedPlayTime, type Game } from "../../types/game";
-import type { GogAuthState, GogSyncResult } from "../../types/gog";
+import type { GogAuthState, GogSyncedGame, GogSyncResult } from "../../types/gog";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
+import {
+  applyLinkedStorePatch,
+  mergeStoreFields,
+  pickSameTitleCandidate,
+} from "../../utils/storeIdentity";
 
 /** See `shouldReconcileEpicRemovals` — same guard, GOG's own identifiers. */
 export interface GogRemovalGuard {
@@ -50,6 +55,41 @@ export function summarizeGogSyncResult(
     warnings: [...new Set(context.warnings)],
     error: result.success || cancelled ? undefined : result.errors?.[0],
   };
+}
+
+/**
+ * Every field a GOG sync writes onto a library row, shared by the
+ * store-id-matched refresh and the title-based link pass.
+ */
+function gogLibraryPatch(game: Game, entry: GogSyncedGame): Partial<Game> {
+  const patch: Partial<Game> = {};
+  if (!game.gogGameId) patch.gogGameId = entry.gogGameId;
+  if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
+  if (entry.installPath && entry.installPath !== game.path) patch.path = entry.installPath;
+  if (entry.sizeBytes !== undefined) {
+    patch.sizeBytes = entry.sizeBytes;
+    patch.sizeRootPath = entry.sizeRootPath;
+    patch.sizeDetectedAt = new Date().toISOString();
+  }
+  const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
+  if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
+    patch.lastPlayed = syncedLastPlayed;
+  }
+  // Store playtime is authoritative: overwrite whatever value the game was
+  // imported with. A store reporting no playtime leaves the existing value
+  // alone rather than blanking it to "0h".
+  const syncedPlayTime = formatSyncedPlayTime(entry.playtimeMinutes);
+  if (syncedPlayTime && game.playTime !== syncedPlayTime) {
+    patch.playTime = syncedPlayTime;
+  }
+  if (
+    entry.playtimeMinutes !== undefined &&
+    entry.playtimeMinutes > 0 &&
+    game.gogPlaytime !== entry.playtimeMinutes
+  ) {
+    patch.gogPlaytime = entry.playtimeMinutes;
+  }
+  return patch;
 }
 
 /**
@@ -145,9 +185,10 @@ export function useGogIntegration() {
           games.filter((gm) => gm.gogGameId).map((gm) => gm.gogGameId)
         );
         const newGames: Game[] = [];
+        const linkedIds = new Set<string>();
         for (const entry of result.syncedGames ?? []) {
           if (existingGogIds.has(entry.gogGameId)) continue;
-          newGames.push({
+          const incoming: Game = {
             id: entry.id,
             name: entry.title,
             path: entry.installPath ?? "",
@@ -163,44 +204,34 @@ export function useGogIntegration() {
             sizeDetectedAt:
               entry.sizeBytes !== undefined ? new Date().toISOString() : undefined,
             lastPlayed: entry.lastPlayed ? entry.lastPlayed * 1000 : undefined,
-          });
+          };
+          // Second pass: link to a row that already carries this title but no
+          // GOG id (local import / another store) instead of adding a row.
+          const candidate = pickSameTitleCandidate(
+            games,
+            incoming,
+            (game) => Boolean(game.gogGameId),
+          );
+          if (candidate && !linkedIds.has(candidate.id)) {
+            linkedIds.add(candidate.id);
+            updateGame(
+              candidate.id,
+              applyLinkedStorePatch(
+                candidate,
+                mergeStoreFields(candidate, [incoming]),
+                gogLibraryPatch(candidate, entry),
+              ),
+            );
+            continue;
+          }
+          newGames.push(incoming);
         }
 
         for (const entry of result.syncedGames ?? []) {
           if (!existingGogIds.has(entry.gogGameId)) continue;
           const game = games.find((g) => g.gogGameId === entry.gogGameId);
           if (!game) continue;
-          const patch: Partial<Game> = {};
-          if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
-          if (entry.installPath && entry.installPath !== game.path) patch.path = entry.installPath;
-          if (entry.sizeBytes !== undefined) {
-            patch.sizeBytes = entry.sizeBytes;
-            patch.sizeRootPath = entry.sizeRootPath;
-            patch.sizeDetectedAt = new Date().toISOString();
-          }
-          const syncedLastPlayed = entry.lastPlayed
-            ? entry.lastPlayed * 1000
-            : undefined;
-          if (
-            syncedLastPlayed &&
-            (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)
-          ) {
-            patch.lastPlayed = syncedLastPlayed;
-          }
-          // Store playtime is authoritative: overwrite whatever value the
-          // game was imported with. A store reporting no playtime leaves
-          // the existing value alone rather than blanking it to "0h".
-          const syncedPlayTime = formatSyncedPlayTime(entry.playtimeMinutes);
-          if (syncedPlayTime && game.playTime !== syncedPlayTime) {
-            patch.playTime = syncedPlayTime;
-          }
-          if (
-            entry.playtimeMinutes !== undefined &&
-            entry.playtimeMinutes > 0 &&
-            game.gogPlaytime !== entry.playtimeMinutes
-          ) {
-            patch.gogPlaytime = entry.playtimeMinutes;
-          }
+          const patch = gogLibraryPatch(game, entry);
           if (Object.keys(patch).length > 0) updateGame(game.id, patch);
         }
 

@@ -12,9 +12,21 @@ import {
 } from "../../sync/stores/syncStatus";
 import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
 import { formatPlayTime, formatSyncedPlayTime, resolveSteamAppId, type Game } from "../../types/game";
-import type { SteamAuthState, SteamFamilyGroup, SteamSession, SteamSettings, SteamSyncResult } from "../../types/steam";
+import type {
+  SteamAuthState,
+  SteamFamilyGroup,
+  SteamSession,
+  SteamSettings,
+  SteamSyncResult,
+  SyncedGameEntry,
+} from "../../types/steam";
 import { STEAM_SETTINGS_KEY } from "../../types/steam";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
+import {
+  applyLinkedStorePatch,
+  mergeStoreFields,
+  pickSameTitleCandidate,
+} from "../../utils/storeIdentity";
 
 const STEAM_SYNC_INFO_KEY = "gamelib-steam-sync-info";
 
@@ -80,6 +92,45 @@ export function summarizeSteamSyncResult(
     warnings: [...new Set(context.warnings)],
     error: result.success || cancelled ? undefined : result.error,
   };
+}
+
+/**
+ * Every field a Steam sync writes onto a library row, shared by the
+ * AppID-matched refresh and the title-based link pass so both paths store the
+ * same Steam identity, install state and playtime. Store playtime stays
+ * behind the user's `syncPlaytime` toggle.
+ */
+function steamLibraryPatch(
+  game: Game,
+  entry: SyncedGameEntry,
+  isInstalled: boolean,
+  syncPlaytime: boolean,
+): Partial<Game> {
+  const patch: Partial<Game> = {};
+  if (!game.steamAppId) patch.steamAppId = entry.appid;
+  if (game.platform !== "Steam") patch.platform = "Steam";
+  if (game.installed !== isInstalled) patch.installed = isInstalled;
+  if (entry.exePath && entry.exePath !== game.path) patch.path = entry.exePath;
+  if (entry.sizeBytes !== undefined) {
+    patch.sizeBytes = entry.sizeBytes;
+    patch.sizeRootPath = entry.sizeRootPath;
+    patch.sizeDetectedAt = new Date().toISOString();
+  }
+  const syncedLastPlayed = entry.rtimeLastPlayed ? entry.rtimeLastPlayed * 1000 : undefined;
+  if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
+    patch.lastPlayed = syncedLastPlayed;
+  }
+  if (entry.familySharedBy !== undefined && entry.familySharedBy !== game.familySharedBy) {
+    patch.familySharedBy = entry.familySharedBy;
+  }
+  if (syncPlaytime) {
+    const syncedPlayTime = formatSyncedPlayTime(entry.playtimeForever);
+    if (syncedPlayTime && game.playTime !== syncedPlayTime) patch.playTime = syncedPlayTime;
+    if (entry.playtimeForever > 0 && game.steamPlaytime !== entry.playtimeForever) {
+      patch.steamPlaytime = entry.playtimeForever;
+    }
+  }
+  return patch;
 }
 
 export function useSteamIntegration() {
@@ -291,17 +342,20 @@ export function useSteamIntegration() {
         // via the Steam client → the library entry gets removed below.
         const manifestSet = new Set(result.manifestAppids ?? []);
         const newGames: Game[] = [];
+        const linkedIds = new Set<string>();
+        const missingGenreGames: { id: string; name: string; steamAppId?: number }[] = [];
         for (const entry of result.syncedGames ?? []) {
           if (shouldSkipFamilySharedEntry(steamSettings.syncFamilySharing, entry.familySharedBy)) continue;
           if (existingAppIds.has(entry.appid)) continue;
+          const isInstalled = installedSet.has(entry.appid) || !!entry.exePath;
           const steamCdnCover = `https://cdn.akamai.steamstatic.com/steam/apps/${entry.appid}/library_600x900_2x.jpg`;
           const steamCdnHero  = `https://cdn.akamai.steamstatic.com/steam/apps/${entry.appid}/library_hero.jpg`;
-          newGames.push({
+          const incoming: Game = {
             id: `steam-${entry.appid}`,
             name: entry.name,
             path: entry.exePath ?? "",
             platform: "Steam",
-            installed: installedSet.has(entry.appid) || !!entry.exePath,
+            installed: isInstalled,
             playTime: formatPlayTime(entry.playtimeForever),
             addedAt: Date.now(),
             steamAppId: entry.appid,
@@ -314,7 +368,41 @@ export function useSteamIntegration() {
             sizeDetectedAt: entry.sizeBytes !== undefined ? new Date().toISOString() : undefined,
             lastPlayed: entry.rtimeLastPlayed ? entry.rtimeLastPlayed * 1000 : undefined,
             familySharedBy: entry.familySharedBy,
-          });
+          };
+          // Second pass: the same title may already be in the library from
+          // another store or a local import. Link it instead of adding a
+          // second row for this game, and keep the user's own fields (notes,
+          // rating, history) on the row they already have.
+          const candidate = pickSameTitleCandidate(
+            games,
+            incoming,
+            (game) => resolveSteamAppId(game) != null,
+          );
+          if (candidate && !linkedIds.has(candidate.id)) {
+            linkedIds.add(candidate.id);
+            // `syncPlaytime` is off: still fill gaps from the entry, but do
+            // not let the merge import Steam's playtime totals.
+            const mergeSource: Game = steamSettings.syncPlaytime
+              ? incoming
+              : { ...incoming, playTime: "", steamPlaytime: undefined };
+            updateGame(
+              candidate.id,
+              applyLinkedStorePatch(
+                candidate,
+                mergeStoreFields(candidate, [mergeSource]),
+                steamLibraryPatch(candidate, entry, isInstalled, steamSettings.syncPlaytime),
+              ),
+            );
+            if (!candidate.genres || candidate.genres.length === 0) {
+              missingGenreGames.push({
+                id: candidate.id,
+                name: candidate.name,
+                steamAppId: candidate.steamAppId ?? entry.appid,
+              });
+            }
+            continue;
+          }
+          newGames.push(incoming);
         }
 
         if (steamSettings.syncAchievements) {
@@ -338,7 +426,6 @@ export function useSteamIntegration() {
         // uninstalled via the Steam client (see
         // `shouldRemoveSteamLibraryEntry`).
         const removedAppIds: number[] = [];
-        const missingGenreGames: { id: string; name: string; steamAppId?: number }[] = [];
         for (const entry of result.syncedGames ?? []) {
           if (shouldSkipFamilySharedEntry(steamSettings.syncFamilySharing, entry.familySharedBy)) continue;
           if (!existingAppIds.has(entry.appid)) continue;
@@ -349,35 +436,10 @@ export function useSteamIntegration() {
             removedAppIds.push(entry.appid);
             continue;
           }
-          const patch: Partial<Game> = {};
-          // Repair legacy Steam rows that were imported before the AppID was
-          // stored (or that only had it in `steam-<appid>`/`steam://` paths).
-          if (!game.steamAppId) patch.steamAppId = entry.appid;
-          if (game.platform !== "Steam") patch.platform = "Steam";
-          if (game.installed !== isInstalled) patch.installed = isInstalled;
-          if (entry.exePath && entry.exePath !== game.path) patch.path = entry.exePath;
-          if (entry.sizeBytes !== undefined) {
-            patch.sizeBytes = entry.sizeBytes;
-            patch.sizeRootPath = entry.sizeRootPath;
-            patch.sizeDetectedAt = new Date().toISOString();
-          }
-          const syncedLastPlayed = entry.rtimeLastPlayed ? entry.rtimeLastPlayed * 1000 : undefined;
-          if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
-            patch.lastPlayed = syncedLastPlayed;
-          }
-          if (entry.familySharedBy !== undefined && entry.familySharedBy !== game.familySharedBy) {
-            patch.familySharedBy = entry.familySharedBy;
-          }
           // Store playtime is authoritative: overwrite whatever value the
           // game was imported with. A store reporting no playtime leaves
           // the existing value alone rather than blanking it to "0h".
-          if (steamSettings.syncPlaytime) {
-            const syncedPlayTime = formatSyncedPlayTime(entry.playtimeForever);
-            if (syncedPlayTime && game.playTime !== syncedPlayTime) patch.playTime = syncedPlayTime;
-            if (entry.playtimeForever > 0 && game.steamPlaytime !== entry.playtimeForever) {
-              patch.steamPlaytime = entry.playtimeForever;
-            }
-          }
+          const patch = steamLibraryPatch(game, entry, isInstalled, steamSettings.syncPlaytime);
           if (Object.keys(patch).length > 0) updateGame(game.id, patch);
           if (!game.genres || game.genres.length === 0) {
             missingGenreGames.push({
