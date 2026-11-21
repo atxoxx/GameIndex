@@ -13,8 +13,11 @@
  *  • FPS (+ per-process GPU data) — MangoHud CSV logs. The compatibility
  *    launcher writes them to `MangoHud/GameIndex/<gameId>/`.
  *
- * Every read is synchronous and cheap (small sysfs reads / a throttled log
- * tail), because the session sampler and the overlay poll must never await.
+ * `sampleLinux` must stay synchronous (the session recorder, overlay sampler
+ * and diagnostics all call it without awaiting), so the reads here are sync.
+ * The expensive part — enumerating/validating `/sys` nodes and CSV folders —
+ * is cached with a TTL. Only the small numeric sensor values are re-read on
+ * every sample; directory discovery is never repeated at the overlay rate.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -45,6 +48,12 @@ export interface LinuxTelemetry {
 const MANGOHUD_STALE_MS = 20_000;
 const MANGOHUD_CACHE_MS = 900;
 const HWMON_CACHE_MS = 60_000;
+/**
+ * CSV folders are large (the home directory is one of them). Re-enumerating
+ * them every overlay tick is a blocking `readdirSync`; a fresh log is still
+ * picked up within this window, which is well under MANGOHUD_STALE_MS.
+ */
+const CSV_DISCOVERY_CACHE_MS = 2_500;
 
 interface HwmonTempFile {
   file: string;
@@ -57,10 +66,21 @@ let hwmonDetectedAt = 0;
 interface AmdCard {
   devicePath: string;
   name: string;
+  /**
+   * Resolved `hwmonX/temp1_input` candidates for this card. The hwmon node
+   * layout is static metadata: it only changes when the driver is reloaded.
+   * Caching it here (inside the already TTL-cached card list) keeps the
+   * per-sample path to a single numeric `readFileSync` per candidate instead
+   * of a `readdirSync` + `statSync` walk of `/sys/class/drm/.../hwmon`.
+   */
+  tempFiles?: string[];
 }
 
 let amdCards: AmdCard[] | null = null;
 let amdCardsDetectedAt = 0;
+
+/** Short-lived cache of CSV paths, keyed by the (ordered) folder list. */
+let csvDiscovery: { at: number; key: string; files: string[] } | null = null;
 
 let mangohudCache: {
   at: number;
@@ -237,8 +257,17 @@ function readNumber(file: string): number | null {
 }
 
 function amdCardTempC(card: AmdCard): number | null {
-  for (const hwmon of listDirs(path.join(card.devicePath, "hwmon"))) {
-    const value = readNumber(path.join(hwmon, "temp1_input"));
+  // Resolve the hwmon nodes once per detection window instead of on every
+  // overlay sample. Enumerating them is the expensive `readdirSync`/`statSync`
+  // walk the main thread must not repeat four times a second; the value
+  // itself is still read fresh below.
+  if (card.tempFiles === undefined) {
+    card.tempFiles = listDirs(path.join(card.devicePath, "hwmon")).map((hwmon) =>
+      path.join(hwmon, "temp1_input"),
+    );
+  }
+  for (const file of card.tempFiles) {
+    const value = readNumber(file);
     if (value !== null && value > 0) return Math.round(value / 100) / 10;
   }
   return null;
@@ -354,6 +383,12 @@ function readFileHeadTail(file: string, size: number): { head: string; tail: str
 }
 
 function csvCandidates(dirs: string[]): string[] {
+  const key = dirs.join("\u0000");
+  const now = Date.now();
+  if (csvDiscovery && csvDiscovery.key === key && now - csvDiscovery.at < CSV_DISCOVERY_CACHE_MS) {
+    return csvDiscovery.files;
+  }
+
   const out: string[] = [];
   for (const dir of dirs) {
     let entries: string[] = [];
@@ -368,6 +403,7 @@ function csvCandidates(dirs: string[]): string[] {
       out.push(path.join(dir, entry));
     }
   }
+  csvDiscovery = { at: now, key, files: out };
   return out;
 }
 
@@ -478,5 +514,6 @@ export function resetLinuxTelemetryCache(): void {
   hwmonDetectedAt = 0;
   amdCards = null;
   amdCardsDetectedAt = 0;
+  csvDiscovery = null;
   mangohudCache = null;
 }

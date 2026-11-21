@@ -54,6 +54,14 @@ function clampPercent(value: number): number {
 
 let timer: NodeJS.Timeout | null = null;
 let lastCpu: CpuTimes | null = null;
+/**
+ * The sampler reschedules itself instead of using a fixed `setInterval`, and
+ * guards against overlapping samples. A slow sample (now, or once telemetry
+ * sources become async) can therefore never pile up on the main thread and
+ * starve IPC/click handling.
+ */
+let samplingInFlight = false;
+let samplerGeneration = 0;
 
 /** One sample, measured against the previous one for CPU utilisation. */
 export function readSample(target?: OverlaySampleTarget): OverlayMetricsSample {
@@ -99,6 +107,38 @@ export function readSample(target?: OverlaySampleTarget): OverlayMetricsSample {
   return sample;
 }
 
+function scheduleNextSample(
+  interval: number,
+  onSample: (sample: OverlayMetricsSample) => void,
+  target: OverlaySampleTarget | undefined,
+  generation: number,
+): void {
+  const next = setTimeout(() => {
+    // A stale tick from a previous run (or a stop during the last sample)
+    // must never resurrect the sampler.
+    if (generation !== samplerGeneration) return;
+    if (samplingInFlight) {
+      // Do not overlap: let the in-flight sample schedule the following tick.
+      scheduleNextSample(interval, onSample, target, generation);
+      return;
+    }
+    samplingInFlight = true;
+    try {
+      onSample(readSample(target));
+    } catch (error) {
+      console.error("[overlay] metrics sample failed:", error);
+    } finally {
+      samplingInFlight = false;
+    }
+    if (generation === samplerGeneration) {
+      scheduleNextSample(interval, onSample, target, generation);
+    }
+  }, interval);
+  timer = next;
+  // The sampler must never keep the app alive on its own.
+  next.unref?.();
+}
+
 /** Start (or restart) the sampler. Callbacks fire on the Node event loop. */
 export function startLiveMetrics(
   intervalMs: number,
@@ -110,22 +150,17 @@ export function startLiveMetrics(
   lastCpu = readCpuTimes();
   startTelemetry();
   const interval = Math.max(250, Math.round(intervalMs) || 1000);
-  timer = setInterval(() => {
-    try {
-      onSample(readSample(target));
-    } catch (error) {
-      console.error("[overlay] metrics sample failed:", error);
-    }
-  }, interval);
-  // The sampler must never keep the app alive on its own.
-  timer.unref?.();
+  scheduleNextSample(interval, onSample, target, samplerGeneration);
 }
 
 export function stopLiveMetrics(): void {
+  // Invalidates any pending tick so a stop/restart cannot leave two loops.
+  samplerGeneration += 1;
   if (timer) {
-    clearInterval(timer);
+    clearTimeout(timer);
     timer = null;
   }
+  samplingInFlight = false;
   lastCpu = null;
   stopTelemetry();
 }
