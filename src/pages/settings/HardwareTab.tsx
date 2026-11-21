@@ -11,7 +11,7 @@ import { formatNumber } from "../../utils/localeFormat";
 import { Button } from "../../components/ui";
 import type { GpuInfo, SizeUnit, SpeedUnit } from "../../types/game";
 import { CpuIcon, GaugeIcon, GpuIcon, HardwareIcon, MemoryIcon, RefreshIcon, ThermometerIcon } from "./settingsIcons";
-import type { CompatibilitySettings } from "./CompatibilityTab";
+import { useCompatibilitySettings } from "./compatibility/useCompatibilitySettings";
 import SettingsSection from "./SettingsSection";
 import SettingsToggleCard from "./SettingsToggleCard";
 
@@ -51,8 +51,16 @@ export default function HardwareTab() {
   } | null>(null);
 
   // Global compatibility settings hold the "use selected GPU for games"
-  // toggle; the GPU itself is chosen in the card below.
-  const [compatSettings, setCompatSettings] = useState<CompatibilitySettings | null>(null);
+  // toggle; the GPU itself is chosen in the card below. This uses the same
+  // shared store as the Compatibility tab so the two never overwrite each
+  // other's copy of the settings object.
+  const { settings: compatSettings, updateSettings: updateCompatSettings } =
+    useCompatibilitySettings(
+      useCallback(
+        (err: unknown) => showToast(t("compatibility.saveFailed", { error: String(err) }), "error"),
+        [showToast, t],
+      ),
+    );
 
   useEffect(() => {
     (async () => {
@@ -67,24 +75,7 @@ export default function HardwareTab() {
         console.warn("[SettingsPage] get_system_info failed:", e);
       }
     })();
-    invoke<CompatibilitySettings>("get_compatibility_settings")
-      .then((s) => setCompatSettings(s))
-      .catch((e) => console.warn("[SettingsPage] get_compatibility_settings failed:", e));
   }, []);
-
-  const updateCompatSettings = useCallback(
-    (updater: (prev: CompatibilitySettings) => CompatibilitySettings) => {
-      setCompatSettings((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        invoke("set_compatibility_settings", { settings: next }).catch((err) => {
-          showToast(t("compatibility.saveFailed", { error: String(err) }), "error");
-        });
-        return next;
-      });
-    },
-    [showToast, t],
-  );
 
   // Keep the persisted GPU key in sync with the selection while the
   // "use selected GPU for games" toggle is on, so tray launches (which
