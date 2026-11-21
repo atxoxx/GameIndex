@@ -15,7 +15,11 @@ import {
   loadFilterPresets,
   type FilterPreset,
 } from "../hooks/libraryFilters";
-import { filterGamesByShelf, rulesFromFilters } from "../hooks/shelfRules";
+import {
+  filterGamesByShelf,
+  gameMatchesShelfRules,
+  rulesFromFilters,
+} from "../hooks/shelfRules";
 import type { Game, PlayStatus } from "../types/game";
 import {
   DEFAULT_SHELF_RULES,
@@ -325,6 +329,150 @@ async function hydrateShelves(): Promise<ShelfHydration> {
   return { shelves, completions, listLoaded: stored !== null };
 }
 
+/**
+ * Cached result of the shelf-membership computation, plus the exact inputs it
+ * was derived from. Keeping the inputs lets us diff a new `games` array against
+ * the old one and rebuild only the shelves a change could have affected.
+ */
+interface MembershipSnapshot {
+  games: Game[];
+  shelves: Shelf[];
+  completedAtOf: (gameId: string) => number | undefined;
+  /** The live arrays callers consume, keyed by shelf id. */
+  membership: Map<string, Game[]>;
+  /** Member ids per shelf — turns "was this game on this shelf?" into an O(1) lookup. */
+  memberIds: Map<string, Set<string>>;
+}
+
+/** True when a shelf's result can depend on completion timestamps. */
+function hasCompletionRule(rules: ShelfRules): boolean {
+  return rules.completedFrom != null || rules.completedTo != null;
+}
+
+/**
+ * Evaluate one game exactly the way `filterGamesByShelf` would, so the
+ * "could this changed game belong to this shelf?" check stays in lock-step
+ * with the real filter (the games table does not carry completion dates).
+ */
+function gameMatchesShelfNow(
+  game: Game,
+  rules: ShelfRules,
+  completedAtOf: (gameId: string) => number | undefined
+): boolean {
+  return hasCompletionRule(rules)
+    ? gameMatchesShelfRules(game, rules, { completedAt: completedAtOf(game.id) })
+    : gameMatchesShelfRules(game, rules, {});
+}
+
+/** Full build — used on the first run (there is nothing to diff against yet). */
+function buildMembership(
+  shelves: Shelf[],
+  games: Game[],
+  completedAtOf: (gameId: string) => number | undefined
+): MembershipSnapshot {
+  const membership = new Map<string, Game[]>();
+  const memberIds = new Map<string, Set<string>>();
+  for (const shelf of shelves) {
+    const matching = filterGamesByShelf(games, shelf.rules, completedAtOf);
+    membership.set(shelf.id, matching);
+    memberIds.set(shelf.id, new Set(matching.map((game) => game.id)));
+  }
+  return { games, shelves, completedAtOf, membership, memberIds };
+}
+
+/**
+ * Rebuild membership incrementally. A shelf's result is a pure function of the
+ * games, its own rules and the completion timestamps. It can therefore change
+ * only if:
+ *   - the shelf is new or its rules object changed,
+ *   - a completion timestamp changed and the shelf has a completion-date rule,
+ *   - a game was added / removed / replaced (new object reference) AND that
+ *     game was a member before or matches the shelf's rules now.
+ *
+ * Everything else reuses its previous array, so a one-game edit evaluates that
+ * game against every shelf instead of re-scanning the whole library per shelf.
+ * Reusing an array also preserves its reference for React consumers.
+ */
+function updateMembership(
+  prev: MembershipSnapshot,
+  shelves: Shelf[],
+  games: Game[],
+  completedAtOf: (gameId: string) => number | undefined
+): MembershipSnapshot {
+  const gamesChanged = prev.games !== games;
+  const completionsChanged = prev.completedAtOf !== completedAtOf;
+
+  const nextById = new Map(games.map((game) => [game.id, game]));
+
+  // Diff the library by identity: a game counts as changed when it was added,
+  // removed, or replaced by a different object (e.g. an edited game).
+  const changedIds = new Set<string>();
+  if (gamesChanged) {
+    const prevById = new Map(prev.games.map((game) => [game.id, game]));
+    for (const game of games) {
+      if (prevById.get(game.id) !== game) changedIds.add(game.id);
+    }
+    for (const game of prev.games) {
+      if (!nextById.has(game.id)) changedIds.add(game.id);
+    }
+  }
+
+  const prevShelvesById = new Map(prev.shelves.map((shelf) => [shelf.id, shelf]));
+  const membership = new Map<string, Game[]>();
+  const memberIds = new Map<string, Set<string>>();
+
+  for (const shelf of shelves) {
+    const oldMembers = prev.membership.get(shelf.id);
+    const oldIds = prev.memberIds.get(shelf.id);
+    const oldShelf = prevShelvesById.get(shelf.id);
+
+    if (
+      oldMembers === undefined ||
+      oldIds === undefined ||
+      oldShelf === undefined ||
+      oldShelf.rules !== shelf.rules
+    ) {
+      // New shelf, or its rules changed — no previous result is reusable.
+      const matching = filterGamesByShelf(games, shelf.rules, completedAtOf);
+      membership.set(shelf.id, matching);
+      memberIds.set(shelf.id, new Set(matching.map((game) => game.id)));
+      continue;
+    }
+
+    let needsRecompute =
+      completionsChanged && hasCompletionRule(shelf.rules);
+
+    if (!needsRecompute) {
+      for (const id of changedIds) {
+        // The game left this shelf (or was edited while on it)...
+        if (oldIds.has(id)) {
+          needsRecompute = true;
+          break;
+        }
+        // ...or it newly qualifies for this shelf.
+        const game = nextById.get(id);
+        if (game && gameMatchesShelfNow(game, shelf.rules, completedAtOf)) {
+          needsRecompute = true;
+          break;
+        }
+      }
+    }
+
+    if (needsRecompute) {
+      const matching = filterGamesByShelf(games, shelf.rules, completedAtOf);
+      membership.set(shelf.id, matching);
+      memberIds.set(shelf.id, new Set(matching.map((game) => game.id)));
+    } else {
+      // No changed game touches this shelf: its membership is provably the
+      // same, so keep the exact array (and reference) from the previous run.
+      membership.set(shelf.id, oldMembers);
+      memberIds.set(shelf.id, oldIds);
+    }
+  }
+
+  return { games, shelves, completedAtOf, membership, memberIds };
+}
+
 export function ShelfProvider({ children }: { children: ReactNode }) {
   const { games } = useGames();
   const [shelves, setShelves] = useState<Shelf[]>([]);
@@ -382,12 +530,19 @@ export function ShelfProvider({ children }: { children: ReactNode }) {
     [completions]
   );
 
+  // Cached membership lives in a ref so a library edit can be diffed against
+  // the previous games array. Removing it from the dependency list is not
+  // possible otherwise, and React may invoke this factory twice (StrictMode)
+  // or discard a render — both are safe because the diff is content-based and
+  // always produces the exact full result for the inputs it receives.
+  const membershipCacheRef = useRef<MembershipSnapshot | null>(null);
   const membership = useMemo(() => {
-    const map = new Map<string, Game[]>();
-    for (const shelf of shelves) {
-      map.set(shelf.id, filterGamesByShelf(games, shelf.rules, completedAtOf));
-    }
-    return map;
+    const prev = membershipCacheRef.current;
+    const next = prev
+      ? updateMembership(prev, shelves, games, completedAtOf)
+      : buildMembership(shelves, games, completedAtOf);
+    membershipCacheRef.current = next;
+    return next.membership;
   }, [shelves, games, completedAtOf]);
 
   const createShelf = useCallback(async (draft: ShelfDraft): Promise<Shelf | null> => {
