@@ -56,6 +56,15 @@ export default function TileGrid({
   const [rowStride, setRowStride] = useState(0);
   const [cols, setCols] = useState(0);
 
+  // Scroll tracking mirrors the shared `useWindowedRows` hook: a rAF-throttled
+  // listener commits scrollTop only when the visible row actually changes, so
+  // wheel ticks that keep the same window mounted don't re-render the grid.
+  // The stride lives in a ref so the listener (installed once per mode) always
+  // reads the latest measured geometry without re-subscribing.
+  const strideRef = useRef(0);
+  strideRef.current = rowStride > 0 ? rowStride : 280;
+  const lastVisibleRowRef = useRef(-1);
+
   const useVirtual = games.length > VIRTUALIZE_THRESHOLD;
   const gamesKey = useMemo(() => games.map((game) => game.id).join("|"), [games]);
 
@@ -88,10 +97,29 @@ export default function TileGrid({
     const grid = el.querySelector<HTMLElement>(".bst-grid");
     if (grid) observer.observe(grid);
 
-    const onScroll = () => setScrollTop(Math.max(0, el.scrollTop));
-    onScroll();
+    lastVisibleRowRef.current = -1;
+    const readScroll = () => {
+      const top = Math.max(0, el.scrollTop);
+      const stride = strideRef.current > 0 ? strideRef.current : 1;
+      const row = Math.floor(top / stride);
+      if (row !== lastVisibleRowRef.current) {
+        lastVisibleRowRef.current = row;
+        setScrollTop(top);
+      }
+    };
+    readScroll();
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        readScroll();
+      });
+    };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       observer.disconnect();
       el.removeEventListener("scroll", onScroll);
     };
