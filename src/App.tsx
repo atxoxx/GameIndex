@@ -3,6 +3,7 @@ import { Routes, Route } from "react-router-dom";
 import { AppProviders } from "./AppProviders";
 import TopNav from "./components/TopNav";
 import Sidebar from "./components/Sidebar";
+import AppHealthBanner from "./components/AppHealthBanner";
 import MainContent from "./components/MainContent";
 import ResizeHandles from "./components/ResizeHandles";
 // BigScreenLayout is huge (controller shell + search overlay + virtual
@@ -54,6 +55,9 @@ function AppShellLayout() {
       <div className="app-topnav">
         <TopNav />
       </div>
+      {/* Own grid row between the nav and the page content; collapses to zero
+          height while the app is healthy (the component renders null). */}
+      <AppHealthBanner />
       <div className={`app-sidebar${isIconRail ? " sidebar-icon-rail" : ""}`}>
         <Sidebar />
       </div>

@@ -12,6 +12,7 @@ import {
 } from "./createPersistentContext";
 import { useLanguage } from "./LanguageContext";
 import { playNotificationSound } from "../utils/soundEffects";
+import { pushNotification } from "../state/notificationStore";
 
 export type ToastType = "success" | "error" | "info" | "warning";
 
@@ -46,6 +47,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string, type: ToastType) => {
     playNotificationSound();
+    // Warnings and errors are the toasts users need to be able to re-read
+    // after the toast expires (failed syncs, blocked launches). Logging every
+    // success/info toast ("Copied", "Saved") would turn the bell into noise;
+    // features that want those can call pushNotification directly.
+    if (type === "warning" || type === "error") {
+      pushNotification({ message, tone: type });
+    }
     const id = nextToastId++;
     setToasts((prev) => {
       const key = toastKey(message, type);

@@ -1,0 +1,227 @@
+/* ==============================
+   Notification log (bell + panel)
+   ============================== */
+
+.topnav-notifications {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+/* Reuse the topnav action shell; only the open state and badge are local. */
+.topnav-notifications.is-open .topnav-notifications__trigger {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+}
+
+.topnav-notifications__badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 var(--space-3xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  color: var(--color-accent-contrast);
+  background: var(--color-accent);
+  border-radius: var(--radius-full);
+  pointer-events: none;
+}
+
+/* In the right-hand action cluster the trigger sits close to the window edge;
+   a left-anchored panel would run off-screen. Anchor it to the trigger's right
+   edge on wide layouts, while keeping the existing full-width fixed panel from
+   the narrow-screen rule below. */
+@media (min-width: 601px) {
+  .topnav-right .topnav-notifications .notifications-panel,
+  .topnav-right .task-center .notifications-panel {
+    left: auto;
+    right: 0;
+  }
+}
+
+.notifications-panel {
+  position: absolute;
+  top: calc(100% + var(--space-2xs));
+  left: 0;
+  z-index: var(--z-popover);
+  width: min(360px, calc(100vw - 2 * var(--space-lg)));
+  max-height: min(420px, calc(var(--app-h) - var(--topnav-height) - var(--space-2xl)));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-bg-secondary) 96%, transparent);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-4);
+  backdrop-filter: blur(var(--blur-md));
+  -webkit-backdrop-filter: blur(var(--blur-md));
+  outline: none;
+  transform-origin: top left;
+  animation: notificationsPanelIn var(--duration-fast) var(--ease-standard);
+}
+
+@keyframes notificationsPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--space-2xs))) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.notifications-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  flex-shrink: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.notifications-panel__title {
+  margin: 0;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.notifications-panel__clear {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: var(--space-3xs) var(--space-xs);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.notifications-panel__clear:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+  border-color: var(--color-border);
+}
+
+.notifications-panel__clear:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
+.notifications-panel__clear:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.notifications-panel__empty {
+  margin: 0;
+  padding: var(--space-xl) var(--space-md);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-relaxed);
+  text-align: center;
+}
+
+.notifications-panel__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.notifications-panel__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-border-faint);
+}
+
+.notifications-panel__item:last-child {
+  border-bottom: 0;
+}
+
+.notifications-panel__item:hover {
+  background: color-mix(in srgb, var(--color-bg-hover) 60%, transparent);
+}
+
+/* Tone is carried by a single dot so the message stays the loudest thing in
+   the row; the colour matches the toast palette. */
+.notifications-panel__tone {
+  width: 8px;
+  height: 8px;
+  margin-top: var(--space-xs);
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-info);
+}
+
+.notifications-panel__item[data-tone="success"] .notifications-panel__tone {
+  background: var(--color-success);
+}
+
+.notifications-panel__item[data-tone="warning"] .notifications-panel__tone {
+  background: var(--color-warning);
+}
+
+.notifications-panel__item[data-tone="error"] .notifications-panel__tone {
+  background: var(--color-danger);
+}
+
+.notifications-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+  flex: 1;
+}
+
+.notifications-panel__message {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-snug);
+  overflow-wrap: anywhere;
+}
+
+.notifications-panel__time {
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a narrow window the bell sits too close to the left edge for a 360px
+   dropdown to fit; pin the panel to the viewport instead. */
+@media (max-width: 600px) {
+  .notifications-panel {
+    position: fixed;
+    top: calc(var(--topnav-height) + var(--space-2xs));
+    left: var(--space-sm);
+    right: var(--space-sm);
+    width: auto;
+    max-height: calc(var(--app-h) - var(--topnav-height) - var(--space-xl));
+    transform-origin: top center;
+  }
+}

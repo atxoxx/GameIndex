@@ -36,6 +36,8 @@ import {
   subscribeUnseenCommunity,
 } from "../pages/unseenCommunity";
 import WindowControls from "./WindowControls";
+import NotificationCenter from "./notifications/NotificationCenter";
+import TaskCenter from "./tasks/TaskCenter";
 // The command palette (~1.6k lines + the DownloadModal it can open) and the
 // downloads popover only ever render a portal/overlay while open. They are
 // lazy-loaded so their module graphs stay out of the entry chunk: the
@@ -501,6 +503,12 @@ export default function TopNav() {
                 <span className="topnav-now-playing-chip-name">{runningGame.name}</span>
               </button>
             )}
+
+            {/* Notification history and background activity sit in the
+             *  page-action cluster, immediately left of the Download button,
+             *  rather than beside the global search field. */}
+            <NotificationCenter />
+            <TaskCenter />
 
             {/* Action buttons follow the user's arrangement
              *  (Layout Studio → Global → Header buttons). Hidden keys are

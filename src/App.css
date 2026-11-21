@@ -14,6 +14,9 @@
 @import "./styles/status-badges.css";
 @import "./styles/platform-linux.css";
 @import "./styles/perf.css";
+@import "./styles/service-health.css";
+@import "./styles/notifications.css";
+@import "./styles/tasks.css";
 
 /* Page- and dialog-specific styles live with the chunk that renders them
    (see the `import "../styles/…css"` in each component) so the boot

@@ -1,0 +1,128 @@
+/* ==============================
+   App-wide service health banner
+   ============================== */
+
+/* The shell reserves a collapsed third grid row for the banner. It measures
+   zero while the banner is absent (the component renders null), so the layout
+   is byte-identical to the two-row shell when everything is healthy. `auto`
+   lets a wrapped message grow instead of clipping. */
+.app-layout {
+  grid-template-rows: var(--topnav-height) auto minmax(0, 1fr);
+  grid-template-areas:
+    "topnav topnav"
+    "health health"
+    "sidebar main";
+}
+
+html[data-sidebar-position="right"] .app-layout {
+  grid-template-areas:
+    "topnav topnav"
+    "health health"
+    "main sidebar";
+}
+
+.app-health-slot {
+  grid-area: health;
+  min-width: 0;
+}
+
+.app-health-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--space-2xl);
+  padding: var(--space-xs) var(--space-lg);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+}
+
+/* Offline is a warning (cloud features unavailable, local work still fine);
+   an unreachable background service is the harder failure. */
+.app-health-banner[data-state="offline"] {
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg-secondary));
+  border-bottom-color: color-mix(in srgb, var(--color-warning) 32%, var(--color-border));
+  color: var(--color-text-primary);
+}
+
+.app-health-banner[data-state="backend-down"] {
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-bg-secondary));
+  border-bottom-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border));
+  color: var(--color-text-primary);
+}
+
+.app-health-banner__icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--color-warning);
+}
+
+.app-health-banner[data-state="backend-down"] .app-health-banner__icon {
+  color: var(--color-danger);
+}
+
+.app-health-banner__message {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.app-health-banner__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-shrink: 0;
+  padding: var(--space-3xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.app-health-banner__retry:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  color: var(--color-accent);
+}
+
+.app-health-banner__retry:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
+.app-health-banner__retry:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.app-health-banner__retry-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.app-health-banner__retry-icon.is-spinning {
+  animation: appHealthSpin 900ms linear infinite;
+}
+
+@keyframes appHealthSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 720px) {
+  .app-health-banner {
+    padding: var(--space-xs) var(--space-md);
+  }
+}

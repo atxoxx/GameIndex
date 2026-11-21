@@ -23,6 +23,7 @@ import { BigScreenProvider } from "./context/BigScreenContext";
 import { BigScreenPrefsProvider } from "./context/BigScreenPrefsContext";
 import { PresenceProvider } from "./context/PresenceContext";
 import { SetupWizardProvider } from "./context/SetupWizardContext";
+import { ServiceHealthProvider } from "./context/ServiceHealthContext";
 import { FriendsSyncProvider } from "./sync/friends/FriendsSyncProvider";
 import { StoreSyncProvider } from "./sync/stores/StoreSyncContext";
 
@@ -60,7 +61,7 @@ const Splashscreen = lazy(() => import("./components/Splashscreen"));
  *                              → Source → Download
  *     FeatureDataProviders     Saves → Settings → StoreSync → SessionNotes
  *                              → BigScreen → BigScreenPrefs → Presence
- *     ShellProviders           SetupWizard
+ *     ShellProviders           SetupWizard → ServiceHealth
  *
  * Ordering constraints, kept explicit here so nobody "flattens" them again:
  *  - Theme is outermost because Toast/Language/ThemeAccentSync read it.
@@ -77,6 +78,8 @@ const Splashscreen = lazy(() => import("./components/Splashscreen"));
  *    there is deliberately no Provider for them in this layer.
  *  - Presence must be above the ShellBridges layer: the bridges publish the
  *    page activity hint that PresenceContext owns.
+ *  - ServiceHealth sits inside the ShellProviders layer with no dependencies
+ *    of its own; it probes connectivity/IPC and the shell banner consumes it.
  *  - SetupWizard is the innermost provider; the shell, bridges and modals are
  *    its children in exactly the order below.
  */
@@ -178,14 +181,16 @@ function ShellBridges() {
 export function ShellProviders({ children }: { children: ReactNode }) {
   return (
     <SetupWizardProvider>
-      <ThemeAccentSync />
-      <ShellBridges />
-      {children}
-      <Suspense fallback={null}>
-        <SetupWizard />
-        <UpdateModal />
-      </Suspense>
-      <UpdateNotification />
+      <ServiceHealthProvider>
+        <ThemeAccentSync />
+        <ShellBridges />
+        {children}
+        <Suspense fallback={null}>
+          <SetupWizard />
+          <UpdateModal />
+        </Suspense>
+        <UpdateNotification />
+      </ServiceHealthProvider>
     </SetupWizardProvider>
   );
 }
