@@ -110,4 +110,13 @@ export interface GogSyncResult {
   /** Unix seconds of when the sync completed. */
   lastSync: number;
   syncedGames: GogSyncedGame[];
+  /** Non-fatal problems (metadata, playtime) worth showing after success. */
+  warnings?: string[];
+  /** True when the user cancelled; partial data must not reconcile removals. */
+  cancelled?: boolean;
+  /**
+   * True only when the account library was fetched completely. Reconciliation
+   * (removing games that disappeared from the account) is unsafe otherwise.
+   */
+  libraryComplete?: boolean;
 }

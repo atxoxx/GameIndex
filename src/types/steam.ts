@@ -40,6 +40,10 @@ export interface SteamSyncResult {
   playtimeUpdated: number;
   achievementsSynced: number;
   error?: string;
+  /** Non-fatal scan/metadata problems worth showing under a successful sync. */
+  warnings?: string[];
+  /** True when the user cancelled; partial data must not reconcile removals. */
+  cancelled?: boolean;
   /** Mapped game entries ready to be added to the library */
   syncedGames: SyncedGameEntry[];
   /** Steam AppIDs that are currently installed on disk */

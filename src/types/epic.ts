@@ -35,6 +35,15 @@ export interface EpicSyncResult {
   errors: string[];
   lastSync: number;
   syncedGames: EpicSyncedGame[];
+  /** Non-fatal problems (metadata, playtime) worth showing after success. */
+  warnings?: string[];
+  /** True when the user cancelled; partial data must not reconcile removals. */
+  cancelled?: boolean;
+  /**
+   * True only when the account library was fetched completely. Reconciliation
+   * (removing games that disappeared from the account) is unsafe otherwise.
+   */
+  libraryComplete?: boolean;
 }
 
 /** Filter options for Epic games in the sidebar. */
