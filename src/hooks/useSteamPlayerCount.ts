@@ -47,6 +47,11 @@ const entries = new Map<number, PlayerCountEntry>();
 /** One shared poll for every mounted badge instead of one timer per appid. */
 let heartbeatTimer: number | null = null;
 let focusBound = false;
+/**
+ * Number of live subscriptions across every appid. Drives teardown of the
+ * shared focus listener (and heartbeat) so neither outlives its consumers.
+ */
+let subscriberCount = 0;
 
 /** Entries fresher than this skip the focus refetch (backend cache TTL is 60s). */
 const FOCUS_REFRESH_TTL_MS = 60_000;
@@ -85,21 +90,31 @@ function publish(entry: PlayerCountEntry, next: SteamPlayerCountInfo) {
   entry.listeners.forEach((listener) => listener());
 }
 
+/** Named so the same reference can be removed when the last consumer leaves. */
+function handleFocus() {
+  // The 60 s poll interval keeps entries fresh; only refetch entries
+  // that are actually stale, and rate-limit the whole pass so rapid
+  // alt-tabbing can't fan out one IPC + fetch per cached appid.
+  const now = Date.now();
+  for (const [appId, entry] of entries) {
+    if (entry.info.updatedAt && now - entry.info.updatedAt < FOCUS_REFRESH_TTL_MS) {
+      continue;
+    }
+    void fetchCount(appId);
+  }
+}
+
 function ensureFocusListener() {
   if (focusBound || typeof window === "undefined") return;
   focusBound = true;
-  window.addEventListener("focus", () => {
-    // The 60 s poll interval keeps entries fresh; only refetch entries
-    // that are actually stale, and rate-limit the whole pass so rapid
-    // alt-tabbing can't fan out one IPC + fetch per cached appid.
-    const now = Date.now();
-    for (const [appId, entry] of entries) {
-      if (entry.info.updatedAt && now - entry.info.updatedAt < FOCUS_REFRESH_TTL_MS) {
-        continue;
-      }
-      void fetchCount(appId);
-    }
-  });
+  window.addEventListener("focus", handleFocus);
+}
+
+/** Detach the global focus listener once nobody needs player counts. */
+function stopFocusListenerIfIdle() {
+  if (!focusBound || typeof window === "undefined") return;
+  window.removeEventListener("focus", handleFocus);
+  focusBound = false;
 }
 
 async function fetchCount(appId: number, force = false): Promise<void> {
@@ -139,6 +154,7 @@ function subscribe(appId: number, listener: () => void): () => void {
     entries.set(appId, entry);
   }
   entry.listeners.add(listener);
+  subscriberCount += 1;
   ensureFocusListener();
   ensureHeartbeat();
 
@@ -147,13 +163,25 @@ function subscribe(appId: number, listener: () => void): () => void {
     void fetchCount(appId);
   }
 
+  let closed = false;
   return () => {
+    // React StrictMode may call the unsubscribe twice for one subscribe;
+    // decrementing more than once would tear the shared listener down early.
+    if (closed) return;
+    closed = true;
+
     const current = entries.get(appId);
-    if (!current) return;
-    current.listeners.delete(listener);
-    if (current.listeners.size === 0) {
-      entries.delete(appId);
+    if (current) {
+      current.listeners.delete(listener);
+      if (current.listeners.size === 0) {
+        entries.delete(appId);
+      }
+    }
+
+    subscriberCount = Math.max(0, subscriberCount - 1);
+    if (subscriberCount === 0) {
       stopHeartbeatIfIdle();
+      stopFocusListenerIfIdle();
     }
   };
 }
