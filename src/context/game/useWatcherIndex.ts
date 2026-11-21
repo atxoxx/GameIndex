@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Game } from "../../types/game";
 import type { ToastType } from "../ToastContext";
 import { syncWatcherIndex } from "./watcherIndexSync";
+import { isSteamAutoDetectEnabled } from "./steamAutoDetect";
 
 /**
  * Build the entries for the Rust GameWatcher's passive-detection index
@@ -77,6 +78,14 @@ export function useWatcherIndex(options: {
   // Listen for Steam installation state changes (game downloaded / installed / uninstalled)
   useEffect(() => {
     const unlisten = listen<SteamInstallChangedEvent>("steam-install-changed", (event) => {
+      // The setting is read per event (not captured at mount) so toggling
+      // it takes effect immediately. The gate lives in the renderer
+      // because the Rust watcher is a passive event source: it keeps
+      // emitting install changes regardless, and only the renderer mutates
+      // the library (uninstall removal, install path/installed refresh,
+      // toasts) when the user has opted in.
+      if (!isSteamAutoDetectEnabled()) return;
+
       const { appId, installed, exePath } = event.payload;
 
       // The backend only emits `installed: false` when the appmanifest

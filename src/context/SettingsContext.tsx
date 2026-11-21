@@ -1129,8 +1129,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     lsSet(LS_SYNC_INTERVAL, String(next));
   }, []);
 
+  // Install detection used to run unconditionally, so an absent key means
+  // "on"; only an explicit "false" turns the watcher handler off.
   const [steamAutoDetect, setSteamAutoDetectState] = useState<boolean>(() =>
-    lsGet(LS_STEAM_AUTO_DETECT) === "true",
+    lsGet(LS_STEAM_AUTO_DETECT) !== "false",
   );
   const setSteamAutoDetect = useCallback((next: boolean) => {
     setSteamAutoDetectState(next);
