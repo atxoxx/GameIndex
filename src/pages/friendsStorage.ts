@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { decode as nip19Decode } from "nostr-tools/nip19";
+import { readJson, writeJson } from "../utils/persistedJson";
 
 /**
  * Public Nostr relays the friends sync engine connects to.
@@ -691,24 +692,6 @@ export function clearUnseenTabItems(key: UnseenTabKey): void {
 /** Reset every tab badge at once. */
 export function clearAllUnseenTabItems(): void {
   writeUnseenTabs({ sessions: 0, recs: 0, suggestions: 0, activity: 0, dms: 0 });
-}
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* ignore storage errors */
-  }
 }
 
 // Window-isolated profile helper using sessionStorage

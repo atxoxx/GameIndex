@@ -7,7 +7,7 @@ import type {
   StatsSubtab,
   TimeframePreset,
 } from "./statsTypes";
-
+import { readJson, writeJson } from "../../utils/persistedJson";
 
 const LS_FAVORITES = "gamelib.community.favorites";
 const LS_GOAL_MIN = "gamelib.community.monthly_goal_min";
@@ -17,26 +17,6 @@ const LS_CUSTOM_FOLDERS = "gamelib.community.custom_folders";
 const LS_ACTIVE_TAB = "gamelib.stats.active_tab";
 const LS_TIMEFRAME = "gamelib.stats.timeframe";
 const LS_SAVED_ARTICLES = "gamelib.community.saved_articles";
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    if (typeof localStorage === "undefined") return fallback;
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage full / sandboxed - ignore */
-  }
-}
 
 // ── Screenshot Favorites ──────────────────────────────────────────
 export function loadFavorites(): Set<string> {

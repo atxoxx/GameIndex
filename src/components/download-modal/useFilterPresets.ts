@@ -5,6 +5,7 @@ import type {
   PlatformFilter,
   SortKey,
 } from "./types";
+import { readJson, writeJson } from "../../utils/persistedJson";
 
 /** The complete, persistable filter/sort state of the results toolbar. */
 export interface DownloadFilters {
@@ -39,16 +40,6 @@ const PRESETS_KEY = "gamelib-download-filter-presets";
 const LAST_KEY = "gamelib-download-last-filters";
 const MAX_PRESETS = 12;
 
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 /** Filters carried over from the previous session (defaults merged in). */
 export function loadLastFilters(): DownloadFilters {
   const stored = readJson<Partial<DownloadFilters>>(LAST_KEY, {});
@@ -57,11 +48,7 @@ export function loadLastFilters(): DownloadFilters {
 
 /** Remember the current filters for the next time the modal opens. */
 export function saveLastFilters(filters: DownloadFilters): void {
-  try {
-    localStorage.setItem(LAST_KEY, JSON.stringify(filters));
-  } catch {
-    // Storage may be unavailable (private mode); filtering still works.
-  }
+  writeJson(LAST_KEY, filters);
 }
 
 export interface FilterPresetsApi {
@@ -80,11 +67,7 @@ export function useFilterPresets(): FilterPresetsApi {
     (updater: (prev: FilterPreset[]) => FilterPreset[]) => {
       setPresets((prev) => {
         const next = updater(prev);
-        try {
-          localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore persistence failures.
-        }
+        writeJson(PRESETS_KEY, next);
         return next;
       });
     },

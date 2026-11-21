@@ -23,6 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
 import { compareVersions, findLatestVersion } from "../utils/gameVersions";
 import { searchDownloads } from "../context/SourceContext";
+import { readJson, writeJson } from "../utils/persistedJson";
 
 export type GameUpdateStatus =
   /** Not an installed game with an exe path — no check runs. */
@@ -59,20 +60,11 @@ interface UpdateCacheEntry {
 }
 
 function loadCache(): Record<string, UpdateCacheEntry> {
-  try {
-    const raw = localStorage.getItem(UPDATE_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, UpdateCacheEntry>) : {};
-  } catch {
-    return {};
-  }
+  return readJson<Record<string, UpdateCacheEntry>>(UPDATE_CACHE_KEY, {});
 }
 
 function saveCache(cache: Record<string, UpdateCacheEntry>) {
-  try {
-    localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify(cache));
-  } catch {
-    // Cache is best-effort; a full/quota'd store must not break the check.
-  }
+  writeJson(UPDATE_CACHE_KEY, cache);
 }
 
 const COMPARABLE_VERSION_RE =

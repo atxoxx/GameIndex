@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameNote } from "../types/gameNote";
 import { deriveNoteTitle, sortNotes } from "../utils/gameNotes";
+import { readJson, writeJson } from "../utils/persistedJson";
 
 /**
  * useGameNotes
@@ -48,25 +49,14 @@ function newNoteId(): string {
 }
 
 function readLocal(gameId: string): GameNote[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) return [];
-    const all = JSON.parse(raw) as Record<string, GameNote[]>;
-    return Array.isArray(all[gameId]) ? all[gameId] : [];
-  } catch {
-    return [];
-  }
+  const all = readJson<Record<string, GameNote[]>>(LOCAL_STORAGE_KEY, {});
+  return Array.isArray(all[gameId]) ? all[gameId] : [];
 }
 
 function writeLocal(gameId: string, notes: GameNote[]): void {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    const all = raw ? (JSON.parse(raw) as Record<string, GameNote[]>) : {};
-    all[gameId] = notes;
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(all));
-  } catch {
-    // Storage full / unavailable — the in-memory list still works.
-  }
+  const all = readJson<Record<string, GameNote[]>>(LOCAL_STORAGE_KEY, {});
+  all[gameId] = notes;
+  writeJson(LOCAL_STORAGE_KEY, all);
 }
 
 export function useGameNotes(

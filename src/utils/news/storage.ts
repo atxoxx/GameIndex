@@ -6,6 +6,7 @@ import type {
   SavedArticle,
 } from "../../types/news";
 import { hasTauri } from "./feed";
+import { readJson, writeJson } from "../persistedJson";
 
 /**
  * Durable news store.
@@ -68,23 +69,6 @@ type LocalStore = NewsSnapshot;
 
 function emptySnapshot(): NewsSnapshot {
   return { feeds: [], articles: [], read: [], saved: [], history: [], prefs: {} };
-}
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable or full — the UI keeps working in memory */
-  }
 }
 
 /** Import the old hook's localStorage keys into the new local document. */

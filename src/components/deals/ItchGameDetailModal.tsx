@@ -4,7 +4,7 @@ import { Download, ExternalLink, Gamepad2, RefreshCw, Star } from "lucide-react"
 import type { ItchGameDetail, ItchGameSummary } from "../../types/itch";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
-import { sanitizeNewsHtml } from "../news/newsContent";
+import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import { formatNumber } from "../../utils/localeFormat";
 import { storeTint } from "../../pages/deals/dealsConstants";
 import { formatItchPrice } from "../../pages/deals/itchConstants";
@@ -202,7 +202,7 @@ export default function ItchGameDetailModal({
           <div
             className="itch-description"
             /* Third-party HTML: allowlist-sanitised before injection. */
-            dangerouslySetInnerHTML={{ __html: sanitizeNewsHtml(detail.descriptionHtml) }}
+            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(detail.descriptionHtml) }}
           />
         </DealModalSection>
       )}

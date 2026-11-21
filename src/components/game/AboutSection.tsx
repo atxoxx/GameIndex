@@ -7,6 +7,7 @@ import { useFocusable } from "../../hooks/useFocusable";
 import { useLanguage } from "../../context/LanguageContext";
 import { UI_LANGUAGES, steamCodeForUi } from "../../i18n/languages";
 import { FlagIcon } from "../ui";
+import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 
 /**
  * AboutSection
@@ -42,10 +43,10 @@ import { FlagIcon } from "../ui";
  *   - Last-write-wins render guards prevent the latest fetch's
  *     payload being overwritten by a stale in-flight one.
  *   - Renders Steam `about_html` inside a sanitized container
- *     via `dangerouslySetInnerHTML`. Steam doesn't inject
- *     `<script>` or event handlers in practice, but we still
- *     scrub dangerous tags + `on*=` event attributes + `javascript:`
- *     URLs before insertion — defence in depth.
+ *     via `dangerouslySetInnerHTML`. The shared allowlist sanitizer
+ *     (`sanitizeRichHtml`) keeps only known-safe tags/attributes and
+ *     http(s) URLs — defence in depth even though Steam's
+ *     `about_the_game` field is curated HTML.
  *   - Falls back to the legacy `game.description` field if both
  *     Steam and IGDB come back empty.
  */
@@ -64,51 +65,6 @@ interface AboutSectionProps {
    *  section is rendered before the library row has saved its
    *  name). */
   gameNameOverride?: string;
-}
-
-/**
- * Minimal HTML sanitizer for Steam's `about_the_game` payload. We
- * don't ship DOMPurify (heavyweight added bundle), so we use a
- * conservative regex set — Steam in practice only delivers
- * `<h1>`/`<h2>`/`<p>`/`<img>`/`<br>`/`<a>`/`<ul>`/`<li>` markup
- * inside this field, so a strict deny-list of dangerous tags +
- * event handlers still renders look great while blocking the only
- * realistic XSS vectors.
- *
- * Deny-list rationale (each tag stripped would let an attacker
- * embed script, exfiltrate data, or rewrite the page):
- *   - <script>, <style>          — obvious script / CSS injection
- *   - <iframe>, <object>, <embed> — embed arbitrary content /
- *                                   remote HTML (phishing surface)
- *   - <form>, <input>             — fake-login / credential theft
- *   - <link>, <meta>, <base>      — can override document URL /
- *                                   load external CSS + scripts
- *
- * Also scrubbed: `on*=` event handler attributes (any lowercase
- * prefix) and `javascript:` URLs in any `href` / `src`.
- *
- * Note: tag stripping is naive (no DOM/tree awareness). For a
- * fully-correct sanitizer we'd ship DOMPurify; for now this
- * covers the actual attack surface while staying small.
- */
-function sanitizeSteamHtml(html: string): string {
-  if (!html) return "";
-  let out = html;
-  // Drop entire dangerous blocks (paired opening + closing).
-  out = out.replace(
-    /<(script|style|iframe|object|embed|form)\b[\s\S]*?<\/\1>/gi,
-    "",
-  );
-  // Drop self-closing dangerous tags (input, link, meta, base).
-  out = out.replace(/<(input|link|meta|base)\b[^>]*\/?>/gi, "");
-  // Drop any inline event handlers (onclick=, onerror=, etc.).
-  out = out.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-  // Neutralise javascript: URLs in href / src.
-  out = out.replace(
-    /\s(href|src)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]+)/gi,
-    " $1=\"#\"",
-  );
-  return out;
 }
 
 /**
@@ -299,11 +255,10 @@ export default function AboutSection({
         {payload?.aboutHtml ? (
           <div
             className="about-html"
-            // Sanitized above via `sanitizeSteamHtml`. Steam's
+            // Sanitized with the shared allowlist sanitizer. Steam's
             // `about_the_game` field is curated HTML but we still
-            // scrub for script/handler vectors as defence in
-            // depth. The output is intentional.
-            dangerouslySetInnerHTML={{ __html: sanitizeSteamHtml(payload.aboutHtml) }}
+            // scrub it as defence in depth. The output is intentional.
+            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(payload.aboutHtml) }}
           />
         ) : payload?.aboutText || game.description ? (
           <p className="game-description about-section__text">

@@ -13,9 +13,9 @@ import {
   decodeHtmlEntities,
   parseNewsContent,
   parseYouTubeVideoId,
-  sanitizeNewsHtml,
   youTubeWatchUrl,
 } from "./newsContent";
+import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import "../../styles/news-rich.css";
 
 export interface NewsRichTextProps {
@@ -320,7 +320,7 @@ function renderTagNode(
         <div
           key={key}
           className="news-rich__html"
-          dangerouslySetInnerHTML={{ __html: sanitizeNewsHtml(plainContent) }}
+          dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(plainContent) }}
           onClick={(event) => handleHtmlAnchorClick(event, ctx.onOpenLink)}
         />
       );

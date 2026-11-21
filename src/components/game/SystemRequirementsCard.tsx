@@ -21,6 +21,7 @@ import type {
 import { useLanguage } from "../../context/LanguageContext";
 import { useOptionalActivity } from "../../context/ActivityContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
+import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 
 /**
  * SystemRequirementsCard
@@ -173,35 +174,6 @@ export function resolveDisplayGpu(
     return fresh ?? selectedGpu;
   }
   return detectedGpus?.[0] ?? null;
-}
-
-/** Same conservative HTML denylist the AboutSection uses for
- *  Steam `about_the_game`. We don't ship DOMPurify (heavyweight
- *  added bundle), so a regex deny-list of script/handler vectors
- *  is good enough for a Steam-published spec block. The set of
- *  allowed tags (everything else) is intentionally broad so the
- *  raw fallback still renders the spec text legibly. */
-function sanitizeRequirementsHtml(html: string): string {
-  if (!html) return "";
-  let out = html;
-  // Drop entire dangerous blocks (paired opening + closing).
-  out = out.replace(
-    /<(script|style|iframe|object|embed|form)\b[\s\S]*?<\/\1>/gi,
-    "",
-  );
-  // Drop self-closing dangerous tags (input, link, meta, base).
-  out = out.replace(/<(input|link|meta|base)\b[^>]*\/?>/gi, "");
-  // Drop any inline event handlers (onclick=, onerror=, etc.).
-  out = out.replace(
-    /\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
-    "",
-  );
-  // Neutralise javascript: URLs in href / src.
-  out = out.replace(
-    /\s(href|src)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]+)/gi,
-    " $1=\"#\"",
-  );
-  return out;
 }
 
 export default function SystemRequirementsCard({
@@ -546,7 +518,7 @@ export default function SystemRequirementsCard({
  */
 function RawRequirementsHtml({ html }: { html: string }) {
   if (!html) return null;
-  const safe = sanitizeRequirementsHtml(html);
+  const safe = sanitizeRichHtml(html);
   if (!safe) return null;
   return (
     <div

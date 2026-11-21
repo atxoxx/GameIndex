@@ -8,6 +8,8 @@
  * hot path — this is the durable layer beneath it.
  */
 
+import { readJson, writeJson } from "./persistedJson";
+
 /** Structural match of `GameAccentPalette` kept local to avoid an import
  *  cycle with the hook. */
 export interface CachedGameAccent {
@@ -25,24 +27,16 @@ const LS_KEY = "gamelib.accent_palette_cache";
 const MAX_ENTRIES = 100;
 
 function readRaw(): Record<string, CacheEntry> | null {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Record<string, CacheEntry>;
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    // Private-browsing throws, and a hand-edited/corrupt blob must not
-    // crash the hook — treat both as an empty cache.
-    return null;
-  }
+  return readJson<Record<string, CacheEntry> | null>(
+    LS_KEY,
+    null,
+    (value): value is Record<string, CacheEntry> =>
+      value !== null && typeof value === "object",
+  );
 }
 
 function writeRaw(entries: Record<string, CacheEntry>): void {
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(entries));
-  } catch {
-    /* storage full / unavailable → skip persisting */
-  }
+  writeJson(LS_KEY, entries);
 }
 
 function isValidEntry(entry: unknown): entry is CacheEntry {
