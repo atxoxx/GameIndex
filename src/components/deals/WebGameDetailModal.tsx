@@ -5,6 +5,7 @@ import type { WebGameDetail, WebGameSummary } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { formatNumber } from "../../utils/localeFormat";
+import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import { webGameTint } from "../../pages/deals/dealsConstants";
 import { Button } from "../ui";
 import DealModalShell, { DealModalSection, DealModalStat } from "./DealModalShell";
@@ -164,8 +165,8 @@ export default function WebGameDetailModal({
         <DealModalSection title={t("webgames.about")}>
           <div
             className="webgame-description"
-            /* Portal-authored description markup. */
-            dangerouslySetInnerHTML={{ __html: detail.descriptionHtml }}
+            /* Portal HTML passes through the shared allowlist sanitizer. */
+            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(detail.descriptionHtml) }}
           />
         </DealModalSection>
       ) : !loading && !error && view.blurb ? (

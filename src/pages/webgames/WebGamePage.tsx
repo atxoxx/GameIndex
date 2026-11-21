@@ -7,6 +7,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { Button } from "../../components/ui";
 import { formatNumber } from "../../utils/localeFormat";
+import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import "../../styles/page-webgame.css";
 
 /**
@@ -198,8 +199,8 @@ export default function WebGamePage() {
           <h2>{t("webgames.about")}</h2>
           <div
             className="webgame-description"
-            // Portal-authored HTML (descriptions) — rendered as text-level markup.
-            dangerouslySetInnerHTML={{ __html: detail.descriptionHtml }}
+            // Portal HTML passes through the shared allowlist sanitizer.
+            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(detail.descriptionHtml) }}
           />
         </section>
       ) : detail.blurb ? (

@@ -88,4 +88,26 @@ describe("WebGameDetailModal", () => {
 
     expect(onOpenUrl).toHaveBeenCalledWith(SUMMARY.url);
   });
+
+  it("sanitizes portal description HTML before rendering", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "fetch_webgame_detail") {
+        return Promise.resolve({
+          ...DETAIL,
+          descriptionHtml:
+            '<p>Safe copy</p><script>window.evil = true</script><img src="javascript:alert(1)" onerror="alert(1)">',
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const { container } = render(
+      <WebGameDetailModal game={SUMMARY} onClose={vi.fn()} onOpenUrl={vi.fn()} />,
+    );
+
+    expect(await screen.findByText("Safe copy")).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("[onerror]")).toBeNull();
+  });
 });
