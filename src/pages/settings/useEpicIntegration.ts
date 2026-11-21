@@ -1,11 +1,63 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
 import { useGames } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
+import {
+  clearStoreSyncStatus,
+  loadStoreSyncStatus,
+  saveStoreSyncStatus,
+} from "../../sync/stores/syncStatus";
+import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
 import { formatPlayTime, formatSyncedPlayTime, type Game } from "../../types/game";
 import type { EpicAuthState, EpicSyncResult } from "../../types/epic";
+import type { StoredStoreSyncStatus } from "../../types/storeSync";
+
+/** Shared shape of the "may we delete library rows?" guard for account
+ *  stores whose sync result can be partial. */
+export interface StoreRemovalGuard {
+  /** Backend confirmed the whole account library was fetched. */
+  libraryComplete: boolean | undefined;
+  cancelled: boolean | undefined;
+  /** Entries present in this sync result. Zero means the response is unusable. */
+  syncedCount: number;
+  /** Store-linked rows in the library before this sync. */
+  previousStoreGames: number;
+  /** Rows missing from the result that would be deleted. */
+  missingCount: number;
+}
+
+/**
+ * Whether a completed Epic sync may remove library entries. Reconciliation is
+ * destructive, so every cheap signal of an incomplete response must veto it.
+ */
+export function shouldReconcileEpicRemovals(guard: StoreRemovalGuard): boolean {
+  if (guard.libraryComplete !== true || guard.cancelled === true) return false;
+  if (guard.syncedCount === 0 || guard.missingCount === 0) return false;
+  // A partial page fetch can make most of the account look absent. Deleting
+  // more rows than the store ever had can only mean a broken response.
+  if (guard.missingCount > guard.previousStoreGames) return false;
+  return true;
+}
+
+/** Compact summary persisted after an Epic sync (see `syncStatus`). */
+export function summarizeEpicSyncResult(
+  result: EpicSyncResult,
+  context: { warnings: string[]; newGames: number; now: number },
+): StoredStoreSyncStatus {
+  const cancelled = result.cancelled === true;
+  return {
+    lastSync: result.lastSync > 0 ? result.lastSync : context.now,
+    success: result.success && !cancelled,
+    cancelled: cancelled || undefined,
+    games: result.gamesImported,
+    newGames: context.newGames,
+    skipped: result.gamesSkipped,
+    warnings: [...new Set(context.warnings)],
+    error: result.success || cancelled ? undefined : result.errors?.[0],
+  };
+}
 
 /**
  * useEpicIntegration — owns every piece of Epic state on the Settings
@@ -15,13 +67,18 @@ import type { EpicAuthState, EpicSyncResult } from "../../types/epic";
  */
 export function useEpicIntegration() {
   const { showToast } = useToast();
-  const { games, addGames, updateGame } = useGames();
+  const { games, addGames, updateGame, removeGames } = useGames();
   const { t } = useLanguage();
 
   const [epicAuth, setEpicAuth] = useState<EpicAuthState>({ isAuthenticated: false });
   const [epicSyncResult, setEpicSyncResult] = useState<EpicSyncResult | null>(null);
   const [isEpicLoggingIn, setIsEpicLoggingIn] = useState(false);
   const [isEpicSyncing, setIsEpicSyncing] = useState(false);
+  const [lastStatus, setLastStatus] = useState<StoredStoreSyncStatus | null>(
+    () => loadStoreSyncStatus("epic"),
+  );
+  const syncProgress = useStoreSyncProgress("epic", isEpicSyncing);
+  const syncInFlight = useRef(false);
   // Tracks a "previous session is unreachable" state where the OS keychain
   // entry was wiped externally but localStorage still holds a legacy
   // refresh token. Surfaced as a one-click recovery banner.
@@ -93,7 +150,7 @@ export function useEpicIntegration() {
         JSON.stringify({
           accountId: tokens.accountId,
           displayName: tokens.displayName,
-          lastSync: Date.now(),
+          lastSync: Math.floor(Date.now() / 1000),
         })
       );
       showToast(t("settings.epicConnected", { display: tokens.displayName ? ` as ${tokens.displayName}` : "" }), "success");
@@ -105,13 +162,22 @@ export function useEpicIntegration() {
     }
   }
 
-  async function handleEpicSync() {
+  async function handleEpicSync(options: { silent?: boolean } = {}) {
+    const { silent = false } = options;
+    if (syncInFlight.current) return;
+    syncInFlight.current = true;
     setIsEpicSyncing(true);
     setEpicSyncResult(null);
+    const warnings: string[] = [];
+    let addedCount = 0;
     try {
       const result: EpicSyncResult = await invoke("epic_sync_library");
       setEpicSyncResult(result);
+      warnings.push(...(result.warnings ?? []));
       if (result.success) {
+        // `errors` are non-fatal when `success` is true (a page or a metadata
+        // row failed); they belong in the warnings disclosure, not the error.
+        warnings.push(...(result.errors ?? []));
         // Push the freshly-synced ownership list into the backend
         // `StoreChecker` (namespace:catalogItemId composite ids) so
         // DownloadModal's "you own this" pills have real data.
@@ -145,9 +211,12 @@ export function useEpicIntegration() {
           });
         }
         if (newGames.length > 0) {
+          addedCount = newGames.length;
           addGames(newGames);
-          showToast(t("settings.epicSyncedNew", { games: result.gamesImported, new: newGames.length }), "success");
-        } else {
+          if (!silent) {
+            showToast(t("settings.epicSyncedNew", { games: result.gamesImported, new: newGames.length }), "success");
+          }
+        } else if (!silent) {
           showToast(t("settings.epicSyncedAll", { imported: result.gamesImported }), "success");
         }
 
@@ -180,6 +249,40 @@ export function useEpicIntegration() {
           if (Object.keys(patch).length > 0) updateGame(game.id, patch);
         }
 
+        // The account no longer lists some owned titles: remove the rows this
+        // sync did not see, but only behind the completeness guards below.
+        const syncedKeys = new Set(
+          (result.syncedGames ?? []).map(
+            (entry) => `${entry.namespace}:${entry.catalogItemId}`
+          )
+        );
+        const storeGames = games.filter(
+          (game) => game.epicNamespace && game.epicCatalogItemId
+        );
+        const missing = storeGames.filter(
+          (game) =>
+            !syncedKeys.has(`${game.epicNamespace}:${game.epicCatalogItemId}`)
+        );
+        if (
+          shouldReconcileEpicRemovals({
+            libraryComplete: result.libraryComplete,
+            cancelled: result.cancelled,
+            syncedCount: result.syncedGames?.length ?? 0,
+            previousStoreGames: storeGames.length,
+            missingCount: missing.length,
+          })
+        ) {
+          const missingIds = new Set(missing.map((game) => game.id));
+          removeGames((game) => missingIds.has(game.id));
+          const message = t("storeSync.removedMissing", {
+            count: missing.length,
+            plural: missing.length === 1 ? "" : "s",
+            store: t("settings.integration.epicGames"),
+          });
+          warnings.push(message);
+          showToast(message, "info");
+        }
+
         setEpicAuth((prev) => ({ ...prev, lastSync: result.lastSync }));
         // Merge `lastSync` into the existing entry instead of rewriting it:
         // right after a login the `epicAuth` closure is still the pre-login
@@ -195,6 +298,26 @@ export function useEpicIntegration() {
           );
         } catch { /* malformed entry — ignore */ }
       }
+
+      const status = summarizeEpicSyncResult(result, {
+        warnings,
+        newGames: addedCount,
+        now: Math.floor(Date.now() / 1000),
+      });
+      setLastStatus(status);
+      saveStoreSyncStatus("epic", status);
+      if (!silent) {
+        if (result.cancelled) {
+          showToast(t("storeSync.cancelled"), "info");
+        } else if (!result.success) {
+          showToast(
+            t("settings.epicSyncFailed", {
+              error: result.errors?.[0] ?? t("settings.sync.failed"),
+            }),
+            "error",
+          );
+        }
+      }
     } catch (err) {
       setEpicSyncResult({
         success: false,
@@ -204,8 +327,19 @@ export function useEpicIntegration() {
         lastSync: 0,
         syncedGames: [],
       });
-      showToast(t("settings.epicSyncFailed", { error: err }), "error");
+      const status: StoredStoreSyncStatus = {
+        lastSync: Math.floor(Date.now() / 1000),
+        success: false,
+        warnings,
+        error: String(err),
+      };
+      setLastStatus(status);
+      saveStoreSyncStatus("epic", status);
+      if (!silent) {
+        showToast(t("settings.epicSyncFailed", { error: err }), "error");
+      }
     } finally {
+      syncInFlight.current = false;
       setIsEpicSyncing(false);
     }
   }
@@ -218,6 +352,8 @@ export function useEpicIntegration() {
       invoke("set_epic_owned", { ids: [] }).catch(() => undefined);
       setEpicAuth({ isAuthenticated: false });
       setEpicSyncResult(null);
+      setLastStatus(null);
+      clearStoreSyncStatus("epic");
       localStorage.removeItem("gamelib-epic-sync-info");
       showToast(t("settings.epicDisconnected"), "info");
       setEpicStaleSession(null);
@@ -252,7 +388,7 @@ export function useEpicIntegration() {
         JSON.stringify({
           accountId: fresh.accountId,
           displayName: fresh.displayName,
-          lastSync: Date.now(),
+          lastSync: Math.floor(Date.now() / 1000),
         })
       );
       setEpicStaleSession(null);
@@ -284,6 +420,15 @@ export function useEpicIntegration() {
     }
   }
 
+  /** Ask the backend to stop the in-flight Epic sync; partial data is kept. */
+  async function cancelSync() {
+    try {
+      await invoke<boolean>("store_sync_cancel", { store: "epic" });
+    } catch {
+      /* the sync may have finished between the click and the invoke */
+    }
+  }
+
   return {
     epicAuth,
     epicSyncResult,
@@ -291,8 +436,11 @@ export function useEpicIntegration() {
     isEpicSyncing,
     epicStaleSession,
     isEpicRecovering,
+    lastStatus,
+    syncProgress,
     handleEpicLogin,
     handleEpicSync,
+    cancelSync,
     disconnectEpic,
     handleEpicRecover,
   };

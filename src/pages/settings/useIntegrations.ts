@@ -1,9 +1,7 @@
 import { useGames } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { useSteamIntegration } from "./useSteamIntegration";
-import { useEpicIntegration } from "./useEpicIntegration";
-import { useGogIntegration } from "./useGogIntegration";
+import { useStoreSync } from "../../sync/stores/StoreSyncContext";
 import { useHumbleIntegration } from "./useHumbleIntegration";
 import { useRockstarIntegration } from "./useRockstarIntegration";
 import { useUplayIntegration } from "./useUplayIntegration";
@@ -11,8 +9,10 @@ import { useBetaIntegration } from "./useBetaIntegration";
 
 /**
  * useIntegrations — the single source of truth for every store
- * integration on the Settings page. Combines the six per-store hooks
- * and adds:
+ * integration on the Settings page. Steam/Epic/GOG come from
+ * `StoreSyncProvider` (so they stay mounted and can be scheduled in the
+ * background); the launcher and beta hooks are local because the Settings
+ * page is the only consumer. Adds:
  *  - `connectedIntegrations`: live count driving the sidebar badge.
  *  - `connectionStatus`: anchor-id → connected map for the sidebar dots.
  *  - `removeIntegrationGames`: one-click wipe of every game imported
@@ -23,9 +23,7 @@ export function useIntegrations() {
   const { games, removeGames } = useGames();
   const { t } = useLanguage();
 
-  const steam = useSteamIntegration();
-  const epic = useEpicIntegration();
-  const gog = useGogIntegration();
+  const { steam, epic, gog } = useStoreSync();
   const humble = useHumbleIntegration();
   const rockstar = useRockstarIntegration();
   const uplay = useUplayIntegration();

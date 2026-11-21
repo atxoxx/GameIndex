@@ -1,13 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
 import { useGames } from "../../context/GameContext";
 import { useAchievements } from "../../context/AchievementContext";
 import { useLanguage } from "../../context/LanguageContext";
+import {
+  clearStoreSyncStatus,
+  loadStoreSyncStatus,
+  saveStoreSyncStatus,
+} from "../../sync/stores/syncStatus";
+import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
 import { formatPlayTime, formatSyncedPlayTime, resolveSteamAppId, type Game } from "../../types/game";
 import type { SteamAuthState, SteamFamilyGroup, SteamSession, SteamSettings, SteamSyncResult } from "../../types/steam";
 import { STEAM_SETTINGS_KEY } from "../../types/steam";
+import type { StoredStoreSyncStatus } from "../../types/storeSync";
+
+const STEAM_SYNC_INFO_KEY = "gamelib-steam-sync-info";
 
 /**
  * useSteamIntegration — owns every piece of Steam state on the Settings
@@ -44,10 +53,39 @@ export function shouldSkipFamilySharedEntry(
   return !syncFamilySharing && Boolean(familySharedBy);
 }
 
+/**
+ * Compact summary persisted after a Steam sync so the Settings tile can show
+ * the result after a navigation or reload. Achievement failures are collected
+ * as warnings by the caller and must not turn a successful library sync into a
+ * failure.
+ */
+export function summarizeSteamSyncResult(
+  result: SteamSyncResult,
+  context: {
+    warnings: string[];
+    newGames: number;
+    now: number;
+    achievements?: number;
+  },
+): StoredStoreSyncStatus {
+  const cancelled = result.cancelled === true;
+  return {
+    lastSync: context.now,
+    success: result.success && !cancelled,
+    cancelled: cancelled || undefined,
+    games: result.gamesSynced,
+    newGames: context.newGames,
+    playtime: result.playtimeUpdated,
+    achievements: context.achievements ?? result.achievementsSynced,
+    warnings: [...new Set(context.warnings)],
+    error: result.success || cancelled ? undefined : result.error,
+  };
+}
+
 export function useSteamIntegration() {
   const { showToast } = useToast();
   const { games, addGames, updateGame, removeGames, enqueueEnrichBatch } = useGames();
-  const { reloadCache } = useAchievements();
+  const { syncAllAchievements, syncProgress: achievementSyncProgress } = useAchievements();
   const { t } = useLanguage();
 
   // Tracks whether the initial Steam-session probe has resolved.
@@ -61,6 +99,28 @@ export function useSteamIntegration() {
   const [isSteamLoggingIn, setIsSteamLoggingIn] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<SteamSyncResult | null>(null);
+  // Last sync summary, hydrated from localStorage so it survives leaving
+  // Settings (or restarting the app). Kept in sync with `syncResult` by
+  // `handleSyncNow`.
+  const [lastStatus, setLastStatus] = useState<StoredStoreSyncStatus | null>(
+    () => loadStoreSyncStatus("steam"),
+  );
+  const backendProgress = useStoreSyncProgress("steam", isSyncing);
+  // The achievement bulk sync runs after the library sync command returns, so
+  // the backend progress stream has already stopped. Use the achievement
+  // context's own counter while that phase is active.
+  const [achievementPhaseActive, setAchievementPhaseActive] = useState(false);
+  const syncProgress = achievementPhaseActive && achievementSyncProgress
+    ? {
+        store: "steam" as const,
+        phase: "achievements" as const,
+        completed: achievementSyncProgress.current,
+        total: achievementSyncProgress.total,
+      }
+    : backendProgress;
+  // Synchronous re-entrancy guard: state lags by a render, so two triggers
+  // (manual click + interval tick) could otherwise start two backend syncs.
+  const syncInFlight = useRef(false);
   const [steamSettings, setSteamSettings] = useState<SteamSettings>({
     autoSyncOnLaunch: true,
     syncPlaytime: true,
@@ -186,11 +246,18 @@ export function useSteamIntegration() {
     }
   }
 
-  async function handleSyncNow(session?: SteamSession) {
+  async function handleSyncNow(
+    session?: SteamSession,
+    options: { silent?: boolean } = {},
+  ) {
+    const { silent = false } = options;
     const s = session ?? steamAuth.session;
-    if (!s) return;
+    if (!s || syncInFlight.current) return;
+    syncInFlight.current = true;
     setIsSyncing(true);
     setSyncResult(null);
+    const warnings: string[] = [];
+    let achievementsSynced = 0;
     try {
       const result: SteamSyncResult = await invoke("steam_sync_games", {
         session: s,
@@ -199,6 +266,8 @@ export function useSteamIntegration() {
         includeFamilySharing: steamSettings.syncFamilySharing,
       });
       setSyncResult(result);
+      warnings.push(...(result.warnings ?? []));
+      const now = Math.floor(Date.now() / 1000);
       if (result.success) {
         // Push the freshly-synced ownership list into the backend
         // `StoreChecker` so DownloadModal's "you own this" pills have
@@ -211,7 +280,6 @@ export function useSteamIntegration() {
         invoke("set_steam_owned", { appids: ownedAppIds }).catch(() => undefined);
         const g = result.gamesSynced ?? 0;
         const p = result.playtimeUpdated ?? 0;
-        const a = result.achievementsSynced ?? 0;
 
         // Persist synced games to the library, skipping duplicates by Steam AppID
         const existingAppIds = new Set(
@@ -250,7 +318,18 @@ export function useSteamIntegration() {
         }
 
         if (steamSettings.syncAchievements) {
-          await reloadCache();
+          // Replaces the old cache-only reload: a bulk sync now actually
+          // fetches per-game achievements for the merged library.
+          setAchievementPhaseActive(true);
+          try {
+            achievementsSynced = await syncAllAchievements([...games, ...newGames]);
+          } catch (err) {
+            // Best effort — a rate limit or private profile must not turn a
+            // successful library sync into a failure. Surface it as a warning.
+            warnings.push(String(err));
+          } finally {
+            setAchievementPhaseActive(false);
+          }
         }
 
         // Refresh existing Steam entries from the sync result — flip
@@ -332,18 +411,72 @@ export function useSteamIntegration() {
           }
         }
 
-        const achMsg = steamSettings.syncAchievements ? ` · ${a} games achievements synced` : "";
+        const achMsg = steamSettings.syncAchievements ? ` · ${achievementsSynced} games achievements synced` : "";
         if (newGames.length > 0) {
           addGames(newGames);
-          showToast(t("settings.steamSyncedNew", { games: g, playtime: p, achievements: achMsg, new: newGames.length }), "success");
-        } else {
+          if (!silent) {
+            showToast(t("settings.steamSyncedNew", { games: g, playtime: p, achievements: achMsg, new: newGames.length }), "success");
+          }
+        } else if (!silent) {
           showToast(t("settings.steamSyncedAll", { games: g, playtime: p, achievements: achMsg }), "success");
+        }
+
+        const status = summarizeSteamSyncResult(result, {
+          warnings,
+          newGames: newGames.length,
+          now,
+          achievements: achievementsSynced,
+        });
+        setLastStatus(status);
+        saveStoreSyncStatus("steam", status);
+
+        // Record the last-sync time for the tile. `steamAuth.lastSync` is the
+        // live value; the `gamelib-steam-sync-info` blob keeps it across
+        // restarts (the session probe hydrates it on mount).
+        setSteamAuth((prev) => ({ ...prev, lastSync: now }));
+        try {
+          const info = JSON.parse(localStorage.getItem(STEAM_SYNC_INFO_KEY) || "{}");
+          localStorage.setItem(
+            STEAM_SYNC_INFO_KEY,
+            JSON.stringify({ ...info, lastSync: now }),
+          );
+        } catch { /* malformed entry — ignore */ }
+      } else {
+        const status = summarizeSteamSyncResult(result, {
+          warnings,
+          newGames: 0,
+          now,
+        });
+        setLastStatus(status);
+        saveStoreSyncStatus("steam", status);
+        if (!silent) {
+          if (result.cancelled) {
+            showToast(t("storeSync.cancelled"), "info");
+          } else {
+            showToast(
+              t("settings.steamSyncFailed", {
+                error: result.error ?? t("settings.sync.failed"),
+              }),
+              "error",
+            );
+          }
         }
       }
     } catch (err) {
       setSyncResult({ success: false, gamesSynced: 0, playtimeUpdated: 0, achievementsSynced: 0, syncedGames: [], installedAppids: [], error: String(err) });
-      showToast(t("settings.steamSyncFailed", { error: err }), "error");
+      const status: StoredStoreSyncStatus = {
+        lastSync: Math.floor(Date.now() / 1000),
+        success: false,
+        warnings,
+        error: String(err),
+      };
+      setLastStatus(status);
+      saveStoreSyncStatus("steam", status);
+      if (!silent) {
+        showToast(t("settings.steamSyncFailed", { error: err }), "error");
+      }
     } finally {
+      syncInFlight.current = false;
       setIsSyncing(false);
     }
   }
@@ -357,7 +490,9 @@ export function useSteamIntegration() {
       setSteamAuth({ isAuthenticated: false });
       setFamilyGroup(null);
       setSyncResult(null);
-      localStorage.removeItem("gamelib-steam-sync-info");
+      setLastStatus(null);
+      clearStoreSyncStatus("steam");
+      localStorage.removeItem(STEAM_SYNC_INFO_KEY);
       // Intentionally NOT clearing `gamelib-steam-apikey` /
       // `gamelib-steam-steamid` here: the requirement is for the
       // user's pasted input to persist, so reconnecting shouldn't
@@ -365,6 +500,15 @@ export function useSteamIntegration() {
       showToast(t("settings.steamDisconnected"), "info");
     } catch (err) {
       showToast(t("settings.failed", { error: err }), "error");
+    }
+  }
+
+  /** Ask the backend to stop the in-flight Steam sync; partial data is kept. */
+  async function cancelSync() {
+    try {
+      await invoke<boolean>("store_sync_cancel", { store: "steam" });
+    } catch {
+      /* the sync may have finished between the click and the invoke */
     }
   }
 
@@ -377,6 +521,8 @@ export function useSteamIntegration() {
     isSteamLoggingIn,
     isSyncing,
     syncResult,
+    lastStatus,
+    syncProgress,
     steamSettings,
     setSteamSettings,
     steamApiKey,
@@ -385,6 +531,7 @@ export function useSteamIntegration() {
     setSteamId,
     handleSteamLogin,
     handleSyncNow,
+    cancelSync,
     disconnectSteam,
   };
 }

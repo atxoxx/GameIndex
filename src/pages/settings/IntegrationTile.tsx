@@ -1,4 +1,8 @@
 import type { ReactNode } from "react";
+
+import { Button } from "../../components/ui";
+import { useLanguage } from "../../context/LanguageContext";
+import type { StoreSyncProgress } from "../../types/storeSync";
 import { ChevronDownIcon } from "./settingsIcons";
 
 interface IntegrationTileProps {
@@ -22,6 +26,10 @@ interface IntegrationTileProps {
   result?: ReactNode;
   /** Optional "Last sync" line. */
   lastSync?: ReactNode;
+  /** Live sync progress (null/undefined when the store is idle). */
+  progress?: StoreSyncProgress | null;
+  /** Abort the running sync; the Cancel button shows only when provided. */
+  onCancelSync?: () => void;
   /** Extra controls (toggles / forms) below the actions. */
   children?: ReactNode;
   /** Bottom danger strip (disconnect) — only when connected. */
@@ -54,6 +62,8 @@ export default function IntegrationTile({
   actions,
   result,
   lastSync,
+  progress,
+  onCancelSync,
   children,
   dangerZone,
   open,
@@ -61,6 +71,22 @@ export default function IntegrationTile({
   expandLabel,
   collapseLabel,
 }: IntegrationTileProps) {
+  const { t } = useLanguage();
+
+  const progressLabel = progress
+    ? progress.total > 0
+      ? t("storeSync.progress", {
+          phase: t(`storeSync.phase.${progress.phase}`),
+          completed: progress.completed,
+          total: progress.total,
+        })
+      : t(`storeSync.phase.${progress.phase}`)
+    : "";
+  const progressPercent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
+      : 0;
+
   return (
     <div
       className={`integration-tile ${brand}${open ? "" : " is-collapsed"}`}
@@ -100,6 +126,35 @@ export default function IntegrationTile({
             {status}
             {note && <p className="auth-note">{note}</p>}
             <div className="integration-tile-actions">{actions}</div>
+            {progress && (
+              <div className="sync-progress">
+                <div className="sync-progress-head">
+                  <span className="sync-progress-label">{progressLabel}</span>
+                  {onCancelSync && (
+                    <Button variant="secondary" size="sm" onClick={() => onCancelSync()}>
+                      {t("storeSync.cancel")}
+                    </Button>
+                  )}
+                </div>
+                <div
+                  className="sync-progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={progress.total || 1}
+                  aria-valuenow={progress.completed}
+                  aria-label={progressLabel}
+                  hidden={progress.total <= 0}
+                >
+                  <span
+                    className="sync-progress-fill"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                {progress.current && (
+                  <span className="sync-progress-current">{progress.current}</span>
+                )}
+              </div>
+            )}
             {result}
             {lastSync}
             {children}

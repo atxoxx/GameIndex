@@ -24,6 +24,7 @@ import { BigScreenPrefsProvider } from "./context/BigScreenPrefsContext";
 import { PresenceProvider } from "./context/PresenceContext";
 import { SetupWizardProvider } from "./context/SetupWizardContext";
 import { FriendsSyncProvider } from "./sync/friends/FriendsSyncProvider";
+import { StoreSyncProvider } from "./sync/stores/StoreSyncContext";
 
 import WindowReveal from "./components/WindowReveal";
 import LaunchSplashBridge from "./components/LaunchSplashBridge";
@@ -57,7 +58,7 @@ const Splashscreen = lazy(() => import("./components/Splashscreen"));
  *     LibraryProviders         Activity → Achievement → Density
  *                              → LibraryFilter → Shelf → Wishlist → News
  *                              → Source → Download
- *     FeatureDataProviders     Saves → Settings → SessionNotes
+ *     FeatureDataProviders     Saves → Settings → StoreSync → SessionNotes
  *                              → BigScreen → BigScreenPrefs → Presence
  *     ShellProviders           SetupWizard
  *
@@ -68,6 +69,9 @@ const Splashscreen = lazy(() => import("./components/Splashscreen"));
  *  - FriendsSync MUST be inside GameProvider (it reads the library for the
  *    shared per-game stats block). WindowReveal is inside it too, and reads
  *    `gamesHydrated` from GameContext.
+ *  - StoreSync owns the Steam/Epic/GOG hooks and their background scheduler, so
+ *    it needs Settings (interval), Game/Achievement, Toast and Language above
+ *    it, and sits above SessionNotes only so its lifetime is the whole shell.
  *  - The three batched lookups (CrackWatch / Price / SteamGridDB) used to sit
  *    between SessionNotes and BigScreen. They are module-level stores now, so
  *    there is deliberately no Provider for them in this layer.
@@ -137,14 +141,16 @@ export function FeatureDataProviders({ children }: { children: ReactNode }) {
   return (
     <SavesProvider>
       <SettingsProvider>
-        <SessionNotesProvider>
-          {/* CrackWatch / Price / SteamGridDB are module-level stores now. */}
-          <BigScreenProvider>
-            <BigScreenPrefsProvider>
-              <PresenceProvider>{children}</PresenceProvider>
-            </BigScreenPrefsProvider>
-          </BigScreenProvider>
-        </SessionNotesProvider>
+        <StoreSyncProvider>
+          <SessionNotesProvider>
+            {/* CrackWatch / Price / SteamGridDB are module-level stores now. */}
+            <BigScreenProvider>
+              <BigScreenPrefsProvider>
+                <PresenceProvider>{children}</PresenceProvider>
+              </BigScreenPrefsProvider>
+            </BigScreenProvider>
+          </SessionNotesProvider>
+        </StoreSyncProvider>
       </SettingsProvider>
     </SavesProvider>
   );

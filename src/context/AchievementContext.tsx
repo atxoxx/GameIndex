@@ -122,7 +122,7 @@ interface AchievementContextType {
    */
   syncLocalAchievements: (gameId: string, steamAppId?: number) => Promise<void>;
   /** Bulk-sync achievements for all Steam games in the library. */
-  syncAllAchievements: (games: Game[]) => Promise<void>;
+  syncAllAchievements: (games: Game[]) => Promise<number>;
   /** Whether a sync operation is in progress. */
   isSyncing: boolean;
   /** Progress of a bulk sync operation. */
@@ -378,7 +378,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
   const syncAllAchievements = useCallback(
     async (games: Game[]) => {
       const steamGames = games.filter((g) => g.steamAppId && g.platform === "Steam");
-      if (steamGames.length === 0) return;
+      if (steamGames.length === 0) return 0;
 
       const session = await getSteamSession();
       if (!session) {
@@ -388,6 +388,8 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
       setIsSyncing(true);
       isSyncingRef.current = true;
       setSyncProgress({ current: 0, total: steamGames.length });
+
+      let syncedCount = 0;
 
       try {
         let current = 0;
@@ -403,6 +405,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
             // Per-game state update keeps any per-game sync that lands
             // mid-run from being clobbered by a stale snapshot.
             await persistGame(game.id, data);
+            syncedCount += 1;
           } catch (err) {
             console.warn(
               `[AchievementContext] Failed to sync ${game.name}:`,
@@ -439,6 +442,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
           await reloadCache();
         }
       }
+      return syncedCount;
     },
     [getSteamSession, persistGame, refreshOverview, reloadCache]
   );

@@ -12,11 +12,13 @@ import SettingsCategory from "./SettingsCategory";
 import ModSitesSettings from "./ModSitesSettings";
 import IntegrationTile from "./IntegrationTile";
 import BetaIntegrationTile from "./BetaIntegrationTile";
+import SyncResultBanner from "./SyncResultBanner";
 import type { useIntegrations } from "./useIntegrations";
 import { HumbleToggle, UplayToggle } from "./IntegrationToggles";
 import { useSectionScroll } from "./useSectionScroll";
 import { BattleNetIcon, EAIcon, EpicIcon, GogIcon, HumbleIcon, IntegrationsIcon, ItchIcon, RockstarIcon, SteamIcon, UplayIcon, XboxIcon } from "./settingsIcons";
 import { IconFamily } from "../../components/game/icons";
+import type { StoredStoreSyncStatus } from "../../types/storeSync";
 
 type Integrations = ReturnType<typeof useIntegrations>;
 
@@ -67,6 +69,24 @@ const CATEGORY_OF_SECTION: Record<string, string> = {
   "section-retro": "achievements",
   "section-datasync": "sync",
 };
+
+/**
+ * The newest of the auth metadata timestamp and the persisted sync status.
+ * They can disagree after a reload: the metadata blob is written by the login
+ * handler, the status by the sync itself (and is what survives a partial run).
+ * Older builds wrote milliseconds into this blob, so both inputs are normalised
+ * to unix seconds before comparing.
+ */
+function latestSyncSeconds(
+  authLastSync: number | undefined,
+  status: StoredStoreSyncStatus | null,
+): number {
+  const toSeconds = (value: number | undefined) => {
+    if (!value || !Number.isFinite(value)) return 0;
+    return value > 1_000_000_000_000 ? Math.floor(value / 1000) : value;
+  };
+  return Math.max(toSeconds(authLastSync), toSeconds(status?.lastSync));
+}
 
 export default function IntegrationsTab({
   integrations,
@@ -179,6 +199,10 @@ export default function IntegrationsTab({
     platformGameCount,
     removeIntegrationGames,
   } = integrations;
+
+  const steamLastSync = latestSyncSeconds(steam.steamAuth.lastSync, steam.lastStatus);
+  const epicLastSync = latestSyncSeconds(epic.epicAuth.lastSync, epic.lastStatus);
+  const gogLastSync = latestSyncSeconds(gog.gogAuth.lastSync, gog.lastStatus);
 
   // Accordion state — one flag per category and one per tile. Every
   // category starts collapsed; deep links (search / jump bar / ?section=)
@@ -348,20 +372,28 @@ export default function IntegrationsTab({
             </>
           }
           result={
-            steam.syncResult && (
-              <div className={`sync-result ${steam.syncResult.success ? "success" : "error"}`}>
-                {steam.syncResult.success
-                  ? `✓ ${t("settings.sync.steamOk", {
-                      games: steam.syncResult.gamesSynced ?? 0,
-                      playtime: steam.syncResult.playtimeUpdated ?? 0,
-                      ach: steam.steamSettings.syncAchievements && steam.syncResult.achievementsSynced
-                        ? t("settings.sync.achSynced", { count: steam.syncResult.achievementsSynced })
-                        : "",
-                    })}`
-                  : `✗ ${steam.syncResult.error || t("settings.sync.failed")}`}
-              </div>
+            steam.lastStatus && (
+              <SyncResultBanner
+                status={steam.lastStatus}
+                summary={t("settings.sync.steamOk", {
+                  games: steam.lastStatus.games ?? 0,
+                  playtime: steam.lastStatus.playtime ?? 0,
+                  ach: (steam.lastStatus.achievements ?? 0) > 0
+                    ? t("settings.sync.achSynced", { count: steam.lastStatus.achievements })
+                    : "",
+                })}
+              />
             )
           }
+          lastSync={
+            steamLastSync > 0 ? (
+              <p className="sync-result-time">
+                {t("settingsPage.lastSync", { time: formatDateTime(steamLastSync * 1000, language) })}
+              </p>
+            ) : undefined
+          }
+          progress={steam.syncProgress}
+          onCancelSync={() => void steam.cancelSync()}
           dangerZone={
             steam.steamAuth.isAuthenticated && (
               <div className="danger-zone">
@@ -594,7 +626,7 @@ export default function IntegrationsTab({
           actions={
             <>
               {epic.epicAuth.isAuthenticated ? (
-                <Button variant="primary" onClick={epic.handleEpicSync} isLoading={epic.isEpicSyncing}>
+                <Button variant="primary" onClick={() => void epic.handleEpicSync()} isLoading={epic.isEpicSyncing}>
                   {t("settings.integrations.syncLibrary")}
                 </Button>
               ) : (
@@ -608,26 +640,27 @@ export default function IntegrationsTab({
             </>
           }
           result={
-            epic.epicSyncResult && (
-              <div className={`sync-result ${epic.epicSyncResult.success ? "success" : "error"}`}>
-                {epic.epicSyncResult.success
-                  ? `✓ ${t("settings.sync.importedOk", {
-                      games: epic.epicSyncResult.gamesImported,
-                      extra: epic.epicSyncResult.gamesSkipped > 0
-                        ? t("settings.sync.skipped", { count: epic.epicSyncResult.gamesSkipped })
-                        : "",
-                    })}`
-                  : `✗ ${epic.epicSyncResult.errors?.[0] || t("settings.sync.failed")}`}
-              </div>
+            epic.lastStatus && (
+              <SyncResultBanner
+                status={epic.lastStatus}
+                summary={t("settings.sync.importedOk", {
+                  games: epic.lastStatus.games ?? 0,
+                  extra: (epic.lastStatus.skipped ?? 0) > 0
+                    ? t("settings.sync.skipped", { count: epic.lastStatus.skipped })
+                    : "",
+                })}
+              />
             )
           }
           lastSync={
-            epic.epicAuth.lastSync ? (
+            epicLastSync > 0 ? (
               <p className="sync-result-time">
-                {t("settingsPage.lastSync", { time: formatDateTime(epic.epicAuth.lastSync * 1000, language) })}
+                {t("settingsPage.lastSync", { time: formatDateTime(epicLastSync * 1000, language) })}
               </p>
             ) : undefined
           }
+          progress={epic.syncProgress}
+          onCancelSync={() => void epic.cancelSync()}
           dangerZone={
             epic.epicAuth.isAuthenticated && (
               <div className="danger-zone">
@@ -685,7 +718,7 @@ export default function IntegrationsTab({
           actions={
             <>
               {gog.gogAuth.isAuthenticated ? (
-                <Button variant="primary" onClick={gog.handleGogSync} isLoading={gog.isGogSyncing}>
+                <Button variant="primary" onClick={() => void gog.handleGogSync()} isLoading={gog.isGogSyncing}>
                   {t("settings.integrations.syncLibrary")}
                 </Button>
               ) : (
@@ -699,26 +732,29 @@ export default function IntegrationsTab({
             </>
           }
           result={
-            gog.gogSyncResult && (
-              <div className={`sync-result ${gog.gogSyncResult.success ? "success" : "error"}`}>
-                {gog.gogSyncResult.success
-                  ? `✓ ${t("settings.sync.importedOk", {
-                      games: gog.gogSyncResult.gamesImported,
-                      extra: gog.gogSyncResult.errors.length > 0
-                        ? t("settings.sync.warnings", { count: gog.gogSyncResult.errors.length })
-                        : "",
-                    })}`
-                  : `✗ ${gog.gogSyncResult.errors?.[0] || t("settings.sync.failed")}`}
-              </div>
+            gog.lastStatus && (
+              <SyncResultBanner
+                status={gog.lastStatus}
+                summary={t("settings.sync.importedOk", {
+                  games: gog.lastStatus.games ?? 0,
+                  extra: (gog.lastStatus.skipped ?? 0) > 0
+                    ? t("settings.sync.skipped", { count: gog.lastStatus.skipped })
+                    : gog.lastStatus.warnings.length > 0
+                      ? t("settings.sync.warnings", { count: gog.lastStatus.warnings.length })
+                      : "",
+                })}
+              />
             )
           }
           lastSync={
-            gog.gogAuth.lastSync ? (
+            gogLastSync > 0 ? (
               <p className="sync-result-time">
-                {t("settingsPage.lastSync", { time: formatDateTime(gog.gogAuth.lastSync * 1000, language) })}
+                {t("settingsPage.lastSync", { time: formatDateTime(gogLastSync * 1000, language) })}
               </p>
             ) : undefined
           }
+          progress={gog.syncProgress}
+          onCancelSync={() => void gog.cancelSync()}
           dangerZone={
             gog.gogAuth.isAuthenticated && (
               <div className="danger-zone">
