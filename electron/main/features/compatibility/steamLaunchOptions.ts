@@ -16,8 +16,9 @@ import {
   readDocumentText,
   writeDocumentText,
 } from "../../state/db/documents";
-import { mangohudLogDir } from "../telemetry/linux";
-import { splitLaunchArgs } from "../launch/scripts";
+import { mangohudLogDir } from "../../lib/mangohud";
+import { splitLaunchArgs } from "../../lib/launchArgs";
+import { warnOnce } from "../../lib/warnOnce";
 import { commandAvailable, steamRoots } from "./platform";
 import { DEFAULT_COMPATIBILITY_SETTINGS, getCompatibilitySettings } from "./settings";
 import { gamescopeTokens, type CompatProfile } from "./launch";
@@ -162,8 +163,8 @@ export function buildSteamLaunchPrefix(
     const logDir = mangohudLogDir(options.gameId);
     try {
       fs.mkdirSync(logDir, { recursive: true });
-    } catch {
-      /* best effort */
+    } catch (error) {
+      warnOnce("steam", "could not create the MangoHud log folder", error);
     }
     env.MANGOHUD = "1";
     const pieces = [

@@ -18,6 +18,7 @@
  */
 import type AdmZip from "adm-zip";
 import { createZip } from "../../lib/lazyDeps";
+import { walkSync } from "../../lib/fsWalk";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -176,34 +177,31 @@ function fileMatchesTarget(nameLower: string, target: string): boolean {
 export function findExecutable(installDir: string, exeName: string): string | null {
   const wanted = exeName.trim().toLowerCase();
   let fallback: string | null = null;
+  let found: string | null = null;
 
-  const walk = (dir: string, depth: number): string | null => {
-    if (depth > 6) return null;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return null;
-    }
-    entries.sort((left, right) => left.name.localeCompare(right.name));
-    for (const entry of entries) {
+  // Sorted, depth-capped, hidden-folder pruning with early exit on an exact
+  // match; the shallow `.exe` fallback is kept as before (levels 1-3).
+  walkSync(installDir, {
+    maxDepth: 7,
+    sort: true,
+    filter: (entry) =>
+      !entry.isDirectory ||
+      (!entry.name.toLowerCase().startsWith(".") &&
+        !entry.name.toLowerCase().startsWith("__macosx")),
+    onEntry: (entry) => {
+      if (!entry.isFile || entry.isSymbolicLink) return "continue";
       const lower = entry.name.toLowerCase();
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (lower.startsWith(".") || lower.startsWith("__macosx")) continue;
-        const hit = walk(full, depth + 1);
-        if (hit) return hit;
-        continue;
+      if (process.platform === "win32" && !lower.endsWith(".exe")) return "continue";
+      if (fileMatchesTarget(lower, wanted)) {
+        found = entry.path;
+        return "stop";
       }
-      if (!entry.isFile()) continue;
-      if (process.platform === "win32" && !lower.endsWith(".exe")) continue;
-      if (fileMatchesTarget(lower, wanted)) return full;
-      if (depth <= 2 && !fallback && lower.endsWith(".exe")) fallback = full;
-    }
-    return null;
-  };
+      if (entry.depth <= 3 && !fallback && lower.endsWith(".exe")) fallback = entry.path;
+      return "continue";
+    },
+  });
 
-  return walk(installDir, 0) ?? fallback;
+  return found ?? fallback;
 }
 
 /** Recover the catalog key from an `emu_<key>_<timestamp>` download id. */

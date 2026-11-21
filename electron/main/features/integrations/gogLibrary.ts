@@ -6,13 +6,12 @@
  * web account uses — `api.gog.com` rejects non-Galaxy clients). Playtime is
  * mirrored from `gameplay.gog.com/clients/<userId>/playtime`.
  */
-import { httpJson } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpJson } from "../../lib/http";
 import { getGogCookies, getGogSession, refreshGogIfNeeded } from "./gogAuth";
 import type { GogSyncedGame } from "../../../../src/types/gog";
 import type { AuthCookie } from "../../surfaces/authWindow";
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const USER_AGENT = DEFAULT_USER_AGENT;
 
 interface OwnedResponse {
   owned?: unknown;

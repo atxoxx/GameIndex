@@ -9,7 +9,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { walk } from "../../lib/fsWalk";
 import { userDataPath } from "../../lib/paths";
+import { warnOnce } from "../../lib/warnOnce";
 
 export function nowSecs(): number {
   return Math.floor(Date.now() / 1000);
@@ -66,34 +68,26 @@ export async function dirStats(root: string, cap = 20_000): Promise<DirStats> {
   let bytes = 0;
   let files = 0;
 
-  async function walk(dir: string, depth: number): Promise<void> {
-    if (depth > 12 || budget.remaining <= 0) return;
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (budget.remaining <= 0) return;
+  await walk(root, {
+    maxDepth: 13,
+    onEntry: async (entry) => {
+      if (budget.remaining <= 0) return "stop";
       budget.remaining -= 1;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full, depth + 1);
-      } else {
+      if (entry.isFile) {
         try {
-          const stat = await fsp.stat(full);
+          const stat = await fsp.stat(entry.path);
           bytes += stat.size;
           files += 1;
         } catch {
           /* vanished file */
         }
       }
-      if (budget.remaining % 500 === 0) await new Promise((resolve) => setImmediate(resolve));
-    }
-  }
-
-  await walk(root, 0);
+      if (budget.remaining % 500 === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return "continue";
+    },
+  });
   return { bytes, files };
 }
 
@@ -102,28 +96,20 @@ export async function walkRelative(root: string, cap = 5_000): Promise<string[]>
   const out: string[] = [];
   let budget = cap;
 
-  async function walk(dir: string, depth: number): Promise<void> {
-    if (depth > 20 || budget <= 0) return;
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (budget <= 0) return;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full, depth + 1);
-      } else {
+  await walk(root, {
+    maxDepth: 21,
+    onEntry: async (entry) => {
+      if (budget <= 0) return "stop";
+      if (entry.isFile) {
         budget -= 1;
-        out.push(path.relative(root, full).replace(/\\/g, "/"));
+        out.push(path.relative(root, entry.path).replace(/\\/g, "/"));
       }
-      if (budget % 400 === 0) await new Promise((resolve) => setImmediate(resolve));
-    }
-  }
-
-  await walk(root, 0);
+      if (budget % 400 === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return "continue";
+    },
+  });
   return out;
 }
 
@@ -247,7 +233,10 @@ export async function fileMd5(file: string, maxBytes = 256 * 1024 * 1024): Promi
     const hash = crypto.createHash("md5");
     const stream = fs.createReadStream(file);
     stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", () => resolve(null));
+    stream.on("error", (error) => {
+      warnOnce("mods", "could not hash a file for change detection", error);
+      resolve(null);
+    });
     stream.on("end", () => resolve(hash.digest("hex")));
   });
 }

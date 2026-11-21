@@ -5,8 +5,12 @@
  */
 import { loadCheerio } from "../../lib/lazyDeps";
 import { net } from "electron";
-import { httpJson, httpText } from "../../lib/http";
-import { createSqliteStore } from "../../state/sqliteStore";
+import { DEFAULT_USER_AGENT, httpJson, httpText } from "../../lib/http";
+import {
+  getStoredCredential,
+  setStoredCredential,
+} from "../../lib/credentials";
+import { warnOnce } from "../../lib/warnOnce";
 import type {
   RemoteModDetail,
   RemoteModFile,
@@ -33,40 +37,19 @@ export interface DownloadPlan {
   message?: string;
 }
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const USER_AGENT = DEFAULT_USER_AGENT;
 
-interface CredentialDocument {
-  keys: Record<string, string>;
-}
-
-const credentialStore = createSqliteStore<CredentialDocument>({
-  domain: "mods",
-  document: "source-keys",
-  createDefault: () => ({ keys: {} }),
-  normalize: (value) => ({
-    keys:
-      value.keys && typeof value.keys === "object" && !Array.isArray(value.keys)
-        ? Object.fromEntries(
-            Object.entries(value.keys).filter(
-              (entry): entry is [string, string] => typeof entry[1] === "string",
-            ),
-          )
-        : {},
-  }),
-});
-
+/**
+ * Source keys now live in the shared runtime credential store (`lib/credentials`)
+ * instead of a second private store in this feature. These wrappers keep the
+ * public API and the CurseForge catalogue invalidation intact.
+ */
 export function getSourceKey(source: string): string | null {
-  const key = credentialStore.read().keys[source]?.trim();
-  return key ? key : null;
+  return getStoredCredential(source);
 }
 
 export function setSourceKey(source: string, key: string): void {
-  const current = credentialStore.read();
-  const keys = { ...current.keys };
-  if (key.trim()) keys[source] = key.trim();
-  else delete keys[source];
-  credentialStore.write({ keys });
+  setStoredCredential(source, key);
   if (source === "curseforge") curseforgeGamesCache = null;
 }
 
@@ -697,23 +680,25 @@ function moddbSlug(value: string): string {
  * Chromium's network stack, which passes the same challenge a browser does.
  */
 async function moddbText(url: string): Promise<string | null> {
+  const headers = {
+    "user-agent": USER_AGENT,
+    accept: "text/html,application/xhtml+xml",
+    "accept-language": "en-US,en;q=0.9",
+  };
   try {
-    const response = await net.fetch(url, {
-      headers: {
-        "user-agent": USER_AGENT,
-        accept: "text/html,application/xhtml+xml",
-        "accept-language": "en-US,en;q=0.9",
-      },
-    });
-    if (response.ok) return await response.text();
-  } catch {
-    /* fall through to the shared fetch helper */
-  }
-  try {
+    // Chromium's network stack passes ModDB's Cloudflare challenge; the shared
+    // helper supplies the UA/timeout while `fetchImpl` selects the transport.
     const response = await httpText(url, {
-      headers: { "user-agent": USER_AGENT },
+      fetchImpl: net.fetch as typeof fetch,
+      headers,
       timeoutMs: 15_000,
     });
+    if (response.ok) return response.text;
+  } catch (error) {
+    warnOnce("mods/multiSource", "Chromium fetch failed; using Node fetch for ModDB", error);
+  }
+  try {
+    const response = await httpText(url, { headers, timeoutMs: 15_000 });
     return response.ok ? response.text : null;
   } catch {
     return null;

@@ -20,8 +20,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** Build the browser-style UA from a platform token and Chrome major version. */
+export function chromeUserAgent(platform: string, major: string | number): string {
+  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
+/** The single User-Agent used by every HTTP caller and scraped BrowserWindow. */
 export const DEFAULT_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 GameIndex/2.4";
+  `${chromeUserAgent("Windows NT 10.0; Win64; x64", "126")} GameIndex/2.4`;
 
 export interface Cookie {
   name: string;
@@ -116,7 +122,7 @@ export function getCookieJar(name = "default"): CookieJar {
 export interface HttpOptions {
   method?: string;
   headers?: Record<string, string>;
-  body?: string | Uint8Array | URLSearchParams;
+  body?: BodyInit;
   timeoutMs?: number;
   retries?: number;
   /** Named cookie jar, e.g. "steam" or "epic". */
@@ -135,6 +141,13 @@ export interface HttpOptions {
    * sites that challenge Node's TLS fingerprint answer it normally.
    */
   fetchImpl?: typeof fetch;
+  /**
+   * Internal flag used by `httpRaw`: return the untouched `Response` and let
+   * native transport errors (e.g. AbortError) reach the caller. Special cases
+   * that need the raw response body/headers use this instead of calling
+   * `fetch()` directly, so they still get the shared UA, cookies and timeout.
+   */
+  raw?: boolean;
 }
 
 const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
@@ -154,6 +167,7 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
     redirect = "follow",
     signal,
     fetchImpl,
+    raw = false,
   } = options;
   const doFetch = fetchImpl ?? fetch;
 
@@ -162,7 +176,9 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
 
   for (;;) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // timeoutMs <= 0 means "no wall-clock timeout": streaming downloads own
+    // their own idle timer and must not be cut off after 20 seconds.
+    const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
     const onAbort = () => controller.abort();
     signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -181,6 +197,14 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
     }
     const cookieHeader = jar?.header(url);
     if (cookieHeader) requestHeaders.cookie = cookieHeader;
+
+    // Keep the deadline alive until the body is fully consumed. The timer used
+    // to be cleared in `finally` as soon as headers arrived, so a server that
+    // sent headers then stalled the body left the IPC promise pending forever.
+    const cleanup = () => {
+      if (timer !== null) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
 
     try {
       const response = await doFetch(url, {
@@ -201,12 +225,17 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
         // Release the discarded body before retrying: an unread body keeps the
         // connection (and its buffers) alive until the garbage collector runs.
         await response.body?.cancel().catch(() => undefined);
+        cleanup();
         await sleep(delay);
         continue;
       }
+      // Hand the deadline cleanup to the caller: body readers call it in their
+      // own finally, so the abort covers headers + body as one operation.
+      attachBodyCleanup(response, cleanup);
       return response;
     } catch (error) {
       if (attempt >= retries) {
+        if (raw) throw error;
         // Surface the transport cause (`ENOTFOUND`, `ECONNRESET`, TLS codes,
         // `UND_ERR_CONNECT_TIMEOUT`, …) without echoing the URL: several
         // providers carry secrets in query strings.
@@ -223,13 +252,33 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
         })();
         throw new Error(`Network error (${host}${detail ? `: ${detail}` : ""})`);
       }
+      cleanup();
       attempt += 1;
       await sleep(Math.min(5_000, 400 * 2 ** attempt));
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
     }
   }
+}
+
+/** Attach the request's deadline cleanup to a Response for body readers. */
+const BODY_CLEANUP = Symbol("gi.bodyCleanup");
+function attachBodyCleanup(response: Response, cleanup: () => void): void {
+  try {
+    Object.defineProperty(response, BODY_CLEANUP, { value: cleanup, configurable: true });
+  } catch {
+    /* non-extensible response: the timer will simply fire once and self-clear */
+  }
+}
+function finishBody(response: Response): void {
+  try {
+    (response as unknown as Record<symbol, (() => void) | undefined>)[BODY_CLEANUP]?.();
+  } catch {
+    /* best effort */
+  }
+}
+
+/** Raw-response escape hatch for streaming/case-specific callers. */
+export async function httpRaw(url: string, options: HttpOptions = {}): Promise<Response> {
+  return request(url, { ...options, raw: true });
 }
 
 export interface TextResponse {
@@ -249,6 +298,14 @@ export interface TextResponse {
  * overshoot so the connection is not drained into memory.
  */
 async function readTextCapped(response: Response, maxBytes?: number): Promise<string> {
+  try {
+    return await readTextCappedInner(response, maxBytes);
+  } finally {
+    finishBody(response);
+  }
+}
+
+async function readTextCappedInner(response: Response, maxBytes?: number): Promise<string> {
   if (maxBytes === undefined || maxBytes <= 0) return response.text();
   if (!response.body) return "";
   const declared = Number(response.headers.get("content-length") ?? "");
@@ -306,6 +363,14 @@ export async function httpJson<T>(url: string, options: HttpOptions = {}): Promi
  * `content-length` first and enforced while the body streams.
  */
 async function readBufferCapped(response: Response, maxBytes?: number): Promise<Buffer> {
+  try {
+    return await readBufferCappedInner(response, maxBytes);
+  } finally {
+    finishBody(response);
+  }
+}
+
+async function readBufferCappedInner(response: Response, maxBytes?: number): Promise<Buffer> {
   if (!response.body) return Buffer.alloc(0);
   const cap = maxBytes !== undefined && maxBytes > 0 ? maxBytes : undefined;
   if (cap !== undefined) {
@@ -381,10 +446,12 @@ export async function downloadToFile(
       }
     }
   } catch (error) {
+    finishBody(response);
     out.destroy();
     fs.rmSync(temp, { force: true });
     throw error;
   }
+  finishBody(response);
 
   await new Promise<void>((resolve, reject) => {
     out.end((error?: Error | null) => (error ? reject(error) : resolve()));

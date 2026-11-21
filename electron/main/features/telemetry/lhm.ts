@@ -10,6 +10,7 @@
  * cadence; a failed probe backs off for `LHM_RETRY_MS` so a closed port costs
  * one 800 ms timeout per half minute instead of one per sample.
  */
+import { httpJson } from "../../lib/http";
 
 const LHM_URL = "http://localhost:8085/data.json";
 const LHM_TIMEOUT_MS = 800;
@@ -144,14 +145,8 @@ let lastFailureAt = 0;
 
 async function fetchSensors(): Promise<HardwareSensors | null> {
   try {
-    const response = await fetch(LHM_URL, {
-      signal: AbortSignal.timeout(LHM_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      lastFailureAt = Date.now();
-      return null;
-    }
-    const parsed = parseLhmData(await response.json());
+    const data = await httpJson<unknown>(LHM_URL, { timeoutMs: LHM_TIMEOUT_MS });
+    const parsed = parseLhmData(data);
     if (parsed) cached = parsed;
     return parsed;
   } catch {

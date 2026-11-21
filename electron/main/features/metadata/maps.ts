@@ -10,13 +10,11 @@
  */
 import { cheerioSync } from "../../lib/lazyDeps";
 
-import { httpText } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpText } from "../../lib/http";
 import { cacheGet, cacheSet, TTL } from "./cache";
 import { collapse, decodeEntities } from "./text";
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 GameIndex/2.4";
+const USER_AGENT = DEFAULT_USER_AGENT;
 
 export interface MapSourceMap {
   title: string;

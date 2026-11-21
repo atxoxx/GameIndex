@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { DEFAULT_USER_AGENT } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpRaw } from "../../lib/http";
 import type { ChecksumSpec } from "./types";
 
 export type { ChecksumSpec };
@@ -165,11 +165,15 @@ export async function streamToFile(
   let expectedTotal: number | null = null;
   try {
     resetIdle();
-    const response = await fetch(url, {
+    // Streaming resume: raw mode keeps the body stream and the idle-abort
+    // semantics intact while reusing lib/http's UA and transport settings.
+    // `timeoutMs: 0` disables the helper's wall-clock timer (idle timer owns it).
+    const response = await httpRaw(url, {
       method: "GET",
       headers,
       redirect: "follow",
       signal: internal.signal,
+      timeoutMs: 0,
     });
 
     const isPartial = response.status === 206;

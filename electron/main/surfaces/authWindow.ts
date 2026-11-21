@@ -8,6 +8,7 @@
  * capture before the window is closed.
  */
 import { BrowserWindow, session } from "electron";
+import { chromeUserAgent } from "../lib/http";
 import { setWindowLabel } from "../ipc";
 
 export interface AuthCookie {
@@ -82,7 +83,9 @@ export function cleanChromeUserAgent(): string {
       : process.platform === "darwin"
         ? "Macintosh; Intel Mac OS X 10_15_7"
         : "X11; Linux x86_64";
-  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+  // UA construction lives in lib/http.ts; the platform/major are dynamic here
+  // so Client Hints still match the real Chromium version (Turnstile).
+  return chromeUserAgent(platform, major);
 }
 
 /** True for windows that install their own navigation policy. */

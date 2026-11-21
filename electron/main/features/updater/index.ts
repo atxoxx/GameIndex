@@ -22,6 +22,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { emit } from "../../ipc";
+import { httpText } from "../../lib/http";
 import { loadAutoUpdater } from "../../lib/lazyDeps";
 import {
   digestToSha256,
@@ -243,12 +244,12 @@ async function fetchChannelRelease(): Promise<GithubRelease | null> {
   if (channelCache && Date.now() - channelCache.at < CHECK_CACHE_MS) {
     return channelCache.release;
   }
-  const response = await fetch(GITHUB_CHANNEL_RELEASE_URL, {
+  const response = await httpText(GITHUB_CHANNEL_RELEASE_URL, {
     headers: {
       Accept: "application/vnd.github+json",
       "User-Agent": `GameIndex/${app.getVersion()}`,
     },
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   });
   if (response.status === 404) {
     channelCache = { at: Date.now(), release: null };
@@ -257,7 +258,7 @@ async function fetchChannelRelease(): Promise<GithubRelease | null> {
   if (!response.ok) {
     throw new Error(`GitHub release request failed (${response.status})`);
   }
-  const release = (await response.json()) as GithubRelease;
+  const release = JSON.parse(response.text) as GithubRelease;
   channelCache = { at: Date.now(), release: release ?? null };
   return release ?? null;
 }

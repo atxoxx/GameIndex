@@ -13,6 +13,7 @@
  */
 import { app } from "electron";
 import { execFile } from "node:child_process";
+import { walk } from "../../lib/fsWalk";
 import fsp from "node:fs/promises";
 import fs from "node:fs";
 import os from "node:os";
@@ -63,41 +64,28 @@ export async function collectMediaFiles(
   const files: MediaFileRef[] = [];
   let visited = 0;
 
-  const walk = async (current: string): Promise<void> => {
-    if (files.length >= MAX_LISTED_FILES) return;
-    let entries: fs.Dirent[];
-    try {
-      entries = await fsp.readdir(current, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (files.length >= MAX_LISTED_FILES) return;
+  // `maxDepth: 1` reproduces the non-recursive mode (root children only).
+  await walk(dir, {
+    maxDepth: recursive ? Number.POSITIVE_INFINITY : 1,
+    onEntry: async (entry) => {
+      if (files.length >= MAX_LISTED_FILES) return "stop";
       visited += 1;
       if (visited % 200 === 0) {
         await new Promise((resolve) => setImmediate(resolve));
       }
-      const full = path.join(current, entry.name);
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) {
-        if (recursive) await walk(full);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      const extension = path.extname(entry.name);
-      if (!isCaptureExtension(extension, includeVideo)) continue;
+      if (!entry.isFile || entry.isSymbolicLink) return "continue";
+      if (!isCaptureExtension(path.extname(entry.name), includeVideo)) return "continue";
       let modifiedAt = 0;
       try {
-        const stat = await fsp.stat(full);
+        const stat = await fsp.stat(entry.path);
         modifiedAt = Math.floor(stat.mtimeMs / 1000);
       } catch {
         /* file raced away — keep it with an unknown timestamp */
       }
-      files.push({ path: full, modifiedAt });
-    }
-  };
-
-  await walk(dir);
+      files.push({ path: entry.path, modifiedAt });
+      return "continue";
+    },
+  });
   return sortMedia(files);
 }
 

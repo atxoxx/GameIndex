@@ -16,6 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type AdmZip from "adm-zip";
 import { createZip } from "../../lib/lazyDeps";
+import { walkSync } from "../../lib/fsWalk";
 import { emit } from "../../ipc";
 import { downloadToFile, httpJson } from "../../lib/http";
 import { isSafeArchiveEntry } from "../emulators/naming";
@@ -187,32 +188,22 @@ function safeFilename(name: string): string {
 export function ensureRunnerPermissions(root: string): void {
   if (process.platform === "win32") return;
   const binaries = new Set(["proton", "wine", "wine64", "wineserver", "wineboot"]);
-  const walk = (dir: string, depth: number): void => {
-    if (depth > 8) return;
-    let entries: fs.Dirent[] = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) {
-        walk(full, depth + 1);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      const inBin = full.split(path.sep).includes("bin");
-      if (!inBin && !binaries.has(entry.name)) continue;
+  // Same policy as the old local walker: nine levels, symlinks skipped,
+  // only files directly named as a runner or living under a `bin` folder.
+  walkSync(root, {
+    maxDepth: 9,
+    onEntry: (entry) => {
+      if (!entry.isFile || entry.isSymbolicLink) return "continue";
+      const inBin = entry.path.split(path.sep).includes("bin");
+      if (!inBin && !binaries.has(entry.name)) return "continue";
       try {
-        fs.chmodSync(full, 0o755);
+        fs.chmodSync(entry.path, 0o755);
       } catch {
         /* best-effort on read-only images */
       }
-    }
-  };
-  walk(root, 0);
+      return "continue";
+    },
+  });
 }
 
 async function extractRunnerArchive(archive: string, destination: string): Promise<void> {

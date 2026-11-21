@@ -10,64 +10,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { splitLaunchArgs } from "../../lib/launchArgs";
 import type { CompanionApp } from "./types";
 
-const IS_WINDOWS = process.platform === "win32";
+// Re-export for existing call sites; the implementation lives in `lib` so the
+// compatibility feature no longer has to import from the launch feature.
+export { splitLaunchArgs } from "../../lib/launchArgs";
 
-/**
- * Split a launch-argument string the way a POSIX shell would: quotes group
- * words and a backslash escapes the next character. Falls back to plain
- * whitespace splitting when the string is malformed (an unbalanced quote can
- * never block a launch).
- */
-export function splitLaunchArgs(args: string): string[] {
-  const out: string[] = [];
-  let current = "";
-  let quote: '"' | "'" | null = null;
-  let hasToken = false;
-  for (let i = 0; i < args.length; i += 1) {
-    const ch = args[i];
-    if (quote) {
-      if (ch === quote) {
-        quote = null;
-      } else if (ch === "\\" && quote === '"' && i + 1 < args.length) {
-        current += args[i + 1];
-        i += 1;
-      } else {
-        current += ch;
-      }
-      hasToken = true;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      hasToken = true;
-      continue;
-    }
-    if (ch === "\\" && i + 1 < args.length) {
-      current += args[i + 1];
-      i += 1;
-      hasToken = true;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (hasToken) {
-        out.push(current);
-        current = "";
-        hasToken = false;
-      }
-      continue;
-    }
-    current += ch;
-    hasToken = true;
-  }
-  if (quote !== null) {
-    // Unbalanced quote: the shell would reject it, so use the dumb fallback.
-    return args.trim() ? args.trim().split(/\s+/) : [];
-  }
-  if (hasToken) out.push(current);
-  return out;
-}
+const IS_WINDOWS = process.platform === "win32";
 
 /** A `ChildProcess` description that can actually execute `target`. */
 export function programCommand(target: string): { file: string; args: string[] } {

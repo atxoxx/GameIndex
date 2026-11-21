@@ -10,8 +10,8 @@
  * covers scoop/chocolatey/portable installs that live outside the usual roots.
  */
 import fs from "node:fs";
-import fsp from "node:fs/promises";
 import path from "node:path";
+import { walk, type WalkDecision } from "../../lib/fsWalk";
 import { listGames, upsertGames } from "../../state/libraryStore";
 import type { Game } from "../../../../src/types/game";
 import { biosRequirementsFor, checkBios, mandatoryBiosMissing } from "./bios";
@@ -149,53 +149,41 @@ const SKIPPED_DIRECTORY_NAMES = new Set([
 ]);
 
 async function walkForExecutables(
-  dir: string,
-  depth: number,
+  rootDir: string,
   maxDepth: number,
   known: KnownExecutable[],
   seen: Set<string>,
   out: DiscoveredEmulator[],
 ): Promise<void> {
-  if (depth > maxDepth) return;
-  let entries: fs.Dirent[];
-  try {
-    entries = await fsp.readdir(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index];
-    const lower = entry.name.toLowerCase();
-    if (entry.isDirectory()) {
-      if (lower.startsWith(".") || SKIPPED_DIRECTORY_NAMES.has(lower)) continue;
-      await walkForExecutables(
-        path.join(dir, entry.name),
-        depth + 1,
-        maxDepth,
-        known,
-        seen,
-        out,
-      );
-    } else if (entry.isFile()) {
-      if (process.platform === "win32" && !lower.endsWith(".exe")) continue;
+  let examined = 0;
+  await walk(rootDir, {
+    maxDepth: maxDepth + 1,
+    filter: (entry) => {
+      if (!entry.isDirectory) return true;
+      const lower = entry.name.toLowerCase();
+      return !lower.startsWith(".") && !SKIPPED_DIRECTORY_NAMES.has(lower);
+    },
+    onEntry: async (entry): Promise<WalkDecision> => {
+      if (!entry.isFile) return "continue";
+      const lower = entry.name.toLowerCase();
+      if (process.platform === "win32" && !lower.endsWith(".exe")) return "continue";
       const hit = known.find((candidate) => candidate.exeLower === lower);
-      if (!hit) continue;
-      const absolute = path.join(dir, entry.name);
-      const key = process.platform === "win32" ? absolute.toLowerCase() : absolute;
-      if (seen.has(key)) continue;
+      if (!hit) return "continue";
+      const key = process.platform === "win32" ? entry.path.toLowerCase() : entry.path;
+      if (seen.has(key)) return "continue";
       seen.add(key);
       out.push({
         key: hit.key,
         name: hit.name,
         platform: hit.platform,
-        executablePath: absolute,
+        executablePath: entry.path,
         executableName: entry.name,
       });
-    }
-    if (index % YIELD_EVERY === YIELD_EVERY - 1) {
-      await yieldToLoop();
-    }
-  }
+      examined += 1;
+      if (examined % YIELD_EVERY === YIELD_EVERY - 1) await yieldToLoop();
+      return "continue";
+    },
+  });
 }
 
 /** Scan common install folders + PATH for known emulator executables. */
@@ -204,7 +192,7 @@ export async function discoverEmulators(): Promise<DiscoveredEmulator[]> {
   const seen = new Set<string>();
   const found: DiscoveredEmulator[] = [];
   for (const root of discoveryRoots()) {
-    await walkForExecutables(root.dir, 0, root.depth, known, seen, found);
+    await walkForExecutables(root.dir, root.depth, known, seen, found);
   }
   found.sort((left, right) => left.name.localeCompare(right.name));
   return found;

@@ -26,8 +26,12 @@ import path from "node:path";
 import { getGame } from "../../state/libraryStore";
 import { getAppSetting } from "../../state/appSettings";
 import { userDataPath } from "../../lib/paths";
-import { splitLaunchArgs } from "../launch/scripts";
-import { mangohudLogDir } from "../telemetry/linux";
+import { mangohudLogDir } from "../../lib/mangohud";
+import { splitLaunchArgs } from "../../lib/launchArgs";
+import {
+  prefixCandidatesFor,
+  setCompatPrefixProvider,
+} from "../_shared/compatContracts";
 import { wineLogPathForGame } from "./logs";
 import {
   commandAvailable,
@@ -144,24 +148,20 @@ export function gameCompatibilityProfile(gameId: string): CompatProfile | null {
 }
 
 /**
- * Prefix folders this game may launch with: the per-game override, the global
- * default, then the generated `<base>/<gameId>` folder. Used by save detection
- * so a Wine/Proton title's saves are found outside Steam's compatdata.
+ * Publish the prefix-candidate implementation to the neutral contract module.
+ * Save detection reads `features/_shared/compatContracts` instead of importing
+ * this launcher, which keeps the `launch <-> compatibility` edge one-way.
  */
-export function compatibilityPrefixCandidates(gameId: string): string[] {
+setCompatPrefixProvider((gameId: string): string[] => {
   const settings = getCompatibilitySettings();
   const profile = gameCompatibilityProfile(gameId);
-  const candidates: string[] = [];
-  const add = (value: string | null | undefined): void => {
-    const trimmed = value?.trim();
-    if (trimmed && !candidates.includes(trimmed)) candidates.push(trimmed);
-  };
-  add(profile?.customWinePrefix);
-  add(settings.defaultPrefix);
-  const base = settings.defaultPrefixBaseDir?.trim() || defaultPrefixBase();
-  add(path.join(base, gameId));
-  return candidates;
-}
+  return prefixCandidatesFor(gameId, {
+    customWinePrefix: profile?.customWinePrefix,
+    defaultPrefix: settings.defaultPrefix,
+    defaultPrefixBaseDir: settings.defaultPrefixBaseDir,
+    defaultBase: defaultPrefixBase,
+  });
+});
 
 /**
  * True when a launch should go through Wine/Proton: Linux, and either the

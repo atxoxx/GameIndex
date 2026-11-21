@@ -19,6 +19,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { mangohudLogDir } from "../../lib/mangohud";
+
+export { mangohudLogDir, safeGameFolder } from "../../lib/mangohud";
 
 export interface MangohudReading {
   fps: number | null;
@@ -91,19 +94,6 @@ function listDirs(root: string): string[] {
   } catch {
     return [];
   }
-}
-
-/** Sanitize a game id for use as a directory name. */
-export function safeGameFolder(gameId: string): string {
-  return gameId.replace(/[^a-zA-Z0-9._-]/g, "_");
-}
-
-/** Directory the compatibility launcher writes this game's MangoHud CSV to. */
-export function mangohudLogDir(gameId?: string): string {
-  const dataHome =
-    process.env.XDG_DATA_HOME?.trim() || path.join(os.homedir(), ".local", "share");
-  const root = path.join(dataHome, "MangoHud", "GameIndex");
-  return gameId ? path.join(root, safeGameFolder(gameId)) : root;
 }
 
 function mangohudRoot(): string {

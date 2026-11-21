@@ -8,12 +8,13 @@
  *   4. backend commands (real implementations, then stubs for the rest)
  *   5. windows (boot splash + main window)
  */
-import { BrowserWindow, app, dialog, net, shell } from "electron";
+import { BrowserWindow, app, dialog, shell } from "electron";
 import { installAssetProtocol, registerAssetScheme } from "./assetProtocol";
 import { emit, registerCommand, registerIpcHandlers } from "./ipc";
 import { markQuitting } from "./quitState";
 import { createSurfaces, getSurfaces } from "./surfaces";
-import { readTelemetry, shutdownTelemetry, startTelemetry, telemetryDiagnostics } from "./features/telemetry";
+import { shutdownTelemetry } from "./features/telemetry";
+import { registerDevProbes } from "./devProbes";
 import { allowMainWindowClose } from "./surfaces/mainWindow";
 import { isAuthWindowContents, isAuthWindowCreationInProgress, cleanChromeUserAgent } from "./surfaces/authWindow";
 import { registerCommandHandlers } from "./commands";
@@ -60,66 +61,10 @@ if (!singleInstance) {
       // renderer only decides what to advertise.
       startDiscordPresence();
 
-      // Internal helpers that are not part of the migrated command list.
+      // Internal helper used by the preload shim in every build.
       registerCommand("__app_version", () => app.getVersion(), { override: true });
-      // Diagnostics probe used by the smoke harness: shows what the telemetry
-      // sources currently report (`GI_SMOKE_COMMANDS|__telemetry_readout`).
-      registerCommand(
-        "__telemetry_readout",
-        (args) => {
-          const exePath = typeof args.exePath === "string" ? args.exePath : "";
-          const pid = Number(args.pid ?? 0) || 0;
-          const gameId = typeof args.gameId === "string" ? args.gameId : undefined;
-          startTelemetry();
-          return {
-            ...readTelemetry(exePath, pid, gameId),
-            diagnostics: telemetryDiagnostics(),
-          };
-        },
-        { override: true },
-      );
-      registerCommand(
-        "__app_paths",
-        () => ({
-          userData: app.getPath("userData"),
-          appData: app.getPath("appData"),
-          documents: app.getPath("documents"),
-          pictures: app.getPath("pictures"),
-          videos: app.getPath("videos"),
-        }),
-        { override: true },
-      );
-
-      // Smoke-harness helper: verify that the giasset:// protocol really serves
-      // a stored artwork file (the renderer-side URL rewriting is only half).
-      registerCommand(
-        "__asset_probe",
-        async (args) => {
-          const url = String(args.url ?? "");
-          const response = await net.fetch(url);
-          const buffer = await response.arrayBuffer();
-          return {
-            status: response.status,
-            bytes: buffer.byteLength,
-            type: response.headers.get("content-type"),
-          };
-        },
-        { override: true },
-      );
-
-      // Packaging check: proves a runtime dependency really loads from the
-      // asar (dynamic ESM imports such as webtorrent / parse-torrent are easy
-      // to break with a `files` filter).
-      registerCommand(
-        "__module_probe",
-        async (args) => {
-          const name = String(args.name ?? "");
-          if (!name) throw new Error("__module_probe expects a module name");
-          const loaded = (await import(name)) as Record<string, unknown>;
-          return { module: name, exports: Object.keys(loaded).slice(0, 24) };
-        },
-        { override: true },
-      );
+      // Debug/smoke probes live in their own gated registrar (devProbes.ts).
+      registerDevProbes();
 
       await createSurfaces();
       registerCommandHandlers();
@@ -151,6 +96,7 @@ app.on("window-all-closed", () => {
   try {
     keepRunning = getSurfaces().shouldKeepRunningInTray();
   } catch {
+    // Surfaces are not constructed yet during a very early quit: expected.
     keepRunning = false;
   }
   if (!keepRunning) app.quit();
@@ -161,7 +107,7 @@ app.on("activate", () => {
     try {
       getSurfaces().revealMainWindow();
     } catch {
-      /* ignore */
+      // Expected while the app is still booting or already quitting.
     }
   }
 });

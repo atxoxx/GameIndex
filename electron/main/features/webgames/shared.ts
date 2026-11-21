@@ -5,11 +5,10 @@
  * same treatment: one request at a time per host with a polite gap, a disk
  * cache with a TTL and stale-on-error, and a normalised error message.
  */
-import { httpText } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpText } from "../../lib/http";
 import { cached } from "../extras/cache";
 
-export const WEB_GAME_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+export const WEB_GAME_UA = DEFAULT_USER_AGENT;
 
 /** Published TTLs so a tab switch never becomes a scrape storm. */
 export const WEB_GAME_TTL = {

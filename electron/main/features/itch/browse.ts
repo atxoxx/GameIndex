@@ -9,7 +9,7 @@
  * small gap: itch answers bursts with 403/429, and the cache is what keeps a
  * tab switch from turning into a scrape storm.
  */
-import { httpText } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpText } from "../../lib/http";
 import { cached, EXTRA_TTL } from "../extras/cache";
 import { betaCookies } from "../integrations/betaAuth";
 import type {
@@ -36,8 +36,7 @@ import {
 const PAGE_SIZE = 36;
 /** Gap between itch requests, so a page of parallel calls stays polite. */
 const REQUEST_GAP_MS = 320;
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+const USER_AGENT = DEFAULT_USER_AGENT;
 
 // ── Request scheduling ─────────────────────────────────────────────────
 

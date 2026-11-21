@@ -11,7 +11,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import path from "node:path";
+import { walk } from "../../lib/fsWalk";
 import { listEmulators } from "./store";
 import type {
   BiosBoardEntry,
@@ -99,29 +99,21 @@ export function biosRequirementsFor(platform: string): BiosRequirement[] {
   });
 }
 
-/** Case-insensitive recursive lookup, two levels deep (BIOS folders are flat). */
+/** Case-insensitive recursive lookup, three levels deep (BIOS folders are flat). */
 async function findBiosFile(root: string, target: string): Promise<string | null> {
   const wanted = target.toLowerCase();
-  const walk = async (dir: string, depth: number): Promise<string | null> => {
-    if (depth > 2) return null;
-    let entries: fs.Dirent[];
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
-      return null;
-    }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        const hit = await walk(full, depth + 1);
-        if (hit) return hit;
-      } else if (entry.name.toLowerCase() === wanted) {
-        return full;
+  let found: string | null = null;
+  await walk(root, {
+    maxDepth: 3,
+    onEntry: (entry) => {
+      if (entry.isFile && entry.name.toLowerCase() === wanted) {
+        found = entry.path;
+        return "stop";
       }
-    }
-    return null;
-  };
-  return walk(root, 0);
+      return "continue";
+    },
+  });
+  return found;
 }
 
 async function sha1File(file: string): Promise<string | null> {

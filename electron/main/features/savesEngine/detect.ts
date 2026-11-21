@@ -20,7 +20,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Game } from "../../../../src/types/game";
-import { compatibilityPrefixCandidates } from "../compatibility/launch";
+import { walkSync } from "../../lib/fsWalk";
+import { compatibilityPrefixCandidates } from "../_shared/compatContracts";
 import { lookupCurated, normalizeName } from "./registry";
 import type { DetectedLocation } from "./types";
 
@@ -227,28 +228,19 @@ function scanChildrenForNames(
   maxDepth: number,
   collector: LocationCollector,
 ): void {
-  const walk = (current: string, depth: number): void => {
-    if (depth > maxDepth) return;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(current, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
-      if (!entry.isDirectory()) continue;
-      const target = path.join(current, entry.name);
+  // Shared walker: only directories are interesting, symlinks are skipped,
+  // and a matching folder is collected but not descended into.
+  walkSync(dir, {
+    maxDepth,
+    filter: (entry) => entry.isDirectory && !entry.isSymbolicLink,
+    onEntry: (entry) => {
       if (variants.has(normalizeName(entry.name))) {
-        collector.add(target, entry.name, "dir", "heuristic");
-        continue;
+        collector.add(entry.path, entry.name, "dir", "heuristic");
+        return "skip";
       }
-      // Only descend one extra level — `My Games/<Game>` and
-      // `LocalLow/<Company>/<Game>` are the useful shapes.
-      walk(target, depth + 1);
-    }
-  };
-  walk(dir, 1);
+      return "continue";
+    },
+  });
 }
 
 /** Probe a Proton / Wine prefix for the game's folders. */

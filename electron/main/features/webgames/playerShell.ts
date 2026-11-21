@@ -34,7 +34,9 @@ export function volumeScript(level: number): string {
     try {
       media.volume = LEVEL;
       media.muted = LEVEL === 0;
-    } catch {}
+    } catch {
+      // Some pages expose read-only media elements; volume is best-effort.
+    }
   };
 
   if (!window[HOOK]) {
@@ -74,7 +76,9 @@ export function volumeScript(level: number): string {
         if (destination === this.context.destination) {
           return connect.call(this, gainFor(this.context), ...rest);
         }
-      } catch {}
+      } catch {
+        // A node without a usable AudioContext still connects normally.
+      }
       return connect.call(this, destination, ...rest);
     };
 
@@ -93,7 +97,9 @@ export function volumeScript(level: number): string {
     try {
       if (!ctx.__giMasterGain) gainFor(ctx);
       ctx.__giMasterGain.gain.value = LEVEL;
-    } catch {}
+    } catch {
+      // A context closed by the page between collection and apply is expected.
+    }
   }
 })();`;
 }
@@ -182,14 +188,24 @@ export function playerShellHtml(): string {
   const volumeScript = ${volumeScript.toString()};
 
   function applyVolume() {
-    try { localStorage.setItem(KEY, String(volume)); } catch {}
+    // Storage and webview audio APIs may be unavailable in a sandboxed page;
+    // every one of these is best-effort and must not break the control bar.
+    try { localStorage.setItem(KEY, String(volume)); } catch {
+      // private mode / storage disabled
+    }
     level.value = String(Math.round(volume * 100));
     mute.textContent = volume > 0 ? "🔊" : "🔇";
-    try { view.setAudioMuted(volume === 0); } catch {}
+    try { view.setAudioMuted(volume === 0); } catch {
+      // webview API not present yet
+    }
     try {
       // Idempotent: the injected function re-applies the new level.
-      view.executeJavaScript(volumeScript(volume)).catch(() => {});
-    } catch {}
+      view.executeJavaScript(volumeScript(volume)).catch(() => {
+        // the page navigated before the script ran
+      });
+    } catch {
+      // webview not ready yet
+    }
   }
 
   view.addEventListener("dom-ready", () => {

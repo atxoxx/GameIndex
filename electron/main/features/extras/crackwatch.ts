@@ -16,7 +16,7 @@
  */
 import crypto from "node:crypto";
 
-import { httpText } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpText } from "../../lib/http";
 import { cacheLookup, cacheStore, EXTRA_TTL } from "./cache";
 
 export interface CrackWatchStatus {
@@ -32,8 +32,7 @@ type LookupOutcome =
   | { kind: "unavailable" };
 
 const SITE = "https://gamestatus.info";
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const USER_AGENT = DEFAULT_USER_AGENT;
 
 function deaccent(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");

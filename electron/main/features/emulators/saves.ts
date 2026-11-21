@@ -17,8 +17,10 @@
  *    before it overwrites anything;
  *  • every filesystem step is async with a bounded walk.
  */
+import type { Stats } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { walk } from "../../lib/fsWalk";
 import { userDataPath } from "../../lib/paths";
 import { getGame } from "../../state/libraryStore";
 import type { Game } from "../../../../src/types/game";
@@ -135,41 +137,32 @@ async function collectSaveFiles(folder: string, game: Game): Promise<CollectedSa
   const romKey = game.romPath ? path.resolve(game.romPath).toLowerCase() : null;
   const out: CollectedSave[] = [];
 
-  const walk = async (dir: string, depth: number): Promise<void> => {
-    if (depth > MAX_SAVE_DEPTH || out.length >= MAX_SAVE_FILES) return;
-    let entries;
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (out.length >= MAX_SAVE_FILES) return;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full, depth + 1);
-        continue;
-      }
+  // Three levels, stem-prefixed files only, newest-first sort below. The cap
+  // uses the walker's early-exit so a runaway folder cannot allocate forever.
+  await walk(folder, {
+    maxDepth: MAX_SAVE_DEPTH + 1,
+    onEntry: async (entry) => {
+      if (out.length >= MAX_SAVE_FILES) return "stop";
+      if (!entry.isFile) return "continue";
       const lower = entry.name.toLowerCase();
-      if (!lower.startsWith(stem)) continue;
-      if (romKey && path.resolve(full).toLowerCase() === romKey) continue;
-      let stat;
+      if (!lower.startsWith(stem)) return "continue";
+      if (romKey && path.resolve(entry.path).toLowerCase() === romKey) return "continue";
+      let stat: Stats;
       try {
-        stat = await fsp.stat(full);
+        stat = await fsp.stat(entry.path);
       } catch {
-        continue;
+        return "continue";
       }
       out.push({
-        absolutePath: full,
-        relativePath: path.relative(folder, full).replace(/\\/g, "/"),
+        absolutePath: entry.path,
+        relativePath: path.relative(folder, entry.path).replace(/\\/g, "/"),
         name: entry.name,
         sizeBytes: stat.size,
         modifiedAtMs: Math.floor(stat.mtimeMs),
       });
-    }
-  };
-
-  await walk(folder, 0);
+      return "continue";
+    },
+  });
   out.sort((left, right) => right.modifiedAtMs - left.modifiedAtMs);
   return out;
 }

@@ -11,7 +11,7 @@
  *  - Real-Debrid: Bearer auth + form bodies.
  *  - Premiumize: `apikey` query parameter, tolerant transfer/folder shapes.
  */
-import { DEFAULT_USER_AGENT } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpRaw } from "../../lib/http";
 import { btihFromMagnet } from "./util";
 import type {
   DebridFileEntry,
@@ -69,12 +69,15 @@ async function requestJson<T>(url: string, options: RequestOptions = {}): Promis
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);
   try {
-    const response = await fetch(url, {
+    // Raw mode keeps the native AbortError below while still going through the
+    // shared UA / cookie / timeout plumbing in lib/http.ts.
+    const response = await httpRaw(url, {
       method: options.method ?? "GET",
       headers: { ...JSON_HEADERS, ...options.headers },
       body: options.body,
       redirect: "follow",
       signal: controller.signal,
+      timeoutMs: options.timeoutMs ?? 30_000,
     });
     const text = await response.text();
     if (!response.ok) {

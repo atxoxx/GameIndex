@@ -16,10 +16,8 @@
 import { app, BrowserWindow, type DownloadItem } from "electron";
 
 import { emit, setWindowLabel } from "../../ipc";
-import { downloadCommands } from "../../commands/downloads";
-
-const RESOLVER_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+import { DEFAULT_USER_AGENT } from "../../lib/http";
+import { getDownloadManager } from "../downloads/manager";
 
 export interface ResolverSessionStarted {
   sessionId: string;
@@ -87,6 +85,7 @@ export function isDownloadableUrl(url: string): boolean {
   try {
     parsed = new URL(trimmed);
   } catch {
+    // Not a URL at all (a plain search term, for example): expected.
     return false;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
@@ -101,7 +100,7 @@ function filenameFromUrl(url: string, fallback: string): string {
     const last = decodeURIComponent(path.split("/").filter(Boolean).pop() ?? "");
     if (last) return last;
   } catch {
-    /* magnet / malformed */
+    // Magnet links and malformed URLs have no pathname: expected fallback.
   }
   return fallback;
 }
@@ -133,22 +132,30 @@ async function queueDownload(
 ): Promise<void> {
   const id = `resolver-${sessionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const savePath = options.savePath || app.getPath("downloads");
-  const args = {
-    id,
-    url,
-    savePath,
-    gameId: options.gameId,
-    sourceName: options.sourceName,
-    autoExtract: options.autoExtract,
-    referer,
-  };
-  const ctx = { window: null, sender: null };
+  // Talk to the download feature directly instead of the command layer: a
+  // feature importing `commands/*` inverted the main-process dependency graph.
+  const manager = getDownloadManager();
 
   try {
     if (url.startsWith("magnet:")) {
-      await downloadCommands.torrent_add({ ...args, magnetUri: url }, ctx);
+      await manager.createTorrent({
+        magnetUri: url,
+        savePath,
+        gameId: options.gameId,
+        sourceName: options.sourceName,
+        autoExtract: options.autoExtract,
+        referer,
+      });
     } else {
-      await downloadCommands.direct_download_start(args, ctx);
+      await manager.createDirect({
+        id,
+        url,
+        savePath,
+        gameId: options.gameId,
+        sourceName: options.sourceName,
+        autoExtract: options.autoExtract,
+        referer,
+      });
     }
   } catch (error) {
     console.error("[resolver] failed to queue download:", error);
@@ -236,7 +243,7 @@ export async function openDownloadResolver(args: {
   setWindowLabel(window, `download-resolver:${sessionId}`);
   sessions.set(sessionId, window);
 
-  window.webContents.setUserAgent(RESOLVER_UA);
+  window.webContents.setUserAgent(DEFAULT_USER_AGENT);
   const parts = { count: 0 };
   let lastPageUrl = url;
 
