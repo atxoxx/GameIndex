@@ -1,397 +1,320 @@
 # Project knowledge
 
-> **Native layer: Electron (converted from Tauri).** The Rust backend was removed
-> in the Electron port. Sections below that describe `src-tauri/`, `cargo`,
-> SQLite pools or Rust modules are **historical** and describe the reference
-> implementation the Electron handlers were ported from. Current architecture:
+> **Current native layer: Electron.** The Tauri/Rust backend was removed in the
+> 2.5.0 port. This document describes the app as it exists on `main` today:
 > `electron/main` (main process + command registry), `electron/preload`
-> (`window.__giBridge`), `src/shims` (`@tauri-apps/*` compatibility layer).
-> See `electron/main/commands/PORTING.md` for per-command status.
-
-This file gives contributors and AI coding agents context about the project: goals, commands, conventions, and gotchas.
+> (`window.__giBridge`), and `src/shims` (the `@tauri-apps/*` compatibility
+> layer the React renderer still calls). Everything after
+> [Historical: Tauri/Rust reference](#historical-taurirus-reference-behavioral-parity-only)
+> is preserved background, not a description of the running app.
+>
+> For the command-level status of the port, see
+> [`electron/main/commands/PORTING.md`](./electron/main/commands/PORTING.md).
+> For the shared backend rulebook, see
+> [`electron/main/ARCHITECTURE.md`](./electron/main/ARCHITECTURE.md).
 
 ## Quickstart
-- **Stack:** Electron (Node/TypeScript main + preload) + React 19 + TypeScript (Vite). Bundler: electron-vite / Vite 7. Dev port: `1420`.
-- **Setup:** `npm install`
-- **Dev:** `npm run dev:electron` - starts Vite at `localhost:1420` and the native window.
-- **Build:** `npm run build` - bundles main, preload and renderer into `out/`. `npm run dist` packages an installer via electron-builder.
-- **Typecheck:** `npx tsc --noEmit` (covers `src/` and `electron/`).
-- **Tests:** `npm test` (`vitest run`) - frontend unit tests (filters, Steam integration, units, color, game utils).
-- **Lint:** `npm run lint` (ESLint, `--max-warnings 0`). i18n key parity: `npm run audit:i18n`.
-- **Frontend-only (no Tauri shell):** `npm run dev` — useful for UI iteration; Tauri-injected APIs will be stubbed.
+
+| Task | Command |
+| --- | --- |
+| Install | `npm install` (postinstall runs `scripts/ensure-electron.mjs`) |
+| Develop the desktop app | `npm run dev:electron` — electron-vite dev server, window at `localhost:1420` |
+| Develop UI only | `npm run dev` — renderer/Vite without the Electron shell; native APIs are shimmed/stubbed |
+| Build bundles | `npm run build` → `out/main`, `out/preload`, `out/renderer` |
+| Package installers | `npm run dist:win` / `npm run dist:linux` (uses electron-builder) |
+| Typecheck | `npm run typecheck` (strict, covers `src/` and `electron/`) |
+| Tests | `npm test` (Vitest), `npm run test:watch` |
+| Lint | `npm run lint` (ESLint, `--max-warnings 0`), `npm run lint:plugins` |
+| i18n parity | `npm run audit:i18n` |
+| Command catalogs | `node scripts/generate-command-catalog.mjs --write` (see below) |
+
+Baked API keys are read from `.env` at build time by `electron.vite.config.ts`
+and exposed to the main bundle as `__GI_BAKED_ENV__`; `process.env` wins in CI.
+Missing keys never crash the app — the affected command fails with a message
+naming the variable.
 
 ## Architecture
 
-### Tauri window
-- Frameless window configured in `src-tauri/tauri.conf.json` — `decorations: false`, min 900×600. Custom in-app `WindowControls` (min / max / close) live under `src/components/WindowControls.tsx`. Title bar is the `TopNav`.
-- **Tray icon** (`src-tauri/src/tray.rs`): right-click menu with a live status line, green-dot variant while a game is running; left-click re-shows the window. Close-to-tray / minimize-on-launch / restore-on-last-exit are launcher settings.
-- **Autostart:** `tauri-plugin-autostart` (LaunchAgent on macOS, `HKCU\...\Run` on Windows, `.desktop` on Linux) — `set_autostart_enabled` / `is_autostart_enabled`.
-- **Updater:** the Electron build uses `electron-updater` (`electron/main/features/updater/`) for NSIS and AppImage installs, and a portable path for the Windows `.exe`. `updater_install_info` classifies the running build (`nsis`, `appimage`, `deb`, `portable`, `dev`, `unsupported`); NSIS/AppImage read the `app-update.yml` feed and the `latest*.yml` attached to a published `v*-electron` release, while portable resolves the newest published release's `_portable.exe` asset from the GitHub API (sha256 from the asset digest), stages it, and swaps it via a generated `apply-gameindex-update.cmd`. The renderer still talks to the old plugin shape (`app-update.yml`, portable `platforms[target]` manifest) through `src/shims/tauri-plugin-updater.ts`, so `UpdateContext` is unchanged. Draft or prerelease releases are ignored; publishing the versioned release is what makes an update visible.
-- **Release history:** the updater section's "Release History" button opens `ChangelogModal` (`src/components/ui/ChangelogModal.tsx` + `src/utils/releaseNotes.ts`), which fetches `https://api.github.com/repos/atxoxx/GameIndex/releases?per_page=100` (direct fetch first, Rust `fetch_url` fallback under Tauri), filters drafts, parses Markdown bodies, and badges Latest / Pre-release / Installed reports. `ReleaseNotesView.tsx` is the shared renderer (also used by `UpdateModal`): it parses each bullet's conventional-commit type/scope/hash into labelled, collapsible category sections (feat/fix/perf/…, with icons and counts), lifts a leading `info:` note out as a highlighted callout, and renders inline links/code/bold.
-- **Launch splash:** the splash renders in its own always-on-top frameless `launch-splash` window (`src-tauri/src/launch_splash.rs`), so it survives minimize-on-launch hiding the main window. `SplashContext.open()` invokes `open_launch_splash` **before** `launch_game`; `LaunchSplashBridge` mirrors record status changes and closes it on exit. `open_launch_splash` must stay `async` — a sync version deadlocks WebView2 on Windows (wry#583: window creation inside `WebMessageReceived`). The inline `<Splashscreen />` inside `SplashProvider` (z-index 9500) is the fallback when window creation fails.
-- **Game-detail popout:** `src-tauri/src/game_window.rs` (`open_game_detail_window`) owns one reusable frameless `game-detail` window at `index.html?window=detail&route=…`; asking for another game focuses it and emits `game-detail:navigate`. `src/components/GameDetailWindow.tsx` mounts the detail pages under a `MemoryRouter` with the app's providers but none of the shell bridges (`BigScreenProvider` runs `headless`), and the page's back link is hidden via the `hideBackLink` prop. Cards opt into the gesture through `data-game-detail-route` / `data-game-detail-title`: `GamePopoutBridge` handles middle-click, `AppContextMenu` prepends *Open in New Window* on surfaces without their own menu.
+### Three processes, one bridge
 
-### Frontend (`src/`)
-- **Router:** React Router v7 with `HashRouter` in `src/main.tsx` (required — Tauri ships `file://` in production). Routes are declared once in **`src/bigscreen/registry.tsx`** (`BIGSCREEN_ROUTE_PAIRS`) and rendered through `<ShellSwitch>` — every desktop page is a `React.lazy` chunk, and big-screen routes swap to controller-first variants when Big Screen is active. `App.tsx` remains the provider/layout composition root; do not add a second routing strategy.
-- **Layout:** `App.tsx` wraps `ThemeProvider > LanguageProvider > ToastProvider > UpdateProvider > SplashProvider > GameProvider > ActivityProvider > AchievementProvider > DensityProvider > LibraryFilterProvider > WishlistProvider > SourceProvider > DownloadProvider > SettingsProvider > SessionNotesProvider > SteamGridDbProvider > CrackWatchProvider > PriceProvider > BigScreenProvider > PresenceProvider`. The shell renders `TopNav`, `Sidebar`, and `MainContent` via nested routes. The splash normally lives in its own `launch-splash` window (see "Launch splash" above); the inline `<Splashscreen />` inside `SplashProvider` at z-index 9500 is only the fallback. `BigScreenLayout` is lazy-loaded (heavy controller shell). `AdaptiveThemeSync` + `GameAccentSync` mount inside `PresenceProvider`; `SidebarCollapseProvider` wraps the shell and `GamepadProvider` is enabled only while Big Screen is active.
-- **Pages (`src/pages/`)** — desktop pages, each its own lazy chunk:
-  - `HomePage` (`/home`) — dashboard landing with widgets + spotlight carousel.
-  - `LibraryPage` (`/library`, `/library/:gameId` → `GamePage`) — main library grid + game detail.
-  - `GamePage` — rich detail view with hero, metadata, reviews, achievements, screenshots, web links (native webview preview), a **DLC/Add-ons** tab, an interactive **Map** tab, live player count, force-close, a per-game **Notes** workspace (`src/components/game/notes/`), and (on Linux) a Wine-log viewer plus a per-game Proton/Wine tab inside `EditGameModal`.
-  - `StorePage` (`/store`) + `StoreGameDetail` (`/store/:gameSlug`) — IGDB-backed catalog with rails, search 2.0, ownership badges, detail news tab, and a side-by-side compare tray/modal (up to 4 games).
-  - `WishlistPage` (`/wishlist`), `NewsPage` (`/news`), `DealsPage` (`/deals` → `src/pages/deals/DealsPage`) — discovery surfaces.
-  - `ActivityPage` (`/activity`) — Overview / Sessions / Performance / Year in Review, with one URL-backed scope strip (range incl. custom, source, game), saved views, a weekly goal, a live “playing now” strip, a session drawer and a shareable recap card. Shared kit lives in `src/components/activity/`; page views in `src/pages/activity/`.
-  - `AchievementsPage` (`/achievements`), `DownloadsPage` (`/downloads`), `StoragePage` (`/storage`).
-  - `CommunityPage` (`/community`), `FriendsPage` (`/friends`).
-  - `EmulatorsPage` (`/emulators`) — multi-system emulator catalog, ROM management, executable launcher, `EmulatorEditorModal`, downloadable emulator installs.
-  - `ModsPage` (`/mods`) — dual-pane manager for Steam Workshop & Nexus Mods with bulk actions and stat cards.
-  - `SettingsPage` (`/settings`, `/settings/:tab`) — catalog-driven tabs in order: **General, Appearance, Interface, Hardware, Integrations, Discord, Downloads, Plugins, Launcher, Privacy & Data, Backup, Saves, Diagnostics, Proton/Wine** (the last is hidden unless `showFullLinuxUi`). `settingsCatalog.tsx` is the single source of truth for tab order, sidebar groups, jump bar and search index. `InterfaceTab` includes drag-and-drop top-nav tab ordering (`gamelib.navbar_tab_order` in localStorage) with per-item visibility; `BackupTab` drives the NDJSON backup/restore flow; `SavesTab` holds the Save Backups master toggle and storage/maintenance settings; `DiagnosticsTab` previews, copies, exports and clears crash reports plus the system report (see "Crash diagnostics"); `CompatibilityTab` is the global Proton/Wine settings surface. Integrations cover Steam, Epic, GOG, Humble, Rockstar, Uplay.
-  - `DocsPage` (`/docs`) — in-app user guide. `src/components/docs/docsData.ts` defines the section model (`DOC_CATEGORIES` → `ALL_SUBCATEGORIES`: order, icons, keywords, related links) with English fallback bodies; the displayed article text comes from the per-locale `docs.*` packs in `src/i18n/docs/docs*.ts` (loaded on demand via `ensureDocsLoaded()`, split out of the base dictionaries so the guide payload only loads with the Docs pages). Add or reorder a section in `DOC_CATEGORIES`, then add its `docs.<id>.title` / `docs.<id>.body` to every locale pack (the audit checks pack parity). The markdown-ish parser lives in `src/components/docs/docsContent.tsx` and is shared with `BigScreenDocsPage`; desktop and Big Screen both follow `DOC_CATEGORIES`.
-  - Default redirect on `/` → `LandingRedirect` (`/library`).
-- **Components (`src/components/`)** - grouped by area: `game/` (incl. `EditGameModal`, `WineLogsModal`, `SteamFeaturesCard`, `GameRelationsCard`, `dlc/`, `map/`, `tabs/`, `notes/`, `BigScreenHeroBackground`, ...), `library/`, `store/` (incl. `StoreCompareModal` / `StoreCompareTray` + `storeCompare.ts`, `BigScreenStore`), `downloads/`, `download-modal/`, `news/`, `activity/`, `reviews/` (summary rail, filter popover, review rows, saved quotes), `filters/`, `sidebar/`, `charts/`, `bigscreen/`, `deals/`, `command-palette/`, `hero/`, `weblinks/` (link hub + preview browser), `webview/` (shared `WebviewControls` toolbar for embedded previews), `mods/`, `emulators/`, `achievements/` (+ `tab/` for the per-game workspace), `ui/` (`Card`, `Button`, `Badge`, `KpiTile`, `MultiSelectDropdown`, `TagInput`, `Skeleton`, `Tooltip`, `ConfirmModal`, `PageHeader`, `DetailDrawer`, `UpdateModal`, `ChangelogModal`, `ReleaseNotesView`), plus top-level `SteamStatsPopoverShell` used by the player-count popovers.
-- **Contexts (`src/context/`)** — providers per cross-cutting concern: `GameContext` (library CRUD / launch; split into `context/game/*` hooks: `useLaunch`, `usePersistence`, `useSessions`, `useWatcherIndex`, `useEnrich`), `ActivityContext`, `AchievementContext` (multi-source), `WishlistContext`, `DownloadContext` (concurrent downloads + seeding + speed limits), `SourceContext` (download sources), `SplashContext`, `ToastContext`, `ThemeContext` (light/dark + accent family), `LanguageContext` (i18n), `DensityContext`, `SettingsContext` (incl. navbar tab order + Linux support level), `SessionNotesContext`, `SidebarCollapseContext`, `LibraryFilterContext`, `SteamGridDbContext` (batched SGDB art lookups), `CrackWatchContext` / `PriceContext` (batched lookups), `PresenceContext`, `UpdateContext`, `BigScreenContext`. `GameSelectorsContext` exists but is currently unreferenced. `OverlayContext` (`src/context/OverlayContext.tsx`) is a **separate-window** provider: the in-game HUD loads `index.html?window=overlay`, which mounts a reduced provider tree + `OverlayContext` instead of the full app (see "In-game overlay & capture").
-- **Hooks (`src/hooks/`)** — extracted filters/store-cache/player-count/steam helpers (`useLibraryFilters`, `useStoreGames`, `useStoreCatalogue`, `useStoreCache`, `useProgressiveImages`, `useSteamGameStats`, `useSteamPlayerCount`, `useSteamPlayerHistory`, `useSteamAppId`, `useNewsFeeds`, `useWishlist`, `useHiddenGames`, `useFilterPresets`, `useDiscordPresence`, `useTrayNavigation`, `useTrayStrings`, `useFriends*`, `useGameMods`, `useDownloadCoverArt`, `useBandwidthHistory`, `useSizeUnit` / `useSpeedUnit`, `useViewDensity`, `usePersistedState` (validated, cross-tab localStorage view toggles), `useGameAccent`, `useGameBackdropArt`, `useGameUpdateCheck`, `useGameNotes`, `useGamepad` + `useFocusable` (Big Screen), `useLibraryIndex`, `useRecentlyViewed`, `useAppVersion`, `useSourceAvailabilityCache`, …).
-- **Types (`src/types/`)** — hand-written TypeScript types mirroring the Rust serde models: `game.ts`, `steam.ts`, `gog.ts`, `epic.ts`, `humble.ts`, `rockstar.ts`, `uplay.ts`, `source.ts`, `download.ts`, `deals.ts`, `plugins.ts`, `mods.ts`, `emulator.ts`, `steamgriddb.ts`.
-- **Styles (`src/styles/`, `src/*.css`)** — co-located CSS files. `App.css` is a thin barrel of `@import`s that wires up the per-feature stylesheets in cascade order. All theme colors go through CSS custom properties: the base `:root` dark palette lives in `styles/theme.css`, alternate palettes (`[data-theme="light"]`, nord, cyberpunk, aurora, …) live in `styles/themes.css`, and a global **accent family** (`--accent*`) drives the game palette. **Never hardcode hex/rgb values** — use `var(--…)`. Page-specific styles are scoped to their page/container to avoid cross-surface regressions.
+```
+renderer (React, src/)          preload (isolated world)         main (Node, Electron)
+  invoke("cmd", args)  ──▶  window.__giBridge.invoke  ──▶  gi:invoke  ──▶  commands registry
+  listen("event", fn)  ◀──  gi:event fan-out            ◀──  emit(...)  ◀──  backend features
+```
 
-### Backend (`src-tauri/src/`)
-- **Entry point:** `lib.rs::run()` — the header, module decls, plugin registration, and `generate_handler!` command registry. `main.rs` simply calls `gameindex_lib::run()`. The old 4700-line monolithic lib.rs was split into domain modules (no behavior change): `games.rs`, `emulation.rs`, `launcher.rs`, `media.rs`, `store.rs`, `sessions.rs`, `steam_stats.rs`, `system.rs`, `webview.rs`, `friends.rs`.
-- **Modules:** `game_scraper`, `game_watcher` (WMI process polling + session lifecycle; Wine/Proton-aware on Linux), `steam_game_watcher`, `gpu_detector` (nvidia-smi / sysfs VRAM + selected-GPU monitoring), `mahm_reader` / `rtss_reader` (MSI Afterburner / RivaTuner shared memory for in-game FPS/frametime overlays), `metrics_collector` (MangoHud CSV + GameScope stats FIFO readers on Linux), `source_manager` (local FTS5 download index), `store_checker` (ownership), `downloads/` (see below), `achievements` + `local_achievements` + `achievement_watcher` + `manual_links` + `retro` (multi-source achievements), `map_sources` (multi-provider game-map lookup), `crackwatch`, `deals` (Game Pass / ITAD / giveaways / playtesters), `price`, `protondb`, `size`, `config`, `tray`, `updater`, `system_screenshots`, `emulator_install`, `roms` (ROM identify/scrape/saves/launch plans), `mods/` (`detect.rs` + `nexus.rs`), `plugins/` (sandboxed JS search plugins), `steamgriddb` (art assets), `webview` (embedded preview webviews - see "Embedded web previews"), `compatibility` (Proton/Wine - see below), `game_versions` (installed version detection), `backup` + `backup_raw` (NDJSON backup/restore), `discord_presence`, `saves/` (per-game save detection + snapshot engine), `crashlog` (crash capture - see "Crash diagnostics"), `library_health` (Storage health-center filesystem checks), `storage_scan` (leftover install folders), `storage_history` (reclaim + footprint history).
-- **New since v1.5.0:** `overlay.rs` + `overlay/` (in-game HUD — see "In-game overlay & capture"), `overlay_detect.rs` (detects library games started outside GameIndex), `capture/` (native video recorder + replay buffer), `beta_stores/` (beta Battle.net/EA/Xbox/itch integrations), `vr.rs` (VR heuristics), `scan.rs` (shared rayon-parallel filesystem walking), `linux_desktop.rs` (display-server detection), `webkit_memory.rs` (WebKitGTK memory tuning). Three long single-file modules were split into directories (no behavior change): `game_watcher/`, `game_scraper/` (+ `game_scraper/reviews/`), `compatibility/`; `mods/` gained a `mods/sources/` subdirectory (see "Mods Discover").
-- **Side binary:** `src-tauri/src/bin/` is currently **empty** — do not assume anything about it; list the directory first.
-- **Per-store integrations (`src-tauri/src/steam/`, `gog/`, `epic/`, `humble/`, `rockstar/`, `uplay/`)** — each has `auth.rs` + `sync.rs` + `types.rs`:
-  - **Steam** uses a pasted **Web API key** + SteamID64 (Phase 5 model — the OpenID/WebView flow is gone). `steam/launch_options.rs` reads launch options from Steam config for the `steam://launch/<appid>/dialog` picker; `steam/launch_config.rs` reads/writes Wine/Proton flags into `localconfig.vdf` `LaunchOptions` (backup once to `<name>.gameindex.bak`, atomic replace, tracked via kv `steam.launchOptions.applied.<appid>`).
-  - **GOG** uses **OAuth2 WebView login + token exchange** — `gog_start_login` opens a WebView at `login.gog.com/auth?client_id=46899977096215655&layout=galaxy`, captures the auth `code` via an `on_navigation` callback (no JS probe), exchanges it at `auth.gog.com/token`, and persists tokens in the SQLite `kv_store` (NOT the keychain — `keyring`'s Windows backend silently fails on service names containing `/`). Sync builds a Bearer-authenticated client.
-  - **Epic** uses OAuth via stored refresh tokens.
-  - **Humble** — WebView login + purchases sync (`humble_get_settings` / `humble_save_settings`).
-  - **Rockstar** — registry scan of installed games; no cloud auth; `rockstar_launch_game` launches the client.
-  - **Uplay** — registry + product-cache scan; `uplay_launch_game` via `uplay://` protocol.
-- **Downloads (`src-tauri/src/downloads/`)** — `manager.rs` orchestrates **concurrent downloads (no single-active queue)** across direct HTTP, debrid, torrent, and browser-resolver paths:
-  - `http.rs` — direct HTTP/chunk downloader with resume.
-  - `debrid.rs` — Real-Debrid / AllDebrid / TorBox cache lookup + unrestrict.
-  - `torrent.rs` — `librqbit` (pinned to `9`, no HTTP API feature) torrent engine with seeding.
-  - `browser_resolver.rs` — captures downloads initiated in the embedded browser; `extract.rs` (post-download extraction), `persistence.rs` (state + history), `hosters.rs`, `types.rs`. Download history is durable and independent of active-download cleanup. The resolver hands every intercept to the normal direct/torrent engine with the live cookie jar attached, so a file started in the webview becomes a first-class GameIndex download. Three rules that must not regress: **never call `Webview::cookies()`/`cookies_for_url()` from a webview event handler** (on Windows it deadlocks — the handlers only enqueue a payload and the async session worker reads the jar); **only a real transfer is captured, never a landing page** (the injected script's `isDownloadUrl` deliberately excludes a path that merely says "download" — hijacking AnkerGames' `download-file/<hash>` before its Alpine handler appends the Turnstile token downloads the 403 page); and **a navigation carrying `cf-turnstile-response` is a download**: `on_navigation` cancels it before the request goes out and queues the URL, so the webview never burns the single-use token.
-  - `scheduler.rs` — persisted transfer scheduler stored in `kv_store` under `download_scheduler`: a fixed time-of-day window (with weekday toggles), per-rule bandwidth overrides, a max-concurrency cap, auto-start of queued items, pause-outside-window, and pause-while-a-game-runs. Also carries per-download one-shot `scheduledStartAt`, queue priority/retry, and seed ratio/time caps; the decision helpers are pure and unit-tested, with the async application in `manager.rs`.
-  - `diagnostics.rs` — backend engine + per-download health aggregation (`download_diagnostics` / `download_diagnostics_reset`); retained after the Downloads diagnostics UI tab was removed.
-- **Store install tracking (`src-tauri/src/store_installs/`)** — follows the downloads the store clients run themselves (install, update, repair) and normalizes them into one snapshot (`store-install-progress` event + `store_installs_list`). Steam reads `BytesToDownload` / `BytesDownloaded` / `BytesToStage` / `BytesStaged` plus `StateFlags` out of `appmanifest_<appid>.acf` (same parser as `steam_game_watcher::parse_appmanifest`); Epic reads `bIsIncompleteInstall` from `*.item` and measures the staging folder against `InstallSize`; on Linux Epic falls back to the tail of Heroic's `logs/heroic-*.log` (`Progress: NN.NN% (x/y GiB)`), the only trace Legendary leaves behind. Only apps already in `games` are reported (no Proton runtimes or redistributables), the poller idles at 45 s and drops to 2 s only while something is in flight, and a manifest is re-read only when its file stamp changed or that app is mid-transfer. None of this can pause or cancel a transfer — the only action offered is opening the store's own downloads page. `store-install-finished` drives the toast and the `installed` flip in `GameContext`; `src/hooks/useStoreInstalls.ts` holds the snapshot as a module-level store (`useSyncExternalStore`, no provider), read by the library card bar, the game hero button and the Downloads page section.
-- **SQLite storage layer (`src-tauri/src/db/`)** — see "Storage" section below.
+- **`src/` is the React 19 renderer.** It still imports `@tauri-apps/api/core`,
+  `@tauri-apps/api/event`, `@tauri-apps/api/window`, etc. Those imports are
+  rewritten by `tauriShimAliases` from `src/shims/alias.ts` in both
+  `electron.vite.config.ts` and `vite.config.ts`. The shims call the bridge; the
+  renderer must never import Electron directly.
+- **`electron/preload/index.ts` is the only privileged surface exposed to the
+  renderer.** It publishes `window.__giBridge` via `contextBridge` with:
+  `invoke`, `listen`, `emit`, `windowOp`, `dialog`, `shell`, `webviewOp`,
+  `onDragDrop`, `writeClipboardText`, `isElectron`, `windowInfo`. It also
+  publishes inert `__TAURI__` / `__TAURI_INTERNALS__` markers so existing
+  `"__TAURI__" in window` feature gates stay truthful. Errors are stripped of
+  Electron's `Error invoking remote method …` wrapper before they reach the UI.
+- **`electron/main/ipc.ts` is the single router.** One `gi:invoke` channel
+  carries every backend command into a flat `name → CommandHandler` map
+  (`registerCommand` / `registerCommands`, hashbang `__*` probes included).
+  Events flow back over `gi:event` with a single preload listener fanned out to
+  renderer subscriptions, avoiding Node's MaxListeners warning. Window verbs,
+  dialogs, shell operations, webview operations, clipboard and drag/drop paths
+  are separate `gi:*` channels handled in the same file / `surfaces/`.
 
-### Cross-cutting UI
-- **Launch flow:** `GameContext.launch(...)` → `invoke("launch_game", {...})` from Rust. Rust:
-  1. Runs optional pre-launch script (with admin flag, elevation-prompt-aware) then spawns the exe (Windows: `ShellExecuteExW` with `runas` if `ERROR_ELEVATION_REQUIRED`, else `std::process::Command`); supports launch args, run-as-admin, companion apps, and the Steam launch-option picker.
-  2. Registers a session with the shared `Arc<Mutex<GameWatcher>>` (from `state()`).
-  3. Starts a metrics collection channel (`metrics_collector::start_metrics_collection`) keyed to the new PID + GPU.
-  4. Background poller (`game_watcher::start_background_poll`, every 5s) detects exit via WMI on Windows (process-tree tracking for Wine/Proton on Linux) and writes one row to the `sessions` table before emitting the `game-exited` event. `steam_game_watcher` handles Steam-only games.
-  5. Minimize-on-launch hides the main window before spawning; the hide is undone by the last-session exit, a failed launch, the splash being dismissed early, or the untracked-launch watchdog (see the "Minimize-on-launch never strands the window" trap below).
-- **Session record per exit:** last_played bump + activity dashboard roll-up. Use `update_game_last_played` IPC, not `save_games`, for the hot path.
-- **Steam `open` flow:** when a Steam title has no local exe (e.g., synced only), Rust opens `steam://run/<appid>` via the opener plugin and registers a pending session that the poller activates when the matching process appears.
-- **Discord Rich Presence:** `discord_presence.rs` owns a background IPC thread (reconnect w/ retry) and maps `PresenceData` onto the full activity shape (activity type, member-list `statusDisplay`, clickable details/state URLs + art links, party size, two buttons, start/end timestamps). `useDiscordPresence` is the single owner of every state — it emits `discord-presence-update` events ("playing"/"browsing"/"downloading"/"stopped") in priority order and holds the session-start ref, so it can read the providers (achievements, Big Screen, downloads) that sit above the old session hook. The pure payload builders live in `context/game/discordPlayingPresence.ts` (playing card with achievement progress/unlock flash; the small badge is the game logo with a poster fallback — `discordGameLogo` derives a Steam CDN logo from the app id when no https logo is stored) and `hooks/discordPresenceBuild.ts` (browsing routes + download queue with ETA countdown). Since v1.6.0 the logo prefers the stored `logoSourceUrl` (schema v13) before the legacy https `logoUrl` and the Steam CDN fallback, and store *browsing* presence shows the store game's cover art (`PresenceContext.storeGameArt`). Per-option toggles (art, playtime, website/store buttons, achievements, extra details, browsing, downloads, member-list line) live in the Discord settings tab.
-- **Layout Studio previews (`src/pages/settings/layoutStudio/`)** — each page has a hand-built schematic preview (`<Page>PagePreview.tsx`, plus `DetailPagePreview` for `game`/`storeGame`) that must mirror the real page: same widget inventory in the same DOM order, same nesting, and the same visible controls. `INTERFACE_PAGES` in `context/interfaceLayout.ts` is that contract — a widget the page marks with `<PageWidget>` belongs in `items`, and a key with no host belongs out. When a page is rebuilt, update its preview in the same change: the previews do not import the real components (they would drag in providers and data fetching), so nothing else keeps them honest. Previews style themselves in co-located `<Page>PagePreview.css` files; the shared `LayoutStudio.css` owns the frame, shell and drag chrome. Nested widgets (wishlist/store `filters`, the detail `kpis` row) are drawn inside their host card rather than as their own row.
+### `src/shims/`
 
-## Storage (SQLite)
+`bridge.ts` resolves `window.__giBridge` and the runtime checks; `tauri-core.ts`
+implements `invoke`, `convertFileSrc` (→ the privileged `giasset://` protocol)
+and a `Channel<T>` that mirrors Tauri's progress channel via `__gi_channel:<id>`
+events. The remaining `tauri-*.ts` files map dialogs, window verbs, DPI,
+events, opener, process, updater and webviews onto bridge calls. `@tauri-apps/*`
+imports in new code are fine **only** if they go through these shims; they are
+the renderer's stable API even though the native side is Electron.
 
-The original single `gamelib.db` was **split into per-domain database files** under `<app_data_dir>` (one `<name>.db` per logical domain, each with its own `r2d2` pool, WAL, and checkpoint cadence). A one-time `split_migrate.rs` copies any legacy `gamelib.db` into the domain files and renames the original to `gamelib.db.pre-split-<timestamp>` (never deletes it). The `compatibility` domain has its own migration (`migrate_compatibility_domain`, flag `compatibility_split_migrated`): it moves kv `compatibility.global_settings` into `compatibility_settings` and legacy `games.compatibility_json` into `game_compatibility`.
+### Command registry and stubs
 
-- **Pool:** `src-tauri/src/db/pool.rs` — `Db` holds one `r2d2_sqlite` pool per domain (`sources`, `games`, `sessions`, `download_history`, `wishlist`, `store_cache`, `achievements`, `kv`, `news`, `emulators`, `mods`, `plugins`, `game_notes`, `compatibility`, `saves`). PRAGMAs on every connection: WAL, `synchronous = NORMAL`, `foreign_keys = ON`. Sync calls are deliberately NOT wrapped in `spawn_blocking` (sub-millisecond local queries; the overhead exceeds the work).
-- **Schema registry:** `src-tauri/src/db/schema.rs` defines `DOMAIN_SCHEMAS: &[DomainSchema]` — each entry is a domain label + an ordered list of `("vN", &ddl)` migrations. DDL lives in per-domain files (`schema_sources.sql`, `schema_games.sql` + `schema_games_v2..v14.sql`, `schema_sessions.sql`, `schema_download_history.sql`, `schema_wishlist.sql`, `schema_store_cache.sql`, `schema_achievements.sql` + `_v2`, `schema_kv.sql`, `schema_news.sql`, `schema_emulators.sql` + `_v2`, `schema_mods.sql` + `_v2`/`_v3`, `schema_plugins.sql` + `_v2`/`_v3`, `schema_game_notes.sql`, `schema_compatibility.sql`, `schema_saves.sql`). **Add new migrations by appending a `("vN", &ddl)` entry to the domain's slice — never renumber existing tuples.** The runner in `db::migrate.rs` applies each version in its own transaction inside `.setup`.
-- **Games columns are extensive** (`schema_games.sql` + v2–v14): metadata (cover/icon/banner/logo, description, developer, publisher, release date, IGDB ids + `collection_id`, reviews, language supports, time-to-beat, similar games, releases, alternative names, `display_name` override), launch orchestration (launch args, run-as-admin, pre/post-launch scripts + admin flags, companion apps JSON, `show_steam_launch_selection`, `igdb_id`), store linkage (Steam appid/playtime, Epic namespace, GOG id/playtime), emulation (`emulator_id`, `rom_path` + v7 ROM columns: `rom_hash`, `rom_region`, `rom_language`, `rom_group`, `rom_disc`, `rom_archived`, `favorite`, `compat_notes`, `rom_profile`), mods (`mods_folder`, `mods_size_bytes`), `version` (v8, detected install version), `cover_source_url` (for Discord presence), `content_hash` (v11, write-path change detection; never read back), `logo_source_url` (v13, Discord logo), and `is_vr` (v14; `1`/`0`/`NULL`). Per-game compatibility profiles are NOT here — they live in `compatibility.db` (`game_compatibility.config_json`).
-- **DAO pattern:** one file per table under `src-tauri/src/db/` (`games.rs`, `sessions.rs`, `sources.rs`, `wishlist.rs`, `store_cache.rs`, `achievements.rs`, `achievement_links.rs`, `news.rs`, `kv.rs`, `emulators.rs`, `mods.rs`, `plugins.rs`, `game_notes.rs`, `compatibility.rs`, `download_history.rs`, `artwork.rs` (disk-backed `artwork/<game-id>/` assets), `secrets.rs`, `legacy.rs`, `atomic.rs`, `migrate.rs`, `split_migrate.rs`, `pool.rs`, `schema.rs`, `mod.rs`) exposing `upsert_*`, `list_*`, helpers. Commands extract the DB pool via `app.state::<db::Db>().inner().clone()` — never wrap in `Arc`, the inner pool is already shared.
-- **Compact JSON columns:** used for variform state (sources config payloads, a whole `GameData` row, store detail cache). Tradeoff: read-side deserialization vs. write-side schema flexibility.
-- **Secrets:** `db::secrets.rs` wraps `keyring` for Steam API key / Epic OAuth tokens / Real-Debrid API keys. **GOG tokens live in `kv_store`, not the keychain** (keyring Windows backend fails on service names containing `/`). `sync-secret-service` is enabled for Linux keyring so Gnome Keyring + KWallet work without extra setup.
+`commands/index.ts` is the wiring point: it imports every registrar (settings,
+library, launch, stores, metadata, downloads, saves engine, backup, capture,
+plugins, friends, ports, webgames, updater, …), registers their handlers with
+`override: true`, then calls `registerStubCommands()`. The stub layer walks
+`COMMAND_CATALOG` and installs a rejecting handler for names no real handler
+claimed, so a feature can be ported incrementally without editing the catalog.
 
-## Integrations
+- `electron/main/commands/commandCatalog.ts` — **authoritative** name list.
+- `electron/main/commands/COMMANDS.txt` — plain-text mirror for grepping.
+- `electron/main/commands/STUBS_BY_AREA.md` — regenerated snapshot of names
+  still answered by the rejecting stub, grouped by command prefix.
+- `scripts/generate-command-catalog.mjs` — regenerates the two mirrors by
+  scanning the real registrar records; `--write` writes files, no flags prints a
+  report. Run it after adding or removing handlers.
+- The live list is `getStubbedCommandNames()`; the smoke harness prints counts
+  and, with `GI_SMOKE_DUMP=1`, writes them to `%TEMP%\gameindex-stubs.txt`.
 
-- **Steam** — `steam/sync.rs` reads `libraryfolders.vdf` + the manifests under `steamapps/`, then pulls metadata from the Web API (key stored in keychain). Games removed from the library on Steam uninstall. Live concurrent player count via `ISteamUserStats/GetNumberOfCurrentPlayers/v1/` (no key needed), cached 60s per-appid in `PlayerCountCache`; 24h ring buffer in `PlayerCountHistoryCache` (capped at 1440 samples / 5s dedupe). `steam/launch_options.rs` powers the `steam://launch/<appid>/dialog` picker. `steam/dlc.rs` + `steam/family.rs` back the DLC/Add-ons tab and Steam Families detection — see "DLC & Add-ons (Steam)".
-- **GOG Galaxy** — OAuth2 WebView login + token exchange (client_id `46899977096215655`, tokens in `kv_store`). `gog/sync.rs` is pure Rust (no WebView) using a Bearer-authenticated client. GOG achievements via `gog_fetch_achievements`, which pages through `gameplay.gog.com` (`page_token`, bounded at 20 pages) and takes `AchievementSyncTarget { gameId, storeId }` — the cache row is keyed by GameIndex's `gog-{id}` game id while the URL uses the numeric product id.
-- **Epic Games Store** — OAuth via `epic::auth` (refresh tokens in keychain). Achievements via `epic::achievements::epic_fetch_achievements`, which prefers the target's `namespace` (the library's `epicNamespace`) and only falls back to the GetAssets AppName lookup when it is absent.
-- **Humble / Rockstar / Uplay** — see the per-store section above.
-- **Achievements (multi-source)** — `achievements.rs` (Steam Web API), `gog::achievements`, `epic::achievements`, `retro.rs` (RetroAchievements: console mapping, game lookup, forced game-id override, sync), `manual_links.rs` (link any game to a public Steam appid + manual unlock editor), `local_achievements.rs` + `achievement_watcher.rs` (parse crack/emulator achievement files on disk, gated by `local_achievements_enabled` kv flag, default on). All sources merge into the `achievements_cache` table with a `source`/`provider_id` column (schema v2) + `achievement_links`.
-- **News** — RSS reader with a single shared store. `fetch_url` still fetches and `parseRSS` still parses in the frontend, but the durable state lives in `news.db` (schema v2 + v3: `news_feeds`, `news_articles`, `news_read`, `news_saved`, `news_history`, `news_prefs`) through `db/news.rs` + `src/news.rs`. Article bodies are **not** part of the snapshot: `news_article(link)` loads one body when the reader opens it, so startup stays small. `NewsProvider` (`src/context/NewsContext.tsx`) is mounted once above the router (and in the game-detail popout): News page, Home rail, per-game News tab and Big Screen all read the same read/saved/feeds state, and the first mounted consumer starts the fetch (`useNewsDemand`). `first_seen` powers “since your last visit”, ingest prunes to 7 days / 2,000 articles (read links 2,000, history 100), and the old localStorage keys are imported once (`migratedLocalV1`). Page: `pages/news/NewsPage` renders four tabs (Overview / Feed / Saved / History); `useNewsPageController` owns filters, the catch-up queue and pagination. Topics (`utils/news/topics.ts`, follow/mute via prefs) replace the old category tabs, `utils/news/clusters.ts` merges the same headline from several outlets, and `utils/news/ranking.ts` orders by recency + library match + followed topics with a source-diversity pass. Feed management is the in-page `NewsSourcesDrawer`. The per-game News tab (`components/game/news/`) opens on a **Briefing** — headline, new-since-last-visit row and latest patch notes — with a **Feed** view for grid/list/timeline densities, category chips (All/Unread/Patch notes/Official/Press/Saved), search/sort and duplicate-headline clustering (`gameNewsBriefingData.ts`, built on `utils/news/clusters.ts`). `gameNewsTypes.ts` still owns Steam-API paging and classification, plus the per-game last-visit key that anchors the briefing; all read/saved/feeds state comes from the shared `NewsProvider`.
-- **Deals** — `deals.rs` exposes `fetch_gamepass_catalog`, `fetch_isthereanydeal_deals`, `fetch_giveaways`, `fetch_playtester_games`, `open_deal_url` (opens external via opener plugin). Frontend: `pages/deals/useDealsPageController.ts` owns the four feeds (signature-keyed so tabs don't refetch), the persisted per-tab filters (`usePersistedJson`) and the cross-store grouping (`groupDealsByTitle` — one card per game, cheapest offer first, every store kept for the modal's comparison table). The page opens on an **Overview** tab (stat band + capped rails) and the source tabs share one `DealsToolbar`. Detail views use `DealModalShell` (focus trap, Escape, scroll-lock restore, focus return); `useDealsArt` resolves wide art (SteamGridDB hero → Steam `library_hero`/`header` → source image) and `useSgdbArtByName` enriches non-Steam titles on open only.
-- **Crackwatch** — `crackwatch::fetch_crackwatch_status(game_name, app_id?)` scrapes gamestatus.info (24h KV cache keyed by slug+appid, `CrackWatchStatus { isCracked, crackDate, crackGroup, protection }` or `null`), plus a `_batch` variant. Rendered by `CrackWatchCard`. Titles are de-accented and matched via loose slug candidates (edition words, roman↔arabic numerals, `&`→`and`); games found on the site but not yet cracked return `isCracked: false`, which the card renders as an UNCRACKED badge.
-- **Torrents** — `downloads/torrent.rs` wraps `librqbit` (see Cargo.toml — `librqbit 9`, `default-tls`, **no** `http-api`). Download throttled via `Session::ratelimits` (in 9.0.1 the limiter IS wired into both the request path and the upload scheduler; only the `disable-upload` flag is baked at session open and not runtime-toggleable — a low upload cap is the functional alternative). Per-download file selection. Cleanup hook (`cleanup_extractions`) registered on the Tauri `RunEvent::Exit`. Stall handling in `manager.rs`: byte-less torrents past the 30 s no-live-peer window get the cheap delete+re-add re-announce (60 s cooldown); mid-download torrents (bytes on disk) silent ≥ 180 s get a bounded pause→unpause connection rebuild (no re-hash — librqbit 9 keeps the chunk tracker in memory across pause; unpause re-announces to trackers + DHT + LSD), 900 s cooldown, user pause/complete/queued states always win over the recovery. `concurrent_init_limit` is 8; peer limit 1000/torrent.
-- **Search plugins** — `plugins/` (`PluginManager` + QuickJS sandbox in `runtime.rs`): user-installed `.js` files adding torrent-search sources. Every plugin runs in a fresh sandbox with a 64 MB memory cap, an instruction budget (~20M instructions), a 20 s wall-clock timeout, and a scheme-checked `httpGet`/`httpGetJson`/`httpGetXml`/`httpGetAll` API + `definePlugin` manifest. Raw results cached per `(plugin_id, query)` for 15 min. `search_downloads` / `search_downloads_stream` merge built-in source results with every enabled plugin's results (0.2 match floor, newest-first). Plugin files live at `<app_data_dir>/plugins/<id>.js`; bundled plugins ship in the repo `plugins/` dir. The shared blocking HTTP client enables `cookie_store`, so a plugin can follow session/CSRF flows (`GET /csrf-token` → gated `POST`); cookies stay host-scoped. `load_enabled` also re-syncs name/version/hash from the file, so replacing a `.js` on disk updates the row (no re-import needed).
+Today 521 of 545 catalog names have real handlers. The 24 stubs are the
+Battle.net / EA / Xbox / itch auth+settings+sync families — see
+`STUBS_BY_AREA.md`. A few internal/legacy helpers are registered outside the
+catalog (`__app_version`, `__app_paths`, `__asset_probe`, `__module_probe`,
+`__telemetry_readout`, `load_games`, `save_games`, `open_path`, `open_url`, itch
+browsing helpers, `saves_cancel_operation`); they work at runtime and the
+generator reports them instead of adding them automatically.
 
-### Linux & Steam Deck compatibility
-> Full user-facing feature guide: [`docs/linux-wine-proton.md`](./docs/linux-wine-proton.md). This section is the implementation map.
+### Boot order
 
-- **`compatibility.rs`** owns the entire Proton/Wine stack (runners, prefixes, GameScope, GPU pinning, logs); config persists in its own **`compatibility.db`** domain (`db/compatibility.rs` + `schema_compatibility.sql`: `compatibility_settings`, `game_compatibility`, `compatibility_runners`) — per-game profiles are no longer stored in `games.db` (schema_games_v9 is a no-op; legacy rows are migrated by `split_migrate.rs`).
-- **Runner manager:** `detect_compatibility_runners` scans Steam libraries (`libraryfolders.vdf`), `compatibilitytools.d`, CachyOS `.vdf` manifests, Heroic/Lutris/user runner dirs, and system `wine`. Kinds: `proton | ge-proton | cachyos | wine | custom`. `fetch_available_runners` pulls release lists from GE-Proton, CachyOS, Proton-EM, Wine-GE, Kron4ek and Soda (GitHub API, 15 min cache); `install_compatibility_runner` streams into `.temp_downloads` with `runner-install-progress` events + `cancel_runner_install`; `install_runner_from_archive`, `delete_compatibility_runner`.
-- **Wine prefix manager:** `list_wine_prefixes`, `create_wine_prefix` (`wineboot -u`), `delete/clear/duplicate_wine_prefix`, `open_prefix_directory`, `register_custom_prefix` / `unregister_custom_prefix`, `install_winetricks_verb`, `run_wine_tool` (winecfg, regedit, control, taskmgr, cmd, winetricks, kill, custom). Prefix resolution precedence: per-game `customWinePrefix`/`winePrefix` → global `defaultPrefix` → `defaultPrefixBaseDir/<game_id>` → `~/.local/share/GameIndex/wineprefixes/<game_id>`. Steam titles default to `steamapps/compatdata/<appid>/pfx` unless a custom prefix is set.
-- **Launch chain (`launcher.rs` + `launch_with_compatibility`):** `[gamescope args --] [gamemoderun] [mangohud] [umu-run | runner run] [explorer.exe /desktop=GameIndex,WxH] <exe>`. `umu-run` is used for Proton runners when `enableUmuLauncher` is on (`GAMEID`, `STORE=none`, `PROTONPATH`). Env flags cover DXVK/VKD3D, esync/fsync/ntsync, DXVK-NVAPI/async, Wayland, WoW64, large-address-aware, `WINEDEBUG`, audio driver, DXVK HUD, controller (`PROTON_PREFER_SDL`) and anti-cheat (`PROTON_EAC_RUNTIME` / `PROTON_BATTLEYE_RUNTIME`, installable via `install_anticheat_runtimes`), plus global/per-game env vars and DLL overrides (with per-game exclusion lists).
-- **GPU pinning:** `GpuSelection` → `MESA_VK_DEVICE_SELECT`, `VK_LOADER_DEVICE_SELECT`, `DXVK_FILTER_DEVICE_UUID`, `ENABLE_DEVICE_CHOOSER_LAYER` / `VULKAN_DEVICE_INDEX`, `DRI_PRIME`, and NVIDIA PRIME-offload vars. Per-game `useSpecificGpu` tri-state overrides global `use_specific_gpu`; configured in `HardwareTab.tsx` and the per-game compatibility tab.
-- **GameScope:** geometry (`-f/-b`, `-w/-h`, `-W/-H`), FSR sharpness, FPS limit, refresh rate, HDR, adaptive sync, stretch, force-windows-fullscreen, custom args, and a stats FIFO (`ensure_gamescope_stats_fifo`) that `metrics_collector::read_gamescope_stats_fps` tails for Linux FPS. MangoHud logs land in `$XDG_DATA_HOME/MangoHud` and are read by `read_mangohud_fps`.
-- **Wine/Proton logs:** direct launches write `<app_data_dir>/wine_logs/<game_id>.log`; Steam-owned launches write `<game_id>/steam-<appid>.log` via `PROTON_LOG=1` + `PROTON_LOG_DIR` (folder wiped per launch). `get_game_wine_logs` / `clear_game_wine_logs` back `WineLogsModal.tsx` (verbose selector). Steam-launched Wine/Proton flags are merged into `localconfig.vdf` `LaunchOptions` by `steam/launch_config.rs` (skips while Steam runs, one-time `<name>.gameindex.bak`, atomic write, kv-tracked so disabling settings removes stale flags); `steam_launch_env()` only sets env-safe keys and never `WINEPREFIX`/`PROTONPATH`.
-- **System diagnostics:** `get_compatibility_system_status` probes OS/kernel, display server, Vulkan, GameMode, MangoHud, Gamescope, Winetricks, UMU and the EAC/BattlEye runtimes; the same tab's Runner Maintenance kills Wine/Proton processes and launches winecfg/winetricks/regedit/taskmgr.
-- **UI/gating:** global `CompatibilityTab.tsx` (subtabs runners, prefixes, graphics, sync engine, gamescope, tools, env/DLL, diagnostics) and the per-game `EditGameModal` "compatibility" tab render only when `showFullLinuxUi`; `LinuxSupportLevel = disabled | deck_verified | full` lives in `SettingsContext` (localStorage `gamelib.linux_support_level`). Rust `#[cfg(target_os = "linux")]` blocks cover Steam-via-compat routing plus MangoHud/GameScope; umu resolution returns `None` off-Linux and the rest compiles cross-platform.
+`electron/main/index.ts` registers the asset scheme and smoke harness **before**
+`app.whenReady()`, then on readiness: install the asset protocol, register IPC
+handlers, attach internal probes, create surfaces, call
+`registerCommandHandlers()`, boot surfaces (splash + main window), and start
+Discord presence. Order matters: asset privileges must precede `ready`, and
+real handlers must be registered before the stub layer. A single-instance lock
+reveals the existing main window on a second launch.
 
-### Game versions & update detection
-- `game_versions.rs` exposes `detect_game_version(GameVersionQuery)` and `get_exe_file_version(path)`. Detection order: GOG `goggame-*.info` → Windows PE version resource → Steam `appmanifest_*.acf` buildid → Epic `*.item` (`AppVersionString`, 60 s cache) → folder manifests (`version.txt`, `build.info`, `version.json`/`build.json`, `package.json`) → exe scan (bypassing launcher stubs). The result lands in the `games.version` column (schema_games_v8).
-- Frontend: `useGameUpdateCheck.ts` + `utils/gameVersions.ts` derive update badges in `GameLaunchActions`, `DownloadButton` and the download modal.
+### Surfaces
 
-### Game detail tabs (workspace)
-- The eight content-heavy tabs — **Activity, DLC & Add-ons, Reviews, Notes, Achievements, Web Links, News, Map** — share one shell in `src/components/game/tabs/`: `GameTabShell` (identity, optional `StatBand`, command row), `GameTabToolbar` + `GameTabSearch`, `GameTabChips` (filters), `GameTabViewSwitch` (density/views) and `GameTabEmpty`/`GameTabSkeleton`. They are lazy chunks imported by `GamePage`; the Overview paints before the review parser, map viewer and achievement grid load.
-- **Tab state** uses `useGameTabState` (`src/components/game/tabs/useGameTabState.ts`): view/filter/sort/open item are mirrored into URL params (`?dlcView=table&dlcFilter=unowned`) and localStorage (`gamelib.gameTab.<prefix>`), so a tab survives a revisit, is deep-linkable and works in the game-detail popout. Search text stays ephemeral.
-- The old 588-line `game-tab-immersive.css` bridge is gone. Its surface rules were folded into each feature stylesheet under `.game-page--immersive`, next to that feature's workspace rules.
-- `DetailDrawer` (`src/components/ui/DetailDrawer.tsx`) is the shared right-hand inspector: focus trap, Escape/backdrop close, body scroll lock, focus return. DLC details and cross-game note previews use it.
-- **Reviews** (`src/components/reviews/`) is a summary rail + feed: community / critics / saved views, a filter popover, persisted filters, and durable bookmarks/excerpts (`review_quotes.rs` exposes `review_quote_list` / `review_quote_save` / `review_quote_delete`, keeping a bounded JSON list under kv `reviews.quotes.v1`; `useReviewQuotes` owns the frontend side). Selecting text in a review and pressing the quote action saves the passage; the bookmark action saves the whole review.
-- **Notes** keeps the master–detail editor and adds an “All games” scope (`search_game_notes`, SQLite search over title/body/tags). Notes from another game open read-only in the drawer with jump-to-game actions.
-- **Web Links** opens on a category hub (official/wikis/community/modding/custom) with search and a resume card; opening a card enters the existing native preview browser, whose grid button returns to the hub. `weblinksStorage.ts` remembers the last source per game.
-- **Map** opens on a provider launchpad: every matched provider card lists its maps, the last-used map is highlighted, and `mapMemory.ts` remembers one map per provider. The browser surface keeps selectors and WebView controls; “All maps” returns to the launchpad.
-- **News** opens on a Briefing (headline, new-since-last-visit row, latest patch notes) with a Feed view for grid/list/timeline densities, category chips (including Unread), search/sort and duplicate-headline clustering. `gameNewsTypes.ts` owns the last-visit key per game and the briefing helpers live in `gameNewsBriefingData.ts`.
-- **Achievements** adds a next-unlock shelf (finish line when ≤3 remain, otherwise the most commonly unlocked missing achievements — the sources do not expose per-achievement progress) and a collapsible rarity panel. Logic lives in `achievements/tab/achievementTabData.ts`.
-- **DLC** uses a gallery/table switch, an on-sale/watchlist filter, price/discount/release sorting, and a right drawer. Manual watch flags and price cents come from `steam/dlc.rs`; ownership and watch state remain local overrides, never Steam account changes.
-- **Activity (per game)** is built on `GameTabShell` + `GameTabToolbar` like the other detail tabs: `?activityView=overview|sessions|performance|habits` and `?activityRange=…` are held by `useGameTabState("activity", …)`. Overview reuses `ActivityPlaytimeChart` and the completion/heatmap panels; Sessions reuses the shared `ActivitySessionList` + `ActivitySessionDrawer`; Performance embeds `components/activity/ActivityPerformance` in `mode="game"` (no cross-game compare/board); Habits holds the distribution panels. Simple UI hides Performance/Habits.
+`electron/main/surfaces/` owns every window and the tray; command handlers
+consume `getSurfaces()` rather than creating windows themselves.
 
-### Activity workspace
-- **One page scope:** `useActivityWorkspace` (`src/pages/activity/useActivityWorkspace.ts`) owns `tab`, `range` (+ `from`/`to`), `source`, `game`, the session filters and the list/timeline view in the URL. Only non-default values are written, so `/activity` stays clean while every scope is deep-linkable. `resolveActivityRange` resolves presets and custom windows against **local** calendar days (`utils/activity/range.ts`); all new activity surfaces group by `sessionDayKey` rather than the UTC slice of the ISO timestamp.
-- **Shared kit (`src/components/activity/`):** `ActivityScopeBar` (range pills + custom popover + source/game pickers + saved views), `ActivitySessionList` (search, filter popover, sort, density, day grouping, windowed rendering, batch bar), `ActivitySessionDrawer` (telemetry + notes + actions via `DetailDrawer`), `ActivitySessionNotes`, `ActivityPlaytimeChart`, `ActivityGameRail`, `ActivityLiveStrip`, `ActivityGoalRing`, `ActivityRecapDrawer`, `ActivityValueCard`, `ActivityActions` and `Popover` (the anchored overlay primitive in `components/ui/`).
-- **Pure helpers:** `utils/activity/` holds range math, local session time, query/sort/filter, chart series, game scoping, saved-view sanitisation, weekly goals, recap data and the markdown summary + CSV/JSON export payloads. All have unit tests; `ActivitySessionList.test.tsx` covers render, empty, no-match and selection states.
-- **Prefs:** dashboard chart mode/style/aggregation and the rail collapse live in `usePersistedState`; the weekly goal is `gamelib.activity.weeklyGoalMin.v1`; saved views are `gamelib.activity.savedViews.v1` and capped at 12. The page keeps its Layout Studio widget keys (`activityHeader`, `activityToolbar`, `activityKpis`, `activityPersona`, `activityRecords`, `activityChart`, `activityInsights`, `activityBacklog`, `activityBreakdown`) so existing layouts keep working.
-- **Interaction model:** clicking a session (row or timeline bar) opens the drawer; there is no inline telemetry expansion. The library page uses batch selection/compare/export; the game tab uses the same list without batch selection. `ActivityPerformance` takes `mode="game"` to hide the cross-game compare/board sections.
+- `mainWindow.ts` / `splash.ts` — main window and boot splash, with a failsafe
+  so a splash that fails to load never strands the user.
+- `launchSplash.ts` — always-on-top frameless launch splash, with its own
+  `update_launch_splash_status` command; opened before `launch_game`.
+- `detailWindow.ts` — one reusable game-detail popout (`?window=detail`).
+- `overlay.ts` + `overlaySettings.ts` / `overlayMetrics.ts` — transparent
+  in-game HUD (`?window=overlay`), default **off**; `Shift+F1` toggles it.
+- `webviews.ts` / `webviewScripts.ts` — embedded `WebContentsView` previews for
+  Web Links, maps and news, with content-filter/consent init scripts.
+- `tray.ts` — tray menu with live status; close-to-tray / restore-on-exit are
+  launcher settings.
+- `authWindow.ts` — login popups with a cleaned Chrome user-agent (Cloudflare
+  Turnstile rejects Electron's default token).
 
-### Game Notes
-- Per-game notes workspace on the game page (`src/components/game/notes/NotesTab.tsx`, `NoteEditor.tsx`, `NoteListItem.tsx`, local `markdown.tsx` renderer; styles in `src/styles/game-notes.css`). Notes are Markdown, support tags, pinning, search/tag filters, copy/export and debounced auto-save (flushed on blur, note switch, unmount and Ctrl/Cmd+S). The sidebar scope switch searches the whole library through `search_game_notes`; cross-game results open in the shared `DetailDrawer` (`NoteSearchItem.tsx`).
-- Persistence: the `game_notes` SQLite domain (`db/game_notes.rs`, commands `load_game_notes` / `save_game_note` / `delete_game_note` / `delete_game_notes_for_game` / `search_game_notes`), with a `localStorage` fallback (`gamelib-game-notes`) for frontend-only dev. `useGameNotes` owns the list and migrates the legacy single-string `game.notes` field into a real note exactly once; `useGameNotesSearch` owns the library-wide scope.
-- `src/utils/gameNotes.ts` holds the pure helpers (sorting, title derivation, word/char counts, export filename, Markdown formatting actions); the editor's toolbar covers headings, bold/italic/strike, inline code/code blocks, quotes, bullet/ordered/task lists and links.
+### State and storage
 
-### Save Backups (per-game save data)
-- Opt-in suite gated by `SavesSettings.enabled` (`saves_get_settings` / `saves_set_settings`, persisted as JSON in the `kv` domain under `saves.settings`). When off, neither the top-nav "Saves" tab nor the per-game "Saves" detail tab renders.
-- **Storage:** its own `saves.db` domain (`db/schema_saves.sql`, `db/saves.rs`): `save_locations` (game → folder/file, with `source` = `curated|heuristic|steam|emulator|pcgamingwiki|manual` and an `include` flag) and `save_backups` (snapshot index). Snapshots are **single compressed `.gisave` archives** (a Deflated zip) under the configured backup folder (`<backup_dir>/<game-id>/<created_at>-<kind>.gisave`), written/read by `src/saves/engine.rs`. Legacy versioned-directory snapshots (from before the archive switch) are still read, restored and pruned. The embedded `manifest.json` is the source of truth for restore, so a snapshot survives losing the SQLite index.
-- **Detection:** `src/saves/detect.rs` merges the local strategies — the curated `registry.rs` table (Steam-appid/name keyed templates with `<winAppData>`/`<home>`/`<storeAppId>` tokens), a name-matched heuristic scan of the standard save roots, Steam Cloud `userdata/<id>/<appid>` folders, and an emulator's `saves_folder` (per-ROM stem matching). `src/saves/pcgw.rs` adds a PCGamingWiki lookup on top: it resolves a Steam app id (or title) to a wiki page, parses the `{{Game data/saves}}` rows out of the page wikitext via the anonymous `action=parse` API, maps the wiki's placeholders onto the host roots, and expands `<uid>` wildcards. Wiki answers (including negatives) are cached in the `kv` domain for a week; network lookups run only for explicit per-game rescans and the library scan's fallback pass, serialized ~1.1s apart to respect the wiki's 60 req/min limit. The library scan only visits installed games and skips games that already have locations, and a name-search hit must normalize-match the game title exactly so another game's folders can never be attached. Gated by `SavesSettings.include_pcgw` (default on). Results are case-insensitively de-duped into `save_locations`. Wiki templates that use `<path-to-game>`/`{{p|game}}` resolve against the **measured install root** (`game.size_root_path`, falling back to the exe's parent), so Unity/Unreal/Source titles whose exe sits in a `bin/`/`x64/` subfolder still resolve to the real game folder.
-- **Commands** (`src/saves/mod.rs`, registered in `lib.rs`): `saves_summary`, `saves_list_locations`, `saves_list_all_locations`, `saves_detect_locations`, `saves_detect_all`, `saves_add_location`, `saves_update_location`, `saves_remove_location`, `saves_clear_locations`, `saves_list_backups`, `saves_backup_game`, `saves_backup_all`, `saves_restore_backup`, `saves_delete_backup`, `saves_delete_game_backups`, `saves_get_backup_manifest`, `saves_open_*`. Long scans/backups emit `saves-progress`.
-- **Behaviour:** backups run manually, on demand for the whole library, and automatically on game exit (frontend `SavesProvider` listens to the existing `game-exited` event and snapshots games that already have locations, after a short flush delay). Restores snapshot the current saves first when `restoreSafetySnapshot` is on. Retention prunes oldest non-manual snapshots first. `delete_snapshot_dir` refuses to remove anything outside the configured backup folder.
-- **UI:** `SavesPage` (route `/saves`, nav key `navSaves`, layout-studio page `saves`), `SaveBackupTab` (game detail `saves` tab), and `SavesTab` (Settings → Saves) — the last holds the master enable toggle. `saves` is in `BACKUP_DOMAINS`, so the location + snapshot index travel in `.gibak` backups.
+Core domains are SQLite via `better-sqlite3`, one `<domain>.db` per domain under
+`<userData>/db/` (`games.db`, `sessions.db`, `game_notes.db`, `shelves.db`,
+`wishlist.db`, `saves.db`, `sources.db`, `news.db`, `plugins.db`, `mods.db`,
+`compatibility.db`, `kv.db`, …). `state/sqliteStore.ts` exposes the same
+synchronous `JsonStore<T>` contract the old JSON stores had, so commands keep
+their document-shaped arguments and returns.
 
-### Backup & restore
-- `backup.rs` exposes `backup_get_status`, `backup_inspect`, `backup_create`, `backup_restore` and emits `backup-progress`. The current archive is the raw **NDJSON v2 `.gibak`** format (`backup_raw.rs`, magic `gameindex-raw-backup`): one NDJSON file per domain plus `artwork/` and `plugins/`, with `replace` and `merge` restore modes. `BACKUP_DOMAINS` includes `compatibility` (settings, per-game profiles, installed runner records — config only; prefixes/logs on disk are not archived). `game_notes` is **not** in `BACKUP_DOMAINS` yet. Legacy v1 binary archives remain restorable. Backup preferences (folder, auto-backup-on-exit, retention, pre-restore safety copy) live behind `backup_get_config` / `backup_save_config`; `backup_list_archives` / `backup_delete_archive` / `backup_quick_create` back the archive manager. UI: `BackupTab.tsx` + `BackupProgressModal.tsx`.
+- `state/libraryStore.ts`, `sessionsStore.ts` — domain helpers; use these,
+  never open a database from a feature.
+- `state/appSettings.ts` — `app-settings.json`, read synchronously during boot
+  before `app.whenReady()`.
+- `state/jsonStore.ts` — atomic JSON documents for feature-local caches.
+- `state/legacyJson.ts` — parks legacy `<userData>/*.json` files under
+  `json-backup-<timestamp>/` on first access; they are **not** re-imported.
+- [`state/STORAGE.md`](./electron/main/state/STORAGE.md) — the authoritative
+  legacy-file → database → storage map and the "why not a table" notes.
 
-### Crash diagnostics
-- `crashlog.rs` makes every fatal exit explain itself: a panic hook (all platforms), a Windows vectored exception handler for native fast-fails a panic hook can't see, and `crashlog_record` for frontend `window.onerror` / unhandled rejections / React error boundaries. Each entry carries version/OS/arch/locale + hardware context and a rolling breadcrumb trail (`crashlog_breadcrumb`), and is written twice — appended to the bounded `<app_data_dir>/crash.log` (rotated to `crash.log.old`, 2 MB cap, max 50 dated reports) and to a standalone dated `crash-<date>.txt` that is trivial to attach to a bug report. Commands: `crashlog_status`, `crashlog_read`, `crashlog_clear`, `crashlog_delete_report`, `crashlog_breadcrumb`, `crashlog_record`. Surfaced by Settings → **Diagnostics** (`DiagnosticsTab.tsx`): preview/copy/export a report, copy the system report, clear the log, open the log folder.
+Secrets (store tokens, Steam session, Nostr key, debrid keys) go through
+Electron `safeStorage` (DPAPI/Keychain/OS keyring) via `lib/secureDocument.ts`
+and `lib/secrets.ts`. A Linux session without a keyring degrades to a basic
+fallback, so protect the app data directory there.
 
-### Interactive Maps (multi-provider)
-- `map_sources.rs` exposes `fetch_game_maps(game_name)` and `search_map_games(query, limit?)`. It builds a names → URL index per provider (MapGenie JSON catalog, GameMaps homepage cards, GameMappers `post-sitemap.xml`, Wand `/en/maps`, Game-Maps homepage anchors), cached in memory for 24 h, and resolves the game by a normalized name. Matching is deliberately permissive about presentation (edition suffixes, roman numerals, `&`/`and`, publisher prefixes, subtitles) but exact about the name: a specific title resolves to its own map, and a bare franchise name (`STALKER`) prefers the newest sequel unless a provider has an entry titled exactly that base name. Providers resolve concurrently and independently, and a game that matches none simply has no Map tab.
-- **UI:** `MapTab.tsx` (game + store pages) opens on a provider launchpad (`map/MapLaunchpad.tsx`) and renders the selected provider map through the shared native preview-webview pipeline. `map/useMapPreview.ts` owns the webview lifecycle/positioning; `map/mapMemory.ts` remembers one chosen map per provider and the last provider. The search field doubles as a lookup correction (`useMapSuggestions`), with `mapLookupStorage.ts` remembering the chosen name per game; `useGameMaps.ts` owns the automatic lookup. A `game-tab-status` dot on the tab reflects found/missing availability, and the page resolver is layout-studio aware (`useDetailTabOrder`).
+### Features and helpers
 
-### DLC & Add-ons (Steam)
-- `steam/dlc.rs` exposes `steam_get_game_dlcs(app_id, lang?, force_refresh?)`, `steam_toggle_dlc_owned(dlc_app_id, owned)`, `steam_mark_dlcs_owned(...)` and `steam_set_dlc_watch(dlc_app_id, watch)`. The store catalog is fetched with the UI language resolved from the `kv` domain (`resolve_steam_lang`, Steam `l=` codes) and cached in `kv` for 24 h. Items carry `finalPriceCents`/`initialPriceCents` for client-side sorting and `isWatched` from the kv watch flag (`steam_dlc_watch_<appid>`). Ownership is resolved from installed depots/manifests, `apptickets` + `optionaldlc`, Steam Family library caches, `store_checker` and free-with-base rules, then overridden by a manual per-DLC flag in `kv` (`steam_dlc_owned_<appid>`). `steam/family.rs` provides Steam Families/Family Sharing detection (family group + member personas from `localconfig.vdf`/`loginusers.vdf`, `LastOwner` attribution).
-- **UI:** `dlc/DlcTab.tsx` is a real game-detail tab (layout-studio item `dlc`), also rendered on store detail. It shows ownership figures, a gallery/table switch, filters (all/owned/unowned/on-sale/free/watchlist), price/discount/name/release sorting, search and a centered detail modal (`DlcModal`). `steam_set_dlc_watch` + `isWatched`/`finalPriceCents` fields back the watchlist and price sorting; the tab (and its overview card) is hidden when the game has no resolvable Steam appid.
+`electron/main/features/<area>/` holds the real implementations behind the thin
+command registrars in `commands/<area>.ts`: `launch`, `stores`, `metadata`,
+`downloads`, `savesEngine`, `backup`, `capture`, `compatibility`, `achievements`,
+`friends`, `mods`, `emulators`, `plugins`, `ports`, `webgames`, `vrMods`,
+`telemetry`, `hardware`, `extras`, `discord`, `updater`, `diagnostics`.
+`electron/main/lib/` has shared HTTP with cookie jars (`http.ts`), build-time
+and `.env` secrets (`secrets.ts`), path helpers (`paths.ts`), autostart,
+asset URLs, KWin integration and memory purge helpers.
 
-### Embedded web previews (Web Links, maps, news)
-- `webview.rs` owns the shared native child-webview pipeline: `create_preview_webview` (attaches `WEBVIEW_CONTENT_FILTER_SCRIPT` and `WEBVIEW_CONSENT_SCRIPT` as initialization scripts), `reposition_preview_webview`, `set_preview_webview_visible`, `close_preview_webview`, plus `webview_eval`, `webview_current_url`, `webview_history_navigate`, `webview_dismiss_consent`, and `fetch_url` (the CORS bypass the frontend uses).
-- `weblinks_content_filter.js` strips ad slots; `weblinks_consent.js` is a cookie-consent bypass with two layers — pre-seeding the "banner dismissed" flags well-known CMPs check (OneTrust `OptanonAlertBoxClosed`/`OptanonConsent` as necessary-only, CookieBot `CookieConsent`, Didomi, …) at document start, then hiding and dismissing any banner that still appears via a bounded polling + MutationObserver window. It exposes `window.__gameindexDismissConsent`, so the toolbar's dismiss command works even after the automatic window. Reject/strictly-necessary controls are preferred over accept; text matching is whole-word and skips social share links so a banner-less page can't hijack the preview.
-- **UI:** `components/webview/WebviewControls.tsx` is the shared browser-style toolbar (back, forward, reload, home, dismiss cookies, expand/collapse, open external) used by the Map tab, the Web Links address bar and the news full-page preview; `useEmbeddedWebviewNav.ts` supplies its nav state. `webview-controls.css` styles it.
+### Build and packaging
 
-### Emulators & ROMs Management
-- `EmulatorsPage` (`src/pages/EmulatorsPage.tsx`) manages retro/multi-system emulator platforms, launcher executable paths, and ROM catalogues. Supports manual ROM creation, file size tracking, bulk ROM actions (rename, delete), real platform logo SVG rendering, and Storage page disk usage breakdown. Configured via `EmulatorEditorModal.tsx`; downloadable emulator catalog + install pipeline via `emulator_install.rs` + `DownloadEmulatorModal`.
+`electron.vite.config.ts` produces three bundles: main (`out/main/index.cjs`,
+CJS so `__dirname` works), preload (`out/preload/index.cjs`, isolated world)
+and renderer (`out/renderer/index.html`). `vite.config.ts` / `vite.shared.ts`
+drive the UI-only dev server; `vitest.config.ts`, `tsconfig*.json` and
+`eslint.config.js` are shared. `electron-builder.yml` defines the Windows
+NSIS/portable and Linux AppImage/deb targets; macOS is configured but not built
+in CI. `scripts/check-electron-artifacts.mjs` validates packaged output.
 
-### Mod Manager (Steam Workshop & Nexus Mods)
-- `ModsPage` (`src/pages/mods/ModsPage.tsx`) provides a dual-pane interface with glassmorphism styling, stat cards, and status filtering. Engine-aware mod detection (`mods/detect.rs`: bethesda/`plugins.txt`, BepInEx, MelonLoader, Unreal `~mods`, Workshop, generic `Mods/`, MO2), Steam Workshop fetching enriched with Steam Web API metadata, Nexus Mods integration (API key, domain mapping, update checks — `mods/nexus.rs`), load-order reorder, conflict detection. Bulk multi-select actions (enable, disable, delete), named load-order profiles, and mod storage footprint tracking. Enable/disable renames artifacts with a `.disabled` suffix (Bethesda flips the `plugins.txt` marker; Unreal toggles the `.ucas`/`.utoc` siblings).
-- **Mods Discover** (new in v1.6.0) — see the dedicated section below.
+## Conventions
 
-### Mods Discover (multi-source browser + installs)
-- `mods/sources/` is a shared multi-source contract (`sources/mod.rs`) dispatching to **Nexus, Thunderstore, GameBanana, ModDB, CurseForge, mod.io and Steam Workshop**. `ALL_SOURCES` / `info_for()` describe each source's label, homepage, credential need and flags (`direct_download`, `supports_search`).
-- **Nexus** browses the **v2 GraphQL** catalogue (`sources/nexus.rs` — `mods` query, filters + sorts, offset/count paging, `totalCount`), falling back to the v1 feeds (`latest_added`/`latest_updated`/`trending`) with client-side filter/sort. Premium accounts get direct file links; free accounts receive `kind:"external"` pointing at the mod page. Other sources page natively (Thunderstore community API, GameBanana `_nPage`, CurseForge/mod.io offsets, Workshop `QueryFiles`; ModDB scrapes and slices in memory).
-- **Commands** (`sources/mod.rs`, registered in `lib.rs`): `mods_sources_detect(game_id, resolve?)`, `mods_source_status`, `mods_source_set_credential`, `nexus_premium_status`, `mods_source_set_link` / `mods_source_clear_link`, `mods_source_browse(source, external_id, query, sort?, page?, page_size?)` (page size default 24, clamped 1–60), `mods_source_detail`, **`mods_source_download(...)`** (the install command), `mods_remote_installs` / `mods_remote_install_remove`. Progress streams over `mods-remote-progress`.
-- **Install engine:** `sources/mod.rs::install` resolves the target root (explicit `destination` → per-game `custom_root` → detected `mods_root`), streams the archive to `<app_data_dir>/mod-downloads` (512 KB progress ticks), extracts via the shared `mods::install_archive` (zip/7z/rar), records a `ModRemoteInstallRow`, and returns `{status: installed|external|steam|manual}`. Provenance columns (`source`, `source_mod_id`, `source_file_id`, `remote_url`) live in the mods domain (`schema_mods_v3.sql`, plus tables `mod_source_links`, `mod_remote_installs`).
-- **Credentials:** mod-site API keys are stored in the **OS keychain** (`db/secrets.rs`, accounts `nexus_api_key`, `curseforge_api_key`, `modio_api_key`) and configured in **Settings → Integrations → Mod sites** (`ModSitesSettings.tsx`). Thunderstore/GameBanana/ModDB need no key; Workshop uses the Steam session.
-- **UI:** `ModsDiscoverView.tsx` (+ `discover/*`) offers `browse | bookmarks | history | sources` subtabs, grid/list/compact views (`gamelib.mods.discover.view_v2`), source/sort/status/category/tag filters, infinite paging (`IntersectionObserver`), a BBCode/HTML-safe detail modal with gallery lightbox, and install progress. `useModDiscover.ts` wraps the commands; `ModsDiscoverPage` is a standalone route (`/mods/discover`). Bookmarks persist in `localStorage` (`gamelib.mods.bookmarks_v1`).
-
-### Beta store integrations
-- `beta_stores/` (keys `battlenet`, `ea`, `xbox`, `itch`) uses a shared WebView login flow (`login.rs` — `SuccessMatch` url-prefix/equals/any, 300 s timeout, cookie snapshot) with per-store specs in `mod.rs::login_spec`. Session state (cookies/tokens/settings) is persisted in the **`kv` domain** — not the keychain — as `<key>_cookies` / `<key>_tokens` / `<key>_settings`.
-- **EA** signs in at `ea.com` and mints a **Juno bearer token** (`ea.rs`): a hidden WebView monkey-patches `fetch`/`XMLHttpRequest` to mirror the `authorization` header sent to `service-aggregation-layer.juno.ea.com`, then returns it via a sentinel URL. Sync pages the persisted `getPreloadedOwnedGames` GraphQL query.
-- **Xbox** uses Microsoft OAuth (public client id) + XSTS, then queries the `collections.mp.microsoft.com` Store-ownership endpoint (falling back to played titles with a Store package id). **Battle.net** reads `account.battle.net/api/games-and-subs`; **itch.io** reads the itch desktop app's local `butler.db`, so it lists games installed *via the itch app* only.
-- **Commands** are generated six-per-store by a macro (`{store}_start_login`, `_sync_library`, `_is_authenticated`, `_logout`, `_get_settings`, `_save_settings`). **UI:** `BetaIntegrationTile.tsx` (connect/sync/disconnect + import toggles) under the Settings → Integrations "Beta integrations" category; each tile carries a permanent **Beta** badge.
-- Library plumbing: `LibrarySource` extends with the four keys, plus filters/chips/sidebar grouping (`src/types/betaStores.ts`).
-
-### In-game overlay & capture
-- **Overlay HUD (`electron/main/surfaces/overlay.ts` + `overlaySettings.ts`/`overlayMetrics.ts`, `src/components/overlay/*`, `OverlayContext`)** — a transparent, frameless, skip-taskbar, always-on-top window built lazily at `index.html?window=overlay`. **Default off** (`OverlaySettings.enabled = false`). Settings + the telemetry history blob persist as one `kv` document (`overlay`) through `overlaySettings.ts`; a legacy `overlay.json` is imported once.
-  - Two presentations: a collapsed **ticker** (`strip` — session identity, metric strip + capture cluster; `gauges` — ring cluster) and an expandable **panel** with a labeled left rail (session, performance, captures, guides, notes, timer, activity, settings). Sections that own several widgets use sub-tabs. Widgets are lazy chunks; the dependency-free SVG `OverlayGauge`/`OverlaySparkline` render gauges/graphs. `panelDensity` changes spacing/chart height only; `lastPanelSection` resumes the last section.
-  - **Panel chrome:** header = game artwork/logo + session clock + FPS + capture cluster; `?` opens a hotkey cheatsheet; **Open full settings** calls `overlay_open_settings`, which hides the HUD, reveals the main window and emits `app:navigate` → `/settings/overlay` (`AppNavigationBridge`). In-HUD settings are a curated quick subset; the full set lives in `OverlayTab`.
-  - **Theming:** the overlay is a separate renderer. `index.html` applies the persisted `data-theme`/`data-ui-style` before React boots (no default-theme flash) and `ThemeContext`/`SettingsContext` listen to cross-window `storage` events plus the backend's `theme:changed` event, so theme, UI style, manual accent and auto-game-accent changes repaint an open HUD immediately. `OverlayGameAccentSync` gives the **running game** priority for the auto game-accent palette; `OverlayAdaptiveTheme` derives the full adaptive palette from the running game's art. Both stand down/up cleanly so the user's manual accent survives.
-  - **Achievement banners:** `useOverlayAchievementToasts.ts` listens to the existing `achievement-unlocked` event (backend `emitUnlocked` now includes description + global percent), queues at most five, and shows one banner at a time. The collapsed ticker grows to fit the banner; the open panel floats it over the top edge. Duration/sound/mute are `achievementToastSeconds` / `achievementToastSound` / `achievementNotifications`.
-  - **Notifications feed:** `overlayNotifications.ts` builds a bounded feed from recent achievements + completed downloads and shares one persisted **read marker** (`gamelib.overlay.notifications.lastSeen.v1`) between the ticker badge, the Activity rail badge and the Notifications widget.
-  - **CSS:** `styles/overlay.css` (window/shell/ticker/panel/rail/sub-tabs/quick settings + achievement banner) + `styles/overlay-widgets.css` + shared `styles/kpi-tile.css`. Imported only by `OverlayWindow`.
-  - **Hotkeys (all global):** toggle `Shift+F1`, screenshot `F12`, record `Shift+F2`, save replay `Shift+F3`. Toggle registration is fatal-on-conflict (keeps the previous binding); capture bindings are best-effort (`overlay:hotkey-error`). Disabled overlay = no bindings.
-  - **Commands:** `overlay_show/hide/set_interactive/set_collapsed/save_bounds/move_by/resize_to/fit_ticker/set_corner/desktop_server/native_blur_supported/capabilities/set_window_effect/open_settings`, `overlay_get_settings/save_settings/set_hotkey/get_session`, `overlay_save_history/load_history`, `overlay_start_live_metrics/stop_live_metrics`, screenshot commands. Events: `overlay:metrics`, `overlay:toggle`, `overlay:session`, `overlay:closed`, `overlay:settings`, `overlay:hotkey-error`, `overlay:screenshot-captured`, `app:navigate`.
-  - **Telemetry** rides `features/telemetry` (the same collector the session recorder uses); `overlay.pollIntervalMs` (1000 ms default) drives it. `features/extras/overlayDetect.ts` (`overlay_detect_game`) adopts a library game started outside GameIndex as a view-only session (never records playtime).
-  - **Stacking / platform honesty:** Windows uses a native always-on-top `screen-saver` level, `skipTaskbar`, a non-focusable ticker and `setFocusable(true)` only for the panel. X11 honours always-on-top and click-through. On KDE Wayland a KWin D-Bus script sets `keepAbove` (re-applied on show, qdbus6/qdbus fallback); GNOME/wlroots have no portable always-on-top for Electron, so `overlay_capabilities` reports `limited` and Settings shows the limitation. Wayland has no input pass-through → click-through is disabled. Display add/remove/metrics changes re-anchor and clamp a manually dragged HUD; renderer crashes/unresponsiveness reload the HUD (throttled) and state is re-emitted on every load.
-- **Capture & Replay (`electron/main/features/capture/*`, `src/components/overlay/widgets/{ScreenshotsWidget,RecordingWidget}`)** — screenshots via `overlay_capture_screenshot` (`desktopCapturer`, optional sound/flash/clipboard/hide-overlay, recent list) and ffmpeg-backed video on Windows. Commands: `capture_get_state/is_supported/list_audio_devices/start_recording/stop_recording/toggle_recording/start_replay/stop_replay/save_replay/get_recent_clips/delete_clip/open_clip_folder`; events `capture:state`, `capture:clip-saved`. Footage writes to `~/Videos/Captures/<Game>` by default.
-  - The **Community → Captures** tab (`CapturesTab.tsx`) is a separate gallery that scans Steam/system screenshot folders plus custom folders.
-
-### VR detection & tagging
-- `vr.rs` holds the heuristics (`title_looks_vr`, `text_looks_vr`, `platform_looks_vr`, `detect_vr`) with word-boundary matching, applied in the scrapers (Steam, LaunchBox, IGDB, store search) → `GameMetadataResult.is_vr`. Persisted as `games.is_vr` (schema v14: `1` VR, `0` explicit not-VR, `NULL` unknown). Frontend `gameIsVr()` uses the stored flag with a title heuristic fallback; `EditGameModal` exposes a manual override. UI: a 🥽 badge on cards/sidebar, a **VR-only** filter, and a group-by-VR option.
-
-### Relation groups (IGDB graph)
-- `game_scraper/relations.rs` + commands `get_game_relations(igdb_id)` / `get_collection_games(collection_id, limit)` (in `store.rs`) return franchise, collection/series, similar, developer and publisher groups (bounded: ≤6 groups, ≤24 games, company caps; 6 h in-memory cache). `GameRelationsCard.tsx` (library + store modes) merges library-local matches with the IGDB groups and cross-links owned copies; groups are collapsible (closed by default, `aria-expanded`).
-
-### Metacritic ratings
-- `game_scraper/reviews/metacritic.rs` scrapes what it can from the game's metacritic.com page (critic + user score, review counts, positive/neutral/negative repartition) behind `fetch_metacritic_score(game_name)` (command in `store.rs`, hook `useMetacriticScore.ts`, session-cached, **not persisted**). `RatingsKpiCard.tsx` shows the Metascore tile and opens `MetacriticDetailsModal.tsx` for the full breakdown.
-
-### Plugin system expansion
-- The QuickJS sandbox (`plugins/runtime.rs`) now injects `httpHead`, `httpGetBytes`, `httpGetTorrent` (+ `plugins/bencode.rs`), `parseHtml` (+ `plugins/html.rs`), `sleep(ms)`, option-object `httpRequest`/`httpRequestJson`, per-search cookie jars, and manifest `allowedHosts` + per-host `rateLimitMs`. Result schema gains `matchTitle`, `fileList`, `checksums`, `version`, `region`, `coverUrl`, `description`, `releaseGroup`, `recommended`; results sharing an infohash merge. Manifests persist in full (`schema_plugins_v3.sql` → `plugins.manifest_json`) and declare `config: PluginConfigField[]`.
-- **Per-plugin config** is validated against the declared keys and stored in the **keychain** (account `plugin_<id>_<key>`), injected as `search(query, config)`. Commands `plugins_set_config` / `plugins_clear_config` / `plugins_config_status` / `plugins_test_search`; UI in `PluginsTab.tsx`. Authoring docs live in `docs/plugins/` (`README.md`, `api.d.ts`, `manifest.schema.json`, `template.js`) with `npm run lint:plugins` (`scripts/lint-plugins.mjs`).
-
-### Internationalization (i18n)
-- `LanguageContext` (`src/context/LanguageContext.tsx`) provides app-wide translation using structured JSON locale dictionaries: **en, de, fr, es, ru, zh-CN** (`src/i18n/*.ts`). Components consume `useTranslation()` / `t(key)` with fallback support; `npm run audit:i18n` checks key parity. Settings page language selector + OS-language auto-detect.
-
-### Big Screen Mode
-- **`BigScreenContext`** (`src/context/BigScreenContext.tsx`) toggles a 10-foot TV UI with rail-aware gamepad navigation (`GamepadProvider` + `useFocusable`). **Big Screen v3** (`src/bigscreen/registry.tsx`): `PRIMARY_SECTIONS` (home, library, store, wishlist, deals, news, friends, community) + `SYSTEM_SECTIONS` hub (downloads, storage, achievements, mods, emulators, settings, docs); `ShellSwitch` renders the controller-first variant per route when active. Each bigscreen view is its own lazy chunk (manualChunks keeps the desktop bundle free of bigscreen code). Persisted under `gamelib-bigscreen`.
-- **Six interface layouts (v4):** `src/bigscreen/presets.ts` defines `gameindex | xbox | steam | playstation | switch | handheld`. A layout is a composition contract, not a skin: each one selects a nav paradigm/placement (`strip+top`, `tiles+top`, `rail+side`, `hub+top`, `icons+bottom`, `icons+bottom`), a home, a library and a game-detail composition (`home`/`library`/`detail` traits). `src/components/bigscreen/layouts/` owns the shared primitives (`shared.tsx` tiles + shelves, `useHomeSections`, `useHomeSelection`, `HomeHeroActions`, `HeroIdentity`) and the per-layout pages under `home/`, `library/` and `detail/`. `BigScreenHome`, `BigScreenLibrary` and `BigScreenGamePage` are thin dispatchers; all six reuse `GameContext`, `useLibraryFilters`, `useFocusedGame`, the artwork hooks and the Rust launch commands. Persisted `classic` migrates to `gameindex` via `coercePreset`. The layout selector (`shell/LayoutPicker.tsx`, opened from the top-bar four-square button) and `PresetPicker` draw schematic previews (`LayoutPreview.tsx`), persist through `bigscreen_prefs_set`, and switch live without losing the route. Layout styling is scoped under `[data-layout]` in `styles/bigscreen/layouts.css` + `layouts-pages.css`; no global CSS changes.
-- **Handheld mode (Steam Deck / 1080p handhelds):** the `handheld` preset (`home/library/detail: "deck"`) composes `HandheldHome`, `HandheldLibrary` and `HandheldDetail` for 1280x800 and 1920x1080, with a bottom icon dock, 44/48px targets and landscape cards. `src/styles/bigscreen/handheld.css` owns the geometry, the `bsh-*` compositions and the opt-in `[data-bigscreen-perf="low"]` low-effects block. Touch and controller share one path: `useEdgeSwipeBack` calls the shell's Back resolver, `useLongPress` opens `BigScreenActionSheet` (Play/Install/Details/Favorite), and `GameTile`/`GameGrid` swallow the click that follows a hold. `HandheldModeBridge` probes `get_handheld_info` (electron/main/features/hardware/handheld.ts: SteamOS os-release, Linux DMI, Windows CIM model list), sets `data-handheld`, adopts the layout once and restores the previous layout on disable; the preference stays `auto | on | off` (`gamelib.handheld.mode`), and `gamelib.handheld_perf` drives the reduced-effects setting.
-- **Animated backdrops:** `useGameBackdropArt.ts` picks art in priority order (SteamGridDB hero → banner → Steam `library_hero.jpg` → cover) and exposes an optional animated APNG/WebP layer; `BigScreenDashboardBackdrop.tsx` cross-fades between consecutive dashboards while `BigScreenHeroBackground.tsx` walks video → animated → Ken-Burns cycle → single-shot → banner → cover.
-- **Fluid navigation & focus memory:** `useGamepad.navigate()` is shared by the rAF gamepad loop and keyboard arrows; horizontal focus stays inside rail tracks (`[data-rail-id]`) which wrap end-to-start, grid rows wrap to adjacent rows, and hold-to-repeat is tuned in `gamepadUtils.ts`. `utils/focusMemory.ts` remembers the focused card per route (`data-focus-key` / `game:<id>@<rail>`) and restores it on return via a `bigscreen:focus-game` event so rails scroll the card back into view.
-- **Fullscreen geometry:** entering Big Screen captures a window snapshot (maximized, inner size, outer position) and restores it on exit — including when the Web Fullscreen fallback was used. Requires the `core:window:allow-set-fullscreen` capability.
-- **Shared page primitives (polish pass):** `BigScreenRailSection` (`src/components/bigscreen/`) is the generic `data-rail-id` rail (focus-follows-scroll, edge fades) for arbitrary card renderers — use it instead of hand-rolling `.bigscreen-rail` markup; `BigScreenState.tsx` carries the loading/empty/error-with-retry bricks (retry is the only focusable); `BigScreenDesktopFallback` wraps a desktop page for routes without a dedicated variant (saves, mods/discover) — back header + registered scroll region. Relative last-played strings localize through `formatLastPlayedLocalized(ts, t)` (`game.quickStats.*` keys); never hand-build "3m ago" text. The System hub's sub-views live in `src/components/bigscreen/system/` (Downloads/Storage/Achievements/Settings + icons + menu item).
-
-### Storefront Engine
-- **Storefront Catalog**: Powered by **IGDB** for catalogue browsing, featured rails, tokenized fuzzy search with dedup, genre/platform filtering, and game detail metadata (`store.rs`, `store_checker.rs` for Steam/Epic ownership). Store game detail has a News tab and per-section show/hide toggles. Steam metadata enrichment (`fetch_steam_user_tags`, `fetch_steam_genres_and_tags`, `fetch_steam_features`) feeds `SteamFeaturesCard` and the genre/tag filters (`genreTags.ts`, `MultiSelectDropdown`), and `games.collection_id` powers `GameRelationsCard`.
-- `CrackWatchContext`/`PriceContext` batch per-card lookups into single backend round-trips (`fetch_crackwatch_status_batch`, `fetch_price_batch`).
-- **Compare mode:** `storeCompare.ts` is a framework-free store (max 4 games, sessionStorage `gamelib_store_compare_v1`) that computes best-value `bestIndexes` and shared `sharedValues`; `StoreCompareTray` + `StoreCompareModal` render it, with a `store-page--docked` class to work around the WebKitGTK `transform` containing-block quirk.
-- **Hover performance:** `storeCardHover.ts` is a module-level external store read via `useSyncExternalStore` (150 ms release debounce to bridge grid gutters) so hovering a card pauses `StoreFeaturedHero` motion without re-rendering the whole store; cards also defer animated previews by 140 ms as hover intent.
-
-### Friends & Community
-- `FriendsPage` (`/friends`) lives in `src/pages/friends/`: `FriendsPage.tsx` is the shell (cockpit + seven-tab hub + roster/detail workspace), `useFriendsPageController.ts` owns the sync engine and every mutation, `roster/` holds the roster, row, detail pane and activity digest, `tabs/` hosts the existing feeds, and `modals/` the dialogs. Everything is styled by `src/pages/friends/friends.css`. `CommunityPage` (`/community`) is the stats surface. Both are backed by a Rust friends module (`friends.rs` - nostr-based presence, sync, DMs with read receipts) + `useFriends*` hooks and `friendsStorage.ts` / `communityStorage.ts`. Not in the original roadmap - treat as experimental/self-contained.
-
-### Library workspace
-- `LibraryPage` is a **workspace**, not a grid with a hero: page header (`LibraryHeader`) → stat band (`LibraryStatBand`, shared `StatBand`) → "Jump back in" resume strip (`LibraryResumeStrip`) → sticky command bar (`LibraryCommandBar` + `LibraryScopeBar`) → active-filter chips (`LibraryFilterChips`) → grid. Widgets are registered in `interfaceLayout.ts` as `libHeader` / `libKpis` / `libResume` / `libToolbar` / `libFilterChips` / `libGrid`; the KPI band and resume strip are `ui-complete-only`.
-- **Scopes** (`All / Playing / Backlog / Completed / Installed` + a Shelves menu) are derived from the shared `LibraryFilterContext` facets — they set `status` / `playStatus`, and a shelf is applied through `ShelfContext.activeShelfId` (the grid intersects with `shelfGames(id)`).
-- **Filters** float in a popover anchored to the Filters button (`LibraryFilterPopover`, positioned from the button's rect and re-measured on scroll/resize) with library-wide counts from `useLibraryFacetCounts`. The old always-visible filter rail, the duplicate sort `<select>` and the toolbar are gone; sort/grouping/density live in the command bar. The store facet is multi-select over `Game.platform`; a legacy single `filters.source` folds into it and is cleared on first interaction.
-- **Saved presets were merged into shelves**: `useFilterPresets` is gone, "Save as shelf" opens `ShelfBuilderModal` with `rulesFromFilters(filters)` and the old localStorage presets are still migrated into shelves by `ShelfContext`.
-- **Cards** are poster + title + store/rating/status chips (compact: title + meta line; list: the table row). Hover reveals Play + ⋯ (the shared `GameContextMenu`), selection appears in bulk mode.
-- **Density** is library-local (`gamelib:library:density:v1`, cozy/compact/list — no cinematic) and stored separately from the store's `useViewDensity` key.
-- Styling: page chrome in `src/styles/page-library.css`, shared surfaces (rails, empty states, export modal, select box) in `src/library.css`.
-
-### Virtualized library grid
-- `LibraryPage` renders large lists via `src/components/library/LibraryVirtualGrid.tsx` (windowed rendering with a `ResizeObserver` on both the scroll container and its wrapper) rather than `react-window`. Long lists stay responsive without an external virtualization dep.
-- **Row heights are authoritative:** the grid writes `--lib-row-h` inline from `LibraryVirtualGrid.tsx` and every card fills its track, so CSS and the virtual window cannot drift. Cozy 348 / compact 236 / list 68 (narrow and ultrawide breakpoints adjust these).
-
-### Storage & library health
-- `StoragePage` is a four-tab command deck: **Overview / Games / Health / Emulators**. Shared shell pieces live in `src/pages/storage/`: `StorageStatBand` (the quiet figure row under the title), `StorageOverview` (capacity, biggest installs, reclaim history, cleanup list), `DriveRail` + `DriveSheet` (drive filter and right-side drill-down), `StorageToolbar` + `GamesTable` (`GameRow` per row; sticky sortable header, column picker, inline detail row), `RecommendationStrip` (dismissible cleanup strip above the table) and `StorageEmulatorsTab`. `RecommendationStrip` derives its items from the pure `recommendations.ts`; dismissals persist in `localStorage` (`gamelib.storage.recs.dismissed_v1`) and expire when the underlying problem disappears. `reclaim.ts` holds the pure summary math for the history chart.
-- `StoragePage` hosts the **Library Health & Maintenance center** (`src/pages/storage/LibraryHealthCenter.tsx` + `Health*Tab.tsx` / `health.ts`). It surfaces missing install paths, duplicate rows, missing metadata, orphaned artwork, stale sizes and unplayed backlog, with bulk enrich/cleanup actions. Most findings derive from the in-memory library; `library_health.rs` adds the filesystem-only checks (`scan_orphaned_artwork`, `delete_orphaned_artwork`) and both are read-only until an explicit, user-confirmed path list is deleted. The active sub-tab persists via `usePersistedState`.
-- **Leftover folders** (`storage_scan.rs::scan_leftover_folders`): the frontend derives library roots from the parents of measured installs (`utils.ts::libraryRoots` — only folders holding ≥2 installs or named like a library, never a bare drive root) and the command lists their immediate children that no `sizeRootPath` claims. One directory level by design, 60 folders measured per run, 100 results max. Scan is opt-in (`useLeftoverScan`), never on mount.
-- **Maintenance history** (`storage_history.rs`, `kv` key `storage.history.v1`): `storage_history_load` / `_record` / `_snapshot` / `_clear`. Removals performed inside the app are appended as `ReclaimEvent`s (bytes freed, count, optional label); the frontend writes at most one `SizeSnapshot` per week so the overview can show growth as well as shrinkage. Bounded at 500 events / 260 snapshots.
-
-### Performance & resource tuning (v1.5.1 / v1.6.0)
-- **Filesystem scans** go through `scan.rs` (a shared rayon-parallel tree walk, `a7caa67`); local filesystem and metadata scans were parallelized.
-- **SQLite:** `PRAGMA temp_store = MEMORY` was added to every connection (`db/pool.rs`, `2475bdd`); per-domain pools + WAL were already in place.
-- **Downloads:** state writes are coalesced — `flush_if_dirty_throttled(3 s)` in the 1 s loop (`downloads/manager.rs`) with immediate flush on explicit mutations; history persists as compact JSON.
-- **Bounded caches:** `SteamGridDbContext` / `PriceContext` / `CrackWatchContext` cap at 1000 entries and never evict a key a mounted card subscribes to (`ab4f84b`).
-- **Idle polling:** game-watcher idle process snapshot 60 s, ROM folder poll 300 s, default metrics sampling 10 s, external-sync IP cache 10 min, artwork cleanup once per process, per-game achievement exe-dir probe memoized 60 s, Steam install scan every 300 s (in-app changes reconcile immediately), and the achievement scan walk is cached (60 s refresh while a game runs, 300 s idle) with 30 s idle sleep chunks.
-- **Artwork** is stored **on disk** under `<app_data_dir>/artwork/<game-id>/<slot>.<ext>` (`db/artwork.rs`) and referenced through the `asset:` protocol — not inline base64 in SQLite. Orphan cleanup (`cleanup_unreferenced_artwork`) runs on save/delete and once per process.
-- **WebKitGTK (Linux):** `webkit_memory.rs` tunes the WebKit render process, and `styles/platform-linux.css` drops backdrop blur from large surfaces.
-
-## Style & UI conventions
-
-- **Dark-first** — `:root` declares the dark palette; `[data-theme="light"]` overrides. `ThemeProvider` toggles `data-theme` on `<html>`. A global accent family (`--accent*`) drives the game palette across all themes.
-- **Custom themes** — the Appearance tab hosts a theme creator with live preview, presets, and JSON import/export (`ThemeCreatorModal.tsx`, `ThemeImportModal.tsx`, `ThemePreviewPanel.tsx`); imported and created themes must honor the same CSS-variable contract as the built-ins.
-- **Iconography** — `lucide-react` (tree-shakable) for app chrome/navigation icons; inline SVG is still fine for brand marks and one-off glyphs (bigscreen section icons are inline). Components live next to their consumers in `src/components/<area>/`. Keep imports selective so unused icons are not bundled.
-- **Modals & overlays** — `<Splashscreen />` overlays at z-index 9500; modal components use fixed positioning. Render nothing when idle (don't mount empty shells).
-- **Cards / KPIs** — reuse `src/components/ui/Card.tsx`, `KpiTile.tsx`, `Badge.tsx`, `Skeleton.tsx`, `Tooltip.tsx`, `ConfirmModal.tsx` for consistency. Game detail tabs use `GameTabShell`, `GameTabToolbar`, `StatBand`, `Panel` and the shared `DetailDrawer`; feature styles own any `.game-page--immersive` surface overrides (there is no page-wide bridge stylesheet).
-- **Responsive tiers** — `styles/theme.css` defines desktop, handheld/Deck (`max-width: 1280px, max-height: 800px`), short-viewport (`max-height: 720px` / `620px`), 2K and 4K/ultrawide tiers. Page grids use `repeat(auto-fit, minmax(…))`, toolbars wrap, fixed-height heroes use `clamp()`, and hover-only actions get `@media (hover: none)` fallbacks. Pages run full-width — there is no `--content-max-width` cap anymore. The sidebar auto-folds to the icon rail below 1100px via `SidebarCollapseContext`.
-
-## Conventions (do / don't)
-
-- **Routing:** Always `HashRouter`. Never `BrowserRouter` — Tauri ships `file://` in production. Declare new routes in `src/bigscreen/registry.tsx` (`BIGSCREEN_ROUTE_PAIRS`) — don't hand-add `<Route>`s in `App.tsx`.
-- **Theming:** Use CSS variable tokens (`var(--…)`) defined in `styles/theme.css` (base `:root`) with alternate palettes in `styles/themes.css` and the accent family. Never hardcode colors. Every dark-mode style sees its light counterpart in `[data-theme="light"]`.
-- **Components:** One component per file under `src/components/<area>/`. Co-locate styles in the matching feature stylesheet under `src/styles/` (or `App.css`'s barrel order). Prefer CSS classes over CSS-modules so theme tokens apply.
-- **Icons:** Use `lucide-react` for UI chrome icons (tree-shaken at build, so only imported icons ship). Prefer it over hand-rolled inline SVGs for consistency; keep brand marks (e.g. the TopNav logo) inline.
-- **Tauri commands:** Round-trip JSON at the boundary (`serde_json::to_value` / `from_value`) — saves hand-rolling field-by-field converters. Use `#[serde(rename_all = "camelCase")]` on Rust structs and `#[serde(default)]` for new optional fields so deserialization of older payloads still works.
-- **State registration:** Register pooled/shared state inside `.setup` and read it via `app.state::<T>()`. Do **not** wrap the existing `Db` in `Arc` (the pool is already shared); other shared state (GameWatcher, SourceManager, StoreChecker, PluginManager) uses `Arc<Mutex<…>>` or plain `Arc`.
-- **Async + locks:** Hold `Mutex` guards across `.await` only when absolutely necessary — the codebase generally clones into local variables and drops the guard before awaiting.
-- **Schema migrations:** Edit existing `CREATE TABLE` clauses? **No.** Append a new `("vN", &ddl)` entry to the domain's slice in `schema.rs` `DOMAIN_SCHEMAS` + add a `schema_<domain>_vN.sql` file + use `ALTER TABLE … ADD COLUMN` for new columns.
-- **Bundle size:** Keep the desktop bundle lean. Code-splitting is already in place (per-page `React.lazy`, `manualChunks`, `modulePreload` deferral of bigscreen/html2canvas/hls/nostr/qrcode). **Do not** add heavyweight N-API/icon dependencies; prefer browser-native APIs. `html2canvas` (game-page capture) and `hls.js` (trailers) are the deliberate heavy exceptions; `lucide-react` is tree-shakable.
-
-## Common dev gotchas
-
-- **Windows-only paths:** `game_watcher` (WMI branch), `gpu_detector`, `metrics_collector` use `WMI` + `Win32` APIs (`wmi`, `windows 0.58` crate). On non-Windows the process scanner falls back to a Linux implementation that tracks Wine/Proton child processes; elevation (`runas`) is Windows-only, so `runAsAdmin: true` is a no-op error on macOS/Linux. Linux compatibility support **is implemented** now — `plans/Linux.md` is kept as a historical design doc, not a spec of future work.
-- **Linux WebKitGTK rendering:** `__NV_DISABLE_EXPLICIT_SYNC=1` is auto-set unconditionally in `src-tauri/src/main.rs` (an NVIDIA-driver-only var — a no-op on AMD/Intel; fixes torn frames / black rects on NVIDIA+Wayland at the cost of serialized buffer sync). `WEBKIT_DISABLE_DMABUF_RENDERER=1` is auto-set only for NVIDIA on system-backed `.deb`/dev launches, via `gpu_detector::has_nvidia_drm_device()` (a sysfs-only check, cheap enough for the pre-GTK startup path — unlike `detect_gpus`, which shells out to vulkaninfo/nvidia-smi/xrandr). AppImages keep DMA-BUF acceleration; their build step removes host-specific Wayland/X11 protocol libraries that otherwise make bundled WebKitGTK negotiate EGL/GBM against the wrong ABI. A user-exported value always wins. `WEBKIT_DISABLE_COMPOSITING_MODE` / `__GL_THREADED_OPTIMIZATIONS` remain user-only. `GDK_BACKEND` is set to `wayland,x11` **only when unset**, so `.deb`/dev builds prefer Wayland with an X11 fallback while an explicit user value always wins. The AppImage build patches linuxdeploy's GTK hook to preserve an explicit `GDK_BACKEND`, prefer `wayland,x11` in a Wayland session, and use X11 otherwise. It also removes bundled `libwayland-*`, `libxkbcommon`, the relevant `libxcb`, `libXau`, and `libXdmcp` libraries so the host Mesa/NVIDIA display stack supplies them. The frontend mirrors this with `data-platform` on `<html>` (set by `SettingsContext`) + `styles/platform-linux.css`, which drops `backdrop-filter` from full-window/full-screen/sticky/large surfaces on Linux — WebKitGTK renders backdrop blur far slower than WebView2/Chromium (small pills/badges keep their blur).
-- **In-game overlay is default-off; video capture is Windows-only:** `OverlaySettings.enabled` defaults to `false`, so `register_default_hotkey` early-returns and no hotkeys bind until the user turns the overlay on. Screenshots use Electron `desktopCapturer` (no extra dependency). Video capture is ffmpeg-backed and **Windows-only** in the Electron build (`features/capture/ffmpeg.ts` returns `supported: false` elsewhere with a reason); ffmpeg must be installed on `PATH`. `videoEnabled` gates the start/toggle/replay paths, `videoCountdownMs` drives the pre-roll `capture:state`, and `nativeBlur`/`effectColor` still persist through `overlay_set_window_effect` even though the transparent Electron window reports no native backdrop.
-- **Steam auth:** pasted **Web API key** + SteamID64, not OpenID. The WebView + RSA finalize flow is gone.
-- **GOG auth:** OAuth2 WebView + token exchange; **tokens in `kv_store`, not the keychain** — `keyring`'s Windows backend (`CredWriteW`) silently fails to persist when the service name contains a slash (`gamelib/gamelib-app`).
-- **Debrid API key:** stored in the **OS keychain** (`SecretStore`, account `debrid_api_key`) via `download_get_debrid_key` / `download_set_debrid_key`; `DownloadContext` migrates the legacy plaintext `gamelib-debrid-apikey` localStorage value on startup (`src/utils/debridKey.ts` — hydrate + read-back verify before dropping the plaintext copy). Never write the key back to localStorage except as the no-keychain fallback.
-- **`librqbit` major pin:** Don't bump `librqbit` to anything below `9` (8.x is EOL upstream; 9.x reworked `SessionOptions` — `listen`/`connect`/`dht` replace the old flat fields, and 7.0.1 has a broken dep graph that fails to compile). Feature flags: `default-tls` on, `http-api` **off** (avoids pulling axum + serde_html_form).
-- **rustls vs openssl:** `keyring 3` defaults to `crypto-rust`, deliberately avoiding the openssl-sys transitive dep. The plugin HTTP client also opts into `rustls` explicitly (Cloudflare-fronted hosts fingerprint Schannel and 403 it).
-- **Plugin sandbox:** a malicious plugin can at worst stall its own `spawn_blocking` thread until the 20 s timeout — it cannot hang the app, read files, or touch the network outside the scheme-checked `httpGet` proxy. The QuickJS `Function` values are `!Send`, so plugins are re-evaluated per search (source text is kept, not the JS function).
-- **Player-count caching:** live cache 60s per-appid, history cap 1,440 samples, 5s multi-banner dedupe. Only the Steam game-stats cache (`SteamGameStatsCache`) carries a 5 min negative cache — the player-count cache itself does not.
-- **Linux compatibility launch path:** `launcher.rs` routes Steam titles through `launch_with_compatibility` only under `#[cfg(target_os = "linux")]`; off-Linux the wrapped path still works for custom runners (`find_umu_run()` returns `None`, MangoHud/GameScope/anti-cheat helpers are inert). Compatibility is gated in the UI by `showFullLinuxUi` (`isLinuxHost || linuxSupportLevel === "full"`); the `compatibility` settings tab and per-game tab fall back to details when gated.
-- **Splash window creation:** `launch_splash::open_launch_splash` must stay `async fn` — `WebviewWindowBuilder::build` deadlocks WebView2 on Windows when called from a sync command/event handler (wry#583: creating a controller inside `WebMessageReceived` never completes), which previously hung the UI thread so `launch_game` enqueued right behind it never ran ("game doesn't launch on Windows", while Linux was fine). Every runtime window creator in this repo is async for this reason.
-- **`launch_game`/`force_close_game` are `command(async)` (thread pool, never the UI thread):** their bodies do the blocking work — pre-launch/post-exit scripts that may wait on a console, `ShellExecuteExW` UAC prompts, process spawning, the watcher lock, the Win32 kill sweep, a 1 s metrics drain. As sync commands they ran inside the WebView2 IPC handler, so one slow game froze the whole app ("GameIndex is not responding") while the main window was hidden by minimize-on-launch. The tray's Recent Games entry (`tray::launch_recent`) spawns for the same reason: menu events land on the UI thread.
-- **Minimize-on-launch never strands the window:** `launch_game` hides the main window before spawning and sets `WINDOW_HIDDEN_ON_LAUNCH`; every path that can end without a running session restores it through `launcher::restore_hidden_main_window` (atomic `swap(false)`, so only one caller wins, and it never steals focus): (1) the `RestoreOnLaunchFailure` guard covers every error return after the hide (missing exe, cancelled UAC, blocked elevation, failed Steam/Uplay hand-off, script failure) — a failed launch emits no `game-exited`, so it used to leave the app hidden forever; (2) the poll loop restores after `PENDING_LAUNCH_HIDE_LIMIT` (45 s) for an app-launched session that never attached — a protocol/launcher hand-off the watcher cannot see would otherwise keep the window hidden for the full 10-minute pending timeout; (3) the frontend calls `restore_main_window` on a launch rejection and when the splash is dismissed while still `launching`/`error`; (4) `finalize_session` restores it for a `game-failed` heal candidate (the dialog lives in the main window); (5) the `restore_on_exit` listener does it when the last session ends. Never gate (1)-(4) on `restore_on_exit_enabled` — that setting is the user's deliberate "stay hidden after the game quits" choice, not permission to hide the app when nothing is running.
-- **`run_on_main_thread` is inline on the main thread:** `tauri-runtime-wry`'s `send_user_message` runs its closure **immediately** when the caller is already on the main thread (it only queues when called from another thread). Never use it inside a synchronous Tauri listener that runs on the main thread while a mutex is held — the closure re-locks that mutex and deadlocks. Concretely: `launch_game` emits `game-started` **while holding the `GameWatcher` mutex**, and Tauri runs listeners synchronously on the emitting thread; the overlay's `game-started` handler must therefore restart telemetry via `tauri::async_runtime::spawn` (which waits for the lock to release), not `run_on_main_thread`. Using the latter froze the whole app ("GameIndex Overlay — Ne répond pas") whenever the HUD was visible during a launch. The downloads `game-started` listener spawns for the same reason. The **`game-exited` listener follows the same contract** (`spawn_exit_teardown`): the poll emits under the watcher mutex, so the teardown reads `has_active_sessions` in a spawned task (with a 1.5 s re-check) and only closes the HUD when nothing is tracked — `remainingGameName: null` alone is not trustworthy because the force-close race path emits `null` while other sessions still run.
-- **Overlay settings are one blob with two writers:** `Settings → Overlay` (`OverlayTab`) and the HUD's own settings widget both persist a full `OverlaySettings` snapshot. The backend broadcasts `overlay:settings` to **every** window (`emit_settings`), and `OverlayTab` rebases its snapshot off that event, merging over its own unsaved (`pendingRef`) edits and skipping the echo of its own save (`lastSentRef`). Never narrow that broadcast back to the overlay window — the tab's 500 ms debounced autosave will otherwise resurrect a stale snapshot and silently unregister/re-register hotkeys the HUD just changed. Hotkey lifecycle rules: `register_binding` validates the accelerator **before** unregistering the old one, and every (re)bind path is gated on `settings.enabled` — a save with the overlay disabled unbinds all four global hotkeys instead of bringing them back to life. Screenshots are backend-serialized (`CAPTURE_IN_FLIGHT`): overlapping F12 presses skip instead of interleaving hide/show. Capture folders resolve `Videos` via the Windows shell-folder registry key (`videos_dir()`), so OneDrive-redirected Videos actually receives captures.
-- **Overlay telemetry history is single-owner:** the rolling sample window in `OverlayContext` belongs to exactly one game (`historyOwnerRef`). The rules are pure in `src/components/overlay/overlayHistory.ts` (`pendingFlush`/`saveableSnapshot`): a game change flushes the old window under its **own** id before resetting, the throttled save refuses windows owned by another game, and `pagehide` flushes the trailing burst the 8 s throttle would otherwise drop. Don't key save payloads off the *current* session directly — that relabeled game A's samples as game B's.
-- **Game notes backup gap:** `game_notes` is not in `BACKUP_DOMAINS` — notes currently don't travel in `.gibak` backups. Add the domain to `backup.rs`/`backup_raw.rs` if notes must be restorable.
-- **Steam `LaunchOptions` edits:** `steam/launch_config.rs` merges Wine/Proton flags into `localconfig.vdf` only while the Steam client is stopped, writes a one-time `<name>.gameindex.bak`, replaces atomically, and remembers what it applied via the kv key `steam.launchOptions.applied.<appid>` so disabling settings removes exactly the flags it added — never clobbering user-typed launch options. `steam_launch_env()` must never export `WINEPREFIX`/`PROTONPATH`/`STEAM_COMPAT_DATA_PATH` (Steam manages those itself).
-- **Cross-window UI prefs:** sidebar rail/width (`SidebarCollapseContext`), navbar tab order (`SettingsContext`) and Big Screen state persist in `localStorage` and sync across windows via the `storage` event; new nav pages must be added to `DEFAULT_NAVBAR_TAB_ORDER` (and `normalizeNavbarTabOrder` appends unknown keys on read).
-- **Store hover state:** `storeCardHover.ts` is a module-level external store (read with `useSyncExternalStore`) — mutate it via `setStoreCardHover`, never through React state in `StorePage`, or hovering a card re-renders the entire store. The leave is debounced 150 ms to bridge grid gutters.
-- **`Cargo.lock` is committed** in this repo. Manually bumping version ranges in `Cargo.toml` is acceptable; after a bump, run `cargo update -p <crate>` and review the **lockfile diff** carefully — transitive changes (keyring, librqbit, rusqlite especially) are how subtle regressions sneak in.
-- **React 19:** Uses `react-dom/client` + `createRoot`. No `ReactDOM.render`. Concurrent features are opt-in per component.
-- **Tests:** vitest (`npm test`) covers frontend utilities; Rust unit tests live inline (`#[cfg(test)]` in `db/games.rs`, `db/migrate.rs`, `plugins/mod.rs`, `steam/launch_options.rs`, GOG/Epic achievement parsers, …). Live-network tests are `#[ignore]`d. When adding a feature, add at least one happy-path + one error-path test.
+- **Adding a command:** put a handler in a `Record<string, CommandHandler>` in
+  your own registrar under `commands/`, export a `registerXCommands()` that
+  calls `registerCommands(..., { override: true })`, call it from
+  `commands/index.ts` before the stub layer, then regenerate the catalogs. Match
+  the renderer's exact argument/return shapes (grep the command name in `src/`).
+- **Events:** emit with `emit(name, payload)` from `ipc.ts`; only use names the
+  renderer already listens for. Throttle progress events (≤ 10/s).
+- **Errors:** throw `new Error("<what failed> — <what the user can do>")`; the
+  renderer shows the message, so no stack traces and no silent `null` on real
+  failure. Empty first-run state may legitimately return `[]` / `null`.
+- **Never block the main thread:** async fs for big trees and yield points in
+  loops; long operations must be cancellable.
+- **Routing:** React Router `HashRouter` (required — the packaged renderer is
+  `file://`). Declare routes in `src/bigscreen/registry.tsx`, not by hand in
+  `App.tsx`.
+- **Theming:** CSS custom properties only (`var(--…)`), base palette in
+  `styles/theme.css`, alternate palettes in `styles/themes.css`, accent family
+  `--accent*`. Never hardcode hex/rgb.
+- **Components:** one component per file under `src/components/<area>/`,
+  co-located styles under `src/styles/`, prefer classes over CSS modules.
+- **Icons:** `lucide-react`, imported selectively.
+- **Tests:** add a happy-path and an error-path test for new behavior.
+- **Do not commit** `.env` files, API keys, personal screenshots or local
+  plugin archives.
 
 ## Repo layout cheat-sheet
 
+```text
+src/                        React renderer
+  pages/                    One folder or module per route (Library, Game, Store, ...)
+  components/<area>/        Feature-scoped UI (game, store, deals, mods, bigscreen, ...)
+  context/                  Shared providers (games, theme, language, density, setup, ...)
+  hooks/  state/  utils/    Reusable renderer logic and typed state
+  styles/                   Design tokens, themes and page styles
+  i18n/                     Six locale dictionaries and the docs translations
+  bigscreen/                Big Screen routes, presets and layout registry
+  shims/                    @tauri-apps/* aliases that call the Electron bridge
+electron/
+  main/
+    index.ts                App lifecycle and boot order
+    ipc.ts                  The single invoke router, events and window verbs
+    commands/               One registrar per feature area + the three catalogs
+    features/<area>/        Backend implementations (library, stores, mods, ...)
+    state/                  Settings documents and the SQLite domain layer
+    surfaces/               Windows, tray, overlay, splash and embedded webviews
+    lib/                    HTTP, secrets, paths, autostart and asset helpers
+  preload/index.ts          window.__giBridge contextBridge contract
+build/                      App icons and tray image used by the packager
+docs/                       User and contributor guides
+plans/                      Design and implementation plans
+scripts/                    Build, audit, packaging and verification scripts
 ```
-src/                       React/TS frontend
-  App.tsx                  Provider nesting + shell (routes come from bigscreen/registry.tsx)
-  main.tsx                 createRoot + global CSS imports
-  bigscreen/registry.tsx   Route table (BIGSCREEN_ROUTE_PAIRS) + ShellSwitch + section model
-  pages/                   One folder per top-level route (deals/ under pages/deals)
-  pages/settings/          Settings tabs + settingsCatalog.tsx + CompatibilityTab.tsx
-  components/<area>/       Feature-area components
-  context/                 Providers (Game, Activity, Source, ...) + context/game/* hooks
-  hooks/                   Reusable stateful helpers
-  types/                   Mirror the Rust serde models
-  utils/                   focusMemory (Big Screen), gameVersions, genreTags, adaptiveTheme
-  i18n/                    Locale dictionaries (en, de, fr, es, ru, zh-CN)
-  styles/                  Per-feature themed CSS
-  *.css                    Layout / store / library base styles
 
-src-tauri/
-  src/lib.rs               Tauri command registry + setup hook (slim after module split)
-  src/main.rs              Trivial entry
-  src/games|launcher|media|store|sessions|steam_stats|system|emulation|webview|friends.rs
-                           Domain modules split out of the old monolithic lib.rs
-  src/compatibility.rs     Proton/Wine runners, prefixes, GameScope, GPU pinning, logs
-  src/game_versions.rs     Installed version detection (GOG/Epic/Steam/PE/manifests)
-  src/backup.rs|backup_raw.rs
-                           NDJSON v2 backup/restore (+ progress events)
-  src/saves/               Per-game save detect/pcgw + snapshot engine (.gisave archives)
-  src/crashlog.rs          Crash capture (panic hook + dated reports)
-  src/library_health.rs    Storage health-center filesystem checks
-  src/storage_scan.rs      Leftover install-folder scan (library roots, one level)
-  src/storage_history.rs   Reclaim events + weekly footprint snapshots (kv JSON)
-  src/db/                  Per-domain SQLite pools + DOMAIN_SCHEMAS + DAOs (+ split_migrate.rs)
-  src/steam|gog|epic|humble|rockstar|uplay/
-                           Per-store auth + sync + types (steam/launch_config.rs edits localconfig.vdf)
-  src/downloads/           manager.rs, scheduler.rs, http.rs, debrid.rs, torrent.rs, browser_resolver.rs, ...
-  src/plugins/             Sandboxed JS search plugins (PluginManager + QuickJS runtime, bencode/html helpers)
-  src/roms.rs              ROM identify/scrape/saves/launch plans
-  src/steamgriddb.rs       SteamGridDB art asset commands
-  src/overlay.rs + overlay/  In-game HUD window + telemetry + hotkeys + screenshots
-  src/overlay_detect.rs    Detect library games started outside GameIndex
-  src/capture/             Native video recorder + rollback replay buffer (WGC/WASAPI, gpu-screen-recorder)
-  src/beta_stores/         Beta Battle.net / EA (Juno) / Xbox / itch.io integrations
-  src/mods/sources/        Multi-source mod Discover browser + install engine
-  src/vr.rs                VR detection heuristics
-  src/scan.rs              rayon-parallel filesystem walking
-  src/linux_desktop.rs     display-server detection (X11/Wayland)
-  src/game_watcher/        WMI/Linux process polling + session lifecycle
-  src/game_scraper/        IGDB + LaunchBox + reviews metadata (+ relations, reviews/metacritic)
-  src/compatibility/       Proton/Wine runners, prefixes, GameScope, GPU pinning
-  src/achievements.rs      Multi-source achievement sync + cache
-  src/tray.rs              System tray + menu + live status
-  src/discord_presence.rs  Discord Rich Presence IPC thread
-  src/launch_splash.rs     Standalone launch-splash window (async-only; see gotchas)
-  tauri.conf.json          Frameless window + bundle config
-  Cargo.toml               Pinned major versions for librqbit/keyring/rusqlite
+This mirrors the "Project layout" and "Tech stack" tables in `README.md`; keep
+all three in sync when folders are added.
 
-plugins/                   Bundled sandboxed search plugins
-docs/linux-wine-proton.md  Linux/Wine/Proton feature guide (user-facing)
-docs/in-game-overlay.md    Overlay HUD + capture/replay guide (user-facing)
-docs/mods-discover.md      Multi-source mod browser + install guide (user-facing)
-docs/plugins/              Plugin authoring API, manifest schema and template
-plans/                     Design docs (past specs; Linux.md kept for history)
-.github/workflows/         ci.yml (typecheck/lint/test/build) + release.yml (Win + Linux matrix)
-flake.nix                  Nix dev shell (see README)
-```
+---
+
+## Historical: Tauri/Rust reference (behavioral parity only)
+
+> **Not the current app.** `src-tauri/` and `Cargo.toml` no longer exist in the
+> working tree. The material below is kept because it documents *behavior* the
+> Electron handlers were ported from and the failure modes they must not
+> regress. The old sources are still readable from git history:
+>
+> ```powershell
+> git show HEAD:src-tauri/src/launcher.rs
+> git show HEAD:src-tauri/src/db/schema_games.sql
+> git ls-tree -r --name-only HEAD src-tauri/src
+> ```
+
+### The old command model
+
+The Rust backend exposed a flat `generate_handler!` list in `src-tauri/src/lib.rs`,
+split into domain modules (`games.rs`, `launcher.rs`, `media.rs`, `store.rs`,
+`sessions.rs`, `emulation.rs`, `system.rs`, `webview.rs`, `friends.rs`) plus
+subsystems for `game_scraper`, `game_watcher`, `downloads/`, `achievements`,
+`mods/`, `plugins/`, `saves/`, `backup.rs`, `crashlog.rs`, `compatibility/`,
+`overlay.rs` and `capture/`. Commands round-tripped JSON via `serde_json`, with
+`#[serde(rename_all = "camelCase")]` and `#[serde(default)]` on optional fields.
+That flat name → function table is exactly what `ipc.ts` recreates, so the
+renderer's `invoke()` call sites did not change.
+
+### Storage model it replaced
+
+One `gamelib.db` was split into per-domain SQLite files with their own pools and
+WAL (`db/pool.rs`); `DOMAIN_SCHEMAS` in `db/schema.rs` held ordered `("vN", ddl)`
+migrations, and `split_migrate.rs` parked the old database. New migrations were
+appended, never renumbered. Secrets used the OS `keyring` — with GOG tokens kept
+in `kv_store` because the Windows keyring backend silently failed on service
+names containing `/`. `db/artwork.rs` stored artwork on disk (`artwork/<id>/`)
+behind an `asset:` protocol, not inline base64.
+
+### Behavioral contracts worth preserving
+
+- **Launch flow:** `GameContext.launch()` → `launch_game`; optional pre-launch
+  script, spawn (Windows `ShellExecuteExW` with `runas` fallback), watcher
+  registration, telemetry keyed to PID/GPU, and a 5 s process poll that writes
+  one `sessions` row on exit. `launch_game` and `force_close_game` had to be
+  `async` (thread pool, never the UI thread) or one slow game froze the app.
+  `open_launch_splash` had to stay async too: creating a window from a sync IPC
+  handler deadlocked WebView2 on Windows (wry#583).
+- **Minimize-on-launch:** `launch_game` hides the main window and every failure
+  path restores it (failed launch, 45 s pending-session watchdog, splash
+  dismissal, `game-failed` heal, last-session exit). Restore paths were never
+  gated on `restore_on_exit_enabled`.
+- **Per-store auth:** Steam used a pasted Web API key + SteamID64 (no OpenID);
+  GOG OAuth2 WebView login with tokens in `kv`; Epic refresh tokens; Humble
+  WebView login + purchases; Rockstar/Uplay local registry + client scans; the
+  beta Battle.net/EA/Xbox/itch connectors shared a WebView cookie snapshot.
+- **Downloads:** a concurrent manager over direct HTTP, debrid, torrent
+  (`librqbit 9`, `default-tls`, no `http-api`) and browser-resolver paths, with
+  a persisted scheduler and durable history. Three rules that must not regress:
+  never read cookies from a webview event handler (deadlocks on Windows), only
+  capture a real transfer (never a landing page), and treat a navigation
+  carrying `cf-turnstile-response` as the download (cancel before it burns the
+  one-use token).
+- **Plugins:** QuickJS sandbox, 64 MB memory cap, ~20M instruction budget,
+  20 s timeout, scheme-checked HTTP helpers, per-search cookie jars; raw results
+  cached 15 min. A plugin can stall only its own thread until the timeout.
+- **Save backups:** opt-in, `.gisave` deflated zip snapshots, detection from a
+  curated registry + name heuristics + Steam Cloud + emulator folders +
+  PCGamingWiki (cached a week), auto-backup on game exit, retention pruning.
+- **Backups:** NDJSON v2 `.gibak` archives (magic `gameindex-raw-backup`) with
+  `replace`/`merge` restore modes and progress events; `.gibak` files are not
+  encrypted.
+- **Overlay/capture:** default-off HUD, global `Shift+F1` toggle, ffmpeg video
+  on Windows only; `run_on_main_thread` was re-entrant on the main thread, so
+  listeners that ran while the watcher mutex was held had to `spawn` instead of
+  deadlocking. Overlay settings were one blob with two writers (tab + HUD),
+  broadcast to every window.
+- **Linux compatibility:** `[gamescope args --] [gamemoderun] [mangohud]
+  [umu-run | runner run] <exe>` with env flags for DXVK/VKD3D, sync, Wayland,
+  WoW64, GPU pinning and anti-cheat runtimes; gated in the UI by
+  `showFullLinuxUi`.
+- **Performance tuning:** rayon-parallel filesystem walks, coalesced download
+  state writes (3 s), bounded caches (1000 entries), idle poll intervals
+  (watcher 60 s, ROM folders 300 s, achievements 60 s active / 300 s idle).
+
+These notes are a reference for matching return shapes and error strings, not a
+spec for new work. Current implementation lives in `electron/main/features/*`
+and the user-facing guides under `docs/`.

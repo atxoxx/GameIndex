@@ -1,47 +1,48 @@
 # Backend command porting notes (Electron / Node)
 
-> **Status: complete.** All 520 catalogued command names now have real handlers
-> (0 stubs). The tables below describe the first wave; later passes added
-> emulators/ROMs, the save engine, whole-app backups, capture/reels, media,
-> store extras, plugins, achievements, MO2/mod compatibility and friends/Nostr.
-> Per-feature notes live in `electron/main/features/*/README.md`; the boot
-> smoke harness (`GI_SMOKE_TEST=1`, `GI_SMOKE_COMMANDS=a,b,c`) is the quickest
-> way to inspect a command's real return shape.
+> **Status: the port is done.** `commandCatalog.ts` lists 546 command names;
+> 522 have real handlers and 24 are still rejecting stubs. The stubs are the
+> Battle.net / EA / Xbox / itch.io auth + settings + sync families — the beta
+> local-library connectors. Everything else in the catalog, including game
+> launch, metadata, downloads, stores, saves, backups, capture, plugins and
+> achievements, has a real handler.
+>
+> The tables below describe the **first wave** of the port and are kept for the
+> command-contract details. Later passes added emulators/ROMs, the save engine,
+> whole-app backups, capture/reels, media, store extras, plugins, achievements,
+> MO2/mod compatibility and friends/Nostr. Where present, per-feature notes live
+> in `electron/main/features/*/README.md`.
 
-This first pass made the **library shell** genuinely usable: the renderer could
-save and hydrate its game library, open a game detail record, read/write
-sessions, notes, shelves, wishlists, setup state and small settings, and use the
-cheap filesystem/storage helpers. Everything else went through the catalog-wide
-rejecting stub registered last in `commands/index.ts`.
+The authoritative name list is `commandCatalog.ts`, mirrored in plain text by
+`COMMANDS.txt`. The live stub set is `getStubbedCommandNames()` in
+`commands/index.ts` and is snapshotted in `STUBS_BY_AREA.md`. Regenerate both
+mirrors with `node scripts/generate-command-catalog.mjs --write` after adding or
+removing handlers.
 
-> The generated `commandCatalog.ts` / `COMMANDS.txt` list is the source of
-> truth for command names. Two commands implemented here — `load_games` and
-> `save_games` — are **not** in that generated list (the current Tauri
-> registration no longer exposes them). They are still registered explicitly
-> and work, so external tooling that calls them keeps working.
+To inspect a command's actual return shape, use the boot smoke harness:
+`GI_SMOKE_TEST=1 GI_SMOKE_COMMANDS=launch_game|fetch_url npx electron out/main/index.cjs`
+(separate names with `|`, not commas). Set `GI_SMOKE_DUMP=1` to write the live
+stub list to `%TEMP%\gameindex-stubs.txt`.
 
-## Data files
+> A handful of commands are registered by a real handler but intentionally live
+> outside the catalog (internal `__*` probes plus `load_games`, `save_games`,
+> `open_path`/`open_url`, the itch browsing helpers and `saves_cancel_operation`).
+> They work at runtime and external tooling can keep calling them; the generator
+> reports them instead of adding them automatically.
 
-All paths are under Electron's `app.getPath('userData')`
-(Windows: `%APPDATA%\GameIndex`).
+## Persistence
 
-| File | Owner | Shape |
-| --- | --- | --- |
-| `library.json` | `state/libraryStore.ts` | `{ version: 1, games: Game[], updatedAt: ISO string }` |
-| `sessions-db.json` | `commands/sessions.ts` | `{ nextId: number, sessions: SessionRecord[] }` |
-| `game-notes.json` | `commands/notes.ts` | `{ notes: GameNote[] }` |
-| `shelves.json` | `commands/shelves.ts` | `{ shelves: Shelf[], completions: { [gameId]: unixMs } }` |
-| `wishlist_cache.json` | `commands/wishlist.ts` | `{ entries: { [slug]: WishlistEntry } }` — same JSON string contract the old file had |
-| `saves.json` | `commands/saves.ts` | `{ settings, locations: SaveLocation[], backups: SaveBackup[] }` |
-| `storage-history.json` | `commands/files.ts` | `{ events: ReclaimEvent[], snapshots: SizeSnapshot[] }` |
-| `app-settings.json` | `state/appSettings.ts` (existing) | theme/accent/language, launcher toggles, autostart, `metrics_config`, `bigscreen_prefs`, `setup_wizard_v1` |
-| `sessions.json` | legacy only | Read by `load_sessions` for the old-JSON migration; never written by this port |
-| `save_backups/` | future engine | Default backup directory reported by `saves_get_settings` |
+Domains live in one SQLite file each under `<userData>/db/`
+(Windows: `%APPDATA%\gameindex\db`). The first-wave JSON documents
+(`library.json`, `sessions-db.json`, `game-notes.json`, `shelves.json`,
+`wishlist_cache.json`, `saves.json`, …) were replaced by real tables; the legacy
+files are parked under `<userData>/json-backup-<timestamp>/`, not re-imported.
 
-Corrupt documents are renamed to `<file>.corrupt-<timestamp>` and replaced with
-a clean default rather than crashing the app or blocking boot. Domain stores
-write synchronously (temp file + rename) because their documents are small and
-only change on explicit user actions.
+The complete legacy-file → database → storage map is
+[`electron/main/state/STORAGE.md`](../state/STORAGE.md). A few files intentionally
+stay files: `app-settings.json` (read before `app.whenReady()`), `overlay.json`
+(owned by `surfaces/`) and throw-away `cache/metadata/*`. Commands keep the old
+document-shaped argument and return contracts, so the renderer did not change.
 
 ## Implemented commands
 
@@ -119,7 +120,10 @@ that was already in `commands/index.ts` before this pass.
 | `saves_open_backup` | impl | Finds the backup and opens its folder. |
 
 The detection/backup/restore engine (`saves_detect_*`, `saves_backup_*`,
-`saves_restore_backup`, `saves_add_location`, …) remains stubbed.
+`saves_restore_backup`, `saves_add_location`, …) landed in a later pass and is
+implemented in `commands/savesEngine.ts` (plus `commands/saves.ts` for the
+configuration/list/summary helpers). `saves_cancel_operation` is registered by
+the engine but lives outside the catalog.
 
 ### Setup wizard — `commands/setup.ts`
 
@@ -137,8 +141,8 @@ The detection/backup/restore engine (`saves_detect_*`, `saves_backup_*`,
 | `set_metrics_config` | impl | Persists the telemetry config object for the future watcher; no watcher is running yet. |
 | `bigscreen_prefs_get` | impl | Returns the stored opaque JSON string or `null`. |
 | `bigscreen_prefs_set` | impl | 8 KB cap, stored verbatim. |
-| `sources_list` | impl | Returns `[]` — the normal “no sources configured” first-run state. Source CRUD/refresh/search is still stubbed. |
-| `download_history_get` | impl | Returns `[]` — the download engine is not ported, so there is no history. |
+| `sources_list` | impl | Returns `[]` in `commands/settings.ts`; the store registrar overrides it with the real `listSources()` from `sources.db`. |
+| `download_history_get` | impl | Returns `[]` in `commands/settings.ts`; the download registrar overrides it with the real `getDownloadManager().history()`. |
 
 Theme/accent/language getters and setters, splash/window helpers, tray/startup
 toggles and updater placeholders are **existing** handlers in
@@ -168,7 +172,7 @@ toggles and updater placeholders are **existing** handlers in
 
 ## Shape / behaviour decisions
 
-- **Summary vs full records.** `library.json` stores the full records the
+- **Summary vs full records.** The library store keeps the full records the
   renderer sends. `load_games_summary` strips the same seven heavy fields the
   Rust `load_games_summary` did; `get_game_detail` returns the full row.
 - **Subset writes preserve detail.** `save_games_subset` and `save_game` merge
@@ -180,14 +184,13 @@ toggles and updater placeholders are **existing** handlers in
 - **`patch_game` mirrors the Rust guard.** Heavy media keys, `compatibility`
   and `id` are never written by a patch. `null` clears a field; `undefined` is
   treated as absent, matching Tauri’s JSON serialization.
-- **Write coalescing.** The library updates memory immediately and lands one
-  debounced async write (200 ms) with a revision guard so an older snapshot
-  cannot overwrite newer bytes. `before-quit` performs a synchronous flush.
-- **First-run boot is never blocked.** A missing/corrupt `library.json` is
-  replaced with an empty document synchronously on the first read.
-- **Sessions.** JSON auto-increment id (`nextId`), finished rows only in
-  `get_sessions`, newest-first, samples stripped. `sessions-db.json` avoids
-  colliding with the legacy `sessions.json` migration file.
+- **First-run boot is never blocked.** A missing or unreadable domain database is
+  created with an empty schema synchronously on first access; legacy JSON files
+  are parked rather than imported (see `state/STORAGE.md`).
+- **Sessions.** Numeric auto-increment ids, finished rows only in `get_sessions`,
+  newest-first, metric samples stripped. The `sessions` domain is SQLite now;
+  the legacy `sessions.json` reader (`load_sessions`) is kept for callers that
+  still use it.
 - **Saves settings default shape.** Same field names/defaults as
   `SavesSettings`; the resolved `backupDir` is reported but only persisted when
   the renderer calls `saves_set_settings`.
@@ -196,52 +199,51 @@ toggles and updater placeholders are **existing** handlers in
   `nvidia-smi`/sysfs and UUIDs with `vulkaninfo`; Windows uses
   `Win32_VideoController`; macOS uses `system_profiler`. The summary is cached
   until `refresh_hardware`.
-- **`sources_list` / `download_history_get`** return `[]` because those are
-  genuine “nothing configured / no engine” first-run states. They are not fake
-  successful writes: all mutating source/download commands still reject.
-- **No SQLite.** As scoped for this pass, every domain is a JSON document.
-  The Rust DAO remains the behavioural reference, not a runtime dependency.
-- **Progress / long work.** The ported commands that walk disk
-  (`measure_path_size`, `detect_game_size`, `scan_leftover_folders`) are async
-  and await between directories, so the main process stays responsive. No
-  currently-ported command has a renderer-side progress listener, so no
-  progress events are emitted for them; `saves-progress` remains reserved for
-  the future backup engine.
+- **Storage is SQLite per domain.** `better-sqlite3` backs the game, session,
+  note, shelf, wishlist, save, news, plugin, mod and other domains. The legacy
+  Rust DAO is a behavioural reference, not a runtime dependency. See
+  `state/STORAGE.md` for the file → database map.
+- **Progress / long work.** Commands that walk disk (`measure_path_size`,
+  `detect_game_size`, `scan_leftover_folders`) are async and yield between
+  directories. Later workstreams added throttled progress events for backups
+  (`backup-progress`), runner installs, downloads and the save engine
+  (`saves-progress`).
 
 ## Known gaps / stubs
 
-Every catalog name not listed above is registered by the generic stub in
-`commands/index.ts` and rejects with an actionable “not implemented in the
-Electron build yet” message. The largest stub areas:
+Only 24 catalog names still lack a real handler. They are the six-command
+auth/settings/sync family for each of the four beta local-library connectors:
 
-| Area | Representative commands | Why |
-| --- | --- | --- |
-| Game launch / watcher / sessions detection | `launch_game`, `force_close_game`, `rebuild_watcher_index`, `get_game_wine_logs` | Needs process spawning, PE resolution, process polling and session lifecycle; not in this pass. |
-| Metadata / media / artwork | `search_game_metadata`, `get_igdb_game_by_id`, `download_image`, `download_artwork`, `artwork_asset_url`, `ensure_artwork_thumbnails`, `sgdb_*`, `fetch_hltb_stats`, reviews, deals, news, CrackWatch, prices | External APIs and the artwork store are not ported. |
-| Store integrations / auth | `steam_*`, `gog_*`, `epic_*`, `humble_*`, `rockstar_*`, `uplay_*`, `sources_add/remove/refresh/search` | Network/auth/vendor clients not ported; `sources_list` alone returns the empty first-run list. |
-| Downloads / torrents / debrid | `torrent_*`, `direct_download_*`, `debrid_*`, `download_set_*`, `scheduler_*`, `search_downloads*` | Engine not ported; `download_history_get` returns `[]`. |
-| Save-backup engine | `saves_detect_*`, `saves_backup_*`, `saves_restore_backup`, `saves_add_location`, `saves_remove_location`, `saves_summary` mutations | Only configuration/list/summary/open commands are ported. |
-| News store | `news_*` | The News provider hydrates from `news_snapshot`; without the store it shows its error state. Network feed fetching (`fetch_url`) is also stubbed. |
-| Achievements / RetroAchievements | `get_achievement_overview`, `fetch_achievements`, `manual_*`, `retro_*`, `load_achievements_cache` | Cache/schema not ported; the provider logs a warning and shows no data. |
-| Emulation / ROM management | `list_emulators`, `scan_emulator_roms`, `rom_*`, `start_emulator_install` | Emulator DB, scanners and installers not ported. |
-| Mods / MO2 | `mods_*`, `mo2_*`, `nexus_*` | Large subdomain, not ported. |
-| Compatibility / Wine / Proton | `get_compatibility_settings`, `list_compatibility_runners`, `create_wine_prefix`, `run_wine_tool`, `fetch_available_runners`, `install_compatibility_runner`, … | Implemented: runner detection, GitHub catalogue/download/extract with progress, prefixes, launch env, logs. |
-| Overlay / capture / reels / metrics | `overlay_*` (mostly owned by the surfaces agent), `capture_*`, `reel*`, `set_metrics_config` consumers | Native capture and metrics collection not ported. |
-| Hardware probes | `detect_gpus` beyond the empty result, `get_steam_page_features`, `get_steam_tags`, player counts | Requires WMI / network integrations. |
-| Backups / updater / plugins / friends | `backup_*`, `crashlog_*`, `plugins_*`, `friends_*`, `portable_update_download` | Separate subdomains not in this pass. |
-| Misc | `scan_folders_for_exes`, `move_game_install`, `uninstall_game`, `read_media_file`, `save_text_file`, `open_prefix_directory` | Not required for the library shell. |
+- `battlenet_*` — `is_authenticated`, `get_settings`, `save_settings`,
+  `start_login`, `sync_library`, `logout`
+- `ea_*` — the same six
+- `xbox_*` — the same six
+- `itch_*` — the same six (the itch **browsing** commands in `commands/itch.ts`
+  *are* implemented; these are only the account/auth family)
+
+Each rejects with `[gameindex] "<name>" is not implemented in the Electron build
+yet`. The authoritative, regenerated list is in
+[`STUBS_BY_AREA.md`](./STUBS_BY_AREA.md). Everything else in the catalog has a
+handler; examples that were stubbed in the first wave but are now real include
+`launch_game`, `force_close_game`, `fetch_url`, `search_game_metadata`,
+`download_image`, `torrent_*`, `debrid_*`, `saves_backup_game`,
+`get_achievement_overview`, `retro_*`, `list_emulators`, `mods_*`, `mo2_*`,
+`backup_create`, `crashlog_*`, `plugins_*`, `friends_*` and `news_*`.
+
+For work that is still *planned* rather than stubbed (Flatpak, theme editor v2,
+broader plugin hooks, performance/user tags), see the roadmap in `README.md` and
+`todo.md`.
 
 ## Verification
 
 Run from the repository root:
 
 ```powershell
-npx tsc --noEmit
-npx electron-vite build
+npm run typecheck
+npm run build
 ```
 
-Both pass for this pass. The PE version reader was additionally spot-checked
-against `C:\Windows\System32\notepad.exe` and `C:\Windows\explorer.exe`; both
-return a version string. (Windows may expose several language resources for one
-binary; the reader returns the first resource’s string, matching the Rust
-“first translation” behaviour.)
+`node scripts/generate-command-catalog.mjs` (no flags) reports the catalog,
+handler and stub counts and prints the current stub list; use `--write` to
+refresh `COMMANDS.txt` and `STUBS_BY_AREA.md`. The live runtime numbers are
+printed by the smoke harness as `[smoke] commands: …`.

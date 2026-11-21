@@ -24,7 +24,7 @@
 
 </div>
 
-> **Project status:** GameIndex is an actively developed, opinionated personal project. Expect rough edges and breaking changes between releases. `main` is the Electron app; the old `electron` branch is deprecated and kept only as a mirror. Release builds are produced from plain `v<version>` tags on `main` - see [Download and install](#download-and-install) for the current public build and the artifacts the release workflow produces.
+> **Project status:** GameIndex is an actively developed, opinionated personal project. Expect rough edges and breaking changes between releases. The Electron app lives on `main`; the similarly named `electron` branch is a legacy branch from the conversion period and is deprecated, kept only as a mirror — it is **not** where the current Electron build is developed. Release builds are produced from plain `v<version>` tags on `main` - see [Download and install](#download-and-install) for the current public build and the artifacts the release workflow produces.
 
 ---
 

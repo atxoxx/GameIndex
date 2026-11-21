@@ -1,11 +1,23 @@
 /**
  * Every backend command the UI can call.
  *
- * Generated once from the retired Tauri backend (`generate_handler!`) plus every
- * literal `invoke("…")` in `src/` during the Electron port, and now the source
- * of truth: registering a handler is what implements a command, while this list
- * only drives the generic rejecting stubs. `COMMANDS.txt` holds the same names
- * in plain text for grepping.
+ * This list is the single source of truth for command names: registering a
+ * handler is what implements a command, while this list only drives the generic
+ * rejecting stubs. It was originally generated from the retired Tauri backend
+ * (`generate_handler!`) plus every literal `invoke("…")` in `src/`; today, edit
+ * it deliberately when adding or renaming a command.
+ *
+ * `COMMANDS.txt` (plain-text mirror for grepping) and `STUBS_BY_AREA.md` (the
+ * commands still answered by the rejecting stub) are generated from this file
+ * and the registrars. After changing either, run:
+ *
+ *   node scripts/generate-command-catalog.mjs --write
+ *
+ * The script scans the real registrar records in `commands/*.ts`, `main/index.ts`
+ * and `surfaces/*` so the stub report always reflects registered handlers.
+ * A name can also be registered outside this catalog (internal `__*` probes and
+ * a few legacy helpers); those work at runtime and are reported but are not
+ * added here automatically.
  */
 export const COMMAND_CATALOG = [
   "__app_version",
@@ -97,6 +109,7 @@ export const COMMAND_CATALOG = [
   "discover_rom_folders",
   "disk_usage",
   "download_artwork",
+  "download_get_all_settings",
   "download_get_debrid_key",
   "download_get_settings",
   "download_get_transport",
