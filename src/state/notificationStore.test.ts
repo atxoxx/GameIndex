@@ -8,6 +8,8 @@ import {
   getUnreadNotificationCount,
   markAllRead,
   pushNotification,
+  removeNotification,
+  clearNotificationHistory,
   resetNotificationsForTest,
 } from "./notificationStore";
 
@@ -190,5 +192,79 @@ describe("notificationStore", () => {
     const [item] = getNotificationsSnapshot();
     expect(item.message).toHaveLength(500);
     expect(item.message.startsWith("x")).toBe(true);
+  });
+
+  it("keeps a per-entry timeline, detail and in-app link", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
+
+    pushNotification({
+      message: "Steam sync failed",
+      tone: "error",
+      area: "store-sync",
+      detail: "Network unavailable",
+      link: { to: "/settings/integrations", label: "Open integrations" },
+    });
+    vi.advanceTimersByTime(1000);
+    pushNotification({
+      message: "Steam sync failed",
+      tone: "error",
+      area: "store-sync",
+      detail: "Still unavailable",
+    });
+
+    const [item] = getNotificationsSnapshot();
+    expect(item.events?.map((event) => event.kind)).toEqual(["created", "refreshed"]);
+    expect(item.events?.[1].at).toBe(Date.now());
+    // A refresh without a link must not erase the one already stored.
+    expect(item.detail).toBe("Still unavailable");
+    expect(item.link).toEqual({
+      to: "/settings/integrations",
+      label: "Open integrations",
+    });
+  });
+
+  it("drops unsafe links and backfills timelines for pre-timeline rows", async () => {
+    localStorage.setItem(
+      NOTIFICATION_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        nextId: 3,
+        lastReadId: 0,
+        items: [
+          {
+            id: 2,
+            at: 2_000,
+            message: "bad link",
+            tone: "info",
+            link: { to: "javascript:alert(1)", label: "x" },
+            events: [{ at: 2_000, kind: "created" }],
+          },
+          { id: 1, at: 1_000, message: "legacy row", tone: "info" },
+        ],
+      }),
+    );
+
+    vi.resetModules();
+    const fresh = await import("./notificationStore");
+    const [newest, oldest] = fresh.getNotificationsSnapshot();
+
+    expect(newest.link).toBeUndefined();
+    expect(oldest.events).toEqual([{ at: 1_000, kind: "created" }]);
+  });
+
+  it("removes one entry or clears only its history", () => {
+    pushNotification({ message: "older", tone: "info" });
+    pushNotification({ message: "newer", tone: "warning" });
+    const target = getNotificationsSnapshot()[0];
+
+    clearNotificationHistory(target.id);
+    expect(getNotificationsSnapshot()[0].events).toEqual([]);
+    expect(getNotificationsSnapshot()).toHaveLength(2);
+
+    removeNotification(target.id);
+    expect(getNotificationsSnapshot().map((item) => item.message)).toEqual([
+      "older",
+    ]);
   });
 });

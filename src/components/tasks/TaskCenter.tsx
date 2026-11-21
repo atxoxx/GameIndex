@@ -1,16 +1,45 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { Activity, CheckCheck, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import {
+  Activity,
+  CheckCheck,
+  Copy,
+  Eraser,
+  ExternalLink,
+  List,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
+import { useToast } from "../../context/ToastContext";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatDateTime } from "../../utils/localeFormat";
 import { playTabSound } from "../../utils/soundEffects";
 import {
+  areaLabel,
+  taskCopyText,
+  taskFacts,
+  taskStatusLabel,
+  taskStatusTone,
+  taskTimeline,
+} from "../../utils/entryDetail";
+import {
   clearFinishedTasks,
+  clearTaskHistory,
+  removeTask,
   requestTaskCancel,
+  retryTask,
   useRunningTaskCount,
   useTasks,
   type AppTask,
 } from "../../state/taskStore";
+import {
+  EntryLedgerModal,
+  type EntryLedgerAction,
+  type EntryLedgerEntry,
+} from "../notifications/EntryLedgerModal";
 
 /**
  * Activity button + dropdown for background tasks.
@@ -21,24 +50,37 @@ import {
  * the trigger, an outside click closes without stealing focus, and Tab stays
  * inside while open. Rows reuse the notification panel's shell classes so both
  * popovers stay visually identical.
+ *
+ * The header's global "Details" button opens the ledger dialog: every task
+ * with its facts, error, lifecycle timeline and actions (retry, dismiss, …).
  */
 export default function TaskCenter() {
   const { t, language } = useLanguage();
+  const { showToast } = useToast();
+  const copyToClipboard = useCopyToClipboard();
+  const navigate = useNavigate();
   const tasks = useTasks();
   const runningCount = useRunningTaskCount();
   const [open, setOpen] = useState(false);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
+  // The ledger is portaled outside the panel; its clicks are not "outside".
+  const ledgerOpenRef = useRef(false);
+  ledgerOpenRef.current = ledgerOpen;
+
   const closeAndRestoreFocus = useCallback(() => {
     setOpen(false);
+    setLedgerOpen(false);
     buttonRef.current?.focus();
   }, []);
 
   const toggle = () => {
     if (!open) playTabSound();
+    else setLedgerOpen(false);
     setOpen((current) => !current);
   };
 
@@ -50,6 +92,7 @@ export default function TaskCenter() {
     panelRef.current?.focus();
 
     const handlePointerDown = (event: MouseEvent) => {
+      if (ledgerOpenRef.current) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
@@ -101,6 +144,82 @@ export default function TaskCenter() {
     ...tasks.filter((task) => isFinished(task.status)),
   ];
 
+  // One list for the whole activity feed; the dropdown rows stay compact.
+  const ledgerEntries: EntryLedgerEntry[] = orderedTasks.map((task) => {
+    const link = task.link;
+    const actions: EntryLedgerAction[] = [
+      {
+        key: "copy",
+        label: t("entryDetail.copy"),
+        icon: <Copy size={12} aria-hidden="true" />,
+        onClick: () => {
+          void copyToClipboard(taskCopyText(task, t, language));
+        },
+      },
+    ];
+
+    if (link) {
+      actions.push({
+        key: "open",
+        label: link.label,
+        icon: <ExternalLink size={12} aria-hidden="true" />,
+        onClick: () => {
+          setLedgerOpen(false);
+          navigate(link.to);
+        },
+      });
+    }
+
+    if (task.status === "failed" && task.retryable) {
+      actions.push({
+        key: "retry",
+        label: t("entryDetail.retry"),
+        icon: <RotateCcw size={12} aria-hidden="true" />,
+        variant: "primary",
+        onClick: () => {
+          if (!retryTask(task.id)) {
+            showToast(t("entryDetail.retryFailed"), "error");
+          }
+        },
+      });
+    }
+
+    actions.push(
+      {
+        key: "clear-history",
+        label: t("entryDetail.clearHistory"),
+        icon: <Eraser size={12} aria-hidden="true" />,
+        onClick: () => {
+          clearTaskHistory(task.id);
+          showToast(t("entryDetail.historyCleared"), "success");
+        },
+        disabled: (task.events?.length ?? 0) === 0,
+      },
+      {
+        key: "dismiss",
+        label: t("entryDetail.dismiss"),
+        icon: <Trash2 size={12} aria-hidden="true" />,
+        variant: "danger",
+        onClick: () => removeTask(task.id),
+        // Active work must stay visible and cancellable from the dropdown.
+        disabled: !isFinished(task.status),
+      },
+    );
+
+    return {
+      id: task.id,
+      eyebrow: areaLabel(task.area, t),
+      title: task.title,
+      description: task.detail,
+      tone: taskStatusTone(task.status),
+      toneLabel: taskStatusLabel(task.status, t),
+      facts: taskFacts(task, t, language),
+      timeline: taskTimeline(task, t),
+      error: task.error,
+      actions,
+    };
+  });
+
   return (
     <div ref={containerRef} className={`task-center${open ? " is-open" : ""}`}>
       <button
@@ -133,15 +252,26 @@ export default function TaskCenter() {
         >
           <div className="notifications-panel__header">
             <h2 className="notifications-panel__title">{t("tasks.title")}</h2>
-            <button
-              type="button"
-              className="notifications-panel__clear"
-              onClick={clearFinishedTasks}
-              disabled={!hasFinished}
-            >
-              <CheckCheck size={13} aria-hidden="true" />
-              {t("tasks.clearFinished")}
-            </button>
+            <div className="notifications-panel__header-actions">
+              <button
+                type="button"
+                className="notifications-panel__clear"
+                onClick={() => setLedgerOpen(true)}
+                disabled={tasks.length === 0}
+              >
+                <List size={13} aria-hidden="true" />
+                {t("entryDetail.details")}
+              </button>
+              <button
+                type="button"
+                className="notifications-panel__clear"
+                onClick={clearFinishedTasks}
+                disabled={!hasFinished}
+              >
+                <CheckCheck size={13} aria-hidden="true" />
+                {t("tasks.clearFinished")}
+              </button>
+            </div>
           </div>
 
           {tasks.length === 0 ? (
@@ -155,6 +285,14 @@ export default function TaskCenter() {
           )}
         </div>
       )}
+
+      <EntryLedgerModal
+        open={ledgerOpen}
+        onClose={() => setLedgerOpen(false)}
+        title={t("entryDetail.taskTitle")}
+        entries={ledgerEntries}
+        emptyLabel={t("tasks.empty")}
+      />
     </div>
   );
 }

@@ -17,15 +17,38 @@ import { useSyncExternalStore } from "react";
 
 export type NotificationTone = "info" | "success" | "warning" | "error";
 
+/** How an entry was created/refreshed again (the detail modal timeline). */
+export type NotificationEventKind = "created" | "refreshed";
+
+export interface NotificationEvent {
+  /** Unix milliseconds. */
+  at: number;
+  kind: NotificationEventKind;
+}
+
+/** Optional in-app destination the detail modal can jump to. */
+export interface NotificationLink {
+  /** Router path, e.g. "/settings/integrations". */
+  to: string;
+  /** Already localized button label. */
+  label: string;
+}
+
 export interface AppNotification {
   /** Monotonic id; also the unit of the read marker. */
   id: number;
-  /** Unix milliseconds. */
+  /** Unix milliseconds of the most recent occurrence. */
   at: number;
   message: string;
   tone: NotificationTone;
   /** Optional feature tag ("store-sync", "downloads", …) for filtering. */
   area?: string;
+  /** Optional longer explanation, shown only in the detail modal. */
+  detail?: string;
+  /** Optional destination offered by the detail modal. */
+  link?: NotificationLink;
+  /** Bounded lifecycle timeline, oldest first. */
+  events?: NotificationEvent[];
 }
 
 export interface PushNotificationInput {
@@ -33,6 +56,10 @@ export interface PushNotificationInput {
   tone: NotificationTone;
   /** Optional feature tag, stored verbatim (trimmed). */
   area?: string;
+  /** Optional longer explanation, shown only in the detail modal. */
+  detail?: string;
+  /** Optional destination offered by the detail modal. */
+  link?: NotificationLink;
 }
 
 /** Versioned so a future shape change can be ignored instead of misread. */
@@ -53,6 +80,18 @@ export const NOTIFICATION_DEDUPE_MS = 30_000;
 /** Messages are user-facing one-liners, not arbitrary detail blobs. */
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_AREA_LENGTH = 64;
+const MAX_DETAIL_LENGTH = 1000;
+const MAX_LINK_ROUTE_LENGTH = 512;
+const MAX_LINK_LABEL_LENGTH = 64;
+
+/**
+ * A deduped repeat only needs a handful of "refreshed" markers to tell the
+ * story; keeping every occurrence would let one flapping producer bloat the
+ * localStorage payload.
+ */
+export const MAX_NOTIFICATION_EVENTS = 20;
+
+const EVENT_KINDS: readonly NotificationEventKind[] = ["created", "refreshed"];
 
 const TONES: readonly NotificationTone[] = ["info", "success", "warning", "error"];
 
@@ -95,7 +134,7 @@ function isValidCounter(value: unknown): value is number {
  */
 function sanitizeItem(value: unknown): AppNotification | null {
   if (!isRecord(value)) return null;
-  const { id, at, message, tone, area } = value;
+  const { id, at, message, tone, area, detail, link, events } = value;
   if (!isValidCounter(id) || id === 0) return null;
   if (!isValidCounter(at) || at === 0) return null;
   if (typeof message !== "string") return null;
@@ -104,13 +143,56 @@ function sanitizeItem(value: unknown): AppNotification | null {
   if (!isTone(tone)) return null;
   if (area !== undefined && typeof area !== "string") return null;
   const tag = typeof area === "string" ? area.trim().slice(0, MAX_AREA_LENGTH) : "";
-  return {
+
+  const item: AppNotification = {
     id,
     at,
     message: text.slice(0, MAX_MESSAGE_LENGTH),
     tone,
     ...(tag ? { area: tag } : {}),
   };
+
+  const detailText = typeof detail === "string" ? detail.trim() : "";
+  if (detailText) item.detail = detailText.slice(0, MAX_DETAIL_LENGTH);
+
+  const cleanLink = sanitizeLink(link);
+  if (cleanLink) item.link = cleanLink;
+
+  // Rows persisted before timelines existed still get a "created" marker so
+  // the detail modal has something honest to show.
+  item.events = sanitizeEvents(events) ?? [{ at, kind: "created" }];
+
+  return item;
+}
+
+/** Persisted links are navigation targets, so keep only usable routes. */
+function sanitizeLink(value: unknown): NotificationLink | null {
+  if (!isRecord(value)) return null;
+  const { to, label } = value;
+  if (typeof to !== "string" || typeof label !== "string") return null;
+  const route = to.trim();
+  const text = label.trim();
+  if (!route.startsWith("/") || !text) return null;
+  return {
+    to: route.slice(0, MAX_LINK_ROUTE_LENGTH),
+    label: text.slice(0, MAX_LINK_LABEL_LENGTH),
+  };
+}
+
+/** `null` means "the payload had no usable timeline", not "empty timeline". */
+function sanitizeEvents(value: unknown): NotificationEvent[] | null {
+  if (!Array.isArray(value)) return null;
+  const cleaned: NotificationEvent[] = [];
+  for (const candidate of value) {
+    if (!isRecord(candidate)) continue;
+    const { at, kind } = candidate;
+    if (!isValidCounter(at) || at === 0) continue;
+    if (typeof kind !== "string") continue;
+    if (!(EVENT_KINDS as readonly string[]).includes(kind)) continue;
+    cleaned.push({ at, kind: kind as NotificationEventKind });
+  }
+  cleaned.sort((a, b) => a.at - b.at);
+  return cleaned.slice(-MAX_NOTIFICATION_EVENTS);
 }
 
 function hydrate(): void {
@@ -204,6 +286,11 @@ export function pushNotification(input: PushNotificationInput): void {
   const tone: NotificationTone = isTone(input.tone) ? input.tone : "info";
   const areaText = typeof input.area === "string" ? input.area.trim().slice(0, MAX_AREA_LENGTH) : "";
   const area = areaText || undefined;
+  const detailText =
+    typeof input.detail === "string"
+      ? input.detail.trim().slice(0, MAX_DETAIL_LENGTH)
+      : "";
+  const link = sanitizeLink(input.link);
   const now = Date.now();
 
   const duplicateIndex = items.findIndex(
@@ -216,7 +303,16 @@ export function pushNotification(input: PushNotificationInput): void {
 
   if (duplicateIndex !== -1) {
     const existing = items[duplicateIndex];
-    const refreshed: AppNotification = { ...existing, at: now };
+    const refreshed: AppNotification = {
+      ...existing,
+      at: now,
+      events: [
+        ...(existing.events ?? [{ at: existing.at, kind: "created" as const }]),
+        { at: now, kind: "refreshed" as const },
+      ].slice(-MAX_NOTIFICATION_EVENTS),
+    };
+    if (detailText) refreshed.detail = detailText;
+    if (link) refreshed.link = link;
     // Move the refreshed row back to the top without changing its id, so a
     // re-occurring event never becomes unread again after being read.
     items = [refreshed, ...items.filter((item) => item.id !== existing.id)];
@@ -226,11 +322,40 @@ export function pushNotification(input: PushNotificationInput): void {
       at: now,
       message,
       tone,
+      events: [{ at: now, kind: "created" }],
       ...(area ? { area } : {}),
     };
+    if (detailText) entry.detail = detailText;
+    if (link) entry.link = link;
     items = [entry, ...items].slice(0, MAX_NOTIFICATIONS);
   }
 
+  persist();
+  notify();
+}
+
+/** Remove one entry (the detail modal's "Dismiss"). */
+export function removeNotification(id: number): void {
+  const next = items.filter((item) => item.id !== id);
+  if (next.length === items.length) return;
+  items = next;
+  persist();
+  notify();
+}
+
+/**
+ * Drop one entry's timeline while keeping the entry itself. The row still
+ * answers "what happened", just without the repeat history.
+ */
+export function clearNotificationHistory(id: number): void {
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.id !== id || (item.events?.length ?? 0) === 0) return item;
+    changed = true;
+    return { ...item, events: [] };
+  });
+  if (!changed) return;
+  items = next;
   persist();
   notify();
 }

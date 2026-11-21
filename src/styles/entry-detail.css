@@ -1,0 +1,364 @@
+/* ==============================
+   Entry detail modal (notifications + activity)
+   ==============================
+   Shared body styling for the bell/activity "Details" dialog. The shell is
+   `DetailDrawer`; everything here is content: facts grid, timeline, footer
+   actions. */
+
+.entry-detail__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: var(--space-3xs) var(--space-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-hover);
+}
+
+.entry-detail__badge[data-tone="info"] {
+  color: var(--color-info);
+  border-color: color-mix(in srgb, var(--color-info) 40%, transparent);
+  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+}
+
+.entry-detail__badge[data-tone="success"] {
+  color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+}
+
+.entry-detail__badge[data-tone="warning"] {
+  color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--color-warning) 40%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+}
+
+.entry-detail__badge[data-tone="error"] {
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+}
+
+/* Facts ------------------------------------------------------------- */
+
+.entry-detail__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+}
+
+.entry-detail__fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.entry-detail__fact dt {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.entry-detail__fact dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* Sections ---------------------------------------------------------- */
+
+.entry-detail__section {
+  margin-top: var(--space-lg);
+}
+
+.entry-detail__heading {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.entry-detail__error {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.entry-detail__empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-relaxed);
+}
+
+/* Timeline ---------------------------------------------------------- */
+
+.entry-detail__timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.entry-detail__event {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) 0;
+}
+
+.entry-detail__event + .entry-detail__event {
+  border-top: 1px dashed var(--color-border-faint);
+}
+
+.entry-detail__event-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: var(--space-3xs);
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-text-muted);
+}
+
+.entry-detail__event[data-tone="info"] .entry-detail__event-dot {
+  background: var(--color-info);
+}
+
+.entry-detail__event[data-tone="success"] .entry-detail__event-dot {
+  background: var(--color-success);
+}
+
+.entry-detail__event[data-tone="warning"] .entry-detail__event-dot {
+  background: var(--color-warning);
+}
+
+.entry-detail__event[data-tone="error"] .entry-detail__event-dot {
+  background: var(--color-danger);
+}
+
+.entry-detail__event-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry-detail__event-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.entry-detail__event-label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.entry-detail__event-time {
+  flex-shrink: 0;
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-detail__event-detail {
+  margin: var(--space-3xs) 0 0;
+  font-size: var(--text-2xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Footer actions ---------------------------------------------------- */
+
+.entry-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+}
+
+.entry-detail__action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: var(--space-3xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.entry-detail__action:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+  border-color: var(--color-border-light);
+}
+
+.entry-detail__action:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
+.entry-detail__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.entry-detail__action--danger:hover:not(:disabled) {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
+}
+
+.entry-detail__action--primary {
+  color: var(--color-accent);
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft);
+}
+
+.entry-detail__action--end {
+  margin-inline-start: auto;
+}
+
+/* ==============================
+   Ledger (global "Details" dialog)
+   ==============================
+   One list for the whole notification log / activity feed: each entry is a
+   self-contained card with facts, error, timeline and its own actions. */
+
+.ui-drawer__panel.entry-ledger {
+  width: min(680px, 94vw);
+}
+
+.entry-ledger__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.entry-ledger__entry {
+  padding: var(--space-md);
+  border: 1px solid var(--color-border);
+  border-inline-start-width: 3px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-bg-secondary) 55%, transparent);
+}
+
+.entry-ledger__entry[data-tone="info"] {
+  border-inline-start-color: var(--color-info);
+}
+
+.entry-ledger__entry[data-tone="success"] {
+  border-inline-start-color: var(--color-success);
+}
+
+.entry-ledger__entry[data-tone="warning"] {
+  border-inline-start-color: var(--color-warning);
+}
+
+.entry-ledger__entry[data-tone="error"] {
+  border-inline-start-color: var(--color-danger);
+}
+
+.entry-ledger__entry[data-tone="neutral"] {
+  border-inline-start-color: var(--color-border-light);
+}
+
+.entry-ledger__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.entry-ledger__titles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.entry-ledger__eyebrow {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.entry-ledger__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.entry-ledger__description {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--text-xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.entry-ledger__entry .entry-detail__facts {
+  margin-top: var(--space-sm);
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-sm) var(--space-md);
+}
+
+.entry-ledger__entry .entry-detail__section {
+  margin-top: var(--space-sm);
+}
+
+.entry-ledger__error {
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
+  font-size: var(--text-2xs);
+  line-height: var(--line-height-snug);
+  overflow-wrap: anywhere;
+}
+
+.entry-ledger__entry .entry-detail__actions {
+  margin-top: var(--space-sm);
+}

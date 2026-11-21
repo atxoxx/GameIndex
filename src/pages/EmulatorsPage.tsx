@@ -278,6 +278,11 @@ export default function EmulatorsPage() {
     [games, addGame, updateGame]
   );
 
+  // Retry handlers live on the task rows; refs keep them stable without
+  // widening the callbacks' dependency lists.
+  const scanEmulatorRef = useRef<(emu: Emulator) => Promise<void>>(async () => {});
+  const scanAllRef = useRef<() => Promise<void>>(async () => {});
+
   const handleScan = useCallback(
     async (emu: Emulator, { track = true }: { track?: boolean } = {}) => {
       if (!emu.executablePath) {
@@ -295,6 +300,10 @@ export default function EmulatorsPage() {
             detail: emu.name,
             total: 0,
             cancellable: false,
+            link: { to: "/emulators", label: t("entryDetail.openEmulators") },
+            onRetry: () => {
+              void scanEmulatorRef.current(emu);
+            },
           })
         : null;
       setScanningId(emu.id);
@@ -319,6 +328,7 @@ export default function EmulatorsPage() {
     },
     [mergeScanned, showToast, t]
   );
+  scanEmulatorRef.current = handleScan;
 
   // Set by the task centre's Cancel action; the in-flight backend scan cannot
   // be interrupted, so the loop stops before the next emulator instead.
@@ -333,8 +343,12 @@ export default function EmulatorsPage() {
       title: t("tasks.scan"),
       total: list.length,
       cancellable: true,
+      link: { to: "/emulators", label: t("entryDetail.openEmulators") },
       onCancel: () => {
         cancelScanAllRef.current = true;
+      },
+      onRetry: () => {
+        void scanAllRef.current();
       },
     });
     let completed = 0;
@@ -357,6 +371,7 @@ export default function EmulatorsPage() {
       cancelScanAllRef.current = false;
     }
   }, [emulators, handleScan, t]);
+  scanAllRef.current = handleScanAll;
 
   const emulatorsRef = useRef(emulators);
   useEffect(() => {

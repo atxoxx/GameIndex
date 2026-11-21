@@ -17,6 +17,7 @@
 @import "./styles/service-health.css";
 @import "./styles/notifications.css";
 @import "./styles/tasks.css";
+@import "./styles/entry-detail.css";
 
 /* Page- and dialog-specific styles live with the chunk that renders them
    (see the `import "../styles/…css"` in each component) so the boot

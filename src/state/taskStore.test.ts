@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_FINISHED_TASKS,
   clearFinishedTasks,
+  clearTaskHistory,
   getTasksSnapshot,
+  removeTask,
   requestTaskCancel,
   resetTasksForTest,
+  retryTask,
   startTask,
   useRunningTaskCount,
   useTasks,
@@ -246,6 +249,86 @@ describe("taskStore", () => {
     expect(getTasksSnapshot()).toEqual([]);
     requestTaskCancel(handle.id);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("records a bounded lifecycle timeline", () => {
+    const handle = startTask({
+      area: "import",
+      title: "Import",
+      total: 10,
+      detail: "Queue",
+    });
+
+    handle.update({ completed: 1, detail: "first.rom" });
+    // No change in item or bucket: the row is not worth a new timeline entry.
+    handle.update({ completed: 1, detail: "first.rom" });
+    handle.update({ completed: 6 });
+    handle.complete("Done");
+
+    const [task] = getTasksSnapshot();
+    const kinds = (task.events ?? []).map((event) => event.kind);
+    expect(kinds[0]).toBe("started");
+    expect(kinds[kinds.length - 1]).toBe("completed");
+    expect(kinds.filter((kind) => kind === "progress")).toHaveLength(2);
+    expect(task.events?.[1]).toMatchObject({
+      kind: "progress",
+      detail: "first.rom",
+      completed: 1,
+      total: 10,
+    });
+  });
+
+  it("retries a failed task only when its producer registered a handler", () => {
+    const onRetry = vi.fn();
+    const handle = startTask({ area: "store-sync", title: "Sync Steam", onRetry });
+
+    // Still running: nothing to retry yet.
+    expect(retryTask(handle.id)).toBe(false);
+    expect(onRetry).not.toHaveBeenCalled();
+
+    handle.fail("backend unavailable");
+    expect(retryTask(handle.id)).toBe(true);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(
+      (getTasksSnapshot()[0].events ?? []).some((event) => event.kind === "retry"),
+    ).toBe(true);
+
+    // A completed task has no retry left.
+    const second = startTask({ area: "import", title: "Import", onRetry: vi.fn() });
+    second.complete();
+    expect(retryTask(second.id)).toBe(false);
+  });
+
+  it("dismisses terminal tasks and clears one row's history", () => {
+    const handle = startTask({ area: "import", title: "Import" });
+
+    // Active work stays visible; it is still cancellable.
+    removeTask(handle.id);
+    expect(getTasksSnapshot()).toHaveLength(1);
+
+    handle.complete();
+    clearTaskHistory(handle.id);
+    expect(getTasksSnapshot()[0].events).toEqual([]);
+
+    removeTask(handle.id);
+    expect(getTasksSnapshot()).toEqual([]);
+  });
+
+  it("accepts only in-app routes as task links", () => {
+    startTask({
+      area: "emulators",
+      title: "Scan",
+      link: { to: "/emulators", label: "Open emulators" },
+    });
+    startTask({
+      area: "emulators",
+      title: "External",
+      link: { to: "https://example.com", label: "Open" },
+    });
+
+    const [external, internal] = getTasksSnapshot();
+    expect(external.link).toBeUndefined();
+    expect(internal.link).toEqual({ to: "/emulators", label: "Open emulators" });
   });
 
   it("hooks expose live task lists and the running count", () => {

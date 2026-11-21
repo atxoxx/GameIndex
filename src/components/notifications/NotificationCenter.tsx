@@ -1,15 +1,32 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, CheckCheck, Copy, Eraser, ExternalLink, List, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
+import { useToast } from "../../context/ToastContext";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatDateTime } from "../../utils/localeFormat";
 import { playTabSound } from "../../utils/soundEffects";
 import {
+  areaLabel,
+  notificationCopyText,
+  notificationFacts,
+  notificationTimeline,
+  toneLabel,
+} from "../../utils/entryDetail";
+import {
+  clearNotificationHistory,
   clearNotifications,
   markAllRead,
+  removeNotification,
   useNotifications,
   useUnreadNotificationCount,
   type AppNotification,
 } from "../../state/notificationStore";
+import {
+  EntryLedgerModal,
+  type EntryLedgerAction,
+  type EntryLedgerEntry,
+} from "./EntryLedgerModal";
 
 /**
  * Bell + dropdown for the persistent notification log.
@@ -19,19 +36,31 @@ import {
  * menu) so it needs no portal positioning. Opening marks the log read; Escape
  * closes it and returns focus to the bell, while an outside click closes
  * without stealing focus from whatever the user clicked.
+ *
+ * The header's global "Details" button opens the ledger dialog, where every
+ * entry is listed with its facts, repeat timeline and per-entry actions.
  */
 export default function NotificationCenter() {
   const { t, language } = useLanguage();
+  const { showToast } = useToast();
+  const copyToClipboard = useCopyToClipboard();
+  const navigate = useNavigate();
   const notifications = useNotifications();
   const unreadCount = useUnreadNotificationCount();
   const [open, setOpen] = useState(false);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
+  // The ledger is portaled outside the panel; its clicks are not "outside".
+  const ledgerOpenRef = useRef(false);
+  ledgerOpenRef.current = ledgerOpen;
+
   const closeAndRestoreFocus = useCallback(() => {
     setOpen(false);
+    setLedgerOpen(false);
     buttonRef.current?.focus();
   }, []);
 
@@ -40,6 +69,8 @@ export default function NotificationCenter() {
       // Seeing the list is what clears the badge; the entries themselves stay.
       markAllRead();
       playTabSound();
+    } else {
+      setLedgerOpen(false);
     }
     setOpen((current) => !current);
   };
@@ -52,6 +83,7 @@ export default function NotificationCenter() {
     panelRef.current?.focus();
 
     const handlePointerDown = (event: MouseEvent) => {
+      if (ledgerOpenRef.current) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
@@ -101,6 +133,66 @@ export default function NotificationCenter() {
       ? t("notifications.unread", { count: unreadCount })
       : t("notifications.open");
 
+  // One list for the whole log: the ledger owns copy/jump/dismiss actions, so
+  // the dropdown rows stay single-purpose and readable.
+  const ledgerEntries: EntryLedgerEntry[] = notifications.map((notification) => {
+    const link = notification.link;
+    const actions: EntryLedgerAction[] = [
+      {
+        key: "copy",
+        label: t("entryDetail.copy"),
+        icon: <Copy size={12} aria-hidden="true" />,
+        onClick: () => {
+          void copyToClipboard(notificationCopyText(notification, t, language));
+        },
+      },
+    ];
+
+    if (link) {
+      actions.push({
+        key: "open",
+        label: link.label,
+        icon: <ExternalLink size={12} aria-hidden="true" />,
+        onClick: () => {
+          setLedgerOpen(false);
+          navigate(link.to);
+        },
+      });
+    }
+
+    actions.push(
+      {
+        key: "clear-history",
+        label: t("entryDetail.clearHistory"),
+        icon: <Eraser size={12} aria-hidden="true" />,
+        onClick: () => {
+          clearNotificationHistory(notification.id);
+          showToast(t("entryDetail.historyCleared"), "success");
+        },
+        disabled: (notification.events?.length ?? 0) === 0,
+      },
+      {
+        key: "dismiss",
+        label: t("entryDetail.dismiss"),
+        icon: <Trash2 size={12} aria-hidden="true" />,
+        variant: "danger",
+        onClick: () => removeNotification(notification.id),
+      },
+    );
+
+    return {
+      id: String(notification.id),
+      eyebrow: areaLabel(notification.area, t),
+      title: notification.message,
+      description: notification.detail,
+      tone: notification.tone,
+      toneLabel: toneLabel(notification.tone, t),
+      facts: notificationFacts(notification, t, language),
+      timeline: notificationTimeline(notification, t),
+      actions,
+    };
+  });
+
   return (
     <div
       ref={containerRef}
@@ -136,15 +228,26 @@ export default function NotificationCenter() {
         >
           <div className="notifications-panel__header">
             <h2 className="notifications-panel__title">{t("notifications.title")}</h2>
-            <button
-              type="button"
-              className="notifications-panel__clear"
-              onClick={clearNotifications}
-              disabled={notifications.length === 0}
-            >
-              <CheckCheck size={13} aria-hidden="true" />
-              {t("notifications.clear")}
-            </button>
+            <div className="notifications-panel__header-actions">
+              <button
+                type="button"
+                className="notifications-panel__clear"
+                onClick={() => setLedgerOpen(true)}
+                disabled={notifications.length === 0}
+              >
+                <List size={13} aria-hidden="true" />
+                {t("entryDetail.details")}
+              </button>
+              <button
+                type="button"
+                className="notifications-panel__clear"
+                onClick={clearNotifications}
+                disabled={notifications.length === 0}
+              >
+                <CheckCheck size={13} aria-hidden="true" />
+                {t("notifications.clear")}
+              </button>
+            </div>
           </div>
 
           {notifications.length === 0 ? (
@@ -162,6 +265,14 @@ export default function NotificationCenter() {
           )}
         </div>
       )}
+
+      <EntryLedgerModal
+        open={ledgerOpen}
+        onClose={() => setLedgerOpen(false)}
+        title={t("entryDetail.notificationTitle")}
+        entries={ledgerEntries}
+        emptyLabel={t("notifications.empty")}
+      />
     </div>
   );
 }

@@ -44,6 +44,8 @@ interface StoreSyncTaskOptions {
   progress: StoreSyncProgress | null;
   lastStatus: StoredStoreSyncStatus | null;
   cancel: () => void;
+  /** Starts a fresh run; powers the activity dialog's Retry. */
+  syncNow: () => void;
 }
 
 /**
@@ -61,6 +63,7 @@ function useStoreSyncTask({
   progress,
   lastStatus,
   cancel,
+  syncNow,
 }: StoreSyncTaskOptions): void {
   const { t } = useLanguage();
   const handleRef = useRef<TaskHandle | null>(null);
@@ -73,8 +76,14 @@ function useStoreSyncTask({
   tRef.current = t;
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
+  const syncNowRef = useRef(syncNow);
+  syncNowRef.current = syncNow;
 
   const storeTitle = () => tRef.current("tasks.storeSync", { store: label });
+  const integrationsLink = () => ({
+    to: "/settings/integrations",
+    label: tRef.current("entryDetail.openIntegrations"),
+  });
 
   useEffect(() => {
     if (isSyncing) {
@@ -86,10 +95,16 @@ function useStoreSyncTask({
         area: "store-sync",
         title: storeTitle(),
         cancellable: true,
+        link: integrationsLink(),
         onCancel: () => {
           // The producer owns teardown: request the backend stop here, then
           // settle the row once `isSyncing` drops.
           void cancelRef.current();
+        },
+        onRetry: () => {
+          // A fresh run reports itself through the same false→true edge, so
+          // the old failed row stays as history and a new one appears.
+          void syncNowRef.current();
         },
       });
       return;
@@ -117,6 +132,8 @@ function useStoreSyncTask({
           message: `${storeTitle()}: ${error}`,
           tone: "error",
           area: "store-sync",
+          detail: error,
+          link: integrationsLink(),
         });
         return;
       }
@@ -155,6 +172,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
     progress: steam.syncProgress,
     lastStatus: steam.lastStatus,
     cancel: steam.cancelSync,
+    syncNow: () => void steam.handleSyncNow(),
   });
   useStoreSyncTask({
     label: "Epic",
@@ -162,6 +180,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
     progress: epic.syncProgress,
     lastStatus: epic.lastStatus,
     cancel: epic.cancelSync,
+    syncNow: () => void epic.handleEpicSync(),
   });
   useStoreSyncTask({
     label: "GOG",
@@ -169,6 +188,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
     progress: gog.syncProgress,
     lastStatus: gog.lastStatus,
     cancel: gog.cancelSync,
+    syncNow: () => void gog.handleGogSync(),
   });
 
   // Latest hook snapshot for the scheduler effects. A timer installed on the
