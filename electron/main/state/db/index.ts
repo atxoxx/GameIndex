@@ -106,6 +106,7 @@ export {
 
 export {
   appendSessionSample,
+  appendSessionSamples,
   countSessions,
   deleteSessionRow,
   deleteSessionRowsForGame,

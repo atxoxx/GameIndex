@@ -227,6 +227,23 @@ const SESSIONS_V2 = `
 CREATE INDEX IF NOT EXISTS ix_sessions_started ON sessions(started_at DESC) WHERE ended_at IS NOT NULL;
 `;
 
+/**
+ * Telemetry series moved out of `sessions.metrics_json`: one row per sample.
+ *
+ * Appending a sample used to parse and re-stringify the whole blob (O(n²) on
+ * the main thread), so the series now grows by a single INSERT per sample.
+ * `metrics_json` keeps only the aggregate fields; `idx` is the position in the
+ * original `samples` array (0-based, dense per session).
+ */
+const SESSIONS_V3 = `
+CREATE TABLE IF NOT EXISTS session_samples (
+    session_id  INTEGER NOT NULL,
+    idx         INTEGER NOT NULL,
+    sample_json TEXT NOT NULL,
+    PRIMARY KEY (session_id, idx)
+);
+`;
+
 const GAME_NOTES_V1 = `
 CREATE TABLE IF NOT EXISTS game_notes (
     id          TEXT PRIMARY KEY,
@@ -653,6 +670,7 @@ export const MIGRATIONS: Record<DbDomain, Migration[]> = {
   sessions: [
     { version: 1, statements: [SESSIONS_V1] },
     { version: 2, statements: [SESSIONS_V2] },
+    { version: 3, statements: [SESSIONS_V3] },
   ],
   game_notes: [{ version: 1, statements: [GAME_NOTES_V1] }],
   shelves: [{ version: 1, statements: [SHELVES_V1] }],

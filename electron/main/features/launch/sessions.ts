@@ -12,7 +12,7 @@
  */
 import { emit } from "../../ipc";
 import { setLastPlayed } from "../../state/libraryStore";
-import { appendSample, finishSession, startSession } from "../../state/sessionsStore";
+import { appendSamples, finishSession, startSession } from "../../state/sessionsStore";
 import { shutdownTelemetry, startTelemetry, stopTelemetry } from "../telemetry";
 import { createSessionMetrics, type SessionMetrics } from "./metrics";
 import { getGameRootDir, baseNameLower } from "./paths";
@@ -367,7 +367,7 @@ export function runSessionPeriodic(
         const pending = session.metrics.drainPending();
         if (pending.length > 0) {
           try {
-            for (const sample of pending) appendSample(session.sessionRowId, sample);
+            appendSamples(session.sessionRowId, pending);
           } catch (error) {
             console.error(`[launch] could not persist samples for ${session.gameId}:`, error);
           }
