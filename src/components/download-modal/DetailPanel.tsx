@@ -10,6 +10,7 @@ import {
   parseReleaseMetadata,
   formatByteSize,
   formatUploadDate,
+  parseByteSize,
 } from "./helpers";
 import type { DisplayMatch, CacheCheckStatus, IsDownloaded } from "./types";
 import { cacheStatusLabelKey, matchTier, matchTierLabelKey } from "./statusLabels";
@@ -44,6 +45,9 @@ export function DetailPanel({
   savePath,
   gameName,
   onPickPath,
+  createSubfolder,
+  onToggleSubfolder,
+  requiredBytes: requiredBytesProp,
   autoExtract,
   onAutoExtract,
   chooseFiles,
@@ -68,6 +72,9 @@ export function DetailPanel({
   savePath: string | null;
   gameName: string;
   onPickPath: () => void;
+  createSubfolder?: boolean;
+  onToggleSubfolder?: (value: boolean) => void;
+  requiredBytes?: number | null;
   autoExtract: boolean;
   onAutoExtract: (v: boolean) => void;
   chooseFiles: boolean;
@@ -203,6 +210,8 @@ export function DetailPanel({
   const displayTitle = match.matchTitle?.trim() || match.title;
   const sourceName = match.sourceName || match.sourceId;
   const downloaded = isDownloaded(match);
+  const requiredBytes =
+    requiredBytesProp ?? (match.fileSize ? parseByteSize(match.fileSize) : null);
   const hasSwarm = match.seeds != null && match.peers != null;
   const swarmLabel = hasSwarm
     ? `${t("downloadModal.seeds", { count: match.seeds })} · ${t("downloadModal.peers", { count: match.peers })}`
@@ -942,6 +951,9 @@ export function DetailPanel({
             savePath={savePath}
             gameName={gameName}
             onPickPath={onPickPath}
+            createSubfolder={createSubfolder}
+            onToggleSubfolder={onToggleSubfolder}
+            requiredBytes={requiredBytes}
           />
         </DetailSection>
       )}

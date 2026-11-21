@@ -44,6 +44,7 @@ import {
   filterMatches,
   hosterNeedsBrowser,
   mergeDuplicateResults,
+  parseByteSize,
   resolveSourceUri,
   sortMatches,
   stableMatchId,
@@ -61,6 +62,7 @@ import type {
 } from "./types";
 import { formatMatchPercent, isStrongMatch, isWeakMatch } from "./statusLabels";
 import { buildDownloadedIndex } from "./downloaded";
+import { downloadFolderFor, sanitizeFileName } from "./pathUtils";
 import { useRowCacheChecks } from "./useRowCacheChecks";
 import { cacheCapableProvider } from "./cacheCheck";
 import type { DownloadSearchResult, SearchProgressEvent } from "../../types/plugins";
@@ -129,7 +131,7 @@ function directFileName(match: DisplayMatch, uri: string): string {
   } catch {
     name = match.title ? `${match.title}.zip` : "download.zip";
   }
-  return name.replace(/[:*?"<>|\\/]/g, "").trim();
+  return sanitizeFileName(name);
 }
 
 export default function DownloadModal({
@@ -216,6 +218,14 @@ export default function DownloadModal({
     }
   });
   const [compactTab, setCompactTab] = useState<"results" | "details">("results");
+  const [createSubfolder, setCreateSubfolder] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem("gamelib-download-create-subfolder");
+      return raw === null ? true : raw === "true";
+    } catch {
+      return true;
+    }
+  });
   const [useDebrid, setUseDebrid] = useState(false);
   const [tempTorrentId, setTempTorrentId] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
@@ -300,6 +310,14 @@ export default function DownloadModal({
       // Storage may be unavailable; the option still applies this session.
     }
   }, [autoExtract]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("gamelib-download-create-subfolder", String(createSubfolder));
+    } catch {
+      // Storage may be unavailable; the choice still applies this session.
+    }
+  }, [createSubfolder]);
 
   const handleApplyPreset = useCallback(
     (preset: FilterPreset) => {
@@ -509,13 +527,16 @@ export default function DownloadModal({
   }, [selectedMatch, selectedMirrorIndex]);
   const wantFileSelection = chooseFiles && fileSelectionEligible;
 
-  const finalSavePath = useMemo(() => {
-    const safeGameFolder = gameName.replace(/[:*?"<>|\\/]/g, "").trim();
-    const normalizedSave = (savePath ?? "").replace(/\\/g, "/");
-    return normalizedSave.endsWith(safeGameFolder)
-      ? savePath ?? ""
-      : `${normalizedSave}/${safeGameFolder}`.replace(/\\/g, "/");
-  }, [savePath, gameName]);
+  const finalSavePath = useMemo(
+    () => downloadFolderFor(savePath, gameName, createSubfolder),
+    [savePath, gameName, createSubfolder],
+  );
+
+  const requiredBytes = useMemo(() => {
+    if (!selectedMatch) return null;
+    const bytes = parseByteSize(selectedMatch.fileSize);
+    return bytes > 0 ? bytes : null;
+  }, [selectedMatch]);
 
   useEffect(() => {
     if (sortedMatches.length > 0) {
@@ -1754,6 +1775,9 @@ export default function DownloadModal({
                       savePath={savePath}
                       gameName={gameName}
                       onPickPath={handlePickSavePath}
+                      createSubfolder={createSubfolder}
+                      onToggleSubfolder={setCreateSubfolder}
+                      requiredBytes={requiredBytes}
                       autoExtract={autoExtract}
                       onAutoExtract={setAutoExtract}
                       chooseFiles={chooseFiles}

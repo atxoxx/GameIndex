@@ -1914,6 +1914,74 @@
   white-space: nowrap;
 }
 
+.dlm .dl-destination-path-label {
+  font-size: var(--dlm-font-micro);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dlm-ink-3);
+}
+
+/* Subfolder choice: the folder used to be appended silently, so the same game
+   name could end up nested twice. The user can now see and disable it. */
+.dlm .dl-destination-subfolder-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin-top: var(--space-3xs);
+  padding-top: var(--space-3xs);
+  border-top: 1px solid color-mix(in srgb, var(--dlm-ink-3) 14%, transparent);
+  cursor: pointer;
+}
+
+.dlm .dl-destination-subfolder-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 1px 0 0;
+  accent-color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.dlm .dl-destination-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dlm .dl-destination-toggle-title {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.dlm .dl-destination-toggle-hint {
+  font-size: var(--dlm-font-micro);
+  color: var(--dlm-ink-3);
+}
+
+/* Free-space line under the destination. */
+.dlm .dl-disk-space {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin-top: var(--space-3xs);
+  font-size: var(--dlm-font-micro);
+  color: var(--dlm-ink-3);
+}
+
+.dlm .dl-disk-space.is-low {
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-warning, #f5a524) 12%, transparent);
+  color: var(--color-warning, #f5a524);
+}
+
+.dlm .dl-disk-space-short {
+  font-weight: var(--font-weight-semibold);
+}
+
 /* Options */
 .dlm .dl-options-cards {
   display: flex;
