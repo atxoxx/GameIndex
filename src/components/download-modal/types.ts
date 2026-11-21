@@ -56,6 +56,18 @@ export interface SourceFilterOption {
   provider?: "source" | "plugin" | "all";
 }
 
+/**
+ * The bits of a result needed to answer "is this already downloaded?".
+ * `title` is the release title, `matchTitle` the plugin's clean name, and
+ * `infohash` the torrent identity that survives renames.
+ */
+export type DownloadLookupTarget = Pick<
+  DownloadSearchResult,
+  "title" | "matchTitle" | "infohash"
+>;
+
+export type IsDownloaded = (match: DownloadLookupTarget) => boolean;
+
 /** Intelligently extracted scene, group, version, and edition metadata from a release title. */
 export interface ParsedReleaseMeta {
   cleanTitle: string;

@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import type { CacheCheckStatus, DisplayMatch } from "./types";
+import type { CacheCheckStatus, DisplayMatch, IsDownloaded } from "./types";
 import { ResultRow } from "./ResultRow";
 import { EmptyState } from "./StepStates";
 import { useLanguage } from "../../context/LanguageContext";
@@ -34,7 +34,7 @@ export function ResultsPane({
   matches: DisplayMatch[];
   selectedId: string | null;
   onSelect: (id: string) => void;
-  isDownloaded: (title: string) => boolean;
+  isDownloaded: IsDownloaded;
   installedVersion?: string | null;
   highlightQuery?: ParsedQuery;
   reliabilityFor: (sourceName: string) => SourceReliability | undefined;

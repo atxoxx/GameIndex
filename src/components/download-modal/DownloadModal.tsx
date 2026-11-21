@@ -57,8 +57,10 @@ import type {
   CacheCheckStatus,
   PlatformFilter,
   DownloadTypeFilter,
+  IsDownloaded,
 } from "./types";
 import { formatMatchPercent, isStrongMatch, isWeakMatch } from "./statusLabels";
+import { buildDownloadedIndex } from "./downloaded";
 import { useRowCacheChecks } from "./useRowCacheChecks";
 import { cacheCapableProvider } from "./cacheCheck";
 import type { DownloadSearchResult, SearchProgressEvent } from "../../types/plugins";
@@ -1415,17 +1417,20 @@ export default function DownloadModal({
     return games.find((g) => g.name.toLowerCase() === gameName.toLowerCase());
   }, [games, gameId, gameName]);
 
-  const downloadedTitles = useMemo(() => {
-    const set = new Set<string>();
-    for (const d of completedDownloads) {
-      if (d.name) set.add(d.name.trim().toLowerCase());
-    }
-    return set;
-  }, [completedDownloads]);
+  // Match by stable identity (library game id, info hash, game name), not by
+  // an exact release-title comparison.
+  const downloadedIndex = useMemo(
+    () =>
+      buildDownloadedIndex(completedDownloads, {
+        gameId: targetGame?.id ?? gameId ?? null,
+        gameName,
+      }),
+    [completedDownloads, targetGame, gameId, gameName],
+  );
 
-  const isDownloaded = useCallback(
-    (title: string) => downloadedTitles.has(title.trim().toLowerCase()),
-    [downloadedTitles],
+  const isDownloaded = useCallback<IsDownloaded>(
+    (match) => downloadedIndex.has(match),
+    [downloadedIndex],
   );
 
   const queueDownloads = useMemo(

@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import type { CacheCheckStatus, DisplayMatch } from "./types";
+import type { CacheCheckStatus, DisplayMatch, IsDownloaded } from "./types";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   cacheStatusLabelKey,
@@ -60,7 +60,7 @@ export function ResultRow({
   match: DisplayMatch;
   selected: boolean;
   onSelect: (id: string) => void;
-  isDownloaded: (title: string) => boolean;
+  isDownloaded: IsDownloaded;
   installedVersion?: string | null;
   highlightQuery?: ParsedQuery;
   reliability?: SourceReliability;
@@ -153,7 +153,7 @@ export function ResultRow({
   const hasSwarm = match.seeds != null && match.peers != null;
   const swarmHealthy = seeds >= 5;
 
-  const downloaded = isDownloaded(match.title);
+  const downloaded = isDownloaded(match);
   const cacheChecked =
     cacheStatus === "cached" || cacheStatus === "uncached" || cacheStatus === "checking";
   const hasUpdate = meta.versionComparison === "newer";

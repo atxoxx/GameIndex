@@ -11,7 +11,7 @@ import {
   formatByteSize,
   formatUploadDate,
 } from "./helpers";
-import type { DisplayMatch, CacheCheckStatus } from "./types";
+import type { DisplayMatch, CacheCheckStatus, IsDownloaded } from "./types";
 import { cacheStatusLabelKey, matchTier, matchTierLabelKey } from "./statusLabels";
 import { OptionsSection } from "./OptionsSection";
 import { SavePathPicker } from "./SavePathPicker";
@@ -64,7 +64,7 @@ export function DetailPanel({
   selectedMirrorIndex?: number;
   onSelectMirror?: (idx: number) => void;
   installedVersion?: string | null;
-  isDownloaded: (title: string) => boolean;
+  isDownloaded: IsDownloaded;
   savePath: string | null;
   gameName: string;
   onPickPath: () => void;
@@ -202,7 +202,7 @@ export function DetailPanel({
   const coverUrl = match.coverUrl?.trim();
   const displayTitle = match.matchTitle?.trim() || match.title;
   const sourceName = match.sourceName || match.sourceId;
-  const downloaded = isDownloaded(match.title);
+  const downloaded = isDownloaded(match);
   const hasSwarm = match.seeds != null && match.peers != null;
   const swarmLabel = hasSwarm
     ? `${t("downloadModal.seeds", { count: match.seeds })} · ${t("downloadModal.peers", { count: match.peers })}`
