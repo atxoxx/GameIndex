@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { MoreHorizontal, Play } from "lucide-react";
 import type { Game, LibraryDensity } from "../../types/game";
 import { PLAY_STATUS_DETAILS, gameDisplayName, gameIsRecomp, gameIsVr } from "../../types/game";
@@ -7,6 +7,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useCardDisplaySettings } from "../../context/SettingsContext";
 import { useGameCardArt } from "../../hooks/useGameCardArt";
 import { useSharedViewportVisibility } from "../../hooks/useSharedViewportVisibility";
+import { useSharedScroll } from "../../hooks/useSharedScroll";
 import { ArtworkImage } from "../ui/ArtworkImage";
 import { playLaunchSound } from "../../utils/soundEffects";
 import { isLibraryScrolling } from "./libraryScroll";
@@ -84,13 +85,10 @@ function LibraryGameCardBase({
 
   // A card can enter its hover state and then be scrolled under the sticky bar
   // without ever receiving mouseleave. Drop the state as soon as the page
-  // moves so no animated poster decodes during the scroll.
-  useEffect(() => {
-    if (!hovered) return;
-    const onScroll = () => setHovered(false);
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, true);
-  }, [hovered]);
+  // moves so no animated poster decodes during the scroll. One listener is
+  // shared by every hovered card (installed/removed by refcount) instead of a
+  // global listener per card.
+  useSharedScroll(hovered, () => setHovered(false));
 
   const displayName = gameDisplayName(game);
   const isList = density === "list";
