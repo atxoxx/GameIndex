@@ -8,8 +8,32 @@
  *
  * Article bodies are stored but omitted from `news_snapshot`/`news_ingest`
  * responses; the reader fetches the one body it opens through `news_article`.
+ *
+ * The small tables (feeds, read markers, bookmarks, history, prefs) are written
+ * through the targeted statements in `state/db/news.ts`; `ingest` is the only
+ * path that touches `news_articles`. Each write is mirrored into the cached
+ * document with `mutateCache`, so `read()` stays truthful without running the
+ * codec's whole-snapshot `save`. Targeted writes therefore do not advance the
+ * document's `updatedAt` (the codec save path owns that marker).
  */
 import { newsCodec } from "../../state/db/codecs";
+import {
+  clearArticleRows,
+  clearHistory as clearHistoryRows,
+  deleteHistory,
+  deleteSaved,
+  getArticle,
+  hasSaved,
+  markArticlesRead,
+  replaceFeedRows,
+  setArticleRead,
+  setPref as writePref,
+  trimHistory,
+  trimReadLinks,
+  upsertArticles,
+  upsertHistory,
+  upsertSaved,
+} from "../../state/db/news";
 import { createSqliteStore } from "../../state/sqliteStore";
 
 export interface NewsFeedRecord {
@@ -188,149 +212,158 @@ export function newsSnapshot(): NewsSnapshot {
 }
 
 export function replaceFeeds(feeds: Partial<NewsFeedRecord>[]): void {
-  store.update((document) => ({
-    ...document,
-    updatedAt: new Date().toISOString(),
-    feeds: feeds.map(normalizeFeed).filter((feed) => feed.url && feed.name),
-  }));
+  const rows = feeds.map(normalizeFeed).filter((feed) => feed.url && feed.name);
+  replaceFeedRows(rows);
+  store.mutateCache((document) => ({ ...document, feeds: rows }));
 }
 
 export function ingest(payloads: FeedPayload[]): NewsArticleRecord[] {
   const now = nowSeconds();
-  store.update((document) => {
-    const byLink = new Map(document.articles.map((article) => [article.link, article]));
-    for (const payload of payloads) {
-      for (const article of payload.articles) {
-        const link = article.link?.trim();
-        const title = article.title?.trim();
-        if (!link || !title) continue;
-        const existing = byLink.get(link);
-        byLink.set(link, {
-          link,
-          title,
-          description: clip(article.description, MAX_DESCRIPTION_CHARS),
-          content: clip(article.content, MAX_CONTENT_CHARS),
-          pubDate: article.pubDate ?? "",
-          sourceName: article.sourceName ?? payload.sourceName,
-          sourceUrl: article.sourceUrl ?? payload.sourceUrl,
-          imageUrl: article.imageUrl ?? null,
-          firstSeen: existing?.firstSeen ?? now,
-          fetchedAt: now,
-        });
-      }
+  // Ingest owns the article corpus and the snapshot below reads the document
+  // anyway, so loading it here costs nothing extra. The database is written
+  // only for the links that arrived in this payload; the rest of the corpus is
+  // left alone and merely pruned.
+  const document = store.read();
+  const byLink = new Map(document.articles.map((article) => [article.link, article]));
+  const changed = new Map<string, NewsArticleRecord & { fetchedAt: number }>();
+  for (const payload of payloads) {
+    for (const article of payload.articles) {
+      const link = article.link?.trim();
+      const title = article.title?.trim();
+      if (!link || !title) continue;
+      const existing = byLink.get(link);
+      const record: NewsArticleRecord & { fetchedAt: number } = {
+        link,
+        title,
+        description: clip(article.description, MAX_DESCRIPTION_CHARS),
+        content: clip(article.content, MAX_CONTENT_CHARS),
+        pubDate: article.pubDate ?? "",
+        sourceName: article.sourceName ?? payload.sourceName,
+        sourceUrl: article.sourceUrl ?? payload.sourceUrl,
+        imageUrl: article.imageUrl ?? null,
+        // The SQL upsert keeps `first_seen` for an existing link; the cache
+        // mirrors that by taking the value it already holds.
+        firstSeen: existing?.firstSeen ?? now,
+        fetchedAt: now,
+      };
+      byLink.set(link, record);
+      changed.set(link, record);
     }
-    const cutoff = now - ARTICLE_TTL_SECONDS;
-    const articles = [...byLink.values()]
+  }
+
+  const cutoff = now - ARTICLE_TTL_SECONDS;
+  upsertArticles([...changed.values()], { cutoff, max: MAX_ARTICLES });
+
+  store.mutateCache((current) => ({
+    ...current,
+    articles: [...byLink.values()]
       .filter((article) => fetchedAtOf(article) >= cutoff)
       .sort((a, b) => fetchedAtOf(b) - fetchedAtOf(a))
-      .slice(0, MAX_ARTICLES);
-    return { ...document, updatedAt: new Date().toISOString(), articles };
-  });
+      .slice(0, MAX_ARTICLES),
+  }));
   return newsSnapshot().articles;
 }
 
 export function readArticle(link: string): NewsArticleRecord | null {
-  const article = store.read().articles.find((entry) => entry.link === link);
-  return article ? { ...article } : null;
+  // One primary-key row, body included — never parse every stored article.
+  return getArticle(link);
 }
 
 export function setRead(link: string, read: boolean): void {
-  store.update((document) => {
+  setArticleRead(link, read);
+  trimReadLinks(MAX_READ_LINKS);
+  store.mutateCache((document) => {
     const links = document.read.filter((entry) => entry !== link);
     if (read) links.push(link);
-    return {
-      ...document,
-      updatedAt: new Date().toISOString(),
-      read: links.slice(-MAX_READ_LINKS),
-    };
+    return { ...document, read: links.slice(-MAX_READ_LINKS) };
   });
 }
 
 export function markAllRead(links: string[]): void {
-  store.update((document) => {
+  markArticlesRead(links);
+  trimReadLinks(MAX_READ_LINKS);
+  store.mutateCache((document) => {
     const known = new Set(document.read);
-    for (const link of links) known.add(link);
-    return {
-      ...document,
-      updatedAt: new Date().toISOString(),
-      read: [...known].slice(-MAX_READ_LINKS),
-    };
+    for (const link of links) {
+      // `markArticlesRead` skips empty links; keep the cached list in step.
+      if (link) known.add(link);
+    }
+    return { ...document, read: [...known].slice(-MAX_READ_LINKS) };
   });
 }
 
 export function toggleSaved(article: NewsArticleInput): boolean {
-  let saved = false;
-  store.update((document) => {
-    const exists = document.saved.some((entry) => entry.link === article.link);
-    saved = !exists;
-    const next = exists
-      ? document.saved.filter((entry) => entry.link !== article.link)
-      : [
-          {
-            link: article.link,
-            title: article.title,
-            description: article.description ?? "",
-            sourceName: article.sourceName,
-            sourceUrl: article.sourceUrl ?? "",
-            pubDate: article.pubDate ?? "",
-            imageUrl: article.imageUrl ?? null,
-            savedAt: nowSeconds(),
-          },
-          ...document.saved,
-        ];
-    return { ...document, updatedAt: new Date().toISOString(), saved: next };
-  });
-  return saved;
+  if (hasSaved(article.link)) {
+    deleteSaved(article.link);
+    store.mutateCache((document) => ({
+      ...document,
+      saved: document.saved.filter((entry) => entry.link !== article.link),
+    }));
+    return false;
+  }
+
+  const entry: NewsSavedRecord = {
+    link: article.link,
+    title: article.title,
+    description: article.description ?? "",
+    sourceName: article.sourceName,
+    sourceUrl: article.sourceUrl ?? "",
+    pubDate: article.pubDate ?? "",
+    imageUrl: article.imageUrl ?? null,
+    savedAt: nowSeconds(),
+  };
+  upsertSaved(entry);
+  store.mutateCache((document) => ({
+    ...document,
+    saved: [entry, ...document.saved.filter((item) => item.link !== entry.link)],
+  }));
+  return true;
 }
 
 export function addHistory(article: NewsArticleInput): void {
-  store.update((document) => {
-    const entry: NewsHistoryRecord = {
-      link: article.link,
-      title: article.title,
-      description: article.description ?? "",
-      sourceName: article.sourceName,
-      sourceUrl: article.sourceUrl ?? "",
-      pubDate: article.pubDate ?? "",
-      imageUrl: article.imageUrl ?? null,
-      readAt: nowSeconds(),
-    };
-    const history = [entry, ...document.history.filter((item) => item.link !== article.link)].slice(
+  const entry: NewsHistoryRecord = {
+    link: article.link,
+    title: article.title,
+    description: article.description ?? "",
+    sourceName: article.sourceName,
+    sourceUrl: article.sourceUrl ?? "",
+    pubDate: article.pubDate ?? "",
+    imageUrl: article.imageUrl ?? null,
+    readAt: nowSeconds(),
+  };
+  upsertHistory(entry);
+  trimHistory(MAX_HISTORY);
+  store.mutateCache((document) => ({
+    ...document,
+    history: [entry, ...document.history.filter((item) => item.link !== entry.link)].slice(
       0,
       MAX_HISTORY,
-    );
-    return { ...document, updatedAt: new Date().toISOString(), history };
-  });
-}
-
-export function clearHistory(): void {
-  store.update((document) => ({
-    ...document,
-    updatedAt: new Date().toISOString(),
-    history: [],
+    ),
   }));
 }
 
+export function clearHistory(): void {
+  clearHistoryRows();
+  store.mutateCache((document) => ({ ...document, history: [] }));
+}
+
 export function removeHistory(link: string): void {
-  store.update((document) => ({
+  deleteHistory(link);
+  store.mutateCache((document) => ({
     ...document,
-    updatedAt: new Date().toISOString(),
     history: document.history.filter((entry) => entry.link !== link),
   }));
 }
 
 export function setPref(key: string, value: string): void {
-  store.update((document) => ({
+  writePref(key, value);
+  store.mutateCache((document) => ({
     ...document,
-    updatedAt: new Date().toISOString(),
     prefs: { ...document.prefs, [key]: value },
   }));
 }
 
 export function clearArticles(): void {
-  store.update((document) => ({
-    ...document,
-    updatedAt: new Date().toISOString(),
-    articles: [],
-  }));
+  clearArticleRows();
+  store.mutateCache((document) => ({ ...document, articles: [] }));
 }

@@ -50,6 +50,16 @@ export interface SqliteStore<T> extends JsonStore<T> {
   readonly document: string;
   /** Absolute path of the database file that holds the document. */
   databasePath(): string;
+  /**
+   * Update the cached document without calling the codec's `save`.
+   *
+   * Only for callers that have already applied the same change to the database
+   * through targeted statements (e.g. `state/db/news.ts`), so the cache stays
+   * truthful while no row rewrite is needed. A no-op when the cache was never
+   * loaded — the database already holds the change and the next `read()` loads
+   * it from disk.
+   */
+  mutateCache(mutate: (current: T) => T): void;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -106,6 +116,13 @@ export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStor
 
   const update = (mutate: (current: T) => T): T => write(mutate(read()));
 
+  // Callers own the database write; this only keeps an already-loaded cache in
+  // step. A cold cache stays cold so the next read() sees the committed rows.
+  const mutateCache = (mutate: (current: T) => T): void => {
+    if (cache === null) return;
+    cache = mutate(cache);
+  };
+
   return {
     domain,
     document,
@@ -115,6 +132,7 @@ export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStor
     read,
     write,
     update,
+    mutateCache,
     invalidate: () => {
       cache = null;
     },

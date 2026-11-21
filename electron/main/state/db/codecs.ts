@@ -136,7 +136,15 @@ export const achievementLinksCodec: SqliteDocumentCodec = {
 
 // ── news.db ─────────────────────────────────────────────────────────────────
 
-/** `news_feeds` / `news_articles` / `news_read` / `news_saved` / `news_history` / `news_prefs`. */
+/**
+ * `news_feeds` / `news_articles` / `news_read` / `news_saved` / `news_history` / `news_prefs`.
+ *
+ * `load` reads the whole document. `save` is the legacy/import full-snapshot
+ * path and still replaces the snapshot tables so an imported document
+ * round-trips exactly; it is no longer on an interactive hot path. Mark-read,
+ * bookmarks, history, prefs and feed edits go through the targeted writers in
+ * `state/db/news.ts`, and only an ingest rewrites `news_articles`.
+ */
 export const newsCodec: SqliteDocumentCodec = {
   load() {
     const feeds = all(
