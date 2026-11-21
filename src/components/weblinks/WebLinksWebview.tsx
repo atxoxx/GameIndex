@@ -95,7 +95,7 @@ export default function WebLinksWebview({
       expanded && expandedFrameRef?.current ? expandedFrameRef.current : containerRef.current;
     if (!frame || !webviewInst) return;
 
-    const handleResize = () => {
+    const applyResize = () => {
       if (!webviewInst) return;
       const rect = frame.getBoundingClientRect();
 
@@ -114,20 +114,33 @@ export default function WebLinksWebview({
       }).catch(() => {});
     };
 
-    handleResize();
+    // Scroll (capture phase) fires for every nested scroller on every tick.
+    // Coalesce those bursts — plus window resize and ResizeObserver — into
+    // one reposition per animation frame so we don't issue three native IPC
+    // calls per scroll event.
+    let rafId = 0;
+    const scheduleResize = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        applyResize();
+      });
+    };
 
-    const observer = new ResizeObserver(() => {
-      handleResize();
-    });
+    // First placement stays synchronous so the webview is never left at the
+    // wrong geometry between mount and the first frame.
+    applyResize();
 
+    const observer = new ResizeObserver(scheduleResize);
     observer.observe(frame);
-    window.addEventListener("resize", handleResize);
-    window.addEventListener("scroll", handleResize, true);
+    window.addEventListener("resize", scheduleResize);
+    window.addEventListener("scroll", scheduleResize, true);
 
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       observer.disconnect();
-      window.removeEventListener("resize", handleResize);
-      window.removeEventListener("scroll", handleResize, true);
+      window.removeEventListener("resize", scheduleResize);
+      window.removeEventListener("scroll", scheduleResize, true);
     };
   }, [webviewInst, expanded, expandedFrameRef]);
 
