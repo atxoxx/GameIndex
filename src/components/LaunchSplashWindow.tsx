@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import type { Game } from "../types/game";
 import {
   SplashContext,
@@ -94,6 +95,33 @@ function LaunchSplashHost() {
   const [hydrated, setHydrated] = useState(false);
   const shownRef = useRef(false);
 
+  /**
+   * The window is created hidden at a fixed default size and then sized to the
+   * card before it is shown, so there is no empty margin around the card. That
+   * matters on Windows configurations where the compositor paints a transparent
+   * window's uncovered area black.
+   */
+  const fitToCard = useCallback(async () => {
+    const card = document.querySelector<HTMLElement>(".splashscreen-card");
+    if (!card) return;
+    const width = Math.ceil(card.offsetWidth);
+    const height = Math.ceil(card.offsetHeight);
+    if (width < 1 || height < 1) return;
+    if (
+      Math.abs(width - window.innerWidth) <= 1 &&
+      Math.abs(height - window.innerHeight) <= 1
+    ) {
+      return;
+    }
+    try {
+      const win = getCurrentWindow();
+      await win.setSize(new LogicalSize(width, height));
+      await win.center();
+    } catch {
+      /* keep the default size if the verb is unavailable */
+    }
+  }, []);
+
   const retry = useCallback(() => {
     void invoke("retry_launch_splash").catch(() => {});
   }, []);
@@ -165,6 +193,27 @@ function LaunchSplashHost() {
     };
   }, []);
 
+  // Follow the card's size while the window is up (error state, extra rows) so
+  // the window never grows a margin after the first fit.
+  useEffect(() => {
+    if (!record) return;
+    const card = document.querySelector<HTMLElement>(".splashscreen-card");
+    if (!card || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        void fitToCard();
+      });
+    });
+    observer.observe(card);
+    return () => {
+      observer.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [record, fitToCard]);
+
   // Reveal once there is something to render. A snapshot that is already
   // gone (window built after teardown) closes instead of lingering hidden.
   useEffect(() => {
@@ -174,8 +223,18 @@ function LaunchSplashHost() {
       return;
     }
     shownRef.current = true;
-    void invoke("show_launch_splash_window").catch(() => {});
-  }, [hydrated, record]);
+    void (async () => {
+      // Web fonts change the card height; size the window once they settle so
+      // the first visible frame already has the final bounds.
+      try {
+        await document.fonts.ready;
+      } catch {
+        /* no font loading API: measure with what is available */
+      }
+      await fitToCard();
+      void invoke("show_launch_splash_window").catch(() => {});
+    })();
+  }, [hydrated, record, fitToCard]);
 
   const value = useMemo<SplashContextType>(
     () => ({

@@ -75,14 +75,16 @@ function createLaunchSplashWindow(): BrowserWindow {
     center: true,
     resizable: false,
     frame: false,
-    // Transparent so the card's CSS shadow is the only edge: a native shadow
-    // would outline the whole rectangle.
-    transparent: true,
+    // Opaque, and sized to the card by the renderer (see `fitToCard`). A
+    // transparent window's empty margin is composited black on some Windows
+    // GPU/overlay paths even though the page is fully transparent, so this
+    // window does not rely on transparency at all: there is no margin to paint.
+    transparent: false,
     hasShadow: false,
     show: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    backgroundColor: "#00000000",
+    backgroundColor: "#08090c",
     title: "GameIndex",
     webPreferences: {
       preload: preloadPath(),
