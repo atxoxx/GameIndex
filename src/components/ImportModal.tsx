@@ -7,6 +7,10 @@ import { stripExecutableExtension } from "../utils/executableTypes";
 import { Button } from "./ui";
 import { useLanguage } from "../context/LanguageContext";
 import type { GameMetadataResult, StoreGameSummary } from "../types/game";
+// Page/dialog styles ship with the chunk that renders them. The import wizard
+// (single "add exe" and batch) lives in imports.css; without this import the
+// modal falls back to the bare .modal shell and paints unstyled.
+import "../styles/imports.css";
 
 export interface ExeInfo {
   path: string;

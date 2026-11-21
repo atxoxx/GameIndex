@@ -8,6 +8,10 @@ import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { Badge, Button, ConfirmModal } from "../ui";
 import type { SaveBackup } from "../../types/saves";
 import { formatRelative } from "../../utils/savesTime";
+// This card renders on the game Overview page, not inside SavesPage or
+// SaveBackupTab (the two other importers of saves.css). Load its styles with
+// the component so the rail card is styled regardless of which route mounts it.
+import "../../styles/saves.css";
 
 interface GameSaveBackupCardProps {
   gameId: string;
