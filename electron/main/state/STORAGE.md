@@ -35,9 +35,8 @@ backing it.
 | `emulators.json` | `emulators.db` | **real** `emulators` (codec; unknown fields in `extra_json`) |
 | `emulator-installs.json` | `emulators.db` | `documents` → `emulator-installs` |
 | `sources.json` | `sources.db` | **real** `sources` / `sources_cache` (codec) |
-| `source_cache.json` | `sources.db` | `documents` → `source_cache` (opaque renderer text) |
-| `store-cache.json` | `store_cache.db` | **real** `store_cache` (page 0 per category) / `store_detail` (codec) |
-| `store_cache.json` | `store_cache.db` | `documents` → `store_cache` (opaque renderer text) |
+| `source_cache.json` | `sources.db` | `documents` → `source_cache` (opaque renderer text; canonical owner `features/stores/sources.ts`) |
+| `store-cache.json` | `store_cache.db` | **real** `store_cache` (page 0 per category) / `store_detail` (codec; canonical document name `store-cache`, owner `features/stores/storeCache.ts`) |
 | `compatibility.json` | `compatibility.db` | **real** `compatibility_settings` (rows `settings` + `custom_prefixes`) (codec) |
 | `downloads-state.json` | `downloads.db` | `documents` → `downloads-state` |
 | `downloads-queue.json` | `downloads.db` | `documents` → `downloads-queue` |
@@ -59,18 +58,22 @@ backing it.
 
 Every feature domain also has the generic `documents (name, json, updated_at)`
 table. The codec-based rows above do not use it except for `*-meta` markers
-(`news-meta`, `plugins-meta`, `mods-meta`) that have no Tauri column.
+(`news-meta`, `plugins-meta`, `mods-meta`) that have no Tauri column. The
+`save_store_cache` / `load_store_cache` and `save_source_cache` /
+`load_source_cache` commands in `features/metadata/stores.ts` are thin aliases
+of the `features/stores/*` functions; they no longer write documents directly.
 
 ## Deliberately not a table (and why)
 
-- **`store_cache`** keeps its renderer blob in `documents` when written through
-  `features/metadata/stores.ts` (opaque text by contract); the catalogue codec
-  in `features/stores/storeCache.ts` does split it into `store_cache` /
-  `store_detail` rows. Both paths read/write the same document name in
-  `store_cache.db`, so whichever command registrar is active behaves the same.
+- **`store_cache`** has exactly one owner: `features/stores/storeCache.ts`
+  writes the renderer blob through the `storeCacheCodec` into the real
+  `store_cache` / `store_detail` tables under the canonical document name
+  `store-cache`. The legacy `documents` row named `store_cache` is no longer
+  written, and `features/metadata/stores.ts` only forwards to this repository.
 - **`source_cache.json` / `plugin_availability_cache.json`** are opaque maps
-  owned by the renderer (validate-then-store). Shredding them into rows would
-  change the contract for zero query benefit.
+  owned by the renderer (validate-then-store). `features/stores/sources.ts` is
+  the single owner of the `source_cache` document (`SOURCE_CACHE_DOCUMENT`);
+  shredding them into rows would change the contract for zero query benefit.
 - **`nexus.json` / secrets** are single values; `documents` is the right shape.
   The value itself stays `safeStorage` ciphertext, so a copied `.db` is useless
   on another machine — same guarantee the JSON file had.

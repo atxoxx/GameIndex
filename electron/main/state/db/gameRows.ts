@@ -14,6 +14,7 @@
  *    exactly like the JSON document did.
  */
 import type { Game } from "../../../../src/types/game";
+import { asFlag, asJson, asNumber, asText } from "./rowDecode";
 
 export type ColumnKind = "text" | "int" | "real" | "bool" | "json";
 
@@ -197,21 +198,22 @@ function encodeValue(kind: ColumnKind, value: unknown): unknown | typeof SKIP {
 function decodeValue(kind: ColumnKind, raw: unknown): unknown | typeof SKIP {
   switch (kind) {
     case "text":
-      return typeof raw === "string" ? raw : String(raw);
+      // A non-string that survived encoding is coerced, matching the Rust DAO.
+      return asText(raw, String(raw));
     case "int":
     case "real":
-      return typeof raw === "number" ? raw : Number(raw);
-    case "bool":
-      return raw === 1 || raw === 1n || raw === true || raw === "1";
+      return asNumber(raw, Number(raw));
+    case "bool": {
+      // The Rust DAO accepts only 1 / 1n / true / "1". Normalise first so a
+      // stray 2 is not made truthy by the generic flag decoder.
+      const truthy = raw === true || raw === 1 || raw === 1n || raw === "1";
+      return asFlag(truthy ? 1 : 0);
+    }
     case "json": {
       if (typeof raw !== "string") return raw;
-      try {
-        return JSON.parse(raw) as unknown;
-      } catch {
-        // A corrupt blob must not take the whole library down; the Rust DAO
-        // treats it as `None`, so the field is simply absent.
-        return SKIP;
-      }
+      // A corrupt blob must not take the whole library down; the Rust DAO
+      // treats it as `None`, so the field is simply absent.
+      return asJson<unknown | typeof SKIP>(raw, SKIP);
     }
   }
 }

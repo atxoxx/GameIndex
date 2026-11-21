@@ -44,6 +44,7 @@ import {
   prepare,
   type DbDomain,
 } from "../../state/db";
+import { describeTable, quoteIdentifier } from "../../state/db/sqlite";
 import {
   DEFAULT_ARTWORK_CAP_BYTES,
   MAX_ARTWORK_FILE_BYTES,
@@ -1052,21 +1053,6 @@ export function diffArchive(filePath: string): BackupDiffReport {
 
 // ── Restore ─────────────────────────────────────────────────────────────────
 
-function quoteIdent(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
-}
-
-function tableColumnsOf(
-  db: ReturnType<typeof openDb>,
-  schema: string,
-  table: string,
-): string[] {
-  const rows = db
-    .prepare(`PRAGMA ${schema}.table_info(${quoteIdent(table)})`)
-    .all() as { name?: string }[];
-  return rows.map((row) => String(row.name ?? ""));
-}
-
 function isInside(child: string, parent: string): boolean {
   const normalize = (value: string): string =>
     process.platform === "win32" ? value.toLowerCase() : value;
@@ -1105,8 +1091,8 @@ function restoreDatabase(domain: DbDomain, data: Buffer, mode: string): void {
 
       const plans: { table: string; columns: string[] }[] = [];
       for (const table of tables) {
-        const source = tableColumnsOf(db, "restore_src", table);
-        const live = new Set(tableColumnsOf(db, "main", table));
+        const source = describeTable(db, { schema: "restore_src", table });
+        const live = new Set(describeTable(db, { schema: "main", table }));
         if (live.size === 0) {
           throw new Error(
             `Cannot restore ${domain}.${table}: this build has no such table`,
@@ -1124,8 +1110,8 @@ function restoreDatabase(domain: DbDomain, data: Buffer, mode: string): void {
       const replace = mode === "replace";
       const run = db.transaction(() => {
         for (const plan of plans) {
-          const quotedTable = quoteIdent(plan.table);
-          const columns = plan.columns.map(quoteIdent).join(", ");
+          const quotedTable = quoteIdentifier(plan.table);
+          const columns = plan.columns.map(quoteIdentifier).join(", ");
           if (replace) db.exec(`DELETE FROM main.${quotedTable}`);
           db.exec(
             `INSERT OR REPLACE INTO main.${quotedTable} (${columns}) ` +

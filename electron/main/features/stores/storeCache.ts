@@ -18,6 +18,9 @@ import { fetchIgdbGameBySlug, fetchIgdbStoreGames, fetchRandomIgdbStoreGames } f
 import type { GameMetadataResult, StoreGameSummary } from "../../../../src/types/game";
 import { argNumber, argString, argStringArray } from "./types";
 
+/** Canonical document name for the store catalogue cache in `store_cache.db`. */
+export const STORE_CACHE_DOCUMENT = "store-cache";
+
 interface CacheEntry<T> {
   data: T;
   fetchedAt: number;
@@ -54,7 +57,7 @@ function pruneDocument(doc: StoreCacheDocument): StoreCacheDocument {
 
 const cacheStore = createSqliteStore<StoreCacheDocument>({
   domain: "store_cache",
-  document: "store-cache",
+  document: STORE_CACHE_DOCUMENT,
   createDefault: emptyCache,
   normalize: (value) => {
     const categories: Record<string, CacheEntry<StoreGameSummary[]>> = {};

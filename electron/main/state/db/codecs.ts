@@ -18,6 +18,16 @@ import {
 } from "./documents";
 import { openDb, prepare, withTransaction } from "./sqlite";
 import type { DbDomain } from "./schema";
+import { syncReadLinks } from "./news";
+import {
+  asFlag as flag,
+  asJson as jsonValue,
+  asNullableFlag as nullableFlag,
+  asNumber as num,
+  asOptionalNumber as optionalNum,
+  asOptionalText as optionalText,
+  asText as text,
+} from "./rowDecode";
 
 type Row = Record<string, unknown>;
 
@@ -25,52 +35,9 @@ function all(domain: DbDomain, sql: string, ...params: unknown[]): Row[] {
   return prepare(domain, sql).all(...params) as Row[];
 }
 
-function text(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function num(value: unknown, fallback = 0): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function optionalNum(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const n = Number(value);
-    if (Number.isFinite(n)) return n;
-  }
-  return undefined;
-}
-
-function flag(value: unknown, fallback = false): boolean {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") return value !== 0;
-  return fallback;
-}
-
-function jsonValue<T>(raw: unknown, fallback: T): T {
-  if (typeof raw !== "string" || raw.length === 0) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 /** Read a small side document (updatedAt markers) from the fallback table. */
 function meta<T>(domain: DbDomain, name: string): T | null {
   return readDocumentJson<T>(domain, name);
-}
-
-/** `1`/`0` for a nullable boolean, `null` staying `null`. */
-function nullableFlag(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  return value === true ? 1 : 0;
 }
 
 // ── achievements.db ─────────────────────────────────────────────────────────
@@ -260,7 +227,6 @@ export const newsCodec: SqliteDocumentCodec = {
       for (const table of [
         "news_feeds",
         "news_articles",
-        "news_read",
         "news_saved",
         "news_history",
         "news_prefs",
@@ -305,14 +271,9 @@ export const newsCodec: SqliteDocumentCodec = {
         );
       }
 
-      const readInsert = prepare(
-        "news",
-        "INSERT OR IGNORE INTO news_read(link, read_at) VALUES (?, ?)",
-      );
-      const now = Math.floor(Date.now() / 1000);
-      for (const link of doc.read ?? []) {
-        if (typeof link === "string") readInsert.run(link, now);
-      }
+      // The read markers have their own targeted repository: only the delta
+      // is written, so already-read links keep their original read_at.
+      syncReadLinks(doc.read ?? []);
 
       const savedInsert = prepare(
         "news",

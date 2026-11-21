@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cleanRegistryPath, driveRoots, regEnumSubkeys, regQueryValues } from "./proc";
 import { resolveExecutable } from "./exe";
+import { describeTable, quoteIdentifier } from "../../state/db/sqlite";
 import type { DetectedInstall, StoreScanResult } from "./types";
 
 // ── EA / Origin ────────────────────────────────────────────────────────
@@ -159,24 +160,21 @@ async function readBnetAgentDb(
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all() as Array<{ name: string }>;
     for (const table of tables) {
-      let columns: Array<{ name: string }>;
+      let names: string[];
       try {
-        columns = db
-          .prepare(`PRAGMA table_info("${table.name.replace(/"/g, '""')}")`)
-          .all() as Array<{ name: string }>;
+        names = describeTable(db, { table: table.name });
       } catch {
         continue;
       }
-      const names = columns.map((column) => column.name);
       const pathColumn = names.find((name) => /^(install_?path|install_?dir|path)$/i.test(name));
       const productColumn = names.find((name) => /^(product_?code|productCode|uid|product)$/i.test(name));
       const nameColumn = names.find((name) => /^(name|display_?name|title)$/i.test(name));
       if (!pathColumn || !productColumn) continue;
-      const nameSelect = nameColumn ? `"${nameColumn}"` : "NULL";
+      const nameSelect = nameColumn ? quoteIdentifier(nameColumn) : "NULL";
       try {
         const rows = db
           .prepare(
-            `SELECT "${productColumn}" AS product, ${nameSelect} AS name, "${pathColumn}" AS install_path FROM "${table.name.replace(/"/g, '""')}"`,
+            `SELECT ${quoteIdentifier(productColumn)} AS product, ${nameSelect} AS name, ${quoteIdentifier(pathColumn)} AS install_path FROM ${quoteIdentifier(table.name)}`,
           )
           .all() as Array<{ product: unknown; name: unknown; install_path: unknown }>;
         for (const row of rows) {

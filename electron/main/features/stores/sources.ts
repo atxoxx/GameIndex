@@ -32,6 +32,9 @@ const NEW_SOURCE_WINDOW_SECS = 7 * 24 * 60 * 60;
 const FETCH_TIMEOUT_MS = 15_000;
 const SEARCH_SCORE_FLOOR = 0.2;
 
+/** Canonical document name of the renderer's opaque availability map. */
+export const SOURCE_CACHE_DOCUMENT = "source_cache";
+
 interface CachedSourceEntry {
   fetchedAt: number;
   data: GameSource;
@@ -395,7 +398,7 @@ export function searchSources(query: string, aliases?: readonly string[]): Match
 // ── Renderer availability cache (`source_cache.json`) ─────────────────
 
 export function loadSourceCacheRaw(): string {
-  return readDocumentText("sources", "source_cache", "");
+  return readDocumentText("sources", SOURCE_CACHE_DOCUMENT, "");
 }
 
 export function saveSourceCacheRaw(data: string): void {
@@ -415,7 +418,7 @@ export function saveSourceCacheRaw(data: string): void {
       );
     }
   }
-  writeDocumentText("sources", "source_cache", data);
+  writeDocumentText("sources", SOURCE_CACHE_DOCUMENT, data);
 }
 
 /** Drop a source's cached catalogue (used by remove, and after a failed add). */

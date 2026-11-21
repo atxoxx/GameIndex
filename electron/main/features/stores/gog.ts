@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cleanRegistryPath, regEnumSubkeys, regQueryValues } from "./proc";
 import { resolveExecutable } from "./exe";
+import { describeTable, quoteIdentifier } from "../../state/db/sqlite";
 import type { DetectedInstall, StoreScanResult } from "./types";
 
 const GOG_GAME_KEYS = [
@@ -178,15 +179,12 @@ async function readGalaxyDb(
       .all() as Array<{ name: string }>;
 
     for (const table of tables) {
-      let columns: Array<{ name: string }>;
+      let names: string[];
       try {
-        columns = db.prepare(`PRAGMA table_info("${table.name.replace(/"/g, '""')}")`).all() as Array<{
-          name: string;
-        }>;
+        names = describeTable(db, { table: table.name });
       } catch {
         continue;
       }
-      const names = columns.map((column) => column.name);
       const lower = names.map((name) => name.toLowerCase());
       const pathColumn = names.find((name) => /^(install_?path|install_?dir|path)$/i.test(name));
       const titleColumn = names.find((name) => /^(title|name|product_title)$/i.test(name));
@@ -195,8 +193,8 @@ async function readGalaxyDb(
         (lower.includes("productid") ? names[lower.indexOf("productid")] : undefined);
       if (!pathColumn || !idColumn) continue;
 
-      const titleSelect = titleColumn ? `"${titleColumn}"` : "NULL";
-      const sql = `SELECT "${idColumn}" AS id, ${titleSelect} AS title, "${pathColumn}" AS install_path FROM "${table.name.replace(/"/g, '""')}"`;
+      const titleSelect = titleColumn ? quoteIdentifier(titleColumn) : "NULL";
+      const sql = `SELECT ${quoteIdentifier(idColumn)} AS id, ${titleSelect} AS title, ${quoteIdentifier(pathColumn)} AS install_path FROM ${quoteIdentifier(table.name)}`;
       let rows: SqliteRow[];
       try {
         rows = db.prepare(sql).all() as SqliteRow[];

@@ -1,15 +1,18 @@
 /**
  * Small metadata workstream stores shared with other screens:
  *
- *   `fetch_url`         — CORS-free text GET used by the news feed reader
+ *   `fetch_url`             — CORS-free text GET used by the news feed reader
  *   `save/load_store_cache` — the Store browser's category/detail JSON blob
  *   `save/load_source_cache` — per-game download-source availability
  *
- * The store caches are opaque strings by contract: the renderer serializes
- * and parses them, so they are persisted verbatim in the domain databases
- * (`store_cache.db` and `sources.db`; see `state/STORAGE.md`).
+ * The two caches are owned by the store feature repositories in
+ * `features/stores/*` (see `state/STORAGE.md`). These functions are kept as
+ * thin command-facing aliases so the metadata command registrar still compiles,
+ * but they contain no storage code of their own: no raw document names and no
+ * `documents.ts` calls. Both registrars now reach the same canonical rows.
  */
-import { readDocumentText, writeDocumentText } from "../../state/db/documents";
+import { loadSourceCacheRaw, saveSourceCacheRaw } from "../stores/sources";
+import { loadStoreCacheRaw, saveStoreCacheRaw } from "../stores/storeCache";
 import { httpText } from "../../lib/http";
 
 /** `fetch_url` — plain text fetch for RSS/Atom readers. */
@@ -32,47 +35,22 @@ export async function fetchUrlText(url: string): Promise<string> {
   return response.text;
 }
 
-/** `save_store_cache` — validate and persist the Store JSON blob. */
+/** `save_store_cache` — delegate validation + persistence to the cache owner. */
 export function saveStoreCache(data: string): void {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data);
-  } catch (error) {
-    throw new Error(`Store cache is not valid JSON: ${(error as Error).message}`);
-  }
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error("Store cache must be a JSON object.");
-  }
-  writeDocumentText("store_cache", "store_cache", data);
+  saveStoreCacheRaw(data);
 }
 
-/** `load_store_cache` — the persisted blob, or "" when the cache is cold. */
+/** `load_store_cache` — the canonical cache blob (an empty object when cold). */
 export function loadStoreCache(): string {
-  const raw = readDocumentText("store_cache", "store_cache", "");
-  if (!raw) return "";
-  try {
-    JSON.parse(raw);
-    return raw;
-  } catch {
-    return "";
-  }
+  return loadStoreCacheRaw();
 }
 
-/** `save_source_cache` — opaque per-game availability map. */
+/** `save_source_cache` — delegate to the source repository's document owner. */
 export function saveSourceCache(data: string): void {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data);
-  } catch (error) {
-    throw new Error(`Source cache is not valid JSON: ${(error as Error).message}`);
-  }
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error("Source cache must be a JSON object.");
-  }
-  writeDocumentText("sources", "source_cache", data);
+  saveSourceCacheRaw(data);
 }
 
 /** `load_source_cache` — "" on first run, matching the Rust contract. */
 export function loadSourceCache(): string {
-  return readDocumentText("sources", "source_cache", "");
+  return loadSourceCacheRaw();
 }
