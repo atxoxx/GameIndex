@@ -1,5 +1,6 @@
 import { useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { startTask, type TaskHandle } from "../../state/taskStore";
 import {
   extractSteamAppIdFromWebsites,
   mergeTimeToBeat,
@@ -9,6 +10,7 @@ import {
   type TimeToBeat,
 } from "../../types/game";
 import type { SgdbAssets } from "../../types/steamgriddb";
+import { useLanguage } from "../LanguageContext";
 import { isUsableImageUrl, toWebviewAssetUrl } from "../../utils/artworkUrl";
 import { deduplicateAndMergeTags } from "../../utils/genreTags";
 import { normalizeTitle } from "../../utils/gameTitle";
@@ -160,11 +162,41 @@ export function useEnrich(options: {
   loadGameDetail: (id: string) => Promise<Game | null>;
 }) {
   const { gamesRef, updateGame, loadGameDetail } = options;
+  const { t } = useLanguage();
 
   // Background auto-enrichment queue
   const queueRef = useRef<EnrichQueueItem[]>([]);
   const queuedIdsRef = useRef<Set<string>>(new Set());
   const isProcessingRef = useRef<boolean>(false);
+
+  // Activity-centre task mirroring the queue. `taskInFlightRef` is the item
+  // that has been shifted off `queueRef` but not finished yet, so the reported
+  // total stays stable while a request is running.
+  const taskRef = useRef<TaskHandle | null>(null);
+  const taskCompletedRef = useRef(0);
+  const taskInFlightRef = useRef(false);
+  const taskCancelledRef = useRef(false);
+
+  /** Keep the background task's counts in step with the live queue. */
+  const syncTaskProgress = useCallback((detail?: string) => {
+    const task = taskRef.current;
+    if (!task) return;
+    task.update({
+      completed: taskCompletedRef.current,
+      total:
+        taskCompletedRef.current +
+        queueRef.current.length +
+        (taskInFlightRef.current ? 1 : 0),
+      ...(detail ? { detail } : {}),
+    });
+  }, []);
+
+  /** Cancel from the activity centre: let the in-flight request finish, then stop. */
+  const cancelQueuedWork = useCallback(() => {
+    taskCancelledRef.current = true;
+    queueRef.current = [];
+    queuedIdsRef.current.clear();
+  }, []);
 
   /** On-demand & background metadata enrichment.
    *  Fetches IGDB metadata, extracts Steam user tags, deduplicates genres/tags,
@@ -173,7 +205,9 @@ export function useEnrich(options: {
   const enrichGameMetadata = useCallback(async (gameId: string, gameName: string, steamAppId?: number) => {
     // Drop from queue if currently pending so it's not processed twice
     queuedIdsRef.current.delete(gameId);
+    const queueLengthBefore = queueRef.current.length;
     queueRef.current = queueRef.current.filter((q) => q.id !== gameId);
+    if (queueRef.current.length !== queueLengthBefore) syncTaskProgress();
 
     const previousAttempts = enrichAttemptsThisSession.get(gameId) ?? 0;
     if (previousAttempts >= MAX_ENRICH_ATTEMPTS) return;
@@ -550,7 +584,7 @@ export function useEnrich(options: {
       console.error("enrichGameMetadata failed:", err);
       enrichAttemptsThisSession.delete(gameId);
     }
-  }, [gamesRef, updateGame, loadGameDetail]);
+  }, [gamesRef, updateGame, loadGameDetail, syncTaskProgress]);
 
   /** Refresh only the HowLongToBeat stats for a game (no IGDB
    *  metadata round-trip). Used by the game page to upgrade rows that
@@ -588,6 +622,18 @@ export function useEnrich(options: {
     if (isProcessingRef.current) return;
     isProcessingRef.current = true;
     try {
+      if (queueRef.current.length > 0 && !taskRef.current) {
+        taskCompletedRef.current = 0;
+        taskInFlightRef.current = false;
+        taskRef.current = startTask({
+          area: "metadata",
+          title: t("tasks.metadata"),
+          total: queueRef.current.length,
+          cancellable: true,
+          onCancel: cancelQueuedWork,
+        });
+      }
+
       while (queueRef.current.length > 0) {
         const item = queueRef.current.shift();
         if (!item) break;
@@ -602,6 +648,7 @@ export function useEnrich(options: {
           if (tries < 20) {
             queuedIdsRef.current.add(item.id);
             queueRef.current.push({ ...item, missingTries: tries + 1 });
+            syncTaskProgress();
             await new Promise((resolve) => setTimeout(resolve, 100));
             continue;
           }
@@ -611,6 +658,9 @@ export function useEnrich(options: {
         }
 
         queuedIdsRef.current.delete(item.id);
+        taskInFlightRef.current = true;
+        syncTaskProgress(item.name);
+
         if ((enrichAttemptsThisSession.get(item.id) ?? 0) < MAX_ENRICH_ATTEMPTS) {
           try {
             await enrichGameMetadata(item.id, item.name, item.steamAppId);
@@ -618,13 +668,30 @@ export function useEnrich(options: {
             console.warn(`Queue enrich failed for ${item.name}:`, err);
           }
           // Pacing to respect rate limits and keep app completely fluid
+          taskInFlightRef.current = false;
+          taskCompletedRef.current += 1;
+          syncTaskProgress();
+          // A cancel only stops the queue; the request already in flight runs
+          // to completion so its artwork is not half-written.
+          if (taskCancelledRef.current) break;
           await new Promise((resolve) => setTimeout(resolve, 350));
+        } else {
+          taskInFlightRef.current = false;
+          taskCompletedRef.current += 1;
+          syncTaskProgress();
         }
       }
     } finally {
+      taskInFlightRef.current = false;
+      const task = taskRef.current;
+      taskRef.current = null;
+      if (task) {
+        if (taskCancelledRef.current) task.cancel();
+        else task.complete();
+      }
       isProcessingRef.current = false;
     }
-  }, [enrichGameMetadata, gamesRef]);
+  }, [enrichGameMetadata, gamesRef, cancelQueuedWork, syncTaskProgress, t]);
 
   /** Enqueue a single game for background enrichment. */
   const enqueueEnrich = useCallback(
@@ -643,9 +710,12 @@ export function useEnrich(options: {
       } else {
         queueRef.current.push(game);
       }
+      // New work after a cancelled run starts clean; a running task only grows.
+      taskCancelledRef.current = false;
+      syncTaskProgress();
       void processQueue();
     },
-    [processQueue]
+    [processQueue, syncTaskProgress]
   );
 
   /** Enqueue a batch of games for background enrichment. */
@@ -660,10 +730,12 @@ export function useEnrich(options: {
         addedAny = true;
       }
       if (addedAny) {
+        taskCancelledRef.current = false;
+        syncTaskProgress();
         void processQueue();
       }
     },
-    [processQueue]
+    [processQueue, syncTaskProgress]
   );
 
   /** Fetch reviews for a game from the best available source (Steam first,

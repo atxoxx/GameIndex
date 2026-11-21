@@ -1,9 +1,24 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import EmulatorsPage from "./EmulatorsPage";
 import type { Emulator } from "../types/emulator";
 import type { Game } from "../types/game";
+
+const taskHandle = {
+  id: "task-1",
+  update: vi.fn(),
+  complete: vi.fn(),
+  fail: vi.fn(),
+  cancel: vi.fn(),
+};
+const taskStart = vi.fn((_input: unknown) => taskHandle);
+
+vi.mock("../state/taskStore", () => ({
+  startTask: (input: unknown) => taskStart(input),
+}));
+
+let scanBehavior: () => Promise<Game[]> = () => Promise.resolve([]);
 
 const emulators: Emulator[] = [
   {
@@ -72,6 +87,7 @@ const roms: Game[] = [
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((command: string) => {
     if (command === "list_emulators") return Promise.resolve(emulators);
+    if (command === "scan_emulator_roms") return scanBehavior();
     return Promise.resolve(null);
   }),
 }));
@@ -175,5 +191,58 @@ describe("EmulatorsPage workbench", () => {
     await waitFor(() =>
       expect(document.querySelector(".emu-wb-title")?.textContent).toBe("Special System")
     );
+  });
+});
+
+describe("EmulatorsPage scan tasks", () => {
+  beforeEach(() => {
+    taskStart.mockClear();
+    taskHandle.update.mockClear();
+    taskHandle.complete.mockClear();
+    taskHandle.fail.mockClear();
+    taskHandle.cancel.mockClear();
+    scanBehavior = () => Promise.resolve([]);
+  });
+
+  it("reports scan all as one task instead of one per emulator", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getAllByText("PCSX2").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole("button", { name: /emulators.scanAll/ }));
+
+    await waitFor(() => expect(taskHandle.complete).toHaveBeenCalledTimes(1));
+    expect(taskStart).toHaveBeenCalledTimes(1);
+    expect(taskStart).toHaveBeenCalledWith(
+      expect.objectContaining({ area: "emulators", total: emulators.length, cancellable: true })
+    );
+    expect(taskHandle.update).toHaveBeenCalledTimes(emulators.length);
+  });
+
+  it("stops scan all before the next emulator when the task is cancelled", async () => {
+    const gates: Array<() => void> = [];
+    let calls = 0;
+    scanBehavior = () => {
+      calls += 1;
+      if (calls === 2) {
+        return new Promise<Game[]>((resolve) => {
+          gates.push(() => resolve([]));
+        });
+      }
+      return Promise.resolve([]);
+    };
+
+    renderPage();
+    await waitFor(() => expect(screen.getAllByText("PCSX2").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole("button", { name: /emulators.scanAll/ }));
+    await waitFor(() => expect(calls).toBe(2));
+
+    const input = taskStart.mock.calls[0]?.[0] as { onCancel?: () => void } | undefined;
+    input?.onCancel?.();
+    gates.forEach((resolve) => resolve());
+
+    await waitFor(() => expect(taskHandle.cancel).toHaveBeenCalledTimes(1));
+    expect(calls).toBe(2);
+    expect(taskHandle.complete).not.toHaveBeenCalled();
   });
 });

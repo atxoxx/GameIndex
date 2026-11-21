@@ -41,6 +41,7 @@ import {
 import { Button, ConfirmModal, PageHeader, StatBand, SubTabs } from "../components/ui";
 import PageWidget from "../components/PageWidget";
 import { formatBytesShort } from "../types/download";
+import { startTask } from "../state/taskStore";
 import { preloadEmulatorEditorModal } from "../utils/preloads";
 import "../styles/page-emulators.css";
 import "../styles/page-emulators-workbench.css";
@@ -278,7 +279,7 @@ export default function EmulatorsPage() {
   );
 
   const handleScan = useCallback(
-    async (emu: Emulator) => {
+    async (emu: Emulator, { track = true }: { track?: boolean } = {}) => {
       if (!emu.executablePath) {
         showToast(t("emulators.launcherNotSet"), "error");
         return;
@@ -287,6 +288,15 @@ export default function EmulatorsPage() {
         showToast(t("emulators.folderNotSet"), "error");
         return;
       }
+      const task = track
+        ? startTask({
+            area: "emulators",
+            title: t("tasks.scan"),
+            detail: emu.name,
+            total: 0,
+            cancellable: false,
+          })
+        : null;
       setScanningId(emu.id);
       try {
         const scanned = await invoke<Game[]>("scan_emulator_roms", { emulatorId: emu.id });
@@ -299,7 +309,9 @@ export default function EmulatorsPage() {
             : t("emulators.scanComplete", { count, name: emu.name }),
           "success"
         );
+        task?.complete();
       } catch (err) {
+        task?.fail(String(err));
         showToast(String(err), "error");
       } finally {
         setScanningId(null);
@@ -308,11 +320,43 @@ export default function EmulatorsPage() {
     [mergeScanned, showToast, t]
   );
 
+  // Set by the task centre's Cancel action; the in-flight backend scan cannot
+  // be interrupted, so the loop stops before the next emulator instead.
+  const cancelScanAllRef = useRef(false);
+
   const handleScanAll = useCallback(async () => {
-    for (const emu of emulators) {
-      await handleScan(emu);
+    const list = emulators;
+    if (list.length === 0) return;
+    cancelScanAllRef.current = false;
+    const task = startTask({
+      area: "emulators",
+      title: t("tasks.scan"),
+      total: list.length,
+      cancellable: true,
+      onCancel: () => {
+        cancelScanAllRef.current = true;
+      },
+    });
+    let completed = 0;
+    let cancelled = false;
+    try {
+      for (const emu of list) {
+        if (cancelScanAllRef.current) {
+          cancelled = true;
+          break;
+        }
+        await handleScan(emu, { track: false });
+        completed += 1;
+        task.update({ completed, detail: emu.name });
+      }
+      if (cancelled) task.cancel();
+      else task.complete();
+    } catch (err) {
+      task.fail(String(err));
+    } finally {
+      cancelScanAllRef.current = false;
     }
-  }, [emulators, handleScan]);
+  }, [emulators, handleScan, t]);
 
   const emulatorsRef = useRef(emulators);
   useEffect(() => {

@@ -28,6 +28,7 @@ import type {
   RomEnrichSummary,
 } from "../../types/emulator";
 import { formatBytesShort } from "../../types/download";
+import { startTask, type TaskHandle } from "../../state/taskStore";
 
 interface HealthTabProps {
   emulators: Emulator[];
@@ -63,6 +64,7 @@ export default function EmulatorHealthTab({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [enriching, setEnriching] = useState(false);
   const [enrichProgress, setEnrichProgress] = useState<RomEnrichProgress | null>(null);
+  const enrichTaskRef = useRef<TaskHandle | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -101,7 +103,16 @@ export default function EmulatorHealthTab({
     let disposed = false;
     let unlisten: (() => void) | undefined;
     listen<RomEnrichProgress>("rom-enrich-progress", (event) => {
-      if (!disposed) setEnrichProgress(event.payload);
+      if (disposed) return;
+      const progress = event.payload;
+      setEnrichProgress(progress);
+      enrichTaskRef.current?.update({
+        // A zero total means the backend has not counted the work yet, so keep
+        // the task indeterminate rather than pinning it at 0%.
+        completed: progress.total > 0 ? progress.done : 0,
+        total: progress.total,
+        detail: progress.title,
+      });
     }).then((dispose) => {
       if (disposed) dispose();
       else unlisten = dispose;
@@ -114,6 +125,16 @@ export default function EmulatorHealthTab({
 
   const enrich = useCallback(async () => {
     if (!selected) return;
+    const task =
+      enrichTaskRef.current ??
+      startTask({
+        area: "emulators",
+        title: t("tasks.romMetadata"),
+        detail: selected.name,
+        total: 0,
+        cancellable: false,
+      });
+    enrichTaskRef.current = task;
     setEnriching(true);
     setEnrichProgress(null);
     try {
@@ -121,6 +142,7 @@ export default function EmulatorHealthTab({
         emulatorId: selected.id,
         onlyMissing: true,
       });
+      task.complete();
       showToast(
         t("emulators.health.enrichDone", {
           matched: summary.matched,
@@ -131,8 +153,10 @@ export default function EmulatorHealthTab({
       );
       await scan(deep);
     } catch (err) {
+      task.fail(String(err));
       showToast(String(err), "error");
     } finally {
+      enrichTaskRef.current = null;
       if (mounted.current) {
         setEnriching(false);
         setEnrichProgress(null);

@@ -18,9 +18,16 @@ import {
 
 import { useSettings } from "../../context/SettingsContext";
 import { useGames } from "../../context/GameContext";
+import { useLanguage } from "../../context/LanguageContext";
 import { useEpicIntegration } from "../../pages/settings/useEpicIntegration";
 import { useGogIntegration } from "../../pages/settings/useGogIntegration";
 import { useSteamIntegration } from "../../pages/settings/useSteamIntegration";
+import { pushNotification } from "../../state/notificationStore";
+import { startTask, type TaskHandle } from "../../state/taskStore";
+import type {
+  StoreSyncProgress,
+  StoredStoreSyncStatus,
+} from "../../types/storeSync";
 
 export interface StoreSyncContextValue {
   steam: ReturnType<typeof useSteamIntegration>;
@@ -29,6 +36,104 @@ export interface StoreSyncContextValue {
 }
 
 const StoreSyncContext = createContext<StoreSyncContextValue | null>(null);
+
+interface StoreSyncTaskOptions {
+  /** Human store name, interpolated into `tasks.storeSync`. */
+  label: string;
+  isSyncing: boolean;
+  progress: StoreSyncProgress | null;
+  lastStatus: StoredStoreSyncStatus | null;
+  cancel: () => void;
+}
+
+/**
+ * Mirror one store's sync onto the activity centre.
+ *
+ * A task is created on the false→true edge of the store's `isSyncing` flag and
+ * settled on the true→false edge from `lastStatus`. The handles live in a ref
+ * so a re-render can never open a second row, and the status captured at the
+ * start distinguishes "this run wrote a new outcome" from a stale summary
+ * hydrated from localStorage.
+ */
+function useStoreSyncTask({
+  label,
+  isSyncing,
+  progress,
+  lastStatus,
+  cancel,
+}: StoreSyncTaskOptions): void {
+  const { t } = useLanguage();
+  const handleRef = useRef<TaskHandle | null>(null);
+  const wasSyncing = useRef(false);
+  const statusBeforeRun = useRef<StoredStoreSyncStatus | null>(null);
+
+  // Callbacks read the latest language/cancel function without making the
+  // start/finish effect depend on them.
+  const tRef = useRef(t);
+  tRef.current = t;
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+
+  const storeTitle = () => tRef.current("tasks.storeSync", { store: label });
+
+  useEffect(() => {
+    if (isSyncing) {
+      if (wasSyncing.current) return;
+      wasSyncing.current = true;
+      statusBeforeRun.current = lastStatus;
+      if (handleRef.current) return;
+      handleRef.current = startTask({
+        area: "store-sync",
+        title: storeTitle(),
+        cancellable: true,
+        onCancel: () => {
+          // The producer owns teardown: request the backend stop here, then
+          // settle the row once `isSyncing` drops.
+          void cancelRef.current();
+        },
+      });
+      return;
+    }
+
+    if (!wasSyncing.current) return;
+    wasSyncing.current = false;
+
+    const handle = handleRef.current;
+    handleRef.current = null;
+    if (!handle) return;
+
+    const status = lastStatus;
+    if (status && status !== statusBeforeRun.current) {
+      if (status.cancelled) {
+        handle.cancel();
+        return;
+      }
+      if (status.success === false) {
+        const error = status.error ?? tRef.current("settings.sync.failed");
+        handle.fail(error);
+        // Errors should survive the panel closing; ordinary successful
+        // interval passes stay silent.
+        pushNotification({
+          message: `${storeTitle()}: ${error}`,
+          tone: "error",
+          area: "store-sync",
+        });
+        return;
+      }
+    }
+    handle.complete();
+  }, [isSyncing, lastStatus, label]);
+
+  useEffect(() => {
+    const handle = handleRef.current;
+    if (!handle || !progress) return;
+    handle.update({
+      completed: progress.completed,
+      total: progress.total,
+      detail: progress.current,
+    });
+  }, [progress]);
+}
 
 /**
  * Mounts the three store integrations once and runs the settings-driven
@@ -41,6 +146,30 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
   const gog = useGogIntegration();
   const { syncIntervalMinutes } = useSettings();
   const { gamesHydrated } = useGames();
+
+  // Background work surface: every store sync appears in the activity centre
+  // with live progress and a working cancel button.
+  useStoreSyncTask({
+    label: "Steam",
+    isSyncing: steam.isSyncing,
+    progress: steam.syncProgress,
+    lastStatus: steam.lastStatus,
+    cancel: steam.cancelSync,
+  });
+  useStoreSyncTask({
+    label: "Epic",
+    isSyncing: epic.isEpicSyncing,
+    progress: epic.syncProgress,
+    lastStatus: epic.lastStatus,
+    cancel: epic.cancelSync,
+  });
+  useStoreSyncTask({
+    label: "GOG",
+    isSyncing: gog.isGogSyncing,
+    progress: gog.syncProgress,
+    lastStatus: gog.lastStatus,
+    cancel: gog.cancelSync,
+  });
 
   // Latest hook snapshot for the scheduler effects. A timer installed on the
   // first render would otherwise close over the mount-time (unauthenticated)

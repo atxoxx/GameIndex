@@ -6,6 +6,7 @@ import { thumbVariantUrl } from "../utils/artworkUrl";
 import { stripExecutableExtension } from "../utils/executableTypes";
 import { Button } from "./ui";
 import { useLanguage } from "../context/LanguageContext";
+import { requestTaskCancel, startTask } from "../state/taskStore";
 import type { GameMetadataResult, StoreGameSummary } from "../types/game";
 // Page/dialog styles ship with the chunk that renders them. The import wizard
 // (single "add exe" and batch) lives in imports.css; without this import the
@@ -950,6 +951,8 @@ export default function ImportModal({
 
   const [importing, setImporting] = useState<boolean>(false);
   const [importProgress, setImportProgress] = useState<string>("");
+  const cancelRequestedRef = useRef(false);
+  const importTaskIdRef = useRef<string | null>(null);
 
   // Escape dismisses the wizard, but never while an import is running — the
   // progress overlay claims the modal and the operation owns the files.
@@ -1220,17 +1223,37 @@ export default function ImportModal({
 
   async function handleConfirm() {
     if (selectionCount === 0) return;
+
+    const games = importItems.filter((i) => i.kind === "game");
+    const extras = importItems.filter((i) => i.kind === "extra");
+    const total = games.length + extras.length;
+
+    cancelRequestedRef.current = false;
+    const task = startTask({
+      area: "import",
+      title: t("tasks.import"),
+      total,
+      cancellable: true,
+      // The store flips the row to "cancelling" and calls this; the loops below
+      // stop before taking the next item, so the one in flight still finishes.
+      onCancel: () => {
+        cancelRequestedRef.current = true;
+        setImportProgress(t("tasks.cancelling"));
+      },
+    });
+    importTaskIdRef.current = task.id;
+
     setImporting(true);
     setImportProgress(t("import.importing"));
 
     const importResults: { path: string; metadata: GameMetadataResult | null }[] = [];
     const importErrors: { name: string; message: string }[] = [];
+    let completed = 0;
+    let failed = false;
 
     try {
-      const games = importItems.filter((i) => i.kind === "game");
-      const extras = importItems.filter((i) => i.kind === "extra");
-
       for (let i = 0; i < games.length; i++) {
+        if (cancelRequestedRef.current) break;
         const item = games[i];
         setImportProgress(
           t("import.processing", {
@@ -1246,9 +1269,12 @@ export default function ImportModal({
           console.error(`Import failed for ${item.path}:`, err);
           importErrors.push({ name: item.name, message: String(err) });
         }
+        completed += 1;
+        task.update({ completed, detail: item.name });
       }
 
       for (let j = 0; j < extras.length; j++) {
+        if (cancelRequestedRef.current) break;
         const item = extras[j];
         setImportProgress(
           t("import.processingExtra", { name: item.name, i: j + 1, total: extras.length })
@@ -1259,11 +1285,24 @@ export default function ImportModal({
           console.error(`Import failed for ${item.path}:`, err);
           importErrors.push({ name: item.name, message: String(err) });
         }
+        completed += 1;
+        task.update({ completed, detail: item.name });
       }
+    } catch (err) {
+      failed = true;
+      task.fail(String(err));
     } finally {
       setImporting(false);
     }
 
+    if (!failed) {
+      if (cancelRequestedRef.current) task.cancel();
+      else task.complete();
+    }
+    importTaskIdRef.current = null;
+
+    // Cancelling keeps what already succeeded: the partial list is exactly the
+    // rows the user watched complete, and dropping it would lose that work.
     onConfirm(importResults, importErrors);
   }
 
@@ -1290,7 +1329,12 @@ export default function ImportModal({
   const stepIndex = steps.indexOf(step);
 
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={onCancel}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={() => {
+        if (!importing) onCancel();
+      }}
+    >
       <div
         className={`modal import-modal import-wizard${steps.length > 2 ? " batch-import-layout" : ""}`}
         role="dialog"
@@ -1304,6 +1348,18 @@ export default function ImportModal({
               <div className="import-spinner" />
               <h3>{t("import.importing")}</h3>
               <p className="import-progress-status">{importProgress}</p>
+              <Button
+                variant="ghost"
+                type="button"
+                onClick={() => {
+                  // Route through the store so the task centre row also shows
+                  // "cancelling"; the callback above stops the loops.
+                  const taskId = importTaskIdRef.current;
+                  if (taskId) requestTaskCancel(taskId);
+                }}
+              >
+                {t("tasks.cancel")}
+              </Button>
             </div>
           </div>
         )}

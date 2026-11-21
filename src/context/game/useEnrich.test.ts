@@ -9,10 +9,15 @@ import {
   metadataUrlDisagreesWithName,
 } from "./useEnrich";
 import type { Game, GameMetadataResult } from "../../types/game";
+import { getTasksSnapshot, requestTaskCancel, resetTasksForTest } from "../../state/taskStore";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   convertFileSrc: (p: string) => p,
+}));
+
+vi.mock("../LanguageContext", () => ({
+  useLanguage: () => ({ t: (key: string) => key }),
 }));
 
 const mockedInvoke = vi.mocked(invoke);
@@ -229,6 +234,135 @@ describe("useEnrich concurrent edits", () => {
     // A full-row save from the pre-fetch snapshot could roll back artwork the
     // user changed while HLTB was loading.
     expect(mockedInvoke).not.toHaveBeenCalledWith("save_game", expect.anything());
+  });
+});
+
+describe("useEnrich queue activity task", () => {
+  beforeEach(() => {
+    enrichAttemptsThisSession.clear();
+    mockedInvoke.mockReset();
+    resetTasksForTest();
+  });
+
+  function setupQueue() {
+    const games = [
+      makeGame({ id: "a", name: "Alpha" }),
+      makeGame({ id: "b", name: "Bravo" }),
+      makeGame({ id: "c", name: "Charlie" }),
+    ];
+    const gamesRef = { current: games };
+    const updateGame = vi.fn();
+    const loadGameDetail = vi.fn(async (id: string) => games.find((g) => g.id === id) ?? null);
+    const rendered = renderHook(() => useEnrich({ gamesRef, updateGame, loadGameDetail }));
+    return { ...rendered, games, gamesRef, updateGame, loadGameDetail };
+  }
+
+  it("cancels after the in-flight game and lets a later batch start fresh", async () => {
+    let resolveSearch!: (results: GameMetadataResult[]) => void;
+    let searchCalls = 0;
+    mockedInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "search_game_metadata") {
+        searchCalls += 1;
+        // Only Alpha's lookup is held open; the later batch resolves normally.
+        if (searchCalls === 1) {
+          return new Promise<GameMetadataResult[]>((resolve) => {
+            resolveSearch = resolve;
+          });
+        }
+        return Promise.resolve([]);
+      }
+      return Promise.resolve(null);
+    });
+
+    const { result, loadGameDetail } = setupQueue();
+
+    act(() => {
+      result.current.enqueueEnrichBatch([
+        { id: "a", name: "Alpha" },
+        { id: "b", name: "Bravo" },
+        { id: "c", name: "Charlie" },
+      ]);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(getTasksSnapshot()).toHaveLength(1);
+    const first = getTasksSnapshot()[0];
+    expect(first).toMatchObject({
+      area: "metadata",
+      title: "tasks.metadata",
+      total: 3,
+      completed: 0,
+      status: "running",
+    });
+
+    act(() => requestTaskCancel(first.id));
+    expect(getTasksSnapshot()[0].status).toBe("cancelling");
+
+    // The request already in flight is allowed to finish, then the queue stops.
+    await act(async () => {
+      resolveSearch([makeMeta({ icon: null, cover: null, hero: null, banner: null, logo: null })]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const cancelled = getTasksSnapshot()[0];
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.completed).toBe(1);
+    expect(loadGameDetail).toHaveBeenCalledTimes(1);
+
+    // New work after the cancel gets its own task and drains normally.
+    await act(async () => {
+      result.current.enqueueEnrichBatch([
+        { id: "b", name: "Bravo" },
+        { id: "c", name: "Charlie" },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+
+    expect(getTasksSnapshot()).toHaveLength(2);
+    const second = getTasksSnapshot()[0];
+    expect(second.status).toBe("done");
+    expect(second.completed).toBe(2);
+    expect(second.total).toBe(2);
+    expect(loadGameDetail).toHaveBeenCalledTimes(3);
+  });
+
+  it("grows the running task total instead of starting a second task", async () => {
+    let resolveSearch!: (results: GameMetadataResult[]) => void;
+    mockedInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "search_game_metadata") {
+        return new Promise<GameMetadataResult[]>((resolve) => {
+          resolveSearch = resolve;
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const { result } = setupQueue();
+
+    act(() => {
+      result.current.enqueueEnrichBatch([{ id: "a", name: "Alpha" }]);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getTasksSnapshot()).toHaveLength(1);
+    expect(getTasksSnapshot()[0].total).toBe(1);
+
+    act(() => {
+      result.current.enqueueEnrichBatch([{ id: "b", name: "Bravo" }]);
+    });
+    expect(getTasksSnapshot()).toHaveLength(1);
+    expect(getTasksSnapshot()[0].total).toBe(2);
+
+    act(() => requestTaskCancel(getTasksSnapshot()[0].id));
+    await act(async () => {
+      resolveSearch([]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
   });
 });
 
