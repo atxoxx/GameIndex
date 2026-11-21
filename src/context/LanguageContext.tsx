@@ -5,14 +5,17 @@
 // survives restarts and is shared across features.
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
+import {
+  createPersistentContext,
+  useOptionalContext,
+  useRequiredContext,
+} from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { DEFAULT_LANGUAGE, isSupportedUiCode, UI_LANGUAGES } from "../i18n/languages";
 import { ensureLocaleLoaded, setActiveLocale, translate } from "../i18n";
@@ -28,14 +31,7 @@ interface LanguageContextValue {
   t: (key: string, vars?: Record<string, unknown>) => string;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalObj = globalThis as unknown as {
-  __gamelib_language_context__?: React.Context<LanguageContextValue | null>;
-};
-const LanguageContext =
-  globalObj.__gamelib_language_context__ ??
-  (globalObj.__gamelib_language_context__ = createContext<LanguageContextValue | null>(null));
+const LanguageContext = createPersistentContext<LanguageContextValue | null>("__gamelib_language_context__", null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLangState] = useState<string>(DEFAULT_LANGUAGE);
@@ -106,17 +102,10 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 }
 
 export function useLanguage(): LanguageContextValue {
-  const ctx = useContext(LanguageContext);
-  if (!ctx) {
-    // If called during an HMR transition or isolated component test without provider,
-    // provide a safe fallback so the application never crashes.
-    return {
-      language: DEFAULT_LANGUAGE,
-      setLanguage: async () => {},
-      languages: UI_LANGUAGES,
-      t: (key: string, vars?: Record<string, unknown>) =>
-        translate(key, DEFAULT_LANGUAGE, vars),
-    };
-  }
-  return ctx;
+  return useRequiredContext(LanguageContext, "useLanguage");
+}
+
+/** `null` when no LanguageProvider is mounted (isolated tests, optional hosts). */
+export function useLanguageOptional(): LanguageContextValue | null {
+  return useOptionalContext(LanguageContext);
 }

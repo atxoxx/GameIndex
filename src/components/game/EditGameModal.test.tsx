@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+vi.mock("../../context/LanguageContext", async () => {
+  const { translate } = await import("../../i18n");
+  return {
+    useLanguage: () => ({
+      language: "en",
+      setLanguage: async () => {},
+      languages: [],
+      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+    }),
+  };
+});
+
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { EditGameModal } from "./EditGameModal";

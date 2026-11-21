@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -7,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import type { PresenceActivityHint } from "../types/presence";
 
 /**
@@ -70,14 +70,7 @@ export function resolveActivityState(
   return current?.owner === owner ? null : current;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalPresenceObj = globalThis as unknown as {
-  __gamelib_presence_context__?: React.Context<PresenceContextValue | null>;
-};
-const PresenceContext =
-  globalPresenceObj.__gamelib_presence_context__ ??
-  (globalPresenceObj.__gamelib_presence_context__ = createContext<PresenceContextValue | null>(null));
+const PresenceContext = createPersistentContext<PresenceContextValue | null>("__gamelib_presence_context__", null);
 
 export function PresenceProvider({ children }: { children: ReactNode }) {
   const [storePlatforms, setStorePlatforms] = useState<string[]>([]);

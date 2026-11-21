@@ -17,7 +17,6 @@
 // from `sources_list()` on mount.
 
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -26,6 +25,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useToast } from "./ToastContext";
@@ -73,14 +73,7 @@ interface SourceContextValue {
   ) => Promise<DownloadSearchResult[]>;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalSourceObj = globalThis as unknown as {
-  __gamelib_source_context__?: React.Context<SourceContextValue | null>;
-};
-const SourceContext =
-  globalSourceObj.__gamelib_source_context__ ??
-  (globalSourceObj.__gamelib_source_context__ = createContext<SourceContextValue | null>(null));
+const SourceContext = createPersistentContext<SourceContextValue | null>("__gamelib_source_context__", null);
 
 const EMPTY_SOURCES: SourceLink[] = [];
 

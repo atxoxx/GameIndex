@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -7,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import type { LibrarySource, PlayStatus } from "../types/game";
 import { LIBRARY_FILTERS_STORAGE_KEY } from "../types/game";
 import {
@@ -61,14 +61,7 @@ interface LibraryFilterContextValue {
   reset: () => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalLibraryFilterObj = globalThis as unknown as {
-  __gamelib_library_filter_context__?: React.Context<LibraryFilterContextValue | null>;
-};
-const LibraryFilterContext =
-  globalLibraryFilterObj.__gamelib_library_filter_context__ ??
-  (globalLibraryFilterObj.__gamelib_library_filter_context__ = createContext<LibraryFilterContextValue | null>(null));
+const LibraryFilterContext = createPersistentContext<LibraryFilterContextValue | null>("__gamelib_library_filter_context__", null);
 
 /** Read the persisted filter state from localStorage (safe init). */
 function loadInitialFilters(): LibraryFilters {

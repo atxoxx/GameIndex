@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -8,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "./GameContext";
 import {
@@ -96,12 +96,7 @@ interface ShelfContextValue {
   getShelf: (id: string) => Shelf | undefined;
 }
 
-const globalShelfObj = globalThis as unknown as {
-  __gamelib_shelf_context__?: React.Context<ShelfContextValue | null>;
-};
-const ShelfContext =
-  globalShelfObj.__gamelib_shelf_context__ ??
-  (globalShelfObj.__gamelib_shelf_context__ = createContext<ShelfContextValue | null>(null));
+const ShelfContext = createPersistentContext<ShelfContextValue | null>("__gamelib_shelf_context__", null);
 
 /** Build a shelf from a legacy localStorage filter preset. */
 function shelfFromPreset(preset: FilterPreset): Shelf {

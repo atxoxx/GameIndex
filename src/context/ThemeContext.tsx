@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -7,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -284,14 +284,7 @@ interface ThemeContextValue {
   setUiStyle: (styleId: UiStyleId) => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalThemeObj = globalThis as unknown as {
-  __gamelib_theme_context__?: React.Context<ThemeContextValue | null>;
-};
-const ThemeContext =
-  globalThemeObj.__gamelib_theme_context__ ??
-  (globalThemeObj.__gamelib_theme_context__ = createContext<ThemeContextValue | null>(null));
+const ThemeContext = createPersistentContext<ThemeContextValue | null>("__gamelib_theme_context__", null);
 
 // ── Provider ───────────────────────────────────────────────────────────
 

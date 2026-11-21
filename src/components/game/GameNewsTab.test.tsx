@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../context/ToastContext", () => ({
+  useToast: () => ({ showToast: () => {} }),
+}));
+
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Game } from "../../types/game";

@@ -18,7 +18,6 @@
 // try/catch so `npm run dev` in the browser doesn't crash.
 
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -26,6 +25,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import {
   getCurrentWindow,
   type PhysicalPosition,
@@ -190,14 +190,7 @@ export interface BigScreenContextValue {
   cancelExit: () => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalBigScreenObj = globalThis as unknown as {
-  __gamelib_bigscreen_context__?: React.Context<BigScreenContextValue | null>;
-};
-const BigScreenContext =
-  globalBigScreenObj.__gamelib_bigscreen_context__ ??
-  (globalBigScreenObj.__gamelib_bigscreen_context__ = createContext<BigScreenContextValue | null>(null));
+const BigScreenContext = createPersistentContext<BigScreenContextValue | null>("__gamelib_bigscreen_context__", null);
 
 /**
  * Selector matching every Big Screen overlay surface: modals, drawers,

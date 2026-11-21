@@ -1,4 +1,20 @@
 import { describe, it, expect, vi } from "vitest";
+
+vi.mock("../../context/ToastContext", () => ({
+  useToast: () => ({ showToast: () => {} }),
+}));
+vi.mock("../../context/LanguageContext", async () => {
+  const { translate } = await import("../../i18n");
+  return {
+    useLanguage: () => ({
+      language: "en",
+      setLanguage: async () => {},
+      languages: [],
+      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+    }),
+  };
+});
+
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ActivityRecapModal } from "./ActivityRecapModal";
 import type { GameSession } from "../../types/game";

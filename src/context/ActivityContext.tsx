@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useState,
   useCallback,
@@ -8,6 +7,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "./GameContext";
@@ -61,14 +61,7 @@ interface ActivityContextType {
   ensureSamplesFor: (sessionIds: string[]) => Promise<void>;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalActivityObj = globalThis as unknown as {
-  __gamelib_activity_context__?: React.Context<ActivityContextType | null>;
-};
-const ActivityContext =
-  globalActivityObj.__gamelib_activity_context__ ??
-  (globalActivityObj.__gamelib_activity_context__ = createContext<ActivityContextType | null>(null));
+const ActivityContext = createPersistentContext<ActivityContextType | null>("__gamelib_activity_context__", null);
 
 // Shape of a `sessions` table row as returned by the backend. Mirrors
 // the Rust `db::sessions::SessionRecord` serde mapping.

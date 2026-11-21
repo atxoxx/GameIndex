@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -8,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "./LanguageContext";
 
@@ -157,14 +157,7 @@ export function formatEta(seconds: number): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalUpdateObj = globalThis as unknown as {
-  __gamelib_update_context__?: React.Context<UpdateContextValue | null>;
-};
-const UpdateContext =
-  globalUpdateObj.__gamelib_update_context__ ??
-  (globalUpdateObj.__gamelib_update_context__ = createContext<UpdateContextValue | null>(null));
+const UpdateContext = createPersistentContext<UpdateContextValue | null>("__gamelib_update_context__", null);
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const { t } = useLanguage();

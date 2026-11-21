@@ -1,4 +1,5 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { useViewDensity } from "../hooks/useViewDensity";
 import type { ViewDensity } from "../types/game";
 
@@ -18,14 +19,7 @@ interface DensityContextValue {
   setDensity: (next: ViewDensity) => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalDensityObj = globalThis as unknown as {
-  __gamelib_density_context__?: React.Context<DensityContextValue | null>;
-};
-const DensityContext =
-  globalDensityObj.__gamelib_density_context__ ??
-  (globalDensityObj.__gamelib_density_context__ = createContext<DensityContextValue | null>(null));
+const DensityContext = createPersistentContext<DensityContextValue | null>("__gamelib_density_context__", null);
 
 /**
  * The underlying Context object. Exported so deeply-nested consumers

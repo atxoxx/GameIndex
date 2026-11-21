@@ -1,4 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../context/ToastContext", () => ({
+  useToast: () => ({ showToast: () => {} }),
+}));
+
+vi.mock("../../context/LanguageContext", async () => {
+  const { translate } = await import("../../i18n");
+  return {
+    useLanguage: () => ({
+      language: "en",
+      setLanguage: async () => {},
+      languages: [],
+      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+    }),
+  };
+});
+
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import StoreGameGrid from "./StoreGameGrid";
 import type { StoreGameSummary } from "../../types/game";

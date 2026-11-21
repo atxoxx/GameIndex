@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -8,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 
 /**
  * SidebarCollapseContext
@@ -72,14 +72,7 @@ export interface SidebarCollapseContextValue {
   setIsResizing: (resizing: boolean) => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalSidebarCollapseObj = globalThis as unknown as {
-  __gamelib_sidebar_collapse_context__?: React.Context<SidebarCollapseContextValue | null>;
-};
-export const SidebarCollapseContext =
-  globalSidebarCollapseObj.__gamelib_sidebar_collapse_context__ ??
-  (globalSidebarCollapseObj.__gamelib_sidebar_collapse_context__ = createContext<SidebarCollapseContextValue | null>(null));
+export const SidebarCollapseContext = createPersistentContext<SidebarCollapseContextValue | null>("__gamelib_sidebar_collapse_context__", null);
 
 const LS_SIDEBAR_ICON_RAIL_KEY = "gamelib.sidebar.icon_rail:v1";
 const LS_SIDEBAR_WIDTH_KEY = "gamelib.sidebar.width:v1";

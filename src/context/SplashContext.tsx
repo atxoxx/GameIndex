@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useMemo,
@@ -7,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
 
@@ -85,14 +85,7 @@ export interface SplashContextType {
   close: () => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalSplashObj = globalThis as unknown as {
-  __gamelib_splash_context__?: React.Context<SplashContextType | null>;
-};
-export const SplashContext =
-  globalSplashObj.__gamelib_splash_context__ ??
-  (globalSplashObj.__gamelib_splash_context__ = createContext<SplashContextType | null>(null));
+export const SplashContext = createPersistentContext<SplashContextType | null>("__gamelib_splash_context__", null);
 
 /** localStorage key for the user-controlled "show launch splash"
  *  preference. Read fresh on every launchGame call so a Settings

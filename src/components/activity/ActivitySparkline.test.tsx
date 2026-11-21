@@ -1,4 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("../../context/LanguageContext", async () => {
+  const { translate } = await import("../../i18n");
+  return {
+    useLanguage: () => ({
+      language: "en",
+      setLanguage: async () => {},
+      languages: [],
+      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+    }),
+  };
+});
+
 import { render, screen } from "@testing-library/react";
 import { ActivitySparkline } from "./ActivitySparkline";
 

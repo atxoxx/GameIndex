@@ -10,7 +10,6 @@
 // still renders against the defaults.
 
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -19,6 +18,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useOverlayBounds } from "../hooks/useOverlayBounds";
@@ -450,15 +450,7 @@ export interface OverlayContextValue {
   refreshAudioDevices: () => Promise<void>;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded chunks never lose their Provider instance.
-const globalOverlayObj = globalThis as unknown as {
-  __gamelib_overlay_context__?: React.Context<OverlayContextValue | null>;
-};
-const OverlayContext =
-  globalOverlayObj.__gamelib_overlay_context__ ??
-  (globalOverlayObj.__gamelib_overlay_context__ =
-    createContext<OverlayContextValue | null>(null));
+const OverlayContext = createPersistentContext<OverlayContextValue | null>("__gamelib_overlay_context__", null);
 
 function playShutterSound() {
   try {

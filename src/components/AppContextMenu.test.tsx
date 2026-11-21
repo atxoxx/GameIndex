@@ -1,4 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("../context/ToastContext", () => ({
+  useToast: () => ({ showToast: () => {} }),
+}));
+vi.mock("../context/LanguageContext", async () => {
+  const { translate } = await import("../i18n");
+  return {
+    useLanguage: () => ({
+      language: "en",
+      setLanguage: async () => {},
+      languages: [],
+      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+    }),
+  };
+});
+
 import { render, screen, fireEvent } from "@testing-library/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import AppContextMenu from "./AppContextMenu";

@@ -1,12 +1,15 @@
 import {
-  createContext,
-  useContext,
   useState,
   useCallback,
   useEffect,
   useMemo,
   type ReactNode,
 } from "react";
+import {
+  createPersistentContext,
+  useOptionalContext,
+  useRequiredContext,
+} from "./createPersistentContext";
 import { useLanguage } from "./LanguageContext";
 import { playNotificationSound } from "../utils/soundEffects";
 
@@ -24,14 +27,7 @@ interface ToastContextType {
   showToast: (message: string, type: ToastType) => void;
 }
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalToastObj = globalThis as unknown as {
-  __gamelib_toast_context__?: React.Context<ToastContextType | null>;
-};
-const ToastContext =
-  globalToastObj.__gamelib_toast_context__ ??
-  (globalToastObj.__gamelib_toast_context__ = createContext<ToastContextType | null>(null));
+const ToastContext = createPersistentContext<ToastContextType | null>("__gamelib_toast_context__", null);
 
 let nextToastId = 0;
 
@@ -80,16 +76,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// Shared no-op used when a component is rendered outside the provider
-// (isolated component tests, HMR edge cases) so toasts never crash the tree.
-const NOOP_TOAST_CONTEXT: ToastContextType = { showToast: () => {} };
-
 export function useToast(): ToastContextType {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    return NOOP_TOAST_CONTEXT;
-  }
-  return ctx;
+  return useRequiredContext(ToastContext, "useToast");
+}
+
+/** `null` when no ToastProvider is mounted (isolated tests, optional hosts). */
+export function useToastOptional(): ToastContextType | null {
+  return useOptionalContext(ToastContext);
 }
 
 /* ---- Internal toast rendering ---- */

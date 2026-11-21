@@ -8,7 +8,6 @@
 // geometry tokens as the shell.
 
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -17,6 +16,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import {
   DEFAULT_PREFS,
   loadPrefs,
@@ -42,20 +42,10 @@ export interface BigScreenPrefsContextValue {
   resetPrefs: () => void;
 }
 
-const BigScreenPrefsContext = createContext<BigScreenPrefsContextValue | null>(
+const BigScreenPrefsContext = createPersistentContext<BigScreenPrefsContextValue | null>(
+  "__gamelib_bigscreen_prefs_context__",
   null,
 );
-
-/** HMR keeps the context identity stable so lazy chunks never split it. */
-const HMR_KEY = "__gamelib_bigscreen_prefs_context__";
-type HmrCarrier = typeof globalThis & {
-  [HMR_KEY]?: typeof BigScreenPrefsContext;
-};
-const sharedContext = (() => {
-  const carrier = globalThis as HmrCarrier;
-  carrier[HMR_KEY] ??= BigScreenPrefsContext;
-  return carrier[HMR_KEY];
-})();
 
 export function BigScreenPrefsProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<BigScreenPrefs>(DEFAULT_PREFS);
@@ -133,14 +123,14 @@ export function BigScreenPrefsProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <sharedContext.Provider value={value}>
+    <BigScreenPrefsContext.Provider value={value}>
       {children}
-    </sharedContext.Provider>
+    </BigScreenPrefsContext.Provider>
   );
 }
 
 export function useBigScreenPrefs(): BigScreenPrefsContextValue {
-  const ctx = useContext(sharedContext);
+  const ctx = useContext(BigScreenPrefsContext);
   if (!ctx) {
     throw new Error(
       "useBigScreenPrefs must be used inside <BigScreenPrefsProvider>",

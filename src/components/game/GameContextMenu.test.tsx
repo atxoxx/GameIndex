@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("../../context/LanguageContext", async () => {
+  const { translate } = await import("../../i18n");
+  return {
+    useLanguage: () => ({
+      language: "en",
+      setLanguage: async () => {},
+      languages: [],
+      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+    }),
+  };
+});
+
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import GameContextMenu from "./GameContextMenu";
 import type { Game } from "../../types/game";

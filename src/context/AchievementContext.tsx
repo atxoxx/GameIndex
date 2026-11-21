@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useState,
   useCallback,
@@ -8,6 +7,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useGames } from "./GameContext";
@@ -187,14 +187,7 @@ const EMPTY_MONTHLY: AchievementMonthlyPoint[] = [];
 const EMPTY_UNLOCKS: AchievementUnlockRecord[] = [];
 const EMPTY_COMPLETIONS: AchievementCompletionEntry[] = [];
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalAchievementObj = globalThis as unknown as {
-  __gamelib_achievement_context__?: React.Context<AchievementContextType | null>;
-};
-const AchievementContext =
-  globalAchievementObj.__gamelib_achievement_context__ ??
-  (globalAchievementObj.__gamelib_achievement_context__ = createContext<AchievementContextType | null>(null));
+const AchievementContext = createPersistentContext<AchievementContextType | null>("__gamelib_achievement_context__", null);
 
 // ── Provider ────────────────────────────────────────────────────────────
 

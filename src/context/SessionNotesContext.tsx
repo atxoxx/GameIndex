@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useContext, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { createPersistentContext } from "./createPersistentContext";
 
 interface SessionNote {
   tags: string[];
@@ -14,14 +15,7 @@ interface SessionNotesContextType {
 
 const STORAGE_KEY = "gamelib-session-notes";
 
-// Persist the React context instance across Vite HMR module re-evaluations so
-// lazy-loaded page chunks never lose their Provider instance.
-const globalSessionNotesObj = globalThis as unknown as {
-  __gamelib_session_notes_context__?: React.Context<SessionNotesContextType | null>;
-};
-const SessionNotesContext =
-  globalSessionNotesObj.__gamelib_session_notes_context__ ??
-  (globalSessionNotesObj.__gamelib_session_notes_context__ = createContext<SessionNotesContextType | null>(null));
+const SessionNotesContext = createPersistentContext<SessionNotesContextType | null>("__gamelib_session_notes_context__", null);
 
 function loadAll(): Record<string, SessionNote> {
   try {
