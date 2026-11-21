@@ -9,7 +9,6 @@ import { useLanguage } from "../context/LanguageContext";
 import { usePersistedState } from "../hooks/usePersistedState";
 import {
   type AchievementSource,
-  type AchievementSyncTarget,
   gameDisplayName,
 } from "../types/game";
 import {
@@ -47,8 +46,6 @@ export default function AchievementsPage() {
     syncAllAchievements,
     syncRetroAchievements,
     syncManualAchievements,
-    syncGogAchievements,
-    syncEpicAchievements,
     links,
     isSyncing,
     syncProgress,
@@ -243,14 +240,6 @@ export default function AchievementsPage() {
     const manualGames = games.filter((g) =>
       (links[g.id] ?? []).some((l) => l.source === "manual")
     );
-    // Store-side ids, not GameIndex ids: the backend builds its API URLs
-    // from these while keying the cache rows by the game id.
-    const gogTargets: AchievementSyncTarget[] = games
-      .filter((g) => g.gogGameId)
-      .map((g) => ({ gameId: g.id, storeId: g.gogGameId }));
-    const epicTargets: AchievementSyncTarget[] = games
-      .filter((g) => g.epicNamespace)
-      .map((g) => ({ gameId: g.id, namespace: g.epicNamespace }));
 
     let total = 0;
     let failed = 0;
@@ -276,12 +265,6 @@ export default function AchievementsPage() {
         await run("Manual", () =>
           Promise.all(manualGames.map((g) => syncManualAchievements(g.id)))
         );
-      }
-      if (gogTargets.length > 0) {
-        await run("GOG", () => syncGogAchievements(gogTargets));
-      }
-      if (epicTargets.length > 0) {
-        await run("Epic", () => syncEpicAchievements(epicTargets));
       }
     } finally {
       setBulkSyncing(false);

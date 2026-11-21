@@ -18,6 +18,10 @@ interface BetaIntegrationTileProps {
   /** Human-readable store name used as the `{store}` i18n placeholder. */
   storeName: string;
   integration: Integration;
+  /** False when the store's backend commands are still stubs. */
+  available: boolean;
+  /** Whether this store already imported games into the library. */
+  hasImportedGames: boolean;
   open: boolean;
   onToggle: () => void;
   /** Open the confirm modal that wipes this store's imported games. */
@@ -31,7 +35,8 @@ interface BetaIntegrationTileProps {
  * shared `IntegrationTile` shell. The distinguishing features are the
  * always-visible "Beta" badge and the permanent warning note; everything
  * else (connect / sync / disconnect / import toggles) mirrors the
- * first-party integrations.
+ * first-party integrations. Stores whose backend is still a stub render
+ * an explicit "not available" state instead of dead actions.
  */
 export default function BetaIntegrationTile({
   id,
@@ -39,6 +44,8 @@ export default function BetaIntegrationTile({
   icon,
   storeName,
   integration,
+  available,
+  hasImportedGames,
   open,
   onToggle,
   onRemoveGames,
@@ -56,6 +63,12 @@ export default function BetaIntegrationTile({
     updateSetting,
   } = integration;
 
+  const removeGamesButton = (
+    <Button variant="danger" onClick={onRemoveGames}>
+      {t("settings.integrations.removeGames")}
+    </Button>
+  );
+
   return (
     <IntegrationTile
       brand={brand}
@@ -68,10 +81,15 @@ export default function BetaIntegrationTile({
         </>
       }
       description={t("settings.beta.integrationDesc", { store: storeName })}
-      connected={auth.isAuthenticated}
+      connected={available && auth.isAuthenticated}
       badgeLabel={t("settingsPage.connected")}
       status={
-        auth.isAuthenticated ? (
+        !available ? (
+          <>
+            <p className="connect-prompt">{t("settings.beta.unavailable")}</p>
+            <p className="auth-note">{t("settings.beta.unavailableHint")}</p>
+          </>
+        ) : auth.isAuthenticated ? (
           <div className="auth-status">
             {t("settings.beta.connected", {
               store: storeName,
@@ -84,29 +102,35 @@ export default function BetaIntegrationTile({
           </p>
         )
       }
-      note={t("settings.beta.warning")}
+      note={available ? t("settings.beta.warning") : undefined}
       actions={
-        <>
-          {auth.isAuthenticated ? (
-            <Button variant="primary" onClick={() => void handleSync()} isLoading={isSyncing}>
-              {t("settings.integrations.syncLibrary")}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              onClick={() => void handleLogin()}
-              isLoading={isLoggingIn}
-            >
-              {t("settings.beta.connect", { store: storeName })}
-            </Button>
-          )}
-          <Button variant="danger" onClick={onRemoveGames}>
-            {t("settings.integrations.removeGames")}
-          </Button>
-        </>
+        !available ? (
+          // Nothing to connect or sync until the backend lands; keep the
+          // cleanup action only for games an older build may have imported.
+          hasImportedGames ? (
+            removeGamesButton
+          ) : undefined
+        ) : (
+          <>
+            {auth.isAuthenticated ? (
+              <Button variant="primary" onClick={() => void handleSync()} isLoading={isSyncing}>
+                {t("settings.integrations.syncLibrary")}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                onClick={() => void handleLogin()}
+                isLoading={isLoggingIn}
+              >
+                {t("settings.beta.connect", { store: storeName })}
+              </Button>
+            )}
+            {removeGamesButton}
+          </>
+        )
       }
       result={
-        syncResult && (
+        available && syncResult && (
           <div className={`sync-result ${syncResult.success ? "success" : "error"}`}>
             {syncResult.success
               ? `✓ ${t("settings.beta.syncedAll", {
@@ -130,6 +154,7 @@ export default function BetaIntegrationTile({
         ) : undefined
       }
       dangerZone={
+        available &&
         auth.isAuthenticated && (
           <div className="danger-zone">
             <p className="danger-zone-text">
@@ -146,29 +171,31 @@ export default function BetaIntegrationTile({
       expandLabel={t("settings.aria.expand", { name: storeName })}
       collapseLabel={t("settings.aria.collapse", { name: storeName })}
     >
-      <div className="humble-settings-grid">
-        <BetaToggle
-          label={t("settings.beta.toggleConnect")}
-          hint={t("settings.beta.toggleConnectHint", { store: storeName })}
-          checked={settings.connectAccount}
-          disabled={!auth.isAuthenticated}
-          onChange={(v) => void updateSetting("connectAccount", v)}
-        />
-        <BetaToggle
-          label={t("settings.beta.toggleImportInstalled")}
-          hint={t("settings.beta.toggleImportInstalledHint")}
-          checked={settings.importInstalledGames}
-          disabled={!auth.isAuthenticated}
-          onChange={(v) => void updateSetting("importInstalledGames", v)}
-        />
-        <BetaToggle
-          label={t("settings.beta.toggleImportUninstalled")}
-          hint={t("settings.beta.toggleImportUninstalledHint")}
-          checked={settings.importUninstalledGames}
-          disabled={!auth.isAuthenticated}
-          onChange={(v) => void updateSetting("importUninstalledGames", v)}
-        />
-      </div>
+      {available && (
+        <div className="humble-settings-grid">
+          <BetaToggle
+            label={t("settings.beta.toggleConnect")}
+            hint={t("settings.beta.toggleConnectHint", { store: storeName })}
+            checked={settings.connectAccount}
+            disabled={!auth.isAuthenticated}
+            onChange={(v) => void updateSetting("connectAccount", v)}
+          />
+          <BetaToggle
+            label={t("settings.beta.toggleImportInstalled")}
+            hint={t("settings.beta.toggleImportInstalledHint")}
+            checked={settings.importInstalledGames}
+            disabled={!auth.isAuthenticated}
+            onChange={(v) => void updateSetting("importInstalledGames", v)}
+          />
+          <BetaToggle
+            label={t("settings.beta.toggleImportUninstalled")}
+            hint={t("settings.beta.toggleImportUninstalledHint")}
+            checked={settings.importUninstalledGames}
+            disabled={!auth.isAuthenticated}
+            onChange={(v) => void updateSetting("importUninstalledGames", v)}
+          />
+        </div>
+      )}
     </IntegrationTile>
   );
 }

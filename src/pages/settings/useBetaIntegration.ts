@@ -18,6 +18,24 @@ export function betaCommand(key: BetaStoreKey, command: string): string {
   return `${key}_${command}`;
 }
 
+/**
+ * Which beta stores actually work in this build. The backend command catalog
+ * still registers stub commands for all four names, so calling connect/sync
+ * would only produce "not implemented" errors — the tiles stay visible (and
+ * honest) but their actions stay disabled until the backends land.
+ */
+export const BETA_INTEGRATION_AVAILABILITY: Record<BetaStoreKey, boolean> = {
+  battlenet: false,
+  ea: false,
+  xbox: false,
+  itch: false,
+};
+
+/** True when the beta store's backend commands are implemented. */
+export function isBetaIntegrationAvailable(key: BetaStoreKey): boolean {
+  return BETA_INTEGRATION_AVAILABILITY[key];
+}
+
 const DEFAULT_SETTINGS: BetaSettings = {
   connectAccount: true,
   importInstalledGames: true,
@@ -72,6 +90,9 @@ export function useBetaIntegration(key: BetaStoreKey, platform: string) {
   const syncInfoKey = `${SYNC_INFO_PREFIX}${key}`;
 
   useEffect(() => {
+    // The backend only has stubs for these stores; skip the IPC round-trips
+    // that would otherwise reject and log on every Settings visit.
+    if (!isBetaIntegrationAvailable(key)) return;
     let cancelled = false;
     (async () => {
       try {
@@ -106,6 +127,7 @@ export function useBetaIntegration(key: BetaStoreKey, platform: string) {
   }, [key]);
 
   async function handleLogin() {
+    if (!isBetaIntegrationAvailable(key)) return;
     setIsLoggingIn(true);
     try {
       showToast(t("settings.beta.loginHint", { store: platform }), "info");
@@ -134,6 +156,7 @@ export function useBetaIntegration(key: BetaStoreKey, platform: string) {
   }
 
   async function handleSync() {
+    if (!isBetaIntegrationAvailable(key)) return;
     setIsSyncing(true);
     setSyncResult(null);
     try {

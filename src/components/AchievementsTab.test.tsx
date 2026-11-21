@@ -104,6 +104,7 @@ const game = {
   playTime: "5h",
   addedAt: 1,
   steamAppId: 620,
+  romPath: "/roms/portal2.iso",
   gogGameId: "1207658930",
 } as Game;
 
@@ -148,43 +149,30 @@ describe("AchievementsTab controller focus", () => {
     expect(registered.some((e) => e.element === source)).toBe(true);
   });
 
-  it("sends the GOG product id, not the GameIndex id, when switching source", async () => {
-    syncGogAchievements.mockResolvedValue([{ gameId: "game-1", data: POPULATED }]);
-
+  it("does not offer GOG or Epic as achievement sources", () => {
     const { container } = renderTab(game);
 
-    const gog = container.querySelector<HTMLButtonElement>('[data-source="gog"]');
-    expect(gog).not.toBeNull();
-    act(() => gog!.click());
-
-    await vi.waitFor(() =>
-      expect(syncGogAchievements).toHaveBeenCalledWith([
-        { gameId: "game-1", storeId: "1207658930" },
-      ]),
-    );
+    expect(container.querySelector('[data-source="gog"]')).toBeNull();
+    expect(container.querySelector('[data-source="epic"]')).toBeNull();
+    expect(screen.getByText("achievements.storeSourceUnavailable")).toBeInTheDocument();
   });
 
-  it("sends the Epic namespace so the AppName lookup is skipped", async () => {
+  it("shows the unsupported-source note for games with an Epic namespace", () => {
     const epicGame = {
       ...game,
       platform: "Epic",
       steamAppId: undefined,
+      romPath: undefined,
       epicNamespace: "fn",
       epicCatalogItemId: "catalog-1",
     } as Game;
-    syncEpicAchievements.mockResolvedValue([{ gameId: game.id, data: POPULATED }]);
 
     const { container } = renderTab(epicGame);
 
-    const epic = container.querySelector<HTMLButtonElement>('[data-source="epic"]');
-    expect(epic).not.toBeNull();
-    act(() => epic!.click());
-
-    await vi.waitFor(() =>
-      expect(syncEpicAchievements).toHaveBeenCalledWith([
-        { gameId: "game-1", namespace: "fn" },
-      ]),
-    );
+    expect(container.querySelector('[data-source="epic"]')).toBeNull();
+    expect(container.querySelector('[data-source="gog"]')).toBeNull();
+    expect(screen.getByText("achievements.storeSourceUnavailable")).toBeInTheDocument();
+    expect(syncEpicAchievements).not.toHaveBeenCalled();
   });
 
   it("registers the empty-state manual-link controls with their own focus instances", async () => {

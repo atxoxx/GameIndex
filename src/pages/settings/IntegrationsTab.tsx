@@ -12,6 +12,7 @@ import SettingsCategory from "./SettingsCategory";
 import ModSitesSettings from "./ModSitesSettings";
 import IntegrationTile from "./IntegrationTile";
 import BetaIntegrationTile from "./BetaIntegrationTile";
+import { isBetaIntegrationAvailable } from "./useBetaIntegration";
 import SyncResultBanner from "./SyncResultBanner";
 import type { useIntegrations } from "./useIntegrations";
 import { HumbleToggle, UplayToggle } from "./IntegrationToggles";
@@ -1065,6 +1066,8 @@ export default function IntegrationsTab({
             icon={<BattleNetIcon />}
             storeName={t("settings.integration.battleNet")}
             integration={battlenet}
+            available={isBetaIntegrationAvailable("battlenet")}
+            hasImportedGames={platformGameCount("Battle.net") > 0}
             open={!!openTiles["integration-battlenet"]}
             onToggle={() => toggleTile("integration-battlenet")}
             onRemoveGames={() => confirmRemoveGames("Battle.net")}
@@ -1080,6 +1083,8 @@ export default function IntegrationsTab({
             icon={<EAIcon />}
             storeName={t("settings.integration.ea")}
             integration={ea}
+            available={isBetaIntegrationAvailable("ea")}
+            hasImportedGames={platformGameCount("EA") > 0}
             open={!!openTiles["integration-ea"]}
             onToggle={() => toggleTile("integration-ea")}
             onRemoveGames={() => confirmRemoveGames("EA")}
@@ -1095,6 +1100,8 @@ export default function IntegrationsTab({
             icon={<XboxIcon />}
             storeName={t("settings.integration.xbox")}
             integration={xbox}
+            available={isBetaIntegrationAvailable("xbox")}
+            hasImportedGames={platformGameCount("Xbox") > 0}
             open={!!openTiles["integration-xbox"]}
             onToggle={() => toggleTile("integration-xbox")}
             onRemoveGames={() => confirmRemoveGames("Xbox")}
@@ -1110,6 +1117,8 @@ export default function IntegrationsTab({
             icon={<ItchIcon />}
             storeName={t("settings.integration.itch")}
             integration={itch}
+            available={isBetaIntegrationAvailable("itch")}
+            hasImportedGames={platformGameCount("itch.io") > 0}
             open={!!openTiles["integration-itch"]}
             onToggle={() => toggleTile("integration-itch")}
             onRemoveGames={() => confirmRemoveGames("itch.io")}

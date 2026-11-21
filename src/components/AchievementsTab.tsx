@@ -61,6 +61,15 @@ const ACHIEVEMENT_TAB_DEFAULTS: AchievementTabState = {
   rarity: "all",
 };
 
+/**
+ * Store sources whose backend commands are still stubs. They stay in the
+ * `AchievementSource` type for legacy payloads, but the UI must not offer
+ * them (and must fall back to a supported source when one is stored).
+ */
+function isUnsupportedStoreSource(source: AchievementSource | undefined): boolean {
+  return source === "gog" || source === "epic";
+}
+
 
 /** `useFocusable` without the ARIA role hint, so native controls keep their own role. */
 function useFocusProps(onActivate: () => void) {
@@ -137,7 +146,12 @@ export default function AchievementsTab({ game }: { game: Game }) {
   const unlocked = achievementData?.unlocked ?? 0;
   const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
   const isPerfect = pct === 100 && total > 0;
-  const source: AchievementSource = achievementData?.source ?? "steam";
+  const source: AchievementSource =
+    achievementData?.source && !isUnsupportedStoreSource(achievementData.source)
+      ? achievementData.source
+      : "steam";
+  // Legacy GOG/Epic ids still explain why those sources are missing.
+  const hasUnsupportedStoreIds = Boolean(game.gogGameId || game.epicNamespace);
 
   // Gamerscore points for this game
   const gamerscore = useMemo(() => {
@@ -154,12 +168,12 @@ export default function AchievementsTab({ game }: { game: Game }) {
     const set = new Set<AchievementSource>();
     if (game.steamAppId || game.platform === "Steam") set.add("steam");
     if (game.emulatorId || game.romPath) set.add("retro");
-    if (game.gogGameId) set.add("gog");
-    if (game.epicNamespace) set.add("epic");
-    for (const l of links[game.id] ?? []) set.add(l.source);
-    if (achievementData) set.add(achievementData.source ?? "steam");
+    for (const l of links[game.id] ?? []) {
+      if (!isUnsupportedStoreSource(l.source)) set.add(l.source);
+    }
+    if (achievementData) set.add(source);
     return set;
-  }, [game, links, achievementData]);
+  }, [game, links, achievementData, source]);
 
   // RetroAchievements mapped check
   const [retroConsoleMapped, setRetroConsoleMapped] = useState(false);
@@ -635,23 +649,32 @@ export default function AchievementsTab({ game }: { game: Game }) {
             : undefined
         }
         sourcePicker={
-          availableSources.size > 1 ? (
-            <div
-              className="ach-source-picker"
-              role="radiogroup"
-              aria-label={t("achievements.sourceLabel")}
-            >
-              {[...availableSources].map((src) => (
-                <SourcePickerButton
-                  key={src}
-                  source={src}
-                  active={src === source}
-                  label={t(`achievements.source.${src}`)}
-                  disabled={syncing || isSyncing}
-                  onSelect={() => void switchSource(src)}
-                />
-              ))}
-            </div>
+          availableSources.size > 1 || hasUnsupportedStoreIds ? (
+            <>
+              {availableSources.size > 1 && (
+                <div
+                  className="ach-source-picker"
+                  role="radiogroup"
+                  aria-label={t("achievements.sourceLabel")}
+                >
+                  {[...availableSources].map((src) => (
+                    <SourcePickerButton
+                      key={src}
+                      source={src}
+                      active={src === source}
+                      label={t(`achievements.source.${src}`)}
+                      disabled={syncing || isSyncing}
+                      onSelect={() => void switchSource(src)}
+                    />
+                  ))}
+                </div>
+              )}
+              {hasUnsupportedStoreIds && (
+                <p className="ach-source-note">
+                  {t("achievements.storeSourceUnavailable")}
+                </p>
+              )}
+            </>
           ) : undefined
         }
       />
