@@ -6,13 +6,9 @@
  * optional network lookups live here: repository facts (cached for hours) and
  * a project README (lazily fetched when its tab is opened).
  */
-import { registerCommands, type CommandArgs, type CommandHandler } from "../ipc";
+import { registerCommands, type CommandHandler } from "../ipc";
+import { readKeyTrimmedString as text } from "../lib/args";
 import { fetchVrReadme, fetchVrRepoMeta } from "../features/vrMods/enrich";
-
-function text(args: CommandArgs, key: string): string {
-  const value = args[key];
-  return typeof value === "string" ? value.trim() : "";
-}
 
 export const vrModCommands: Record<string, CommandHandler> = {
   get_vr_mod_repo: (args) => fetchVrRepoMeta(text(args, "url")),

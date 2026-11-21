@@ -9,7 +9,12 @@
  * import reads the previous `userData/game-notes.json` and any legacy Tauri
  * `game_notes.db` before the first call.
  */
-import type { CommandHandler } from "../ipc";
+import { registerCommands, type CommandHandler } from "../ipc";
+import {
+  readNumber as asNumber,
+  readString as asString,
+  readStringArray,
+} from "../lib/args";
 import {
   deleteNoteRow,
   deleteNoteRowsForGame,
@@ -19,20 +24,6 @@ import {
   upsertNote,
   type GameNote,
 } from "../state/db";
-
-function asString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : fallback;
-}
-
-function asTags(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((tag): tag is string => typeof tag === "string" && tag.trim() !== "");
-}
 
 function normalizeNote(raw: unknown): GameNote {
   if (!raw || typeof raw !== "object") throw new Error("save_game_note expects a `note` object");
@@ -49,7 +40,7 @@ function normalizeNote(raw: unknown): GameNote {
     gameId: asString(input.gameId),
     title: asString(input.title),
     content: asString(input.content),
-    tags: asTags(input.tags),
+    tags: readStringArray(input.tags, true),
     pinned: Boolean(input.pinned),
     createdAt,
     updatedAt: now,
@@ -93,3 +84,7 @@ export const noteCommands: Record<string, CommandHandler> = {
     return deleteNoteRowsForGame(gameId);
   },
 };
+
+export function registerNoteCommands(): void {
+  registerCommands(noteCommands, { override: true });
+}

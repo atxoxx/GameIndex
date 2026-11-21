@@ -18,12 +18,12 @@ import { COMMAND_CATALOG } from "./commandCatalog";
 /** Implemented commands, grouped by concern. Extend as features are ported. */
 import { settingsCommands } from "./settings";
 import { libraryCommands } from "./library";
-import { overlayCommands } from "./overlay";
+import { registerOverlayCommands } from "./overlay";
 import { sessionCommands } from "./sessions";
-import { noteCommands } from "./notes";
-import { shelfCommands } from "./shelves";
+import { registerNoteCommands } from "./notes";
+import { registerShelfCommands } from "./shelves";
 import { wishlistCommands } from "./wishlist";
-import { savesCommands } from "./saves";
+import { registerSavesCommands } from "./saves";
 import { setupCommands } from "./setup";
 import { systemCommands } from "./system";
 import { fileCommands } from "./files";
@@ -54,15 +54,15 @@ export function registerCommandHandlers(): void {
   registerCommands(settingsCommands, { override: true });
   registerCommands(libraryCommands, { override: true });
   registerCommands(sessionCommands, { override: true });
-  registerCommands(noteCommands, { override: true });
-  registerCommands(shelfCommands, { override: true });
+  registerNoteCommands();
+  registerShelfCommands();
   registerCommands(wishlistCommands, { override: true });
-  registerCommands(savesCommands, { override: true });
+  registerSavesCommands();
   registerCommands(setupCommands, { override: true });
   registerCommands(systemCommands, { override: true });
   registerCommands(fileCommands, { override: true });
-  registerCommands(overlayCommands, { override: true });
-  registerCommands(surfaceCommands, { override: true });
+  registerOverlayCommands();
+  registerSurfaceCommands();
   // Feature workstreams register their own modules before the stub layer runs.
   registerLaunchCommands();
   registerStoreCommands();
@@ -87,6 +87,15 @@ export function registerCommandHandlers(): void {
   registerVrModCommands();
   registerUpdaterCommands();
   registerStubCommands();
+}
+
+/**
+ * Registrar for the window/shell helpers, matching the `register*Commands()`
+ * style used by every feature workstream (no inline `registerCommands(record)`
+ * calls in the boot list).
+ */
+function registerSurfaceCommands(): void {
+  registerCommands(surfaceCommands, { override: true });
 }
 
 /** Window/shell helpers every build needs, independent of the library store. */

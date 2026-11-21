@@ -16,7 +16,13 @@
 import { app, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import type { CommandHandler } from "../ipc";
+import { registerCommands, type CommandHandler } from "../ipc";
+import {
+  readBoolean as asBool,
+  readNumber as asNumber,
+  readString as asString,
+  readStringArray,
+} from "../lib/args";
 import {
   ensureStorage,
   getSavesSettings,
@@ -53,19 +59,6 @@ function defaultSettings(): SavesSettings {
   };
 }
 
-function asBool(value: unknown, fallback: boolean): boolean {
-  return typeof value === "boolean" ? value : fallback;
-}
-
-function asString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : fallback;
-}
-
 function resolveBackupDir(settings: SavesSettings): SavesSettings {
   if (settings.backupDir.trim() === "") {
     settings.backupDir = path.join(app.getPath("userData"), "save_backups");
@@ -88,9 +81,7 @@ function normalizeSettings(raw: unknown): SavesSettings {
       input.restoreSafetySnapshot,
       base.restoreSafetySnapshot,
     ),
-    ignorePatterns: Array.isArray(input.ignorePatterns)
-      ? input.ignorePatterns.filter((value): value is string => typeof value === "string")
-      : [],
+    ignorePatterns: readStringArray(input.ignorePatterns),
     lastScanAt: asNumber(input.lastScanAt, 0),
   };
 }
@@ -205,3 +196,7 @@ export const savesCommands: Record<string, CommandHandler> = {
     return null;
   },
 };
+
+export function registerSavesCommands(): void {
+  registerCommands(savesCommands, { override: true });
+}

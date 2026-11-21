@@ -10,7 +10,8 @@
  *
  * Storage: `<userData>/db/shelves.db` (`state/db/shelves.ts`).
  */
-import type { CommandHandler } from "../ipc";
+import { registerCommands, type CommandHandler } from "../ipc";
+import { readNumber as asNumber, readString as asString } from "../lib/args";
 import {
   clearCompletion,
   countShelves,
@@ -25,15 +26,6 @@ import {
   upsertShelf,
   type Shelf,
 } from "../state/db";
-
-function asString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : fallback;
-}
 
 function normalizeShelf(raw: unknown): { shelf: Shelf; isNew: boolean } {
   if (!raw || typeof raw !== "object") throw new Error("shelves_save expects a `shelf` object");
@@ -118,3 +110,7 @@ export const shelfCommands: Record<string, CommandHandler> = {
     return null;
   },
 };
+
+export function registerShelfCommands(): void {
+  registerCommands(shelfCommands, { override: true });
+}

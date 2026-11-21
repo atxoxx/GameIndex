@@ -10,6 +10,11 @@
  */
 import { emit, registerCommands, type CommandArgs, type CommandContext, type CommandHandler } from "../ipc";
 import {
+  optionalString as asOptionalString,
+  readStringArray as asStringArray,
+  requireString as requirePath,
+} from "../lib/args";
+import {
   BackupProgressReporter,
   createArchive,
   deleteArchive,
@@ -29,25 +34,6 @@ import {
   cancelPortableUpdate,
   downloadPortableUpdate,
 } from "../features/backup/portableUpdate";
-
-function asString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function asOptionalString(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
-function asStringArray(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  return value.filter((entry): entry is string => typeof entry === "string");
-}
-
-function requirePath(value: unknown, label: string): string {
-  const target = asString(value).trim();
-  if (!target) throw new Error(`A ${label} is required`);
-  return target;
-}
 
 /** Run an archive operation with `backup-progress` frames and a clean error. */
 async function withProgress<T>(

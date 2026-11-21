@@ -144,7 +144,10 @@ const bridge: GiBridge = {
   isElectron: true,
   windowInfo: readWindowInfo(),
 
-  invoke: (cmd, args) => invokeRaw(cmd, args),
+  // The preload is the trust boundary where contract types are erased over
+  // IPC; the cast lets the single untyped implementation satisfy the typed
+  // overloads exposed to the renderer.
+  invoke: ((cmd: string, args?: unknown) => invokeRaw(cmd, args)) as GiBridge["invoke"],
 
   listen: async (event, handler) => {
     ensureEventDispatcher();

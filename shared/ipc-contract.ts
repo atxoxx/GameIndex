@@ -1,0 +1,95 @@
+/**
+ * Shared IPC command contract.
+ *
+ * The `gi:invoke` channel carries a flat `name → handler` table, so at runtime
+ * every command is just `(args: unknown) => unknown`. This module layers an
+ * *optional* type-safe view over that table: commands listed in `CommandMap`
+ * get their arguments and results checked on both sides of IPC, while every
+ * other command keeps the legacy `unknown` path.
+ *
+ * The map is deliberately small. Porting the ~545 catalog names to typed
+ * contracts is incremental: add one entry here, then type its handler with
+ * `registerTypedCommand` (main) and call it through the typed `invoke<K>`
+ * overload (renderer). Nothing here exists at runtime — every import of this
+ * module uses `import type`.
+ */
+import type { BackupArchiveSummary, BackupOutcome } from "../src/types/backup";
+import type { Game } from "../src/types/game";
+import type { GameNote } from "../src/types/gameNote";
+import type { PortsCatalog } from "../src/types/port";
+import type { SavesSettings, SavesSummary } from "../src/types/saves";
+import type { Shelf } from "../src/types/shelf";
+
+/** The shape every entry in {@link CommandMap} must have. */
+export interface CommandSpec<Args = unknown, Result = unknown> {
+  args: Args;
+  result: Result;
+}
+
+/** Arguments accepted by `launch_game` (the game launcher reads extra keys too). */
+export interface LaunchGameArgs {
+  gameId: string;
+  [key: string]: unknown;
+}
+
+/** Arguments accepted by `backup_create`. `filePath` is a legacy alias. */
+export interface BackupCreateArgs {
+  targetPath?: string;
+  filePath?: string;
+  domains?: string[];
+  note?: string;
+}
+
+/**
+ * Renderer-facing contract for the typed subset of commands.
+ *
+ * Keys are literal command names; values pair the argument object with the
+ * resolved result. A command missing from this map is not "unsafe" — it simply
+ * falls back to `invoke(cmd: string): Promise<unknown>`.
+ */
+export interface CommandMap {
+  // Library
+  load_games: CommandSpec<undefined, Game[]>;
+  load_games_summary: CommandSpec<undefined, Game[]>;
+  get_game_detail: CommandSpec<{ id: string; gameId?: string }, Game | null>;
+
+  // Launch
+  launch_game: CommandSpec<LaunchGameArgs, string>;
+  force_close_game: CommandSpec<{ gameId: string }, null>;
+
+  // Notes
+  load_game_notes: CommandSpec<{ gameId: string; game_id?: string }, GameNote[]>;
+  save_game_note: CommandSpec<{ note: GameNote }, GameNote>;
+
+  // Shelves
+  shelves_list: CommandSpec<undefined, Shelf[]>;
+  shelves_save: CommandSpec<{ shelf: Shelf }, Shelf>;
+
+  // Saves
+  saves_get_settings: CommandSpec<undefined, SavesSettings>;
+  saves_set_settings: CommandSpec<{ settings: SavesSettings }, SavesSettings>;
+  saves_summary: CommandSpec<undefined, SavesSummary>;
+
+  // Backup
+  backup_create: CommandSpec<BackupCreateArgs, BackupOutcome>;
+  backup_list_archives: CommandSpec<
+    { customDir?: string; custom_dir?: string },
+    BackupArchiveSummary[]
+  >;
+
+  // Overlay
+  overlay_show: CommandSpec<{ collapsed?: boolean }, null>;
+  overlay_hide: CommandSpec<undefined, null>;
+
+  // Ports
+  get_ports_catalog: CommandSpec<undefined, PortsCatalog>;
+}
+
+/** Every command name covered by the typed contract. */
+export type CommandName = keyof CommandMap & string;
+
+/** Argument object for a typed command. */
+export type Args<K extends CommandName> = CommandMap[K]["args"];
+
+/** Resolved result for a typed command. */
+export type Result<K extends CommandName> = CommandMap[K]["result"];

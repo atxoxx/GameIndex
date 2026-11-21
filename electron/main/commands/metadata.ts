@@ -12,7 +12,13 @@
  * Every provider command degrades to a clear, actionable error when its key
  * is missing; the UI never receives invented data.
  */
-import { registerCommand, type CommandArgs, type CommandHandler } from "../ipc";
+import { registerCommand, type CommandHandler } from "../ipc";
+import {
+  readKeyBoolean as bool,
+  readKeyNumber as num,
+  readKeyString as str,
+  readRecord as recordArg,
+} from "../lib/args";
 
 import { artworkAssetUrl, deleteGameArtwork, downloadArtwork, downloadImageAsDataUrl, ensureArtworkThumbnails, listGameArtwork, storeArtworkFile } from "../features/metadata/artwork";
 import { fetchGamepassCatalog, fetchGamePricesBatch, fetchGiveaways, fetchIsthereanydealDeals } from "../features/metadata/deals";
@@ -38,34 +44,6 @@ import {
   saveSourceCache,
   saveStoreCache,
 } from "../features/metadata/stores";
-
-function str(args: CommandArgs, key: string): string | undefined {
-  const value = args[key];
-  if (typeof value === "string") return value;
-  if (typeof value === "number") return String(value);
-  return undefined;
-}
-
-function num(args: CommandArgs, key: string): number | undefined {
-  const value = args[key];
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
-}
-
-function bool(args: CommandArgs, key: string): boolean | undefined {
-  const value = args[key];
-  return typeof value === "boolean" ? value : undefined;
-}
-
-function recordArg(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 export const metadataCommands: Record<string, CommandHandler> = {
   // ── IGDB ───────────────────────────────────────────────────────────

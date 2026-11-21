@@ -11,7 +11,11 @@
  *   • `overlay_detect_game` — needs the library store + process enumeration,
  *     neither of which the Electron build has yet.
  */
-import type { CommandHandler } from "../ipc";
+import { registerCommands, registerTypedCommand, type CommandHandler } from "../ipc";
+import {
+  readCoercedString as asString,
+  readFiniteNumber as asNumber,
+} from "../lib/args";
 import type { OverlaySettings } from "../surfaces/overlaySettings";
 import {
   captureScreenshot,
@@ -43,27 +47,10 @@ import {
   deleteScreenshot,
 } from "../surfaces/overlay";
 
-function asNumber(value: unknown, fallback = 0): number {
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function asString(value: unknown): string {
-  return value == null ? "" : String(value);
-}
-
 export const overlayCommands: Record<string, CommandHandler> = {
   // ── Window lifecycle ────────────────────────────────────────────
-  overlay_show: (args) => {
-    // The renderer always passes `collapsed`; a missing flag keeps the ticker.
-    const collapsed = args.collapsed === undefined ? true : Boolean(args.collapsed);
-    presentOverlay(collapsed);
-    return null;
-  },
-  overlay_hide: () => {
-    hideOverlay();
-    return null;
-  },
+  // `overlay_show` / `overlay_hide` are registered through the typed contract
+  // in registerOverlayCommands() below.
   overlay_open_settings: () => {
     openOverlaySettings();
     return null;
@@ -146,3 +133,32 @@ export const overlayCommands: Record<string, CommandHandler> = {
   overlay_open_screenshot_folder: (args) =>
     openScreenshotFolder(args.fileOrDirPath == null ? null : asString(args.fileOrDirPath)),
 };
+
+/**
+ * Registers the overlay handlers. Two of them use the typed contract so the
+ * argument/result shape is checked from `invoke()` in the renderer all the way
+ * to the main-process handler.
+ */
+export function registerOverlayCommands(): void {
+  registerCommands(overlayCommands, { override: true });
+
+  registerTypedCommand(
+    "overlay_show",
+    (args) => {
+      // The renderer always passes `collapsed`; a missing flag keeps the ticker.
+      const collapsed = args.collapsed === undefined ? true : Boolean(args.collapsed);
+      presentOverlay(collapsed);
+      return null;
+    },
+    { override: true },
+  );
+
+  registerTypedCommand(
+    "overlay_hide",
+    () => {
+      hideOverlay();
+      return null;
+    },
+    { override: true },
+  );
+}

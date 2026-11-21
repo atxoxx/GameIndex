@@ -13,6 +13,17 @@
  * is the same behaviour the app had when those Tauri APIs were unavailable.
  */
 
+import type { Args, CommandName, Result } from "../../shared/ipc-contract";
+
+// Re-exported so renderer code can name the contract types from one place.
+export type {
+  Args,
+  CommandName,
+  Result,
+  CommandMap,
+  CommandSpec,
+} from "../../shared/ipc-contract";
+
 export type UnlistenFn = () => void;
 
 export type DropState =
@@ -31,7 +42,13 @@ export interface GiBridge {
   readonly isElectron: true;
   readonly windowInfo: BridgeWindowInfo;
 
-  /** Call a backend command registered in `electron/main/commands`. */
+  /**
+   * Call a backend command registered in `electron/main/commands`.
+   *
+   * Commands in the shared contract are checked end to end; every other
+   * command keeps the legacy `unknown` signature as a fallback.
+   */
+  invoke<K extends CommandName>(cmd: K, args?: Args<K>): Promise<Result<K>>;
   invoke(cmd: string, args?: unknown): Promise<unknown>;
 
   /** Subscribe to a main-process event. Mirrors Tauri's `listen`. */

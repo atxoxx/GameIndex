@@ -7,7 +7,8 @@
  * `ports:sync` events (start/progress/source-done/done) with partial catalogs;
  * `get_ports_sync_status` exposes the same progress for a poll fallback.
  */
-import { registerCommands, type CommandArgs, type CommandHandler } from "../ipc";
+import { registerCommands, type CommandHandler } from "../ipc";
+import { readFlag as flag, readKeyTrimmedString as text } from "../lib/args";
 import { getPortCover, getPortCovers } from "../features/ports/covers";
 import { fetchPortReadme, fetchPortRepoMeta } from "../features/ports/readme";
 import {
@@ -15,15 +16,6 @@ import {
   getPortsSyncProgress,
   refreshPortsCatalog,
 } from "../features/ports/sync";
-
-function text(args: CommandArgs, key: string): string {
-  const value = args[key];
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function flag(args: CommandArgs, key: string): boolean {
-  return args[key] === true;
-}
 
 export const portCommands: Record<string, CommandHandler> = {
   get_ports_catalog: () => getPortsCatalog(),

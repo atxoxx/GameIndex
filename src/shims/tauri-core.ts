@@ -10,6 +10,7 @@
  * protocol.
  */
 import { getBridge, isElectronRuntime } from "./bridge";
+import type { Args, CommandName, Result } from "../../shared/ipc-contract";
 import { listen } from "./tauri-event";
 
 export type InvokeArgs =
@@ -86,18 +87,33 @@ export function isTauri(): boolean {
   return isElectronRuntime();
 }
 
-export async function invoke<T>(
+/**
+ * Invoke a backend command. Commands in the shared contract get checked
+ * arguments and a typed result via the first overload; everything else keeps
+ * the original explicit-generic `invoke<T>()` behaviour.
+ */
+export function invoke<K extends CommandName>(
+  cmd: K,
+  args?: Args<K>,
+  options?: InvokeOptions,
+): Promise<Result<K>>;
+export function invoke<T = unknown>(
   cmd: string,
   args?: InvokeArgs,
+  options?: InvokeOptions,
+): Promise<T>;
+export async function invoke(
+  cmd: string,
+  args?: unknown,
   _options?: InvokeOptions,
-): Promise<T> {
+): Promise<unknown> {
   const bridge = getBridge();
   if (!bridge) {
     throw new Error(
       `[gameindex] cannot invoke "${cmd}" outside the Electron shell`,
     );
   }
-  return (await bridge.invoke(cmd, serialize(args))) as T;
+  return bridge.invoke(cmd, serialize(args));
 }
 
 /**

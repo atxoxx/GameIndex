@@ -19,6 +19,7 @@ import {
   shell,
   type WebContents,
 } from "electron";
+import type { Args, CommandName, Result } from "../../shared/ipc-contract";
 
 export interface CommandContext {
   /** Window that issued the call, when it came from a renderer. */
@@ -32,6 +33,30 @@ export type CommandHandler = (
   args: CommandArgs,
   ctx: CommandContext,
 ) => unknown | Promise<unknown>;
+
+/**
+ * Handler signature for a command listed in the shared contract. Arguments and
+ * result are checked against the contract; the cast to `CommandHandler` happens
+ * once, at registration, where type information is erased for the flat table.
+ */
+export type TypedCommandHandler<K extends CommandName> = (
+  args: Args<K>,
+  ctx: CommandContext,
+) => Result<K> | Promise<Result<K>>;
+
+/** All typed handlers, keyed by their command name. */
+export type TypedCommandHandlers = {
+  [K in CommandName]: TypedCommandHandler<K>;
+};
+
+/** Register a handler whose args/result are checked against the contract. */
+export function registerTypedCommand<K extends CommandName>(
+  name: K,
+  handler: TypedCommandHandler<K>,
+  options?: RegisterOptions,
+): void {
+  registerCommand(name, handler as CommandHandler, options);
+}
 
 const commands = new Map<string, CommandHandler>();
 
@@ -67,6 +92,33 @@ export function hasCommand(name: string): boolean {
 
 export function listCommands(): string[] {
   return [...commands.keys()].sort();
+}
+
+/**
+ * Resolve a registered handler and run it. This is the single funnel for
+ * `gi:invoke`: the wire supplies a plain `string` name, so it always takes the
+ * untyped fallback path, while in-process callers that know a contract name can
+ * use {@link invokeTyped} to get checked arguments and results.
+ */
+export function dispatchCommand(
+  cmd: string,
+  args: CommandArgs,
+  ctx: CommandContext,
+): Promise<unknown> {
+  const handler = commands.get(cmd);
+  if (!handler) {
+    throw new Error(`[gameindex] command not implemented yet: ${cmd}`);
+  }
+  return Promise.resolve(handler(args, ctx));
+}
+
+/** Type-safe in-process dispatch for commands covered by the contract. */
+export function invokeTyped<K extends CommandName>(
+  cmd: K,
+  args: Args<K>,
+  ctx: CommandContext,
+): Promise<Result<K>> {
+  return dispatchCommand(cmd, (args ?? {}) as CommandArgs, ctx) as Promise<Result<K>>;
 }
 
 // ── Window labels ───────────────────────────────────────────────────
@@ -415,12 +467,11 @@ export function registerIpcHandlers(): void {
       return app.getName();
     }
 
-    const handler = commands.get(cmd);
-    if (!handler) {
-      throw new Error(`[gameindex] command not implemented yet: ${cmd}`);
-    }
     const win = BrowserWindow.fromWebContents(event.sender);
-    return handler((args as CommandArgs) ?? {}, { window: win, sender: event.sender });
+    return dispatchCommand(cmd, (args as CommandArgs) ?? {}, {
+      window: win,
+      sender: event.sender,
+    });
   });
 
   ipcMain.handle("gi:emit", (_event, request: { event: string; payload?: unknown }) => {
