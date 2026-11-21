@@ -121,11 +121,24 @@ function LaunchSplashHost() {
   // This window is display-only; the main window owns opening.
   const open = useCallback(() => {}, []);
 
-  // The Tauri window is transparent, so the page must be too or the
+  // The Electron window is transparent, so the page must be too or the
   // body/App.css background would paint the whole rectangle around the card.
+  // The class covers the stylesheet path; the inline styles are the last word
+  // (they outrank every stylesheet, including a late UI pack) so the window
+  // cannot end up showing an opaque box if the splash CSS rule is missing.
   useEffect(() => {
-    document.body.classList.add("launch-splash-window");
-    return () => document.body.classList.remove("launch-splash-window");
+    const html = document.documentElement;
+    const body = document.body;
+    const previousHtmlBackground = html.style.background;
+    const previousBodyBackground = body.style.background;
+    body.classList.add("launch-splash-window");
+    html.style.background = "transparent";
+    body.style.background = "transparent";
+    return () => {
+      body.classList.remove("launch-splash-window");
+      html.style.background = previousHtmlBackground;
+      body.style.background = previousBodyBackground;
+    };
   }, []);
 
   // Subscribe before hydrating so an update emitted while the webview

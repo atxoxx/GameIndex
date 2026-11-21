@@ -546,13 +546,18 @@ export default function Splashscreen({
         variant === "window" ? " splashscreen-root--window" : ""
       }`}
       style={
-        palette
-          ? ({
-              "--splash-accent": palette.accent,
-              "--splash-accent-2": palette.accent2,
-              "--splash-accent-glow": palette.glow,
-            } as CSSProperties)
-          : undefined
+        {
+          // Inline so the standalone window never paints the overlay scrim,
+          // whatever order the stylesheets hydrate in.
+          ...(variant === "window" ? { background: "transparent" } : null),
+          ...(palette
+            ? {
+                "--splash-accent": palette.accent,
+                "--splash-accent-2": palette.accent2,
+                "--splash-accent-glow": palette.glow,
+              }
+            : null),
+        } as CSSProperties
       }
       role="dialog"
       aria-modal="true"

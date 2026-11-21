@@ -12,14 +12,20 @@
     <link rel="preload" href="/fonts/outfit-700-latin.woff2" as="font" type="font/woff2" crossorigin>
     <!-- Apply the persisted appearance before the React bundle loads so a
          secondary window (overlay / detail popout) never flashes the default
-         theme on its first frame. The overlay class also keeps the window
-         transparent before its stylesheet arrives. -->
+         theme on its first frame. The transparent windows (overlay, launch
+         splash) also claim their transparent background here: the first
+         painted frame decides the native surface, and the theme body gradient
+         from `index.css` would otherwise make it opaque for good. -->
     <script>
       (function () {
         try {
           var params = new URLSearchParams(window.location.search);
-          if (params.get("window") === "overlay") {
+          var win = params.get("window");
+          if (win === "overlay") {
             document.documentElement.classList.add("gi-overlay-boot");
+          }
+          if (win === "overlay" || win === "launch-splash") {
+            document.documentElement.classList.add("gi-transparent-boot");
           }
           var theme = localStorage.getItem("gamelib-theme");
           if (theme) document.documentElement.setAttribute("data-theme", theme);
@@ -33,7 +39,10 @@
     <style>
       .gi-overlay-boot,
       .gi-overlay-boot body,
-      .gi-overlay-boot #root {
+      .gi-overlay-boot #root,
+      .gi-transparent-boot,
+      .gi-transparent-boot body,
+      .gi-transparent-boot #root {
         background: transparent;
         margin: 0;
         overflow: hidden;
