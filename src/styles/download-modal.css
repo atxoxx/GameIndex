@@ -581,6 +581,12 @@
 .dlm .dl-segmented-pills {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  /* download.css pins this control to a single 30px row. The refined popover
+     uses narrower columns, so pills wrap; without this the second row spills
+     out of the well and overlaps the next group's label. */
+  height: auto;
+  min-height: 30px;
   gap: var(--space-3xs);
   padding: var(--space-3xs);
   border-radius: var(--radius-md);
@@ -589,6 +595,9 @@
 
 .dlm .dl-segmented-tab {
   flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 24px;
   padding: 0 var(--space-sm);
   border: 0;
@@ -1325,7 +1334,7 @@
 .dlm .dl-weak-notice-body {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-3xs);
   min-width: 0;
 }
 
@@ -1937,7 +1946,7 @@
 .dlm .dl-destination-subfolder-toggle input {
   width: 13px;
   height: 13px;
-  margin: 1px 0 0;
+  margin: var(--space-3xs) 0 0;
   accent-color: var(--color-accent);
   flex-shrink: 0;
 }
@@ -1945,7 +1954,7 @@
 .dlm .dl-destination-toggle-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-3xs);
   min-width: 0;
 }
 

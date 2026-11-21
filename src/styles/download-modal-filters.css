@@ -408,7 +408,8 @@
 }
 
 .dlm .dlm-toolbar-refined .dl-filter-popover-grid {
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: start;
   gap: var(--space-md);
 }
 
@@ -434,6 +435,12 @@
 
 .dlm .dlm-toolbar-refined .dl-segmented-pills {
   min-width: 0;
+  align-content: flex-start;
+}
+
+/* Four options in a ~200px column only fit on one row with tighter padding. */
+.dlm .dlm-toolbar-refined .dl-filter-popover .dl-segmented-tab {
+  padding-inline: var(--space-xs);
 }
 
 .dlm .dlm-toolbar-refined .dl-segmented-tab {
