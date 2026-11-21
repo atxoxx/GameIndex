@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Game } from "../../types/game";
+import { mergeStoreFields } from "../../utils/storeIdentity";
 import {
   computeHealthScore,
   countIssues,
@@ -73,6 +74,40 @@ describe("findDuplicates", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0].reason).toBe("sameName");
     expect(groups[0].games).toHaveLength(3);
+  });
+
+  it("keeps every store's link when the cleanup merges cross-store rows", () => {
+    // One title imported from three launchers, no shared install path.
+    const steam = game({
+      id: "steam",
+      name: "Hades",
+      path: "",
+      installed: true,
+      steamAppId: 1145360,
+    });
+    const epic = game({
+      id: "epic",
+      name: "Hades",
+      path: "",
+      epicNamespace: "namespace",
+      epicCatalogItemId: "catalog",
+    });
+    const gog = game({ id: "gog", name: "Hades", path: "", gogGameId: "1207658925" });
+
+    const groups = findDuplicates([steam, epic, gog]);
+    expect(groups).toHaveLength(1);
+    const group = groups[0];
+    const keep = group.games.find((g) => g.id === group.keepId);
+    expect(keep?.id).toBe("steam");
+    const patch = mergeStoreFields(
+      keep as Game,
+      group.games.filter((g) => g.id !== group.keepId),
+    );
+
+    expect(keep?.steamAppId).toBe(1145360);
+    expect(patch.epicNamespace).toBe("namespace");
+    expect(patch.epicCatalogItemId).toBe("catalog");
+    expect(patch.gogGameId).toBe("1207658925");
   });
 });
 
