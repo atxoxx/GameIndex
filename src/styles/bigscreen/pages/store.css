@@ -35,7 +35,7 @@
 
 /* PlayStation's chrome floats over the page, so the store's own content
    starts below it. The ambient art keeps the top strip. */
-.bigscreen-store-dashboard[data-preset="playstation"] .bigscreen-dashboard-scrollable-content {
+html[data-bs-preset="playstation"] .bigscreen-store-dashboard .bigscreen-dashboard-scrollable-content {
   padding-top: calc(var(--bs-safe-top) + var(--bs-space-2));
 }
 
@@ -208,7 +208,7 @@
 
 /* The wishlist header borrows the same strip so the red identity runs
    across both store views. */
-.bs-shell[data-preset="switch"] .store-wishlist-head {
+html[data-bs-preset="switch"] .bs-shell .store-wishlist-head {
   padding: 0.55rem var(--bs-space-4);
   border-bottom: 0;
   border-left: 0.25rem solid var(--bs-brand);
@@ -220,7 +220,7 @@
 
 /* PlayStation's home row is square; a storefront row is not. Scoped to
    this page rather than re-pointed in the tokens. */
-.bigscreen-store-dashboard[data-preset="playstation"] {
+html[data-bs-preset="playstation"] .bigscreen-store-dashboard {
   --bs-card-aspect: 16 / 9;
   --bs-card-min: 13rem;
 }

@@ -51,7 +51,7 @@
 
 /* The hero row sits outside `.bs-home-rows` (it is the page's first
    element), so it brings its own gutter. */
-.bs-home[data-preset="switch"] .bs-home-scroll > .bigscreen-rail {
+html[data-bs-preset="switch"] .bs-home .bs-home-scroll > .bigscreen-rail {
   padding-inline: var(--bs-gutter);
 }
 

@@ -53,7 +53,7 @@ import {
   bigScreenParentOf,
   PRIMARY_SECTIONS,
   sectionForPath,
-} from "../bigscreen/registry";
+} from "../bigscreen/sections";
 import {
   recallFocus,
   rememberFocus,
@@ -376,8 +376,9 @@ export default function BigScreenLayout() {
     return () => cancelAnimationFrame(raf);
   }, [prefs.preset, gamepad.focusFirst, location.pathname]);
 
-  // Mirror the mode flags onto <html> so rem-based scaling and
-  // portal-level tokens resolve outside the shell subtree.
+  // Mirror the mode flag onto <html>. The active preset is mirrored by
+  // BigScreenPrefsContext as the single canonical `data-bs-preset`; the
+  // shell root deliberately carries no preset attribute of its own.
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-bigscreen", "true");
@@ -388,8 +389,6 @@ export default function BigScreenLayout() {
     <div
       className="bs-shell"
       data-bigscreen="true"
-      data-preset={prefs.preset}
-      data-layout={prefs.preset}
       data-nav={sideNav ? "side" : bottomNav ? "bottom" : "top"}
       data-nav-mode={prefs.navVisibility}
       data-nav-engaged={navEngaged ? "true" : undefined}

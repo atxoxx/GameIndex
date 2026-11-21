@@ -4,8 +4,9 @@
 // vocabulary: a game tile that registers with the spatial-navigation
 // engine, a horizontal shelf, and a selection panel that keeps the
 // focused game's title + description on screen. Layout identity lives
-// in CSS (`[data-layout]` on the shell root plus `data-tile` on the
-// tile), not in five copies of the card logic.
+// in CSS (`[data-layout]` on the composition root plus `data-tile` on
+// the tile), not in five copies of the card logic. The active preset is
+// selected once via `<html data-bs-preset>`.
 
 import {
   useEffect,

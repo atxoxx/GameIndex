@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
-import { HashRouter, Routes, Route } from "react-router-dom";
+import { Routes, Route } from "react-router-dom";
+import { AppProviders } from "./AppProviders";
 import TopNav from "./components/TopNav";
 import Sidebar from "./components/Sidebar";
 import MainContent from "./components/MainContent";
@@ -9,61 +10,19 @@ import ResizeHandles from "./components/ResizeHandles";
 // mode, so it is lazy-loaded to keep it — and its transitive deps — out of
 // the desktop initial bundle entirely.
 const BigScreenLayout = lazy(() => import("./components/BigScreenLayout"));
-import { BIGSCREEN_ROUTE_PAIRS, ShellSwitch } from "./bigscreen/registry";
+import { BIGSCREEN_ROUTE_PAIRS } from "./routes/routePairs";
+import { ShellSwitch } from "./bigscreen/routes";
 import WatchdogHealBridge from "./components/WatchdogHealBridge";
 import HandheldModeBridge from "./components/HandheldModeBridge";
-import { GameProvider, useRunningIds } from "./context/GameContext";
-import { ToastProvider } from "./context/ToastContext";
-import { ActivityProvider } from "./context/ActivityContext";
-import { WishlistProvider } from "./context/WishlistContext";
-import { NewsProvider } from "./context/NewsContext";
-import { DensityProvider } from "./context/DensityContext";
-import { LibraryFilterProvider } from "./context/LibraryFilterContext";
-import { ShelfProvider } from "./context/ShelfContext";
-import { SplashProvider, useSplash } from "./context/SplashContext";
-import { DownloadProvider } from "./context/DownloadContext";
-import BandwidthRecorder from "./components/downloads/BandwidthRecorder";
-import { SavesProvider } from "./context/SavesContext";
-import { SourceProvider } from "./context/SourceContext";
-import { ThemeProvider } from "./context/ThemeContext";
-import { AchievementProvider } from "./context/AchievementContext";
-import { SettingsProvider } from "./context/SettingsContext";
-import { SessionNotesProvider } from "./context/SessionNotesContext";
-import { BigScreenProvider, useBigScreen } from "./context/BigScreenContext";
-import { BigScreenPrefsProvider } from "./context/BigScreenPrefsContext";
-import { LanguageProvider } from "./context/LanguageContext";
-import { PresenceProvider } from "./context/PresenceContext";
-import { UpdateProvider } from "./context/UpdateContext";
-import { SteamGridDbProvider } from "./context/SteamGridDbContext";
-import { CrackWatchProvider } from "./context/CrackWatchContext";
-import { PriceProvider } from "./context/PriceContext";
-import { SetupWizardProvider } from "./context/SetupWizardContext";
-import { FriendsSyncProvider } from "./sync/friends/FriendsSyncProvider";
-// First-run-only and update-only surfaces. Loading them lazily keeps the
-// setup wizard's onboarding steps — which statically pull the store
-// integrations, the import modal and the folder scanner — out of the boot
-// bundle. Each renders nothing until its own trigger fires.
-const SetupWizard = lazy(() => import("./components/setup/SetupWizard"));
-const UpdateModal = lazy(() =>
-  import("./components/ui/UpdateModal").then((m) => ({ default: m.UpdateModal })),
-);
-import { UpdateNotification } from "./components/ui/UpdateNotification";
+import { useRunningIds } from "./context/GameContext";
+import { useBigScreen } from "./context/BigScreenContext";
 import {
   SidebarCollapseProvider,
   useSidebarCollapse,
 } from "./context/SidebarCollapseContext";
 import { GamepadProvider } from "./hooks/GamepadProvider";
-import { useDiscordPresence } from "./hooks/useDiscordPresence";
-import { useTrayNavigation } from "./hooks/useTrayNavigation";
-import { useTrayStrings } from "./hooks/useTrayStrings";
-import AppNavigationBridge from "./components/AppNavigationBridge";
 import { LandingRedirect } from "./components/LandingRedirect";
 import AppContextMenu from "./components/AppContextMenu";
-import GamePopoutBridge from "./components/GamePopoutBridge";
-const Splashscreen = lazy(() => import("./components/Splashscreen"));
-import LaunchSplashBridge from "./components/LaunchSplashBridge";
-import WindowReveal from "./components/WindowReveal";
-import { ThemeAccentSync } from "./components/ThemeAccentSync";
 import PageLayoutBridge from "./components/PageLayoutBridge";
 import PageLoadingFallback from "./components/PageLoadingFallback";
 import { scheduleIdleRoutePreloading } from "./utils/routePreload";
@@ -106,26 +65,6 @@ function AppShellLayout() {
         </Suspense>
       </div>
     </div>
-  );
-}
-
-/**
- * ShellBridges — zero-JSX side-effect components (Discord Rich Presence,
- * tray navigation + tray strings) that used to run inline inside AppShell.
- * Every one of them subscribes to high-frequency contexts (downloads,
- * games, achievements); keeping them out of AppShell means a download
- * progress tick or enrichment patch re-renders only these leaf components
- * instead of the whole shell + route tree.
- */
-function ShellBridges() {
-  useDiscordPresence();
-  useTrayNavigation();
-  useTrayStrings();
-  return (
-    <>
-      <GamePopoutBridge />
-      <AppNavigationBridge />
-    </>
   );
 }
 
@@ -237,97 +176,13 @@ function AppShell() {
   );
 }
 
-/**
- * Inline splash overlay fallback. The launch splash normally renders in
- * its own `launch-splash` window so it survives minimize-on-launch; this
- * overlay is only used when that window couldn't be created (plain
- * `npm run dev` without a Tauri shell, or a window build failure).
- */
-function InlineSplashFallback() {
-  const { inline } = useSplash();
-  return inline ? (
-    <Suspense fallback={null}>
-      <Splashscreen />
-    </Suspense>
-  ) : null;
-}
-
 function App() {
-  // Route chunks are loaded on demand. Navigation components still preload
-  // the route being hovered/focused, avoiding the resident memory cost of
-  // warming pages the user may never visit.
-
+  // All provider layering — including the router and the shell's bridges —
+  // now lives in AppProviders; the shell is its only child.
   return (
-    <HashRouter>
-      <ThemeProvider>
-        <LanguageProvider>
-          <ToastProvider>
-            <UpdateProvider>
-              <SplashProvider>
-                <GameProvider>
-                  {/* Inside GameProvider so the provider can read the library
-                      for the shared per-game stats block. */}
-                  <FriendsSyncProvider>
-                    {/* Reveals the hidden main window once the library has
-                        hydrated and the first frame painted (see component). */}
-                    <WindowReveal />
-                    <ActivityProvider>
-                      <AchievementProvider>
-                        <DensityProvider>
-                          <LibraryFilterProvider>
-                            <ShelfProvider>
-                            <WishlistProvider>
-                              <NewsProvider>
-                              <SourceProvider>
-                                <DownloadProvider>
-                                  <BandwidthRecorder />
-                                  <SavesProvider>
-                                    <SettingsProvider>
-                                    <SessionNotesProvider>
-                                      <SteamGridDbProvider>
-                                        <CrackWatchProvider>
-                                          <PriceProvider>
-                                            <BigScreenProvider>
-                                              <BigScreenPrefsProvider>
-                                              <PresenceProvider>
-                                                <SetupWizardProvider>
-                                                  <ThemeAccentSync />
-                                                  <ShellBridges />
-                                                  <AppShell />
-                                                  <Suspense fallback={null}>
-                                                    <SetupWizard />
-                                                    <UpdateModal />
-                                                  </Suspense>
-                                                  <UpdateNotification />
-                                                </SetupWizardProvider>
-                                              </PresenceProvider>
-                                              </BigScreenPrefsProvider>
-                                            </BigScreenProvider>
-                                          </PriceProvider>
-                                        </CrackWatchProvider>
-                                      </SteamGridDbProvider>
-                                    </SessionNotesProvider>
-                                  </SettingsProvider>
-                                  </SavesProvider>
-                                </DownloadProvider>
-                              </SourceProvider>
-                              </NewsProvider>
-                            </WishlistProvider>
-                            </ShelfProvider>
-                          </LibraryFilterProvider>
-                        </DensityProvider>
-                      </AchievementProvider>
-                    </ActivityProvider>
-                  </FriendsSyncProvider>
-                </GameProvider>
-                <InlineSplashFallback />
-                <LaunchSplashBridge />
-              </SplashProvider>
-            </UpdateProvider>
-          </ToastProvider>
-        </LanguageProvider>
-      </ThemeProvider>
-    </HashRouter>
+    <AppProviders>
+      <AppShell />
+    </AppProviders>
   );
 }
 

@@ -11,7 +11,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useGames } from "../../context/GameContext";
 import { useActivePreset } from "../../context/BigScreenPrefsContext";
 import { usePublishGameArtwork } from "../../utils/activeGameArtwork";
-import { bigScreenParentOf } from "../../bigscreen/registry";
+import { bigScreenParentOf } from "../../bigscreen/sections";
 import { DetailNotFound } from "../bigscreen/layouts/detail/shared";
 import GameIndexDetail from "../bigscreen/layouts/detail/GameIndexDetail";
 import XboxDetail from "../bigscreen/layouts/detail/XboxDetail";

@@ -37,7 +37,7 @@ import { useGameBackdropArt } from "../../../../hooks/useGameBackdropArt";
 import { useGamepad } from "../../../../hooks/GamepadProvider";
 import { usePersistedState } from "../../../../hooks/usePersistedState";
 import { useFocusable } from "../../../../hooks/useFocusable";
-import { bigScreenParentOf } from "../../../../bigscreen/registry";
+import { bigScreenParentOf } from "../../../../bigscreen/sections";
 import { extractYear, formatLastPlayedLocalized, isVideoUrl } from "../../bigscreenFormat";
 import { cycleTabId, focusTabLanding } from "../../../game/bigscreenGameTabs";
 import BigScreenTabPanel from "../../BigScreenTabPanel";

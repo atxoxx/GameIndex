@@ -23,7 +23,7 @@ import {
   useActivePreset,
 } from "../../../context/BigScreenPrefsContext";
 import { useSettings } from "../../../context/SettingsContext";
-import { PRIMARY_SECTIONS, sectionForPath } from "../../../bigscreen/registry";
+import { PRIMARY_SECTIONS, sectionForPath } from "../../../bigscreen/sections";
 import { nextPreset } from "../../../bigscreen/presets";
 import { useFocusable } from "../../../hooks/useFocusable";
 import { formatLastPlayedLocalized } from "../bigscreenFormat";

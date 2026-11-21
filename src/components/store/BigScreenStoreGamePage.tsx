@@ -40,7 +40,7 @@ import BigScreenLightbox from "../bigscreen/BigScreenLightbox";
 import BigScreenTabBar, { type TabDef } from "../bigscreen/BigScreenTabBar";
 import BigScreenTabPanel from "../bigscreen/BigScreenTabPanel";
 import { extractYear, isVideoUrl } from "../bigscreen/bigscreenFormat";
-import { bigScreenParentOf } from "../../bigscreen/registry";
+import { bigScreenParentOf } from "../../bigscreen/sections";
 import BigScreenRailScroller from "../game/BigScreenRailScroller";
 import { focusPrimaryAction } from "../game/BigScreenGameHeroActions";
 import { focusTabLanding } from "../game/bigscreenGameTabs";

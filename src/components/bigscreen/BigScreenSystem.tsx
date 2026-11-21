@@ -12,16 +12,17 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useGamepad } from "../../hooks/GamepadProvider";
 import { useBumperScopeDeclaration } from "./bigscreenLegend";
-import { SYSTEM_SECTIONS } from "../../bigscreen/registry";
+import {
+  SYSTEM_SECTIONS,
+  normalizePath,
+  type HubView,
+} from "../../bigscreen/sections";
 import BigScreenBackHeader from "./BigScreenBackHeader";
 import SystemTile from "./system/SystemTile";
 import DownloadsView from "./system/DownloadsView";
 import StorageView from "./system/StorageView";
 import AchievementsView from "./system/AchievementsView";
 import SettingsView from "./system/SettingsView";
-
-/** In-hub views: the routes that keep the hub mounted. */
-type HubView = "downloads" | "storage" | "achievements" | "settings";
 
 /**
  * Where a tile lands. Preferences opens the first settings tab, because
@@ -32,17 +33,23 @@ function tileTarget(path: string): string {
   return path === "/settings" ? "/settings/general" : path;
 }
 
+/**
+ * Resolve a hub view from the one section table. Tiles that carry a
+ * `view` own an in-hub view; tiles without one (Saves, Mods, Ports,
+ * Emulators, Docs) are full routes that unmount the hub.
+ */
 function viewForPath(pathname: string): HubView | null {
-  const path =
-    pathname.length > 1 && pathname.endsWith("/")
-      ? pathname.slice(0, -1)
-      : pathname;
-
-  if (path.startsWith("/downloads")) return "downloads";
-  if (path.startsWith("/storage")) return "storage";
-  if (path.startsWith("/achievements")) return "achievements";
-  // `/settings/:tab` is a view; `/settings` itself is the tile landing.
-  if (path.startsWith("/settings/")) return "settings";
+  const path = normalizePath(pathname);
+  // `/settings` itself is the tile landing, not the preferences view.
+  if (path === "/settings") return null;
+  for (const section of SYSTEM_SECTIONS) {
+    if (
+      section.view &&
+      (path === section.path || path.startsWith(`${section.path}/`))
+    ) {
+      return section.view;
+    }
+  }
   return null;
 }
 
@@ -60,8 +67,7 @@ export default function BigScreenSystem() {
   // on where the hub "is".
   const activeIndex = useMemo(() => {
     if (!view) return -1;
-    const path = view === "settings" ? "/settings" : `/${view}`;
-    return SYSTEM_SECTIONS.findIndex((section) => section.path === path);
+    return SYSTEM_SECTIONS.findIndex((section) => section.view === view);
   }, [view]);
 
   const activeLabel =

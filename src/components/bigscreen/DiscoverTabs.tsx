@@ -10,7 +10,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useFocusable } from "../../hooks/useFocusable";
 import { useGamepad } from "../../hooks/GamepadProvider";
-import { DISCOVER_AREAS } from "../../bigscreen/registry";
+import { DISCOVER_AREAS } from "../../bigscreen/sections";
 import { useBumperScopeDeclaration } from "./bigscreenLegend";
 
 function AreaTab({

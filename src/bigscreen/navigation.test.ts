@@ -3,8 +3,9 @@ import {
   PRIMARY_SECTIONS,
   SYSTEM_SECTIONS,
   bigScreenParentOf,
+  normalizePath,
   sectionForPath,
-} from "./registry";
+} from "./sections";
 
 // The shell-owned Back resolver is a pure route table: given a Big
 // Screen pathname it returns the section Back should walk up to, or
@@ -134,5 +135,20 @@ describe("section model", () => {
     expect(paths).toContain("/downloads");
     expect(paths).toContain("/settings");
     expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it("declares which System tiles stay inside the hub", () => {
+    const views = SYSTEM_SECTIONS.filter((section) => section.view).map(
+      (section) => section.view,
+    );
+    expect(views).toEqual(["downloads", "storage", "achievements", "settings"]);
+  });
+});
+
+describe("normalizePath", () => {
+  it("strips one trailing slash but keeps the root", () => {
+    expect(normalizePath("/settings/")).toBe("/settings");
+    expect(normalizePath("/")).toBe("/");
+    expect(normalizePath("/library/game-1")).toBe("/library/game-1");
   });
 });

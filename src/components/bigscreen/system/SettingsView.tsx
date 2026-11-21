@@ -11,6 +11,7 @@ import { useBigScreenPrefs } from "../../../context/BigScreenPrefsContext";
 import { useHandheldMode } from "../../../hooks/useHandheldMode";
 import type { HandheldPref } from "../../../utils/handheld";
 import { useFocusable } from "../../../hooks/useFocusable";
+import { nextInCycle } from "../../../bigscreen/landingCycle";
 import PresetPicker from "../shell/PresetPicker";
 
 const HANDHELD_MODE_LABEL: Record<HandheldPref, string> = {
@@ -41,16 +42,7 @@ export default function SettingsView() {
   }, [currentTheme, setTheme, themes]);
 
   const handleCycleLanding = useCallback(() => {
-    const pages: ("library" | "store" | "activity" | "settings")[] = [
-      "library",
-      "store",
-      "activity",
-      "settings",
-    ];
-    const curPage = landingPage === "deals" || landingPage === "wishlist" || landingPage === "news" || landingPage === "community" || landingPage === "downloads" || landingPage === "storage" || landingPage === "achievements" ? "library" : landingPage;
-    const idx = pages.indexOf(curPage as any);
-    const nextIdx = (idx + 1) % pages.length;
-    setLandingPage(pages[nextIdx] as any);
+    setLandingPage(nextInCycle(landingPage));
   }, [landingPage, setLandingPage]);
 
   const themeBtnProps = useFocusable(handleCycleTheme);

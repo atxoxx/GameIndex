@@ -290,7 +290,7 @@ export default function BigScreenStore() {
   const shelfRails = isSwitch ? storeRails.slice(1) : storeRails;
 
   return (
-    <div className="bigscreen-store-dashboard" data-preset={presetId}>
+    <div className="bigscreen-store-dashboard">
       {/* Dynamic full-bleed backdrop (trending view only; Switch is flat
           by design and its featured row is the artwork). */}
       {view === "trending" && !isSwitch ? (

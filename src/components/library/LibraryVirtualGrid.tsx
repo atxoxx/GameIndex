@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Game, LibraryDensity } from "../../types/game";
 import { PLAY_STATUS_DETAILS } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
+import { useWindowedRows } from "../../hooks/useWindowedRows";
 import type { LibraryGroupBy } from "./LibraryGroupMenu";
 
 const VIRTUALIZE_THRESHOLD = 24;
@@ -13,20 +14,6 @@ interface LibraryVirtualGridProps {
   groupBy?: LibraryGroupBy;
   resetKey?: string;
   renderItem: (game: Game, index: number) => React.ReactNode;
-}
-
-function isWindow(target: HTMLElement | Window): target is Window {
-  return target === window;
-}
-
-function findScrollContainer(el: HTMLElement | null): HTMLElement | Window {
-  let node: HTMLElement | null = el?.parentElement ?? null;
-  while (node) {
-    const style = getComputedStyle(node);
-    if (/(auto|scroll|overlay)/.test(style.overflowY)) return node;
-    node = node.parentElement;
-  }
-  return window;
 }
 
 interface GameGroup {
@@ -210,45 +197,71 @@ function LibraryVirtualGrid({
   renderItem,
 }: LibraryVirtualGridProps) {
   const { t } = useLanguage();
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportH, setViewportH] = useState(0);
-  const [containerW, setContainerW] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [gridMetrics, setGridMetrics] = useState<GridMetrics | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const containerRef = useRef<HTMLElement | Window | null>(null);
   const isList = density === "list";
   const useGrouping = groupBy !== "none";
 
-  const isNarrow = containerW > 0 && containerW <= 950;
-  const isUltraWide = containerW >= 2200;
-
   // Row heights drive both the CSS grid (`gridAutoRows`) and the virtual
-  // window, so the two can never drift: every card fills its track, NO
-  // matter how the cover resolves.
-  const rowHeight = isList
-    ? 68
-    : density === "compact"
-      ? isNarrow
-        ? 216
-        : isUltraWide
-          ? 264
-          : 236
-      : isNarrow
-        ? 322
-        : isUltraWide
-          ? 396
-          : 348;
+  // window, so the two can never drift. This pure resolver is used with
+  // the painted element's own width by the shared hook and with the
+  // measured width by the render pass.
+  const geometryFor = useCallback(
+    (width: number) => {
+      const narrow = width > 0 && width <= 950;
+      const ultraWide = width >= 2200;
+      const rowHeight = isList
+        ? 68
+        : density === "compact"
+          ? narrow
+            ? 216
+            : ultraWide
+              ? 264
+              : 236
+          : narrow
+            ? 322
+            : ultraWide
+              ? 396
+              : 348;
+      const gap = isList ? 6 : density === "compact" ? (narrow ? 10 : ultraWide ? 16 : 12) : narrow ? 12 : ultraWide ? 20 : 16;
+      const minCol = density === "compact" ? (narrow ? 112 : ultraWide ? 152 : 128) : isList ? 99999 : narrow ? 148 : ultraWide ? 214 : 176;
+      return { rowHeight, gap, minCol, narrow, ultraWide };
+    },
+    [density, isList],
+  );
 
-  const gap = isList ? 6 : density === "compact" ? (isNarrow ? 10 : isUltraWide ? 16 : 12) : isNarrow ? 12 : isUltraWide ? 20 : 16;
+  // One windowing implementation for both shells. The grid itself does
+  // not scroll, so the hook walks up to the nearest scroll owner.
+  const {
+    active: useVirtual,
+    scrollTop,
+    viewportH,
+    containerW,
+    firstRow,
+    lastRow,
+    totalHeight,
+    rowStride,
+  } = useWindowedRows<HTMLDivElement>({
+    containerRef: scrollRef,
+    itemCount: items.length,
+    threshold: VIRTUALIZE_THRESHOLD,
+    overscan: 4,
+    resetKey,
+    containerKey: useGrouping ? "grouped" : "flat",
+    measure: (el) => {
+      const width = el.clientWidth || el.getBoundingClientRect().width;
+      const { rowHeight, gap, minCol } = geometryFor(width);
+      return {
+        rowHeight,
+        gap,
+        cols: Math.max(1, Math.floor((width + gap) / (minCol + gap))),
+      };
+    },
+  });
 
-  const minCol = density === "compact" ? (isNarrow ? 112 : isUltraWide ? 152 : 128) : isList ? 99999 : isNarrow ? 148 : isUltraWide ? 214 : 176;
-
-  // Latest row stride for the scroll handler (which must not re-subscribe on
-  // every density change).
-  const strideRef = useRef(rowHeight + gap);
-  strideRef.current = rowHeight + gap;
+  const { rowHeight, gap, minCol } = geometryFor(containerW);
 
   // Build grouped structure when groupBy is active
   const groups: GameGroup[] = useMemo(() => {
@@ -334,9 +347,8 @@ function LibraryVirtualGrid({
     }));
   };
 
-  const useVirtualFlat = !useGrouping && items.length > VIRTUALIZE_THRESHOLD;
-  const useVirtualGrouped = useGrouping && items.length > VIRTUALIZE_THRESHOLD;
-  const useVirtual = useVirtualFlat || useVirtualGrouped;
+  const useVirtualFlat = !useGrouping && useVirtual;
+  const useVirtualGrouped = useGrouping && useVirtual;
 
   const fallbackCols = density === "list" ? 1 : Math.max(1, Math.floor((containerW + gap) / (minCol + gap)));
 
@@ -447,84 +459,6 @@ function LibraryVirtualGrid({
       return { group, collapsed, cardsTop, cardsHeight, rows, firstRow, lastRow, topSpace, bottomSpace };
     });
   }, [useVirtualGrouped, groups, collapsedGroups, metrics, scrollTop, viewportH]);
-
-  const measure = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const container = containerRef.current ?? findScrollContainer(el);
-    setContainerW(el.clientWidth);
-    const h = isWindow(container) ? window.innerHeight : container.clientHeight;
-    if (h > 0) setViewportH(h);
-  }, []);
-
-  useEffect(() => {
-    if (!useVirtual) return;
-    const el = scrollRef.current;
-    if (!el) return;
-
-    const container = findScrollContainer(el);
-    containerRef.current = container;
-
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    if (!isWindow(container)) ro.observe(container);
-    window.addEventListener("resize", measure);
-
-    let rafId = 0;
-
-    // Only commit a new scroll offset when the visible row window actually
-    // changes. Without this every wheel frame re-rendered the grid and its
-    // ~40 cards even though the DOM stayed identical.
-    let lastRow = -1;
-    const computeScrollTop = () => {
-      const elRect = el.getBoundingClientRect();
-      const containerRect = isWindow(container)
-        ? { top: 0, height: window.innerHeight }
-        : { top: container.getBoundingClientRect().top, height: container.clientHeight };
-      const relativeTop = Math.max(0, containerRect.top - elRect.top);
-      const stride = strideRef.current;
-      const row = stride > 0 ? Math.floor(relativeTop / stride) : 0;
-      if (row !== lastRow) {
-        lastRow = row;
-        setScrollTop(relativeTop);
-      }
-    };
-    computeScrollTop();
-
-    const onScroll = () => {
-      if (rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = 0;
-        computeScrollTop();
-      });
-    };
-
-    container.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      ro.disconnect();
-      window.removeEventListener("resize", measure);
-      container.removeEventListener("scroll", onScroll);
-      containerRef.current = null;
-    };
-  }, [useVirtual, useVirtualFlat, useVirtualGrouped, measure]);
-
-  useEffect(() => {
-    if (!useVirtual) return;
-    const container = containerRef.current;
-    if (!container) return;
-    const top = isWindow(container)
-      ? window.scrollY || document.documentElement.scrollTop
-      : container.scrollTop;
-    if (top === 0) return;
-    requestAnimationFrame(() => {
-      const c = containerRef.current;
-      if (!c) return;
-      if (isWindow(c)) window.scrollTo({ top: 0 });
-      else c.scrollTop = 0;
-    });
-  }, [resetKey, useVirtual, useVirtualFlat, useVirtualGrouped]);
 
   // List view table header component
   const renderListHeader = () => (
@@ -667,17 +601,9 @@ function LibraryVirtualGrid({
     );
   }
 
-  // Virtualized flat grid for large collections — dynamically scales across Handhelds, 1080p, 2K, and 4K
-  const cols = density === "list" ? 1 : Math.max(1, Math.floor((containerW + gap) / (minCol + gap)));
-
-  const rowCount = Math.ceil(items.length / cols);
-  const totalHeight = rowCount * rowHeight + (rowCount - 1) * gap;
-
-  const overscan = 4;
-  const rowStride = rowHeight + gap;
-  const firstRow = Math.max(0, Math.floor(scrollTop / rowStride) - overscan);
-  const visibleRows = Math.ceil(viewportH / rowStride) + overscan * 2;
-  const lastRow = Math.min(rowCount - 1, firstRow + visibleRows);
+  // Virtualized flat grid — the row range and total extent come from the
+  // shared hook; this component only renders cards into it.
+  const cols = fallbackCols;
 
   const visible: React.ReactNode[] = [];
   for (let r = firstRow; r <= lastRow; r++) {

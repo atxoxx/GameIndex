@@ -8,8 +8,8 @@
 
    Steam is the one two-column composition: its chips move into a
    vertical rail at the nav's width, so the grid keeps the page's full
-   height. Everything is keyed off `[data-preset]` / `[data-layout]` on
-   the page root — the shell's preset attributes stay untouched.
+   height. Everything is keyed off the canonical `<html data-bs-preset>`
+   (the layout compositions may still add their own `data-layout`).
    ============================================================ */
 
 .bigscreen-library-dashboard {
@@ -21,7 +21,7 @@
 
 /* PlayStation's top bar and section words float over the page, so the
    library's own header starts below them. */
-.bigscreen-library-dashboard[data-preset="playstation"] {
+html[data-bs-preset="playstation"] .bigscreen-library-dashboard {
   padding-top: calc(var(--bs-safe-top) + var(--bs-space-2));
 }
 
@@ -124,13 +124,13 @@
 
 /* Classic keeps the shipped stacked header: title on its own line,
    chips on the next, reading left to right. */
-.bigscreen-library-dashboard[data-preset="gameindex"] .bigscreen-library-tools {
+html[data-bs-preset="gameindex"] .bigscreen-library-dashboard .bigscreen-library-tools {
   flex: 1 0 100%;
   margin-left: 0;
   justify-content: flex-start;
 }
 
-.bigscreen-library-dashboard[data-preset="gameindex"] .bigscreen-library-chips-row {
+html[data-bs-preset="gameindex"] .bigscreen-library-dashboard .bigscreen-library-chips-row {
   justify-content: flex-start;
 }
 
@@ -256,31 +256,31 @@
 /* ── Preset adjustments ────────────────────────────────────── */
 
 /* Steam: denser grid, quieter header (the rail already names the page). */
-.bs-shell[data-preset="steam"] .bigscreen-library-header-section {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-library-header-section {
   padding-top: var(--bs-space-3);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-library-title {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-library-title {
   font-size: var(--bs-title-sm);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-library-tools__label {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-library-tools__label {
   display: none;
 }
 
 /* PlayStation's home row is square, but the library reads better as
    landscape art: restore the wide card on this page only. */
-.bigscreen-library-dashboard[data-preset="playstation"] .bigscreen-library-grid {
+html[data-bs-preset="playstation"] .bigscreen-library-dashboard .bigscreen-library-grid {
   --bs-card-aspect: 16 / 9;
   --bs-card-min: 13rem;
 }
 
-.bigscreen-library-dashboard[data-preset="playstation"] .bigscreen-library-grid-container {
+html[data-bs-preset="playstation"] .bigscreen-library-dashboard .bigscreen-library-grid-container {
   padding-top: var(--bs-space-5);
 }
 
 /* Switch: tiles hug the top of the screen. */
-.bs-shell[data-preset="switch"] .bigscreen-library-grid-container {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-library-grid-container {
   padding-top: var(--bs-space-3);
 }
 

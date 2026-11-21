@@ -18,7 +18,7 @@ import {
   PRIMARY_SECTIONS,
   sectionForPath,
   type BigScreenSection,
-} from "../../../bigscreen/registry";
+} from "../../../bigscreen/sections";
 import { useFocusable } from "../../../hooks/useFocusable";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useActivePreset } from "../../../context/BigScreenPrefsContext";

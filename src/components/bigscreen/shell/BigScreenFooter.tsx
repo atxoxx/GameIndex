@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useLanguage } from "../../../context/LanguageContext";
-import { bigScreenParentOf } from "../../../bigscreen/registry";
+import { bigScreenParentOf } from "../../../bigscreen/sections";
 import { useBumperScope } from "../bigscreenLegend";
 
 function LegendKey({ children }: { children: string }) {

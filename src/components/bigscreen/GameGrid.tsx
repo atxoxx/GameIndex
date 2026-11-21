@@ -1,9 +1,9 @@
 // GameGrid — windowed console game grid for Big Screen Mode.
 //
-// Port of the LibraryVirtualGrid windowing pattern (see
-// src/components/library/LibraryVirtualGrid.tsx) for the
-// controller-first library: renders a fixed-height spacer that
-// preserves the full scroll extent and absolutely-positions the
+// Uses the shared `useWindowedRows` hook (the same one the desktop
+// LibraryVirtualGrid uses) for the controller-first library: renders a
+// fixed-height spacer that preserves the full scroll extent and
+// absolutely positions the
 // visible row window inside it, translated by the current scroll
 // offset. Only the visible rows of cards are mounted at any time, so
 // multi-thousand-game libraries stay responsive without an external
@@ -26,7 +26,7 @@
 // focus listener picks up (it syncs `focusedRef` on native focus), so
 // spatial navigation keeps working after a restore.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import type { Game } from "../../types/game";
@@ -34,6 +34,7 @@ import BigScreenGameCard from "../library/BigScreenGameCard";
 import { isBigScreenOverlayOpen } from "../../context/BigScreenContext";
 import { scrollElementIntoViewControlled, scrollMargins } from "../../hooks/gamepad/gamepadUtils";
 import { useLongPress } from "../../hooks/bigscreen/useLongPress";
+import { useWindowedRows } from "../../hooks/useWindowedRows";
 import { parseFocusGameKey, recallFocus } from "../../utils/focusMemory";
 import "../../library.css";
 
@@ -80,12 +81,6 @@ export default function GameGrid({
   autoFocusFirst = false,
   onLongPress,
 }: GameGridProps) {
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportH, setViewportH] = useState(0);
-  const [containerW, setContainerW] = useState(0);
-  const [cardH, setCardH] = useState(DEFAULT_CARD_HEIGHT);
-  const [colW, setColW] = useState(FALLBACK_COL_WIDTH);
-  const [gap, setGap] = useState(FALLBACK_GAP);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedIdRef = useRef<string | null>(null);
   const prevKeyRef = useRef<string | null>(null);
@@ -93,7 +88,62 @@ export default function GameGrid({
   const didInitialFocusRef = useRef(false);
   const location = useLocation();
 
-  const useVirtual = games.length > VIRTUALIZE_THRESHOLD;
+  // Row windowing is shared with the desktop LibraryVirtualGrid. This
+  // grid owns its scroll, so `scrollOwner: "self"`; card geometry is read
+  // from the painted grid below and re-measured when the preset changes.
+  const {
+    active: useVirtual,
+    viewportH,
+    containerW,
+    geometry,
+    firstRow,
+    lastRow,
+    totalHeight,
+    rowStride,
+  } = useWindowedRows<HTMLDivElement>({
+    containerRef: scrollRef,
+    itemCount: games.length,
+    threshold: VIRTUALIZE_THRESHOLD,
+    overscan: OVERSCAN,
+    scrollOwner: "self",
+    containerKey:
+      games.length === 0
+        ? "empty"
+        : games.length > VIRTUALIZE_THRESHOLD
+          ? "virtual"
+          : "flat",
+    measure: (el) => {
+      const { width } = el.getBoundingClientRect();
+      let rowHeight = DEFAULT_CARD_HEIGHT;
+      let gap = FALLBACK_GAP;
+      let cols = Math.max(
+        1,
+        Math.floor((width + FALLBACK_GAP) / (FALLBACK_COL_WIDTH + FALLBACK_GAP)),
+      );
+      const grid = el.querySelector<HTMLElement>(".bigscreen-library-grid");
+      if (grid) {
+        const cs = getComputedStyle(grid);
+        const columnGap = parseFloat(cs.columnGap) || FALLBACK_GAP;
+        gap = parseFloat(cs.rowGap) || columnGap;
+        const firstTrack = parseFloat((cs.gridTemplateColumns || "").split(" ")[0] ?? "");
+        const colW =
+          Number.isFinite(firstTrack) && firstTrack > 0
+            ? firstTrack
+            : FALLBACK_COL_WIDTH;
+        cols = Math.max(1, Math.floor((width + columnGap) / (colW + columnGap)));
+      }
+      const card = el.querySelector<HTMLElement>(".bigscreen-game-card");
+      if (card) {
+        const h = card.getBoundingClientRect().height;
+        if (h > 0) rowHeight = h;
+      }
+      return { rowHeight, gap, cols };
+    },
+    observeTargets: (el) => {
+      const grid = el.querySelector<HTMLElement>(".bigscreen-library-grid");
+      return grid ? [grid] : [];
+    },
+  });
 
   // Touch long-press for the handheld preset. `BigScreenGameCard` owns
   // its own DOM and takes no pointer props, so the gesture is delegated
@@ -162,58 +212,6 @@ export default function GameGrid({
     return key;
   }, [games]);
 
-  const measure = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    setViewportH(rect.height);
-    setContainerW(rect.width);
-
-    // Read the painted grid instead of assuming a card size: the
-    // layout preset owns the column width, gap and aspect ratio, so a
-    // preset swap re-shapes the grid without touching this file.
-    const grid = el.querySelector<HTMLElement>(".bigscreen-library-grid");
-    if (grid) {
-      const cs = getComputedStyle(grid);
-      const columnGap = parseFloat(cs.columnGap) || FALLBACK_GAP;
-      const rowGap = parseFloat(cs.rowGap) || columnGap;
-      const firstTrack = parseFloat((cs.gridTemplateColumns || "").split(" ")[0] ?? "");
-      if (Number.isFinite(firstTrack) && firstTrack > 0) setColW(firstTrack);
-      setGap(rowGap);
-    }
-
-    const card = el.querySelector<HTMLElement>(".bigscreen-game-card");
-    if (card) {
-      const h = card.getBoundingClientRect().height;
-      if (h > 0) setCardH(h);
-    }
-  }, []);
-
-  // Window tracking: the grid container is itself the scroll owner
-  // (`.bigscreen-library-grid-container { overflow-y: auto }`), so we
-  // read scrollTop straight off it — no ancestor walk needed.
-  useEffect(() => {
-    if (!useVirtual) return;
-    const el = scrollRef.current;
-    if (!el) return;
-
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    // The cards resize with the layout preset (aspect + column width),
-    // and the preset can change without the container resizing.
-    const grid = el.querySelector<HTMLElement>(".bigscreen-library-grid");
-    if (grid) ro.observe(grid);
-
-    const onScroll = () => setScrollTop(Math.max(0, el.scrollTop));
-    onScroll();
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      ro.disconnect();
-      el.removeEventListener("scroll", onScroll);
-    };
-  }, [useVirtual, measure]);
-
   // Track the last card that actually received focus so a list change
   // can restore to it. Focus events bubble in React (focusin-backed),
   // so capturing at the container catches every card.
@@ -239,9 +237,7 @@ export default function GameGrid({
       if (!useVirtual) return;
       const idx = games.findIndex((g) => g.id === id);
       if (idx < 0) return;
-      const cols = Math.max(1, Math.floor((containerW + gap) / (colW + gap)));
-      const rowStride = cardH + gap;
-      const row = Math.floor(idx / cols);
+      const row = Math.floor(idx / Math.max(1, geometry.cols));
       root.scrollTop = Math.max(0, row * rowStride - scrollMargins().top);
       requestAnimationFrame(() => {
         const mounted = root.querySelector<HTMLElement>(selector);
@@ -249,7 +245,7 @@ export default function GameGrid({
         if (mounted) scrollElementIntoViewControlled(mounted);
       });
     },
-    [games, useVirtual, containerW, cardH, colW, gap],
+    [games, useVirtual, geometry.cols, rowStride],
   );
 
   // Focus restore on list change.
@@ -359,15 +355,7 @@ export default function GameGrid({
     );
   }
 
-  const cols = Math.max(1, Math.floor((containerW + gap) / (colW + gap)));
-  const rowStride = cardH + gap;
-  const rowCount = Math.ceil(games.length / cols);
-  const totalHeight = rowCount * cardH + (rowCount - 1) * gap;
-
-  const firstRow = Math.max(0, Math.floor(scrollTop / rowStride) - OVERSCAN);
-  const visibleRows = Math.ceil(viewportH / rowStride) + OVERSCAN * 2;
-  const lastRow = Math.min(rowCount - 1, firstRow + visibleRows);
-
+  const cols = geometry.cols;
   const visible: ReactNode[] = [];
   for (let r = firstRow; r <= lastRow; r++) {
     const start = r * cols;

@@ -1,9 +1,9 @@
 /* ============================================================
    Big Screen — Handheld (Steam Deck) layout
    ============================================================
-   Sixth interface preset (`data-layout="handheld"`): a SteamOS-style
+   Sixth interface preset (`data-bs-preset="handheld"`): a SteamOS-style
    bottom dock plus the deck compositions (home / library / detail).
-   Everything is scoped to `.bs-shell[data-layout="handheld"]`, except
+   Everything is scoped to `html[data-bs-preset="handheld"] .bs-shell`, except
    the action sheet (all Big Screen layouts) and the opt-in
    performance block (`[data-bigscreen-perf="low"]`).
 
@@ -22,7 +22,7 @@
    Layout tokens — dock height, gutters, card metrics
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] {
+html[data-bs-preset="handheld"] .bs-shell {
   /* The dock owns the bottom edge; the footer legend is folded away. */
   --bs-nav-h: 4rem; /* 64px */
   --bs-gutter: clamp(1rem, 1.25vw, 1.5rem); /* 16px → 24px */
@@ -42,7 +42,7 @@
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] {
+  html[data-bs-preset="handheld"] .bs-shell {
     --bs-nav-h: 4.5rem; /* 72px */
     --bs-gutter: 1.5rem; /* 24px */
     --bs-card-gap: 1rem; /* 16px */
@@ -54,11 +54,11 @@
    Bottom dock (section navigation)
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] .bs-footer {
+html[data-bs-preset="handheld"] .bs-shell .bs-footer {
   display: none;
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav {
   justify-content: center;
   min-height: var(--bs-nav-h);
   padding: 0.3rem clamp(0.75rem, 1.5vw, 1.5rem);
@@ -69,14 +69,14 @@
   border-bottom: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-track {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-track {
   justify-content: center;
   gap: clamp(0.15rem, 0.6vw, 0.4rem);
   padding: 0.1rem;
   overflow: visible;
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-item {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-item {
   flex-direction: column;
   gap: 0.15rem;
   min-width: 4.5rem;
@@ -87,17 +87,17 @@
   background: transparent;
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-icon {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-item .bs-nav-icon {
   width: 1.5rem; /* 24px */
   height: 1.5rem;
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bs-nav-item {
+  html[data-bs-preset="handheld"] .bs-shell .bs-nav-item {
     min-height: 3rem; /* 48px */
   }
 
-  .bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-icon {
+  html[data-bs-preset="handheld"] .bs-shell .bs-nav-item .bs-nav-icon {
     width: 1.75rem; /* 28px */
     height: 1.75rem;
   }
@@ -105,7 +105,7 @@
 
 /* Labels are part of the dock, never a hover/focus reveal. The 1080p
    step raises them to 14px. */
-.bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-label {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-item .bs-nav-label {
   max-width: 6rem;
   opacity: 1;
   font-size: 0.75rem; /* 12px */
@@ -115,7 +115,7 @@
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bs-nav-item .bs-nav-label {
+  html[data-bs-preset="handheld"] .bs-shell .bs-nav-item .bs-nav-label {
     font-size: 0.875rem; /* 14px */
   }
 }
@@ -123,11 +123,11 @@
 /* `data-nav-labels="always"` (set by BigScreenNav for this preset)
    guarantees labels even if the user later switches nav visibility to
    compact. The second selector out-ranks the shell's compact collapse. */
-.bs-shell[data-layout="handheld"]
+html[data-bs-preset="handheld"] .bs-shell
   .bs-nav[data-nav-labels="always"]
   .bs-nav-item
   .bs-nav-label,
-.bs-shell[data-layout="handheld"][data-nav-mode="compact"]
+html[data-bs-preset="handheld"] .bs-shell[data-nav-mode="compact"]
   .bs-nav[data-nav-labels="always"]
   .bs-nav-item:not([data-active])
   .bs-nav-label {
@@ -135,18 +135,18 @@
   opacity: 1;
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-item[data-active] {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-item[data-active] {
   color: var(--bs-text);
   background: var(--bs-brand-soft);
   border-color: var(--bs-brand-line);
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-item[data-active] .bs-nav-label {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-item[data-active] .bs-nav-label {
   color: var(--bs-text);
   font-weight: var(--bs-weight-bold);
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-item[data-active]::after {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-item[data-active]::after {
   left: 42%;
   right: 42%;
   bottom: 0.2rem;
@@ -154,7 +154,7 @@
   background: var(--bs-selection);
 }
 
-.bs-shell[data-layout="handheld"] .bs-nav-dock-mark {
+html[data-bs-preset="handheld"] .bs-shell .bs-nav-dock-mark {
   display: none;
 }
 
@@ -162,39 +162,39 @@
    Touch targets — 44px at 800p, 48px from 1080p
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] .bst-btn,
-.bs-shell[data-layout="handheld"] .bstd-back,
-.bs-shell[data-layout="handheld"] .bsh-quick-tile,
-.bs-shell[data-layout="handheld"] .bst-filter-chip,
-.bs-shell[data-layout="handheld"] .bst-filter-option,
-.bs-shell[data-layout="handheld"] .bst-filter-search,
-.bs-shell[data-layout="handheld"] .setting-cycle-btn,
-.bs-shell[data-layout="handheld"] .bsh-lib-filters button,
-.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav-tab {
+html[data-bs-preset="handheld"] .bs-shell .bst-btn,
+html[data-bs-preset="handheld"] .bs-shell .bstd-back,
+html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile,
+html[data-bs-preset="handheld"] .bs-shell .bst-filter-chip,
+html[data-bs-preset="handheld"] .bs-shell .bst-filter-option,
+html[data-bs-preset="handheld"] .bs-shell .bst-filter-search,
+html[data-bs-preset="handheld"] .bs-shell .setting-cycle-btn,
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters button,
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs .bstd-nav-tab {
   min-height: 2.75rem; /* 44px */
 }
 
-.bs-shell[data-layout="handheld"] .bs-utility,
-.bs-shell[data-layout="handheld"] .bs-quick-close {
+html[data-bs-preset="handheld"] .bs-shell .bs-utility,
+html[data-bs-preset="handheld"] .bs-shell .bs-quick-close {
   min-width: 2.75rem;
   min-height: 2.75rem;
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bst-btn,
-  .bs-shell[data-layout="handheld"] .bstd-back,
-  .bs-shell[data-layout="handheld"] .bsh-quick-tile,
-  .bs-shell[data-layout="handheld"] .bst-filter-chip,
-  .bs-shell[data-layout="handheld"] .bst-filter-option,
-  .bs-shell[data-layout="handheld"] .bst-filter-search,
-  .bs-shell[data-layout="handheld"] .setting-cycle-btn,
-  .bs-shell[data-layout="handheld"] .bsh-lib-filters button,
-  .bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav-tab {
+  html[data-bs-preset="handheld"] .bs-shell .bst-btn,
+  html[data-bs-preset="handheld"] .bs-shell .bstd-back,
+  html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile,
+  html[data-bs-preset="handheld"] .bs-shell .bst-filter-chip,
+  html[data-bs-preset="handheld"] .bs-shell .bst-filter-option,
+  html[data-bs-preset="handheld"] .bs-shell .bst-filter-search,
+  html[data-bs-preset="handheld"] .bs-shell .setting-cycle-btn,
+  html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters button,
+  html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs .bstd-nav-tab {
     min-height: 3rem; /* 48px */
   }
 
-  .bs-shell[data-layout="handheld"] .bs-utility,
-  .bs-shell[data-layout="handheld"] .bs-quick-close {
+  html[data-bs-preset="handheld"] .bs-shell .bs-utility,
+  html[data-bs-preset="handheld"] .bs-shell .bs-quick-close {
     min-width: 3rem;
     min-height: 3rem;
   }
@@ -204,13 +204,13 @@
    Home — deck composition
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] .bsh-home {
+html[data-bs-preset="handheld"] .bs-shell .bsh-home {
   gap: var(--bs-space-3);
   padding: var(--bs-space-3) var(--bs-gutter) var(--bs-space-5);
   background: var(--bs-bg);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero {
   display: grid;
   grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
   grid-template-areas:
@@ -225,7 +225,7 @@
   background: var(--bs-surface-1);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-art {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-art {
   grid-area: art;
   align-self: center;
   aspect-ratio: 16 / 9;
@@ -234,16 +234,16 @@
   background: var(--bs-surface-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-art img,
-.bs-shell[data-layout="handheld"] .bsh-selected-art img,
-.bs-shell[data-layout="handheld"] .bsh-detail-art img {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-art img,
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-art img,
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-art img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-copy {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-copy {
   grid-area: copy;
   display: flex;
   flex-direction: column;
@@ -251,7 +251,7 @@
   min-width: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-copy h2 {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-copy h2 {
   margin: 0;
   font-size: var(--bs-title-sm);
   line-height: 1.1;
@@ -262,13 +262,13 @@
   overflow: hidden;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-meta,
-.bs-shell[data-layout="handheld"] .bsh-selected-meta {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-meta,
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-meta {
   color: var(--bs-text-dim);
   font-size: var(--bs-text-xs);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-copy p {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-copy p {
   margin: 0;
   color: var(--bs-text-dim);
   font-size: var(--bs-text-sm);
@@ -279,45 +279,45 @@
   overflow: hidden;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-actions {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-actions {
   grid-area: actions;
   min-width: 0;
 }
 
 /* The shared action pair keeps its gap but loses the hero margin. */
-.bs-shell[data-layout="handheld"] .bsh-hero-actions .bst-hero-actions {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-actions .bst-hero-actions {
   margin: 0;
   gap: var(--bs-space-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-hero-actions .bst-btn {
+html[data-bs-preset="handheld"] .bs-shell .bsh-hero-actions .bst-btn {
   padding: 0 var(--bs-space-4);
   font-size: var(--bs-text-sm);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-shelves {
+html[data-bs-preset="handheld"] .bs-shell .bsh-shelves {
   display: flex;
   flex-direction: column;
   gap: var(--bs-space-3);
   min-width: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-shelves .bst-shelf-track {
+html[data-bs-preset="handheld"] .bs-shell .bsh-shelves .bst-shelf-track {
   gap: var(--bs-card-gap);
   padding: 0.15rem 0.15rem 0.35rem;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-shelves .bst-tile[data-tile="wide"] {
+html[data-bs-preset="handheld"] .bs-shell .bsh-shelves .bst-tile[data-tile="wide"] {
   --bst-tile-w: clamp(11rem, 14vw, 16rem);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-quick {
+html[data-bs-preset="handheld"] .bs-shell .bsh-quick {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--bs-card-gap);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-quick-tile {
+html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -334,18 +334,18 @@
   cursor: pointer;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-quick-tile svg {
+html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile svg {
   width: 1.25rem;
   height: 1.25rem;
   color: var(--bs-brand-strong);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-quick-tile:hover {
+html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile:hover {
   background: var(--bs-surface-2);
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bsh-hero {
+  html[data-bs-preset="handheld"] .bs-shell .bsh-hero {
     grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
     padding: var(--bs-space-4);
   }
@@ -355,11 +355,11 @@
    Library — deck composition
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] .bsh-library {
+html[data-bs-preset="handheld"] .bs-shell .bsh-library {
   padding: 0 var(--bs-gutter) var(--bs-space-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-head {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -368,7 +368,7 @@
   padding: var(--bs-space-2) 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-head h1 {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-head h1 {
   margin: 0;
   min-width: 0;
   font-size: clamp(1.2rem, 1.6vw, 1.55rem);
@@ -379,13 +379,13 @@
   text-overflow: ellipsis;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-count {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-count {
   color: var(--bs-text-faint);
   font-size: var(--bs-text-xs);
   white-space: nowrap;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-filters {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters {
   display: flex;
   flex: 1;
   min-width: 0;
@@ -399,28 +399,28 @@
 /* 800p needs its own row: five filter buttons plus a title do not fit
    a 1280/1440 wide frame without shrinking the targets. */
 @media (max-width: 1599px) {
-  .bs-shell[data-layout="handheld"] .bsh-lib-filters {
+  html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters {
     flex: 1 1 100%;
     justify-content: flex-start;
   }
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-filters::-webkit-scrollbar {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters::-webkit-scrollbar {
   height: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-filters .bst-filters {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters .bst-filters {
   flex-wrap: nowrap;
   gap: var(--bs-space-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-lib-filters .bst-filter-chip {
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-filters .bst-filter-chip {
   padding: 0 var(--bs-space-3);
   white-space: nowrap;
 }
 
 /* Focused-card strip: art, title, actions on one line. */
-.bs-shell[data-layout="handheld"] .bsh-selected {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected {
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr) auto;
   align-items: center;
@@ -432,21 +432,21 @@
   background: var(--bs-surface-1);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-selected-art {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-art {
   aspect-ratio: 16 / 9;
   border-radius: var(--bs-radius-sm);
   overflow: hidden;
   background: var(--bs-surface-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-selected-copy {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-copy {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
   min-width: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-selected-copy h2 {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-copy h2 {
   margin: 0;
   font-size: var(--bs-text-md);
   line-height: 1.2;
@@ -455,18 +455,18 @@
   text-overflow: ellipsis;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-selected-actions {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-actions {
   display: flex;
   justify-content: flex-end;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-selected-actions .bst-hero-actions {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-actions .bst-hero-actions {
   margin: 0;
   gap: var(--bs-space-2);
   flex-wrap: nowrap;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-selected-actions .bst-btn {
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-actions .bst-btn {
   padding: 0 var(--bs-space-3);
   font-size: var(--bs-text-sm);
 }
@@ -474,24 +474,24 @@
 /* The scroll container (`.bst-grid-scroll`) carries `.bsh-grid`; the
    inner `.bst-grid` owns the columns. Three up at 800p so exactly two
    rows sit above the dock. */
-.bs-shell[data-layout="handheld"] .bsh-grid {
+html[data-bs-preset="handheld"] .bs-shell .bsh-grid {
   min-height: 0;
   padding-top: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-grid .bst-grid {
+html[data-bs-preset="handheld"] .bs-shell .bsh-grid .bst-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--bs-card-gap);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-grid .bst-tile {
+html[data-bs-preset="handheld"] .bs-shell .bsh-grid .bst-tile {
   width: 100%;
   border-radius: var(--bs-radius-md);
   aspect-ratio: 16 / 9;
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bsh-grid .bst-grid {
+  html[data-bs-preset="handheld"] .bs-shell .bsh-grid .bst-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
@@ -500,11 +500,11 @@
    Detail — deck composition
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] .bsh-detail {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail {
   padding: 0 var(--bs-gutter) var(--bs-space-3);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-head {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-head {
   display: grid;
   grid-template-columns: auto minmax(0, 9rem) minmax(0, 1fr);
   grid-template-areas: "back art copy";
@@ -513,12 +513,12 @@
   padding: var(--bs-space-2) 0 var(--bs-space-3);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-head > .bstd-back {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-head > .bstd-back {
   grid-area: back;
   align-self: start;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-art {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-art {
   grid-area: art;
   aspect-ratio: 16 / 9;
   border-radius: var(--bs-radius-md);
@@ -526,7 +526,7 @@
   background: var(--bs-surface-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-copy {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-copy {
   grid-area: copy;
   display: flex;
   flex-direction: column;
@@ -534,7 +534,7 @@
   min-width: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-copy h1 {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-copy h1 {
   margin: 0;
   font-size: var(--bs-title-md);
   line-height: 1.05;
@@ -545,7 +545,7 @@
   overflow: hidden;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-copy p {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-copy p {
   margin: 0;
   color: var(--bs-text-dim);
   font-size: var(--bs-text-sm);
@@ -556,32 +556,32 @@
   overflow: hidden;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-actions .bstd-actions {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-actions .bstd-actions {
   margin-top: var(--bs-space-2);
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-actions .bstd-actions::-webkit-scrollbar {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-actions .bstd-actions::-webkit-scrollbar {
   height: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-facts {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-facts {
   padding: var(--bs-space-2) 0;
   border-top: 1px solid var(--bs-border-soft);
   border-bottom: 1px solid var(--bs-border-soft);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-facts .bstd-facts {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-facts .bstd-facts {
   gap: var(--bs-space-5);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-tabs {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs {
   padding-top: var(--bs-space-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs .bstd-nav {
   position: static;
   justify-content: flex-start;
   padding: 0 0 var(--bs-space-2);
@@ -594,26 +594,26 @@
   scrollbar-width: none;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav::-webkit-scrollbar {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs .bstd-nav::-webkit-scrollbar {
   height: 0;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav[data-variant="segments"] {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs .bstd-nav[data-variant="segments"] {
   padding: 0 0 var(--bs-space-2);
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-tabs .bstd-nav-tab {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs .bstd-nav-tab {
   padding: 0 var(--bs-space-3);
   white-space: nowrap;
 }
 
-.bs-shell[data-layout="handheld"] .bsh-detail-panels {
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-panels {
   min-height: 0;
   padding-top: var(--bs-space-3);
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bsh-detail-head {
+  html[data-bs-preset="handheld"] .bs-shell .bsh-detail-head {
     grid-template-columns: auto minmax(0, 13rem) minmax(0, 1fr);
   }
 }
@@ -622,18 +622,18 @@
    Cards — landscape tiles, flat hover, strong focus
    ============================================================ */
 
-.bs-shell[data-layout="handheld"] .bst-tile {
+html[data-bs-preset="handheld"] .bs-shell .bst-tile {
   border-radius: var(--bs-radius-md);
   aspect-ratio: 16 / 9;
   transform: none;
 }
 
-.bs-shell[data-layout="handheld"] .bst-tile:hover {
+html[data-bs-preset="handheld"] .bs-shell .bst-tile:hover {
   transform: none;
 }
 
-.bs-shell[data-layout="handheld"] .bst-tile[data-focused="true"],
-.bs-shell[data-layout="handheld"] .bst-tile:focus-visible {
+html[data-bs-preset="handheld"] .bs-shell .bst-tile[data-focused="true"],
+html[data-bs-preset="handheld"] .bs-shell .bst-tile:focus-visible {
   outline: 3px solid var(--bs-accent);
   outline-offset: 2px;
   box-shadow: var(--bs-focus-glow);
@@ -643,10 +643,10 @@
 
 /* Touch screens get no mouse-only lift or elevation. */
 @media (hover: none) {
-  .bs-shell[data-layout="handheld"] .bst-tile:hover,
-  .bs-shell[data-layout="handheld"] .bigscreen-game-card:hover,
-  .bs-shell[data-layout="handheld"] .bsh-quick-tile:hover,
-  .bs-shell[data-layout="handheld"] .bigscreen-system-tile:hover {
+  html[data-bs-preset="handheld"] .bs-shell .bst-tile:hover,
+  html[data-bs-preset="handheld"] .bs-shell .bigscreen-game-card:hover,
+  html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile:hover,
+  html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-tile:hover {
     transform: none;
     box-shadow: none;
   }
@@ -658,33 +658,33 @@
 
 /* Action rows and card copy that the TV shell reveals on hover stay
    visible at rest on the Deck. */
-.bs-shell[data-layout="handheld"] .bst-hero-actions,
-.bs-shell[data-layout="handheld"] .bstd-actions,
-.bs-shell[data-layout="handheld"] .bigscreen-game-card-body,
-.bs-shell[data-layout="handheld"] .bigscreen-store-card-rating {
+html[data-bs-preset="handheld"] .bs-shell .bst-hero-actions,
+html[data-bs-preset="handheld"] .bs-shell .bstd-actions,
+html[data-bs-preset="handheld"] .bs-shell .bigscreen-game-card-body,
+html[data-bs-preset="handheld"] .bs-shell .bigscreen-store-card-rating {
   opacity: 1;
 }
 
 /* List and setting rows grow to a 44px finger target. */
-.bs-shell[data-layout="handheld"] .bigscreen-system-menu-item,
-.bs-shell[data-layout="handheld"] .bigscreen-system-tile,
-.bs-shell[data-layout="handheld"] .bigscreen-system-section-view .setting-cycle-btn,
-.bs-shell[data-layout="handheld"] .system-setting-row {
+html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-menu-item,
+html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-tile,
+html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-section-view .setting-cycle-btn,
+html[data-bs-preset="handheld"] .bs-shell .system-setting-row {
   min-height: 2.75rem;
 }
 
-.bs-shell[data-layout="handheld"] .bigscreen-system-menu-item {
+html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-menu-item {
   padding: var(--bs-space-2) var(--bs-space-3);
 }
 
-.bs-shell[data-layout="handheld"] .system-setting-row {
+html[data-bs-preset="handheld"] .bs-shell .system-setting-row {
   padding: var(--bs-space-3) var(--bs-space-4);
 }
 
 @media (min-width: 1600px) {
-  .bs-shell[data-layout="handheld"] .bigscreen-system-menu-item,
-  .bs-shell[data-layout="handheld"] .bigscreen-system-tile,
-  .bs-shell[data-layout="handheld"] .system-setting-row {
+  html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-menu-item,
+  html[data-bs-preset="handheld"] .bs-shell .bigscreen-system-tile,
+  html[data-bs-preset="handheld"] .bs-shell .system-setting-row {
     min-height: 3rem;
   }
 }
@@ -956,11 +956,11 @@
    ============================================================ */
 
 @media (prefers-reduced-motion: reduce) {
-  .bs-shell[data-layout="handheld"] .bst-tile,
-  .bs-shell[data-layout="handheld"] .bst-tile-art-static,
-  .bs-shell[data-layout="handheld"] .bst-tile-art-animated,
-  .bs-shell[data-layout="handheld"] .bsh-quick-tile,
-  .bs-shell[data-layout="handheld"] .bsh-hero-art img,
+  html[data-bs-preset="handheld"] .bs-shell .bst-tile,
+  html[data-bs-preset="handheld"] .bs-shell .bst-tile-art-static,
+  html[data-bs-preset="handheld"] .bs-shell .bst-tile-art-animated,
+  html[data-bs-preset="handheld"] .bs-shell .bsh-quick-tile,
+  html[data-bs-preset="handheld"] .bs-shell .bsh-hero-art img,
   [data-bigscreen-perf="low"] .bs-nav,
   [data-bigscreen-perf="low"] .bs-topbar {
     transition: none;

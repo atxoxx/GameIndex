@@ -3434,25 +3434,25 @@
 
 /* ── Preset density ─────────────────────────────────────────── */
 
-.bs-shell[data-preset="steam"] .bigscreen-friends-tab-region .bigscreen-tab-panel {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-friends-tab-region .bigscreen-tab-panel {
   padding-top: var(--bs-space-3);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-social-card,
-.bs-shell[data-preset="steam"] .bigscreen-session-row {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-social-card,
+html[data-bs-preset="steam"] .bs-shell .bigscreen-session-row {
   padding: var(--bs-space-3) var(--bs-space-4);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-friends .bigscreen-friend-card {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-friends .bigscreen-friend-card {
   padding: var(--bs-space-3);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-friends .bigscreen-friend-card .bigscreen-friend-avatar {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-friends .bigscreen-friend-card .bigscreen-friend-avatar {
   width: 2.8rem;
   height: 2.8rem;
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-friends .bigscreen-friend-online-dot {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-friends .bigscreen-friend-online-dot {
   top: calc(var(--bs-space-3) + 2.45rem);
   left: calc(var(--bs-space-3) + 2.45rem);
 }

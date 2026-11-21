@@ -329,13 +329,13 @@
    bar stays quiet at rest and expands when focus enters it. The
    PlayStation hub is text-only — hiding its labels would erase the
    nav — so it keeps them. */
-.bs-shell:not([data-preset="playstation"])[data-nav-mode="compact"]:not([data-nav-engaged]) .bs-nav-item:not([data-active]) .bs-nav-label {
+html:not([data-bs-preset="playstation"]) .bs-shell[data-nav-mode="compact"]:not([data-nav-engaged]) .bs-nav-item:not([data-active]) .bs-nav-label {
   max-width: 0;
   opacity: 0;
 }
 
 /* Hovering an item peeks its label back without expanding the bar. */
-.bs-shell:not([data-preset="playstation"])[data-nav-mode="compact"] .bs-nav-item:hover .bs-nav-label {
+html:not([data-bs-preset="playstation"]) .bs-shell[data-nav-mode="compact"] .bs-nav-item:hover .bs-nav-label {
   max-width: 14rem;
   opacity: 1;
 }

@@ -11,7 +11,7 @@ import { useFocusable } from "../../hooks/useFocusable";
 import { useGames } from "../../context/GameContext";
 import { useWishlistContext } from "../../context/WishlistContext";
 import { useActivity } from "../../context/ActivityContext";
-import { DISCOVER_AREAS } from "../../bigscreen/registry";
+import { DISCOVER_AREAS } from "../../bigscreen/sections";
 
 function DiscoverCard({
   path,

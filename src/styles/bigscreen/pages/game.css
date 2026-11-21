@@ -1182,15 +1182,15 @@
 /* ── Presets ───────────────────────────────────────────────── */
 
 /* Xbox — copy hugs the left edge, art bleeds off to the right. */
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero {
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero {
   min-height: clamp(14rem, 32vh, 21rem);
 }
 
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-main {
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-main {
   max-width: 58%;
 }
 
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-mask {
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-mask {
   background:
     linear-gradient(
       90deg,
@@ -1207,22 +1207,22 @@
     );
 }
 
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-bg-video video,
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-bg-cycle img,
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-bg-animated img {
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-bg-video video,
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-bg-cycle img,
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-bg-animated img {
   object-position: 74% center;
 }
 
-.bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-bg-static {
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-bg-static {
   background-position: 74% center;
 }
 
 /* PlayStation — centred logo and meta, radial cinematic scrim. */
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero {
   min-height: clamp(17rem, 40vh, 27rem);
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-content {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-content {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
@@ -1230,36 +1230,36 @@
   text-align: center;
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-main {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-main {
   flex: 0 0 auto;
   align-items: center;
   width: 100%;
   max-width: 56rem;
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-info {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-info {
   align-items: center;
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-logo {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-logo {
   max-width: min(30rem, 100%);
   max-height: clamp(4rem, 10vh, 7rem);
   object-position: center;
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-subtitle-row,
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-meta-strip,
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-meta-strip-inline,
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-actions {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-subtitle-row,
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-meta-strip,
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-meta-strip-inline,
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-actions {
   justify-content: center;
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-facts {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-facts {
   align-self: center;
   justify-content: center;
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-hero-mask {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-hero-mask {
   background:
     radial-gradient(
       ellipse 110% 80% at 50% 42%,
@@ -1275,21 +1275,21 @@
     );
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-overview-layout {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-overview-layout {
   grid-template-columns: minmax(0, 1fr) minmax(21rem, 26rem);
   gap: var(--bs-space-6);
 }
 
-.bs-shell[data-preset="playstation"] .bigscreen-gamepage-2col {
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-gamepage-2col {
   gap: var(--bs-space-6);
 }
 
 /* PlayStation runs a wider card rhythm: the media strip follows it. */
-.bs-shell[data-preset="playstation"]
+html[data-bs-preset="playstation"] .bs-shell
   .bigscreen-gamepage
   .bigscreen-rail-scroller
   .screenshot-item,
-.bs-shell[data-preset="playstation"]
+html[data-bs-preset="playstation"] .bs-shell
   .bigscreen-gamepage
   .bigscreen-rail-scroller
   .video-selector-btn {
@@ -1297,33 +1297,33 @@
 }
 
 /* Steam — compact hero over denser blocks. */
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero {
   min-height: clamp(9rem, 21vh, 13rem);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-content {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-content {
   gap: var(--bs-space-4);
   padding-top: calc(var(--bs-space-7) + var(--bs-space-2));
   padding-bottom: var(--bs-space-3);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-logo {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-logo {
   max-width: min(18rem, 100%);
   max-height: clamp(2.4rem, 5.5vh, 3.6rem);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-title {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-title {
   font-size: var(--bs-title-md);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-subtitle {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-subtitle {
   font-size: var(--bs-text-sm);
 }
 
 /* Compact chrome: the back chip collapses to its glyph so it cannot
    crowd the shorter band. Both pages label the button for a11y. */
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-back,
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-back {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-back,
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-back {
   top: var(--bs-space-2);
   width: 2.3rem;
   min-height: 2.3rem;
@@ -1331,66 +1331,66 @@
   padding: var(--bs-space-1);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-back span,
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-back span {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-back span,
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-back span {
   display: none;
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-hero-facts {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-hero-facts {
   display: none;
 }
 
-.bs-shell[data-preset="steam"]
+html[data-bs-preset="steam"] .bs-shell
   .bigscreen-gamepage-hero-actions
   .bigscreen-details-btn[data-primary-action="true"] {
   padding: var(--bs-space-2) var(--bs-space-5);
   font-size: var(--bs-text-md);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage .bigscreen-tab-panel {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage .bigscreen-tab-panel {
   padding-top: var(--bs-space-4);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-overview,
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-media,
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-specs,
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-more,
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-overview-layout,
-.bs-shell[data-preset="steam"] .bigscreen-gamepage-overview-prose {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-overview,
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-media,
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-specs,
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-more,
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-overview-layout,
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage-overview-prose {
   gap: var(--bs-space-3);
 }
 
-.bs-shell[data-preset="steam"] .bigscreen-gamepage .game-section {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-gamepage .game-section {
   padding: var(--bs-space-3) var(--bs-space-4);
 }
 
 /* Switch — short band, flat surfaces. */
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero {
   min-height: clamp(9rem, 20vh, 12rem);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-content {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-content {
   padding-top: calc(var(--bs-space-6) + var(--bs-space-4));
   padding-bottom: var(--bs-space-3);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-logo {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-logo {
   max-height: clamp(2.4rem, 5vh, 3.2rem);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-title {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-title {
   font-size: var(--bs-title-md);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-facts {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-facts {
   display: none;
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-tint {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-tint {
   display: none;
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage-hero-mask {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage-hero-mask {
   background:
     linear-gradient(
       90deg,
@@ -1401,9 +1401,9 @@
     linear-gradient(0deg, var(--bs-bg) 0%, transparent 62%);
 }
 
-.bs-shell[data-preset="switch"] .bigscreen-gamepage .game-section,
-.bs-shell[data-preset="switch"] .bigscreen-rail-card,
-.bs-shell[data-preset="switch"] .bigscreen-rail-stat {
+html[data-bs-preset="switch"] .bs-shell .bigscreen-gamepage .game-section,
+html[data-bs-preset="switch"] .bs-shell .bigscreen-rail-card,
+html[data-bs-preset="switch"] .bs-shell .bigscreen-rail-stat {
   background: var(--bs-surface-solid);
   box-shadow: none;
   backdrop-filter: none;
@@ -1419,7 +1419,7 @@
     display: none;
   }
 
-  .bs-shell[data-preset="xbox"] .bigscreen-gamepage-hero-main {
+  html[data-bs-preset="xbox"] .bs-shell .bigscreen-gamepage-hero-main {
     max-width: none;
   }
 }

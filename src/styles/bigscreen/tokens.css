@@ -229,7 +229,7 @@
    Colour lives in the palette blocks above; these blocks only size
    things and set how fast they move. */
 
-:where([data-bs-preset="xbox"], [data-preset="xbox"]) {
+[data-bs-preset="xbox"] {
   --bs-topbar-h: 4rem;
   --bs-nav-h: 4.9rem;
   --bs-card-aspect: 16 / 9;
@@ -244,7 +244,7 @@
   --bs-ease: cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 
-:where([data-bs-preset="steam"], [data-preset="steam"]) {
+[data-bs-preset="steam"] {
   --bs-topbar-h: 3.4rem;
   --bs-nav-h: 0rem;
   --bs-rail-w: 15rem;
@@ -259,7 +259,7 @@
   --bs-dur: 160ms;
 }
 
-:where([data-bs-preset="playstation"], [data-preset="playstation"]) {
+[data-bs-preset="playstation"] {
   --bs-topbar-h: 3.6rem;
   --bs-nav-h: 3.9rem;
   /* Square tiles on the home row; pages that need a wider card
@@ -276,7 +276,7 @@
   --bs-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
-:where([data-bs-preset="switch"], [data-preset="switch"]) {
+[data-bs-preset="switch"] {
   --bs-topbar-h: 3.6rem;
   --bs-nav-h: 5.1rem;
   --bs-card-aspect: 1 / 1;
@@ -295,7 +295,7 @@
   --bs-safe-bottom: calc(var(--bs-footer-h) + 4.4rem);
 }
 
-:where([data-bs-preset="gameindex"], [data-preset="gameindex"]) {
+[data-bs-preset="gameindex"] {
   --bs-topbar-h: 4.1rem;
   --bs-nav-h: 4.4rem;
   --bs-card-aspect: 2 / 3;

@@ -986,22 +986,22 @@ p.bigscreen-news-reader-copy {
 
 /* Switch runs a tile-first home; Discover follows with squarer, smaller
    hub cards so all three areas fit above the fold. */
-.bs-shell[data-preset="switch"] .bs-discover-grid {
+html[data-bs-preset="switch"] .bs-shell .bs-discover-grid {
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
 }
 
-.bs-shell[data-preset="switch"] .bs-discover-card {
+html[data-bs-preset="switch"] .bs-shell .bs-discover-card {
   min-height: 14rem;
 }
 
 /* PlayStation is the airiest preset: bigger hub type, roomier cards. */
-.bs-shell[data-preset="playstation"] .bs-discover-card {
+html[data-bs-preset="playstation"] .bs-shell .bs-discover-card {
   min-height: 19rem;
   padding: var(--bs-space-6);
 }
 
 /* Steam's compact type ladder would otherwise wrap the reader title. */
-.bs-shell[data-preset="steam"] .bigscreen-news-reader-title {
+html[data-bs-preset="steam"] .bs-shell .bigscreen-news-reader-title {
   font-size: var(--bs-text-lg);
 }
 

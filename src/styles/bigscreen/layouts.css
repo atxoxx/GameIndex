@@ -2,7 +2,7 @@
    Big Screen — interface layouts (chrome, shared, home)
    ============================================================
    Five interfaces, one shell. Everything here is scoped to
-   [data-layout] on .bs-shell (chrome) or on the page root
+   `<html data-bs-preset>` (chrome) or on the page root
    (composition), so the desktop UI and the legacy preset rules
    cannot leak in.
 
@@ -1142,26 +1142,26 @@
     "footer";
 }
 
-.bs-shell[data-layout="switch"] {
+html[data-bs-preset="switch"] .bs-shell {
   --bs-safe-top: calc(var(--bs-topbar-h) + 0.5rem);
   --bs-safe-bottom: calc(var(--bs-footer-h) + var(--bs-nav-h) + 0.5rem);
 }
 
-.bs-shell[data-layout="switch"] .bs-nav {
+html[data-bs-preset="switch"] .bs-shell .bs-nav {
   background: color-mix(in srgb, var(--bs-bg) 96%, var(--bs-text) 4%);
   border-top: 1px solid var(--bs-border);
   padding: 0.45rem var(--bs-gutter);
   justify-content: center;
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-track {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-track {
   justify-content: center;
   overflow: visible;
   gap: 0.5rem;
   padding: 0.2rem;
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-item {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-item {
   width: auto;
   flex-direction: column;
   gap: 0.15rem;
@@ -1173,12 +1173,12 @@
   border: 2px solid transparent;
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-item .bs-nav-icon {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-item .bs-nav-icon {
   width: 1.35rem;
   height: 1.35rem;
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-label {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-label {
   position: static;
   transform: none;
   top: auto;
@@ -1190,23 +1190,23 @@
   color: var(--bs-text-dim);
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-item[data-active] {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-item[data-active] {
   background: transparent;
   border-color: var(--bs-brand);
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-item[data-active]::after {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-item[data-active]::after {
   display: none;
 }
 
-.bs-shell[data-layout="switch"] .bs-nav-dock-mark {
+html[data-bs-preset="switch"] .bs-shell .bs-nav-dock-mark {
   display: none;
 }
 
 /* PlayStation hub row. The old preset stacked the chrome inside the
    content area; the new layout keeps the shell's normal four-row grid so
    pages never slide underneath the bar. */
-.bs-shell[data-layout="playstation"] {
+html[data-bs-preset="playstation"] .bs-shell {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   grid-template-areas:
@@ -1216,13 +1216,13 @@
     "footer";
 }
 
-.bs-shell[data-layout="playstation"] .bs-topbar {
+html[data-bs-preset="playstation"] .bs-shell .bs-topbar {
   grid-area: top;
   align-self: stretch;
   width: auto;
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav {
   grid-area: nav;
   align-self: stretch;
   height: auto;
@@ -1233,19 +1233,19 @@
   min-height: calc(var(--bs-nav-h) - 0.4rem);
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-icon {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-icon {
   display: grid;
   width: 1.15rem;
   height: 1.15rem;
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-track {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-track {
   justify-content: center;
   gap: 1.1rem;
   max-width: 62rem;
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-item {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-item {
   flex-direction: column;
   gap: 0.2rem;
   min-width: 4.4rem;
@@ -1254,23 +1254,23 @@
   border-color: transparent;
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-label {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-label {
   font-size: 0.66rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--bs-text-faint);
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-item[data-active] {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-item[data-active] {
   background: transparent;
   border-color: transparent;
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-item[data-active] .bs-nav-label {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-item[data-active] .bs-nav-label {
   color: var(--bs-text);
 }
 
-.bs-shell[data-layout="playstation"] .bs-nav-item[data-active]::after {
+html[data-bs-preset="playstation"] .bs-shell .bs-nav-item[data-active]::after {
   left: 30%;
   right: 30%;
   bottom: -0.25rem;
@@ -1278,24 +1278,24 @@
   background: var(--bs-brand-strong);
 }
 
-.bs-shell[data-layout="playstation"] .bs-topbar {
+html[data-bs-preset="playstation"] .bs-shell .bs-topbar {
   border-bottom: 0;
   justify-content: flex-end;
 }
 
-.bs-shell[data-layout="playstation"] .bs-brand {
+html[data-bs-preset="playstation"] .bs-shell .bs-brand {
   visibility: hidden;
   width: 0;
 }
 
 /* GameIndex glass strip */
-.bs-shell[data-layout="gameindex"] .bs-nav {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav {
   background: transparent;
   border-bottom: 0;
   min-height: calc(var(--bs-nav-h) - 0.6rem);
 }
 
-.bs-shell[data-layout="gameindex"] .bs-nav-track {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav-track {
   width: auto;
   margin: 0 auto;
   padding: 0.35rem 0.5rem;
@@ -1306,28 +1306,28 @@
   gap: 0.15rem;
 }
 
-.bs-shell[data-layout="gameindex"] .bs-nav-item {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav-item {
   border-radius: var(--bs-radius-pill);
   padding: 0.4rem 0.8rem;
   min-height: 2.35rem;
 }
 
-.bs-shell[data-layout="gameindex"] .bs-nav-icon {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav-icon {
   width: 1rem;
   height: 1rem;
   color: var(--bs-brand-strong, var(--bs-accent));
 }
 
-.bs-shell[data-layout="gameindex"] .bs-nav-label {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav-label {
   font-size: var(--bs-text-sm);
 }
 
-.bs-shell[data-layout="gameindex"] .bs-nav-item[data-active] {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav-item[data-active] {
   background: var(--bs-surface-2);
   border-color: var(--bs-border);
 }
 
-.bs-shell[data-layout="gameindex"] .bs-nav-item[data-active]::after {
+html[data-bs-preset="gameindex"] .bs-shell .bs-nav-item[data-active]::after {
   left: 28%;
   right: 28%;
   bottom: -0.1rem;
@@ -1336,7 +1336,7 @@
 }
 
 /* Steam rail brand block */
-.bs-shell[data-layout="steam"] .bs-nav-brand {
+html[data-bs-preset="steam"] .bs-shell .bs-nav-brand {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1346,28 +1346,28 @@
   letter-spacing: 0.02em;
 }
 
-.bs-shell[data-layout="steam"] .bs-brand-mark {
+html[data-bs-preset="steam"] .bs-shell .bs-brand-mark {
   width: 1.3rem;
   height: 1.3rem;
   color: var(--bs-brand-strong);
 }
 
-.bs-shell[data-layout="steam"] .bs-topbar .bs-brand {
+html[data-bs-preset="steam"] .bs-shell .bs-topbar .bs-brand {
   visibility: hidden;
   width: 0;
   overflow: hidden;
 }
 
-.bs-shell[data-layout="steam"] .bs-nav-track {
+html[data-bs-preset="steam"] .bs-shell .bs-nav-track {
   padding-bottom: 1rem;
 }
 
 /* Xbox tiles already styled by presets; add dock alignment */
-.bs-shell[data-layout="xbox"] .bs-nav-track {
+html[data-bs-preset="xbox"] .bs-shell .bs-nav-track {
   gap: 0.45rem;
 }
 
-.bs-shell[data-layout="xbox"] .bs-nav-item {
+html[data-bs-preset="xbox"] .bs-shell .bs-nav-item {
   min-width: 7.4rem;
   min-height: 3.2rem;
   border-radius: 0.3rem;
@@ -1376,7 +1376,7 @@
 /* Old preset chrome floated the Switch utilities over the bottom edge.
    The bottom dock now owns that space: pin the cluster back into the
    top bar and give the clock its normal inline slot. */
-.bs-shell[data-layout="switch"] .bs-utilities {
+html[data-bs-preset="switch"] .bs-shell .bs-utilities {
   position: static;
   inset: auto;
   margin-left: auto;
@@ -1386,19 +1386,19 @@
   background: transparent;
 }
 
-.bs-shell[data-layout="switch"] .bs-clock {
+html[data-bs-preset="switch"] .bs-shell .bs-clock {
   position: static;
   inset: auto;
   padding: 0;
   color: var(--bs-text-dim);
 }
 
-.bs-shell[data-layout="switch"] .bs-footer {
+html[data-bs-preset="switch"] .bs-shell .bs-footer {
   display: flex;
 }
 
 /* Switch footer is redundant with the dock: keep the legend compact */
-.bs-shell[data-layout="switch"] .bs-footer {
+html[data-bs-preset="switch"] .bs-shell .bs-footer {
   min-height: calc(var(--bs-footer-h) - 0.4rem);
   font-size: 0.9em;
 }

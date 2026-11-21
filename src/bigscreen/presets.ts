@@ -3,29 +3,36 @@
 // A layout is not a skin: it selects a whole composition - the chrome
 // paradigm, the home page, the library, the game detail page, the card
 // geometry and the motion budget. Everything it changes is expressed as
-// data attributes on the shell root (`data-layout`, plus the legacy
-// `data-preset` alias) and consumed by the layout compositions under
-// `components/bigscreen/layouts/`. Components read the structured
+// data attributes on <html> (`data-bs-preset`, mirrored once by
+// BigScreenPrefsContext) and consumed by the layout compositions under
+// `components/bigscreen/layouts/`, which keep `data-layout` only for
+// genuine per-composition overrides. Components read the structured
 // traits from here instead of hardcoding a look.
 //
-// Adding a layout means: one entry in LAYOUTS, one `[data-layout]`
-// block in the layout stylesheet, one composition set under
-// `components/bigscreen/layouts/`, and new i18n keys in all six
-// locales.
+// PRESETS is the single source of truth: the id union is derived from it,
+// so adding a layout means one entry here, one `[data-bs-preset]` block
+// in the layout stylesheet, one composition set under
+// `components/bigscreen/layouts/`, and new i18n keys in all six locales.
 
-export type BigScreenPresetId =
-  | "gameindex"
-  | "xbox"
-  | "steam"
-  | "playstation"
-  | "switch"
-  | "handheld";
-
-/** Backwards-compatible alias so persisted "classic" keeps working. */
-export const LEGACY_PRESET_ALIASES: Record<string, BigScreenPresetId> = {
-  classic: "gameindex",
-  gameindex: "gameindex",
-};
+/** The id shape used while the literal table is checked. Consumers use the
+ *  derived `BigScreenPresetId` union via `ResolvedPreset`. */
+export interface BigScreenPreset<Id extends string = string> {
+  id: Id;
+  /** i18n key for the layout name. */
+  labelKey: string;
+  /** i18n key for the one-line description in the picker. */
+  blurbKey: string;
+  nav: NavParadigm;
+  home: HomeParadigm;
+  library: LibraryParadigm;
+  detail: DetailParadigm;
+  cardShape: CardShape;
+  motion: MotionBudget;
+  /** Whether the nav sits above the content, beside it, or below it. */
+  placement: "top" | "side" | "bottom";
+  /** Nav visibility the layout ships with. */
+  navVisibility: NavVisibility;
+}
 
 /** Where the section navigation lives and how it is drawn. */
 export type NavParadigm =
@@ -74,25 +81,7 @@ export type MotionBudget = "cinematic" | "subtle" | "flat";
 /** Default section-navigation visibility. */
 export type NavVisibility = "always" | "compact" | "auto";
 
-export interface BigScreenPreset {
-  id: BigScreenPresetId;
-  /** i18n key for the layout name. */
-  labelKey: string;
-  /** i18n key for the one-line description in the picker. */
-  blurbKey: string;
-  nav: NavParadigm;
-  home: HomeParadigm;
-  library: LibraryParadigm;
-  detail: DetailParadigm;
-  cardShape: CardShape;
-  motion: MotionBudget;
-  /** Whether the nav sits above the content, beside it, or below it. */
-  placement: "top" | "side" | "bottom";
-  /** Nav visibility the layout ships with. */
-  navVisibility: NavVisibility;
-}
-
-export const PRESETS: readonly BigScreenPreset[] = [
+export const PRESETS = [
   {
     id: "gameindex",
     labelKey: "bigscreen.presets.gameindex",
@@ -171,7 +160,19 @@ export const PRESETS: readonly BigScreenPreset[] = [
     placement: "bottom",
     navVisibility: "always",
   },
-] as const;
+] as const satisfies readonly BigScreenPreset[];
+
+/** Every valid preset id, derived from the one preset table. */
+export type BigScreenPresetId = (typeof PRESETS)[number]["id"];
+
+/** A resolved preset: the shape with the closed, derived id type. */
+export type ResolvedPreset = BigScreenPreset<BigScreenPresetId>;
+
+/** Backwards-compatible alias so persisted "classic" keeps working. */
+export const LEGACY_PRESET_ALIASES: Record<string, BigScreenPresetId> = {
+  classic: "gameindex",
+  gameindex: "gameindex",
+};
 
 /** Layout used by a fresh install and by unknown persisted values. */
 export const DEFAULT_PRESET: BigScreenPresetId = "gameindex";
@@ -181,7 +182,9 @@ export const PRESET_CYCLE: readonly BigScreenPresetId[] = PRESETS.map(
   (preset) => preset.id,
 );
 
-const PRESET_BY_ID = new Map(PRESETS.map((preset) => [preset.id, preset]));
+const PRESET_BY_ID = new Map<BigScreenPresetId, ResolvedPreset>(
+  PRESETS.map((preset) => [preset.id, preset]),
+);
 
 export function isPresetId(value: unknown): value is BigScreenPresetId {
   return typeof value === "string" && PRESET_BY_ID.has(value as BigScreenPresetId);
@@ -195,7 +198,7 @@ export function coercePreset(value: unknown): BigScreenPresetId {
   return isPresetId(value) ? value : DEFAULT_PRESET;
 }
 
-export function getPreset(id: BigScreenPresetId): BigScreenPreset {
+export function getPreset(id: BigScreenPresetId): ResolvedPreset {
   return PRESET_BY_ID.get(id) ?? PRESET_BY_ID.get(DEFAULT_PRESET)!;
 }
 
