@@ -22,6 +22,7 @@ import { startDiscordPresence } from "./features/discord/presence";
 import { installSmokeTest } from "./smoke";
 import { installMemoryFlags } from "./lib/memoryFlags";
 import { installSystemMemoryHooks } from "./lib/memoryPurge";
+import { flushCacheSync } from "./features/metadata/cache";
 
 /** Must run before the app is ready. */
 // Cloudflare Turnstile (GOG/itch logins) rejects Electron's default UA token
@@ -88,6 +89,13 @@ app.on("before-quit", () => {
   markQuitting();
   allowMainWindowClose();
   shutdownTelemetry();
+  // Metadata writes are debounced/async; persist what is still pending so a
+  // quit does not drop the last player counts or artwork lookups.
+  try {
+    flushCacheSync();
+  } catch (error) {
+    console.warn("[main] metadata cache flush failed:", error);
+  }
 });
 
 app.on("window-all-closed", () => {

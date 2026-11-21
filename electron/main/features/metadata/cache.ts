@@ -6,15 +6,29 @@
  * two-tier cache:
  *
  *   memory  -> survives until the process exits, avoids disk I/O per call
- *   disk    -> `<userData>/cache/metadata/<namespace>.json`, survives restarts
+ *   disk    -> `cache/metadata/<namespace>/<sha256(key)>.json`, one entry per
+ *              file so a write never rewrites (or even reads) the namespace
  *
  * Values are stored with the wall-clock time they were written and are only
  * served while younger than their namespace TTL. A `null` value is a cached
  * negative ("provider says this game has no art"), which matters just as much
  * as a hit: without it a grid of unmatched cards would re-query on every
  * paint.
+ *
+ * Why per-key files: the `steam` namespace reaches ~4000 appdetails payloads
+ * (~1 KB each). The previous layout rewrote the whole namespace JSON
+ * synchronously on every `cacheSet`, including the 60-second player-count
+ * heartbeat, which blocked the Electron main thread and re-read the file
+ * whenever providers alternated namespaces. Now a write only touches memory;
+ * dirty keys are coalesced and flushed to their own small files after a short
+ * debounce, with async I/O. `flushCacheSync` covers the quit path.
+ *
+ * The previous `<namespace>.json` file is migrated once, on first access, into
+ * per-key files (see `ensureLoaded`).
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 
 import { cachePath } from "../../lib/paths";
@@ -24,48 +38,229 @@ interface Envelope {
   value: unknown;
 }
 
-const memory = new Map<string, Envelope>();
+/** Same intent as before: keep the on-disk namespace bounded. */
 const MAX_DISK_ENTRIES = 4000;
+/** Debounce for a dirty key -> file write. Short enough to survive a crash. */
+const FLUSH_DELAY_MS = 300;
+/** Prune the directory at most once every N flushes (and once after migration). */
+const PRUNE_EVERY_FLUSHES = 64;
+/** Per flush, how many files may be written in parallel. */
+const WRITE_CONCURRENCY = 32;
+/** Memory is a cross-namespace LRU-ish bound, unchanged from the old cache. */
+const MAX_MEMORY_ENTRIES = 8000;
 
-function diskFile(namespace: string): string {
+interface PendingWrite {
+  /** `null` means "delete this entry's file". */
+  envelope: Envelope | null;
+  /** Bumped on every write; lets an in-flight flush detect it was superseded. */
+  gen: number;
+}
+
+interface NamespaceState {
+  /** Legacy migration has been considered (even when there was no old file). */
+  loaded: boolean;
+  /** Renamed legacy file kept until its split has been persisted. */
+  migrationStaging: string | null;
+  dirty: Map<string, PendingWrite>;
+  generation: Map<string, number>;
+  timer: ReturnType<typeof setTimeout> | null;
+  flushing: Promise<void> | null;
+  flushQueued: boolean;
+  flushesSincePrune: number;
+  prunedOnce: boolean;
+  pruning: boolean;
+}
+
+const memory = new Map<string, Envelope>();
+const states = new Map<string, NamespaceState>();
+
+/**
+ * Incremented by `flushCacheSync`. An async flush that saw an older epoch
+ * aborts before renaming/deleting, so a slow write can never overwrite the
+ * synchronous quit flush.
+ */
+let flushEpoch = 0;
+
+function stateFor(namespace: string): NamespaceState {
+  let state = states.get(namespace);
+  if (!state) {
+    state = {
+      loaded: false,
+      migrationStaging: null,
+      dirty: new Map(),
+      generation: new Map(),
+      timer: null,
+      flushing: null,
+      flushQueued: false,
+      flushesSincePrune: 0,
+      prunedOnce: false,
+      pruning: false,
+    };
+    states.set(namespace, state);
+  }
+  return state;
+}
+
+function namespaceDir(namespace: string): string {
+  return cachePath("metadata", namespace);
+}
+
+function legacyFile(namespace: string): string {
   return cachePath("metadata", `${namespace}.json`);
 }
 
-let loadedNamespace: string | null = null;
-let disk: Record<string, Envelope> = {};
-
-function loadNamespace(namespace: string): void {
-  if (loadedNamespace === namespace) return;
-  loadedNamespace = namespace;
-  disk = {};
-  try {
-    const raw = fs.readFileSync(diskFile(namespace), "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      disk = parsed as Record<string, Envelope>;
-    }
-  } catch {
-    // Missing or corrupt cache: start empty. Never block a command on it.
-  }
-}
-
-function persistNamespace(namespace: string): void {
-  const file = diskFile(namespace);
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(disk), "utf8");
-    fs.renameSync(tmp, file);
-  } catch (error) {
-    console.warn(`[metadata-cache] could not persist ${namespace}:`, error);
-  }
+/**
+ * File name for one key. Keys contain `:`, `/`, spaces, URLs and titles long
+ * enough to exceed Windows' 255-character file name limit, so a hash is used
+ * instead of a readable encoding. The key is stored inside the envelope, so a
+ * (cryptographically implausible) collision would be detected and ignored.
+ */
+function entryFile(namespace: string, key: string): string {
+  const hash = createHash("sha256").update(key).digest("hex");
+  return path.join(namespaceDir(namespace), `${hash}.json`);
 }
 
 function keyOf(namespace: string, key: string): string {
   return `${namespace}|${key}`;
 }
 
-/** Synchronous cache read (used where a command must answer instantly). */
+function isEnvelope(value: unknown): value is Envelope {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    typeof (value as { updatedAt?: unknown }).updatedAt === "number" &&
+    "value" in (value as object)
+  );
+}
+
+/** Serialized shape on disk, including the original key for collision checks. */
+function serializeEntry(key: string, envelope: Envelope): string {
+  return JSON.stringify({ key, updatedAt: envelope.updatedAt, value: envelope.value });
+}
+
+/**
+ * Read one per-key file. Missing, unreadable, corrupt or colliding files are a
+ * miss, never a throw. `readFileSync` is fine here: it is one small file, and
+ * the old cache read a multi-megabyte namespace file synchronously.
+ */
+function readEntry(namespace: string, key: string): Envelope | null {
+  try {
+    const raw = fs.readFileSync(entryFile(namespace, key), "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as { key?: unknown; updatedAt?: unknown; value?: unknown };
+    // A hash collision would surface here; treat it as a miss rather than
+    // serving another key's value.
+    if (record.key !== key) return null;
+    if (typeof record.updatedAt !== "number") return null;
+    return { updatedAt: record.updatedAt, value: record.value };
+  } catch {
+    return null;
+  }
+}
+
+let tmpCounter = 0;
+
+function tmpFile(file: string): string {
+  tmpCounter += 1;
+  return `${file}.${process.pid}.${tmpCounter}.tmp`;
+}
+
+function writeEntrySync(namespace: string, key: string, envelope: Envelope): void {
+  const file = entryFile(namespace, key);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = tmpFile(file);
+  fs.writeFileSync(tmp, serializeEntry(key, envelope), "utf8");
+  fs.renameSync(tmp, file);
+}
+
+function unlinkSyncIfExists(file: string): void {
+  try {
+    fs.unlinkSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+/**
+ * Load a namespace once. If the old monolithic `<namespace>.json` is present,
+ * claim it (rename) so it cannot be parsed again, seed memory from it, mark
+ * every entry dirty for the debounced split into per-key files, and remove the
+ * old file. A partially written / corrupt old file is discarded.
+ *
+ * The one synchronous multi-file read happens here, on first access, not on
+ * every write. Splitting is done by the normal flush path.
+ */
+function ensureLoaded(namespace: string): void {
+  const state = stateFor(namespace);
+  if (state.loaded) return;
+  state.loaded = true;
+
+  const legacy = legacyFile(namespace);
+  const staging = `${legacy}.migrating`;
+  let source: string | null = null;
+
+  try {
+    if (fs.existsSync(legacy)) {
+      try {
+        fs.renameSync(legacy, staging);
+        source = staging;
+      } catch {
+        // Another handle / filesystem refused the rename: read it in place.
+        source = legacy;
+      }
+    } else if (fs.existsSync(staging)) {
+      // A previous launch crashed mid-migration; finish from the staging file.
+      source = staging;
+    }
+  } catch {
+    // Existence checks are best effort.
+  }
+
+  if (source) {
+    let seeded = 0;
+    try {
+      const raw = fs.readFileSync(source, "utf8");
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [key, envelope] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!isEnvelope(envelope)) continue;
+          const fullKey = keyOf(namespace, key);
+          if (!memory.has(fullKey)) memory.set(fullKey, envelope);
+          markDirty(namespace, key, envelope);
+          seeded += 1;
+        }
+      }
+    } catch {
+      // Corrupt or partially written legacy file: drop it (it is only a cache).
+    }
+
+    if (source === staging && seeded > 0) {
+      // The old file was claimed but its split may not have reached disk yet.
+      // Keep the staging copy until a flush persists it, then delete it; a
+      // crash in between simply re-runs the migration next launch.
+      state.migrationStaging = staging;
+    } else {
+      try {
+        unlinkSyncIfExists(source);
+      } catch {
+        // A failed cleanup only means one extra parse next launch.
+      }
+      // Also clear a staging file left over from an earlier failed rename so
+      // it can never be replayed after the live legacy file is gone.
+      if (source !== staging) {
+        try {
+          unlinkSyncIfExists(staging);
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+  }
+
+  if (state.dirty.size > 0) scheduleFlush(namespace, state);
+}
+
 export function cacheGet<T>(namespace: string, key: string, ttlMs: number): T | undefined {
   const fullKey = keyOf(namespace, key);
   const hit = memory.get(fullKey);
@@ -74,30 +269,54 @@ export function cacheGet<T>(namespace: string, key: string, ttlMs: number): T | 
     memory.delete(fullKey);
     return undefined;
   }
-  loadNamespace(namespace);
-  const diskHit = disk[key];
+
+  ensureLoaded(namespace);
+  const state = stateFor(namespace);
+
+  // A write that has not reached disk yet is still authoritative. This also
+  // keeps a pending delete from resurrecting the old file into memory.
+  const pending = state.dirty.get(key);
+  if (pending) {
+    if (!pending.envelope) return undefined;
+    if (Date.now() - pending.envelope.updatedAt >= ttlMs) return undefined;
+    memory.set(fullKey, pending.envelope);
+    return pending.envelope.value as T;
+  }
+
+  const diskHit = readEntry(namespace, key);
   if (!diskHit) return undefined;
   if (Date.now() - diskHit.updatedAt >= ttlMs) return undefined;
   memory.set(fullKey, diskHit);
   return diskHit.value as T;
 }
 
+/** Throttle memory growth; entries still pending on disk are unaffected. */
+function evictMemoryIfNeeded(): void {
+  while (memory.size > MAX_MEMORY_ENTRIES) {
+    const oldest = memory.keys().next().value;
+    if (!oldest) return;
+    memory.delete(oldest);
+  }
+}
+
+function markDirty(namespace: string, key: string, envelope: Envelope | null): PendingWrite {
+  const state = stateFor(namespace);
+  const gen = (state.generation.get(key) ?? 0) + 1;
+  state.generation.set(key, gen);
+  const pending: PendingWrite = { envelope, gen };
+  // Replacing the map entry coalesces repeated writes to the same key.
+  state.dirty.set(key, pending);
+  return pending;
+}
+
 export function cacheSet(namespace: string, key: string, value: unknown): void {
   const envelope: Envelope = { updatedAt: Date.now(), value };
   memory.set(keyOf(namespace, key), envelope);
-  if (memory.size > 8000) {
-    const oldest = memory.keys().next().value;
-    if (oldest) memory.delete(oldest);
-  }
-  loadNamespace(namespace);
-  disk[key] = envelope;
-  const keys = Object.keys(disk);
-  if (keys.length > MAX_DISK_ENTRIES) {
-    for (const stale of keys.slice(0, keys.length - MAX_DISK_ENTRIES)) {
-      delete disk[stale];
-    }
-  }
-  persistNamespace(namespace);
+  evictMemoryIfNeeded();
+
+  ensureLoaded(namespace);
+  markDirty(namespace, key, envelope);
+  scheduleFlush(namespace, stateFor(namespace));
 }
 
 /** Read-through cache. A provider miss (`null`) is cached like any value. */
@@ -116,11 +335,212 @@ export async function cached<T>(
 
 /** Drop one entry (used when a user explicitly re-resolves artwork). */
 export function cacheDelete(namespace: string, key: string): void {
+  // Migrate first: otherwise legacy seeding could put the entry back into
+  // memory after we remove it.
+  ensureLoaded(namespace);
   memory.delete(keyOf(namespace, key));
-  loadNamespace(namespace);
-  if (key in disk) {
-    delete disk[key];
-    persistNamespace(namespace);
+  markDirty(namespace, key, null);
+  scheduleFlush(namespace, stateFor(namespace));
+}
+
+function scheduleFlush(namespace: string, state: NamespaceState): void {
+  if (state.timer) return;
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    void flushNamespace(namespace);
+  }, FLUSH_DELAY_MS);
+  // Never hold the process open just for a cache write.
+  (state.timer as unknown as { unref?: () => void }).unref?.();
+}
+
+async function writePending(
+  namespace: string,
+  state: NamespaceState,
+  epoch: number,
+  key: string,
+  pending: PendingWrite,
+): Promise<void> {
+  if (state.generation.get(key) !== pending.gen) return;
+
+  const file = entryFile(namespace, key);
+  if (!pending.envelope) {
+    if (epoch !== flushEpoch) return;
+    try {
+      await fsp.unlink(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        console.warn(`[metadata-cache] could not delete ${namespace}/${key}:`, error);
+        return;
+      }
+    }
+  } else {
+    const tmp = tmpFile(file);
+    try {
+      await fsp.writeFile(tmp, serializeEntry(key, pending.envelope), "utf8");
+      // A newer write, a sync quit flush, or another namespace flush may have
+      // superseded this entry while the write was in flight.
+      if (epoch !== flushEpoch || state.generation.get(key) !== pending.gen) {
+        await fsp.unlink(tmp).catch(() => {});
+        return;
+      }
+      await fsp.rename(tmp, file);
+    } catch (error) {
+      console.warn(`[metadata-cache] could not write ${namespace}/${key}:`, error);
+      await fsp.unlink(tmp).catch(() => {});
+      return;
+    }
+  }
+
+  // Only clear the dirty entry if it is still this exact write; a newer write
+  // installed meanwhile stays queued for the next flush.
+  if (state.generation.get(key) === pending.gen && state.dirty.get(key) === pending) {
+    state.dirty.delete(key);
+    state.generation.delete(key);
+  }
+}
+
+function flushNamespace(namespace: string): Promise<void> {
+  const state = stateFor(namespace);
+  if (state.flushing) {
+    // A timer fired while a flush was running; run again when it settles.
+    state.flushQueued = true;
+    return state.flushing;
+  }
+  if (state.dirty.size === 0) return Promise.resolve();
+
+  const epoch = flushEpoch;
+  const batch = [...state.dirty];
+
+  const run = (async () => {
+    try {
+      await fsp.mkdir(namespaceDir(namespace), { recursive: true });
+    } catch (error) {
+      console.warn(`[metadata-cache] could not create ${namespace} cache dir:`, error);
+      return;
+    }
+
+    for (let i = 0; i < batch.length; i += WRITE_CONCURRENCY) {
+      const chunk = batch.slice(i, i + WRITE_CONCURRENCY);
+      await Promise.all(
+        chunk.map(([key, pending]) => writePending(namespace, state, epoch, key, pending)),
+      );
+      // A quit flush owns the disk now; stop writing stale temp files.
+      if (epoch !== flushEpoch) break;
+    }
+
+    // The split is on disk, so the claimed legacy file is no longer needed.
+    // On failure the entries stay dirty and staging is retried next launch.
+    if (epoch === flushEpoch && state.dirty.size === 0 && state.migrationStaging) {
+      const staging = state.migrationStaging;
+      state.migrationStaging = null;
+      await fsp.unlink(staging).catch(() => {});
+    }
+
+    state.flushesSincePrune += 1;
+    if (epoch === flushEpoch && (!state.prunedOnce || state.flushesSincePrune >= PRUNE_EVERY_FLUSHES)) {
+      state.prunedOnce = true;
+      state.flushesSincePrune = 0;
+      // Idle-time work: listing/statting a directory must not sit in a write.
+      void pruneNamespace(namespace);
+    }
+  })();
+
+  const tracked = run.finally(() => {
+    state.flushing = null;
+    if (state.flushQueued) {
+      state.flushQueued = false;
+      if (state.dirty.size > 0) scheduleFlush(namespace, state);
+    }
+  });
+  state.flushing = tracked;
+  return tracked;
+}
+
+/**
+ * Bounded growth is enforced lazily: writes never pay for a directory listing.
+ * The first flush of a namespace (which also covers migration) and then every
+ * `PRUNE_EVERY_FLUSHES` flushes delete the oldest files by `mtime` beyond
+ * `MAX_DISK_ENTRIES`. Disk may briefly exceed the cap between prunes; memory
+ * already has its own global cap.
+ */
+async function pruneNamespace(namespace: string): Promise<void> {
+  const state = stateFor(namespace);
+  if (state.pruning) return;
+  state.pruning = true;
+  try {
+    const dir = namespaceDir(namespace);
+    const names = (await fsp.readdir(dir)).filter((name) => name.endsWith(".json"));
+    if (names.length <= MAX_DISK_ENTRIES) return;
+
+    const stats = await Promise.all(
+      names.map(async (name) => {
+        try {
+          const stat = await fsp.stat(path.join(dir, name));
+          return { name, mtime: stat.mtimeMs };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const files = stats.filter((file): file is { name: string; mtime: number } => file !== null);
+    files.sort((a, b) => a.mtime - b.mtime);
+    const excess = files.length - MAX_DISK_ENTRIES;
+    for (let i = 0; i < excess; i += 1) {
+      await fsp.unlink(path.join(dir, files[i].name)).catch(() => {});
+    }
+  } catch {
+    // A missing directory is normal on a fresh cache.
+  } finally {
+    state.pruning = false;
+  }
+}
+
+function flushNamespaceSync(namespace: string, state: NamespaceState): void {
+  if (state.timer) {
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+  if (state.dirty.size === 0) return;
+
+  const batch = [...state.dirty];
+  for (const [key, pending] of batch) {
+    if (state.generation.get(key) !== pending.gen) continue;
+    try {
+      if (pending.envelope) {
+        writeEntrySync(namespace, key, pending.envelope);
+      } else {
+        unlinkSyncIfExists(entryFile(namespace, key));
+      }
+      if (state.generation.get(key) === pending.gen && state.dirty.get(key) === pending) {
+        state.dirty.delete(key);
+        state.generation.delete(key);
+      }
+    } catch (error) {
+      console.warn(`[metadata-cache] could not flush ${namespace}/${key}:`, error);
+    }
+  }
+
+  if (state.dirty.size === 0 && state.migrationStaging) {
+    const staging = state.migrationStaging;
+    state.migrationStaging = null;
+    try {
+      unlinkSyncIfExists(staging);
+    } catch {
+      /* next launch re-runs the migration */
+    }
+  }
+}
+
+/**
+ * Write every pending entry synchronously. Call this from the app quit path;
+ * a cache failure must never block quitting, so callers wrap it in try/catch.
+ */
+export function flushCacheSync(): void {
+  // Invalidate async flushes that are mid-write; their entries stay dirty
+  // until they are written here, so nothing is lost.
+  flushEpoch += 1;
+  for (const [namespace, state] of states) {
+    flushNamespaceSync(namespace, state);
   }
 }
 
