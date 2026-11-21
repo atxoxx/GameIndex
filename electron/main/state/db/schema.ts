@@ -697,3 +697,27 @@ export function pendingMigrations(domain: DbDomain, currentVersion: number): Mig
   const applied = Number.isFinite(currentVersion) ? currentVersion : 0;
   return MIGRATIONS[domain].filter((migration) => migration.version > applied);
 }
+
+/**
+ * Guard the append-only invariant: every domain's versions must be exactly
+ * `1..n` with no gaps or duplicates, and every version must carry DDL.
+ *
+ * A gap would make `MAX(version)` an unreliable measure of progress (a missing
+ * version could never be applied by `pendingMigrations`), so the registry is
+ * validated once at module load by `sqlite.ts` and can also be checked here
+ * from tests.
+ */
+export function validateMigrationRegistry(): void {
+  for (const domain of Object.keys(MIGRATIONS) as DbDomain[]) {
+    const versions = MIGRATIONS[domain].map((migration) => migration.version);
+    const expected = versions.map((_, index) => index + 1);
+    if (versions.some((version, index) => version !== expected[index])) {
+      throw new Error(
+        `[db] ${domain}: migration versions must be contiguous starting at 1, got ${versions.join(", ")}`,
+      );
+    }
+    if (MIGRATIONS[domain].some((migration) => migration.statements.length === 0)) {
+      throw new Error(`[db] ${domain}: migration has no statements`);
+    }
+  }
+}

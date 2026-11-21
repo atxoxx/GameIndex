@@ -17,9 +17,14 @@ import Database from "better-sqlite3";
 import { dbPath } from "../../lib/paths";
 import {
   DB_FILES,
+  latestVersion,
   pendingMigrations,
+  validateMigrationRegistry,
   type DbDomain,
 } from "./schema";
+
+// A corrupt registry can silently skip migrations; fail fast at load.
+validateMigrationRegistry();
 
 export type SqliteDatabase = Database.Database;
 export type SqliteStatement = Database.Statement;
@@ -33,58 +38,147 @@ export function databasePath(domain: DbDomain): string {
   return dbPath(DB_FILES[domain]);
 }
 
-function applyMigrations(domain: DbDomain, db: SqliteDatabase): void {
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
-  );
+/** Typed failure for an unusable domain connection (open or migration). */
+export class DatabaseOpenError extends Error {
+  readonly domain: DbDomain;
+  readonly file: string;
+  readonly cause: unknown;
+
+  constructor(domain: DbDomain, file: string, cause: unknown) {
+    super(
+      `cannot open the ${domain} database at ${file} — check that the folder is writable and the file is not locked by another program (${
+        cause instanceof Error ? cause.message : String(cause)
+      })`,
+    );
+    this.name = "DatabaseOpenError";
+    this.domain = domain;
+    this.file = file;
+    this.cause = cause;
+  }
+}
+
+function recordedVersion(db: SqliteDatabase): number {
   const row = db.prepare("SELECT MAX(version) AS version FROM migrations").get() as
     | { version: number | bigint | null }
     | undefined;
-  const current = Number(row?.version ?? 0);
-  const pending = pendingMigrations(domain, Number.isFinite(current) ? current : 0);
-  if (pending.length === 0) return;
+  const value = Number(row?.version ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
 
-  // One transaction for the whole batch: a half-applied domain file is worse
-  // than a startup error, and SQLite DDL is transactional.
-  const run = db.transaction(() => {
-    const record = db.prepare(
-      "INSERT INTO migrations(version, applied_at) VALUES (?, ?)",
+/**
+ * Bring an injected connection up to the latest schema for `domain`.
+ *
+ * Exported so migration behaviour can be tested against a temporary database
+ * without touching `<userData>/db`. Applies every pending version in one
+ * transaction, then verifies the recorded version matches the registry — a
+ * mismatch means a migration silently failed and must not be cached as ready.
+ */
+export function migrate(db: SqliteDatabase, domain: DbDomain): void {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
+  );
+  const pending = pendingMigrations(domain, recordedVersion(db));
+  if (pending.length > 0) {
+    // One transaction for the whole batch: a half-applied domain file is worse
+    // than a startup error, and SQLite DDL is transactional.
+    const run = db.transaction(() => {
+      const record = db.prepare(
+        "INSERT INTO migrations(version, applied_at) VALUES (?, ?)",
+      );
+      for (const migration of pending) {
+        for (const statement of migration.statements) db.exec(statement);
+        record.run(migration.version, Date.now());
+      }
+    });
+    run();
+  }
+
+  const expected = latestVersion(domain);
+  const recorded = recordedVersion(db);
+  if (recorded !== expected) {
+    throw new Error(
+      `[db] ${domain}: migration incomplete — recorded version ${recorded}, expected ${expected}`,
     );
-    for (const migration of pending) {
-      for (const statement of migration.statements) db.exec(statement);
-      record.run(migration.version, Date.now());
-    }
-  });
-  run();
+  }
+}
+
+// ── One-time bootstrap hook ──────────────────────────────────────────────────
+//
+// `sqlite.ts` deliberately knows nothing about legacy JSON/imports (that would
+// be a circular import: importLegacy → sqlite). The barrel (`./index`) registers
+// the real bootstrap here; `openDb`/`prepare` then trigger it internally so the
+// many `ensureStorage()` call sites no longer have to drive startup. A re-entry
+// guard is essential because the importer itself reads/writes through `prepare`.
+type BootstrapHook = (domain: DbDomain) => void;
+
+let bootstrapHook: BootstrapHook | null = null;
+let bootstrapping = false;
+const bootstrapped = new Set<DbDomain>();
+
+/** Register the one-time bootstrap performed after a connection opens. */
+export function setBootstrap(hook: BootstrapHook | null): void {
+  bootstrapHook = hook;
+}
+
+function runBootstrap(domain: DbDomain): void {
+  // Only run once per domain. Without the memo, every prepare()/openDb() would
+  // re-enter the (synchronous, filesystem-heavy) bootstrap wrapper, stalling
+  // the main process on each game-detail read.
+  if (bootstrapping || bootstrapHook === null || bootstrapped.has(domain)) return;
+  bootstrapping = true;
+  try {
+    bootstrapHook(domain);
+    bootstrapped.add(domain);
+  } finally {
+    bootstrapping = false;
+  }
+}
+
+/** Run the registered bootstrap on demand (used by the legacy `ensureStorage`). */
+export function triggerBootstrap(domain: DbDomain): void {
+  runBootstrap(domain);
 }
 
 /**
  * Open (or reuse) the connection for a domain and bring its schema up to date.
- * Throws only when the file itself cannot be created/opened — callers that must
- * not fail boot wrap this in a try/catch (the import path does).
+ *
+ * A `DatabaseOpenError` is thrown (with the domain and file attached) if the
+ * file cannot be opened or a migration fails. The freshly opened connection is
+ * closed before rethrowing so a retried boot cannot leak handles.
  */
 export function openDb(domain: DbDomain): SqliteDatabase {
   const cached = connections.get(domain);
-  if (cached) return cached;
+  if (cached) {
+    runBootstrap(domain);
+    return cached;
+  }
 
   const file = databasePath(domain);
-  let db: SqliteDatabase;
+  let db: SqliteDatabase | null = null;
   try {
     db = new Database(file);
     db.pragma("journal_mode = WAL");
     db.pragma("synchronous = NORMAL");
     db.pragma("busy_timeout = 5000");
     db.pragma("foreign_keys = ON");
-    applyMigrations(domain, db);
+    migrate(db, domain);
   } catch (error) {
-    throw new Error(
-      `cannot open the ${domain} database at ${file} — check that the folder is writable and the file is not locked by another program (${
-        error instanceof Error ? error.message : String(error)
-      })`,
-    );
+    // Never cache/leave a half-initialised connection: every retry would
+    // otherwise hold another handle to the same locked or corrupt file.
+    if (db !== null) {
+      try {
+        db.close();
+      } catch {
+        /* the connection was already unusable */
+      }
+    }
+    throw error instanceof DatabaseOpenError
+      ? error
+      : new DatabaseOpenError(domain, file, error);
   }
 
   connections.set(domain, db);
+  runBootstrap(domain);
   return db;
 }
 
@@ -116,17 +210,35 @@ export function hasTable(db: SqliteDatabase, table: string): boolean {
   return Boolean(row?.name);
 }
 
+/** Quote a SQLite identifier (table, column or schema name) for use in SQL. */
+export function quoteIdentifier(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Column names of a table, read through `PRAGMA table_info`.
+ *
+ * `schema` selects an attached database (`main` when omitted); the table name
+ * is always quoted so a scanner can introspect arbitrary on-disk files safely.
+ * Returns an empty array for a table that does not exist.
+ */
+export function describeTable(
+  db: SqliteDatabase,
+  options: { schema?: string; table: string },
+): string[] {
+  const pragma = options.schema
+    ? `PRAGMA ${quoteIdentifier(options.schema)}.table_info(${quoteIdentifier(options.table)})`
+    : `PRAGMA table_info(${quoteIdentifier(options.table)})`;
+  const rows = db.prepare(pragma).all() as { name?: unknown }[];
+  return rows
+    .map((row) => (typeof row.name === "string" ? row.name : ""))
+    .filter((name) => name.length > 0);
+}
+
 /** Column names of a table, read through `PRAGMA table_info`. */
 export function tableColumns(db: SqliteDatabase, table: string): Set<string> {
   if (!hasTable(db, table)) return new Set();
-  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as {
-    name?: string;
-  }[];
-  return new Set(
-    rows
-      .map((row) => (typeof row.name === "string" ? row.name : ""))
-      .filter((name) => name.length > 0),
-  );
+  return new Set(describeTable(db, { table }));
 }
 
 /** Apply WAL checkpoint + close every open domain connection (used on quit). */
@@ -189,6 +301,10 @@ export function kvSetJson(key: string, value: unknown): void {
  * no caller has to remember it; `flushLibrarySync`/`flushSessionsSync` also
  * call it explicitly (idempotent).
  */
-app.on("before-quit", () => {
-  closeAllDatabases();
-});
+// In a plain Node/Vitest process `electron` exports a path string, so `app`
+// is undefined; the guard keeps this module importable without Electron.
+if (app && typeof app.on === "function") {
+  app.on("before-quit", () => {
+    closeAllDatabases();
+  });
+}

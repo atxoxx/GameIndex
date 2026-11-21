@@ -61,6 +61,12 @@ import {
   tableColumns,
   type SqliteDatabase,
 } from "./sqlite";
+import {
+  asCount,
+  asNullableCount,
+  asOptionalText,
+  asText,
+} from "./rowDecode";
 import { insertMissingWishlist, insertMissingWishlistRows } from "./wishlist";
 import type { DbDomain } from "./schema";
 
@@ -617,12 +623,6 @@ function importWishlist(): string[] {
 
 // ── saves ───────────────────────────────────────────────────────────────────
 
-function nullableTimestamp(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : null;
-}
-
 function locationFromRow(row: Record<string, unknown>): SaveLocation | null {
   const id = row.id;
   const gameId = row.gameId ?? row.game_id;
@@ -630,15 +630,15 @@ function locationFromRow(row: Record<string, unknown>): SaveLocation | null {
   return {
     id,
     gameId,
-    path: typeof row.path === "string" ? row.path : "",
-    label: typeof row.label === "string" ? row.label : "",
-    kind: typeof row.kind === "string" && row.kind ? row.kind : "dir",
-    source: typeof row.source === "string" && row.source ? row.source : "manual",
+    path: asText(row.path),
+    label: asText(row.label),
+    kind: asOptionalText(row.kind) ?? "dir",
+    source: asOptionalText(row.source) ?? "manual",
     include: row.include === undefined ? true : Boolean(row.include),
-    createdAt: Math.max(0, Number(row.createdAt ?? row.created_at ?? 0)),
-    updatedAt: Math.max(0, Number(row.updatedAt ?? row.updated_at ?? 0)),
-    lastBackupAt: nullableTimestamp(row.lastBackupAt ?? row.last_backup_at),
-    lastRestoreAt: nullableTimestamp(row.lastRestoreAt ?? row.last_restore_at),
+    createdAt: asCount(row.createdAt ?? row.created_at),
+    updatedAt: asCount(row.updatedAt ?? row.updated_at),
+    lastBackupAt: asNullableCount(row.lastBackupAt ?? row.last_backup_at),
+    lastRestoreAt: asNullableCount(row.lastRestoreAt ?? row.last_restore_at),
   };
 }
 
@@ -649,22 +649,17 @@ function backupFromRow(row: Record<string, unknown>): SaveBackup | null {
   return {
     id,
     gameId,
-    gameName: typeof row.gameName === "string" ? row.gameName : typeof row.game_name === "string" ? row.game_name : "",
-    createdAt: Math.max(0, Number(row.createdAt ?? row.created_at ?? 0)),
-    kind: typeof row.kind === "string" && row.kind ? row.kind : "manual",
-    note: typeof row.note === "string" ? row.note : "",
-    locationCount: Math.max(0, Number(row.locationCount ?? row.location_count ?? 0)),
-    fileCount: Math.max(0, Number(row.fileCount ?? row.file_count ?? 0)),
-    totalBytes: Math.max(0, Number(row.totalBytes ?? row.total_bytes ?? 0)),
-    status: typeof row.status === "string" && row.status ? row.status : "complete",
+    gameName: asText(row.gameName, asText(row.game_name)),
+    createdAt: asCount(row.createdAt ?? row.created_at),
+    kind: asOptionalText(row.kind) ?? "manual",
+    note: asText(row.note),
+    locationCount: asCount(row.locationCount ?? row.location_count),
+    fileCount: asCount(row.fileCount ?? row.file_count),
+    totalBytes: asCount(row.totalBytes ?? row.total_bytes),
+    status: asOptionalText(row.status) ?? "complete",
     error: (row.error ?? null) as string | null,
-    rootPath: typeof row.rootPath === "string" ? row.rootPath : typeof row.root_path === "string" ? row.root_path : "",
-    manifestPath:
-      typeof row.manifestPath === "string"
-        ? row.manifestPath
-        : typeof row.manifest_path === "string"
-          ? row.manifest_path
-          : "",
+    rootPath: asText(row.rootPath, asText(row.root_path)),
+    manifestPath: asText(row.manifestPath, asText(row.manifest_path)),
   };
 }
 
@@ -859,21 +854,37 @@ export function migrationKey(domain: DbDomain): string {
   return `${KEY_PREFIX}${domain}-v1`;
 }
 
+/** Test/harness hook: whether a domain has been marked as attempted. */
+export function isImportAttempted(domain: DbDomain): boolean {
+  return attempted.has(domain);
+}
+
+/** Test/harness hook: forget memoized attempts (never used by the app). */
+export function resetImportAttempts(): void {
+  attempted.clear();
+  running.clear();
+}
+
 /**
  * Import a domain exactly once. Cheap on every later call: the in-process memo
  * and the kv flag both short-circuit.
  */
 export function importDomainIfNeeded(domain: DbDomain): void {
   if (attempted.has(domain) || running.has(domain)) return;
-  attempted.add(domain);
 
   const key = migrationKey(domain);
+  let flag: string | null;
   try {
-    if (kvGet(key)) return;
+    flag = kvGet(key);
   } catch (error) {
+    // A transient kv failure must not permanently skip this domain's import:
+    // leave `attempted` untouched so the next read/launch can retry it.
     console.error(`[db-import] cannot read the import flag for ${domain}:`, error);
     return;
   }
+  // Only a *successful* flag read makes the attempt final.
+  attempted.add(domain);
+  if (flag) return;
 
   running.add(domain);
   try {

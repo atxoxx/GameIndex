@@ -1,40 +1,62 @@
 /**
  * Barrel + one-time bootstrap for the SQLite library domains.
  *
- * `ensureStorage(domain)` is what every public store function calls first: it
- * opens the domain file (running any pending migration) and then performs the
- * one-time import of the pre-SQLite data. Both steps are memoized per process
- * and the import is additionally guarded by a kv flag, so calling it on every
- * read is cheap.
+ * `bootstrapStorage(domain)` is the explicit entry point: it opens both the
+ * domain and the kv database (propagating a typed `DatabaseOpenError`) and only
+ * after both opens succeed does it park legacy JSON and run the one-time import.
+ * `openDb`/`prepare` invoke the same bootstrap through a registered hook, so the
+ * many call sites that still call `ensureStorage()` need no changes — that
+ * function is now a harmless, guarded no-op.
  */
 import { importDomainIfNeeded } from "./importLegacy";
-import { openDb } from "./sqlite";
+import { openDb, setBootstrap, triggerBootstrap } from "./sqlite";
 import type { DbDomain } from "./schema";
 import { parkLegacyJsonDocuments } from "../legacyJson";
 
-const prepared = new Set<DbDomain>();
+/**
+ * Explicit, reliable one-time bootstrap for `domain`.
+ *
+ * Throws `DatabaseOpenError` if either connection cannot be opened; no legacy
+ * document is touched on that path. Parking/import are memoized, so repeated
+ * calls are cheap.
+ */
+export function bootstrapStorage(domain: DbDomain): void {
+  // Open first — with propagated typed errors — before touching legacy bytes.
+  openDb(domain);
+  openDb("kv");
 
-export function ensureStorage(domain: DbDomain): void {
-  // Before anything can import from the old JSON documents, park them: this
-  // build starts from SQLite and the old bytes are kept in `json-backup-*`.
+  // This build starts from SQLite; old JSON is moved to `json-backup-*`.
   parkLegacyJsonDocuments();
-  try {
-    if (!prepared.has(domain)) {
-      openDb(domain);
-      prepared.add(domain);
-    }
-  } catch (error) {
-    console.error(`[db] could not open the ${domain} database:`, error);
-    return;
-  }
   importDomainIfNeeded(domain);
-  // The generic kv domain has no owning store, so its legacy import rides along
-  // with whichever domain is used first (it is memoized, so this is free).
+  // The generic kv domain has no owning store, so its import rides along with
+  // whichever domain is used first (memoized, so this is free).
   if (domain !== "kv") importDomainIfNeeded("kv");
+}
+
+/** Implicit path: a successful connection must never be undone by an import. */
+function implicitBootstrap(domain: DbDomain): void {
+  try {
+    bootstrapStorage(domain);
+  } catch (error) {
+    // The explicit `bootstrapStorage` still propagates the typed error; this
+    // best-effort path only logs so a read does not fail because kv is down.
+    console.error(`[db] bootstrap for ${domain} failed:`, error);
+  }
+}
+
+setBootstrap(implicitBootstrap);
+
+/**
+ * @deprecated Bootstrap now runs inside `openDb`/`prepare`. Kept as a harmless
+ * guarded shim for the existing per-call sites; it can never fail a read.
+ */
+export function ensureStorage(domain: DbDomain): void {
+  triggerBootstrap(domain);
 }
 
 export {
   closeAllDatabases,
+  DatabaseOpenError,
   databasePath,
   hasTable,
   kvDelete,
@@ -42,6 +64,7 @@ export {
   kvGetJson,
   kvSet,
   kvSetJson,
+  migrate,
   openDb,
   prepare,
   tableColumns,
@@ -54,6 +77,7 @@ export {
   MIGRATIONS,
   latestVersion,
   pendingMigrations,
+  validateMigrationRegistry,
 } from "./schema";
 export type { DbDomain, Migration } from "./schema";
 
@@ -142,7 +166,12 @@ export {
 } from "./saves";
 export type { SaveBackup, SaveLocation, SavesSettingsBlob } from "./saves";
 
-export { importDomainIfNeeded, migrationKey } from "./importLegacy";
+export {
+  importDomainIfNeeded,
+  isImportAttempted,
+  migrationKey,
+  resetImportAttempts,
+} from "./importLegacy";
 
 export {
   deleteDocument,
