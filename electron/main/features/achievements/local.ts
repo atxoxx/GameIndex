@@ -371,8 +371,7 @@ export function findAchievementFiles(
 type IniObject = Map<string, Array<[string, string]>>;
 
 /** INI parser: strips a BOM, skips blank / `###` lines, keeps section order. */
-function iniParse(filePath: string): IniObject {
-  const raw = fs.readFileSync(filePath, "utf8");
+function iniParse(raw: string): IniObject {
   const content = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
   const object: IniObject = new Map();
   object.set("", []);
@@ -566,8 +565,7 @@ function processUserStats(object: IniObject): UnlockedAchievement[] {
 }
 
 /** Razor1911: whitespace-delimited `name unlocked unlockTime` lines. */
-function processRazor1911(filePath: string): UnlockedAchievement[] {
-  const raw = fs.readFileSync(filePath, "utf8");
+function processRazor1911(raw: string): UnlockedAchievement[] {
   const content = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
   const out: UnlockedAchievement[] = [];
   for (const line of content.split(/\r|\n/)) {
@@ -581,33 +579,36 @@ function processRazor1911(filePath: string): UnlockedAchievement[] {
 }
 
 /** Parse one achievement file into its unlocked achievements. */
-export function parseAchievementFile(file: AchievementFile): UnlockedAchievement[] {
+export async function parseAchievementFile(
+  file: AchievementFile,
+): Promise<UnlockedAchievement[]> {
   try {
+    // Read once, off the main thread, then hand the raw text to the (sync)
+    // format-specific parsers. A missing/unreadable file is skipped below.
+    const raw = await fs.promises.readFile(file.path, "utf8");
     switch (file.cracker) {
       case "codex":
       case "rune":
       case "rle":
       case "smartSteamEmu":
-        return processDefault(iniParse(file.path));
+        return processDefault(iniParse(raw));
       case "onlineFix":
-        return processOnlineFix(iniParse(file.path));
+        return processOnlineFix(iniParse(raw));
       case "goldberg":
-      case "empress": {
-        const raw = fs.readFileSync(file.path, "utf8");
+      case "empress":
         return processGoldberg(JSON.parse(raw) as unknown);
-      }
       case "userStats":
-        return processUserStats(iniParse(file.path));
+        return processUserStats(iniParse(raw));
       case "rld":
-        return processRld(iniParse(file.path));
+        return processRld(iniParse(raw));
       case "skidrow":
-        return processSkidrow(iniParse(file.path));
+        return processSkidrow(iniParse(raw));
       case "threedm":
-        return process3dm(iniParse(file.path));
+        return process3dm(iniParse(raw));
       case "creamApi":
-        return processCreamApi(iniParse(file.path));
+        return processCreamApi(iniParse(raw));
       case "razor1911":
-        return processRazor1911(file.path);
+        return processRazor1911(raw);
       default:
         return [];
     }
@@ -618,6 +619,30 @@ export function parseAchievementFile(file: AchievementFile): UnlockedAchievement
     );
     return [];
   }
+}
+
+/**
+ * Run an async mapper over a list with a small, bounded concurrency so a scan
+ * with many files never issues an unbounded number of simultaneous reads.
+ * Results are returned in input order.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await mapper(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 // ── Sync + merge ──────────────────────────────────────────────────────
@@ -666,8 +691,9 @@ export async function syncLocalAchievementsForGame(
   });
 
   const files = findAchievementFiles(steamAppId, exePath);
+  const parsed = await mapWithConcurrency(files, 8, parseAchievementFile);
   const unlocked: UnlockedAchievement[] = [];
-  for (const file of files) unlocked.push(...parseAchievementFile(file));
+  for (const rows of parsed) unlocked.push(...rows);
 
   const existing = getCachedGame(gameId);
   const previous = achievedMap(existing);
