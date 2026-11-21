@@ -60,6 +60,13 @@ import {
 } from "../features/stores/steamSession";
 import { lookupSteamAppId } from "../features/stores/steamApi";
 import {
+  beginSyncJob,
+  cancelSyncJob,
+  finishSyncJob,
+  type SyncJob,
+} from "../features/stores/syncProgress";
+import type { StoreSyncStore } from "../../../src/types/storeSync";
+import {
   familyShareInfo,
   getGameDlcs,
   markDlcsOwned,
@@ -115,6 +122,33 @@ function positiveInt(value: number | null, fallback: number): number {
   return Math.max(0, Math.trunc(value));
 }
 
+function parseSyncStore(args: Record<string, unknown>): StoreSyncStore {
+  const store = argString(args, "store");
+  if (store === "steam" || store === "epic" || store === "gog") return store;
+  throw new Error(
+    store
+      ? `Unknown store "${store}" — expected "steam", "epic" or "gog".`
+      : 'store_sync_cancel needs a `store` of "steam", "epic" or "gog".',
+  );
+}
+
+/**
+ * One running job per store. `beginSyncJob` throws a readable "already
+ * running" error, and `finishSyncJob` always runs so a failed sync never
+ * leaves the store stuck as syncing.
+ */
+async function runSyncJob<T>(
+  store: StoreSyncStore,
+  run: (job: SyncJob) => Promise<T>,
+): Promise<T> {
+  const job = beginSyncJob(store);
+  try {
+    return await run(job);
+  } finally {
+    finishSyncJob(store, job);
+  }
+}
+
 const commands: Record<string, CommandHandler> = {
   // ── Cross-store ownership ──────────────────────────────────────────
   check_ownership: (args) =>
@@ -159,12 +193,15 @@ const commands: Record<string, CommandHandler> = {
   },
 
   steam_sync_games: async (args) =>
-    syncSteamGames({
-      session: sessionArg(args),
-      includePlaytime: args.includePlaytime !== false,
-      includeAchievements: args.includeAchievements === true,
-      includeFamilySharing: args.includeFamilySharing !== false,
-    }),
+    runSyncJob("steam", (job) =>
+      syncSteamGames({
+        job,
+        session: sessionArg(args),
+        includePlaytime: args.includePlaytime !== false,
+        includeAchievements: args.includeAchievements === true,
+        includeFamilySharing: args.includeFamilySharing !== false,
+      }),
+    ),
 
   // ── Steam DLC ──────────────────────────────────────────────────────
   steam_get_game_dlcs: async (args) => {
@@ -213,7 +250,7 @@ const commands: Record<string, CommandHandler> = {
   gog_is_authenticated: () => gogIsAuthenticated(),
   gog_logout: () => gogLogout(),
   gog_start_login: () => gogStartLogin(),
-  gog_sync_library: async () => syncGogLibrary(),
+  gog_sync_library: async () => runSyncJob("gog", (job) => syncGogLibrary(job)),
   gog_fetch_achievements: (args) => {
     const games = Array.isArray(args.games) ? args.games : [];
     return games.map((game) => ({
@@ -241,7 +278,7 @@ const commands: Record<string, CommandHandler> = {
       argString(args, "displayName", "display_name") || undefined,
     );
   },
-  epic_sync_library: async () => syncEpicLibrary(),
+  epic_sync_library: async () => runSyncJob("epic", (job) => syncEpicLibrary(job)),
   epic_fetch_achievements: (args) => {
     const games = Array.isArray(args.games) ? args.games : [];
     return games.map((game) => ({
@@ -290,6 +327,10 @@ const commands: Record<string, CommandHandler> = {
     await shell.openExternal(`uplay://launch/${encodeURIComponent(uplayId)}/0`);
     return "0";
   },
+
+  // ── Library sync jobs ─────────────────────────────────────────────
+  /** Ask a running Steam/Epic/GOG sync to stop; false when none was running. */
+  store_sync_cancel: (args) => cancelSyncJob(parseSyncStore(args)),
 
   // ── Store transfer / install watching ──────────────────────────────
   store_installs_list: () => storeInstallsSnapshot(),

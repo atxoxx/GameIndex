@@ -502,6 +502,7 @@ export const COMMAND_CATALOG = [
   "store_artwork_file",
   "store_installs_list",
   "store_installs_scan_now",
+  "store_sync_cancel",
   "sync_local_achievements",
   "test_debrid_key",
   "torrent_add",

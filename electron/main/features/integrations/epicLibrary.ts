@@ -8,6 +8,11 @@
  */
 import { httpJson } from "../../lib/http";
 import { refreshEpicIfNeeded } from "./epicAuth";
+import {
+  reportSyncProgress,
+  throwIfCancelled,
+  type SyncJob,
+} from "../stores/syncProgress";
 import type { EpicSyncedGame } from "../../../../src/types/epic";
 
 const LIBRARY_URL =
@@ -108,7 +113,9 @@ export interface EpicLibraryFetch {
 }
 
 /** Owned Epic games (installed flags are filled in by the caller). */
-export async function fetchEpicLibrary(): Promise<EpicLibraryFetch> {
+export async function fetchEpicLibrary(
+  job?: SyncJob | null,
+): Promise<EpicLibraryFetch> {
   const tokens = await refreshEpicIfNeeded();
   if (!tokens) {
     throw new Error("Epic is not authenticated — connect your Epic account first.");
@@ -120,7 +127,9 @@ export async function fetchEpicLibrary(): Promise<EpicLibraryFetch> {
 
   const raw: EpicLibraryRecord[] = [];
   let cursor: string | null = null;
+  reportSyncProgress("epic", "library", 0, 0);
   for (let page = 0; page < 50; page += 1) {
+    throwIfCancelled(job);
     const url = new URL(LIBRARY_URL);
     url.searchParams.set("includeMetadata", "true");
     url.searchParams.set("platform", "Windows");
@@ -131,10 +140,13 @@ export async function fetchEpicLibrary(): Promise<EpicLibraryFetch> {
     });
     const records = Array.isArray(response.records) ? response.records : [];
     for (const record of records) raw.push((record ?? {}) as EpicLibraryRecord);
+    // Page count is the only total the paging API gives us up front.
+    reportSyncProgress("epic", "library", page + 1, 0);
     const nextCursor = text(response.responseMetadata?.nextCursor);
     if (!nextCursor || nextCursor === cursor) break;
     cursor = nextCursor;
   }
+  throwIfCancelled(job);
 
   const seen = new Set<string>();
   const items: Array<{
@@ -159,9 +171,20 @@ export async function fetchEpicLibrary(): Promise<EpicLibraryFetch> {
   }
 
   let metadataMissing = 0;
+  const total = items.length;
+  let completed = 0;
   const games = await mapLimit(items, 8, async (item) => {
+    throwIfCancelled(job);
+    reportSyncProgress(
+      "epic",
+      "metadata",
+      completed,
+      total,
+      item.appName || item.catalogItemId,
+    );
     const catalog = await fetchCatalog(tokens.accessToken, item.namespace, item.catalogItemId);
     if (!catalog) metadataMissing += 1;
+    completed += 1;
     const title =
       text(catalog?.title) ||
       humanize(item.appName || item.productId || item.catalogItemId);
@@ -174,6 +197,8 @@ export async function fetchEpicLibrary(): Promise<EpicLibraryFetch> {
       coverUrl: coverFrom(catalog),
     } satisfies EpicSyncedGame;
   });
+  throwIfCancelled(job);
+  reportSyncProgress("epic", "metadata", total, total);
 
   const errors: string[] = [];
   if (metadataMissing > 0) {

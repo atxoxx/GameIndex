@@ -17,12 +17,14 @@ export interface SteamInstallScan {
   manifests: Map<number, SteamManifestInfo>;
   /** appid → bytes measured on disk (absent when the walk exceeded its budget). */
   sizes: Map<number, number>;
+  /** Non-fatal manifest/library read problems, surfaced as sync warnings. */
+  errors: string[];
 }
 
 export async function steamInstallScan(
   measureSizes = true,
 ): Promise<SteamInstallScan> {
-  const { manifests } = await scanSteamManifests();
+  const { manifests, errors } = await scanSteamManifests();
   const installedAppids = new Set<number>();
   const manifestAppids = new Set<number>();
   const byAppId = new Map<number, SteamManifestInfo>();
@@ -61,5 +63,5 @@ export async function steamInstallScan(
     );
   }
 
-  return { installedAppids, manifestAppids, manifests: byAppId, sizes };
+  return { installedAppids, manifestAppids, manifests: byAppId, sizes, errors };
 }

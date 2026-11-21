@@ -22,6 +22,11 @@ import { scanHumble } from "./misc";
 import { detectRockstarClient, scanRockstar } from "./rockstar";
 import { detectUplayClient, scanUplay } from "./uplay";
 import { unixNow } from "./types";
+import {
+  SyncCancelledError,
+  reportSyncProgress,
+  type SyncJob,
+} from "./syncProgress";
 import { epicIsAuthenticated } from "../integrations/epicAuth";
 import { gogIsAuthenticated } from "../integrations/gogAuth";
 import { fetchEpicLibrary } from "../integrations/epicLibrary";
@@ -102,7 +107,9 @@ export function saveHumbleSettings(settings: HumbleSettings): HumbleSettings {
 }
 
 /** `gog_sync_library`: account library when connected, plus local installs. */
-export async function syncGogLibrary(): Promise<GogSyncResult> {
+export async function syncGogLibrary(
+  job?: SyncJob | null,
+): Promise<GogSyncResult> {
   const scan = await scanGog();
   const installedById = new Map(
     scan.installs.map((install) => [install.storeId, install] as const),
@@ -125,10 +132,17 @@ export async function syncGogLibrary(): Promise<GogSyncResult> {
     });
   }
 
-  if (gogIsAuthenticated()) {
+  let cancelled = job?.cancelled === true;
+  let libraryComplete = false;
+  const warnings: string[] = [];
+
+  if (!cancelled && gogIsAuthenticated()) {
     try {
-      const cloud = await fetchGogLibrary();
+      const cloud = await fetchGogLibrary(job);
       errors.push(...cloud.errors);
+      // Non-fatal cloud/metadata messages are repeated under `warnings` so a
+      // successful sync can still show them without looking failed.
+      warnings.push(...cloud.errors);
       for (const game of cloud.games) {
         const installed = installedById.get(game.gogGameId);
         const local = syncedById.get(game.gogGameId);
@@ -143,14 +157,20 @@ export async function syncGogLibrary(): Promise<GogSyncResult> {
           sizeRootPath: installed?.installDir ?? undefined,
         });
       }
+      // An empty owned list means the cloud read cannot be trusted as complete.
+      libraryComplete = cloud.games.length > 0;
     } catch (error) {
-      errors.push(
-        `GOG account library could not be fetched: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      if (error instanceof SyncCancelledError) {
+        cancelled = true;
+      } else {
+        errors.push(
+          `GOG account library could not be fetched: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
-  } else if (!scan.available) {
+  } else if (!cancelled && !scan.available) {
     errors.push(
       "GOG is not installed and no account is connected — connect your GOG account in Settings to import owned games.",
     );
@@ -170,19 +190,36 @@ export async function syncGogLibrary(): Promise<GogSyncResult> {
     });
   }
 
+  // A cancel that lands at the very end must not be reported as a complete sync.
+  if (job?.cancelled) {
+    cancelled = true;
+    libraryComplete = false;
+  }
+
   const syncedGames = [...syncedById.values()];
+  reportSyncProgress("gog", "finishing", syncedGames.length, syncedGames.length);
   return {
-    success: true,
+    success: !cancelled,
     gamesImported: syncedGames.length,
+    // The local scan does not count de-duplicated rows; kept at 0 like before.
     gamesSkipped: 0,
     errors,
     lastSync: unixNow(),
     syncedGames,
+    warnings: cancelled
+      ? [...errors]
+      : warnings.length > 0
+        ? warnings
+        : undefined,
+    cancelled: cancelled ? true : undefined,
+    libraryComplete,
   };
 }
 
 /** `epic_sync_library`: account library when connected, plus local installs. */
-export async function syncEpicLibrary(): Promise<EpicSyncResult> {
+export async function syncEpicLibrary(
+  job?: SyncJob | null,
+): Promise<EpicSyncResult> {
   const scan = await scanEpic();
   const errors = [...scan.errors];
   const syncedById = new Map<string, EpicSyncResult["syncedGames"][number]>();
@@ -201,10 +238,15 @@ export async function syncEpicLibrary(): Promise<EpicSyncResult> {
     });
   }
 
-  if (epicIsAuthenticated()) {
+  let cancelled = job?.cancelled === true;
+  let libraryComplete = false;
+  const warnings: string[] = [];
+
+  if (!cancelled && epicIsAuthenticated()) {
     try {
-      const cloud = await fetchEpicLibrary();
+      const cloud = await fetchEpicLibrary(job);
       errors.push(...cloud.errors);
+      warnings.push(...cloud.errors);
       for (const game of cloud.games) {
         const key = `${game.namespace}:${game.catalogItemId}`;
         const local = syncedById.get(key);
@@ -218,27 +260,47 @@ export async function syncEpicLibrary(): Promise<EpicSyncResult> {
           sizeRootPath: local?.sizeRootPath,
         });
       }
+      libraryComplete = true;
     } catch (error) {
-      errors.push(
-        `Epic account library could not be fetched: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      if (error instanceof SyncCancelledError) {
+        cancelled = true;
+      } else {
+        errors.push(
+          `Epic account library could not be fetched: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
-  } else if (!scan.available) {
+  } else if (!cancelled && !scan.available) {
     errors.push(
       "Epic Games Launcher is not installed and no account is connected — connect your Epic account in Settings to import owned games.",
     );
   }
 
+  // A cancel that lands at the very end must not be reported as a complete sync.
+  if (job?.cancelled) {
+    cancelled = true;
+    libraryComplete = false;
+  }
+
   const syncedGames = [...syncedById.values()];
+  reportSyncProgress("epic", "finishing", syncedGames.length, syncedGames.length);
   return {
-    success: true,
+    success: !cancelled,
     gamesImported: syncedGames.length,
+    // The local scan does not count de-duplicated rows; kept at 0 like before.
     gamesSkipped: 0,
     errors,
     lastSync: unixNow(),
     syncedGames,
+    warnings: cancelled
+      ? [...errors]
+      : warnings.length > 0
+        ? warnings
+        : undefined,
+    cancelled: cancelled ? true : undefined,
+    libraryComplete,
   };
 }
 

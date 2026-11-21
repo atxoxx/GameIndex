@@ -20,6 +20,12 @@ import { deleteDocument, readDocumentText, writeDocumentText } from "../../state
 import { fetchOwnedGames, fetchPlayerSummaries, fallbackSteamApiKey } from "./steamApi";
 import { steamInstallScan as steamInstallScanRaw } from "./steamSync";
 import { resolveExecutable } from "./exe";
+import {
+  SyncCancelledError,
+  reportSyncProgress,
+  throwIfCancelled,
+  type SyncJob,
+} from "./syncProgress";
 
 export interface SteamSession {
   steamId: string;
@@ -145,6 +151,23 @@ export interface SteamSyncResult {
   installedAppids: number[];
   manifestAppids: number[];
   error?: string;
+  /** Non-fatal local-scan problems worth showing under a successful sync. */
+  warnings?: string[];
+  /** True when the user cancelled; partial data must not reconcile removals. */
+  cancelled?: boolean;
+}
+
+/**
+ * The manifest scan tolerates unreadable manifests/libraries by reporting them
+ * instead of failing. Read them defensively so this module also works with a
+ * scan implementation that does not (yet) expose `errors`.
+ */
+function scanWarnings(scan: unknown): string[] {
+  if (!scan || typeof scan !== "object") return [];
+  const errors = (scan as { errors?: unknown }).errors;
+  return Array.isArray(errors)
+    ? errors.filter((entry): entry is string => typeof entry === "string")
+    : [];
 }
 
 /**
@@ -156,7 +179,9 @@ export async function syncSteamGames(options: {
   includePlaytime: boolean;
   includeAchievements: boolean;
   includeFamilySharing: boolean;
+  job?: SyncJob | null;
 }): Promise<SteamSyncResult> {
+  const job = options.job ?? null;
   const session = options.session ?? loadSteamSession();
   if (!session) {
     throw new Error(
@@ -170,73 +195,108 @@ export async function syncSteamGames(options: {
     );
   }
 
-  const owned = await fetchOwnedGames(apiKey, session.steamId);
-  const scan = await steamInstallScanRaw();
+  let installedAppids: number[] = [];
+  let manifestAppids: number[] = [];
+  let total = 0;
+  let results: Array<SteamSyncedGame | undefined> = [];
+  const warnings: string[] = [];
+  let cancelled = false;
 
-  const installedAppids = [...scan.installedAppids].sort((a, b) => a - b);
-  const manifestAppids = [...scan.manifestAppids].sort((a, b) => a - b);
-  const installedSet = new Set(installedAppids);
+  try {
+    reportSyncProgress("steam", "library", 0, 0);
+    const owned = await fetchOwnedGames(apiKey, session.steamId);
+    throwIfCancelled(job);
 
-  // Disk work (exe + size) is bounded, the same way the Rust fan-out is.
-  const synced: SteamSyncedGame[] = [];
-  let cursor = 0;
-  const ownedEntries = owned.slice();
-  const results = new Array<SteamSyncedGame>(ownedEntries.length);
+    // The disk scan itself is deliberately not cancellable: it is bounded and
+    // touching a half-read manifest is worse than letting it finish.
+    const scan = await steamInstallScanRaw();
+    warnings.push(...scanWarnings(scan));
+    // Keep what the completed scan found; a cancel that arrived while the scan
+    // ran should still return the arrays it collected.
+    installedAppids = [...scan.installedAppids].sort((a, b) => a - b);
+    manifestAppids = [...scan.manifestAppids].sort((a, b) => a - b);
+    throwIfCancelled(job);
 
-  const worker = async (): Promise<void> => {
-    for (;;) {
-      const index = cursor;
-      cursor += 1;
-      if (index >= ownedEntries.length) return;
-      const game = ownedEntries[index];
-      const entry: SteamSyncedGame = {
-        appid: game.appid,
-        name: game.name,
-        playtimeForever: options.includePlaytime ? (game.playtime_forever ?? 0) : 0,
-      };
-      if (game.rtime_last_played && game.rtime_last_played > 0) {
-        entry.rtimeLastPlayed = game.rtime_last_played;
-      }
-      if (installedSet.has(game.appid)) {
-        const manifest = scan.manifests.get(game.appid);
-        if (manifest) {
-          const installedPath = path.join(
-            manifest.libraryRoot,
-            "steamapps",
-            "common",
-            manifest.installDir,
-          );
-          const exe = await resolveExecutable(installedPath, game.name);
-          if (exe) entry.exePath = exe;
-          const size = scan.sizes.get(game.appid);
-          if (size !== undefined) {
-            entry.sizeBytes = size;
-            entry.sizeRootPath = installedPath;
-          }
-          if (manifest.lastOwner && manifest.lastOwner !== "0" && manifest.lastOwner !== session.steamId) {
-            entry.familySharedBy = manifest.lastOwner;
+    const installedSet = new Set(installedAppids);
+
+    // Disk work (exe + size) is bounded, the same way the Rust fan-out is.
+    const ownedEntries = owned.slice();
+    total = ownedEntries.length;
+    results = new Array<SteamSyncedGame | undefined>(total);
+    let completed = 0;
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        // Stop picking new entries on cancel; the in-flight item finishes so the
+        // partial result is stable before the caller returns it.
+        if (job?.cancelled) return;
+        const index = cursor;
+        cursor += 1;
+        if (index >= ownedEntries.length) return;
+        const game = ownedEntries[index];
+        reportSyncProgress("steam", "installs", completed, total, game.name);
+        const entry: SteamSyncedGame = {
+          appid: game.appid,
+          name: game.name,
+          playtimeForever: options.includePlaytime ? (game.playtime_forever ?? 0) : 0,
+        };
+        if (game.rtime_last_played && game.rtime_last_played > 0) {
+          entry.rtimeLastPlayed = game.rtime_last_played;
+        }
+        if (installedSet.has(game.appid)) {
+          const manifest = scan.manifests.get(game.appid);
+          if (manifest) {
+            const installedPath = path.join(
+              manifest.libraryRoot,
+              "steamapps",
+              "common",
+              manifest.installDir,
+            );
+            const exe = await resolveExecutable(installedPath, game.name);
+            if (exe) entry.exePath = exe;
+            const size = scan.sizes.get(game.appid);
+            if (size !== undefined) {
+              entry.sizeBytes = size;
+              entry.sizeRootPath = installedPath;
+            }
+            if (manifest.lastOwner && manifest.lastOwner !== "0" && manifest.lastOwner !== session.steamId) {
+              entry.familySharedBy = manifest.lastOwner;
+            }
           }
         }
+        results[index] = entry;
+        completed += 1;
       }
-      results[index] = entry;
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(6, Math.max(1, ownedEntries.length)) }, () => worker()),
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(6, Math.max(1, ownedEntries.length)) }, () => worker()),
+    );
+    throwIfCancelled(job);
+  } catch (error) {
+    if (!(error instanceof SyncCancelledError)) throw error;
+    cancelled = true;
+  }
+
+  const synced = results.filter(
+    (entry): entry is SteamSyncedGame => entry !== undefined,
   );
-  for (const entry of results) if (entry) synced.push(entry);
+
+  reportSyncProgress("steam", "finishing", synced.length, total);
 
   const playtimeUpdated = options.includePlaytime
     ? synced.filter((entry) => entry.playtimeForever > 0).length
     : 0;
 
   return {
-    success: true,
+    success: !cancelled,
     gamesSynced: synced.length,
     playtimeUpdated,
     achievementsSynced: 0,
     syncedGames: synced,
     installedAppids,
     manifestAppids,
+    warnings: warnings.length > 0 ? warnings : undefined,
+    cancelled: cancelled ? true : undefined,
   };
 }

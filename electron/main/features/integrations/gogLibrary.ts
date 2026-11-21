@@ -8,6 +8,11 @@
  */
 import { DEFAULT_USER_AGENT, httpJson } from "../../lib/http";
 import { getGogCookies, getGogSession, refreshGogIfNeeded } from "./gogAuth";
+import {
+  reportSyncProgress,
+  throwIfCancelled,
+  type SyncJob,
+} from "../stores/syncProgress";
 import type { GogSyncedGame } from "../../../../src/types/gog";
 import type { AuthCookie } from "../../surfaces/authWindow";
 
@@ -103,7 +108,9 @@ export interface GogLibraryFetch {
 }
 
 /** Owned GOG games (installed flags are filled in by the caller). */
-export async function fetchGogLibrary(): Promise<GogLibraryFetch> {
+export async function fetchGogLibrary(
+  job?: SyncJob | null,
+): Promise<GogLibraryFetch> {
   const tokens = await refreshGogIfNeeded();
   if (!tokens) {
     throw new Error("GOG is not authenticated — connect your GOG account first.");
@@ -117,6 +124,8 @@ export async function fetchGogLibrary(): Promise<GogLibraryFetch> {
   if (cookies.length > 0) headers.cookie = cookieHeader(cookies);
 
   const errors: string[] = [];
+  throwIfCancelled(job);
+  reportSyncProgress("gog", "library", 0, 0);
   const ownedPayload = await httpJson<OwnedResponse>(
     "https://embed.gog.com/user/data/games",
     { headers, timeoutMs: 30_000 },
@@ -127,9 +136,11 @@ export async function fetchGogLibrary(): Promise<GogLibraryFetch> {
       "GOG returned no owned games — the session may have expired; reconnect your account.",
     );
   }
+  throwIfCancelled(job);
 
   const userId = session?.userId ?? tokens.userId;
   const playtime = new Map<string, { minutes?: number; lastSession?: number }>();
+  reportSyncProgress("gog", "playtime", 0, ids.length);
   if (userId) {
     try {
       const rows = await httpJson<PlaytimeRow[]>(
@@ -152,9 +163,15 @@ export async function fetchGogLibrary(): Promise<GogLibraryFetch> {
       );
     }
   }
+  throwIfCancelled(job);
+  reportSyncProgress("gog", "playtime", ids.length, ids.length);
 
   let metadataMissing = 0;
+  const total = ids.length;
+  let completed = 0;
   const games = await mapLimit(ids, 8, async (id) => {
+    throwIfCancelled(job);
+    reportSyncProgress("gog", "metadata", completed, total, id);
     let details: GameDetails | null = null;
     try {
       details = await httpJson<GameDetails>(
@@ -164,6 +181,7 @@ export async function fetchGogLibrary(): Promise<GogLibraryFetch> {
     } catch {
       metadataMissing += 1;
     }
+    completed += 1;
     const stats = playtime.get(id);
     return {
       id: `gog-${id}`,
@@ -175,6 +193,8 @@ export async function fetchGogLibrary(): Promise<GogLibraryFetch> {
       coverUrl: coverFrom(details),
     } satisfies GogSyncedGame;
   });
+  throwIfCancelled(job);
+  reportSyncProgress("gog", "metadata", total, total);
 
   if (metadataMissing > 0) {
     errors.push(
