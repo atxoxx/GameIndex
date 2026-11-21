@@ -1,4 +1,12 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useGames } from "../context/GameContext";
@@ -6,6 +14,7 @@ import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import { useLibraryFilters } from "../hooks/useLibraryFilters";
 import { useLibraryFacetCounts } from "../hooks/useLibraryFacetCounts";
+import { quickLibraryHealth, type QuickHealthSummary } from "./storage/quickHealth";
 import { useShelves } from "../context/ShelfContext";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { rulesFromFilters } from "../hooks/shelfRules";
@@ -29,6 +38,7 @@ import PageWidget from "../components/PageWidget";
 import LibraryHeader from "../components/library/LibraryHeader";
 import LibraryStatBand from "../components/library/LibraryStatBand";
 import LibraryResumeStrip from "../components/library/LibraryResumeStrip";
+import LibraryHealthBanner from "../components/library/LibraryHealthBanner";
 import LibraryCommandBar from "../components/library/LibraryCommandBar";
 import LibraryScopeBar, { type LibraryScope } from "../components/library/LibraryScopeBar";
 import LibraryFilterChips from "../components/library/LibraryFilterChips";
@@ -74,6 +84,64 @@ const LIBRARY_GROUPS: readonly LibraryGroupBy[] = [
 ];
 
 /**
+ * Remembers a dismissed health nudge. The issue total and library size are
+ * enough to tell "the same picture" from "something changed": a fixed total
+ * with a library that barely moved stays quiet, while new duplicates,
+ * imported rows or merged fixes bring the banner back.
+ */
+interface HealthDismissal {
+  total: number;
+  games: number;
+}
+
+const HEALTH_DISMISSED_KEY = "gamelib.library-health.dismissed.v1";
+
+const NO_HEALTH_ISSUES: QuickHealthSummary = {
+  total: 0,
+  duplicates: 0,
+  metadata: 0,
+  sizes: 0,
+  backlog: 0,
+};
+
+function readHealthDismissal(): HealthDismissal | null {
+  try {
+    const raw = localStorage.getItem(HEALTH_DISMISSED_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const { total, games } = parsed as Record<string, unknown>;
+    if (typeof total !== "number" || typeof games !== "number") return null;
+    return { total, games };
+  } catch {
+    return null;
+  }
+}
+
+function writeHealthDismissal(dismissal: HealthDismissal): void {
+  try {
+    localStorage.setItem(HEALTH_DISMISSED_KEY, JSON.stringify(dismissal));
+  } catch {
+    /* localStorage can be unavailable; dismissal is a nicety, not state. */
+  }
+}
+
+/** Whether a stored dismissal still describes the current library. Treat a
+ *  small library-size drift as noise so adding one game does not undo a
+ *  dismissal the user just made. */
+function dismissalCovers(
+  dismissal: HealthDismissal | null,
+  total: number,
+  gameCount: number
+): boolean {
+  if (!dismissal) return false;
+  if (dismissal.total !== total) return false;
+  const drift = Math.abs(gameCount - dismissal.games);
+  const tolerance = Math.max(1, Math.round(dismissal.games * 0.05));
+  return drift <= tolerance;
+}
+
+/**
  * LibraryPage — the desktop library workspace.
  *
  * Order follows how people use a library: a quiet header, the numbers, the
@@ -85,6 +153,7 @@ export default function LibraryPage() {
   const navigate = useNavigate();
   const {
     games,
+    gamesHydrated,
     setSelectedGameId,
     runningGameIds,
     launchGame,
@@ -153,6 +222,29 @@ export default function LibraryPage() {
   );
 
   const counts = useLibraryFacetCounts(games);
+
+  // ── Health nudge ─────────────────────────────────────────────────────────
+  // Only the pure detectors run here; stale paths and artwork still require
+  // the Storage scan. Deferring the game list keeps a large import from
+  // delaying the first grid paint.
+  const deferredGames = useDeferredValue(games);
+  const healthSummary = useMemo(
+    () => (gamesHydrated ? quickLibraryHealth(deferredGames) : NO_HEALTH_ISSUES),
+    [gamesHydrated, deferredGames]
+  );
+  const [healthDismissal, setHealthDismissal] = useState<HealthDismissal | null>(
+    readHealthDismissal
+  );
+  const showHealthBanner =
+    healthSummary.total > 0 &&
+    !dismissalCovers(healthDismissal, healthSummary.total, games.length);
+
+  const reviewHealth = useCallback(() => navigate("/storage?tab=health"), [navigate]);
+  const dismissHealth = useCallback(() => {
+    const dismissal = { total: healthSummary.total, games: games.length };
+    setHealthDismissal(dismissal);
+    writeHealthDismissal(dismissal);
+  }, [healthSummary.total, games.length]);
 
   const [density, setDensity] = usePersistedState<LibraryDensity>(
     LIBRARY_DENSITY_KEY,
@@ -475,6 +567,14 @@ export default function LibraryPage() {
         <LibraryEmptyState />
       ) : (
         <>
+          {showHealthBanner && (
+            <LibraryHealthBanner
+              summary={healthSummary}
+              onReview={reviewHealth}
+              onDismiss={dismissHealth}
+            />
+          )}
+
           <PageWidget page="library" widget="libToolbar">
             <div className="ui-item-libToolbar" {...filterIntent}>
               <LibraryCommandBar

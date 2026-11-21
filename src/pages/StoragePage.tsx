@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Gamepad2,
@@ -106,6 +107,23 @@ export default function StoragePage() {
     "games",
     STORAGE_TABS,
   );
+
+  // Deep links such as `/storage?tab=health` (the library health banner) pick
+  // a tab once, then the URL is cleaned up so the persisted selection stays
+  // the source of truth for ordinary visits and reloads.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+
+  useEffect(() => {
+    if (!requestedTab) return;
+    if (!STORAGE_TABS.includes(requestedTab as StorageTab)) return;
+    setTab(requestedTab as StorageTab);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("tab");
+      return next;
+    }, { replace: true });
+  }, [requestedTab, setSearchParams, setTab]);
   const [sortRaw, setSortRaw] = usePersistedState(
     "gamelib.storage.sort_v2",
     serializeSort(DEFAULT_SORT),

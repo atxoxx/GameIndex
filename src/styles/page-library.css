@@ -108,6 +108,74 @@
   color: var(--color-text-tertiary);
 }
 
+/* ── Health nudge ────────────────────────────────────────────────────── */
+
+/* A one-line nudge between the stat band and the command bar. It is a
+   normal flex child, never sticky, so it cannot cover the grid. */
+.library-health-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-warning) 7%, transparent);
+}
+
+.library-health-banner__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--color-warning);
+}
+
+.library-health-banner__text {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-sm);
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.library-health-banner__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.library-health-banner__hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.library-health-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .library-health-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .library-health-banner__text {
+    flex-basis: calc(100% - (var(--space-lg) + var(--space-md)));
+  }
+
+  .library-health-banner__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
 /* ── Jump back in ────────────────────────────────────────────────────── */
 
 .library-resume {
