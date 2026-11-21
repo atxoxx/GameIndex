@@ -8,14 +8,14 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { useWishlist } from "../hooks/useWishlist";
+import { useWishlistState } from "../hooks/useWishlist";
 import type { StoreGameSummary, WishlistEntry } from "../types/game";
 
 /**
  * WishlistContext exposes the user's wishlist state plus toggle helpers
- * to any descendant component. Wraps `useWishlist` so deeply-nested cards
- * (in `StoreGameGrid`, `SnapRail`, `WishlistRail`) can read wishlisted
- * status and toggle entries without prop-drilling.
+ * to any descendant component. `WishlistProvider` is the ONLY caller of the
+ * internal stateful `useWishlistState` hook; every consumer reads through the
+ * selectors below so the on-disk cache has exactly one owner.
  *
  * The hook itself keeps React state as the source of truth and debounces
  * disk writes — the provider simply publishes the API.
@@ -79,13 +79,16 @@ export function WishlistProvider({
   children,
 }: {
   /** Optional explicit value. When omitted the provider falls back to its
-   *  own `useWishlist()` invocation — useful when `StorePage` already holds
-   *  the canonical state and wants to share it with deeply-nested cards
+   *  own `useWishlistState()` invocation — useful when `StorePage` already
+   *  holds the canonical state and wants to share it with deeply-nested cards
    *  without spawning a second hook instance. */
   value?: WishlistContextValue;
   children: ReactNode;
 }) {
-  const fallback = useWishlist();
+  // The one and only stateful wishlist instance. Never call `useWishlistState`
+  // from another provider/component: it loads/saves the same cache file and a
+  // second instance would race on writes (lost updates).
+  const fallback = useWishlistState();
   const value = externalValue ?? fallback;
 
   // Latest value for the stable narrow callbacks below.
@@ -159,6 +162,23 @@ export function useWishlistContext(): WishlistContextValue {
     throw new Error("useWishlistContext must be used within a WishlistProvider");
   }
   return ctx;
+}
+
+/** Stable empty view returned to consumers mounted outside a provider. */
+const EMPTY_WISHLIST: readonly WishlistEntry[] = Object.freeze([]);
+
+/**
+ * Read-only view of the wishlist owned by `WishlistProvider`.
+ *
+ * Use this in providers/components that only need to *observe* wishlist
+ * membership (e.g. `NewsContext` building its related-games index) instead of
+ * calling `useWishlistState()`. Calling the stateful hook a second time would
+ * create a second owner of `wishlist_cache.json` and lose updates. Returns an
+ * empty list outside a provider so standalone renders stay no-op.
+ */
+export function useWishlistedSlugs(): readonly WishlistEntry[] {
+  const ctx = useContext(WishlistContext);
+  return ctx ? ctx.wishlist : EMPTY_WISHLIST;
 }
 
 /**

@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useLanguage } from "./LanguageContext";
 import { useGames } from "./GameContext";
-import { useWishlist } from "../hooks/useWishlist";
+import { useWishlistedSlugs } from "./WishlistContext";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import type {
   FeedHealthStatus,
@@ -241,7 +241,10 @@ async function migrateLegacyState(): Promise<void> {
 export function NewsProvider({ children }: { children: ReactNode }) {
   const { language } = useLanguage();
   const { games } = useGames();
-  const { wishlist } = useWishlist();
+  // Read-only view from the single WishlistProvider instance. Do NOT call the
+  // stateful useWishlistState() hook here — it would own a second copy of
+  // wishlist_cache.json and race the provider's debounced saves.
+  const wishlist = useWishlistedSlugs();
 
   const [storedFeeds, setStoredFeeds] = useState<NewsFeed[]>([]);
   const [articles, setArticles] = useState<NewsArticle[]>([]);

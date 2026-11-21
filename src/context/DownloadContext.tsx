@@ -66,6 +66,42 @@ export interface DownloadSpeedLimits {
   disableUpload: boolean;
 }
 
+/**
+ * The one-shot snapshot returned by `download_get_all_settings`.
+ *
+ * The main process (`electron/main/features/downloads/state.ts`) is the
+ * authoritative owner of every engine-affecting download setting; this shape
+ * is the only read path the renderer uses on startup. Values mirror the
+ * main-process `DownloadsState` document.
+ */
+interface DownloadSettingsSnapshot {
+  settings: DownloadSettings;
+  scheduler: SchedulerConfig;
+  seedAfterComplete: boolean;
+  seedRatioLimit: number;
+  seedTimeLimitMinutes: number;
+  speedLimits: {
+    downloadKbps: number | null;
+    uploadKbps: number | null;
+    disableUpload: boolean;
+  };
+  transportUtp: boolean;
+  debridProvider: string;
+}
+
+/** Convert main's `null = unlimited` limits into the UI's enabled/value pair. */
+function speedLimitsFromSnapshot(snapshot: DownloadSettingsSnapshot): DownloadSpeedLimits {
+  const downloadValue = snapshot.speedLimits?.downloadKbps ?? 0;
+  const uploadValue = snapshot.speedLimits?.uploadKbps ?? 0;
+  return {
+    downloadEnabled: downloadValue > 0,
+    downloadValue,
+    uploadEnabled: uploadValue > 0,
+    uploadValue,
+    disableUpload: Boolean(snapshot.speedLimits?.disableUpload),
+  };
+}
+
 interface DownloadContextValue {
   /** All downloads, sorted (active first, completed at the bottom). */
   downloads: TorrentDownload[];
@@ -508,6 +544,15 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   const [downloads, setDownloads] = useState<TorrentDownload[]>(EMPTY_DOWNLOADS);
   const [history, setHistory] = useState<DownloadHistory[]>([]);
   const [loading, setLoading] = useState(true);
+  // ── Settings ownership ────────────────────────────────────────────────
+  // The main process (SQLite, via `state.ts`) is the SINGLE authoritative
+  // owner of every engine-affecting download setting: speed limits, seeding,
+  // transport, scheduler, debrid provider and the core download settings.
+  // The localStorage values below are only NON-AUTHORITATIVE first-paint
+  // hints — they are overwritten by `download_get_all_settings` on mount and
+  // are never pushed back into the engine. Writes go through commands only.
+  // Only genuinely local UI prefs (default/ask path, notify flags) live solely
+  // in localStorage.
   const [seedAfterComplete, setSeedAfterComplete] = useState(
     () => localStorage.getItem("gamelib-seed-after-complete") === "true",
   );
@@ -662,89 +707,74 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
 
     (async () => {
       try {
-        // Apply speed limits on startup. The state was hydrated from
-        // localStorage when the provider mounted, so we can apply it
-        // directly without re-reading the keys.
+        // ── PULL every engine-affecting setting from the single authoritative
+        // owner (the main process / SQLite). ─────────────────────────────────
+        // Previously this provider PUSHED speed limits, seeding and debrid
+        // config from localStorage while PULLING scheduler/settings/transport
+        // from main, so "which side wins" varied per setting and a stale
+        // localStorage mirror could overwrite durable values. Now startup has
+        // ONE direction of sync: main → renderer, via a single snapshot read.
+        // Changes only ever travel back through the `download_set_*` commands.
+        // localStorage is refreshed here purely as a NON-AUTHORITATIVE cache
+        // for the first paint; it is never read back as the source of truth.
         try {
-          const downloadKbps =
-            speedLimits.downloadEnabled && speedLimits.downloadValue > 0
-              ? speedLimits.downloadValue
-              : null;
-          const uploadKbps =
-            speedLimits.uploadEnabled && speedLimits.uploadValue > 0
-              ? speedLimits.uploadValue
-              : null;
+          const remote = await invoke<DownloadSettingsSnapshot>("download_get_all_settings");
+          if (remote && typeof remote === "object") {
+            // Speed limits (main stores `null` for "unlimited").
+            const limits = speedLimitsFromSnapshot(remote);
+            setSpeedLimitsState(limits);
+            localStorage.setItem("gamelib-dl-limit-download-enabled", String(limits.downloadEnabled));
+            localStorage.setItem("gamelib-dl-limit-download-value", String(limits.downloadValue));
+            localStorage.setItem("gamelib-dl-limit-upload-enabled", String(limits.uploadEnabled));
+            localStorage.setItem("gamelib-dl-limit-upload-value", String(limits.uploadValue));
+            localStorage.setItem("gamelib-dl-limit-disable-upload", String(limits.disableUpload));
 
-          await invoke("torrent_set_speed_limits", {
-            downloadLimitKbps: downloadKbps,
-            uploadLimitKbps: uploadKbps,
-            disableUpload: speedLimits.disableUpload,
-          });
+            // Seeding (after-complete flag + global ratio/time caps).
+            const seedAfter = Boolean(remote.seedAfterComplete);
+            setSeedAfterComplete(seedAfter);
+            localStorage.setItem("gamelib-seed-after-complete", String(seedAfter));
+            const caps = {
+              ratio: remote.seedRatioLimit ?? 0,
+              minutes: remote.seedTimeLimitMinutes ?? 0,
+            };
+            setSeedLimitsState(caps);
+            localStorage.setItem("gamelib-seed-ratio-limit", String(caps.ratio));
+            localStorage.setItem("gamelib-seed-time-limit", String(caps.minutes));
+
+            // Transport preference.
+            const utp = Boolean(remote.transportUtp);
+            setTransportUtpState(utp);
+            localStorage.setItem("gamelib-transport-utp", String(utp));
+
+            // Scheduler configuration.
+            const scheduler = { ...DEFAULT_SCHEDULER_CONFIG, ...(remote.scheduler ?? {}) };
+            setSchedulerConfigState(scheduler);
+            localStorage.setItem("gamelib-download-scheduler", JSON.stringify(scheduler));
+
+            // Core download settings (multi-connection, segments, post actions).
+            const settings = { ...DEFAULT_DOWNLOAD_SETTINGS, ...(remote.settings ?? {}) };
+            setDownloadSettingsState(settings);
+            localStorage.setItem("gamelib-download-settings", JSON.stringify(settings));
+
+            // Debrid provider. The key itself is pulled below by
+            // `hydrateDebridKey`, which also migrates the legacy plaintext copy.
+            const prov = remote.debridProvider || "none";
+            setDebridProviderState(prov);
+            localStorage.setItem("gamelib-debrid-provider", prov);
+          }
         } catch (e) {
-          console.error("Failed to apply initial speed limits:", e);
+          console.debug("[DownloadContext] download settings snapshot unavailable:", e);
         }
 
-        // Apply the seed-after-complete preference on startup.
+        // Resolve the debrid API key: OS/keychain first, falling back to — and
+        // migrating away from — the legacy plaintext localStorage copy. The
+        // main process already owns the provider + key at boot (its manager
+        // initialises them from `state.ts`), so nothing is pushed here.
         try {
-          await invoke("download_set_seed_config", {
-            seedAfterComplete,
-          });
-        } catch (e) {
-          console.error("Failed to apply initial seed config:", e);
-        }
-
-        // Apply the global seed caps on startup.
-        try {
-          await invoke("download_set_seed_limits", {
-            ratio: seedLimits.ratio,
-            minutes: seedLimits.minutes,
-          });
-        } catch (e) {
-          console.error("Failed to apply initial seed limits:", e);
-        }
-
-        // Resolve the debrid API key: OS keychain first, falling back to
-        // — and migrating away from — the legacy plaintext localStorage
-        // copy. Then push the active provider + key into the engine.
-        try {
-          const prov = localStorage.getItem("gamelib-debrid-provider") || "none";
           const key = await hydrateDebridKey(invoke);
           setDebridApiKeyState(key);
-          if (prov !== "none" && key) {
-            await invoke("download_set_debrid_config", {
-              provider: prov,
-              apikey: key,
-            });
-          }
         } catch (e) {
-          console.error("Failed to apply initial debrid config:", e);
-        }
-
-        // Adopt the engine's persisted scheduler configuration. The
-        // backend is the source of truth; localStorage is only the
-        // instant-hydration mirror for the first paint.
-        try {
-          const remote = await invoke<SchedulerConfig>("scheduler_get_config");
-          if (remote && typeof remote === "object") {
-            const merged = { ...DEFAULT_SCHEDULER_CONFIG, ...remote };
-            setSchedulerConfigState(merged);
-            localStorage.setItem("gamelib-download-scheduler", JSON.stringify(merged));
-          }
-        } catch (e) {
-          console.debug("[DownloadContext] scheduler config unavailable:", e);
-        }
-
-        // Adopt the engine's persisted download preferences (multi-connection
-        // + default post-actions). Backend is the source of truth.
-        try {
-          const remote = await invoke<DownloadSettings>("download_get_settings");
-          if (remote && typeof remote === "object") {
-            const merged = { ...DEFAULT_DOWNLOAD_SETTINGS, ...remote };
-            setDownloadSettingsState(merged);
-            localStorage.setItem("gamelib-download-settings", JSON.stringify(merged));
-          }
-        } catch (e) {
-          console.debug("[DownloadContext] download settings unavailable:", e);
+          console.error("Failed to resolve initial debrid key:", e);
         }
 
         // 1. Subscribe to the background-polling event FIRST so we
@@ -810,18 +840,6 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           console.debug("[DownloadContext] initial get_all skipped:", err);
         } finally {
           if (!cancelled) setLoading(false);
-        }
-
-        // 3. Mirror the backend transport preference (the kv store is the
-        //    source of truth; localStorage is only the first-paint hint).
-        try {
-          const utp = await invoke<boolean>("download_get_transport");
-          if (!cancelled) {
-            setTransportUtpState(utp);
-            localStorage.setItem("gamelib-transport-utp", String(utp));
-          }
-        } catch (err) {
-          console.debug("[DownloadContext] transport pref read skipped:", err);
         }
 
         // 3. Load the persistent download history so the stats modal
@@ -1127,6 +1145,11 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     return await invoke<string | null>("torrent_select_save_path");
   }, []);
 
+  // Write path for engine-affecting settings (speed/seed/transport/scheduler/
+  // core settings/debrid): the IPC command is the authoritative write; the
+  // localStorage writes below are only a synchronous first-paint cache mirror.
+  // These are never read back as the source of truth — startup always PULLs
+  // from main via `download_get_all_settings`.
   const setSpeedLimits = useCallback(async (next: DownloadSpeedLimits) => {
     setSpeedLimitsState(next);
     localStorage.setItem("gamelib-dl-limit-download-enabled", String(next.downloadEnabled));
@@ -1147,6 +1170,8 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Genuinely local UI prefs — these have no main-process counterpart and
+  // intentionally live only in localStorage.
   const setDefaultDownloadPath = useCallback((next: string) => {
     setDefaultDownloadPathState(next);
     if (!next) {

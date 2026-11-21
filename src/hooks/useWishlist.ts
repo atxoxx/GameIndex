@@ -5,12 +5,23 @@ import type {
   WishlistCache,
   WishlistEntry,
 } from "../types/game";
+import { parseJson } from "../utils/persistedJson";
 
 const SAVE_DEBOUNCE_MS = 500;
 
 /**
- * useWishlist: client-of-truth state for the user's wishlist, mirrored to
- * `<app_data>/wishlist_cache.json` via Tauri commands.
+ * INTERNAL — the single stateful owner of the user's wishlist.
+ *
+ * Only `WishlistProvider` may call this hook. It loads
+ * `<app_data>/wishlist_cache.json` once on mount and schedules debounced
+ * writes back to the same file, so a second invocation anywhere else in the
+ * tree creates a second owner of that file and a stale debounced save from
+ * either instance can silently overwrite the user's changes (lost update).
+ *
+ * Every other consumer must read the provider's value through the public
+ * selectors in `WishlistContext` (`useWishlistContext`, `useWishlistedSlugs`,
+ * `useIsWishlisted`, `useWishlistStatus`). Do not export or call this from a
+ * second provider/component.
  *
  * - Loads from disk once on mount, populating `entries` and flipping the
  *   `hydrated` flag. The flag prevents the debounced save from firing
@@ -23,8 +34,10 @@ const SAVE_DEBOUNCE_MS = 500;
  * The disk cache stores the full `StoreGameSummary` payload alongside
  * `addedAt`, so the wishlist rail renders instantly on next launch without
  * re-querying IGDB.
+ *
+ * @internal
  */
-export function useWishlist() {
+export function useWishlistState() {
   const [entriesBySlug, setEntriesBySlug] = useState<
     Record<string, WishlistEntry>
   >({});
@@ -69,7 +82,7 @@ export function useWishlist() {
       try {
         const raw = await invoke<string>("load_wishlist");
         if (!cancelled && raw) {
-          const parsed = JSON.parse(raw) as Partial<WishlistCache>;
+          const parsed = parseJson<Partial<WishlistCache>>(raw, {});
           if (parsed && parsed.entries && typeof parsed.entries === "object") {
             setEntriesBySlug(parsed.entries);
           }

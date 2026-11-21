@@ -27,6 +27,7 @@ import {
 import {
   normalizeDownloadSettings,
   normalizeSchedulerConfig,
+  readState,
 } from "../features/downloads/state";
 import type { PostAction } from "../features/downloads/types";
 
@@ -359,6 +360,34 @@ export const downloadCommands: Record<string, CommandHandler> = {
   },
 
   download_get_settings: () => getDownloadManager().getSettings(),
+
+  /**
+   * Single authoritative snapshot of every engine-affecting download setting.
+   *
+   * Added by the P3 state-ownership lane. The main process (via `state.ts`)
+   * owns these values; the renderer must PULL this snapshot on startup and
+   * write changes back through the individual `download_set_*` commands. This
+   * replaces the previous split where speed/seed/debrid settings were pushed
+   * from localStorage while scheduler/settings/transport were pulled — a
+   * direction that made "which side wins" depend on the setting.
+   *
+   * NOTE for P1: this is a new command name; `registerCommands` registers it
+   * directly, so no catalog/bridge change is required for dispatch. Reconcile
+   * `COMMANDS.txt`/`commandCatalog.ts` documentation if desired.
+   */
+  download_get_all_settings: () => {
+    const state = readState();
+    return {
+      settings: state.settings,
+      scheduler: state.scheduler,
+      seedAfterComplete: state.seedAfterComplete,
+      seedRatioLimit: state.seedRatioLimit,
+      seedTimeLimitMinutes: state.seedTimeLimitMinutes,
+      speedLimits: state.speedLimits,
+      transportUtp: state.transportUtp,
+      debridProvider: state.debridProvider,
+    };
+  },
 
   download_set_settings: (args) => {
     const settings = normalizeDownloadSettings(args.settings);
