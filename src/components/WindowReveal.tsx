@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useGames } from "../context/GameContext";
+import { useGamesHydrated } from "../context/GameContext";
 import { logBootReady } from "../utils/bootPerf";
 
 /**
@@ -14,7 +14,7 @@ const MIN_HOLD_MS = 250;
 const FALLBACK_MS = 6000;
 
 export default function WindowReveal() {
-  const { gamesHydrated } = useGames();
+  const gamesHydrated = useGamesHydrated();
   const revealedRef = useRef(false);
 
   const reveal = useCallback(() => {

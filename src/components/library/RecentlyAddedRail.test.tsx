@@ -26,7 +26,7 @@ vi.mock("../../context/LanguageContext", () => ({
 }));
 
 vi.mock("../../context/GameContext", () => ({
-  useGames: () => ({ setSelectedGameId: vi.fn() }),
+  useGameActions: () => ({ setSelectedGameId: vi.fn() }),
 }));
 
 vi.mock("../../hooks/useGameCardArt", () => ({

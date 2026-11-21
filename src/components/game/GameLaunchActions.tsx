@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useGames, useLiveElapsed } from "../../context/GameContext";
+import { useClosingIds, useGameActions, useLiveElapsed, useRunningIds } from "../../context/GameContext";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
 import { IconPlay } from "./icons";
 import DownloadButton from "../DownloadButton";
@@ -32,7 +32,9 @@ export default function GameLaunchActions({
   onLaunch,
   size = "md",
 }: GameLaunchActionsProps) {
-  const { runningGameIds, closingGameIds, forceCloseGame, launchGame } = useGames();
+  const runningGameIds = useRunningIds();
+  const closingGameIds = useClosingIds();
+  const { forceCloseGame, launchGame } = useGameActions();
   const liveElapsed = useLiveElapsed();
   const { t } = useLanguage();
   // For installed games, a background check surfaces a "Update

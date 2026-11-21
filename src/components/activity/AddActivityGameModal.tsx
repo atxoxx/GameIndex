@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { gameDisplayName, type Game, type GameMetadataResult } from "../../types/game";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useActivity } from "../../context/ActivityContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -28,7 +28,7 @@ export function AddActivityGameModal({
   onAdded,
 }: AddActivityGameModalProps) {
   const { t } = useLanguage();
-  const { addGame } = useGames();
+  const { addGame } = useGameActions();
   const { sessions, relinkSessionsForGame } = useActivity();
   const { showToast } = useToast();
 

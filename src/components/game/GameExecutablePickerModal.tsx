@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useGames } from "../../context/GameContext";
+import { useGameActions, useRunningIds } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { copyTextToClipboard } from "../../utils/clipboard";
 import { gameDisplayName, type Game, type GameExecutable } from "../../types/game";
@@ -59,7 +59,8 @@ export default function GameExecutablePickerModal({
   launchGame,
 }: GameExecutablePickerModalProps) {
   const { t } = useLanguage();
-  const { updateGame, runningGameIds } = useGames();
+  const { updateGame } = useGameActions();
+  const runningGameIds = useRunningIds();
   const isRunning = runningGameIds.includes(game.id);
   const titleId = useId();
 

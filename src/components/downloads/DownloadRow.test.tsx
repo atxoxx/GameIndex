@@ -31,7 +31,7 @@ vi.mock("../../context/DownloadContext", () => ({
 }));
 
 vi.mock("../../context/GameContext", () => ({
-  useGames: () => ({ launchGame: vi.fn() }),
+  useGameActions: () => ({ launchGame: vi.fn() }),
 }));
 
 vi.mock("../../context/ToastContext", () => ({

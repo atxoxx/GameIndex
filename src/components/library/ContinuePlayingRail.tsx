@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { gameDisplayName, type Game } from "../../types/game";
 import { preloadGameDetail } from "../../utils/routePreload";
-import { useGameCardActions, useGames } from "../../context/GameContext";
+import { useGameActions, useGameCardActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { Card } from "../ui";
 import { useCollapsedState } from "../../hooks/useCollapsedState";
@@ -32,7 +32,7 @@ export default function ContinuePlayingRail({
   onCardClick,
 }: ContinuePlayingRailProps) {
   const navigate = useNavigate();
-  const { setSelectedGameId } = useGames();
+  const { setSelectedGameId } = useGameActions();
   const { t } = useLanguage();
   const railRef = useRef<HTMLDivElement | null>(null);
 

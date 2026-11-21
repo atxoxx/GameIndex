@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { gameDisplayName, type Game } from "../../types/game";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useActivity } from "../../context/ActivityContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -29,7 +29,7 @@ export function LinkGameModal({
 }: LinkGameModalProps) {
   const { t } = useLanguage();
   const { sessions, relinkSessionsForGame } = useActivity();
-  const { updateGame } = useGames();
+  const { updateGame } = useGameActions();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState("");

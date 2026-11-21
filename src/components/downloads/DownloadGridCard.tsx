@@ -3,7 +3,7 @@ import type { TorrentDownload } from "../../types/download";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useDownloadCoverArt } from "../../hooks/useDownloadCoverArt";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useDownloads } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -53,7 +53,7 @@ export const DownloadGridCard = React.memo(
   }: DownloadGridCardProps) => {
     const { unit: sizeUnit } = useSizeUnit();
     const { unit: speedUnit } = useSpeedUnit();
-    const { launchGame } = useGames();
+    const { launchGame } = useGameActions();
     const { setSeeding, retryDownload } = useDownloads();
     const { showToast } = useToast();
     const { t } = useLanguage();

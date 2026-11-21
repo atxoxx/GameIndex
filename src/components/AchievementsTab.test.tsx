@@ -52,7 +52,7 @@ vi.mock("../context/BigScreenContext", () => ({
   useBigScreen: () => ({ isBigScreen: false }),
 }));
 vi.mock("../context/GameContext", () => ({
-  useGames: () => ({ updateGame: vi.fn() }),
+  useGameActions: () => ({ updateGame: vi.fn() }),
 }));
 vi.mock("../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),

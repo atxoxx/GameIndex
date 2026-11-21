@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { gameDisplayName, type Game } from "../../types/game";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { Card } from "../ui";
 import { useCollapsedState } from "../../hooks/useCollapsedState";
@@ -28,7 +28,7 @@ export default function RecentlyAddedRail({
   onCardClick,
 }: RecentlyAddedRailProps) {
   const navigate = useNavigate();
-  const { setSelectedGameId } = useGames();
+  const { setSelectedGameId } = useGameActions();
   const { t, language } = useLanguage();
   const railRef = useRef<HTMLDivElement | null>(null);
 

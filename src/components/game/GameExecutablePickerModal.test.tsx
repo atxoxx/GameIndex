@@ -15,7 +15,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pickFileMock }));
 vi.mock("../../utils/clipboard", () => ({ copyTextToClipboard: copyMock }));
 vi.mock("../../context/GameContext", () => ({
-  useGames: () => ({ updateGame: updateGameMock, runningGameIds: state.running }),
+  useGameActions: () => ({ updateGame: updateGameMock }),
+  useRunningIds: () => state.running,
 }));
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),

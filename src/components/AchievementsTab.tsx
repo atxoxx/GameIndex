@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Trophy } from "lucide-react";
 import { useAchievements } from "../context/AchievementContext";
-import { useGames } from "../context/GameContext";
+import { useGameActions } from "../context/GameContext";
 import { useBigScreen } from "../context/BigScreenContext";
 import { useFocusable } from "../hooks/useFocusable";
 import {
@@ -94,7 +94,7 @@ export default function AchievementsTab({ game }: { game: Game }) {
     links,
     isSyncing,
   } = useAchievements();
-  const { updateGame } = useGames();
+  const { updateGame } = useGameActions();
   const { showToast } = useToast();
 
   const [tabState, setTabState] = useGameTabState<AchievementTabState>({

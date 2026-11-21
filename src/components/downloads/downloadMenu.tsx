@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Copy, FolderOpen, Link2, Pause, Play, RotateCcw, Sprout, Trash2, XCircle } from "lucide-react";
 import { useDownloads } from "../../context/DownloadContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { copyTextToClipboard } from "../../utils/clipboard";
@@ -22,7 +22,7 @@ export function useDownloadMenuItems(
   download: TorrentDownload,
   { matchedGame, onPause, onResume, onRemove, onDeleteFiles }: DownloadMenuOptions
 ): ContextMenuItem[] {
-  const { launchGame } = useGames();
+  const { launchGame } = useGameActions();
   const { openDownloadFolder, setSeeding, retryDownload } = useDownloads();
   const { showToast } = useToast();
   const { t } = useLanguage();

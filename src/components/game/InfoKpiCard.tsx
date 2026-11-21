@@ -32,7 +32,7 @@ import { useSteamGameStats, formatSteamPrice } from "../../hooks/useSteamGameSta
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatDate } from "../../utils/localeFormat";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 
 /**
  * InfoKpiCard
@@ -84,7 +84,7 @@ export default function InfoKpiCard({
 }: InfoKpiCardProps) {
   const { showToast } = useToast();
   const { t, language } = useLanguage();
-  const { updateGame } = useGames();
+  const { updateGame } = useGameActions();
 
   // Installed-version detection + download-source update check. The hero
   // DownloadButton runs the same hook for this game; the module-level

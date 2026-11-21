@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { gameNameFromPath } from "../../types/game";
@@ -17,7 +17,7 @@ interface LibraryEmptyStateProps {
  */
 export default function LibraryEmptyState({ onImported }: LibraryEmptyStateProps) {
   const navigate = useNavigate();
-  const { importLocalGames } = useGames();
+  const { importLocalGames } = useGameActions();
   const { showToast } = useToast();
   const { t } = useLanguage();
 

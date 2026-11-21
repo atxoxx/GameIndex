@@ -22,7 +22,7 @@ vi.mock("../../../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 vi.mock("../../../context/GameContext", () => ({
-  useGames: () => ({ updateGame: updateGameMock }),
+  useGameActions: () => ({ updateGame: updateGameMock }),
   useGameById: () => undefined,
 }));
 

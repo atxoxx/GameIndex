@@ -142,16 +142,51 @@ export interface GameCardActions {
   updateGame: (id: string, patch: Partial<Game>) => void;
 }
 
+// Stable action surface for consumers that only CALL into the library (menus,
+// modals, download rows). The wide context value changes on every games /
+// selection / running update, so a component that only destructures an action
+// still re-renders for unrelated library mutations. Every callback here is
+// ref-forwarded, so this value's identity never changes after mount.
+export interface GameActions {
+  addGame: (game: Game) => void;
+  addGames: (games: Game[]) => void;
+  removeGame: (id: string) => void;
+  removeGames: (predicate: (game: Game) => boolean) => void;
+  updateGame: (id: string, updates: Partial<Game>) => void;
+  updateGames: (ids: Iterable<string>, updates: Partial<Game>) => void;
+  getGame: (id: string) => Game | undefined;
+  setSelectedGameId: (id: string | null) => void;
+  launchGame: (game: Game, exeOverride?: GameExecutable) => Promise<void>;
+  forceCloseGame: (game: Game) => Promise<void>;
+  addStoreGame: (metadata: GameMetadataResult) => Promise<string>;
+  importLocalGames: (
+    items: { path: string; metadata: GameMetadataResult | null }[]
+  ) => Promise<void>;
+  fetchGameReviews: (gameId: string, gameName: string, steamAppId?: number) => Promise<void>;
+  enrichGameMetadata: (gameId: string, gameName: string, steamAppId?: number) => Promise<void>;
+  enqueueEnrich: (
+    game: { id: string; name: string; steamAppId?: number },
+    highPriority?: boolean
+  ) => void;
+  enqueueEnrichBatch: (games: { id: string; name: string; steamAppId?: number }[]) => void;
+  fetchGameHltb: (gameId: string, gameName: string) => Promise<void>;
+  toggleGameTracking: (gameId: string, forceUntracked?: boolean) => void;
+}
+
 // Shared empty snapshot so consumers outside the provider (or before the
 // first heartbeat) always get a stable identity — useSyncExternalStore
 // bails out of re-renders when the snapshot reference is unchanged.
 const EMPTY_LIVE_ELAPSED: Record<string, number> = {};
+const EMPTY_GAME_IDS: string[] = [];
 
 const GameContext = createPersistentContext<GameContextType | null>("__gamelib_game_context__", null);
 const GameByIdContext = createPersistentContext<GameByIdValue | null>("__gamelib_game_by_id_context__", null);
 const LiveElapsedContext = createPersistentContext<LiveElapsedValue | null>("__gamelib_live_elapsed_context__", null);
 const GameCardActionsContext = createPersistentContext<GameCardActions | null>("__gamelib_game_card_actions_context__", null);
+const GameActionsContext = createPersistentContext<GameActions | null>("__gamelib_game_actions_context__", null);
 const RunningIdsContext = createPersistentContext<RunningIdsValue | null>("__gamelib_running_ids_context__", null);
+const ClosingIdsContext = createPersistentContext<RunningIdsValue | null>("__gamelib_closing_ids_context__", null);
+const GamesHydratedContext = createPersistentContext<boolean | null>("__gamelib_games_hydrated_context__", null);
 
 export const NO_IGDB_MATCH_SOURCE = "Steam (no IGDB match)";
 
@@ -444,6 +479,33 @@ export function GameProvider({ children }: { children: ReactNode }) {
       getSnapshot: () => runningIdsRef.current,
     }),
     [subscribeRunningIds]
+  );
+
+  // ── Closing id narrow subscriptions ─────────────────────────────
+  // Same fan-out for the watcher's grace-period window, so the launch button
+  // can render "Closing…" without subscribing to the library.
+  const closingIdsSubsRef = useRef(new Set<() => void>());
+
+  useEffect(() => {
+    const subs = closingIdsSubsRef.current;
+    for (const cb of subs) cb();
+  }, [sessions.closingGameIds]);
+
+  const subscribeClosingIds = useCallback((cb: () => void) => {
+    closingIdsSubsRef.current.add(cb);
+    return () => {
+      closingIdsSubsRef.current.delete(cb);
+    };
+  }, []);
+
+  const closingIdsRef = useRef(sessions.closingGameIds);
+  closingIdsRef.current = sessions.closingGameIds;
+  const closingIdsValue = useMemo<RunningIdsValue>(
+    () => ({
+      subscribe: subscribeClosingIds,
+      getSnapshot: () => closingIdsRef.current,
+    }),
+    [subscribeClosingIds]
   );
 
   // ── Launch: launchGame / forceCloseGame / splash timers ─────────
@@ -910,6 +972,62 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, [games, showToast, fetchGameReviews, updateGame, fetchAllImages, scheduleWatcherIndexRebuild, enqueueEnrich, t, markManyDetailLoaded]);
 
+  // The broad action surface, ref-forwarded for the same reason as the card
+  // actions: most of these callbacks close over `games` / session state and
+  // get re-created on every library mutation. The memoised proxy always
+  // dispatches to the latest implementation while keeping one identity.
+  const gameActionsRef = useRef<GameActions | null>(null);
+  gameActionsRef.current = {
+    addGame,
+    addGames,
+    removeGame,
+    removeGames,
+    updateGame,
+    updateGames,
+    getGame,
+    setSelectedGameId,
+    launchGame,
+    forceCloseGame,
+    addStoreGame,
+    importLocalGames,
+    fetchGameReviews,
+    enrichGameMetadata,
+    enqueueEnrich,
+    enqueueEnrichBatch,
+    fetchGameHltb,
+    toggleGameTracking: sessions.toggleGameTracking,
+  };
+
+  const gameActions = useMemo<GameActions>(
+    () => ({
+      addGame: (game) => gameActionsRef.current!.addGame(game),
+      addGames: (games) => gameActionsRef.current!.addGames(games),
+      removeGame: (id) => gameActionsRef.current!.removeGame(id),
+      removeGames: (predicate) => gameActionsRef.current!.removeGames(predicate),
+      updateGame: (id, updates) => gameActionsRef.current!.updateGame(id, updates),
+      updateGames: (ids, updates) => gameActionsRef.current!.updateGames(ids, updates),
+      getGame: (id) => gameActionsRef.current!.getGame(id),
+      setSelectedGameId: (id) => gameActionsRef.current!.setSelectedGameId(id),
+      launchGame: (game, exeOverride) =>
+        gameActionsRef.current!.launchGame(game, exeOverride),
+      forceCloseGame: (game) => gameActionsRef.current!.forceCloseGame(game),
+      addStoreGame: (metadata) => gameActionsRef.current!.addStoreGame(metadata),
+      importLocalGames: (items) => gameActionsRef.current!.importLocalGames(items),
+      fetchGameReviews: (gameId, gameName, steamAppId) =>
+        gameActionsRef.current!.fetchGameReviews(gameId, gameName, steamAppId),
+      enrichGameMetadata: (gameId, gameName, steamAppId) =>
+        gameActionsRef.current!.enrichGameMetadata(gameId, gameName, steamAppId),
+      enqueueEnrich: (game, highPriority) =>
+        gameActionsRef.current!.enqueueEnrich(game, highPriority),
+      enqueueEnrichBatch: (games) => gameActionsRef.current!.enqueueEnrichBatch(games),
+      fetchGameHltb: (gameId, gameName) =>
+        gameActionsRef.current!.fetchGameHltb(gameId, gameName),
+      toggleGameTracking: (gameId, forceUntracked) =>
+        gameActionsRef.current!.toggleGameTracking(gameId, forceUntracked),
+    }),
+    [],
+  );
+
   const contextValue = useMemo(() => ({
     games,
     gamesHydrated,
@@ -967,15 +1085,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   return (
     <GameContext.Provider value={contextValue}>
-      <GameByIdContext.Provider value={gameByIdValue}>
-        <GameCardActionsContext.Provider value={gameCardActions}>
-          <LiveElapsedContext.Provider value={liveElapsedValue}>
-            <RunningIdsContext.Provider value={runningIdsValue}>
-              {children}
-            </RunningIdsContext.Provider>
-          </LiveElapsedContext.Provider>
-        </GameCardActionsContext.Provider>
-      </GameByIdContext.Provider>
+      <GamesHydratedContext.Provider value={gamesHydrated}>
+        <GameByIdContext.Provider value={gameByIdValue}>
+          <GameCardActionsContext.Provider value={gameCardActions}>
+            <GameActionsContext.Provider value={gameActions}>
+              <LiveElapsedContext.Provider value={liveElapsedValue}>
+                <RunningIdsContext.Provider value={runningIdsValue}>
+                  <ClosingIdsContext.Provider value={closingIdsValue}>
+                    {children}
+                  </ClosingIdsContext.Provider>
+                </RunningIdsContext.Provider>
+              </LiveElapsedContext.Provider>
+            </GameActionsContext.Provider>
+          </GameCardActionsContext.Provider>
+        </GameByIdContext.Provider>
+      </GamesHydratedContext.Provider>
     </GameContext.Provider>
   );
 }
@@ -998,8 +1122,6 @@ export function useRunningGames(): string[] {
   return runningGameIds;
 }
 
-const EMPTY_RUNNING_IDS: string[] = [];
-
 /**
  * Narrow selector: running game ids via `useSyncExternalStore`. Re-renders the
  * consumer only when a game starts/exits — never on library mutations,
@@ -1015,7 +1137,50 @@ export function useRunningIds(): string[] {
     [value]
   );
   const getSnapshot = useCallback(() => value.getSnapshot(), [value]);
-  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_RUNNING_IDS);
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_GAME_IDS);
+}
+
+/**
+ * Narrow selector: game ids whose tracked process is in the watcher's
+ * grace period (a launcher may be handing off to the real game). Mirrors
+ * `useRunningIds`, so the "Closing…" UI doesn't subscribe to the library.
+ */
+export function useClosingIds(): string[] {
+  const value = useContext(ClosingIdsContext);
+  if (!value) {
+    throw new Error("useClosingIds must be used within a GameProvider");
+  }
+  const subscribe = useCallback(
+    (cb: () => void) => value.subscribe(cb),
+    [value]
+  );
+  const getSnapshot = useCallback(() => value.getSnapshot(), [value]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_GAME_IDS);
+}
+
+/**
+ * Narrow selector: identity-stable library actions. Consumers that only call
+ * into the library (menus, modals, download rows) subscribe here so unrelated
+ * library mutations never re-render them.
+ */
+export function useGameActions(): GameActions {
+  const ctx = useContext(GameActionsContext);
+  if (!ctx) {
+    throw new Error("useGameActions must be used within a GameProvider");
+  }
+  return ctx;
+}
+
+/**
+ * Narrow selector: whether the initial `load_games` read has settled. Only
+ * re-renders when that flag flips, never on library changes.
+ */
+export function useGamesHydrated(): boolean {
+  const value = useContext(GamesHydratedContext);
+  if (value === null) {
+    throw new Error("useGamesHydrated must be used within a GameProvider");
+  }
+  return value;
 }
 
 /**

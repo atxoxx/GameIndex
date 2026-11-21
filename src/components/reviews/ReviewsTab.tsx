@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useBigScreen } from "../../context/BigScreenContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
@@ -112,7 +112,7 @@ function getSteamCommunityUrl(path: string): string | null {
 export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) {
   const { isBigScreen } = useBigScreen();
   const { showToast } = useToast();
-  const { updateGame } = useGames();
+  const { updateGame } = useGameActions();
   const { t, language } = useLanguage();
   const { showDeckVerified } = useSettings();
 

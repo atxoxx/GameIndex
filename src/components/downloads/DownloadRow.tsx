@@ -5,7 +5,7 @@ import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useDownloadCoverArt } from "../../hooks/useDownloadCoverArt";
 import { useDownloads } from "../../context/DownloadContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useContextMenu } from "../../hooks/useContextMenu";
@@ -64,7 +64,7 @@ export const DownloadRow = React.memo(
   }: DownloadRowProps) => {
     const { unit: sizeUnit } = useSizeUnit();
     const { unit: speedUnit } = useSpeedUnit();
-    const { launchGame } = useGames();
+    const { launchGame } = useGameActions();
     const { updateSelectedFiles, setSeeding, retryDownload } = useDownloads();
     const { showToast } = useToast();
     const { t } = useLanguage();

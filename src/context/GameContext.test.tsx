@@ -14,7 +14,7 @@ vi.mock("./LanguageContext", async () => {
 
 import { render, screen, fireEvent, act, cleanup, renderHook } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
-import { GameProvider, useGames } from "./GameContext";
+import { GameProvider, useGameActions, useGames, type GameActions } from "./GameContext";
 import { useEnrich, enrichAttemptsThisSession } from "./game/useEnrich";
 import type { Game, GameMetadataResult } from "../types/game";
 
@@ -153,6 +153,27 @@ async function flush(ms = 1) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+}
+
+interface ActionsProbeStats {
+  renders: number;
+  latest: GameActions | null;
+}
+
+function ActionsProbe({ stats }: { stats: ActionsProbeStats }) {
+  const actions = useGameActions();
+  stats.renders += 1;
+  stats.latest = actions;
+  return (
+    <button onClick={() => actions.updateGame("game-a", { description: "Patched A" })}>
+      patch-a
+    </button>
+  );
+}
+
+function LibraryProbe() {
+  const { games } = useGames();
+  return <span data-testid="desc-a">{games.find((g) => g.id === "game-a")?.description ?? ""}</span>;
 }
 
 describe("GameProvider launch flow", () => {
@@ -417,5 +438,55 @@ describe("useEnrich isolation", () => {
     expect(updateGame).not.toHaveBeenCalled();
     expect(gamesRef.current[0]).toBe(alpha);
     expect(gamesRef.current[1]).toBe(beta);
+  });
+});
+
+describe("useGameActions stability", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    localStorage.setItem(SPLASH_KEY, "false");
+    loadedGames = [];
+    metadataResults = [];
+    metadataError = null;
+    launchHandler = () => Promise.resolve("session-1");
+    showToastMock.mockReset();
+    enrichAttemptsThisSession.clear();
+    mockedInvoke.mockReset();
+    installInvokeMock();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("does not re-render action-only consumers when the library changes", async () => {
+    loadedGames = [
+      makeGame({ id: "game-a", name: "Alpha", description: "Original A" }),
+      makeGame({ id: "game-b", name: "Beta" }),
+    ];
+    const stats: ActionsProbeStats = { renders: 0, latest: null };
+
+    render(
+      <GameProvider>
+        <ActionsProbe stats={stats} />
+        <LibraryProbe />
+      </GameProvider>,
+    );
+    await flush();
+
+    const initialActions = stats.latest;
+    expect(initialActions).not.toBeNull();
+    const rendersAfterMount = stats.renders;
+
+    fireEvent.click(screen.getByText("patch-a"));
+    await flush();
+
+    // The wide consumer sees the new library, so the update really happened…
+    expect(screen.getByTestId("desc-a")).toHaveTextContent("Patched A");
+    // …while the action-only consumer neither re-rendered nor got a new value.
+    expect(stats.renders).toBe(rendersAfterMount);
+    expect(stats.latest).toBe(initialActions);
   });
 });

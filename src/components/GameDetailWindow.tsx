@@ -10,7 +10,7 @@ import { ThemeProvider } from "../context/ThemeContext";
 import { LanguageProvider, useLanguage } from "../context/LanguageContext";
 import { ToastProvider } from "../context/ToastContext";
 import { SplashProvider } from "../context/SplashContext";
-import { GameProvider, useGames } from "../context/GameContext";
+import { GameProvider, useGamesHydrated } from "../context/GameContext";
 import { ActivityProvider } from "../context/ActivityContext";
 import { AchievementProvider } from "../context/AchievementContext";
 import { DensityProvider } from "../context/DensityContext";
@@ -110,7 +110,7 @@ function DetailWindowSkeleton() {
  * first paint waits for it instead of briefly showing "game not found".
  */
 function LibraryDetailRoute() {
-  const { gamesHydrated } = useGames();
+  const gamesHydrated = useGamesHydrated();
   return gamesHydrated ? <GamePage hideBackLink /> : <DetailWindowSkeleton />;
 }
 

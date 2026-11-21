@@ -13,7 +13,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, FileText, Trash2, X } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
-import { useGameById, useGames } from "../../../context/GameContext";
+import { useGameActions, useGameById } from "../../../context/GameContext";
 import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
 import { Button } from "../../ui";
 import type { WineLogResult } from "../../../types/game";
@@ -68,7 +68,7 @@ export function WineLogsModal({
 }: WineLogsModalProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const { updateGame } = useGames();
+  const { updateGame } = useGameActions();
   const game = useGameById(gameId);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);

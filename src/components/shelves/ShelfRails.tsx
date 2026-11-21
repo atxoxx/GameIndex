@@ -2,7 +2,7 @@ import { memo, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { gameDisplayName, type Game } from "../../types/game";
 import { preloadGameDetail } from "../../utils/routePreload";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useShelves } from "../../context/ShelfContext";
 import { Card } from "../ui";
@@ -64,7 +64,7 @@ function ShelfRail({
 }) {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
-  const { setSelectedGameId } = useGames();
+  const { setSelectedGameId } = useGameActions();
   const { shelfGames, completedAtOf } = useShelves();
 
   const games = useMemo(() => {

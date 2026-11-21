@@ -13,7 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useActivity } from "../../context/ActivityContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useSessionNotes } from "../../context/SessionNotesContext";
@@ -145,7 +145,7 @@ const ALL_VIEWS: Array<{ id: GameActivityView; labelKey: string; icon: typeof La
  */
 export function GameActivityTab({ game }: { game: Game }) {
   const { getGameSessions, deleteSession } = useActivity();
-  const { launchGame } = useGames();
+  const { launchGame } = useGameActions();
   const { tempUnit, isSimpleUi } = useSettings();
   const { getAllNotes } = useSessionNotes();
   const { showToast } = useToast();
