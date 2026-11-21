@@ -65,6 +65,38 @@ describe("ResultsPane", () => {
     expect(onSelect).toHaveBeenCalledWith("a");
   });
 
+  it("explains hidden weak results above the list", () => {
+    const onToggleWeak = vi.fn();
+    wrap(
+      <ResultsPane
+        matches={[matches[0]]}
+        selectedId={null}
+        onSelect={() => {}}
+        isDownloaded={() => false}
+        installedVersion={null}
+        reliabilityFor={() => undefined}
+        recommendedId="a"
+        batchMode={false}
+        batchSelected={new Set()}
+        onToggleBatch={() => {}}
+        compareIds={new Set()}
+        onToggleCompare={() => {}}
+        totalRawMatchesCount={matches.length}
+        searchProgress={null}
+        hasActiveFilters={false}
+        onClearFilters={() => {}}
+        weakCount={2}
+        hiddenWeakCount={2}
+        showWeakMatches={false}
+        onToggleWeak={onToggleWeak}
+      />,
+    );
+    expect(screen.getByText("Only strong matches shown")).toBeInTheDocument();
+    expect(screen.getByText(/2 lower-confidence/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 weaker matches" }));
+    expect(onToggleWeak).toHaveBeenCalledTimes(1);
+  });
+
   it("toggles batch selection when in batch mode", () => {
     const onToggleBatch = vi.fn();
     wrap(

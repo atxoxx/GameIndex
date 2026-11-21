@@ -12,6 +12,7 @@ import {
   formatUploadDate,
 } from "./helpers";
 import type { DisplayMatch, CacheCheckStatus } from "./types";
+import { cacheStatusLabelKey, matchTier, matchTierLabelKey } from "./statusLabels";
 import { OptionsSection } from "./OptionsSection";
 import { SavePathPicker } from "./SavePathPicker";
 import {
@@ -185,13 +186,8 @@ export function DetailPanel({
           : t("downloadModal.typeUnknown");
 
   const score = match.matchScore;
-  const tier = score >= 0.8 ? "high" : score >= 0.4 ? "partial" : "low";
-  const tierLabel =
-    tier === "high"
-      ? t("downloadModal.matchHigh")
-      : tier === "partial"
-        ? t("downloadModal.matchPartial")
-        : t("downloadModal.matchPossible");
+  const tier = matchTier(score);
+  const tierLabel = t(matchTierLabelKey(score));
   const confidenceTone: DetailFactTone =
     tier === "high" ? "success" : tier === "partial" ? "warning" : "default";
 
@@ -216,14 +212,7 @@ export function DetailPanel({
         ? t("downloadModal.peers", { count: match.peers })
         : null;
 
-  const cacheLabel =
-    cacheStatus === "checking"
-      ? t("downloadModal.cacheChecking")
-      : cacheStatus === "cached"
-        ? t("downloadModal.cacheCached")
-        : cacheStatus === "uncached"
-          ? t("downloadModal.cacheUncached")
-          : t("downloadModal.cacheError");
+  const cacheLabel = t(cacheStatusLabelKey(cacheStatus));
   const cacheTone: DetailFactTone =
     cacheStatus === "cached"
       ? "success"

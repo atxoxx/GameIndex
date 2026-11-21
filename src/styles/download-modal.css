@@ -1307,6 +1307,57 @@
   transform: rotate(180deg);
 }
 
+/* Weak-match notice: says up front that lower-confidence results exist, instead
+   of letting the list look complete until the user notices the toggle below. */
+.dlm .dl-weak-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--dlm-well);
+  border: 1px solid color-mix(in srgb, var(--dlm-ink-3) 16%, transparent);
+}
+
+.dlm .dl-weak-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dlm .dl-weak-notice-title {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.dlm .dl-weak-notice-text {
+  font-size: var(--text-2xs);
+  color: var(--dlm-ink-3);
+}
+
+.dlm .dl-weak-notice-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.dlm .dl-weak-notice-btn:hover {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
 /* Empty states */
 .dlm .dl-results-empty,
 .dlm .dl-filter-empty-state {

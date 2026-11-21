@@ -1626,6 +1626,8 @@ export const ru: TranslationDict = {
   "downloadModal.seeds": "Сиды {count}",
   "downloadModal.selectMirror": "Выберите зеркало",
   "downloadModal.showWeakMatches": "Показать слабые совпадения: {count}{plural}",
+  "downloadModal.weakHiddenTitle": "Показаны только точные совпадения",
+  "downloadModal.weakHiddenBody": "{count} результат(ов) с меньшей уверенностью скрыто, чтобы список оставался коротким.{plural}",
   "downloadModal.slowSource": "Сервер источника работает медленно — вы можете отменить и попробовать другой источник",
   "downloadModal.sortSeeds": "Сиды / Здоровье раздачи",
   "downloadModal.sortSizeAsc": "Размер (Сначала малые)",

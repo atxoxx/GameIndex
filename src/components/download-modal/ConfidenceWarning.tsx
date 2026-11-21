@@ -1,5 +1,6 @@
 import type { MatchedDownload } from "../../types/source";
 import { useLanguage } from "../../context/LanguageContext";
+import { isHighConfidence, matchTier } from "./statusLabels";
 
 /**
  * Confidence warning alert. Surfaces an explicit warning when the best available
@@ -16,8 +17,12 @@ export function ConfidenceWarning({
   const { t } = useLanguage();
   if (matches.length === 0) return null;
   const best = matches.reduce((acc, m) => (m.matchScore > acc ? m.matchScore : acc), 0);
-  if (best >= 0.8) return null;
-  const label = best >= 0.4 ? t("downloadModal.partialMatch") : t("downloadModal.lowConfidenceMatch");
+  if (isHighConfidence(best)) return null;
+  // The card is a sentence, not a row label, so it keeps its own two phrases.
+  const label =
+    matchTier(best) === "partial"
+      ? t("downloadModal.partialMatch")
+      : t("downloadModal.lowConfidenceMatch");
 
   return (
     <div className="dl-confidence-card" role="alert">

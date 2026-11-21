@@ -1626,6 +1626,8 @@ export const es: TranslationDict = {
   "downloadModal.seeds": "Semillas {count}",
   "downloadModal.selectMirror": "Seleccionar un mirror",
   "downloadModal.showWeakMatches": "Mostrar {count} coincidencia(s) más débil(es){plural}",
+  "downloadModal.weakHiddenTitle": "Solo se muestran coincidencias fuertes",
+  "downloadModal.weakHiddenBody": "{count} resultado(s) de menor confianza oculto(s) para mantener la lista limpia.{plural}",
   "downloadModal.slowSource": "El servidor de la fuente está lento — puedes cancelar y probar con otra fuente",
   "downloadModal.sortSeeds": "Semillas / Salud del enjambre",
   "downloadModal.sortSizeAsc": "Tamaño (Más pequeño primero)",

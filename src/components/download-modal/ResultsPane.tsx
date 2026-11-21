@@ -25,6 +25,7 @@ export function ResultsPane({
   hasActiveFilters,
   onClearFilters,
   weakCount,
+  hiddenWeakCount = 0,
   showWeakMatches,
   onToggleWeak,
   cacheStatuses,
@@ -53,6 +54,8 @@ export function ResultsPane({
   hasActiveFilters: boolean;
   onClearFilters: () => void;
   weakCount: number;
+  /** Weak results currently trimmed from the list; explained up front. */
+  hiddenWeakCount?: number;
   showWeakMatches: boolean;
   onToggleWeak: () => void;
   cacheStatuses?: Map<string, CacheCheckStatus>;
@@ -124,6 +127,25 @@ export function ResultsPane({
 
   return (
     <div className="dl-results-scrollable-list">
+      {hiddenWeakCount > 0 && (
+        <div className="dl-weak-notice" role="status">
+          <div className="dl-weak-notice-body">
+            <span className="dl-weak-notice-title">{t("downloadModal.weakHiddenTitle")}</span>
+            <span className="dl-weak-notice-text">
+              {t("downloadModal.weakHiddenBody", {
+                count: hiddenWeakCount,
+                plural: hiddenWeakCount !== 1 ? "s" : "",
+              })}
+            </span>
+          </div>
+          <button type="button" className="dl-weak-notice-btn" onClick={onToggleWeak}>
+            {t("downloadModal.showWeakMatches", {
+              count: hiddenWeakCount,
+              plural: hiddenWeakCount !== 1 ? "es" : "",
+            })}
+          </button>
+        </div>
+      )}
       {matches.map((match, index) => {
         const prev = index > 0 ? matches[index - 1] : undefined;
         const startsPluginBlock =
@@ -163,7 +185,7 @@ export function ResultsPane({
         );
       })}
 
-      {weakCount > 0 && (
+      {showWeakMatches && weakCount > 0 && (
         <button
           type="button"
           className="dl-weak-matches-toggle"
@@ -171,7 +193,7 @@ export function ResultsPane({
           aria-expanded={showWeakMatches}
         >
           <svg
-            className={`dl-weak-chevron${showWeakMatches ? " open" : ""}`}
+            className="dl-weak-chevron open"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -182,14 +204,7 @@ export function ResultsPane({
           >
             <polyline points="6 9 12 15 18 9" />
           </svg>
-          <span>
-            {showWeakMatches
-              ? t("downloadModal.hideWeakMatches")
-              : t("downloadModal.showWeakMatches", {
-                  count: weakCount,
-                  plural: weakCount !== 1 ? "es" : "",
-                })}
-          </span>
+          <span>{t("downloadModal.hideWeakMatches")}</span>
         </button>
       )}
     </div>

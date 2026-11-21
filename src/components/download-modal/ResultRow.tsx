@@ -2,6 +2,12 @@ import { useState, useMemo } from "react";
 import type { CacheCheckStatus, DisplayMatch } from "./types";
 import { useLanguage } from "../../context/LanguageContext";
 import {
+  cacheStatusLabelKey,
+  formatMatchPercent,
+  matchTier,
+  matchTierLabelKey,
+} from "./statusLabels";
+import {
   formatUploadDate,
   classifyUri,
   resolveSourceUri,
@@ -72,13 +78,8 @@ export function ResultRow({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const score = match.matchScore;
-  const tier = score >= 0.8 ? "high" : score >= 0.4 ? "partial" : "low";
-  const tierLabel =
-    score >= 0.8
-      ? t("downloadModal.matchHigh")
-      : score >= 0.4
-        ? t("downloadModal.matchPartial")
-        : t("downloadModal.matchPossible");
+  const tier = matchTier(score);
+  const tierLabel = t(matchTierLabelKey(score));
 
   const uri = resolveSourceUri(match, 0);
   const { isMagnet, isTorrentFile, isDirect } = classifyUri(uri, match.torrentUrl);
@@ -108,7 +109,7 @@ export function ResultRow({
 
   const languagesLabel = meta.languages?.length ? meta.languages.join(" · ") : null;
   const sizeLabel = match.fileSize || t("downloadModal.unknownSize");
-  const matchPercent = `${Math.round(score * 100)}%`;
+  const matchPercent = formatMatchPercent(score);
 
   // Locale date formatting constructs an Intl formatter, so keep it out of
   // the render path when the row re-renders for selection/hover state.
@@ -157,12 +158,8 @@ export function ResultRow({
     cacheStatus === "cached" || cacheStatus === "uncached" || cacheStatus === "checking";
   const hasUpdate = meta.versionComparison === "newer";
 
-  const cacheLabel =
-    cacheStatus === "cached"
-      ? t("downloadModal.rowCacheCached")
-      : cacheStatus === "uncached"
-        ? t("downloadModal.rowCacheUncached")
-        : t("downloadModal.rowCacheChecking");
+  // A row can render before the probe runs; "checking" is the neutral fallback.
+  const cacheLabel = t(cacheStatusLabelKey(cacheStatus ?? "idle", "short"));
 
   const cacheTone: EntryFlagTone =
     cacheStatus === "cached"

@@ -10,6 +10,7 @@ import {
 } from "./helpers";
 import { ReliabilityBadge } from "./ReliabilityBadge";
 import type { SourceReliability } from "./reliability";
+import { formatMatchPercent } from "./statusLabels";
 import type { DisplayMatch } from "./types";
 
 function typeLabel(
@@ -147,7 +148,7 @@ export function CompareDrawer({
     {
       key: "match",
       label: t("downloadModal.compareTableMatch"),
-      render: (m) => `${Math.round(m.matchScore * 100)}%`,
+      render: (m) => formatMatchPercent(m.matchScore),
     },
   ];
 

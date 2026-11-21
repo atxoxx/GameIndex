@@ -58,6 +58,7 @@ import type {
   PlatformFilter,
   DownloadTypeFilter,
 } from "./types";
+import { formatMatchPercent, isStrongMatch, isWeakMatch } from "./statusLabels";
 import { useRowCacheChecks } from "./useRowCacheChecks";
 import { cacheCapableProvider } from "./cacheCheck";
 import type { DownloadSearchResult, SearchProgressEvent } from "../../types/plugins";
@@ -431,21 +432,22 @@ export default function DownloadModal({
   // unless the user is actively narrowing the list.
   const isSearching = Boolean(searchQuery.trim());
   const weakCount = useMemo(
-    () => filteredMatches.filter((m) => m.matchScore < 0.4 && m.provider !== "plugin").length,
+    () => filteredMatches.filter(isWeakMatch).length,
     [filteredMatches],
   );
-  const visibleMatches = useMemo(() => {
-    if (
-      showWeakMatches ||
-      isSingleSourceFiltered ||
-      sourceFilter !== "all" ||
-      groupFilter !== "all" ||
-      isSearching
-    ) {
-      return filteredMatches;
-    }
-    return filteredMatches.filter((m) => m.matchScore >= 0.4 || m.provider === "plugin");
-  }, [filteredMatches, showWeakMatches, isSingleSourceFiltered, sourceFilter, groupFilter, isSearching]);
+  // The list is only trimmed when nothing is narrowing it, so a weak result
+  // the user explicitly filtered for is never hidden.
+  const weakMatchesHidden =
+    !showWeakMatches &&
+    !isSingleSourceFiltered &&
+    sourceFilter === "all" &&
+    groupFilter === "all" &&
+    !isSearching;
+  const visibleMatches = useMemo(
+    () => (weakMatchesHidden ? filteredMatches.filter(isStrongMatch) : filteredMatches),
+    [filteredMatches, weakMatchesHidden],
+  );
+  const hiddenWeakCount = weakMatchesHidden ? weakCount : 0;
 
   const scoreFor = useCallback(
     (m: DisplayMatch) =>
@@ -1727,6 +1729,7 @@ export default function DownloadModal({
                       hasActiveFilters={hasActiveFilters}
                       onClearFilters={handleClearFilters}
                       weakCount={weakCount}
+                      hiddenWeakCount={hiddenWeakCount}
                       showWeakMatches={showWeakMatches}
                       onToggleWeak={() => setShowWeakMatches((v) => !v)}
                       cacheStatuses={rowCacheStatuses}
@@ -1861,7 +1864,7 @@ export default function DownloadModal({
                     <>
                       <span className="dl-footer-sep" aria-hidden>·</span>
                       <span className="dl-footer-meta">
-                        {Math.round(selectedMatch.matchScore * 100)}%
+                        {formatMatchPercent(selectedMatch.matchScore)}
                       </span>
                     </>
                   )}

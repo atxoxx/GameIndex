@@ -1626,6 +1626,8 @@ export const de: TranslationDict = {
   "downloadModal.seeds": "Seeds {count}",
   "downloadModal.selectMirror": "Mirror auswählen",
   "downloadModal.showWeakMatches": "{count} schwächere Treffer anzeigen{plural}",
+  "downloadModal.weakHiddenTitle": "Nur starke Treffer werden angezeigt",
+  "downloadModal.weakHiddenBody": "{count} Treffer mit geringerer Sicherheit werden ausgeblendet, damit die Liste übersichtlich bleibt.{plural}",
   "downloadModal.slowSource": "Der Quellserver ist langsam — du kannst abbrechen und eine andere Quelle versuchen",
   "downloadModal.sortSeeds": "Seeder / Schwarm-Status",
   "downloadModal.sortSizeAsc": "Größe (Kleinste zuerst)",

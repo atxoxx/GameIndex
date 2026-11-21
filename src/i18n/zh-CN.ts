@@ -1626,6 +1626,8 @@ export const zhCN: TranslationDict = {
   "downloadModal.seeds": "做种者 {count}",
   "downloadModal.selectMirror": "选择镜像",
   "downloadModal.showWeakMatches": "显示 {count} 个较弱的匹配{plural}",
+  "downloadModal.weakHiddenTitle": "仅显示高匹配结果",
+  "downloadModal.weakHiddenBody": "已隐藏 {count} 个低置信度结果，以保持列表整洁。{plural}",
   "downloadModal.slowSource": "来源服务器较慢 — 你可以取消并尝试其他来源",
   "downloadModal.sortSeeds": "做种数 / 连接健康度",
   "downloadModal.sortSizeAsc": "大小（从小到大）",

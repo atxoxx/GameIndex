@@ -1,4 +1,5 @@
 import { useLanguage } from "../../context/LanguageContext";
+import { cacheStatusLabelKey } from "./statusLabels";
 import type { CacheCheckStatus } from "./types";
 
 /**
@@ -37,14 +38,7 @@ export function OptionsSection({
   // — only direct links, which are a single file, hide the option.
   const showChooseFiles = !isDirect;
 
-  const cacheLabel =
-    cacheStatus === "checking"
-      ? t("downloadModal.cacheChecking")
-      : cacheStatus === "cached"
-        ? t("downloadModal.cacheCached")
-        : cacheStatus === "uncached"
-          ? t("downloadModal.cacheUncached")
-          : t("downloadModal.cacheError");
+  const cacheLabel = t(cacheStatusLabelKey(cacheStatus));
 
   return (
     <div className="dl-options-cards">
