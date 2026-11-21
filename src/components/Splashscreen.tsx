@@ -181,15 +181,42 @@ export function extractVibrantFromPixels(data: Uint8ClampedArray | number[]): Vi
 }
 
 /**
+ * Successful palette results keyed by the resolved artwork URL. The splash
+ * window is reused across launches, so without this cache every launch would
+ * re-decode the artwork and re-scan its pixels on the UI thread. Only
+ * successful results are cached — failures stay retryable in case a transient
+ * broken/loading URL recovers on a later launch. Bounded like `useGameAccent`'s
+ * URL cache so a long session with many games stays memory-safe.
+ */
+const VIBRANT_PALETTE_CACHE = new Map<string, VibrantPalette>();
+const MAX_VIBRANT_CACHE_SIZE = 100;
+/** In-flight decodes, deduped so concurrent callers share a single scan. */
+const VIBRANT_PALETTE_INFLIGHT = new Map<string, Promise<VibrantPalette | null>>();
+
+/**
  * Extract a dominant vibrant color and harmonized secondary color
  * from the game's artwork. Rejects extreme darks, lights, and muddy grays.
+ * Results are cached per artwork URL so repeat launches skip the decode/scan.
  */
 export function sampleVibrantPalette(src: string): Promise<VibrantPalette | null> {
-  return new Promise((resolve) => {
+  const cached = VIBRANT_PALETTE_CACHE.get(src);
+  if (cached) return Promise.resolve(cached);
+
+  const pending = VIBRANT_PALETTE_INFLIGHT.get(src);
+  if (pending) return pending;
+
+  const task = new Promise<VibrantPalette | null>((resolve) => {
     let resolved = false;
     const safeResolve = (val: VibrantPalette | null) => {
       if (!resolved) {
         resolved = true;
+        if (val) {
+          if (VIBRANT_PALETTE_CACHE.size >= MAX_VIBRANT_CACHE_SIZE) {
+            const firstKey = VIBRANT_PALETTE_CACHE.keys().next().value;
+            if (firstKey) VIBRANT_PALETTE_CACHE.delete(firstKey);
+          }
+          VIBRANT_PALETTE_CACHE.set(src, val);
+        }
         resolve(val);
       }
     };
@@ -220,6 +247,17 @@ export function sampleVibrantPalette(src: string): Promise<VibrantPalette | null
     };
     img.src = src;
   });
+
+  VIBRANT_PALETTE_INFLIGHT.set(src, task);
+  // Clear the in-flight marker once settled (handles both sync and async
+  // image callbacks) without evicting a newer task for the same URL.
+  void task.finally(() => {
+    if (VIBRANT_PALETTE_INFLIGHT.get(src) === task) {
+      VIBRANT_PALETTE_INFLIGHT.delete(src);
+    }
+  });
+
+  return task;
 }
 
 export default function Splashscreen({
