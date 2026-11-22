@@ -262,6 +262,103 @@ Verified: `tsc --noEmit`, `eslint --max-warnings 0`, `cargo check`, `npm run bui
 
 Remaining: P1 (2.6 batching/CSS, 2.7, 1.2, 1.5), P2 (1.3 light/detail with save-merge design, 2.1 call-site slicing, 2.2 store/palette, 2.8), P3 (3.1, 3.2, 5.2, 5.5-as-needed). Re-baseline with the §1 harness after P2.
 
+### 2026-11-22 — boot ordering + motion pass
+
+This pass bought **ordering and paint cost, not bytes**. Entry chunk stayed at
+~9.4 KB and the static App boot closure moved by +0.2 KB; the win is that the
+library read now leaves before the shell mounts and the reveal no longer waits
+on unrelated work.
+
+Landed (boot):
+- `load_games_summary` primed in `src/main.tsx` before `import("./App")`
+  (`src/context/game/librarySummaryBoot.ts`); `usePersistence` awaits the same
+  promise (StrictMode-safe) and every other window falls back to `invoke`.
+  Previously it was issued from a mount effect, behind ~15 provider boot IPCs
+  on the single-threaded main process.
+- Deferred off the boot frames with cancel + fallback: news snapshot (first
+  demand + 6 s idle safety net), saves summary, achievement links,
+  `ensure_artwork_thumbnails` (4 s + idle), friends/nostr engine boot (idle),
+  and the theme/accent/discord/local-achievement mirrors. User changes to theme
+  and accent still write immediately; only the initial mirror is deferred.
+- Removed the duplicate 3 s `initNostrKeys` timer (the provider owns it).
+- `WindowReveal` now waits two rAF hops after hydration instead of a fixed
+  250 ms, keeping 250 ms as the cap and the 6 s fallback.
+
+Landed (motion / CSS):
+- One opacity-only `.route-stage` fade (140 ms) keyed on pathname in
+  `MainContent`; per-page entrance animations removed so pages animate once.
+  No exit phase, `backwards` fill, transform-free (keeps fixed page chrome and
+  paused-animation safety intact).
+- Animated `filter: blur()`, animated `left`, animated `height` and
+  full-viewport blur scrims replaced with opacity/transform; modal panels use
+  `modal-in` instead of `blurIn`.
+- Stagger cascades retuned to a 24 ms step (worst case ~190 ms, was ~960 ms);
+  skeleton no longer animates its own entrance; covers fade on decode through
+  the Web Animations API with no React state per image.
+
+Verified: `tsc --noEmit`, `eslint src --max-warnings 0` (incl. CSS token
+rules), `vitest run` (2 864 passed / 1 skipped), `npm run build`,
+`check-bundle` OK (entry 9 378 B, largest locale 841 045 B, total 11.07 MB),
+plus a browser-build smoke test of the shell and route swap.
+
+### 2026-11-22 — freeze / hang pass (main process, event churn, paint)
+
+Goal: no stall, spinner or blocked button should be able to read as a dead app.
+
+Main process:
+- `electron/main/lib/perf.ts` + `dispatchCommand` measure the handler's
+  synchronous segment and log `[perf] "cmd" took …` above 50 ms (dev, or
+  `GAMEINDEX_PERF=1` packaged). Async waiting is intentionally not counted.
+- `electron/main/lib/concurrency.ts` (`yieldToEventLoop`,
+  `createBoundedQueue`, `mapWithConcurrency`). Yielded/bounded: save-location
+  detection (`savesEngine/detect.ts`), backup measurement/verify/diff
+  (`backup/archive.ts`), `get_sessions` payload mapping, emulator executable
+  resolution, `check_paths_exist` (8 at a time), artwork writes (3) and preview
+  fetches (4). Session/listing payloads are unchanged.
+- Store-sync emits on a 150 ms per-store cadence; save progress uses one shared
+  100 ms cadence per phase; terminal frames stay forced.
+- `surfaces/rendererRecovery.ts`: `unresponsive` gets a 3 s grace, then one
+  reload; `render-process-gone` (non-`clean-exit`) reloads once. Two attempts
+  per 5 minutes; only quitting blocks (downloads/sessions rehydrate).
+
+Renderer state:
+- `src/utils/coalesce.ts` frame coalescer (newest wins, optional hidden-window
+  deferral) now drives download progress, saves progress, store-sync progress
+  and friends status/DM reloads.
+- `DownloadContext` split into live/settings/actions contexts plus
+  `useDownloadLive` / `useDownloadSettings` / `useDownloadActions` /
+  `useActiveDownloadCount`; adopted in download rows/cards/modals, settings,
+  overlay widgets, home, drive-space and the command palette (whose base item
+  list no longer re-scores on a progress tick).
+- `ActivityContext`: identity-preserving session mapper (unchanged rows keep
+  identity and skip JSON parse), per-game session index, stats caches.
+  Store-cover catalogue parsed once per raw value instead of per row per
+  render. News related-games run only on demand against deferred games;
+  library filter/sort consume deferred games.
+- Timers: `useVisibleInterval` / new `useDeferredVisibleInterval` applied to
+  store hero autoplay, drive-space probe, webview URL poll, overlay guides,
+  friends and Big Screen clocks, player count, lightbox, wishlist, download
+  modal, splash tips; the bandwidth sampler stops when idle.
+
+Renderer paint / hang UX:
+- Memoised long-list rows (mods, news, friends, activity) with ref-backed
+  latest handlers — fixes stale mod reorder / pin / read-toggle closures.
+- Deferred search on Activity, Achievements, Storage and Docs; cached news
+  preview scroll extent with rAF-throttled whole-percent progress; async image
+  decode; removed permanent `will-change` on store sticky boxes.
+- `AsyncSurface` (finite Suspense: 8 s dialogs, 10 s tabs, 12 s pages;
+  chunk-error panel; `active` gate for mounted-but-closed surfaces) wired
+  through pages, tabs and modals. `PageLoadingFallback` self-caps at 15 s,
+  `ErrorBoundary` offers "Reload this page", and `PerfGuard` watches Chromium
+  long tasks (no polling, one breadcrumb/hint per 60 s).
+
+Verified: `tsc --noEmit`, `eslint src --max-warnings 0` (incl. CSS),
+`npm run audit:i18n` PASS 0/0, `vitest run` 399 files / 2 912 passed /
+1 skipped, `npm run build`, `check-bundle` OK (entry 9 392 B, largest locale
+841 606 B, total 11.09 MB; locale budget recalibrated to 920 000 B), plus a
+browser-build smoke test of the shell, Settings → Downloads and the command
+palette.
+
 ## 7. Appendix — verified evidence from today's code
 
 - `dist/assets` (build 2026-09-03): entry `index-*.js` = 835 528 B; `react-vendor` 192 520 B; `hls` 590 649 B (lazy); locales ru 443 978 / fr 350 351 / es 341 587 / de 341 331 / zh-CN 312 823 B (dynamic).

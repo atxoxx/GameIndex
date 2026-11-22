@@ -21,11 +21,13 @@ const assetsDir = existsSync(electronAssets) ? electronAssets : distAssets;
 const BUDGETS = {
   entry: 950_000, // index-*.js — cold-boot critical path
   // ru is the largest base dictionary (2-byte Cyrillic UTF-8; next is fr).
-  // Recalibrated with the Electron port: the dictionaries have grown since the
-  // last 650 KB/9.5 MB calibration (ru is ~798 KB in both the Vite and
-  // electron-vite production builds). The gate catches a lost lazy-split or an
-  // accidental eager import, not a few weeks of new strings.
-  locale: 850_000,
+  // Recalibrated 2026-11-22: the dictionaries have grown since the last
+  // 650 KB/9.5 MB calibration (ru is ~842 KB in both the Vite and
+  // electron-vite production builds), and the 850 KB budget had only ~8 KB of
+  // headroom - one translation batch would have failed CI for normal churn.
+  // The gate catches a lost lazy-split or an accidental eager import, not a
+  // few weeks of new strings, so keep real headroom here.
+  locale: 920_000,
   // All JS combined. The VR mods catalogue and details JSON now ship as
   // `out/renderer/data` assets fetched at runtime, so the old 16 MB ceiling
   // keeps ample headroom (~11.5 MB now) while still failing on a lost

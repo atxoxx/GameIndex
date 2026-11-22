@@ -129,6 +129,54 @@ consume `getSurfaces()` rather than creating windows themselves.
 - `authWindow.ts` — login popups with a cleaned Chrome user-agent (Cloudflare
   Turnstile rejects Electron's default token).
 
+### Renderer boot ordering
+
+The splash reveal waits on `load_games_summary`, so that read must stay at the
+head of a launch's IPC queue. `main.tsx` primes it through
+`src/context/game/librarySummaryBoot.ts` **before** dynamically importing
+`./App`; `usePersistence` then awaits that primed promise and falls back to a
+plain `invoke` in windows that never prime (overlay, detail popout, tests).
+The main process serves every command on one thread with synchronous SQLite
+reads, so a provider that issues its own mount-effect IPC queues behind
+whatever was primed first — do not add new boot-path reads ahead of the prime.
+
+Work no first frame needs is deferred through `deferToIdle` (news snapshot,
+saves summary, achievement links, friends/nostr boot, artwork thumbnail
+backfill, theme/accent mirrors). Every deferred read keeps a real trigger
+(first consumer or mount), a cancel path, and a fallback so it cannot hang.
+Durable mirrors of user choices must write immediately after the change; only
+the initial boot mirror may be deferred.
+
+### Freeze and hang guards
+
+- **Main process**: `dispatchCommand` times the handler's synchronous segment
+  and logs `[perf] "cmd" took …` above 50 ms (dev, or `GAMEINDEX_PERF=1` in a
+  packaged build). Bulk fs/CPU loops must yield (`lib/concurrency.ts`
+  `yieldToEventLoop`) and bursts go through `createBoundedQueue` /
+  `mapWithConcurrency`; never add a synchronous walk or image decode to a
+  command without one. Async waiting is not counted, because it does not block
+  the thread.
+- **Main-window recovery**: `surfaces/rendererRecovery.ts` reloads the renderer
+  after a 3 s unresponsive grace or a crash (non-`clean-exit`), at most two
+  attempts per 5 minutes. Only quitting blocks recovery — downloads and tracked
+  sessions live in main and rehydrate on reload.
+- **Renderer**: every user-facing lazy surface goes through `AsyncSurface`, not
+  a bare `Suspense fallback={null}`. It shows the normal fallback, then a
+  retry/reload panel at the cap (8 s dialogs, 10 s tabs, 12 s pages), contains
+  chunk-load errors, and takes `active={false}` for a mounted-but-closed surface
+  so a background prefetch failure cannot raise an overlay. `PerfGuard`
+  observes Chromium long tasks (no polling, one breadcrumb/hint per minute) and
+  never wraps or re-renders the tree.
+- **High-frequency streams**: commit through `src/utils/coalesce.ts`
+  (≤1 commit per frame, newest value wins, optional hidden-window deferral).
+  Download consumers should take `useDownloadLive` / `useDownloadSettings` /
+  `useDownloadActions` / `useActiveDownloadCount` instead of the merged
+  `useDownloads()`. Timers that only feed UI use `useVisibleInterval` or
+  `useDeferredVisibleInterval`.
+- Memoised long-list rows may ignore callback identity only when the callbacks
+  read mutable state through refs or use functional updates. State-reading
+  handlers must be stabilised at the source, or included in the comparator.
+
 ### State and storage
 
 Core domains are SQLite via `better-sqlite3`, one `<domain>.db` per domain under
