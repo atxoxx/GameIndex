@@ -11,6 +11,7 @@
  * watcher), so a storage-backend change does not touch these handlers.
  */
 import type { CommandHandler } from "../ipc";
+import { yieldToEventLoop } from "../lib/concurrency";
 import {
   deleteSession,
   deleteSessionsForGame,
@@ -40,15 +41,33 @@ function stringValue(value: unknown, fallback = ""): string {
 }
 
 export const sessionCommands: Record<string, CommandHandler> = {
-  get_sessions: () =>
-    listFinishedSessions().map((row) => ({
-      ...row,
+  /**
+   * Full finished-session history for the Activity page.
+   *
+   * The SQLite read is one cheap query, but stripping `samples` from every
+   * row's metrics blob is a JSON parse + stringify per session. A multi-year
+   * history therefore spent tens of milliseconds synchronously; map in batches
+   * so a page mount cannot stall IPC behind it. The payload is unchanged.
+   */
+  get_sessions: async () => {
+    const rows = listFinishedSessions();
+    const out: Array<
+      (typeof rows)[number] & { startedAt: number; endedAt: number | null }
+    > = [];
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
       // The renderer's Activity mapper reads `startedAt`/`endedAt` (epoch ms).
       // Keep the explicit `*Ms` names too so other callers keep working.
-      startedAt: row.startedAtMs,
-      endedAt: row.endedAtMs ?? null,
-      metricsJson: stripSamples(row.metricsJson),
-    })),
+      out.push({
+        ...row,
+        startedAt: row.startedAtMs,
+        endedAt: row.endedAtMs ?? null,
+        metricsJson: stripSamples(row.metricsJson),
+      });
+      if (index % 250 === 249) await yieldToEventLoop();
+    }
+    return out;
+  },
 
   get_session_samples: (args) => {
     const ids = Array.isArray(args.ids) ? args.ids.map((id) => Number(id)) : [];

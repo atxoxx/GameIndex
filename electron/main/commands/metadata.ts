@@ -13,6 +13,7 @@
  * is missing; the UI never receives invented data.
  */
 import { registerCommand, type CommandHandler } from "../ipc";
+import { createBoundedQueue } from "../lib/concurrency";
 import {
   readKeyBoolean as bool,
   readKeyNumber as num,
@@ -44,6 +45,19 @@ import {
   saveSourceCache,
   saveStoreCache,
 } from "../features/metadata/stores";
+
+/**
+ * Bounded queues for the two bursty art paths.
+ *
+ * The renderer enriches a library by firing one command per cover (and the
+ * progressive-image hook fetches one preview per visible element while
+ * scrolling). Each write decodes and re-encodes through `nativeImage` on the
+ * main thread, so an unbounded burst stacked hundreds of decodes back to back.
+ * Three artwork writes / four preview fetches in flight is enough to keep the
+ * network busy without monopolising the thread; a single command never waits.
+ */
+const artworkWriteQueue = createBoundedQueue(3);
+const previewFetchQueue = createBoundedQueue(4);
 
 export const metadataCommands: Record<string, CommandHandler> = {
   // ── IGDB ───────────────────────────────────────────────────────────
@@ -105,12 +119,15 @@ export const metadataCommands: Record<string, CommandHandler> = {
   delete_game_artwork: (args) =>
     deleteGameArtwork(str(args, "gameId") ?? "", str(args, "fileKey") ?? ""),
   ensure_artwork_thumbnails: () => ensureArtworkThumbnails(),
-  download_image: (args) => downloadImageAsDataUrl(str(args, "url") ?? ""),
+  download_image: (args) =>
+    previewFetchQueue.run(() => downloadImageAsDataUrl(str(args, "url") ?? "")),
   download_artwork: (args) =>
-    downloadArtwork(
-      str(args, "gameId") ?? "",
-      str(args, "slot") ?? "",
-      str(args, "url") ?? "",
+    artworkWriteQueue.run(() =>
+      downloadArtwork(
+        str(args, "gameId") ?? "",
+        str(args, "slot") ?? "",
+        str(args, "url") ?? "",
+      ),
     ),
   store_artwork_file: (args) =>
     storeArtworkFile(

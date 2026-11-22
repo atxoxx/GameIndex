@@ -58,13 +58,16 @@ function includedLocations(gameId: string): SaveLocation[] {
 /**
  * Merge detection results into the stored set (case-insensitive path de-dupe).
  * Returns how many rows were added.
+ *
+ * Async because detection now walks the save roots without blocking the main
+ * thread; `saves_detect_all` calls this once per installed game.
  */
-function mergeDetected(
+async function mergeDetected(
   game: Game,
   roots: SaveRoots,
   includeEmulatorSaves: boolean,
-): number {
-  const detected = detectForGame(game, { roots, includeEmulatorSaves });
+): Promise<number> {
+  const detected = await detectForGame(game, { roots, includeEmulatorSaves });
   let added = 0;
   for (const candidate of detected) {
     if (store.findLocationByPath(game.id, candidate.path)) continue;
@@ -160,14 +163,14 @@ function resolveRestoreTarget(args: CommandArgs): SaveBackup {
 
 export const savesEngineCommands: Record<string, CommandHandler> = {
   /** Detect and persist locations for one game, returning the merged set. */
-  saves_detect_locations: (args: CommandArgs) => {
+  saves_detect_locations: async (args: CommandArgs) => {
     const gameId = asString(args.gameId ?? args.game_id);
     if (!gameId) throw new Error("A game id is required");
     const game = requireGame(gameId);
     const settings = readSettings();
     // `includePcgw` is accepted for signature compatibility; the wiki lookup
     // is not ported (no PCGamingWiki client in this build), so it is a no-op.
-    mergeDetected(game, resolveRoots(), settings.includeEmulatorSaves);
+    await mergeDetected(game, resolveRoots(), settings.includeEmulatorSaves);
     return store.listLocations(gameId);
   },
 
@@ -195,9 +198,11 @@ export const savesEngineCommands: Record<string, CommandHandler> = {
         if (isCancelled(controller)) break;
         const game = targets[index];
         const name = gameNameOf(game);
-        reporter.emit(index, total, `Scanning ${name}`, true);
+        // Not forced: `SaveProgressReporter` throttles to ~10/s. A forced tick
+        // per game sent one IPC event per library row for a progress bar.
+        reporter.emit(index, total, `Scanning ${name}`);
         try {
-          addedTotal += mergeDetected(game, roots, settings.includeEmulatorSaves);
+          addedTotal += await mergeDetected(game, roots, settings.includeEmulatorSaves);
         } catch (error) {
           console.error(`[saves] scan ${game.id} failed:`, error);
         }
@@ -282,7 +287,7 @@ export const savesEngineCommands: Record<string, CommandHandler> = {
     const settings = readSettings();
 
     if (store.listLocations(gameId).length === 0) {
-      mergeDetected(game, resolveRoots(), settings.includeEmulatorSaves);
+      await mergeDetected(game, resolveRoots(), settings.includeEmulatorSaves);
     }
     const locations = includedLocations(gameId);
     if (locations.length === 0) {
@@ -335,7 +340,8 @@ export const savesEngineCommands: Record<string, CommandHandler> = {
         const name = gameNameOf(game);
         const reporter = new SaveProgressReporter("backup", game.id, name);
         const span = Math.max(1, locations.length);
-        reporter.emit(seenLocations, totalFiles, `Backing up ${name}`, true);
+        // Throttled (not forced): the per-game loop can be hundreds of rows.
+        reporter.emit(seenLocations, totalFiles, `Backing up ${name}`);
         try {
           const backup = await engine.createBackup({
             gameId: game.id,

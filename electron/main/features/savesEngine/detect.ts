@@ -18,9 +18,10 @@
  * locations (case-insensitively de-duped) by the command layer.
  */
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Game } from "../../../../src/types/game";
-import { walkSync } from "../../lib/fsWalk";
+import { walk } from "../../lib/fsWalk";
 import { compatibilityPrefixCandidates } from "../_shared/compatContracts";
 import { lookupCurated, normalizeName } from "./registry";
 import type { DetectedLocation } from "./types";
@@ -45,6 +46,16 @@ function isDir(target: string | null): target is string {
   if (!target) return false;
   try {
     return fs.statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Async probe for the hot detection path (one root per candidate). */
+async function isDirectoryAsync(target: string | null): Promise<boolean> {
+  if (!target) return false;
+  try {
+    return (await fsp.stat(target)).isDirectory();
   } catch {
     return false;
   }
@@ -202,10 +213,15 @@ function samePath(a: string, b: string): boolean {
 class LocationCollector {
   readonly found: DetectedLocation[] = [];
 
-  add(target: string, label: string, kind: string, source: string): void {
+  /**
+   * Async on purpose: the heuristic scan probes dozens of candidate paths per
+   * game, and `saves_detect_all` does that for every installed game. A sync
+   * `stat` per candidate serialised the whole scan onto the main thread.
+   */
+  async add(target: string, label: string, kind: string, source: string): Promise<void> {
     let exists = false;
     try {
-      const stat = fs.statSync(target);
+      const stat = await fsp.stat(target);
       exists = kind === "file" ? stat.isFile() : stat.isDirectory();
     } catch {
       exists = false;
@@ -222,20 +238,22 @@ class LocationCollector {
 }
 
 /** Walk `dir` up to `maxDepth`, adding children whose name matches a variant. */
-function scanChildrenForNames(
+async function scanChildrenForNames(
   dir: string,
   variants: Set<string>,
   maxDepth: number,
   collector: LocationCollector,
-): void {
-  // Shared walker: only directories are interesting, symlinks are skipped,
-  // and a matching folder is collected but not descended into.
-  walkSync(dir, {
+): Promise<void> {
+  // Shared async walker: only directories are interesting, symlinks are
+  // skipped, and a matching folder is collected but not descended into. It
+  // yields between directories and inside a large listing, so scanning
+  // `%LOCALAPPDATA%` for one game no longer freezes IPC.
+  await walk(dir, {
     maxDepth,
     filter: (entry) => entry.isDirectory && !entry.isSymbolicLink,
-    onEntry: (entry) => {
+    onEntry: async (entry) => {
       if (variants.has(normalizeName(entry.name))) {
-        collector.add(entry.path, entry.name, "dir", "heuristic");
+        await collector.add(entry.path, entry.name, "dir", "heuristic");
         return "skip";
       }
       return "continue";
@@ -244,14 +262,14 @@ function scanChildrenForNames(
 }
 
 /** Probe a Proton / Wine prefix for the game's folders. */
-function scanWinePrefix(
+async function scanWinePrefix(
   prefixRoot: string,
   candidates: string[],
   collector: LocationCollector,
-): void {
+): Promise<void> {
   let users: fs.Dirent[];
   try {
-    users = fs.readdirSync(prefixRoot, { withFileTypes: true });
+    users = await fsp.readdir(prefixRoot, { withFileTypes: true });
   } catch {
     return;
   }
@@ -260,7 +278,7 @@ function scanWinePrefix(
     const userRoot = path.join(prefixRoot, user.name);
     for (const relative of ["AppData/Roaming", "AppData/Local", "AppData/LocalLow"]) {
       for (const folder of candidates) {
-        collector.add(
+        await collector.add(
           path.join(userRoot, ...relative.split("/"), folder),
           folder,
           "dir",
@@ -272,7 +290,7 @@ function scanWinePrefix(
 }
 
 /** Find a ROM's own save files next to the ROM (emulator heuristic). */
-function detectRomSaves(game: Game, collector: LocationCollector): void {
+async function detectRomSaves(game: Game, collector: LocationCollector): Promise<void> {
   const romPath = game.romPath?.trim();
   if (!romPath) return;
   const dir = path.dirname(romPath);
@@ -281,7 +299,7 @@ function detectRomSaves(game: Game, collector: LocationCollector): void {
   for (const extension of [".sav", ".srm", ".save", ".state", ".dsv", ".mcr"]) {
     const candidate = path.join(dir, `${stem}${extension}`);
     if (fs.existsSync(candidate)) {
-      collector.add(candidate, path.basename(candidate), "file", "emulator");
+      await collector.add(candidate, path.basename(candidate), "file", "emulator");
     }
   }
 }
@@ -293,7 +311,10 @@ export interface DetectOptions {
 }
 
 /** Detect save locations for one game. */
-export function detectForGame(game: Game, options: DetectOptions = {}): DetectedLocation[] {
+export async function detectForGame(
+  game: Game,
+  options: DetectOptions = {},
+): Promise<DetectedLocation[]> {
   const roots = options.roots ?? resolveRoots();
   const appId =
     typeof game.steamAppId === "number" && Number.isFinite(game.steamAppId)
@@ -310,7 +331,7 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
     for (const template of curated.paths) {
       const resolved = resolveTemplate(template, context);
       if (!resolved) continue;
-      collector.add(resolved, path.basename(resolved) || "Saves", "dir", "curated");
+      await collector.add(resolved, path.basename(resolved) || "Saves", "dir", "curated");
     }
   }
 
@@ -319,9 +340,9 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
   if (steamRoot && appId !== null) {
     const userdata = path.join(steamRoot, "userdata");
     try {
-      for (const user of fs.readdirSync(userdata, { withFileTypes: true })) {
+      for (const user of await fsp.readdir(userdata, { withFileTypes: true })) {
         if (!user.isDirectory()) continue;
-        collector.add(
+        await collector.add(
           path.join(userdata, user.name, String(appId)),
           "Steam Cloud",
           "dir",
@@ -338,13 +359,13 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
   if (roots.localAppData) {
     for (const folder of candidates) {
       // Unreal Engine keeps saves in `<Game>/Saved/SaveGames`.
-      collector.add(
+      await collector.add(
         path.join(roots.localAppData, folder, "Saved", "SaveGames"),
         "Epic/Unreal saves",
         "dir",
         "heuristic",
       );
-      collector.add(
+      await collector.add(
         path.join(roots.localAppData, folder, "Saved", "SaveData"),
         "Epic/Unreal saves",
         "dir",
@@ -354,7 +375,7 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
   }
   if (installDir) {
     for (const folder of ["saves", "Saves", "SaveGames", "savegames", "SaveData"]) {
-      collector.add(
+      await collector.add(
         path.join(installDir, folder),
         "GOG saves",
         "dir",
@@ -365,7 +386,7 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
 
   // 4. Wine / Proton prefixes, when present.
   if (steamRoot && appId !== null) {
-    scanWinePrefix(
+    await scanWinePrefix(
       path.join(steamRoot, "steamapps", "compatdata", String(appId), "pfx", "drive_c", "users"),
       candidates,
       collector,
@@ -373,7 +394,7 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
   }
   if (roots.home) {
     const wineUsers = path.join(roots.home, ".wine", "drive_c", "users");
-    if (isDir(wineUsers)) scanWinePrefix(wineUsers, candidates, collector);
+    if (await isDirectoryAsync(wineUsers)) await scanWinePrefix(wineUsers, candidates, collector);
   }
   // 4b. The prefix GameIndex launches this game with: a per-game override, the
   // global default, or the generated `<base>/<gameId>` folder. Steam's
@@ -383,8 +404,8 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
       path.join(prefix, "pfx", "drive_c", "users"),
       path.join(prefix, "drive_c", "users"),
     ]) {
-      if (isDir(users)) {
-        scanWinePrefix(users, candidates, collector);
+      if (await isDirectoryAsync(users)) {
+        await scanWinePrefix(users, candidates, collector);
         break;
       }
     }
@@ -402,13 +423,13 @@ export function detectForGame(game: Game, options: DetectOptions = {}): Detected
     }
     if (roots.home) scanRoots.push(path.join(roots.home, ".config"), path.join(roots.home, ".local", "share"));
     for (const root of scanRoots) {
-      scanChildrenForNames(root, variants, 2, collector);
+      await scanChildrenForNames(root, variants, 2, collector);
     }
   }
 
   // 6. Emulator ROM saves (per-file match, no emulator database required).
   if (options.includeEmulatorSaves !== false) {
-    detectRomSaves(game, collector);
+    await detectRomSaves(game, collector);
   }
 
   return collector.found;

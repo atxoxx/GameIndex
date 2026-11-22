@@ -52,6 +52,21 @@ export interface SyncJob {
 const jobs = new Map<StoreSyncStore, SyncJob>();
 
 /**
+ * Per-store emission cadence.
+ *
+ * `reportSyncProgress` is called once per game inside the install/metadata
+ * loops. Each call serialises the payload to every open window, so a 500-game
+ * sync sent 500 IPC frames for a bar that only needs a few per second. Ticks
+ * inside the window are dropped; a phase change and the terminal tick
+ * (`completed >= total`) always go out, so the UI never stops short.
+ */
+const MIN_EMIT_INTERVAL_MS = 150;
+const emitCadence = new Map<
+  StoreSyncStore,
+  { lastAt: number; phase: StoreSyncPhase | null }
+>();
+
+/**
  * Register a running sync. Throws when one is already running for this store
  * so the caller can surface a readable "already running" error instead of
  * corrupting the progress stream and the persisted last-sync status.
@@ -59,11 +74,13 @@ const jobs = new Map<StoreSyncStore, SyncJob>();
 export function beginSyncJob(store: StoreSyncStore): SyncJob {
   if (jobs.has(store)) {
     throw new Error(
-      `${STORE_LABELS[store] ?? store} library sync is already running — wait for it to finish or cancel it first.`,
+      `${STORE_LABELS[store] ?? store} library sync is already running - wait for it to finish or cancel it first.`,
     );
   }
   const job: SyncJob = { store, cancelled: false };
   jobs.set(store, job);
+  // A fresh run reports its first phase immediately.
+  emitCadence.delete(store);
   return job;
 }
 
@@ -77,7 +94,10 @@ export function cancelSyncJob(store: StoreSyncStore): boolean {
 
 /** Always call from a `finally`; a stale job never removes a newer one. */
 export function finishSyncJob(store: StoreSyncStore, job: SyncJob): void {
-  if (jobs.get(store) === job) jobs.delete(store);
+  if (jobs.get(store) === job) {
+    jobs.delete(store);
+    emitCadence.delete(store);
+  }
 }
 
 /** The job currently registered for this store, if any. */
@@ -110,11 +130,25 @@ export function reportSyncProgress(
   const job = jobs.get(store);
   if (!job || job.cancelled) return;
 
+  const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+  const safeTotal = Number.isFinite(total) ? Math.max(0, Math.trunc(total)) : 0;
+
+  const terminal = safeTotal > 0 && safeCompleted >= safeTotal;
+  const cadence = emitCadence.get(store) ?? { lastAt: 0, phase: null };
+  const phaseChanged = cadence.phase !== phase;
+  const now = Date.now();
+  if (!terminal && !phaseChanged && now - cadence.lastAt < MIN_EMIT_INTERVAL_MS) {
+    return;
+  }
+  cadence.lastAt = now;
+  cadence.phase = phase;
+  emitCadence.set(store, cadence);
+
   const payload: StoreSyncProgress = {
     store,
     phase,
-    completed: Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0,
-    total: Number.isFinite(total) ? Math.max(0, Math.trunc(total)) : 0,
+    completed: safeCompleted,
+    total: safeTotal,
   };
   if (current) payload.current = current;
 

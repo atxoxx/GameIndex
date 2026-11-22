@@ -18,7 +18,7 @@
  */
 import type AdmZip from "adm-zip";
 import { createZip } from "../../lib/lazyDeps";
-import { walkSync } from "../../lib/fsWalk";
+import { walk } from "../../lib/fsWalk";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -173,15 +173,22 @@ function fileMatchesTarget(nameLower: string, target: string): boolean {
 /**
  * Recursively find the launcher under `installDir` (bounded to 6 levels,
  * deterministic sorted walk) with a shallow `.exe` fallback.
+ *
+ * Async: a freshly extracted emulator tree can hold thousands of files, and a
+ * synchronous depth-7 walk froze IPC while the install modal waited. The shared
+ * walker yields between directories and inside large listings.
  */
-export function findExecutable(installDir: string, exeName: string): string | null {
+export async function findExecutable(
+  installDir: string,
+  exeName: string,
+): Promise<string | null> {
   const wanted = exeName.trim().toLowerCase();
   let fallback: string | null = null;
   let found: string | null = null;
 
   // Sorted, depth-capped, hidden-folder pruning with early exit on an exact
   // match; the shallow `.exe` fallback is kept as before (levels 1-3).
-  walkSync(installDir, {
+  await walk(installDir, {
     maxDepth: 7,
     sort: true,
     filter: (entry) =>
@@ -232,10 +239,10 @@ function installDirFor(downloadId: string): string | null {
  * Complete an install: find the extracted executable, make sure the ROM folder
  * exists, persist the emulator, and return it with `executablePath` set.
  */
-export function finishEmulatorInstall(
+export async function finishEmulatorInstall(
   downloadId: string,
   emulatorInput: unknown,
-): EmulatorRow {
+): Promise<EmulatorRow> {
   const installDir = installDirFor(downloadId);
   if (!installDir) {
     throw new Error(`No install in progress for download '${downloadId}'`);
@@ -244,7 +251,7 @@ export function finishEmulatorInstall(
   const entry = key ? catalogEntry(key) : null;
   const exeName =
     entry?.exeName ?? (process.platform === "win32" ? "emulator.exe" : "emulator");
-  const executable = findExecutable(installDir, exeName);
+  const executable = await findExecutable(installDir, exeName);
   if (!executable) {
     throw new Error(
       "Emulator executable not found after extraction — the archive may have failed to extract. Unpack it manually and point the emulator at its executable.",

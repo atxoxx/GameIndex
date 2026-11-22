@@ -4,9 +4,9 @@
  * The codebase used to carry ~10 hand-rolled `readdir` recursions with
  * divergent depth caps, symlink handling and sort order. This module owns that
  * policy once. `walk` is the async form (yields to the event loop between
- * directories); `walkSync` has identical traversal semantics for the small
- * synchronous call sites that cannot become async without rippling through a
- * command handler.
+ * directories and after an 8 ms budget inside a large listing); `walkSync` has
+ * identical traversal semantics for the small synchronous call sites that
+ * cannot become async without rippling through a command handler.
  *
  * Semantics (shared by both forms):
  *  - `maxDepth` counts directory levels below `root`; the root's direct
@@ -166,6 +166,12 @@ export async function walk(root: string, options: WalkOptions = {}): Promise<voi
   const cfg = resolveOptions(options);
   const visited = new Set<string>();
   let stopped = cfg.signal?.aborted ?? false;
+  // A directory can hold tens of thousands of entries (a mods folder, a flat
+  // asset dump); awaiting a synchronous callback does not yield the thread, so
+  // the per-directory yield at the bottom never runs until the whole listing is
+  // processed. Track a wall-clock budget inside the loop as well.
+  let sinceYieldCheck = 0;
+  let batchStartedAt = Date.now();
 
   const visit = async (dir: string, depth: number): Promise<void> => {
     if (stopped || depth > cfg.maxDepth) return;
@@ -179,6 +185,14 @@ export async function walk(root: string, options: WalkOptions = {}): Promise<voi
       if (stopped || cfg.signal?.aborted) {
         stopped = true;
         return;
+      }
+      sinceYieldCheck += 1;
+      if (sinceYieldCheck >= 32) {
+        sinceYieldCheck = 0;
+        if (Date.now() - batchStartedAt >= 8) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          batchStartedAt = Date.now();
+        }
       }
       let isDirectory = dirent.isDirectory();
       let isFile = dirent.isFile();
@@ -219,6 +233,7 @@ export async function walk(root: string, options: WalkOptions = {}): Promise<voi
     }
     // Keep the main thread responsive even on a large tree.
     await new Promise<void>((resolve) => setImmediate(resolve));
+    batchStartedAt = Date.now();
   };
 
   await visit(root, 0);

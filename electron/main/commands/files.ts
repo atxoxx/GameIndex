@@ -11,6 +11,7 @@ import fs from "node:fs";
 import type { Dirent } from "node:fs";
 import path from "node:path";
 import type { CommandHandler } from "../ipc";
+import { mapWithConcurrency } from "../lib/concurrency";
 import { createSqliteStore } from "../state/sqliteStore";
 
 // ── Small argument helpers ────────────────────────────────────────────
@@ -169,6 +170,9 @@ function readRange(fd: number, position: number, length: number): Buffer {
 
 function normalizeVersion(raw: string): string | null {
   let trimmed = raw.trim();
+  // The PE version resource is UTF-16 text; control characters mean the block
+  // is not a version string. Matching them intentionally needs the control range.
+  // eslint-disable-next-line no-control-regex
   if (!trimmed || /[\u0000-\u001f]/.test(trimmed)) return null;
 
   const lower = trimmed.toLowerCase();
@@ -667,15 +671,21 @@ function normalizeSnapshot(raw: unknown): SizeSnapshot {
 
 // ── Command table ────────────────────────────────────────────────────
 export const fileCommands: Record<string, CommandHandler> = {
-  /** Parallel staleness probe: `true` means the path still exists. */
+  /**
+   * Parallel staleness probe: `true` means the path still exists.
+   *
+   * Bounded concurrency: the renderer calls this with every library row's
+   * install path at once. An unbounded `Promise.all` created hundreds of
+   * simultaneous `fs.access` calls on the one main thread (and on a network
+   * share, hundreds of SMB round-trips); eight at a time keeps large libraries
+   * fast without the burst.
+   */
   check_paths_exist: async (args) => {
     const paths = stringArray(args.paths);
-    return Promise.all(
-      paths.map((target) =>
-        fs.promises.access(target).then(
-          () => true,
-          () => false,
-        ),
+    return mapWithConcurrency(paths, 8, (target) =>
+      fs.promises.access(target).then(
+        () => true,
+        () => false,
       ),
     );
   },

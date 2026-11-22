@@ -20,6 +20,12 @@ import {
   type WebContents,
 } from "electron";
 import type { Args, CommandName, Result } from "../../shared/ipc-contract";
+import {
+  formatSlowCommand,
+  isSlowCommand,
+  perfDiagnosticsEnabled,
+  readClockMs,
+} from "./lib/perf";
 
 export interface CommandContext {
   /** Window that issued the call, when it came from a renderer. */
@@ -99,6 +105,13 @@ export function listCommands(): string[] {
  * `gi:invoke`: the wire supplies a plain `string` name, so it always takes the
  * untyped fallback path, while in-process callers that know a contract name can
  * use {@link invokeTyped} to get checked arguments and results.
+ *
+ * The timing probe around the call is diagnostic only: it reports a handler
+ * whose synchronous segment blocked the main thread past the visible-jank
+ * threshold, then hands back exactly the value (or rejection) the handler
+ * produced. A slow handler still stalls IPC for its duration — the log is the
+ * evidence for fixing it, not a mitigation. Async waiting is deliberately not
+ * counted: it does not block the thread.
  */
 export function dispatchCommand(
   cmd: string,
@@ -109,7 +122,38 @@ export function dispatchCommand(
   if (!handler) {
     throw new Error(`[gameindex] command not implemented yet: ${cmd}`);
   }
-  return Promise.resolve(handler(args, ctx));
+  const startedAt = readClockMs();
+  let result: unknown;
+  try {
+    result = handler(args, ctx);
+  } catch (error) {
+    reportSlowCommand(cmd, readClockMs() - startedAt, false);
+    throw error;
+  }
+  // For an async handler this measures only the segment that runs before its
+  // first `await` - the part that actually blocked the thread. Timing the wall
+  // clock to settlement would include network/disk waits that do not stall
+  // IPC, and would mislabel ordinary I/O commands as jank. A sync handler has
+  // no `await`, so this is its full duration.
+  reportSlowCommand(cmd, readClockMs() - startedAt, true);
+  return Promise.resolve(result);
+}
+
+/** True once `app.isPackaged` has been read (it never changes at runtime). */
+let packagedFlag: boolean | null = null;
+
+function reportSlowCommand(cmd: string, ms: number, ok: boolean): void {
+  if (!isSlowCommand(ms)) return;
+  if (packagedFlag === null) {
+    try {
+      packagedFlag = app.isPackaged;
+    } catch {
+      // Very early call (before Electron exposes `app`): stay quiet.
+      packagedFlag = true;
+    }
+  }
+  if (!perfDiagnosticsEnabled(process.env, packagedFlag)) return;
+  console.warn(formatSlowCommand({ cmd, ms, ok }));
 }
 
 /** Type-safe in-process dispatch for commands covered by the contract. */

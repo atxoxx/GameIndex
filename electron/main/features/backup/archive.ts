@@ -29,6 +29,7 @@
  */
 import type AdmZip from "adm-zip";
 import { createZip } from "../../lib/lazyDeps";
+import { yieldToEventLoop } from "../../lib/concurrency";
 import { app } from "electron";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -197,48 +198,54 @@ function findDomain(name: string, config: BackupConfig): DomainSpec | null {
 
 // ── Live data inspection ────────────────────────────────────────────────────
 
-function countFilesSync(dir: string): number {
-  let count = 0;
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue;
-    if (entry.isDirectory()) count += countFilesSync(path.join(dir, entry.name));
-    else if (entry.isFile()) count += 1;
-  }
-  return count;
-}
+/**
+ * Count files and sum bytes under `dir` without blocking the main thread.
+ *
+ * `backup_get_status` runs on Settings → Backup mount and used to walk the
+ * artwork/logs folders synchronously; on a library with thousands of covers
+ * that froze IPC for the whole walk. The async walker yields every directory
+ * and every 200 files.
+ */
+async function measureDirectory(
+  dir: string,
+): Promise<{ files: number; bytes: number }> {
+  let files = 0;
+  let bytes = 0;
+  let visited = 0;
 
-function sizeOfDirSync(dir: string): number {
-  let total = 0;
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue;
-    const target = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      total += sizeOfDirSync(target);
-      continue;
-    }
+  const visit = async (current: string): Promise<void> => {
+    let entries: fs.Dirent[];
     try {
-      total += fs.statSync(target).size;
+      entries = await fsp.readdir(current, { withFileTypes: true });
     } catch {
-      /* unreadable file: skip its size */
+      return;
     }
-  }
-  return total;
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const target = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        await visit(target);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      files += 1;
+      try {
+        bytes += (await fsp.stat(target)).size;
+      } catch {
+        /* unreadable file: skip its size */
+      }
+      visited += 1;
+      if (visited % 200 === 0) await yieldToEventLoop();
+    }
+    await yieldToEventLoop();
+  };
+
+  await visit(dir);
+  return { files, bytes };
 }
 
 /** Number of primary records in a domain (0 when the file is absent). */
-export function countDomain(name: string): number {
+export async function countDomain(name: string): Promise<number> {
   const domain = DB_DOMAINS.find((candidate) => candidate === name);
   if (domain) {
     try {
@@ -254,7 +261,9 @@ export function countDomain(name: string): number {
   const doc = JSON_DOMAINS.find((candidate) => candidate.name === name);
   if (doc) {
     try {
-      const parsed: unknown = JSON.parse(fs.readFileSync(userDataPath(doc.file), "utf8"));
+      const parsed: unknown = JSON.parse(
+        await fsp.readFile(userDataPath(doc.file), "utf8"),
+      );
       if (Array.isArray(parsed)) return parsed.length;
       if (parsed && typeof parsed === "object") return Object.keys(parsed).length;
     } catch {
@@ -263,14 +272,14 @@ export function countDomain(name: string): number {
     return 0;
   }
   const dir = DIR_DOMAINS.find((candidate) => candidate.name === name);
-  if (dir) return countFilesSync(userDataPath(dir.dir));
+  if (dir) return (await measureDirectory(userDataPath(dir.dir))).files;
   return 0;
 }
 
-function sizeOfDomain(spec: DomainSpec): number {
-  if (spec.kind === "dir") return sizeOfDirSync(spec.source);
+async function sizeOfDomain(spec: DomainSpec): Promise<number> {
+  if (spec.kind === "dir") return (await measureDirectory(spec.source)).bytes;
   try {
-    return fs.statSync(spec.source).size;
+    return (await fsp.stat(spec.source)).size;
   } catch {
     return 0;
   }
@@ -278,18 +287,32 @@ function sizeOfDomain(spec: DomainSpec): number {
 
 // ── Status / config-facing helpers ──────────────────────────────────────────
 
-export function getStatus(config: BackupConfig): BackupStatus {
+export async function getStatus(config: BackupConfig): Promise<BackupStatus> {
   const lastAtRaw = kvGet(KV_LAST_AT);
   const lastBytesRaw = kvGet(KV_LAST_BYTES);
   const lastAt = lastAtRaw ? Number.parseInt(lastAtRaw, 10) : Number.NaN;
   const lastBytes = lastBytesRaw ? Number.parseInt(lastBytesRaw, 10) : Number.NaN;
-  const domains: DomainStatus[] = availableDomains(config)
-    .filter((spec) => spec.available)
-    .map((spec) => ({
+  const domains: DomainStatus[] = [];
+
+  for (const spec of availableDomains(config).filter((candidate) => candidate.available)) {
+    // A directory domain needs both numbers from the same walk; measuring it
+    // twice (size, then count) was doubling the artwork scan.
+    if (spec.kind === "dir") {
+      const measured = await measureDirectory(spec.source);
+      domains.push({
+        name: spec.name,
+        sizeBytes: measured.bytes,
+        itemCount: measured.files,
+      });
+      continue;
+    }
+    domains.push({
       name: spec.name,
-      sizeBytes: sizeOfDomain(spec),
-      itemCount: countDomain(spec.name),
-    }));
+      sizeBytes: await sizeOfDomain(spec),
+      itemCount: await countDomain(spec.name),
+    });
+  }
+
   return {
     lastBackupAt: Number.isFinite(lastAt) && lastAt > 0 ? lastAt : null,
     lastBackupBytes: Number.isFinite(lastBytes) && lastBytes > 0 ? lastBytes : null,
@@ -817,7 +840,7 @@ export async function createArchive(options: CreateArchiveOptions): Promise<Back
         if (result.skipped) skippedDomains.push(spec.name);
       }
 
-      counts[spec.name] = countDomain(spec.name);
+      counts[spec.name] = await countDomain(spec.name);
       entries[spec.name] = spec.entry;
     }
 
@@ -936,7 +959,7 @@ function localStamp(date = new Date()): string {
   );
 }
 
-export function verifyArchive(filePath: string): BackupVerifyReport {
+export async function verifyArchive(filePath: string): Promise<BackupVerifyReport> {
   const manifest = readManifest(filePath);
   const zip = openArchive(filePath);
   const raw = isRawManifest(manifest);
@@ -996,6 +1019,9 @@ export function verifyArchive(filePath: string): BackupVerifyReport {
     if (!valid) corrupted.push(domain);
     else totalRecords += records;
     details.push({ domain, valid, recordsFound: valid ? records : 0, error });
+    // `entry.getData()` decompresses synchronously; a large archive would hold
+    // the thread for every domain back to back. Yield between domains.
+    await yieldToEventLoop();
   }
 
   const totalDomains = manifest.domains.length;
@@ -1017,7 +1043,7 @@ export function verifyArchive(filePath: string): BackupVerifyReport {
   };
 }
 
-export function diffArchive(filePath: string): BackupDiffReport {
+export async function diffArchive(filePath: string): Promise<BackupDiffReport> {
   const manifest = readManifest(filePath);
   const domains: DomainDiffDetail[] = [];
   let archiveTotal = 0;
@@ -1031,7 +1057,9 @@ export function diffArchive(filePath: string): BackupDiffReport {
   for (const name of names) {
     const archiveCount = manifest.counts?.[name] ?? 0;
     const alias = LEGACY_DOMAIN_ALIASES[name];
-    const liveCount = countDomain(alias ?? name);
+    // `countDomain` measures directory domains asynchronously; this command is
+    // often opened right after a large artwork library was built.
+    const liveCount = await countDomain(alias ?? name);
     archiveTotal += archiveCount;
     liveTotal += liveCount;
     domains.push({
@@ -1144,7 +1172,8 @@ async function restoreDirectory(
   await fsp.mkdir(spec.source, { recursive: true });
   const root = path.resolve(spec.source);
   let restored = 0;
-  for (const entry of entries) {
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
     const relative = entry.entryName.slice(prefix.length).replace(/\\/g, "/");
     const segments = relative.split("/");
     if (
@@ -1159,6 +1188,9 @@ async function restoreDirectory(
     await fsp.mkdir(path.dirname(destination), { recursive: true });
     await fsp.writeFile(destination, entry.getData());
     restored += 1;
+    // Decompression is synchronous; let IPC and the progress bar breathe on a
+    // restore with thousands of files.
+    if (index % 100 === 99) await yieldToEventLoop();
   }
   return restored;
 }

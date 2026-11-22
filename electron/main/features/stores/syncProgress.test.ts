@@ -133,4 +133,49 @@ describe("sync progress emission", () => {
     reportSyncProgress("gog", "metadata", 1, 2, "Witcher 3");
     expect(mocks.emit).not.toHaveBeenCalled();
   });
+
+  it("coalesces ticks inside the 150 ms window", () => {
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(1_000);
+      beginSyncJob("steam");
+      // First tick for a fresh job always goes out.
+      reportSyncProgress("steam", "installs", 1, 100, "Game 1");
+      expect(mocks.emit).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(1_050);
+      reportSyncProgress("steam", "installs", 2, 100, "Game 2");
+      expect(mocks.emit).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(1_200);
+      reportSyncProgress("steam", "installs", 3, 100, "Game 3");
+      expect(mocks.emit).toHaveBeenCalledTimes(2);
+      expect(mocks.emit.mock.calls[1][1]).toMatchObject({ completed: 3 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("always emits the terminal tick and a phase change", () => {
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(2_000);
+      beginSyncJob("epic");
+      reportSyncProgress("epic", "library", 0, 0);
+      expect(mocks.emit).toHaveBeenCalledTimes(1);
+
+      // Same phase, inside the window, but terminal: must not be dropped.
+      clock.mockReturnValue(2_010);
+      reportSyncProgress("epic", "library", 10, 10);
+      expect(mocks.emit).toHaveBeenCalledTimes(2);
+
+      // A new phase also reports immediately.
+      clock.mockReturnValue(2_020);
+      reportSyncProgress("epic", "finishing", 10, 10);
+      expect(mocks.emit).toHaveBeenCalledTimes(3);
+      expect(mocks.emit.mock.calls[2][1]).toMatchObject({ phase: "finishing" });
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

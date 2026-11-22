@@ -12,9 +12,17 @@ import type { SaveProgressPayload } from "./types";
 
 const MIN_INTERVAL_MS = 100;
 
-export class SaveProgressReporter {
-  private lastAt = 0;
+/**
+ * Cadence is shared per phase, not per reporter instance.
+ *
+ * `saves_backup_all` creates one reporter per game, so an instance-local
+ * timestamp reset on every game and still emitted a frame per row. The renderer
+ * coalesces to one commit per frame, but each frame is an IPC serialisation and
+ * a fan-out to every window; a 500-game run should not send 500 of them.
+ */
+const lastEmitAt = new Map<SaveProgressPayload["phase"], number>();
 
+export class SaveProgressReporter {
   constructor(
     private readonly phase: SaveProgressPayload["phase"],
     private readonly gameId = "",
@@ -24,8 +32,9 @@ export class SaveProgressReporter {
   /** Emit at most once per 100 ms unless `force` (phase changes, completion). */
   emit(current: number, total: number, message: string, force = false): void {
     const now = Date.now();
-    if (!force && now - this.lastAt < MIN_INTERVAL_MS) return;
-    this.lastAt = now;
+    const last = lastEmitAt.get(this.phase) ?? 0;
+    if (!force && now - last < MIN_INTERVAL_MS) return;
+    lastEmitAt.set(this.phase, now);
     const percent =
       total <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((current / total) * 100)));
     const payload: SaveProgressPayload = {

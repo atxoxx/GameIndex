@@ -1033,11 +1033,10 @@ export class DownloadManager {
     this.markDirty();
     this.emitProgress(true);
 
-    try {
-      await ensureDiskSpace(record.savePath, record.totalSize);
-    } catch (error) {
-      throw error;
-    }
+    // Surface a disk-space failure before any bytes are written; the caller
+    // marks the record failed. (No rethrow wrapper: the rejection is already
+    // the error the caller needs.)
+    await ensureDiskSpace(record.savePath, record.totalSize);
 
     await this.downloadDebridFiles(record, provider, credentials, transferId, resolved, selectedSet, generation, signal);
   }
