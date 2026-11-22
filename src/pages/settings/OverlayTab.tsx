@@ -494,7 +494,7 @@ export default function OverlayTab() {
             </div>
             <p className="hw-card-help">{t("settings.overlay.cornerDesc")}</p>
             <OverlayFieldChips
-              className="settings-segmented hw-seg"
+              className="settings-segmented hw-seg hw-seg--quad"
               role="group"
               ariaLabel={t("settings.overlay.aria.corner")}
               options={CORNERS.map((corner) => ({

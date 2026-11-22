@@ -2610,6 +2610,25 @@ textarea.settings-input {
 
 .hw-seg {
   margin-top: var(--space-2xs);
+  /* Overlay segmented controls carry up to four localised labels. French
+     ("En bas à droite") needs more width than the card gives at narrow pane
+     sizes, so the chips use slightly tighter padding and the row wraps
+     instead of running past the card edge. */
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.hw-seg button {
+  padding-inline: var(--space-md);
+}
+
+/* Four fixed corner options read as a 2×2 pad. A generic wrap would leave
+ * three chips on one row and the fourth alone, which varies with the locale
+ * and looks accidental. */
+.hw-seg--quad {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
 }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
