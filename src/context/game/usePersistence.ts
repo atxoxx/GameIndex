@@ -2,8 +2,10 @@ import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { dedupeGamesById, type Game } from "../../types/game";
 import { normalizeGameArtworkUrls } from "../../utils/artworkUrl";
+import { deferToIdle } from "../../utils/idle";
 import { planGameSave } from "./savePlanner";
 import { syncWatcherIndex } from "./watcherIndexSync";
+import { getPrimedLibrarySummary } from "./librarySummaryBoot";
 
 export function usePersistence(options: {
   games: Game[];
@@ -40,9 +42,19 @@ export function usePersistence(options: {
   // Load persisted game summaries on mount. The library carries every
   // presentational/launch field but omits the heavy IGDB/media arrays,
   // which detail surfaces fetch on demand via `get_game_detail`.
+  //
+  // `main.tsx` primes this read before importing the App chunk, so the
+  // request is usually already in flight (and ahead of every other provider's
+  // boot IPC) by the time this effect runs. Await that promise when it exists
+  // and fall back to a normal invoke otherwise (secondary windows, tests).
   useEffect(() => {
-    invoke<Game[]>("load_games_summary")
+    const load = getPrimedLibrarySummary() ?? invoke<Game[]>("load_games_summary");
+    let cancelled = false;
+    let cancelThumbnails = () => {};
+
+    load
       .then((data) => {
+        if (cancelled) return;
         if (data.length > 0) {
           // Legacy rows may carry `file://` artwork URLs (written before
           // the asset protocol was enabled); the webview refuses to load
@@ -57,14 +69,33 @@ export function usePersistence(options: {
           syncWatcherIndex(normalized, untrackedGameIdsRef.current);
           // Backfill grid thumbnails for covers written before the artwork
           // store generated them. Idempotent; a failure is non-fatal.
-          void invoke("ensure_artwork_thumbnails").catch(() => undefined);
+          //
+          // This walks the artwork directory and decodes/re-encodes every
+          // cover that has no `_thumb` sibling — too much fs + image work to
+          // run on the frames between hydration and the splash reveal. Hold it
+          // a few seconds, then run it on the first idle slice.
+          const timer = window.setTimeout(() => {
+            cancelThumbnails = deferToIdle(() => {
+              void invoke("ensure_artwork_thumbnails").catch(() => undefined);
+            }, 2000);
+          }, 4000);
+          cancelThumbnails = () => window.clearTimeout(timer);
         }
       })
       .catch((err) => console.error("Failed to load games:", err))
       .finally(() => {
+        // A cancelled run (StrictMode's discarded first mount, or a window
+        // that closed) must not flip hydration: the surviving run's own
+        // resolution is the one that decides when the library is usable.
+        if (cancelled) return;
         loadedRef.current = true;
         onLoaded?.();
       });
+
+    return () => {
+      cancelled = true;
+      cancelThumbnails();
+    };
   }, [setGames, untrackedGameIdsRef]);
 
   // Persist whenever games change (skip initial empty state before load).

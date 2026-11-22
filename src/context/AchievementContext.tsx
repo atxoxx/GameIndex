@@ -500,11 +500,15 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     await loadLinks();
   }, [loadLinks]);
 
-  // Load the achievement-links map from disk on mount, alongside the
-  // overview, so consumers (e.g. per-game source pickers) can read links
-  // immediately without waiting for the first mutation.
+  // Load the achievement-links map from disk after the shell has settled:
+  // consumers (e.g. per-game source pickers) can read links as soon as they
+  // exist, and the read is only needed by detail surfaces. Deferring it keeps
+  // its IPC behind the library read the splash reveal waits on; the map is
+  // empty until then, exactly as it was before the first response arrived.
   useEffect(() => {
-    loadLinks();
+    return deferToIdle(() => {
+      void loadLinks();
+    }, 2500);
   }, [loadLinks]);
 
   // ── RetroAchievements ─────────────────────────────────────────────────
@@ -774,12 +778,16 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     };
   }, [reloadCache, showToast, t]);
 
-  // Push the persisted local-achievement toggle to the Rust watcher on
-  // startup so the two stay in sync across restarts.
+  // Push the persisted local-achievement toggle to the backend watcher after
+  // the shell is up so the two stay in sync across restarts. Deferred: it is a
+  // durable write, and the watcher has no session to attribute before the
+  // window is even visible.
   useEffect(() => {
-    invoke("set_local_achievements_enabled", {
-      enabled: settingsRef.current.localAchievementsEnabled,
-    }).catch(() => {});
+    return deferToIdle(() => {
+      invoke("set_local_achievements_enabled", {
+        enabled: settingsRef.current.localAchievementsEnabled,
+      }).catch(() => {});
+    }, 2500);
     // Run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

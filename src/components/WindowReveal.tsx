@@ -5,10 +5,11 @@ import { logBootReady } from "../utils/bootPerf";
 
 /**
  * Renderless gate that reveals the main window once the library has
- * hydrated, instead of after a fixed delay. A short minimum hold keeps
- * the swap from flashing, and a hard fallback timer reveals the window
- * even if hydration never settles (e.g. backend error on a fresh
- * profile) so the app can never strand the user behind the splash.
+ * hydrated, instead of after a fixed delay. The wait after hydration is
+ * frame-based (capped at a short hold) so the hydrated library has painted
+ * before the swap, and a hard fallback timer reveals the window even if
+ * hydration never settles (e.g. backend error on a fresh profile) so the app
+ * can never strand the user behind the splash.
  */
 const MIN_HOLD_MS = 250;
 const FALLBACK_MS = 6000;
@@ -31,17 +32,27 @@ export default function WindowReveal() {
     });
   }, []);
 
-  // Reveal once the library data is ready, after a short hold so the
-  // hydrated library paints before the swap. A plain timer (not
-  // requestAnimationFrame) drives this: rAF is not guaranteed to fire
-  // while the main window is hidden — on WebKitGTK with compositing
-  // disabled an unmapped window never produces a frame — and the old
-  // code set a `revealed` flag synchronously, which silenced the
-  // fallback below even though the reveal itself never ran.
+  // Reveal once the library data is ready, after the hydrated tree has had a
+  // frame to paint. A fixed 250 ms hold used to gate this even on a warm boot
+  // where the commit lands immediately, adding a quarter second to every
+  // launch; two animation-frame hops are the actual "hydrated frame is on
+  // screen" signal. The timer stays as a cap: a frame loop can be suppressed
+  // for a window that has never been mapped (the documented WebKitGTK case,
+  // and a Chromium window that boots hidden with throttling disabled), and
+  // the reveal must never depend on rAF firing.
   useEffect(() => {
     if (!gamesHydrated) return;
-    const timer = setTimeout(reveal, MIN_HOLD_MS);
-    return () => clearTimeout(timer);
+    let first = 0;
+    let second = 0;
+    const cap = setTimeout(reveal, MIN_HOLD_MS);
+    first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(reveal);
+    });
+    return () => {
+      clearTimeout(cap);
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
   }, [gamesHydrated, reveal]);
 
   // Safety net: never sit behind the splash forever. Stays armed until

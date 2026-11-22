@@ -89,6 +89,11 @@ export function SourceProvider({ children }: { children: ReactNode }) {
   const inFlightRefresh = useRef<Promise<void> | null>(null);
 
   // ── Initial load ───────────────────────────────────────────────────
+  // Kept on the boot path: the Store catalogue and download search read this
+  // list, and both want it resolved before their first render
+  // (`sourcesLoading` gates their empty state). It is a single small table
+  // read, so it stays as-is rather than trading a skeleton flash for a
+  // marginally shorter boot queue.
   useEffect(() => {
     let cancelled = false;
     (async () => {

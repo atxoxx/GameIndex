@@ -26,6 +26,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -34,6 +35,7 @@ import { listen } from "@tauri-apps/api/event";
 import { applyAccentFamily } from "../utils/color";
 import { clampDeadzone } from "../hooks/gamepad/gamepadUtils";
 import { updateSoundConfig } from "../utils/soundEffects";
+import { deferToIdle } from "../utils/idle";
 import { SPLASH_ENABLED_KEY } from "./SplashContext";
 import {
   DETAIL_TABS,
@@ -1037,10 +1039,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   // Mirror the accent override to the backend kv store
   // (get_accent_color / set_accent_color) so the native splash
   // window can apply it on next launch.
+  //
+  // Only the initial mirror is deferred (durable boot-path write whose only
+  // consumer is the next launch). Later runs are user changes and must land
+  // immediately, so quitting right after picking an accent cannot lose it.
+  const accentMirrorDeferredRef = useRef(false);
   useEffect(() => {
-    invoke("set_accent_color", { accent: accentColor ?? "" }).catch(() => {
-      /* non-fatal */
-    });
+    const write = () =>
+      invoke("set_accent_color", { accent: accentColor ?? "" }).catch(() => {
+        /* non-fatal */
+      });
+    if (!accentMirrorDeferredRef.current) {
+      accentMirrorDeferredRef.current = true;
+      return deferToIdle(write, 2500);
+    }
+    write();
   }, [accentColor]);
 
   const [autoGameAccent, setAutoGameAccentState] = useState<boolean>(() =>
@@ -1240,13 +1253,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   // Apply the persisted Discord Rich Presence choice on mount so the
   // backend connection thread starts (or stays off) without requiring a
-  // manual toggle after every launch.
+  // manual toggle after every launch. Deferred to the first idle slice so the
+  // boot frames are free for the library read; presence only describes what
+  // the user is doing once the shell is up.
   useEffect(() => {
-    invoke("set_discord_presence_enabled", {
-      enabled: lsGet(LS_DISCORD_PRESENCE) === "true",
-    }).catch((err) =>
-      console.warn("[SettingsContext] discord presence init failed:", err),
-    );
+    return deferToIdle(() => {
+      invoke("set_discord_presence_enabled", {
+        enabled: lsGet(LS_DISCORD_PRESENCE) === "true",
+      }).catch((err) =>
+        console.warn("[SettingsContext] discord presence init failed:", err),
+      );
+    }, 2500);
   }, []);
 
   // Track the presence thread's connection state (emitted as

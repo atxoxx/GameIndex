@@ -1,7 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { markBootStart } from "./utils/bootPerf";
-import { deferToIdle } from "./utils/idle";
 import {
   installCrashReporter,
   recordBreadcrumb,
@@ -11,6 +10,7 @@ import {
   BootstrapErrorBoundary,
   BootstrapErrorPanel,
 } from "./components/BootstrapErrorBoundary";
+import { primeLibrarySummaryLoad } from "./context/game/librarySummaryBoot";
 import "./index.css";
 import "./styles/animations.css";
 import "./styles/ui.css";
@@ -105,16 +105,18 @@ async function bootstrap() {
     return;
   }
 
-  // Deferred after the shell has settled: `deferToIdle`'s second argument is
-  // an idle deadline, not a delay, so wrap it in a real timer. FriendsSync
-  // performs the same init on mount; this is only an early head start.
-  window.setTimeout(() => {
-    deferToIdle(() => {
-      void import("./pages/friendsStorage")
-        .then((m) => m.initNostrKeys())
-        .catch(() => {});
-    }, 1000);
-  }, 3000);
+  // Get the library read onto the wire before the App chunk is even parsed:
+  // it is the one command the splash reveal waits on, and every provider mount
+  // effect below queues its own boot IPC. Priming here means the read sits at
+  // the head of the main-process queue instead of behind ~20 others.
+  primeLibrarySummaryLoad();
+
+  // The friends sync engine (and `friendsStorage`, which pulls in the
+  // nostr-tools stack) used to be hydrated by a timer here as an "early head
+  // start". `FriendsSyncProvider` performs exactly the same init on mount, so
+  // the timer was a redundant second import + keychain read several seconds
+  // after the provider had already done it — and it raced the boot frames.
+  // The provider now defers that work until the shell is idle.
   const { default: App } = await import("./App");
   // Load the active UI style after App.css so its `[data-ui-style]` overrides
   // stay last in the cascade, then paint the first frame fully styled.

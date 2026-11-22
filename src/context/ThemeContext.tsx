@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,6 +19,7 @@ import {
   type CustomThemeMode,
 } from "../utils/customTheme";
 import { loadUiStyle } from "../styles/uiStyleLoader";
+import { deferToIdle } from "../utils/idle";
 
 /**
  * Describes the "feel" of a theme so the UI can tag it with the right
@@ -351,11 +353,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   // Mirror the active theme to the backend kv store (get_theme /
   // set_theme) so the native splash window can apply the last-used
-  // theme on next launch — it can't read this window's localStorage.
+  // theme on next launch - it can't read this window's localStorage.
+  //
+  // Only the *initial* mirror is deferred off the boot effect flush (it is a
+  // durable SQLite write that sits ahead of the library read the splash
+  // reveal waits on, and its only consumer is the next launch). A later run
+  // is a user-initiated theme change: those must persist immediately, or a
+  // change followed by a quick quit would leave the splash on the old theme.
+  const themeMirrorDeferredRef = useRef(false);
   useEffect(() => {
-    invoke("set_theme", { theme: currentTheme }).catch(() => {
-      /* non-fatal */
-    });
+    const write = () =>
+      invoke("set_theme", { theme: currentTheme }).catch(() => {
+        /* non-fatal */
+      });
+    if (!themeMirrorDeferredRef.current) {
+      themeMirrorDeferredRef.current = true;
+      return deferToIdle(write, 2500);
+    }
+    write();
   }, [currentTheme]);
 
   // The overlay is a separate webview, so a theme switch made in the main
