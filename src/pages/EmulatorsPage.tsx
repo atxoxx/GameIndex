@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
@@ -40,6 +40,7 @@ import {
 } from "../types/emulator";
 import { Button, ConfirmModal, PageHeader, StatBand, SubTabs } from "../components/ui";
 import PageWidget from "../components/PageWidget";
+import AsyncSurface from "../components/AsyncSurface";
 import { formatBytesShort } from "../types/download";
 import { startTask } from "../state/taskStore";
 import { preloadEmulatorEditorModal } from "../utils/preloads";
@@ -1134,7 +1135,7 @@ export default function EmulatorsPage() {
       )}
 
       {showAdd && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <EmulatorAddModal
             emulators={emulators}
             onClose={() => setShowAdd(false)}
@@ -1143,11 +1144,11 @@ export default function EmulatorsPage() {
             onCustom={openCustom}
             onOpenDownload={openDownload}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {showEditor && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <EmulatorEditorModal
             emulator={editing}
             presetKnown={presetKnown}
@@ -1158,20 +1159,20 @@ export default function EmulatorsPage() {
             }}
             onSaved={handleSaved}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {showDownload && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <DownloadEmulatorModal
             onClose={() => setShowDownload(false)}
             onInstalled={handleDownloadInstalled}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {inspectRom && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <EmulatorRomDetailModal
             game={inspectRom}
             emulator={selectedEmulator ?? undefined}
@@ -1186,7 +1187,7 @@ export default function EmulatorsPage() {
               setInspectRom(updated);
             }}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       <ConfirmModal

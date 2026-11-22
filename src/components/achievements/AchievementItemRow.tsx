@@ -50,6 +50,7 @@ function AchievementItemRow({
             src={(a.achieved ? a.icon : a.iconGray) || a.icon}
             alt={a.displayName}
             loading="lazy"
+            decoding="async"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = "none";
             }}

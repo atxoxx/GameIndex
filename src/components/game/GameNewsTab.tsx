@@ -540,11 +540,16 @@ export default function GameNewsTab({ game }: { game: Game }) {
     [toggleSaved],
   );
 
+  // Memoised cards can keep an older handler; read the live read-state from a
+  // ref so a toggle never flips the wrong way after an external mark-read.
+  const readLinksRef = useRef(readLinks);
+  readLinksRef.current = readLinks;
+
   const handleToggleRead = useCallback(
     (article: NewsArticle) => {
-      setRead(article.link, !readLinks.has(article.link));
+      setRead(article.link, !readLinksRef.current.has(article.link));
     },
-    [readLinks, setRead],
+    [setRead],
   );
 
   const handleMarkAllRead = useCallback(() => {

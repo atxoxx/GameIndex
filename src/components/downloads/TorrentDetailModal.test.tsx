@@ -6,7 +6,7 @@ import TorrentDetailModal from "./TorrentDetailModal";
 const getTorrentDetail = vi.fn();
 
 vi.mock("../../context/DownloadContext", () => ({
-  useDownloads: () => ({ getTorrentDetail }),
+  useDownloadActions: () => ({ getTorrentDetail }),
 }));
 
 vi.mock("../../context/LanguageContext", () => ({

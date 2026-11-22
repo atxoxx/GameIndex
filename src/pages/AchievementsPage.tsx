@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useDeferredValue } from "react";
 import { useNavigate } from "react-router-dom";
 import "../styles/page-achievements.css";
 import "../styles/achievements.css";
@@ -8,6 +8,7 @@ import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import { usePersistedState } from "../hooks/usePersistedState";
 import {
+  type AchievementRarity,
   type AchievementSource,
   gameDisplayName,
 } from "../types/game";
@@ -36,6 +37,14 @@ type SortBy = "completion" | "gamerscore" | "name" | "total" | "recent";
 type SourceFilter = "all" | AchievementSource;
 type ViewMode = "grid" | "list";
 
+/** Stable fallback so memoised cards keep their `rarity` prop identity. */
+const EMPTY_RARITY: Record<AchievementRarity, number> = {
+  common: 0,
+  uncommon: 0,
+  rare: 0,
+  ultra_rare: 0,
+};
+
 export default function AchievementsPage() {
   const { games } = useGames();
   const {
@@ -58,6 +67,9 @@ export default function AchievementsPage() {
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [sortBy, setSortBy] = useState<SortBy>("completion");
   const [searchQuery, setSearchQuery] = useState("");
+  // The search pass decorates and names every game with achievements; defer
+  // it so the typed character paints before the filter/sort runs.
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [viewMode, setViewMode] = usePersistedState<ViewMode>("gamelib.achievements_page.view_mode_v1", "grid", ["grid", "list"]);
   const [bulkSyncing, setBulkSyncing] = useState(false);
 
@@ -94,19 +106,14 @@ export default function AchievementsPage() {
           pointsTotal: data?.pointsTotal ?? 0,
           lastSynced: data?.lastSynced ?? 0,
           source: data?.source ?? "steam",
-          rarity: data?.rarity ?? {
-            common: 0,
-            uncommon: 0,
-            rare: 0,
-            ultra_rare: 0,
-          },
+          rarity: data?.rarity ?? EMPTY_RARITY,
         };
       });
   }, [games, summaries, links]);
 
   // Filtered & sorted games (fast, without re-analyzing raw achievement arrays)
   const gamesWithAchievements = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     // Decorate once: gameDisplayName is non-trivial, so compute it per game
     // up front instead of inside the name-sort comparator, which would run
     // it in O(n log n) comparison pairs.
@@ -137,7 +144,7 @@ export default function AchievementsPage() {
       decorated.sort((a, b) => b.item.lastSynced - a.item.lastSynced);
     }
     return decorated.map((d) => d.item);
-  }, [baseAchievementGames, completionFilter, sourceFilter, sortBy, searchQuery]);
+  }, [baseAchievementGames, completionFilter, sourceFilter, sortBy, deferredSearchQuery]);
 
   // Aggregate stats (backend-computed).
   const stats = useMemo(() => ({

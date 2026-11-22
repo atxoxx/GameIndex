@@ -1,6 +1,5 @@
 import {
   lazy,
-  Suspense,
   useCallback,
   useEffect,
   useState,
@@ -73,6 +72,7 @@ import "../styles/game-tabs.css";
 import { useAchievements } from "../context/AchievementContext";
 import { useSaves } from "../context/SavesContext";
 import { Button, ConfirmModal } from "../components/ui";
+import AsyncSurface from "../components/AsyncSurface";
 import {
   IconOverview,
   IconMessageSquare,
@@ -797,19 +797,19 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       )}
 
       {effectiveTab === "reviews" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={190} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
           <ReviewsTab game={game} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "activity" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={220} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={220} />}>
           <GameActivityTab game={game} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "notes" && (
-        <Suspense fallback={<GameTabSkeleton count={3} height={220} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={3} height={220} />}>
           <NotesTab
             game={game}
             notes={gameNotes}
@@ -818,11 +818,11 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             onUpdate={updateNote}
             onDelete={deleteNote}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "weblinks" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={180} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={180} />}>
           <WebLinksTab
             game={game}
             visible={!editing && !lightboxOpen}
@@ -832,17 +832,17 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               })
             }
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "achievements" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={190} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
           <AchievementsTab game={game} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "mods" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={200} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
           <ModsTab
             game={game}
             onModsSized={(info) =>
@@ -854,29 +854,29 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               })
             }
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "news" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={190} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
           <GameNewsTab game={game} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "saves" && (
-        <Suspense fallback={<GameTabSkeleton count={4} height={200} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
           <SaveBackupTab gameId={game.id} gameName={gameDisplayName(game)} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "dlc" && (
-        <Suspense fallback={<GameTabSkeleton count={6} height={210} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={210} />}>
           <GameDlcTab game={game} storeAppId={heroSteamAppId} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {effectiveTab === "map" && (
-        <Suspense fallback={<GameTabSkeleton count={3} height={220} />}>
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={3} height={220} />}>
           <MapTab
             sources={mapLookup.sources}
             loading={mapLookup.status === "loading"}
@@ -885,12 +885,12 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             onResultChange={setMapHasResult}
             visible={!editing && !lightboxOpen && !showRemoveConfirm}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {/* Edit Game Modal */}
       {editTab && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <EditGameModal
             key={editTab}
             game={game}
@@ -901,7 +901,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               setEditFocus(null);
             }}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {/* Unified Image Lightbox */}

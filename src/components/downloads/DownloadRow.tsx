@@ -4,7 +4,7 @@ import TorrentDetailModal from "./TorrentDetailModal";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useDownloadCoverArt } from "../../hooks/useDownloadCoverArt";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions } from "../../context/DownloadContext";
 import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -65,7 +65,7 @@ export const DownloadRow = React.memo(
     const { unit: sizeUnit } = useSizeUnit();
     const { unit: speedUnit } = useSpeedUnit();
     const { launchGame } = useGameActions();
-    const { updateSelectedFiles, setSeeding, retryDownload } = useDownloads();
+    const { updateSelectedFiles, setSeeding, retryDownload } = useDownloadActions();
     const { showToast } = useToast();
     const { t } = useLanguage();
     const [expanded, setExpanded] = useState(false);

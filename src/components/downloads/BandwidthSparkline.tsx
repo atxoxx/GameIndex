@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useBandwidthHistory } from "../../hooks/useBandwidthHistory";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadLive } from "../../context/DownloadContext";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatBytesPerSecond } from "../../types/download";
@@ -125,7 +125,7 @@ function useChartWidth(active: boolean) {
 
 export default function BandwidthSparkline() {
   const history = useBandwidthHistory();
-  const { activeDownloads } = useDownloads();
+  const { activeDownloads } = useDownloadLive();
   const { unit } = useSpeedUnit();
   const { t, language } = useLanguage();
   const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, "");

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, useEffect, useCallback } from "react";
+import { lazy, useMemo, useState, useEffect, useCallback } from "react";
 import { useDownloads } from "../context/DownloadContext";
 import { useToast } from "../context/ToastContext";
 import { useSizeUnit } from "../hooks/useSizeUnit";
@@ -44,6 +44,7 @@ const AddDownloadModal = lazy(
 const DownloadsScheduledTab = lazy(
   () => import("../components/downloads/DownloadsScheduledTab"),
 );
+import AsyncSurface from "../components/AsyncSurface";
 import "../styles/page-downloads.css";
 import "../styles/downloads-v2.css";
 import "../styles/download-stats-v2.css";
@@ -547,9 +548,9 @@ export default function DownloadsPage() {
       {activeTab === "scheduled" && (
         <PageWidget page="downloads" widget="downloadsScheduled">
         <div className="ui-item-downloadsScheduled">
-          <Suspense fallback={null}>
+          <AsyncSurface timeoutMs={10_000}>
             <DownloadsScheduledTab />
-          </Suspense>
+          </AsyncSurface>
         </div>
         </PageWidget>
       )}
@@ -638,7 +639,7 @@ export default function DownloadsPage() {
 
       {/* Download Statistics & Diagnostics Modal */}
       {statsModalOpen && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <DownloadStatsModal
             open={statsModalOpen}
             onClose={() => setStatsModalOpen(false)}
@@ -646,17 +647,17 @@ export default function DownloadsPage() {
             history={history}
             onResetStats={refreshHistory}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {/* Add Download Modal */}
       {addModalOpen && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <AddDownloadModal
             open={addModalOpen}
             onClose={() => setAddModalOpen(false)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
     </div>
   );

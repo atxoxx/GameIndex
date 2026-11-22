@@ -26,11 +26,12 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive, useDownloadSettings } from "../../context/DownloadContext";
 import { searchDownloadsStream } from "../../context/SourceContext";
 import "../../styles/download-modal.css";
 import { useGames } from "../../context/GameContext";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
+import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { Button } from "../ui";
@@ -146,13 +147,10 @@ export default function DownloadModal({
     addDirectDownload,
     addDebridDownload,
     selectSavePath,
-    activeDownloads,
-    completedDownloads,
     startSelectedDownload,
-    defaultDownloadPath,
-    debridProvider,
-    debridApiKey,
-  } = useDownloads();
+  } = useDownloadActions();
+  const { activeDownloads, completedDownloads } = useDownloadLive();
+  const { defaultDownloadPath, debridProvider, debridApiKey } = useDownloadSettings();
   const { games } = useGames();
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -1420,17 +1418,15 @@ export default function DownloadModal({
     return () => document.removeEventListener("keydown", onKey);
   }, [step, sortedMatches, selectedId, handleStart]);
 
+  // The sequence banner's elapsed counter starts at 0 and advances after a
+  // full second (deferred first tick); it stops while the window is hidden.
+  useDeferredVisibleInterval(
+    () => setElapsedSec((s) => s + 1),
+    1000,
+    step === "starting",
+  );
   useEffect(() => {
-    if (step !== "starting") {
-      setElapsedSec(0);
-      return;
-    }
-    const id = window.setInterval(() => {
-      // The sequence banner's elapsed counter can coast while hidden.
-      if (document.hidden) return;
-      setElapsedSec((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
+    if (step !== "starting") setElapsedSec(0);
   }, [step]);
 
   const targetGame = useMemo(() => {

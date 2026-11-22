@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLanguage } from "../../context/LanguageContext";
+import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
 
 export interface ImageLightboxProps {
   images: string[];
@@ -87,15 +88,12 @@ export default function ImageLightbox({
     if (!isOpen) setSlideshow(false);
   }, [isOpen]);
 
-  // Auto-advance while the slideshow is running.
-  useEffect(() => {
-    if (!isOpen || !slideshow || total <= 1) return;
-    const timer = window.setInterval(() => {
-      // Don't churn the slideshow (sharing scans/decodes) while hidden.
-      if (!document.hidden) handleNext();
-    }, 3500);
-    return () => window.clearInterval(timer);
-  }, [isOpen, slideshow, handleNext, total]);
+  // Auto-advance while the slideshow is running. Deferred first tick: the
+  // slideshow must show its current image for a full interval before moving,
+  // and the timer stays stopped while the lightbox's window is hidden.
+  // `handleNext` is the reset key because a manual (or automatic) advance
+  // used to restart the dwell interval.
+  useDeferredVisibleInterval(handleNext, 3500, isOpen && slideshow && total > 1, handleNext);
 
   // Keyboard navigation
   useEffect(() => {

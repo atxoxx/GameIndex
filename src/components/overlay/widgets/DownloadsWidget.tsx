@@ -1,5 +1,5 @@
 import { Download } from "lucide-react";
-import { useDownloads } from "../../../context/DownloadContext";
+import { useDownloadLive } from "../../../context/DownloadContext";
 import { useLanguage } from "../../../context/LanguageContext";
 import { formatProgress } from "../../../types/download";
 import { Badge, Card } from "../../ui";
@@ -7,7 +7,7 @@ import type { OverlayWidgetProps } from "./types";
 
 /** Active download progress from the download store. */
 export default function DownloadsWidget({ bare = false }: OverlayWidgetProps) {
-  const { activeDownloads, activeCount } = useDownloads();
+  const { activeDownloads, activeCount } = useDownloadLive();
   const { t } = useLanguage();
 
   return (

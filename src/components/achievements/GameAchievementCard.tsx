@@ -73,6 +73,7 @@ function GameAchievementCardBase({
             alt={name}
             className="ach-game-card-cover"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="ach-game-card-cover-placeholder">

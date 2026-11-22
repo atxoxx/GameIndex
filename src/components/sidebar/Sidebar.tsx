@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -26,6 +26,7 @@ import {
   type PlayStatus,
 } from "../../types/game";
 import type { ExeInfo } from "../ImportModal";
+import AsyncSurface from "../AsyncSurface";
 import { SidebarHoverPreview } from "../SidebarHoverPreview";
 // Import, folder-scan and filter dialogs are heavy and only ever mounted on
 // demand, so their chunks are fetched the first time one is opened instead
@@ -1278,7 +1279,7 @@ export default function Sidebar() {
         )}
 
       {showImportModal && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <ImportModal
             exeInfos={scannedExes}
             rootPath={importRootPath}
@@ -1286,11 +1287,11 @@ export default function Sidebar() {
             onConfirm={handleConfirmImport}
             onCancel={() => setShowImportModal(false)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {showScanProgressModal && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <FolderScanProgressModal
             open={showScanProgressModal}
             folderPaths={scanFolderPaths}
@@ -1298,11 +1299,11 @@ export default function Sidebar() {
             onComplete={handleScanComplete}
             onCancel={() => setShowScanProgressModal(false)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {showFilterPopover && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <SidebarFilterPopover
             anchorRef={filterBtnRef}
             status={filterState.status}
@@ -1331,7 +1332,7 @@ export default function Sidebar() {
             onReset={reset}
             onClose={() => setShowFilterPopover(false)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {/* Hover preview */}

@@ -21,7 +21,7 @@
 //   • LB/RB step through the primary sections at shell priority; a page
 //     cycler (tabs) mounted at page priority still wins.
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import BigScreenTopBar from "./bigscreen/shell/BigScreenTopBar";
 import BigScreenNav from "./bigscreen/shell/BigScreenNav";
@@ -30,6 +30,7 @@ import BigScreenGuide from "./bigscreen/shell/BigScreenGuide";
 import BigScreenQuickSettings from "./bigscreen/shell/BigScreenQuickSettings";
 import LayoutPicker from "./bigscreen/shell/LayoutPicker";
 import VirtualCursor from "./ui/VirtualCursor";
+import AsyncSurface from "./AsyncSurface";
 import BigScreenSearchOverlay from "./bigscreen/BigScreenSearchOverlay";
 import { ConfirmModal } from "./ui";
 import { useGamepad } from "../hooks/GamepadProvider";
@@ -419,10 +420,12 @@ export default function BigScreenLayout() {
       >
         <div ref={frameRef} className="bs-frame bigscreen-page-enter">
           {/* Content-only boundary: a slow page chunk must not unmount the TV
-              shell (nav, footer, controller focus registry). */}
-          <Suspense fallback={null}>
+              shell (nav, footer, controller focus registry). AsyncSurface
+              also caps the wait so a dead chunk cannot leave the TV area
+              blank with no controller-focusable recovery. */}
+          <AsyncSurface timeoutMs={10_000}>
             <Outlet />
-          </Suspense>
+          </AsyncSurface>
         </div>
       </main>
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { RotateCcw } from "lucide-react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive, useDownloadSettings } from "../../context/DownloadContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useToast } from "../../context/ToastContext";
@@ -30,8 +30,9 @@ const MAX_SAMPLE_GAP_MS = 5000;
  * status bar for the queue rather than a second page header.
  */
 export default function BandwidthHero({ onOpenStats }: BandwidthHeroProps) {
-  const { activeDownloads, downloads, speedLimits, pauseAll, resumeAll, retryAllFailed } =
-    useDownloads();
+  const { activeDownloads, downloads } = useDownloadLive();
+  const { speedLimits } = useDownloadSettings();
+  const { pauseAll, resumeAll, retryAllFailed } = useDownloadActions();
   const { unit: sizeUnit } = useSizeUnit();
   const { unit: speedUnit } = useSpeedUnit();
   const { showToast } = useToast();

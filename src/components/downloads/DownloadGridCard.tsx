@@ -4,7 +4,7 @@ import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useDownloadCoverArt } from "../../hooks/useDownloadCoverArt";
 import { useGameActions } from "../../context/GameContext";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useContextMenu } from "../../hooks/useContextMenu";
@@ -54,7 +54,7 @@ export const DownloadGridCard = React.memo(
     const { unit: sizeUnit } = useSizeUnit();
     const { unit: speedUnit } = useSpeedUnit();
     const { launchGame } = useGameActions();
-    const { setSeeding, retryDownload } = useDownloads();
+    const { setSeeding, retryDownload } = useDownloadActions();
     const { showToast } = useToast();
     const { t } = useLanguage();
 

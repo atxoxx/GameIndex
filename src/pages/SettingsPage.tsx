@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, useEffect } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useLanguage } from "../context/LanguageContext";
 import { Button, PageHeader } from "../components/ui";
@@ -20,6 +20,7 @@ import SettingsOverviewTab from "./settings/SettingsOverviewTab";
 import { IntegrationsIcon, SettingsGearIcon } from "./settings/settingsIcons";
 import type { SettingsTab } from "./settings/types";
 import { Skeleton } from "../components/ui/Skeleton";
+import AsyncSurface from "../components/AsyncSurface";
 
 // Every non-default tab is its own chunk: the settings surface is the
 // largest page in the app (Compatibility alone is 144 KB of Linux tooling,
@@ -196,7 +197,7 @@ function SettingsShell() {
 
         <div className="settings-body">
           <div className="settings-body-main">
-            <Suspense fallback={<TabFallback />}>
+            <AsyncSurface timeoutMs={10_000} fallback={<TabFallback />}>
               {activeTab === "overview" && (
                 <SettingsOverviewTab integrations={integrations} />
               )}
@@ -222,7 +223,7 @@ function SettingsShell() {
               {activeTab === "compatibility" && showFullLinuxUi && (
                 <CompatibilityTab />
               )}
-            </Suspense>
+            </AsyncSurface>
           </div>
         </div>
       </main>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, useEffect } from "react";
 import {
   MemoryRouter,
   Route,
@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { ThemeProvider } from "../context/ThemeContext";
+import AsyncSurface from "./AsyncSurface";
 import { LanguageProvider, useLanguage } from "../context/LanguageContext";
 import { ToastProvider } from "../context/ToastContext";
 import { SplashProvider } from "../context/SplashContext";
@@ -169,13 +170,13 @@ export default function GameDetailWindow() {
                                                     <ResizeHandles />
                                                     <main className="game-detail-window__body">
                                                       <DetailNavigator />
-                                                      <Suspense fallback={<DetailWindowSkeleton />}>
+                                                      <AsyncSurface timeoutMs={10_000} fallback={<DetailWindowSkeleton />}>
                                                         <Routes>
                                                           <Route path="/library/:gameId" element={<LibraryDetailRoute />} />
                                                           <Route path="/store/:gameSlug" element={<StoreGameDetail hideBackLink />} />
                                                           <Route path="*" element={<UnknownDetailRoute />} />
                                                         </Routes>
-                                                      </Suspense>
+                                                      </AsyncSurface>
                                                     </main>
                                                   </div>
                                                 </MemoryRouter>

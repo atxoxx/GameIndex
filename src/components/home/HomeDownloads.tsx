@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive } from "../../context/DownloadContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
@@ -31,7 +31,8 @@ const ACTIVE_KINDS: DownloadStatus["kind"][] = [
  * when nothing is downloading.
  */
 export default function HomeDownloads() {
-  const { activeDownloads, pauseDownload, resumeDownload } = useDownloads();
+  const { activeDownloads } = useDownloadLive();
+  const { pauseDownload, resumeDownload } = useDownloadActions();
   const { t, language } = useLanguage();
 
   const inFlight = useMemo(

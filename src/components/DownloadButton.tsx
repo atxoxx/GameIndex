@@ -12,10 +12,11 @@
 //   * "prominent" — accent-tinted button, used as the primary CTA
 //                  on a not-yet-added StoreGameDetail card
 
-import { lazy, Suspense, useState, type CSSProperties } from "react";
+import { lazy, useState, type CSSProperties } from "react";
 import { useLanguage } from "../context/LanguageContext";
 import { useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
 import { preloadDownloadModal } from "../utils/preloads";
+import AsyncSurface from "./AsyncSurface";
 
 // The download flow (search, source picker, file selection, options) is
 // ~100 KB of JS plus 76 KB of CSS and only exists after the button is
@@ -119,7 +120,7 @@ export default function DownloadButton({
         {buttonLabel}
       </button>
       {open && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <DownloadModal
             gameName={gameName}
             gameId={gameId}
@@ -127,7 +128,7 @@ export default function DownloadButton({
             steamAppId={steamAppId}
             onClose={() => setOpen(false)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
     </>
   );

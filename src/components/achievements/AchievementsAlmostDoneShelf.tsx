@@ -65,7 +65,7 @@ export default function AchievementsAlmostDoneShelf({
           >
             <div className="ach-almost-done-cover">
               {item.game.coverArtUrl ? (
-                <img src={item.game.coverArtUrl} alt={gameDisplayName(item.game)} loading="lazy" />
+                <img src={item.game.coverArtUrl} alt={gameDisplayName(item.game)} loading="lazy" decoding="async" />
               ) : (
                 <div className="ach-almost-done-cover-placeholder">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="20" height="20">

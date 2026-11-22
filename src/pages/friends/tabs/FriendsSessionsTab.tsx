@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
 import { useLanguage } from "../../../context/LanguageContext";
 import { usePersistedState } from "../../../hooks/usePersistedState";
 import type {
@@ -109,10 +110,7 @@ export default function FriendsSessionsTab({
   // Ticks every minute so recurring sessions roll forward to their next
   // occurrence and the upcoming/past split stays honest over time.
   const [nowTick, setNowTick] = useState(Date.now());
-  useEffect(() => {
-    const iv = setInterval(() => setNowTick(Date.now()), 60_000);
-    return () => clearInterval(iv);
-  }, []);
+  useVisibleInterval(() => setNowTick(Date.now()), 60_000);
 
   // Active non-deleted sessions
   const activeSessions = useMemo(() => {

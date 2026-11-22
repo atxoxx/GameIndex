@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -228,14 +228,22 @@ export default function FriendsPage() {
     controller.markDmThreadRead(selectedDmId);
   }, [selectedDmId, effectiveTab, controller.dms]);
 
+  // Roster rows are memoised, so this handler can be several renders old;
+  // resolve the live thread list and profile through a ref.
+  const controllerRef = useRef(controller);
+  controllerRef.current = controller;
+
   const handleMessageFriend = (friend: Friend) => {
-    const live = controller.dms.find(
+    const liveController = controllerRef.current;
+    const live = liveController.dms.find(
       (thread) =>
         !thread.deleted &&
-        thread.participants.includes(controller.profile.name) &&
+        thread.participants.includes(liveController.profile.name) &&
         thread.participants.includes(friend.name)
     );
-    const threadId = live ? live.id : startDmThreadId(controller.profile.name, friend.name, controller.dms);
+    const threadId = live
+      ? live.id
+      : startDmThreadId(liveController.profile.name, friend.name, liveController.dms);
     setSelectedDmId(threadId);
     setSelectedDmFriendName(friend.name);
     go("dms");

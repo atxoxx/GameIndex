@@ -8,7 +8,7 @@
 //
 // Replaces the previous floating "live activity" widget:
 //
-//   * Same data source (`useDownloads`), so state stays in sync with
+//   * Same data source (`DownloadContext`), so state stays in sync with
 //     the engine in real time.
 //   * Discoverability: anchored to a button that always shows the
 //     active count, so users don't need to wait for a download to
@@ -28,7 +28,7 @@
 
 import { useState, useEffect, useRef, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
-import { useDownloads } from "../context/DownloadContext";
+import { useDownloadActions, useDownloadLive } from "../context/DownloadContext";
 import {
   formatBytesPerSecond,
   formatBytesShort,
@@ -328,13 +328,8 @@ export default function DownloadPopover({
   anchorRef,
   id,
 }: DownloadPopoverProps) {
-  const {
-    activeDownloads,
-    completedDownloads,
-    pauseDownload,
-    resumeDownload,
-    removeDownload,
-  } = useDownloads();
+  const { activeDownloads, completedDownloads } = useDownloadLive();
+  const { pauseDownload, resumeDownload, removeDownload } = useDownloadActions();
   const { showToast } = useToast();
   const { unit } = useSizeUnit();
   const { t } = useLanguage();

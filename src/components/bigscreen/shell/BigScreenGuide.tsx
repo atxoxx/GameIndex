@@ -13,6 +13,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useGames } from "../../../context/GameContext";
 import { useGamepad } from "../../../hooks/GamepadProvider";
@@ -120,11 +121,9 @@ export default function BigScreenGuide({
     return () => window.cancelAnimationFrame(raf);
   }, [open, gamepad.focusFirst]);
 
-  useEffect(() => {
-    if (!open) return;
-    const timer = window.setInterval(() => setNow(new Date()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [open]);
+  // Wall-clock refresh for the guide's clock; only runs while the flyout is
+  // open and the window is visible.
+  useVisibleInterval(() => setNow(new Date()), 15_000, open);
 
   // Escape closes the flyout (B is dispatched as Escape by the engine).
   useEffect(() => {

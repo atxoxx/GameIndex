@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -14,6 +14,7 @@ import { captureAndSaveScreenshot } from "../utils/screenshot";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { formatPlayTime, gameDisplayName, type Game, type GameSession } from "../types/game";
 import { PageHeader, SubTabs, ConfirmModal, Skeleton } from "../components/ui";
+import AsyncSurface from "../components/AsyncSurface";
 import PageWidget from "../components/PageWidget";
 import { ActivityActions } from "../components/activity/ActivityActions";
 import { ActivityScopeBar } from "../components/activity/ActivityScopeBar";
@@ -566,7 +567,7 @@ export default function ActivityPage() {
                 </p>
               </div>
             </div>
-            <Suspense fallback={<Skeleton width="100%" height="260px" />}>
+            <AsyncSurface timeoutMs={10_000} fallback={<Skeleton width="100%" height="260px" />}>
               <ActivityPerformance
                 sessions={scopedSessions}
                 games={games}
@@ -575,14 +576,14 @@ export default function ActivityPage() {
                 sourceFilter="all"
                 mode={workspace.gameId ? "game" : "library"}
               />
-            </Suspense>
+            </AsyncSurface>
           </div>
         )}
 
         {effectiveTab === "wrapped" && (
-          <Suspense fallback={<Skeleton width="100%" height="320px" />}>
+          <AsyncSurface timeoutMs={10_000} fallback={<Skeleton width="100%" height="320px" />}>
             <WrappedView sessions={sessions} games={games} />
-          </Suspense>
+          </AsyncSurface>
         )}
       </div>
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Info, X } from "lucide-react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions } from "../../context/DownloadContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -29,7 +29,7 @@ type DetailTab = "overview" | "peers" | "trackers" | "files";
  * it only does work while open.
  */
 export default function TorrentDetailModal({ download, onClose }: TorrentDetailModalProps) {
-  const { getTorrentDetail } = useDownloads();
+  const { getTorrentDetail } = useDownloadActions();
   const { t } = useLanguage();
   const { unit: sizeUnit } = useSizeUnit();
   const { unit: speedUnit } = useSpeedUnit();

@@ -1,6 +1,5 @@
 import {
   lazy,
-  Suspense,
   useCallback,
   useDeferredValue,
   useMemo,
@@ -48,6 +47,7 @@ import LibraryEmptyState from "../components/library/LibraryEmptyState";
 import LibraryFilteredEmpty from "../components/library/LibraryFilteredEmpty";
 import LibraryBulkBar from "../components/library/LibraryBulkBar";
 import GameContextMenu from "../components/game/GameContextMenu";
+import AsyncSurface from "../components/AsyncSurface";
 import { ConfirmModal } from "../components/ui/ConfirmModal";
 import type { LibraryGroupBy } from "../components/library/LibraryGroupMenu";
 // Dialogs the library opens on demand. Edit Game alone drags in the full
@@ -655,7 +655,7 @@ export default function LibraryPage() {
       )}
 
       {filtersOpen && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <LibraryFilterPopover
             open={filtersOpen}
             onClose={closeFilters}
@@ -676,7 +676,7 @@ export default function LibraryPage() {
             onReset={resetAll}
             onSaveAsShelf={openShelfBuilder}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {bulkMode && (
@@ -715,23 +715,23 @@ export default function LibraryPage() {
       )}
 
       {editGame && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <EditGameModal game={editGame} onClose={() => setEditGame(null)} />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {exportOpen && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <LibraryExportModal
             games={games}
             filteredGames={filteredGames}
             onClose={() => setExportOpen(false)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       {shelfBuilderOpen && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <ShelfBuilderModal
             open={shelfBuilderOpen}
             shelf={null}
@@ -741,7 +741,7 @@ export default function LibraryPage() {
               setShelfRules(undefined);
             }}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
 
       <ConfirmModal

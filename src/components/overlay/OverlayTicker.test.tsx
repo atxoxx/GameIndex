@@ -5,7 +5,7 @@ import {
   useOverlay,
   type OverlayContextValue,
 } from "../../context/OverlayContext";
-import { useDownloads } from "../../context/DownloadContext";
+import { useActiveDownloadCount } from "../../context/DownloadContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { baseOverlaySettings, makeOverlayValue } from "./overlayTestValue";
 
@@ -14,7 +14,7 @@ vi.mock("../../context/OverlayContext", () => ({
   useOverlay: vi.fn(),
   TICKER_WIDGETS: ["fps", "cpu", "gpu", "session"],
 }));
-vi.mock("../../context/DownloadContext", () => ({ useDownloads: vi.fn() }));
+vi.mock("../../context/DownloadContext", () => ({ useActiveDownloadCount: vi.fn() }));
 vi.mock("../../context/LanguageContext", () => ({ useLanguage: vi.fn() }));
 const { notificationState } = vi.hoisted(() => ({
   notificationState: { unreadCount: 0 },
@@ -33,7 +33,7 @@ vi.mock("./widgets/SessionWidget", () => ({
 }));
 
 const mockOverlay = vi.mocked(useOverlay);
-const mockDownloads = vi.mocked(useDownloads);
+const mockDownloads = vi.mocked(useActiveDownloadCount);
 const mockLanguage = vi.mocked(useLanguage);
 
 function overlayValue(expand = vi.fn()): OverlayContextValue {
@@ -48,9 +48,7 @@ describe("OverlayTicker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     notificationState.unreadCount = 0;
-    mockDownloads.mockReturnValue({ activeCount: 0 } as unknown as ReturnType<
-      typeof useDownloads
-    >);
+    mockDownloads.mockReturnValue(0);
     mockLanguage.mockReturnValue({ t: (key: string) => key } as unknown as ReturnType<
       typeof useLanguage
     >);

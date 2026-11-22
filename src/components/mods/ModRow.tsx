@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { ENGINE_LABELS, type GameMod, type ModEngine } from "../../types/mods";
 
@@ -28,7 +29,7 @@ interface ModRowProps {
   onContextMenu?: (e: React.MouseEvent, mod: GameMod) => void;
 }
 
-export default function ModRow({
+function ModRowBase({
   mod,
   orderIndex,
   isSelected,
@@ -155,3 +156,21 @@ export default function ModRow({
     </div>
   );
 }
+
+export default memo(ModRowBase, (prev, next) => {
+  // Data-only comparison: the callbacks are row-local handlers from ModList
+  // that read the current list and parent handlers through refs (so a stale
+  // copy cannot act on an old array), and they are always invoked with the
+  // row's own mod. Ignoring their identity is what lets a drag hover (which
+  // rebuilds every lambda) repaint only the two affected rows.
+  return (
+    prev.mod === next.mod &&
+    prev.orderIndex === next.orderIndex &&
+    prev.isSelected === next.isSelected &&
+    prev.isMultiSelected === next.isMultiSelected &&
+    prev.hasConflict === next.hasConflict &&
+    prev.showEngine === next.showEngine &&
+    prev.dragEnabled === next.dragEnabled &&
+    prev.dragOver === next.dragOver
+  );
+});

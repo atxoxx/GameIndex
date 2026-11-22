@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadSettings } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
@@ -35,12 +35,14 @@ const UL_PRESETS = [
 export default function SpeedLimiterModal({ open, onClose }: SpeedLimiterModalProps) {
   const {
     speedLimits,
-    setSpeedLimits,
-    setSeedConfig,
     seedAfterComplete,
     transportUtp,
+  } = useDownloadSettings();
+  const {
+    setSpeedLimits,
+    setSeedConfig,
     setTransportUtp,
-  } = useDownloads();
+  } = useDownloadActions();
   const { showToast } = useToast();
   const { t, language } = useLanguage();
   const { unit: speedUnit } = useSpeedUnit();

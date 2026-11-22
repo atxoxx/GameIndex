@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useCallback, useId, useRef, useState, useEffect, useMemo, lazy } from "react";
 import type { MouseEvent, WheelEvent } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -36,6 +36,7 @@ import {
   subscribeUnseenCommunity,
 } from "../pages/unseenCommunity";
 import WindowControls from "./WindowControls";
+import AsyncSurface from "./AsyncSurface";
 import NotificationCenter from "./notifications/NotificationCenter";
 import TaskCenter from "./tasks/TaskCenter";
 // The command palette (~1.6k lines + the DownloadModal it can open) and the
@@ -611,7 +612,11 @@ export default function TopNav() {
              *  downloads button means the popover is unreachable, so its
              *  (lazy) chunk should never be requested. */}
             {interfaceVisibility.btnDownloads && (
-              <Suspense fallback={null}>
+              // Mounted even while closed so the chunk warms once. `active`
+              // keeps the recovery panel (timeout or failed chunk) dormant
+              // until the user actually opens it — a background prefetch
+              // failure must never throw a full-screen overlay over the app.
+              <AsyncSurface mode="overlay" timeoutMs={8_000} active={downloadsOpen}>
                 <DownloadPopover
                   open={downloadsOpen}
                   onClose={() => {
@@ -621,16 +626,16 @@ export default function TopNav() {
                   anchorRef={downloadBtnRef}
                   id={popoverId}
                 />
-              </Suspense>
+              </AsyncSurface>
             )}
           </div>
           <WindowControls />
         </div>
       </header>
       {paletteOpen && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <CommandPalette isOpen onClose={closePalette} />
-        </Suspense>
+        </AsyncSurface>
       )}
     </>
   );

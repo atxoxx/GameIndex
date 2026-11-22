@@ -180,6 +180,23 @@ export default function WebLinksWebview({
     let localWebview: Webview | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
 
+    // The URL poll only exists to keep the toolbar's back/forward state in
+    // sync, which nobody can use while the window is hidden. Stop the timer
+    // entirely (rather than ticking into a no-op) and resume on return.
+    const startPolling = () => {
+      if (pollTimer !== null) return;
+      pollTimer = setInterval(pollCurrentUrl, 1000);
+    };
+    const stopPolling = () => {
+      if (pollTimer === null) return;
+      clearInterval(pollTimer);
+      pollTimer = null;
+    };
+    const onVisibility = () => {
+      if (document.hidden) stopPolling();
+      else startPolling();
+    };
+
     async function pollCurrentUrl() {
       if (!localWebview || !active || !visibleRef.current) return;
       // Same skip as the shared nav hook: while the main window is minimized
@@ -262,10 +279,11 @@ export default function WebLinksWebview({
         navIndexRef.current = 0;
         if (onNavStateChange) onNavStateChange({ back: false, forward: false });
 
-        if (pollTimer) clearInterval(pollTimer);
+        stopPolling();
         // 1 Hz is plenty for keeping the back/forward buttons in sync and
         // halves the IPC round-trips of the old 500 ms tick.
-        pollTimer = setInterval(pollCurrentUrl, 1000);
+        if (!document.hidden) startPolling();
+        document.addEventListener("visibilitychange", onVisibility);
 
         webview.once("tauri://error", (e) => {
           console.error("Webview creation error:", e);
@@ -283,10 +301,8 @@ export default function WebLinksWebview({
       setWebviewReady(false);
       if (onWebviewReadyChange) onWebviewReadyChange(false);
       if (onWebviewLabelChange) onWebviewLabelChange(null);
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
+      stopPolling();
+      document.removeEventListener("visibilitychange", onVisibility);
       if (localWebview) {
         invoke("close_preview_webview", { label: localWebview.label }).catch(() => {});
         localWebview.close().catch(() => {});

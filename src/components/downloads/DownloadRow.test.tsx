@@ -23,7 +23,7 @@ vi.mock("../../hooks/useDownloadCoverArt", () => ({
 }));
 
 vi.mock("../../context/DownloadContext", () => ({
-  useDownloads: () => ({
+  useDownloadActions: () => ({
     updateSelectedFiles: vi.fn(),
     setSeeding,
     retryDownload,

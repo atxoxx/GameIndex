@@ -67,7 +67,7 @@ function GameAchievementRowBase({
     >
       <div className="achievements-game-cover">
         {game.coverArtUrl ? (
-          <img src={game.coverArtUrl} alt={name} loading="lazy" />
+          <img src={game.coverArtUrl} alt={name} loading="lazy" decoding="async" />
         ) : (
           <div className="achievements-game-cover-placeholder">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="20" height="20">

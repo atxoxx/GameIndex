@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadLive } from "../../context/DownloadContext";
 import {
   setBandwidthSpeeds,
   startBandwidthSampling,
@@ -10,7 +10,7 @@ import {
  * user is anywhere in the app, not just on the Downloads page.
  */
 export default function BandwidthRecorder() {
-  const { activeDownloads } = useDownloads();
+  const { activeDownloads } = useDownloadLive();
   const down = useMemo(() => activeDownloads.reduce((acc, d) => acc + (d.downloadSpeed || 0), 0), [activeDownloads]);
   const up = useMemo(() => activeDownloads.reduce((acc, d) => acc + (d.uploadSpeed || 0), 0), [activeDownloads]);
 

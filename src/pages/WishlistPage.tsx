@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import {
   ArrowRight,
   ArrowUpDown,
@@ -659,17 +660,10 @@ function WishlistCard({
     };
   }, [entry.firstReleaseDate, language]);
 
-  // Tick every minute so the countdown stays fresh without thrashing.
+  // Tick every minute so the countdown stays fresh without thrashing. The
+  // day/hour label coarsens, so a minute is plenty; paused while hidden.
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (release?.released) return;
-    const id = setInterval(() => {
-      // Day/hour countdown doesn't need to tick in a hidden tab.
-      if (document.hidden) return;
-      setNow(Date.now());
-    }, 60_000);
-    return () => clearInterval(id);
-  }, [release?.released]);
+  useVisibleInterval(() => setNow(Date.now()), 60_000, !release?.released);
 
   const countdown = useMemo(() => {
     if (!release || release.released) return null;

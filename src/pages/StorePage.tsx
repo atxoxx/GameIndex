@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import { usePresence } from "../context/PresenceContext";
 import { useStoreCatalogue } from "../hooks/useStoreCatalogue";
@@ -22,6 +22,7 @@ import StoreGameGrid from "../components/store/StoreGameGrid";
 import StoreBulkBar from "../components/store/StoreBulkBar";
 import StoreCompareTray from "../components/store/StoreCompareTray";
 import PageWidget from "../components/PageWidget";
+import AsyncSurface from "../components/AsyncSurface";
 import type { StoreGameSummary } from "../types/game";
 import "../styles/page-store.css";
 
@@ -364,7 +365,7 @@ export default function StorePage() {
         )}
 
         {c.compareOpen && c.compareGames.length > 0 && (
-          <Suspense fallback={null}>
+          <AsyncSurface mode="overlay" timeoutMs={8_000}>
             <StoreCompareModal
               games={c.compareGames}
               availableGames={c.games}
@@ -378,7 +379,7 @@ export default function StorePage() {
                 c.onCardClick(g);
               }}
             />
-          </Suspense>
+          </AsyncSurface>
         )}
       </div>
     </div>

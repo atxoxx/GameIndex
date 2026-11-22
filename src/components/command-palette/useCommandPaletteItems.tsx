@@ -428,7 +428,55 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       .filter((item): item is PaletteItem => !!item);
   }, [pins, games, navRoutes, settingsItems, docsItems, systemActions, makeGameItem]);
 
-  const items = useMemo<PaletteItem[]>(() => {
+  // Downloads are the only section that moves on every progress tick. Build
+  // them in their own memo, so the expensive library/settings/docs scoring
+  // below re-runs only when the query or a non-download input changes.
+  const downloadItems = useMemo<PaletteItem[]>(() => {
+    if (!(scope === "all" || scope === "downloads") || downloads.length === 0) return [];
+    return downloads
+      .filter((d) => {
+        if (isBlank) return true;
+        return (
+          d.name.toLowerCase().includes(q.toLowerCase()) ||
+          d.status.kind.toLowerCase().includes(q.toLowerCase())
+        );
+      })
+      .slice(0, scope === "downloads" ? downloads.length : ALL_LIMITS.downloads)
+      .map((d) => {
+        const isPaused = d.status.kind === "paused";
+        const percent = Math.round((d.progress ?? 0) * 100);
+        return decorate({
+          id: `dl-${d.id}`,
+          category: "downloads",
+          group: "downloads",
+          title: d.name || t("nav.downloads"),
+          subtitle: `${d.status.kind} · ${percent}%`,
+          badge: d.status.kind.toUpperCase(),
+          badgeType: isPaused ? "neutral" : "info",
+          icon: <Download size={14} />,
+          actionText: isPaused ? t("commandPalette.resume") : t("commandPalette.pause"),
+          downloadData: d,
+          quickActions: [
+            {
+              id: "toggle",
+              icon: isPaused ? <Play size={12} /> : <Pause size={12} />,
+              title: isPaused ? t("commandPalette.resume") : t("commandPalette.pause"),
+              onClick: (e) => {
+                e.stopPropagation();
+                if (isPaused) resumeDownload?.(d.id);
+                else pauseDownload?.(d.id);
+              },
+            },
+          ],
+          onSelect: () => {
+            onClose();
+            navigate("/downloads");
+          },
+        });
+      });
+  }, [downloads, scope, isBlank, q, t, resumeDownload, pauseDownload, navigate, onClose, decorate]);
+
+  const { items, downloadsAt } = useMemo<{ items: PaletteItem[]; downloadsAt: number }>(() => {
     const result: PaletteItem[] = [];
     const pushedIds = new Set<string>();
     const push = (item: PaletteItem) => {
@@ -911,52 +959,10 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       matchedThemes.forEach((theme) => push({ ...theme, group: "themes" }));
     }
 
-    // 8. Downloads.
-    if (scope === "all" || scope === "downloads") {
-      if (downloads.length > 0) {
-        downloads
-          .filter((d) => {
-            if (isBlank) return true;
-            return (
-              d.name.toLowerCase().includes(q.toLowerCase()) ||
-              d.status.kind.toLowerCase().includes(q.toLowerCase())
-            );
-          })
-          .slice(0, scope === "downloads" ? downloads.length : ALL_LIMITS.downloads)
-          .forEach((d) => {
-            const isPaused = d.status.kind === "paused";
-            const percent = Math.round((d.progress ?? 0) * 100);
-            push({
-              id: `dl-${d.id}`,
-              category: "downloads",
-              group: "downloads",
-              title: d.name || t("nav.downloads"),
-              subtitle: `${d.status.kind} · ${percent}%`,
-              badge: d.status.kind.toUpperCase(),
-              badgeType: isPaused ? "neutral" : "info",
-              icon: <Download size={14} />,
-              actionText: isPaused ? t("commandPalette.resume") : t("commandPalette.pause"),
-              downloadData: d,
-              quickActions: [
-                {
-                  id: "toggle",
-                  icon: isPaused ? <Play size={12} /> : <Pause size={12} />,
-                  title: isPaused ? t("commandPalette.resume") : t("commandPalette.pause"),
-                  onClick: (e) => {
-                    e.stopPropagation();
-                    if (isPaused) resumeDownload?.(d.id);
-                    else pauseDownload?.(d.id);
-                  },
-                },
-              ],
-              onSelect: () => {
-                onClose();
-                navigate("/downloads");
-              },
-            });
-          });
-      }
-    }
+    // 8. Downloads are spliced into the list after this memo (see below):
+    // their rows change on every progress tick, so they must not invalidate
+    // the library/settings/docs scoring above. Remember where they belong.
+    const downloadsAt = result.length;
 
     // 9. IGDB online catalog results.
     if ((scope === "all" || scope === "store") && igdbResults.length > 0) {
@@ -1078,7 +1084,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     }
 
     // 12. Decorate every row with pin support.
-    return result.map(decorate);
+    return { items: result.map(decorate), downloadsAt };
   }, [
     calcResult,
     lowerRaw,
@@ -1102,7 +1108,6 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     wishlistNames,
     q,
     wishlistItems,
-    downloads,
     igdbResults,
     isWishlisted,
     toggleWishlist,
@@ -1116,14 +1121,27 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     onClose,
     launchGame,
     forceCloseGame,
-    resumeDownload,
-    pauseDownload,
     showToast,
     setRawQuery,
     setRecentVersion,
     setRandomGameKey,
     t,
   ]);
+
+  // The downloads section is spliced back in at the point the base list
+  // reserved for it, so pinned/store/settings/docs ordering is unchanged.
+  const mergedItems = useMemo<PaletteItem[]>(() => {
+    if (downloadItems.length === 0) return items;
+    return [...items.slice(0, downloadsAt), ...downloadItems, ...items.slice(downloadsAt)];
+  }, [items, downloadsAt, downloadItems]);
+
+  // The download count is the only live-derived part of the scope counters;
+  // keeping it out of `scopeCounts` stops a progress tick from re-ranking the
+  // whole library.
+  const downloadsMatchCount = useMemo(
+    () => countMatches(downloads, q, isBlank, (d) => d.name, (d) => [d.status.kind]),
+    [downloads, q, isBlank],
+  );
 
   // Scope counters are computed independently of the active scope so the scope
   // bar can advertise how many results each category would yield.
@@ -1176,7 +1194,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       themes: isBlank
         ? themeItems.length
         : countMatches(themeItems, q, false, (th) => th.title, (th) => [th.subtitle, th.badge]),
-      downloads: countMatches(downloads, q, isBlank, (d) => d.name, (d) => [d.status.kind]),
+      downloads: downloadsMatchCount,
       store: igdbResults.length,
       docs: isBlank
         ? docsItems.length
@@ -1224,7 +1242,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     games,
     systemActions,
     navRoutes,
-    downloads,
+    downloadsMatchCount,
     igdbResults,
     wishlistItems,
     wishlistNames,
@@ -1235,5 +1253,5 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     settingsEntries,
   ]);
 
-  return { items, scopeCounts, pinnedItems, togglePin };
+  return { items: mergedItems, scopeCounts, pinnedItems, togglePin };
 }

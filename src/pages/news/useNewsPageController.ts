@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNewsDemand } from "../../context/NewsContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { useViewDensity } from "../../hooks/useViewDensity";
@@ -199,9 +199,14 @@ export function useNewsPageController() {
     [news],
   );
 
+  // Cards are memoised on their data, so the handler they hold can predate a
+  // read toggle. Read the current set through a ref instead of the closure.
+  const readLinksRef = useRef(news.readLinks);
+  readLinksRef.current = news.readLinks;
+
   const toggleRead = useCallback(
     (item: NewsCardItem) => {
-      news.setRead(item.article.link, !news.readLinks.has(item.article.link));
+      news.setRead(item.article.link, !readLinksRef.current.has(item.article.link));
     },
     [news],
   );

@@ -603,6 +603,7 @@ export default function GameHero({
             src={logoUrl}
             alt={displayName}
             className="game-hero-logo"
+            decoding="async"
             onError={() => setLogoErrored(true)}
           />
         ) : (

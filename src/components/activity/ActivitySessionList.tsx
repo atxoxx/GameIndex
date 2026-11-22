@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -102,6 +102,9 @@ export function ActivitySessionList({
   const { t, language } = useLanguage();
   const { getAllNotes } = useSessionNotes();
   const [query, setQuery] = useState("");
+  // Search narrows the whole session list; keep the keystroke on the urgent
+  // path and let the filter/sort pass run at transition priority.
+  const deferredQuery = useDeferredValue(query);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(60);
@@ -111,8 +114,8 @@ export function ActivitySessionList({
   const notes = useMemo(() => getAllNotes(), [getAllNotes]);
 
   const filtered = useMemo(
-    () => filterSessions(sessions, { query, filters, notes }),
-    [sessions, query, filters, notes],
+    () => filterSessions(sessions, { query: deferredQuery, filters, notes }),
+    [sessions, deferredQuery, filters, notes],
   );
   const sorted = useMemo(() => sortSessions(filtered, filters), [filtered, filters]);
 
@@ -175,14 +178,20 @@ export function ActivitySessionList({
     [sessions, selected],
   );
 
-  const toggle = (id: string) => {
+  const toggleId = useCallback((id: string) => {
     setSelected((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
+
+  // Stable row callbacks: rows are memoised, so a new lambda per render would
+  // re-render every visible row on any toolbar/selection change.
+  const toggleExpand = useCallback((id: string) => {
+    setExpandedId((previous) => (previous === id ? null : id));
+  }, []);
 
   const toggleAll = () => {
     if (selected.size === filtered.length) setSelected(new Set());
@@ -212,9 +221,9 @@ export function ActivitySessionList({
             selectable={selectable}
             selected={selected.has(session.id)}
             expanded={expanded}
-            onToggle={() => toggle(session.id)}
-            onToggleExpand={() => setExpandedId(expanded ? null : session.id)}
-            onDelete={() => onDelete(session)}
+            onToggle={toggleId}
+            onToggleExpand={toggleExpand}
+            onDelete={onDelete}
             onLaunchGame={onLaunchGame}
             onOpenGame={onOpenGame}
             onRequestLink={onRequestLink}
@@ -528,16 +537,16 @@ interface ActivitySessionRowProps {
   selectable: boolean;
   selected: boolean;
   expanded: boolean;
-  onToggle: () => void;
-  onToggleExpand: () => void;
-  onDelete: () => void;
+  onToggle: (id: string) => void;
+  onToggleExpand: (id: string) => void;
+  onDelete: (session: GameSession) => void;
   onLaunchGame?: (game: Game) => void;
   onOpenGame?: (gameId: string) => void;
   onRequestLink?: (gameId: string, name: string) => void;
   onRequestAdd?: (gameId: string, name: string) => void;
 }
 
-function ActivitySessionRow({
+function ActivitySessionRowBase({
   session,
   game,
   note,
@@ -556,14 +565,23 @@ function ActivitySessionRow({
 }: ActivitySessionRowProps) {
   const { t, language } = useLanguage();
   const title = game ? gameDisplayName(game) : session.gameName;
-  const dateLabel = formatSessionDay(
-    session,
-    language,
-    variant === "game"
-      ? { weekday: "short", day: "numeric", month: "short" }
-      : { weekday: "short", day: "numeric", month: "short", year: "numeric" },
+  // Intl formatting allocates a formatter per call; the row is memoised, so
+  // these only run when the session, variant or language actually changes.
+  const dateLabel = useMemo(
+    () =>
+      formatSessionDay(
+        session,
+        language,
+        variant === "game"
+          ? { weekday: "short", day: "numeric", month: "short" }
+          : { weekday: "short", day: "numeric", month: "short", year: "numeric" },
+      ),
+    [session, language, variant],
   );
-  const timeLabel = formatSessionClockRange(session, language);
+  const timeLabel = useMemo(
+    () => formatSessionClockRange(session, language),
+    [session, language],
+  );
   const metrics = session.metrics;
   const hasNote = Boolean(note?.note || (note?.tags.length ?? 0) > 0);
 
@@ -583,7 +601,7 @@ function ActivitySessionRow({
           className="activity-session-row__check"
           aria-pressed={selected}
           aria-label={t("activityWs.sessions.selectSession")}
-          onClick={onToggle}
+          onClick={() => onToggle(session.id)}
         >
           {selected ? <CheckSquare size={15} /> : <Square size={15} />}
         </button>
@@ -594,7 +612,7 @@ function ActivitySessionRow({
         className="activity-session-row__body"
         aria-expanded={expanded}
         aria-label={`${title}, ${dateLabel} ${timeLabel}, ${formatPlayTime(session.durationMin)}`}
-        onClick={onToggleExpand}
+        onClick={() => onToggleExpand(session.id)}
       >
         <span className="activity-session-row__thumb">
           {variant === "game" ? (
@@ -678,7 +696,7 @@ function ActivitySessionRow({
               className="ui-popover__item"
               onClick={() => {
                 close();
-                onToggleExpand();
+                onToggleExpand(session.id);
               }}
             >
               <span className="ui-popover__item-icon">
@@ -772,7 +790,7 @@ function ActivitySessionRow({
               className="ui-popover__item ui-popover__item--danger"
               onClick={() => {
                 close();
-                onDelete();
+                onDelete(session);
               }}
             >
               <span className="ui-popover__item-icon">
@@ -786,5 +804,28 @@ function ActivitySessionRow({
     </div>
   );
 }
+
+/**
+ * Rows are the long-list cost centre: a 300-session history used to rebuild
+ * every row's JSX (and re-run two Intl formatters per row) whenever the
+ * toolbar, a checkbox or an unrelated page state changed. The memo compares
+ * only the data each row renders. Ignoring callback identity is safe here:
+ * `onToggle`/`onToggleExpand` are `useCallback([])` functional updates, and
+ * every other handler comes from a page-level `useCallback` that receives the
+ * row's own session/game as an argument rather than reading mutable state
+ * captured at render time.
+ */
+const ActivitySessionRow = memo(ActivitySessionRowBase, (prev, next) => {
+  return (
+    prev.session === next.session &&
+    prev.game === next.game &&
+    prev.note === next.note &&
+    prev.tempUnit === next.tempUnit &&
+    prev.variant === next.variant &&
+    prev.selectable === next.selectable &&
+    prev.selected === next.selected &&
+    prev.expanded === next.expanded
+  );
+});
 
 export default ActivitySessionList;

@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Check, ChevronRight, FolderOpen, LayoutGrid, Library, RefreshCw } from "lucide-react";
 import { useGames } from "../../context/GameContext";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadSettings } from "../../context/DownloadContext";
 import { useSetupWizard } from "../../context/SetupWizardContext";
 import { useUpdate } from "../../context/UpdateContext";
 import { useAppVersion } from "../../hooks/useAppVersion";
@@ -53,7 +53,7 @@ export default function SettingsOverviewTab({ integrations }: SettingsOverviewTa
   const { t } = useLanguage();
   const navigate = useNavigate();
   const { games } = useGames();
-  const { defaultDownloadPath, alwaysAskPath } = useDownloads();
+  const { defaultDownloadPath, alwaysAskPath } = useDownloadSettings();
   const { completed: setupCompleted, openWizard } = useSetupWizard();
   const { status: updateStatus, updateInfo, checkForUpdates } = useUpdate();
   const version = useAppVersion();

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive, useDownloadSettings } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -26,12 +26,10 @@ export default function AddDownloadModal({ open, onClose }: AddDownloadModalProp
     addDebridDownload,
     startSelectedDownload,
     selectSavePath,
-    defaultDownloadPath,
-    alwaysAskPath,
-    activeDownloads,
-    debridProvider,
-    debridApiKey,
-  } = useDownloads();
+  } = useDownloadActions();
+  const { defaultDownloadPath, alwaysAskPath, debridProvider, debridApiKey } =
+    useDownloadSettings();
+  const { activeDownloads } = useDownloadLive();
   const { showToast } = useToast();
   const { t } = useLanguage();
   const { unit } = useSizeUnit();

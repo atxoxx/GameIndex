@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadLive, useDownloadSettings } from "../../context/DownloadContext";
 import { formatBytesShort, isActiveStatus } from "../../types/download";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useLanguage } from "../../context/LanguageContext";
@@ -18,7 +18,8 @@ interface DiskUsageResult {
 const DISK_REFRESH_MS = 15_000;
 
 export default function DriveSpaceWidget() {
-  const { downloads, defaultDownloadPath } = useDownloads();
+  const { downloads } = useDownloadLive();
+  const { defaultDownloadPath } = useDownloadSettings();
   const { unit } = useSizeUnit();
   const { t } = useLanguage();
   const [diskStats, setDiskStats] = useState<DiskUsageResult | null>(null);
@@ -61,11 +62,34 @@ export default function DriveSpaceWidget() {
     };
 
     probe();
-    const refresh = window.setInterval(probe, DISK_REFRESH_MS);
+    // The probe is a filesystem stat: keep it off while the window is hidden
+    // (the band is not visible then) and re-read once on return so the free
+    // space is not stale.
+    let refresh: number | undefined;
+    const startRefresh = () => {
+      if (refresh === undefined) refresh = window.setInterval(probe, DISK_REFRESH_MS);
+    };
+    const stopRefresh = () => {
+      if (refresh !== undefined) {
+        window.clearInterval(refresh);
+        refresh = undefined;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopRefresh();
+      } else {
+        probe();
+        startRefresh();
+      }
+    };
+    if (!document.hidden) startRefresh();
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
-      window.clearInterval(refresh);
+      stopRefresh();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [targetPath]);
 

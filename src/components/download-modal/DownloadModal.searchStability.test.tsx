@@ -45,16 +45,18 @@ vi.mock("../../context/GameContext", () => ({
 }));
 
 vi.mock("../../context/DownloadContext", () => ({
-  useDownloads: () => ({
+  useDownloadActions: () => ({
     addDownload: vi.fn(),
     addDirectDownload: vi.fn(),
     addDebridDownload: vi.fn(),
     startSelectedDownload: vi.fn(),
     selectSavePath: vi.fn(),
+  }),
+  useDownloadLive: () => ({ activeDownloads: [], completedDownloads: [] }),
+  // `useSourceReliability` still reads the merged hook for history.
+  useDownloads: () => ({ history: [] }),
+  useDownloadSettings: () => ({
     defaultDownloadPath: "C:/Downloads",
-    activeDownloads: [],
-    completedDownloads: [],
-    history: [],
     debridProvider: "none",
     debridApiKey: "",
   }),

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadSettings } from "../../context/DownloadContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useLanguage } from "../../context/LanguageContext";
@@ -30,26 +30,28 @@ export default function DownloadsTab() {
   const {
     selectSavePath,
     setSeedConfig,
+    setSeedLimits,
+    setSpeedLimits,
+    setDefaultDownloadPath,
+    setAlwaysAskPath,
+    setNotifyComplete,
+    setNotifyOs,
+    setDebridProvider,
+    setDebridApiKey,
+    setDownloadSettings,
+  } = useDownloadActions();
+  const {
     seedAfterComplete,
     seedLimits,
-    setSeedLimits,
     speedLimits,
-    setSpeedLimits,
     defaultDownloadPath,
-    setDefaultDownloadPath,
     alwaysAskPath,
-    setAlwaysAskPath,
     notifyComplete,
-    setNotifyComplete,
     notifyOs,
-    setNotifyOs,
     debridProvider,
-    setDebridProvider,
     debridApiKey,
-    setDebridApiKey,
     downloadSettings,
-    setDownloadSettings,
-  } = useDownloads();
+  } = useDownloadSettings();
   const { blockedSourceDomains, setBlockedSourceDomains } = useSettings();
   const { unit: speedUnit, setUnit: setSpeedUnit } = useSpeedUnit();
   const { t } = useLanguage();

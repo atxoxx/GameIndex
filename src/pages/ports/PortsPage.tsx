@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import PageWidget from "../../components/PageWidget";
+import AsyncSurface from "../../components/AsyncSurface";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { StatBand } from "../../components/ui/StatBand";
@@ -466,7 +467,8 @@ export default function PortsPage() {
         ]}
       />
       {pageTab === "vrMods" ? (
-        <Suspense
+        <AsyncSurface
+          timeoutMs={10_000}
           fallback={
             <div className="ports-page" role="status" aria-label={t("ports.vrMods.loading")}>
               <div className="ports-grid" aria-busy="true">
@@ -484,7 +486,7 @@ export default function PortsPage() {
           }
         >
           <VrModsTab />
-        </Suspense>
+        </AsyncSurface>
       ) : (
       <div className="ports-page">
       <PageWidget page="ports" widget="portsHeader">

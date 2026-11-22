@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import {
   Activity,
   ArrowDownRight,
@@ -105,15 +106,7 @@ function FreshnessLabel({ updatedAt }: { updatedAt: number | null }) {
   const { t } = useLanguage();
   const [, setTick] = useState(0);
 
-  useEffect(() => {
-    if (updatedAt === null) return;
-    const timer = window.setInterval(() => {
-      // The relative label can coast while the window is hidden.
-      if (document.hidden) return;
-      setTick((tick) => tick + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [updatedAt]);
+  useVisibleInterval(() => setTick((tick) => tick + 1), 1000, updatedAt !== null);
 
   if (updatedAt === null) return <>{t("steamPlayer.awaitingData")}</>;
   return (

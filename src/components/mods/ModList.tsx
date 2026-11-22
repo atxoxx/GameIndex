@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { Button } from "../ui";
 import type { GameMod, ModConflict } from "../../types/mods";
@@ -55,19 +55,48 @@ export default function ModList({
   const dragId = useRef<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
+  // Rows are memoised with a data-only comparator, so the callbacks they keep
+  // from their last render can outlive the props passed here. Read both the
+  // current array and the current handlers through refs: a drop then computes
+  // the order from the live list instead of the one captured at render time.
+  const modsRef = useRef(mods);
+  modsRef.current = mods;
+  const handlersRef = useRef({
+    onSelectMod,
+    onToggleSelectMod,
+    onToggleEnabled,
+    onReorder,
+    onModContextMenu,
+  });
+  handlersRef.current = {
+    onSelectMod,
+    onToggleSelectMod,
+    onToggleEnabled,
+    onReorder,
+    onModContextMenu,
+  };
+
   const showEngine = engines.length > 1;
+
+  // Load-order index is a per-row number, but `mods.indexOf(mod)` inside the
+  // map made a 400-mod list O(n²) on every render (drag hover, selection,
+  // filter change). Build it once per `mods` reference instead.
+  const orderByModId = useMemo(
+    () => new Map(mods.map((mod, index) => [mod.id, index])),
+    [mods],
+  );
 
   const handleDrop = (targetId: string) => {
     const sourceId = dragId.current;
     dragId.current = null;
     setDragOverId(null);
     if (!sourceId || sourceId === targetId) return;
-    const ids = mods.map((m) => m.id);
+    const ids = modsRef.current.map((m) => m.id);
     const from = ids.indexOf(sourceId);
     const to = ids.indexOf(targetId);
     if (from < 0 || to < 0) return;
     ids.splice(to, 0, ...ids.splice(from, 1));
-    onReorder(ids);
+    handlersRef.current.onReorder(ids);
   };
 
   if (sortedMods.length === 0) {
@@ -146,7 +175,7 @@ export default function ModList({
       <div className="mods-list" role="listbox" aria-multiselectable="true" aria-label={t("mods.loadOrder")}>
         {sortedMods.map((mod) => {
           const hasConflict = conflictsByMod.has(mod.id);
-          const orderIndex = mods.indexOf(mod);
+          const orderIndex = orderByModId.get(mod.id) ?? 0;
           const isMultiSelected = selectedIds.has(mod.id);
           return (
             <ModRow
@@ -159,9 +188,9 @@ export default function ModList({
               showEngine={showEngine}
               dragEnabled={dragEnabled}
               dragOver={dragOverId === mod.id}
-              onSelect={() => onSelectMod(mod.id)}
-              onToggleSelect={(shift) => onToggleSelectMod(mod.id, shift)}
-              onToggleEnabled={() => onToggleEnabled(mod)}
+              onSelect={() => handlersRef.current.onSelectMod(mod.id)}
+              onToggleSelect={(shift) => handlersRef.current.onToggleSelectMod(mod.id, shift)}
+              onToggleEnabled={() => handlersRef.current.onToggleEnabled(mod)}
               onDragStart={() => {
                 dragId.current = mod.id;
               }}
@@ -175,7 +204,11 @@ export default function ModList({
                 e.preventDefault();
                 handleDrop(mod.id);
               }}
-              onContextMenu={onModContextMenu}
+              onContextMenu={
+                onModContextMenu
+                  ? (e) => handlersRef.current.onModContextMenu?.(e, mod)
+                  : undefined
+              }
             />
           );
         })}

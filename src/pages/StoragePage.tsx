@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -132,6 +132,9 @@ export default function StoragePage() {
   const sort = useMemo<StorageSort>(() => parseSort(sortRaw), [sortRaw]);
 
   const [search, setSearch] = useState("");
+  // Filtering/sorting an installed-games table re-walks every row; defer the
+  // narrowing so the search keystroke itself is never blocked.
+  const deferredSearch = useDeferredValue(search);
   const [filter, setFilter] = useState<StorageFilter>("all");
   const [driveFilter, setDriveFilter] = useState<string | null>(null);
   const [columns, setColumns] = useState<Set<TableColumn>>(() => new Set(DEFAULT_COLUMNS));
@@ -187,7 +190,7 @@ export default function StoragePage() {
   }, [installedGames, staleMap]);
 
   const filteredGames = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = deferredSearch.trim().toLowerCase();
     return installedGames.filter((game) => {
       if (driveFilter && driveOf(game.sizeRootPath) !== driveFilter) return false;
       if (!matchesStorageFilter(game, filter, staleMap.get(game.id) === true)) return false;
@@ -197,7 +200,7 @@ export default function StoragePage() {
       }
       return true;
     });
-  }, [installedGames, driveFilter, filter, search, staleMap]);
+  }, [installedGames, driveFilter, filter, deferredSearch, staleMap]);
 
   const sortedGames = useMemo(() => sortGamesByColumn(filteredGames, sort), [filteredGames, sort]);
 

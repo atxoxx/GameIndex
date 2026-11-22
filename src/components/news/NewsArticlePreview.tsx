@@ -250,17 +250,63 @@ export default function NewsArticlePreview({
     }
   }, [article, plainDescription, language]);
 
-  // Track scroll progress for reader mode
-  const handleScroll = () => {
-    if (!bodyRef.current) return;
+  // Track scroll progress for reader mode.
+  //
+  // Reading `scrollHeight` on every scroll event forced a fresh layout in the
+  // middle of scrolling, and the raw float progress re-rendered the whole
+  // preview per wheel tick. The extent is cached until the article or the
+  // reader typography changes (ResizeObserver), the handler is rAF-throttled,
+  // and React only sees whole-percent changes.
+  const scrollFrameRef = useRef(0);
+  const scrollExtentRef = useRef(-1);
+  const lastProgressRef = useRef(-1);
+
+  useEffect(() => {
     const el = bodyRef.current;
-    const total = el.scrollHeight - el.clientHeight;
-    if (total <= 0) {
-      setReadProgress(100);
-      return;
-    }
-    const current = Math.min(100, Math.max(0, (el.scrollTop / total) * 100));
-    setReadProgress(current);
+    if (!el) return;
+    const measure = () => {
+      scrollExtentRef.current = el.scrollHeight - el.clientHeight;
+    };
+    scrollExtentRef.current = -1;
+    lastProgressRef.current = -1;
+    measure();
+    const ro =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      if (scrollFrameRef.current) {
+        cancelAnimationFrame(scrollFrameRef.current);
+        scrollFrameRef.current = 0;
+      }
+    };
+  }, [articleLink, fontSize, fontFamily, readerTheme, previewMode]);
+
+  const handleScroll = () => {
+    if (scrollFrameRef.current) return;
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = 0;
+      const el = bodyRef.current;
+      if (!el) return;
+      if (scrollExtentRef.current < 0) {
+        scrollExtentRef.current = el.scrollHeight - el.clientHeight;
+      }
+      const total = scrollExtentRef.current;
+      if (total <= 0) {
+        if (lastProgressRef.current !== 100) {
+          lastProgressRef.current = 100;
+          setReadProgress(100);
+        }
+        return;
+      }
+      const current = Math.max(
+        0,
+        Math.min(100, Math.round((el.scrollTop / total) * 100)),
+      );
+      if (current === lastProgressRef.current) return;
+      lastProgressRef.current = current;
+      setReadProgress(current);
+    });
   };
 
   // Webview lifecycle. Keyed on the URL, not the article object: loading the

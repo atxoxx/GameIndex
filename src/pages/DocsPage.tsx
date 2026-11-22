@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -264,40 +265,44 @@ function DocsPageContent() {
     return ALL_SUBCATEGORIES.reduce((acc, sub) => acc + docReadMinutes(getSubBody(sub)), 0);
   }, [getSubBody]);
 
-  // Filtered search results across categories, subcategories, keywords, and body text
-  const normalizedQuery = query.trim().toLowerCase();
+  // Filtered search results across categories, subcategories, keywords, and
+  // body text. Search used to lower-case every article body on each
+  // keystroke; the docs pack is large enough for that to stall the input.
+  // Build one lowercase haystack per article per language, then defer the
+  // scan so the typed character paints first.
+  const deferredQuery = useDeferredValue(query);
+  const normalizedQuery = deferredQuery.trim().toLowerCase();
+
+  const searchIndex = useMemo(
+    () =>
+      ALL_SUBCATEGORIES.map((sub) => {
+        const cat = findCategoryBySubId(sub.id);
+        const haystack = [
+          sub.title,
+          getSubTitle(sub),
+          getSubSummary(sub),
+          sub.keywords.join(" "),
+          cat ? getCatTitle(cat) : "",
+          getSubBody(sub),
+          sub.body,
+        ]
+          .join("\n")
+          .toLowerCase();
+        return { sub, categoryId: sub.categoryId, haystack };
+      }),
+    [getSubTitle, getSubSummary, getSubBody, getCatTitle],
+  );
 
   const searchResults = useMemo(() => {
     if (!normalizedQuery) return [];
-    return ALL_SUBCATEGORIES.filter((sub) => {
-      const cat = findCategoryBySubId(sub.id);
-      if (selectedCategoryFilter && sub.categoryId !== selectedCategoryFilter) {
-        return false;
-      }
-      const subTitle = getSubTitle(sub).toLowerCase();
-      const subSummary = getSubSummary(sub).toLowerCase();
-      const subBody = getSubBody(sub).toLowerCase();
-      const catTitle = cat ? getCatTitle(cat).toLowerCase() : "";
-
-      const matchDefaultTitle = sub.title.toLowerCase().includes(normalizedQuery);
-      const matchTranslatedTitle = subTitle.includes(normalizedQuery);
-      const matchSummary = subSummary.includes(normalizedQuery);
-      const matchKeywords = sub.keywords.some((k) => k.toLowerCase().includes(normalizedQuery));
-      const matchCategory =
-        catTitle.includes(normalizedQuery) || (cat ? cat.title.toLowerCase().includes(normalizedQuery) : false);
-      const matchBody =
-        subBody.includes(normalizedQuery) || sub.body.toLowerCase().includes(normalizedQuery);
-
-      return (
-        matchDefaultTitle ||
-        matchTranslatedTitle ||
-        matchSummary ||
-        matchKeywords ||
-        matchCategory ||
-        matchBody
-      );
-    });
-  }, [normalizedQuery, selectedCategoryFilter, getSubTitle, getSubSummary, getSubBody, getCatTitle]);
+    return searchIndex
+      .filter(
+        (entry) =>
+          !selectedCategoryFilter || entry.categoryId === selectedCategoryFilter,
+      )
+      .filter((entry) => entry.haystack.includes(normalizedQuery))
+      .map((entry) => entry.sub);
+  }, [normalizedQuery, selectedCategoryFilter, searchIndex]);
 
   // Sequential previous and next subcategories
   const currentIndex = ALL_SUBCATEGORIES.findIndex((s) => s.id === activeSub.id);

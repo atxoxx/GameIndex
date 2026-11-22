@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Copy, FolderOpen, Link2, Pause, Play, RotateCcw, Sprout, Trash2, XCircle } from "lucide-react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions } from "../../context/DownloadContext";
 import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -23,7 +23,7 @@ export function useDownloadMenuItems(
   { matchedGame, onPause, onResume, onRemove, onDeleteFiles }: DownloadMenuOptions
 ): ContextMenuItem[] {
   const { launchGame } = useGameActions();
-  const { openDownloadFolder, setSeeding, retryDownload } = useDownloads();
+  const { openDownloadFolder, setSeeding, retryDownload } = useDownloadActions();
   const { showToast } = useToast();
   const { t } = useLanguage();
 

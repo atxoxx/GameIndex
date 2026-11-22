@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Ban,
@@ -49,7 +49,7 @@ interface FriendRowProps {
 
 const MENU_WIDTH = 208;
 
-export function FriendRow({
+function FriendRowBase({
   friend,
   circles,
   density,
@@ -389,5 +389,25 @@ export function FriendRow({
     </div>
   );
 }
+
+/**
+ * Roster rows are a long list, and every checkbox/pin/selection change used
+ * to rebuild each row's JSX (and re-run its presence formatting). Compare the
+ * data each row renders. Ignoring callback identity is safe: `onToggleChecked`
+ * uses a functional state update, and the pin/block/nickname handlers in
+ * `useFriendsPageController` read the live friend list through a ref, so a
+ * remembered handler writes back the current array, not the one it captured.
+ */
+export const FriendRow = memo(FriendRowBase, (prev, next) => {
+  return (
+    prev.friend === next.friend &&
+    prev.circles === next.circles &&
+    prev.density === next.density &&
+    prev.selected === next.selected &&
+    prev.selectMode === next.selectMode &&
+    prev.checked === next.checked &&
+    prev.pending === next.pending
+  );
+});
 
 export default FriendRow;

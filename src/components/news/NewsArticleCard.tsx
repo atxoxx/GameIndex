@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   Bookmark,
   Check,
@@ -39,7 +39,7 @@ const TOPIC_LABEL = new Map(NEWS_TOPICS.map((topic) => [topic.id, topic.labelKey
  * and the reader state. All four app densities are supported by CSS alone —
  * the DOM stays identical so the card never re-mounts when density changes.
  */
-export default function NewsArticleCard({
+function NewsArticleCardBase({
   item,
   density = "cozy",
   saved = false,
@@ -123,7 +123,7 @@ export default function NewsArticleCard({
   ];
 
   const cover = article.imageUrl ? (
-    <img src={article.imageUrl} alt="" loading="lazy" />
+    <img src={article.imageUrl} alt="" loading="lazy" decoding="async" />
   ) : (
     <span className="news-card__placeholder" aria-hidden>
       <ImageOff size={22} />
@@ -243,6 +243,25 @@ export default function NewsArticleCard({
     </article>
   );
 }
+
+/**
+ * A feed page appends cards as the reader scrolls; without a memo every
+ * save/read toggle and toolbar change rebuilt all mounted cards (including
+ * their reading-time and date formatting). Only per-card data is compared;
+ * the handlers receive the item as an argument, and the one that reads
+ * mutable state (`toggleRead`, which consults the current read set) reads it
+ * through a ref in the page controller rather than a captured closure.
+ */
+const NewsArticleCard = memo(NewsArticleCardBase, (prev, next) => {
+  return (
+    prev.item === next.item &&
+    prev.density === next.density &&
+    prev.saved === next.saved &&
+    prev.relatedGameName === next.relatedGameName
+  );
+});
+
+export default NewsArticleCard;
 
 /** Skeleton with the same box model as a real card. */
 export function NewsArticleCardSkeleton({ density = "cozy" }: { density?: ViewDensity }) {

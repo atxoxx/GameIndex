@@ -85,6 +85,7 @@ export default function AchievementsRecentFeed({
                   src={item.achievement.icon}
                   alt={item.achievement.displayName}
                   loading="lazy"
+                  decoding="async"
                   onError={(e) => {
                     (e.target as HTMLImageElement).style.display = "none";
                   }}
@@ -95,6 +96,7 @@ export default function AchievementsRecentFeed({
                     src={item.gameCover}
                     alt={gameLabel}
                     loading="lazy"
+                    decoding="async"
                   />
                 )}
               </div>

@@ -114,6 +114,14 @@ export function useFriendsPageController() {
     dmsRef.current = dms;
   }, [dms]);
 
+  // Roster rows are memoised with a data-only comparator, so the callbacks they
+  // keep may predate the latest `friends` array. Read it through a ref: a
+  // toggle must not write back an array captured before an earlier change.
+  const friendsRef = useRef<Friend[]>(friends);
+  useEffect(() => {
+    friendsRef.current = friends;
+  }, [friends]);
+
   const [deniedIds, setDeniedIds] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("gamelib.friends.denied") || "[]");
@@ -549,13 +557,13 @@ export function useFriendsPageController() {
   };
 
   const handleTogglePin = (friendId: string) => {
-    const updated = friends.map((f) => (f.id === friendId ? { ...f, pinned: !f.pinned } : f));
+    const updated = friendsRef.current.map((f) => (f.id === friendId ? { ...f, pinned: !f.pinned } : f));
     setFriends(updated);
     saveFriends(updated);
   };
 
   const handleSetNickname = (friendId: string, nickname: string) => {
-    const updated = friends.map((f) =>
+    const updated = friendsRef.current.map((f) =>
       f.id === friendId ? { ...f, nickname: nickname.trim() || undefined } : f
     );
     setFriends(updated);
@@ -563,12 +571,12 @@ export function useFriendsPageController() {
   };
 
   const handleToggleBlock = (friendId: string, friendName: string) => {
-    const friend = friends.find((f) => f.id === friendId);
+    const friend = friendsRef.current.find((f) => f.id === friendId);
     if (!friend) return;
 
     if (friend.blocked) {
       // Blocking is engine-owned; unblocking is just clearing the flag.
-      const updated = friends.map((f) => (f.id === friendId ? { ...f, blocked: false } : f));
+      const updated = friendsRef.current.map((f) => (f.id === friendId ? { ...f, blocked: false } : f));
       setFriends(updated);
       saveFriends(updated);
       showToast(t("friendsPage.unblockedFriend", { name: friendName }), "info");
@@ -579,7 +587,7 @@ export function useFriendsPageController() {
     if (pubkey) {
       blockPeer(pubkey);
     } else {
-      const updated = friends.map((f) => (f.id === friendId ? { ...f, blocked: true } : f));
+      const updated = friendsRef.current.map((f) => (f.id === friendId ? { ...f, blocked: true } : f));
       setFriends(updated);
       saveFriends(updated);
     }

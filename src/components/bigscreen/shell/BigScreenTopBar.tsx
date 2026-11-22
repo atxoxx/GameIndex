@@ -46,8 +46,32 @@ export default function BigScreenTopBar({
         }).format(new Date()),
       );
     update();
-    const timer = window.setInterval(update, 30_000);
-    return () => window.clearInterval(timer);
+    // A wall clock only needs refreshing while it is on screen; resume with
+    // an immediate update so the first visible frame is never stale.
+    let timer: number | undefined;
+    const start = () => {
+      if (timer === undefined) timer = window.setInterval(update, 30_000);
+    };
+    const stop = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        update();
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [language]);
 
   return (

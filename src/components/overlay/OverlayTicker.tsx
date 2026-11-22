@@ -22,7 +22,7 @@ import {
   ThermometerSun,
 } from "lucide-react";
 import { useOverlay } from "../../context/OverlayContext";
-import { useDownloads } from "../../context/DownloadContext";
+import { useActiveDownloadCount } from "../../context/DownloadContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useVisibleInterval } from "../../hooks/useVisibleInterval";
 import { Badge } from "../ui";
@@ -139,7 +139,7 @@ export default function OverlayTicker() {
     stopReplay,
     saveReplay,
   } = useOverlay();
-  const { activeCount } = useDownloads();
+  const activeCount = useActiveDownloadCount();
   const { unreadCount } = useOverlayNotifications();
   const { t } = useLanguage();
   const activeGame = useOverlayGame(session);

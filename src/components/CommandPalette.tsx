@@ -1,8 +1,9 @@
-import { lazy, Suspense, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2, Search } from "lucide-react";
+import AsyncSurface from "./AsyncSurface";
 import { useGames } from "../context/GameContext";
 import { useTheme } from "../context/ThemeContext";
 import { useBigScreen } from "../context/BigScreenContext";
@@ -10,7 +11,11 @@ import { useHandheldMode } from "../hooks/useHandheldMode";
 import { useLanguage } from "../context/LanguageContext";
 import { useSettings } from "../context/SettingsContext";
 import { useToast } from "../context/ToastContext";
-import { useDownloads } from "../context/DownloadContext";
+import {
+  useActiveDownloadCount,
+  useDownloadActions,
+  useDownloadLive,
+} from "../context/DownloadContext";
 import { useUpdate } from "../context/UpdateContext";
 import { useWishlistContext } from "../context/WishlistContext";
 import { useDensityContext } from "../context/DensityContext";
@@ -103,7 +108,11 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const { showToast } = useToast();
   const { t, language, setLanguage, languages } = useLanguage();
 
-  const downloadsCtx = useDownloads();
+  // Downloads are split: commands and the badge count change rarely, while the
+  // row list is the only thing a progress tick should invalidate.
+  const downloadActions = useDownloadActions();
+  const activeDownloadsCount = useActiveDownloadCount();
+  const { downloads: liveDownloads } = useDownloadLive();
   const updateCtx = useUpdate();
   const wishlistCtx = useWishlistContext();
   const densityCtx = useDensityContext();
@@ -280,10 +289,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       themes,
       currentTheme,
       setTheme,
-      pauseAllDownloads: downloadsCtx?.pauseAll,
-      resumeAllDownloads: downloadsCtx?.resumeAll,
+      pauseAllDownloads: downloadActions.pauseAll,
+      resumeAllDownloads: downloadActions.resumeAll,
       checkForUpdates: updateCtx?.checkForUpdates,
-      activeDownloadsCount: downloadsCtx?.activeCount || 0,
+      activeDownloadsCount,
       runningGame: runningGame ? { id: runningGame.id, name: gameDisplayName(runningGame) } : null,
       forceCloseGame: runningGame ? () => forceCloseGame(runningGame) : undefined,
       onHistoryCleared: () => setRecentVersion((v) => v + 1),
@@ -317,7 +326,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     themes,
     currentTheme,
     setTheme,
-    downloadsCtx,
+    downloadActions,
+    activeDownloadsCount,
     updateCtx,
     runningGame,
     forceCloseGame,
@@ -359,7 +369,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     navRoutes,
     settingsEntries,
     docsEntries,
-    downloads: downloadsCtx?.downloads,
+    downloads: liveDownloads,
     igdbResults,
     wishlistItems: wishlistCtx?.wishlist || [],
     isWishlisted: (slug) => wishlistCtx?.isWishlisted(slug) ?? false,
@@ -375,8 +385,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     isGameUntracked,
     setDownloadTarget,
     setRawQuery,
-    resumeDownload: downloadsCtx?.resumeDownload,
-    pauseDownload: downloadsCtx?.pauseDownload,
+    resumeDownload: downloadActions.resumeDownload,
+    pauseDownload: downloadActions.pauseDownload,
     recentVersion,
     setRecentVersion,
     pinVersion,
@@ -667,14 +677,14 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       />
 
       {downloadTarget && (
-        <Suspense fallback={null}>
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
           <DownloadModal
             gameName={downloadTarget.name}
             gameId={downloadTarget.id}
             gamePoster={downloadTarget.poster}
             onClose={() => setDownloadTarget(null)}
           />
-        </Suspense>
+        </AsyncSurface>
       )}
     </>,
     document.body

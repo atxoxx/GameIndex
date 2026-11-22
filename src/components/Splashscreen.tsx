@@ -13,6 +13,7 @@ import { gameDisplayName, type Game } from "../types/game";
 import { formatPlayTimeCompact } from "./game/shared";
 import { useLanguage } from "../context/LanguageContext";
 import { Button } from "./ui/Button";
+import { useDeferredVisibleInterval } from "./useDeferredVisibleInterval";
 import { getGameMo2Config } from "../utils/mo2Storage";
 import "../styles/splashscreen.css";
 
@@ -503,12 +504,17 @@ export default function Splashscreen({
   useEffect(() => {
     if (startedAt === null) return;
     setTipIndex(0);
-    const id = setInterval(
-      () => setTipIndex((i) => (i + 1) % TIPS.length),
-      TIP_INTERVAL_MS
-    );
-    return () => clearInterval(id);
   }, [startedAt]);
+  // Deferred first tick: the launch tip must stay readable for a full
+  // interval, so this cannot use the eager `useVisibleInterval`. Only runs
+  // while a launch record is active.
+  useDeferredVisibleInterval(
+    () => setTipIndex((i) => (i + 1) % TIPS.length),
+    TIP_INTERVAL_MS,
+    startedAt !== null,
+    // A reused splash window starts a fresh tip cycle with a full interval.
+    startedAt,
+  );
 
   const beginClose = () => {
     const root = document.querySelector(".splashscreen-root");

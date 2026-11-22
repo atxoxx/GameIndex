@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive } from "../../context/DownloadContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import {
@@ -118,7 +118,8 @@ export default function DownloadEmulatorModal({ onClose, onInstalled }: Props) {
   const { unit: sizeUnit } = useSizeUnit();
   const { unit: speedUnit } = useSpeedUnit();
   const { showToast } = useToast();
-  const { downloads, removeDownload } = useDownloads();
+  const { downloads } = useDownloadLive();
+  const { removeDownload } = useDownloadActions();
 
   const [step, setStep] = useState<Step>("pick");
   const [catalog, setCatalog] = useState<EmulatorDownload[]>([]);

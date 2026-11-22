@@ -13,6 +13,7 @@ import { useAnimatedMediaEnabled } from "../../context/SettingsContext";
 import { steamCodeForUi } from "../../i18n/languages";
 import { WishlistContext } from "../../context/WishlistContext";
 import { useProgressiveImage } from "../../hooks/useProgressiveImages";
+import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
 import {
   useSteamGridArt,
   usePrefetchImage,
@@ -106,7 +107,6 @@ export default function StoreFeaturedHero({
 
   const cacheRef = useRef<Partial<Record<HeroCategory, StoreGameSummary[]>>>({});
   const reqRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -258,21 +258,15 @@ export default function StoreFeaturedHero({
     };
   }, []);
 
-  // Autoplay carousel timer — pause when hovered, user-paused, or scrolled out of view
-  useEffect(() => {
-    if (isPaused || !isInView || games.length <= 1) {
-      if (timerRef.current) clearInterval(timerRef.current);
-      return;
-    }
-
-    timerRef.current = setInterval(() => {
-      handleNext();
-    }, SLIDE_DURATION_MS);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isPaused, isInView, games.length, handleNext]);
+  // Autoplay carousel timer — pause when hovered, user-paused, scrolled out of
+  // view, or the document is hidden. The deferring variant keeps the old
+  // behaviour of waiting a full slide before the first advance (the eager
+  // tick in `useVisibleInterval` would skip slide 0 on mount).
+  useDeferredVisibleInterval(
+    handleNext,
+    SLIDE_DURATION_MS,
+    !isPaused && isInView && games.length > 1,
+  );
 
 
 

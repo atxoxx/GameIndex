@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, ChevronDown, ChevronUp, Gauge, Play, Plus, Trash2 } from "lucide-react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive, useDownloadSettings } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -114,14 +114,14 @@ export default function DownloadsScheduledTab() {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { unit } = useSizeUnit();
+  const { downloads } = useDownloadLive();
+  const { schedulerConfig } = useDownloadSettings();
   const {
-    downloads,
-    schedulerConfig,
     setSchedulerConfig,
     scheduleDownload,
     resumeDownload,
     setPriority,
-  } = useDownloads();
+  } = useDownloadActions();
 
   const [draft, setDraft] = useState<SchedulerConfig>(schedulerConfig);
 
