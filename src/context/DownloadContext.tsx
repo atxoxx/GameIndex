@@ -40,6 +40,7 @@ import {
 } from "../utils/debridKey";
 import { useToast } from "./ToastContext";
 import { useLanguage } from "./LanguageContext";
+import { createCommitCoalescer } from "../utils/coalesce";
 import {
   DEFAULT_DOWNLOAD_SETTINGS,
   DEFAULT_SCHEDULER_CONFIG,
@@ -288,6 +289,98 @@ const ActiveDownloadCountContext =
   globalActiveCountObj.__gamelib_active_download_count_context__ ??
   (globalActiveCountObj.__gamelib_active_download_count_context__ = createContext<number>(0));
 
+// ── Split surfaces ─────────────────────────────────────────────────────
+//
+// A progress tick changes the live list, and a React context commit re-renders
+// *every* consumer of that context. The wide `DownloadContext` therefore used
+// to re-render the download popover, the command palette, the bandwidth
+// recorder (always mounted) and any open settings row once per engine tick.
+//
+// The live list, the settings and the actions are published separately:
+//   • actions  — identity never changes (all callbacks are stable), so
+//                menus/rows that only call into the feature never re-render;
+//   • settings — changes only when the user edits a preference;
+//   • live     — the only surface that moves with progress.
+// `useDownloads()` still merges all three, so existing call sites keep their
+// exact API; new or hot consumers should take the narrower hooks below.
+const globalDownloadSplitObj = globalThis as unknown as {
+  __gamelib_download_live_context__?: React.Context<DownloadLiveValue | null>;
+  __gamelib_download_settings_context__?: React.Context<DownloadSettingsValue | null>;
+  __gamelib_download_actions_context__?: React.Context<DownloadActionsValue | null>;
+};
+const DownloadLiveContext =
+  globalDownloadSplitObj.__gamelib_download_live_context__ ??
+  (globalDownloadSplitObj.__gamelib_download_live_context__ = createContext<DownloadLiveValue | null>(null));
+const DownloadSettingsContext =
+  globalDownloadSplitObj.__gamelib_download_settings_context__ ??
+  (globalDownloadSplitObj.__gamelib_download_settings_context__ =
+    createContext<DownloadSettingsValue | null>(null));
+const DownloadActionsContext =
+  globalDownloadSplitObj.__gamelib_download_actions_context__ ??
+  (globalDownloadSplitObj.__gamelib_download_actions_context__ =
+    createContext<DownloadActionsValue | null>(null));
+
+/** The progress-driven slice: everything that changes on an engine tick. */
+export type DownloadLiveValue = Pick<
+  DownloadContextValue,
+  "downloads" | "activeDownloads" | "completedDownloads" | "history" | "activeCount" | "loading"
+>;
+
+/** User preferences; changes only when a setting is edited. */
+export type DownloadSettingsValue = Pick<
+  DownloadContextValue,
+  | "seedAfterComplete"
+  | "speedLimits"
+  | "defaultDownloadPath"
+  | "alwaysAskPath"
+  | "notifyComplete"
+  | "notifyOs"
+  | "debridProvider"
+  | "debridApiKey"
+  | "schedulerConfig"
+  | "seedLimits"
+  | "downloadSettings"
+  | "transportUtp"
+>;
+
+/** Commands; the object identity is stable for the provider's lifetime. */
+export type DownloadActionsValue = Pick<
+  DownloadContextValue,
+  | "addDownload"
+  | "addDirectDownload"
+  | "addDebridDownload"
+  | "startSelectedDownload"
+  | "updateDirectDownloadUrl"
+  | "pauseDownload"
+  | "resumeDownload"
+  | "pauseAll"
+  | "resumeAll"
+  | "removeDownload"
+  | "selectSavePath"
+  | "refresh"
+  | "refreshHistory"
+  | "updateSelectedFiles"
+  | "openDownloadFolder"
+  | "setSeedConfig"
+  | "setSeeding"
+  | "setSpeedLimits"
+  | "setDefaultDownloadPath"
+  | "setAlwaysAskPath"
+  | "setNotifyComplete"
+  | "setNotifyOs"
+  | "setDebridProvider"
+  | "setDebridApiKey"
+  | "setSchedulerConfig"
+  | "scheduleDownload"
+  | "retryDownload"
+  | "retryAllFailed"
+  | "setPriority"
+  | "setSeedLimits"
+  | "setDownloadSettings"
+  | "getTorrentDetail"
+  | "setTransportUtp"
+>;
+
 /** Initial empty-list render value for SSR / pre-hydrate. */
 const EMPTY_DOWNLOADS: TorrentDownload[] = [];
 
@@ -424,13 +517,15 @@ function downloadsEqual(a: TorrentDownload, b: TorrentDownload): boolean {
     return false;
   }
   if ((a.uris?.length ?? 0) !== (b.uris?.length ?? 0)) return false;
-  if (a.uris && b.uris) {
+  // Identity fast path: merged rows reuse the previous files/uris arrays, so a
+  // per-tick compare of a 5 000-file torrent's list is skipped entirely.
+  if (a.uris && b.uris && a.uris !== b.uris) {
     for (let j = 0; j < a.uris.length; j++) {
       if (a.uris[j] !== b.uris[j]) return false;
     }
   }
   if ((a.files?.length ?? 0) !== (b.files?.length ?? 0)) return false;
-  if (a.files && b.files) {
+  if (a.files && b.files && a.files !== b.files) {
     for (let j = 0; j < a.files.length; j++) {
       const fa = a.files[j];
       const fb = b.files[j];
@@ -446,10 +541,14 @@ function downloadsEqual(a: TorrentDownload, b: TorrentDownload): boolean {
     }
   }
   // Post-actions are write-once (add-time or settings sync); a JSON
-  // fingerprint is simpler than a field walk and these arrays are tiny.
-  const ap = a.postActions ? JSON.stringify(a.postActions) : "";
-  const bp = b.postActions ? JSON.stringify(b.postActions) : "";
-  if (ap !== bp) return false;
+  // fingerprint is simpler than a field walk and these arrays are tiny. The
+  // identity check skips the stringify for the common tick where the merged row
+  // carries the previous array unchanged.
+  if (a.postActions !== b.postActions) {
+    const ap = a.postActions ? JSON.stringify(a.postActions) : "";
+    const bp = b.postActions ? JSON.stringify(b.postActions) : "";
+    if (ap !== bp) return false;
+  }
   return true;
 }
 
@@ -705,6 +804,18 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     let unlisten: UnlistenFn | null = null;
     let cancelled = false;
 
+    // One commit per frame for the progress stream, and quiet while the window
+    // is hidden. The engine already dedupes identical snapshots, but a burst
+    // (several torrents changing at once, or a scheduler resume) used to run one
+    // React commit per event, sweeping every `useDownloads()` consumer. Values
+    // are whole snapshots, so only the newest is kept — nothing replays later.
+    const progressCommits = createCommitCoalescer<TorrentDownload[]>(
+      (snapshot) => {
+        setDownloads((prev) => (areDownloadsEqual(prev, snapshot) ? prev : snapshot));
+      },
+      { deferWhileHidden: true },
+    );
+
     (async () => {
       try {
         // ── PULL every engine-affecting setting from the single authoritative
@@ -766,17 +877,6 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           console.debug("[DownloadContext] download settings snapshot unavailable:", e);
         }
 
-        // Resolve the debrid API key: OS/keychain first, falling back to — and
-        // migrating away from — the legacy plaintext localStorage copy. The
-        // main process already owns the provider + key at boot (its manager
-        // initialises them from `state.ts`), so nothing is pushed here.
-        try {
-          const key = await hydrateDebridKey(invoke);
-          setDebridApiKeyState(key);
-        } catch (e) {
-          console.error("Failed to resolve initial debrid key:", e);
-        }
-
         // 1. Subscribe to the background-polling event FIRST so we
         //    don't miss the first emission if the engine is already
         //    running. (In practice, the engine isn't init'd until
@@ -809,10 +909,10 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           if (sig === lastSnapshotSigRef.current) return;
           lastSnapshotSigRef.current = sig;
           notifyCompletionsRef.current(snapshot);
-          setDownloads((prev) => {
-            if (areDownloadsEqual(prev, snapshot)) return prev;
-            return snapshot;
-          });
+          // Completion toasts/OS notifications above stay immediate: they are
+          // user-facing even while the window is minimized. Only the React
+          // state commit is coalesced/deferred.
+          progressCommits.push(snapshot);
           setLoading(false);
 
         });
@@ -821,6 +921,21 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           return;
         }
         unlisten = unlistenFn;
+
+        // Resolve the debrid API key: OS/keychain first, falling back to — and
+        // migrating away from — the legacy plaintext localStorage copy. The
+        // main process already owns the provider + key at boot (its manager
+        // initialises them from `state.ts`), so nothing is pushed here.
+        //
+        // Runs after the progress subscription (not before it): the keychain
+        // decrypt is the slowest step of this boot sequence, and no download
+        // surface can be interacted with before the first frame anyway.
+        try {
+          const key = await hydrateDebridKey(invoke);
+          if (!cancelled) setDebridApiKeyState(key);
+        } catch (e) {
+          console.error("Failed to resolve initial debrid key:", e);
+        }
 
         // 2. Kick off a one-shot snapshot. If the engine is still
         //    initialising, the Rust command will return "engine not
@@ -857,6 +972,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      progressCommits.cancel();
       if (unlisten) unlisten();
     };
   }, []);
@@ -1363,7 +1479,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   );
   const activeCount = activeDownloads.length;
 
-  const value = useMemo<DownloadContextValue>(
+  const liveValue = useMemo<DownloadLiveValue>(
     () => ({
       downloads: sorted,
       activeDownloads,
@@ -1371,6 +1487,45 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       history,
       activeCount,
       loading,
+    }),
+    [sorted, activeDownloads, completedDownloads, history, activeCount, loading],
+  );
+
+  const settingsValue = useMemo<DownloadSettingsValue>(
+    () => ({
+      seedAfterComplete,
+      speedLimits,
+      defaultDownloadPath,
+      alwaysAskPath,
+      notifyComplete,
+      notifyOs,
+      debridProvider,
+      debridApiKey,
+      schedulerConfig,
+      seedLimits,
+      downloadSettings,
+      transportUtp,
+    }),
+    [
+      seedAfterComplete,
+      speedLimits,
+      defaultDownloadPath,
+      alwaysAskPath,
+      notifyComplete,
+      notifyOs,
+      debridProvider,
+      debridApiKey,
+      schedulerConfig,
+      seedLimits,
+      downloadSettings,
+      transportUtp,
+    ],
+  );
+
+  // Every callback below is a stable `useCallback`, so this object is built
+  // once per provider and never re-renders a consumer that only calls commands.
+  const actionsValue = useMemo<DownloadActionsValue>(
+    () => ({
       addDownload,
       addDirectDownload,
       addDebridDownload,
@@ -1388,42 +1543,24 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       openDownloadFolder,
       setSeedConfig,
       setSeeding,
-      seedAfterComplete,
-      speedLimits,
       setSpeedLimits,
-      defaultDownloadPath,
       setDefaultDownloadPath,
-      alwaysAskPath,
       setAlwaysAskPath,
-      notifyComplete,
       setNotifyComplete,
-      notifyOs,
       setNotifyOs,
-      debridProvider,
       setDebridProvider,
-      debridApiKey,
       setDebridApiKey,
-      schedulerConfig,
       setSchedulerConfig,
       scheduleDownload,
       retryDownload,
       retryAllFailed,
       setPriority,
-      seedLimits,
       setSeedLimits,
-      downloadSettings,
       setDownloadSettings,
       getTorrentDetail,
-      transportUtp,
       setTransportUtp,
     }),
     [
-      sorted,
-      activeDownloads,
-      completedDownloads,
-      activeCount,
-      history,
-      loading,
       addDownload,
       addDirectDownload,
       addDebridDownload,
@@ -1441,42 +1578,43 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       openDownloadFolder,
       setSeedConfig,
       setSeeding,
-      seedAfterComplete,
-      speedLimits,
       setSpeedLimits,
-      defaultDownloadPath,
       setDefaultDownloadPath,
-      alwaysAskPath,
       setAlwaysAskPath,
-      notifyComplete,
       setNotifyComplete,
-      notifyOs,
       setNotifyOs,
-      debridProvider,
       setDebridProvider,
-      debridApiKey,
       setDebridApiKey,
-      schedulerConfig,
       setSchedulerConfig,
       scheduleDownload,
       retryDownload,
       retryAllFailed,
       setPriority,
-      seedLimits,
       setSeedLimits,
-      downloadSettings,
       setDownloadSettings,
       getTorrentDetail,
-      transportUtp,
       setTransportUtp,
     ],
   );
 
+  // Merged view for the original `useDownloads()` API. Existing call sites keep
+  // working unchanged; hot consumers adopt the narrow hooks instead.
+  const value = useMemo<DownloadContextValue>(
+    () => ({ ...liveValue, ...settingsValue, ...actionsValue }),
+    [liveValue, settingsValue, actionsValue],
+  );
+
   return (
     <DownloadContext.Provider value={value}>
-      <ActiveDownloadCountContext.Provider value={activeCount}>
-        {children}
-      </ActiveDownloadCountContext.Provider>
+      <DownloadLiveContext.Provider value={liveValue}>
+        <DownloadSettingsContext.Provider value={settingsValue}>
+          <DownloadActionsContext.Provider value={actionsValue}>
+            <ActiveDownloadCountContext.Provider value={activeCount}>
+              {children}
+            </ActiveDownloadCountContext.Provider>
+          </DownloadActionsContext.Provider>
+        </DownloadSettingsContext.Provider>
+      </DownloadLiveContext.Provider>
     </DownloadContext.Provider>
   );
 }
@@ -1502,6 +1640,43 @@ export function useDownloads(): DownloadContextValue {
  */
 export function useActiveDownloadCount(): number {
   return useContext(ActiveDownloadCountContext);
+}
+
+/**
+ * Commands only (identity-stable). Menus, rows and modals that just pause /
+ * resume / remove a download should use this instead of `useDownloads()` so an
+ * unrelated progress tick cannot re-render them.
+ */
+export function useDownloadActions(): DownloadActionsValue {
+  const ctx = useContext(DownloadActionsContext);
+  if (!ctx) {
+    throw new Error("useDownloadActions must be used within a DownloadProvider");
+  }
+  return ctx;
+}
+
+/**
+ * Preferences only. A settings screen that edits speed limits or seeding uses
+ * this so the live progress stream never re-renders its form.
+ */
+export function useDownloadSettings(): DownloadSettingsValue {
+  const ctx = useContext(DownloadSettingsContext);
+  if (!ctx) {
+    throw new Error("useDownloadSettings must be used within a DownloadProvider");
+  }
+  return ctx;
+}
+
+/**
+ * Live list only. This is the one surface a progress tick invalidates; keep it
+ * to components that actually paint rows or totals.
+ */
+export function useDownloadLive(): DownloadLiveValue {
+  const ctx = useContext(DownloadLiveContext);
+  if (!ctx) {
+    throw new Error("useDownloadLive must be used within a DownloadProvider");
+  }
+  return ctx;
 }
 
 // Re-export the status helpers so existing call sites can pull

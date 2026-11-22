@@ -204,7 +204,13 @@ export function useSessions(options: {
   useEffect(() => {
     const unlisten = listen<GameProgressEvent>("game-progress", (event) => {
       const { gameId, elapsedSeconds } = event.payload;
-      setLiveElapsed((prev) => ({ ...prev, [gameId]: elapsedSeconds }));
+      setLiveElapsed((prev) => {
+        // A repeated heartbeat (or a slow poll that reports the same second)
+        // must not hand consumers a new map: `GameProvider` fans the identity
+        // change out to every live-timer subscriber.
+        if (prev[gameId] === elapsedSeconds) return prev;
+        return { ...prev, [gameId]: elapsedSeconds };
+      });
     });
     return () => {
       unlisten.then((fn) => fn());

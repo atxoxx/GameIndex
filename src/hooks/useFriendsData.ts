@@ -19,6 +19,7 @@ import { useAchievements } from "../context/AchievementContext";
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import { parsePlayTime } from "../types/game";
+import { createCommitCoalescer } from "../utils/coalesce";
 import { useFriendsSync } from "../sync/friends/FriendsSyncProvider";
 import type {
   FriendsSyncPhase,
@@ -168,14 +169,23 @@ export function useFriendsData(): UseFriendsDataResult {
 
   // Re-read the friend graph + sessions whenever the engine merges remote
   // data (or any other part of the app writes through friendsStorage).
-  useEffect(
-    () =>
-      subscribeFriendsDbChange(() => {
+  // A DM burst persists once per message, and each notification used to
+  // JSON.parse the whole friends/session store again; coalesce the reloads to
+  // one per frame so the friends page keeps up without blocking the thread.
+  useEffect(() => {
+    const reload = createCommitCoalescer<void>(
+      () => {
         setFriends(loadFriends());
         setSessions(loadSessions());
-      }),
-    []
-  );
+      },
+      {},
+    );
+    const unsubscribe = subscribeFriendsDbChange(() => reload.push());
+    return () => {
+      reload.cancel();
+      unsubscribe();
+    };
+  }, []);
 
   // Load the local JSON database from disk once on mount.
   useEffect(() => {

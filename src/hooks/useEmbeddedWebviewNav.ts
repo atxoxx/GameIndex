@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useVisibleInterval } from "./useVisibleInterval";
 
 export interface WebviewNavState {
   back: boolean;
@@ -27,14 +28,16 @@ export function useEmbeddedWebviewNav(
     setNavState({ back: false, forward: false });
   }, [initialUrl, label]);
 
+  // Poll the live URL. `useVisibleInterval` stops the timer outright while the
+  // window is hidden (minimized to tray) and runs one tick on return, instead of
+  // leaving a 700 ms wake-up alive just to bail out at the top of each callback.
+  // Everything the poll touches is a ref, so the latest values are always read.
+  const pollRef = useRef<() => void>(() => {});
   useEffect(() => {
     if (!label || !enabled) return;
     let cancelled = false;
 
     const poll = async () => {
-      // The URL only matters while the preview (and this window) is visible;
-      // skip the IPC round-trip entirely while the app is hidden in the tray.
-      if (document.hidden) return;
       try {
         const current = await invoke<string>("webview_current_url", { label });
         if (cancelled || !current || current.startsWith("about:blank")) return;
@@ -60,14 +63,19 @@ export function useEmbeddedWebviewNav(
         // webview closed or mid-navigation
       }
     };
+    pollRef.current = () => void poll();
 
-    const timer = setInterval(poll, 700);
-    poll();
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      pollRef.current = () => {};
     };
   }, [label, enabled]);
+
+  useVisibleInterval(
+    () => pollRef.current(),
+    700,
+    Boolean(label) && enabled,
+  );
 
   const goBack = useCallback(() => {
     if (!label) return;

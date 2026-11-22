@@ -13,6 +13,8 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useToast } from "./ToastContext";
 import { useLanguage } from "./LanguageContext";
+import { deferToIdle } from "../utils/idle";
+import { createCommitCoalescer } from "../utils/coalesce";
 import type {
   SaveBackup,
   SaveProgress,
@@ -74,14 +76,10 @@ export function SavesProvider({ children }: { children: ReactNode }) {
 
   settingsRef.current = settings;
 
-  const refresh = useCallback(async () => {
+  const loadSettings = useCallback(async () => {
     try {
-      const [nextSettings, nextSummary] = await Promise.all([
-        invoke<SavesSettings>("saves_get_settings"),
-        invoke<SavesSummary>("saves_summary"),
-      ]);
+      const nextSettings = await invoke<SavesSettings>("saves_get_settings");
       setSettings(nextSettings);
-      setSummary(nextSummary);
     } catch {
       // Frontend-only dev (Tauri stubbed) or a backend hiccup: leave the
       // feature disabled rather than surfacing an error on boot.
@@ -90,20 +88,52 @@ export function SavesProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  const loadSummary = useCallback(async () => {
+    try {
+      const nextSummary = await invoke<SavesSummary>("saves_summary");
+      setSummary(nextSummary);
+    } catch {
+      // Same rationale as above — the page renders its empty state.
+    }
+  }, []);
 
-  // Progress events drive the shared scan/backup progress bars.
+  const refresh = useCallback(async () => {
+    await Promise.all([loadSettings(), loadSummary()]);
+  }, [loadSettings, loadSummary]);
+
+  // The settings read gates the "Saves" nav tab, so it stays on the boot path
+  // (one small kv read). The summary is a directory scan over every save
+  // location and backup folder — only the Saves page renders it — so it runs
+  // on the first idle slice instead of ahead of the library read that the
+  // splash reveal waits on.
   useEffect(() => {
+    void loadSettings();
+    return deferToIdle(() => {
+      void loadSummary();
+    }, 2500);
+  }, [loadSettings, loadSummary]);
+
+  // Progress events drive the shared scan/backup progress bars. A scan reports
+  // per file and a backup per entry, so raw events would run one React commit
+  // each and re-render every `useSaves()` consumer (the nav tab reads `enabled`
+  // from this provider). Coalesce to one commit per frame and go quiet while the
+  // window is hidden; the last payload is applied on return.
+  useEffect(() => {
+    const commitProgress = createCommitCoalescer<SaveProgress | null>(
+      (next) => setProgress(next),
+      { deferWhileHidden: true },
+    );
     const unlistenPromise = listen<SaveProgress>("saves-progress", (event) => {
       const payload = event.payload;
-      setProgress(payload.percent >= 100 ? null : payload);
+      // `null` clears the bar; the default refresh still runs immediately so a
+      // finished operation updates the summary without waiting for a frame.
+      commitProgress.push(payload.percent >= 100 ? null : payload);
       if (payload.percent >= 100) {
         void refresh();
       }
     });
     return () => {
+      commitProgress.cancel();
       void unlistenPromise.then((unlisten) => unlisten());
     };
   }, [refresh]);

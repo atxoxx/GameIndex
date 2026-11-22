@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appendBandwidthSample,
   parseStoredBandwidthSamples,
@@ -36,5 +36,53 @@ describe("appendBandwidthSample", () => {
     expect(afterZero).toEqual([idle]);
     expect(appendBandwidthSample([], idle)).toEqual([idle]);
     expect(appendBandwidthSample([idle], point(2, 5))).toHaveLength(2);
+  });
+});
+
+/**
+ * The sampler is module-level, so each sampling test imports a fresh copy after
+ * resetting the module registry. It is driven by a 1 Hz interval, so these use
+ * fake timers and assert only what the chart can observe: the sample window.
+ */
+async function loadStoreFresh() {
+  vi.resetModules();
+  return import("./bandwidthHistoryStore");
+}
+
+describe("bandwidthHistoryStore sampling", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
+
+  it("stops sampling once a transfer has been idle for a tick", async () => {
+    const store = await loadStoreFresh();
+    store.startBandwidthSampling();
+    store.setBandwidthSpeeds(0, 0);
+
+    // First tick appends the zero point, second tick sees an idle duplicate and
+    // suspends the sampler.
+    vi.advanceTimersByTime(1000);
+    expect(store.getBandwidthSamples()).toHaveLength(1);
+    vi.advanceTimersByTime(1000);
+
+    // No further wake-ups: five seconds later the window has not grown.
+    vi.advanceTimersByTime(5000);
+    expect(store.getBandwidthSamples()).toHaveLength(1);
+  });
+
+  it("resumes as soon as a transfer reports bytes again", async () => {
+    const store = await loadStoreFresh();
+    store.startBandwidthSampling();
+    store.setBandwidthSpeeds(0, 0);
+    vi.advanceTimersByTime(2000);
+    const idleLength = store.getBandwidthSamples().length;
+
+    store.setBandwidthSpeeds(1024, 0);
+    vi.advanceTimersByTime(1000);
+
+    const samples = store.getBandwidthSamples();
+    expect(samples.length).toBe(idleLength + 1);
+    expect(samples[samples.length - 1].down).toBe(1024);
   });
 });

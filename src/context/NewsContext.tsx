@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -12,6 +13,7 @@ import { useLanguage } from "./LanguageContext";
 import { useGames } from "./GameContext";
 import { useWishlistedSlugs } from "./WishlistContext";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
+import { deferToIdle } from "../utils/idle";
 import type {
   FeedHealthStatus,
   HistoryEntry,
@@ -106,6 +108,9 @@ export interface NewsContextValue {
 }
 
 const NewsContext = createContext<NewsContextValue | null>(null);
+
+/** Stable empty map so consumers don't see a fresh identity before news loads. */
+const EMPTY_RELATED_GAMES: Map<string, string> = new Map();
 
 function parseTopicPref(raw: string | undefined): Set<NewsTopicId> {
   if (!raw) return new Set();
@@ -286,7 +291,14 @@ export function NewsProvider({ children }: { children: ReactNode }) {
 
   const customFeeds = useMemo(() => feeds.filter((feed) => !feed.isDefault), [feeds]);
 
+  // `games` changes on every enrichment patch / watcher exit, and this memo is an
+  // O(articles × library-titles) substring scan (up to ~2 000 × ~600). Running it
+  // on the urgent path used to stall the library grid while metadata streamed in.
+  // Defer the library side so the scan happens at low priority, and skip it
+  // entirely until a news surface exists (nothing else reads the map).
+  const deferredGamesForNews = useDeferredValue(games);
   const relatedGames = useMemo(() => {
+    if (demand === 0 || articles.length === 0) return EMPTY_RELATED_GAMES;
     const titles: { name: string; lower: string }[] = [];
     const seen = new Set<string>();
     const push = (name: string | undefined) => {
@@ -296,9 +308,9 @@ export function NewsProvider({ children }: { children: ReactNode }) {
       seen.add(lower);
       titles.push({ name, lower });
     };
-    for (const game of games) push(game.name);
+    for (const game of deferredGamesForNews) push(game.name);
     for (const entry of wishlist) push(entry.name);
-    if (titles.length === 0) return new Map<string, string>();
+    if (titles.length === 0) return EMPTY_RELATED_GAMES;
 
     const map = new Map<string, string>();
     for (const article of articles) {
@@ -307,19 +319,23 @@ export function NewsProvider({ children }: { children: ReactNode }) {
       if (match) map.set(article.link, match.name);
     }
     return map;
-  }, [articles, games, wishlist]);
+  }, [demand, articles, deferredGamesForNews, wishlist]);
 
+  // Marking a story read flip-flops a Set; clustering is O(articles) tokenising
+  // and re-runs the whole grouping. Defer it so a click paints its read state on
+  // the urgent path and the cluster rebuild lands a moment later.
+  const deferredReadLinks = useDeferredValue(readLinks);
   const clusters = useMemo(
-    () => buildClusters(articles, readLinks, categoryBySource),
-    [articles, readLinks, categoryBySource],
+    () => buildClusters(articles, deferredReadLinks, categoryBySource),
+    [articles, deferredReadLinks, categoryBySource],
   );
 
   const followedTopics = useMemo(() => parseTopicPref(prefs.followedTopics), [prefs.followedTopics]);
   const mutedTopics = useMemo(() => parseTopicPref(prefs.mutedTopics), [prefs.mutedTopics]);
 
   const rankContext = useMemo<RankContext>(
-    () => ({ now: clock, readLinks, relatedGames, followedTopics, mutedTopics }),
-    [clock, readLinks, relatedGames, followedTopics, mutedTopics],
+    () => ({ now: clock, readLinks: deferredReadLinks, relatedGames, followedTopics, mutedTopics }),
+    [clock, deferredReadLinks, relatedGames, followedTopics, mutedTopics],
   );
 
   const rankedClusters = useMemo(
@@ -404,35 +420,75 @@ export function NewsProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // Hydrate from the durable store once. Migration runs before the first read
-  // so a user upgrading from the old localStorage hook keeps every bookmark.
-  useEffect(() => {
-    let cancelled = false;
+  // Hydrate from the durable store on first demand (a news surface mounting)
+  // rather than on boot. The snapshot carries the feed catalogue plus up to
+  // 2,000 article rows; no shell surface reads it, so issuing that read on the
+  // boot path only queued a large payload ahead of the library read that the
+  // splash reveal waits on. `useNewsDemand` triggers this the moment a news
+  // surface mounts.
+  const hydratedRef = useRef(false);
+  const hydratingRef = useRef(false);
+  const mountedRef = useRef(true);
 
-    void (async () => {
-      try {
-        const snapshot = await loadInitialSnapshot();
-        if (cancelled) return;
-        applySnapshot(snapshot);
-
-        const nowSeconds = Math.floor(Date.now() / 1000);
-        void newsStorage.setPref("lastVisit", String(nowSeconds)).catch(() => undefined);
-        setPrefs((prev) => ({ ...prev, lastVisit: String(nowSeconds) }));
-        setHydrated(true);
-      } catch (err) {
-        if (!cancelled) {
-          console.error("[news] store load failed", err);
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+  const hydrate = useCallback(async () => {
+    if (hydratedRef.current || hydratingRef.current) return;
+    hydratingRef.current = true;
+    try {
+      const snapshot = await loadInitialSnapshot();
+      if (!mountedRef.current) {
+        // StrictMode/teardown: let the next mount retry from the cached
+        // module-level promise instead of leaving `loading` stuck.
+        hydratingRef.current = false;
+        return;
       }
-    })();
+      applySnapshot(snapshot);
 
-    return () => {
-      cancelled = true;
-    };
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      void newsStorage.setPref("lastVisit", String(nowSeconds)).catch(() => undefined);
+      setPrefs((prev) => ({ ...prev, lastVisit: String(nowSeconds) }));
+      hydratedRef.current = true;
+      setHydrated(true);
+      setLoading(false);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      console.error("[news] store load failed", err);
+      setError(err instanceof Error ? err.message : String(err));
+      setLoading(false);
+    } finally {
+      hydratingRef.current = false;
+    }
   }, [applySnapshot]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // First consumer starts the durable read.
+  useEffect(() => {
+    if (demand > 0) void hydrate();
+  }, [demand, hydrate]);
+
+  // Safety net: run the read once per session even if no news surface is ever
+  // opened, so the legacy migration still lands and the first visit to News
+  // finds a warm store. Deliberately a real delay (not `deferToIdle`'s idle
+  // deadline, which can fire on the very next frame): the whole point is to
+  // keep this off the boot frames. A failed read is retried by the demand
+  // effect above, because `hydratedRef` stays false.
+  useEffect(() => {
+    let cancelIdle: (() => void) | null = null;
+    const timer = window.setTimeout(() => {
+      cancelIdle = deferToIdle(() => {
+        void hydrate();
+      }, 2000);
+    }, 6000);
+    return () => {
+      window.clearTimeout(timer);
+      cancelIdle?.();
+    };
+  }, [hydrate]);
 
   // Refresh when a news surface is on screen, on first demand and when the
   // enabled feed set changes (language switch, feed toggled).

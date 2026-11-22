@@ -91,6 +91,23 @@ describe("taskStore", () => {
     expect(getTasksSnapshot()[0].detail).toBeUndefined();
   });
 
+  it("skips the store write when a progress tick shows the same row", () => {
+    const handle = startTask({ area: "store-sync", title: "Sync Steam", total: 10 });
+    handle.update({ completed: 2, detail: "Portal 2" });
+
+    // Same completed/total/detail: no new bucket and no timeline event, so the
+    // store must keep its array identity (and therefore not notify the
+    // activity centre / nav badge at all).
+    const before = getTasksSnapshot();
+    handle.update({ completed: 2, detail: "Portal 2" });
+    expect(getTasksSnapshot()).toBe(before);
+
+    // A real change still writes.
+    handle.update({ completed: 3, detail: "Portal 2" });
+    expect(getTasksSnapshot()).not.toBe(before);
+    expect(getTasksSnapshot()[0].completed).toBe(3);
+  });
+
   it("only the first terminal transition wins and sets finishedAt", () => {
     const handle = startTask({ area: "metadata", title: "Enrich", total: 5 });
     handle.update({ completed: 2 });

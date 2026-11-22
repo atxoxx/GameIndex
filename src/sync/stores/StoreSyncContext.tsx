@@ -17,7 +17,7 @@ import {
 } from "react";
 
 import { useSettings } from "../../context/SettingsContext";
-import { useGames } from "../../context/GameContext";
+import { useGamesHydrated } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useEpicIntegration } from "../../pages/settings/useEpicIntegration";
 import { useGogIntegration } from "../../pages/settings/useGogIntegration";
@@ -69,6 +69,11 @@ function useStoreSyncTask({
   const handleRef = useRef<TaskHandle | null>(null);
   const wasSyncing = useRef(false);
   const statusBeforeRun = useRef<StoredStoreSyncStatus | null>(null);
+  // Fingerprint of the last progress applied to the task row. The progress
+  // stream can repeat a phase/percentage (and the hook re-renders for a new
+  // payload object), so skip the task-store write when nothing the row shows
+  // changed — each write notifies every activity-centre subscriber.
+  const lastProgressKeyRef = useRef<string | null>(null);
 
   // Callbacks read the latest language/cancel function without making the
   // start/finish effect depend on them.
@@ -90,6 +95,7 @@ function useStoreSyncTask({
       if (wasSyncing.current) return;
       wasSyncing.current = true;
       statusBeforeRun.current = lastStatus;
+      lastProgressKeyRef.current = null;
       if (handleRef.current) return;
       handleRef.current = startTask({
         area: "store-sync",
@@ -144,6 +150,9 @@ function useStoreSyncTask({
   useEffect(() => {
     const handle = handleRef.current;
     if (!handle || !progress) return;
+    const key = `${progress.phase}\u0000${progress.completed}\u0000${progress.total}\u0000${progress.current ?? ""}`;
+    if (key === lastProgressKeyRef.current) return;
+    lastProgressKeyRef.current = key;
     handle.update({
       completed: progress.completed,
       total: progress.total,
@@ -162,7 +171,11 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
   const epic = useEpicIntegration();
   const gog = useGogIntegration();
   const { syncIntervalMinutes } = useSettings();
-  const { gamesHydrated } = useGames();
+  // Narrow flag instead of the whole library: `useGames()` re-renders this
+  // provider on every enrichment patch / size probe, which rebuilt the shared
+  // `useStoreSync()` value (and re-rendered the Settings panels) for a boolean
+  // that only flips once per session.
+  const gamesHydrated = useGamesHydrated();
 
   // Background work surface: every store sync appears in the activity centre
   // with live progress and a working cancel button.

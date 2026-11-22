@@ -300,6 +300,20 @@ function updateTask(
     });
   }
 
+  // Producers report per item (a library sync emits hundreds of ticks), and
+  // every write here notifies the whole activity centre — including the nav
+  // badge's O(n) recount. Skip the store write and the notification when
+  // nothing the row displays actually changed.
+  if (
+    next.title === task.title &&
+    next.completed === task.completed &&
+    next.total === task.total &&
+    next.detail === task.detail &&
+    next.events === task.events
+  ) {
+    return;
+  }
+
   tasks = tasks.map((item, itemIndex) => (itemIndex === index ? next : item));
   notify();
 }

@@ -111,7 +111,14 @@ function tick() {
     down: speeds.down,
     up: speeds.up,
   });
-  if (next === samples) return;
+  if (next === samples) {
+    // Nothing was appended: the window is idle and the previous sample is
+    // already a zero. Stop the sampler instead of waking the main thread once a
+    // second for the rest of the session — `setBandwidthSpeeds` restarts it as
+    // soon as a transfer reports bytes again (the chart keeps its flat tail).
+    if (speeds.down === 0 && speeds.up === 0) setSamplingActive(false);
+    return;
+  }
   samples = next;
   emit();
   ticksSinceSave += 1;
@@ -122,16 +129,30 @@ function tick() {
 }
 
 export function setBandwidthSpeeds(down: number, up: number) {
+  const wasIdle = speeds.down === 0 && speeds.up === 0;
   speeds = { down, up };
+  // The 1 Hz sampler suspends itself while no transfer is moving bytes, so a
+  // new transfer has to wake it. Only once a subscriber has installed the
+  // sampler (listeners + visibility wiring) — never from a bare speed report.
+  if (
+    samplerInstalled &&
+    !samplingActive &&
+    (!wasIdle || down > 0 || up > 0)
+  ) {
+    setSamplingActive(typeof document === "undefined" || !document.hidden);
+  }
 }
 
 // The 1 Hz sampler only produces samples while the window is visible
 // (a hidden tick used to bail out before appending). Pausing the
 // interval outright instead of leaving it alive to do nothing avoids a
 // wake-up every second for the whole app lifetime; hidden windows lose
-// nothing because they appended no samples anyway.
+// nothing because they appended no samples anyway. It also stops by itself
+// after a transfer goes idle (see `tick`) and wakes again on the next speed
+// report, so an idle app does zero periodic work.
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let samplingActive = false;
+let samplerInstalled = false;
 
 function setSamplingActive(active: boolean) {
   samplingActive = active;
@@ -152,13 +173,15 @@ function onVisibilityChange() {
 
 export function startBandwidthSampling() {
   hydrate();
-  if (typeof window === "undefined" || samplingActive) {
+  if (typeof window === "undefined") return;
+  if (samplerInstalled) {
     setSamplingActive(!document.hidden);
     return;
   }
   window.addEventListener("pagehide", persist);
   window.addEventListener("beforeunload", persist);
   document.addEventListener("visibilitychange", onVisibilityChange);
+  samplerInstalled = true;
   setSamplingActive(!document.hidden);
 }
 

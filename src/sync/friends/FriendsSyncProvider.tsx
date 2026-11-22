@@ -24,6 +24,8 @@ import {
 } from "react";
 
 import { useGames } from "../../context/GameContext";
+import { deferToIdle } from "../../utils/idle";
+import { createCommitCoalescer, type CommitCoalescer } from "../../utils/coalesce";
 import type {
   ChatEnvelopeDraft,
   FriendsSyncEngine,
@@ -31,6 +33,7 @@ import type {
   SharedGameStatInput,
 } from "./engine";
 import { toSharedGameInputs } from "./sharedGames";
+import { isSameFriendsSyncStatus } from "./statusEqual";
 
 export type FriendsSyncContextValue = {
   status: FriendsSyncStatus;
@@ -104,6 +107,8 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
+    let cancelIdle: (() => void) | null = null;
+    let commitStatus: CommitCoalescer<FriendsSyncStatus> | null = null;
 
     const boot = async () => {
       const [engine, storage] = await Promise.all([
@@ -113,8 +118,21 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
 
       engineRef.current = engine;
-      unsubscribe = engine.subscribeStatus(setStatus);
-      setStatus(engine.getStatus());
+
+      // The engine emits a fresh status object for every relay/presence/inbox
+      // transition — including ones that end in the same visible state. Coalesce
+      // to one commit per frame and drop structurally identical snapshots so a
+      // heartbeat storm can't re-render the whole friends subtree.
+      commitStatus = createCommitCoalescer<FriendsSyncStatus>(
+        (next) => {
+          setStatus((prev) =>
+            isSameFriendsSyncStatus(prev, next) ? prev : next,
+          );
+        },
+        {},
+      );
+      unsubscribe = engine.subscribeStatus((next) => commitStatus?.push(next));
+      commitStatus.push(engine.getStatus());
 
       // Registered before start() so the very first snapshot already carries
       // the library instead of an empty `games` block.
@@ -133,13 +151,23 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
       engine.start();
     };
 
-    void boot().catch(() => {
-      /* a failed chunk load must not break the app shell */
-    });
+    // Defer the whole boot (three dynamic chunks, the nostr-tools stack, a
+    // keychain read and the relay sockets) to the first idle slice. Nothing
+    // the shell paints needs it: the friends surfaces read the inert context
+    // until the engine reports its first status, and the demand-triggered
+    // pages load their own chunk. `deferToIdle` returns a cancel so a window
+    // that closes mid-boot never starts relays.
+    cancelIdle = deferToIdle(() => {
+      void boot().catch(() => {
+        /* a failed chunk load must not break the app shell */
+      });
+    }, 2500);
 
     return () => {
       cancelled = true;
+      cancelIdle?.();
       unsubscribe?.();
+      commitStatus?.cancel();
       const engine = engineRef.current;
       engineRef.current = null;
       if (engine) {

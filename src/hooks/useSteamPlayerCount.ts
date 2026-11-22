@@ -104,16 +104,29 @@ function handleFocus() {
   }
 }
 
+/**
+ * A window restored from minimize/tray never fired `focus` while hidden, so the
+ * badge could show a count from before the pause. Run the same stale-only pass
+ * when the document becomes visible — not a backlog replay: entries fresher than
+ * the cache TTL are skipped.
+ */
+function handleVisibilityChange() {
+  if (typeof document !== "undefined" && document.hidden) return;
+  handleFocus();
+}
+
 function ensureFocusListener() {
   if (focusBound || typeof window === "undefined") return;
   focusBound = true;
   window.addEventListener("focus", handleFocus);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
 }
 
 /** Detach the global focus listener once nobody needs player counts. */
 function stopFocusListenerIfIdle() {
   if (!focusBound || typeof window === "undefined") return;
   window.removeEventListener("focus", handleFocus);
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
   focusBound = false;
 }
 

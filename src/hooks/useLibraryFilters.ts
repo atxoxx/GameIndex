@@ -61,6 +61,12 @@ export function useLibraryFilters(games: Game[], options: UseLibraryFiltersOptio
   // cheap.
   const deferredFilters = useDeferredValue(filters);
 
+  // The library array also changes on every enrichment patch / size probe
+  // (hundreds per sync). Defer it for the narrowing+sorting derivation so a
+  // patch can't force a full re-filter inside the urgent render while the user
+  // is scrolling or typing; facets stay on the urgent array below.
+  const deferredGames = useDeferredValue(games);
+
   // Build unique, sorted facet lists from the source array so the drawer
   // only shows values that actually exist in the user's library.
   const availableGenres = useMemo(() => {
@@ -84,7 +90,7 @@ export function useLibraryFilters(games: Game[], options: UseLibraryFiltersOptio
   }, [games]);
 
   const filteredGames = useMemo(() => {
-    const narrowed = filterGames(games, deferredFilters);
+    const narrowed = filterGames(deferredGames, deferredFilters);
     const q = deferredFilters.search.trim();
     if (q) {
       const tokens = tokenizeSearchQuery(q);
@@ -125,7 +131,7 @@ export function useLibraryFilters(games: Game[], options: UseLibraryFiltersOptio
       return ranked;
     }
     return sortGames(narrowed, deferredFilters.sort, { completedAtOf });
-  }, [games, deferredFilters, completedAtOf]);
+  }, [deferredGames, deferredFilters, completedAtOf]);
 
   const hasFilters = useMemo(
     () => hasActiveFilters(deferredFilters),

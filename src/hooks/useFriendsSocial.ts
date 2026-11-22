@@ -74,6 +74,7 @@ import {
   peerPubkeyForThread,
 } from "../pages/friends/friendsSyncHelpers";
 import { countNewRemoteItems } from "./friendsUnseen";
+import { getStoreCoverBySlug } from "../utils/storeCoverCache";
 
 // ── Shared result types ──────────────────────────────────────────
 
@@ -1622,23 +1623,10 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
     return (session: GameSession): string | undefined => {
       const id = session.gameId;
       if (id.startsWith("store_")) {
-        const slug = id.slice("store_".length);
-        try {
-          const raw = localStorage.getItem("gamelib.store.cache");
-          if (raw) {
-            const storeCache = JSON.parse(raw);
-            const all = Object.values(storeCache?.categories || {}) as {
-              data?: { id: number | string; coverUrl?: string }[];
-            }[];
-            for (const entry of all) {
-              const found = (entry?.data || []).find((g) => String(g.id) === slug);
-              if (found?.coverUrl) return found.coverUrl;
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-        return undefined;
+        // Cached catalogue index: this callback runs once per session row, and
+        // it used to JSON.parse the whole store cache for every store session on
+        // every render (multi-MB parse per row while the profile scrolled).
+        return getStoreCoverBySlug(id.slice("store_".length));
       }
       return libMap.get(id);
     };

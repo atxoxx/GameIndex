@@ -12,6 +12,7 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "./GameContext";
 import { deferToIdle } from "../utils/idle";
+import { mapDbSessionsCached, type DbSessionRecord } from "./activitySessions";
 import {
   type GameSession,
   type SessionMetrics,
@@ -63,63 +64,9 @@ interface ActivityContextType {
 
 const ActivityContext = createPersistentContext<ActivityContextType | null>("__gamelib_activity_context__", null);
 
-// Shape of a `sessions` table row as returned by the backend. Mirrors
-// the Rust `db::sessions::SessionRecord` serde mapping.
-interface DbSessionRecord {
-  id: number;
-  gameId: string;
-  gameName?: string | null;
-  startedAt: number;
-  endedAt?: number | null;
-  elapsedSeconds?: number | null;
-  avgFps?: number | null;
-  avgCpu?: number | null;
-  avgGpu?: number | null;
-  avgRam?: number | null;
-  metricsJson?: string | null;
-}
+/** Stable empty list for games with no recorded sessions. */
+const EMPTY_SESSIONS: GameSession[] = [];
 
-// Map a SQLite session row to the frontend GameSession shape. Returns
-// null for sub-minute sessions, which the old JSON store also excluded
-// (recordSession dropped anything under 1 minute).
-function mapDbSession(r: DbSessionRecord): GameSession | null {
-  const elapsed = r.elapsedSeconds ?? 0;
-  if (elapsed < 60) return null;
-  const date = r.endedAt
-    ? new Date(r.endedAt).toISOString()
-    : new Date(r.startedAt).toISOString();
-  const durationMin = Math.round(elapsed / 60);
-  let metrics: SessionMetrics | undefined;
-  if (r.metricsJson) {
-    try {
-      metrics = sanitizeSessionMetrics(JSON.parse(r.metricsJson) as SessionMetrics);
-    } catch {
-      // Fall through to reconstructing from the average columns.
-    }
-  }
-  if (!metrics && r.avgFps != null) {
-    metrics = {
-      avgFps: r.avgFps,
-      avgCpuUsage: r.avgCpu ?? 0,
-      avgGpuUsage: r.avgGpu ?? 0,
-      avgRamUsage: r.avgRam ?? 0,
-      avgCpuTemp: 0,
-      avgGpuTemp: 0,
-      minFps: 0,
-      maxFps: 0,
-      resolution: "",
-      samples: [],
-    };
-  }
-  return {
-    id: String(r.id),
-    gameId: r.gameId,
-    gameName: r.gameName ?? "",
-    date,
-    durationMin,
-    metrics,
-  };
-}
 
 // Import one legacy GameSession (from the old sessions.json / localStorage
 // store) into the SQLite sessions table. Best-effort: a failure is logged
@@ -214,9 +161,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     const loadSessions = async () => {
       try {
         const records: DbSessionRecord[] = await invoke("get_sessions");
-        const mapped = records
-          .map(mapDbSession)
-          .filter((s): s is GameSession => s !== null);
+        const mapped = mapDbSessionsCached(records);
         if (mapped.length > 0) {
           setSessions(mapped);
           return;
@@ -251,9 +196,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem("gamelib-sessions");
         try {
           const records: DbSessionRecord[] = await invoke("get_sessions");
-          const mapped = records
-            .map(mapDbSession)
-            .filter((s): s is GameSession => s !== null);
+          const mapped = mapDbSessionsCached(records);
           setSessions(mapped);
         } catch {
           // Leave empty if the reload fails.
@@ -328,9 +271,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const reloadSessions = useCallback(async () => {
     try {
       const records: DbSessionRecord[] = await invoke("get_sessions");
-      const mapped = records
-        .map(mapDbSession)
-        .filter((s): s is GameSession => s !== null);
+      const mapped = mapDbSessionsCached(records);
       // Fresh rows are summaries — drop the hydration marks so any visible
       // chart re-fetches its samples against the new history.
       hydratedSamplesRef.current.clear();
@@ -478,9 +419,22 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     [reloadSessions]
   );
 
+  // One bucket per game id, built once per history change. Callers ask for a
+  // single game's sessions from a rail / tab, and a linear `sessions.filter`
+  // per request became O(games × sessions) on the game page.
+  const sessionsByGame = useMemo(() => {
+    const map = new Map<string, GameSession[]>();
+    for (const session of sessions) {
+      const bucket = map.get(session.gameId);
+      if (bucket) bucket.push(session);
+      else map.set(session.gameId, [session]);
+    }
+    return map;
+  }, [sessions]);
+
   const getGameSessions = useCallback(
-    (gameId: string) => sessions.filter((s) => s.gameId === gameId),
-    [sessions]
+    (gameId: string) => sessionsByGame.get(gameId) ?? EMPTY_SESSIONS,
+    [sessionsByGame]
   );
 
   const handleSetSelectedGpu = useCallback(
@@ -508,16 +462,49 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Compute aggregate stats
+  // Aggregate stats are recomputed only when the inputs actually change, and
+  // at most once per (sessions, games) pair. `computeStats` walks the history
+  // several times (top games, daily/weekly buckets, genres, platforms), and
+  // consumers call these during render — sometimes more than once per commit
+  // (e.g. the activity dashboard plus the scope ribbons).
+  const allStatsCacheRef = useRef<{
+    sessions: GameSession[];
+    games: Game[];
+    stats: ActivityStats;
+  } | null>(null);
   const getAllStats = useCallback((): ActivityStats => {
-    return computeStats(sessions, games);
+    const cached = allStatsCacheRef.current;
+    if (cached && cached.sessions === sessions && cached.games === games) {
+      return cached.stats;
+    }
+    const stats = computeStats(sessions, games);
+    allStatsCacheRef.current = { sessions, games, stats };
+    return stats;
   }, [sessions, games]);
 
+  // Per-game stats cache. Each entry is keyed by the same identities, so a
+  // re-render of several campaign rails over the same game reuses one result.
+  const gameStatsCacheRef = useRef(
+    new Map<string, { sessions: GameSession[]; games: Game[]; stats: ActivityStats }>(),
+  );
   const getGameStats = useCallback(
     (gameId: string): ActivityStats => {
-      return computeStats(sessions.filter((s) => s.gameId === gameId), games);
+      const cache = gameStatsCacheRef.current;
+      const entry = cache.get(gameId);
+      if (entry && entry.sessions === sessions && entry.games === games) {
+        return entry.stats;
+      }
+      const stats = computeStats(sessionsByGame.get(gameId) ?? EMPTY_SESSIONS, games);
+      cache.set(gameId, { sessions, games, stats });
+      // Bound the cache: one entry per game is small, but a long session with a
+      // huge library should not keep stats for games nobody asks about again.
+      if (cache.size > 64) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined && oldest !== gameId) cache.delete(oldest);
+      }
+      return stats;
     },
-    [sessions, games]
+    [sessions, games, sessionsByGame]
   );
 
   const contextValue = useMemo(() => ({
