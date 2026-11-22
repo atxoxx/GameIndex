@@ -949,9 +949,12 @@ export default function GamePage({ hideBackLink = false }: { hideBackLink?: bool
   const { setSelectedGameId } = useGames();
 
   useEffect(() => {
-    if (gameId) {
-      setSelectedGameId(gameId);
-    }
+    if (!gameId) return;
+    setSelectedGameId(gameId);
+    // The context uses this as "the game page currently on screen" so the
+    // detail cache never evicts it. Clear it when the page closes, otherwise a
+    // single stale id would stay pinned for the rest of the session.
+    return () => setSelectedGameId(null);
   }, [gameId, setSelectedGameId]);
 
   // Narrow per-game subscription: the page (and its whole detail subtree)

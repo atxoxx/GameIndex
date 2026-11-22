@@ -203,6 +203,41 @@ describe("useEnrich concurrent edits", () => {
     expect(savedGame.bannerUrl).toBe("");
   });
 
+  it("never patches heavy media to undefined when the full record is unavailable", async () => {
+    // A summary row (or a failed detail read) has no screenshots/videos. The
+    // enrichment patch must leave those fields alone, not spread an explicit
+    // `undefined` over the live record (which unmounts the media section).
+    const summary = makeGame({ screenshots: undefined, videos: undefined });
+    const gamesRef = { current: [summary] };
+    const updateGame = vi.fn();
+
+    mockedInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "search_game_metadata") {
+        return Promise.resolve([
+          makeMeta({ icon: null, cover: null, hero: null, banner: null, logo: null }),
+        ]);
+      }
+      return Promise.resolve(null);
+    });
+
+    const loadGameDetail = vi.fn().mockResolvedValue(null);
+    const { result } = renderHook(() =>
+      useEnrich({ gamesRef, updateGame, loadGameDetail })
+    );
+
+    await act(async () => {
+      await result.current.enrichGameMetadata("g", "G");
+    });
+
+    expect(updateGame).toHaveBeenCalled();
+    const calls = updateGame.mock.calls;
+    const patch = calls[calls.length - 1]?.[1] as Partial<Game>;
+    expect(patch).not.toHaveProperty("screenshots");
+    expect(patch).not.toHaveProperty("videos");
+    // Existing fields are still only filled when empty.
+    expect(patch.description).toBe("Old description");
+  });
+
   it("persists HowLongToBeat stats through patch_game without a full-row write", async () => {
     const game = makeGame({ timeToBeat: undefined });
     const gamesRef = { current: [game] };

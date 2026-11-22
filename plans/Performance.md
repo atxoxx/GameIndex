@@ -359,6 +359,19 @@ Verified: `tsc --noEmit`, `eslint src --max-warnings 0` (incl. CSS),
 browser-build smoke test of the shell, Settings → Downloads and the command
 palette.
 
+Follow-up fix (2026-11-22, game page): removed the library-wide metadata
+sweep that ran after every hydration. It re-searched already-enriched rows and
+its per-game `loadGameDetail` calls pushed the open game out of the 16-entry
+LRU detail cache, stripping its screenshots/videos a few seconds after the page
+opened (and producing hundreds of full-library state updates while the user was
+scrolling). Detail eviction now pins `selectedGameId`, enrichment patches drop
+`undefined` keys, and HLTB is attempted once per game per session. Enrichment
+now happens only on add/import, game-page open, or the manual Library health
+action. Regression tests cover both the no-sweep rule and media residency.
+
+Verified: `tsc --noEmit`, `eslint` on the touched files, `vitest run`
+(2 915 passed / 1 skipped), `npm run build`, `check-bundle` OK.
+
 ## 7. Appendix — verified evidence from today's code
 
 - `dist/assets` (build 2026-09-03): entry `index-*.js` = 835 528 B; `react-vendor` 192 520 B; `hls` 590 649 B (lazy); locales ru 443 978 / fr 350 351 / es 341 587 / de 341 331 / zh-CN 312 823 B (dynamic).

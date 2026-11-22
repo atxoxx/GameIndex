@@ -19,6 +19,14 @@ export const NO_IGDB_MATCH_SOURCE = "Steam (no IGDB match)";
 
 const MAX_ENRICH_ATTEMPTS = 2;
 const enrichAttemptsThisSession = new Map<string, number>();
+/**
+ * Game ids whose HowLongToBeat stats were already requested this session.
+ *
+ * A game with no HLTB record otherwise retried the lookup on every game-page
+ * open, which looked like "metadata is searched every time". One attempt per
+ * session is enough; a later launch retries once.
+ */
+const hltbAttemptsThisSession = new Set<string>();
 
 /**
  * True when the stored IGDB URL names a different game from the row.
@@ -87,6 +95,22 @@ export function gameNeedsEnrichment(game: Game): boolean {
  * one is treated as empty and replaced on the next enrichment.
  */
 const isFrontendUsableImage = isUsableImageUrl;
+
+/**
+ * Drop `undefined` entries from a patch before it is spread over the live
+ * record.
+ *
+ * `updateGame` replaces every key it receives, so an explicit `undefined`
+ * (for example `screenshots` when the full record could not be loaded) erases
+ * the field instead of leaving it alone. Enrichment only fills empty fields,
+ * so "no value" must mean "no change".
+ */
+function definedOnly(patch: Partial<Game>): Partial<Game> {
+  for (const key of Object.keys(patch) as Array<keyof Game>) {
+    if (patch[key] === undefined) delete patch[key];
+  }
+  return patch;
+}
 
 /** Discord's large/small image must be a public https URL; data: URIs are skipped. */
 function discordAsset(url: string | undefined | null): string | undefined {
@@ -323,13 +347,13 @@ export function useEnrich(options: {
         // A download may take seconds; re-read once more so a concurrent edit
         // is not overwritten.
         latest = gamesRef.current.find((g) => g.id === gameId) ?? latest;
-        const noMatchPatch: Partial<Game> = {
+        const noMatchPatch: Partial<Game> = definedOnly({
           metadataSource: latest.metadataSource ?? NO_IGDB_MATCH_SOURCE,
           steamAppId: resolvedSteamAppId,
           ...(mergedGenres.length > 0 ? { genres: mergedGenres } : {}),
           ...(timeToBeat ? { timeToBeat } : {}),
           ...artPatch,
-        };
+        });
         updateGame(gameId, noMatchPatch);
         invoke("save_game", { game: { ...latest, ...noMatchPatch } }).catch((err) =>
           console.warn(`Immediate persist (no-match) failed for ${gameName}:`, err)
@@ -497,7 +521,7 @@ export function useEnrich(options: {
         steamTags
       );
 
-      const enrichPatch: Partial<Game> = {
+      const enrichPatch: Partial<Game> = definedOnly({
         // `mergeGameRecords` ignores undefined, so clearing a bad appid needs
         // an explicit falsy value rather than leaving the field out.
         steamAppId: replaceArtwork ? (resolvedSteamAppId ?? 0) : resolvedSteamAppId,
@@ -560,7 +584,7 @@ export function useEnrich(options: {
         // explicit override. A bare `undefined` here would clobber an
         // existing value once the patch is spread over `latest`.
         ...(latest.isVr == null && meta.isVr != null ? { isVr: meta.isVr } : {}),
-      };
+      });
 
       updateGame(gameId, enrichPatch);
       invoke("save_game", { game: { ...latest, ...enrichPatch } }).catch((err) =>
@@ -591,6 +615,10 @@ export function useEnrich(options: {
    *  still carry legacy IGDB time-to-beat values or none at all. */
   const fetchGameHltb = useCallback(
     async (gameId: string, gameName: string) => {
+      // One request per game per session. A game with no HLTB record would
+      // otherwise re-run the lookup every time its page opens.
+      if (hltbAttemptsThisSession.has(gameId)) return;
+      hltbAttemptsThisSession.add(gameId);
       const full = await loadGameDetail(gameId);
       const current = full ?? gamesRef.current.find((g) => g.id === gameId);
       if (!current) return;

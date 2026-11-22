@@ -93,10 +93,22 @@ let metadataError: Error | null = null;
 let launchHandler: () => Promise<unknown> = () => Promise.resolve("session-1");
 
 function installInvokeMock() {
-  mockedInvoke.mockImplementation((command: string) => {
+  mockedInvoke.mockImplementation((command: string, args?: unknown) => {
     switch (command) {
       case "load_games_summary":
         return Promise.resolve(loadedGames);
+      case "get_game_detail": {
+        const id = (args as { id?: string } | undefined)?.id;
+        const base = loadedGames.find((game) => game.id === id);
+        return Promise.resolve(
+          base
+            ? {
+                ...base,
+                screenshots: [`https://example.test/shot-${id}.png`],
+              }
+            : null,
+        );
+      }
       case "launch_game":
         return launchHandler();
       case "search_game_metadata":
@@ -174,6 +186,24 @@ function ActionsProbe({ stats }: { stats: ActionsProbeStats }) {
 function LibraryProbe() {
   const { games } = useGames();
   return <span data-testid="desc-a">{games.find((g) => g.id === "game-a")?.description ?? ""}</span>;
+}
+
+function DetailCacheProbe({ ids }: { ids: string[] }) {
+  const { games, setSelectedGameId, loadGameDetail } = useGames();
+  const shot = games.find((g) => g.id === "game-a")?.screenshots?.[0] ?? "none";
+  return (
+    <div>
+      <span data-testid="detail-shot">{shot}</span>
+      <button onClick={() => setSelectedGameId("game-a")}>select-a</button>
+      <button
+        onClick={() => {
+          void Promise.all(ids.map((id) => loadGameDetail(id)));
+        }}
+      >
+        load-all
+      </button>
+    </div>
+  );
 }
 
 describe("GameProvider launch flow", () => {
@@ -488,5 +518,67 @@ describe("useGameActions stability", () => {
     // …while the action-only consumer neither re-rendered nor got a new value.
     expect(stats.renders).toBe(rendersAfterMount);
     expect(stats.latest).toBe(initialActions);
+  });
+});
+
+describe("detail cache residency", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    localStorage.setItem(SPLASH_KEY, "false");
+    loadedGames = [];
+    metadataResults = [];
+    metadataError = null;
+    launchHandler = () => Promise.resolve("session-1");
+    showToastMock.mockReset();
+    splashMock.open.mockReset();
+    splashMock.updateStatus.mockReset();
+    enrichAttemptsThisSession.clear();
+    mockedInvoke.mockReset();
+    installInvokeMock();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("does not sweep metadata for the whole library on hydration", async () => {
+    loadedGames = [makeGame({ description: "", genres: [], similarGames: [] })];
+
+    render(
+      <GameProvider>
+        <LibraryProbe />
+      </GameProvider>,
+    );
+    // Long enough to cover the old launch-time enrichment queue (and its
+    // first network request) if it came back.
+    await flush(1_000);
+
+    const searches = mockedInvoke.mock.calls.filter(
+      ([command]) => command === "search_game_metadata",
+    );
+    expect(searches).toHaveLength(0);
+  });
+
+  it("keeps the open game's screenshots when other details load past the cache cap", async () => {
+    const ids = ["game-a", ...Array.from({ length: 17 }, (_, index) => `game-${index + 1}`)];
+    loadedGames = ids.map((id) => makeGame({ id, name: id }));
+
+    render(
+      <GameProvider>
+        <DetailCacheProbe ids={ids} />
+      </GameProvider>,
+    );
+    await flush();
+
+    fireEvent.click(screen.getByText("select-a"));
+    await flush();
+    fireEvent.click(screen.getByText("load-all"));
+    await flush(100);
+
+    // 18 detail loads against a 16-entry cache: the selected game must not be
+    // the one evicted, or its media section would vanish while it is open.
+    expect(screen.getByTestId("detail-shot")).toHaveTextContent("shot-game-a.png");
   });
 });

@@ -26,7 +26,7 @@ import { usePersistence } from "./game/usePersistence";
 import { useWatcherIndex } from "./game/useWatcherIndex";
 import { useSessions } from "./game/useSessions";
 import { useLaunch } from "./game/useLaunch";
-import { useEnrich, gameNeedsEnrichment } from "./game/useEnrich";
+import { useEnrich } from "./game/useEnrich";
 import { useStoreInstallEvents } from "./game/useStoreInstallEvents";
 import { deduplicateAndMergeTags } from "../utils/genreTags";
 import { normalizeGameArtworkUrls } from "../utils/artworkUrl";
@@ -264,6 +264,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // merge-safe `patch_game` so a light mutation can't clear heavy columns.
   const detailLoadedIdsRef = useRef<Map<string, true>>(new Map());
 
+  // The game page currently on screen. Eviction must never strip the record
+  // the user is looking at: doing so removes its screenshots/videos from the
+  // live object and the media section unmounts seconds after opening (the
+  // detail cache is LRU, and a background detail load can pass it while the
+  // page is open).
+  const selectedGameIdRef = useRef<string | null>(selectedGameId);
+  selectedGameIdRef.current = selectedGameId;
+
   // Mark a game's detail as resident, refreshing its recency. Once the cache
   // exceeds the cap the least-recently-used record has its heavy arrays
   // dropped from `games`; `patch_game` ignores heavy keys, so the DB row is
@@ -272,10 +280,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (keepId?: string) => {
       const map = detailLoadedIdsRef.current;
       if (map.size <= DETAIL_CACHE_MAX) return;
+      const pinned = new Set(
+        [keepId, selectedGameIdRef.current].filter((id): id is string => !!id)
+      );
       const evicted: string[] = [];
       while (map.size > DETAIL_CACHE_MAX) {
-        const oldest = map.keys().next().value;
-        if (oldest === undefined || oldest === keepId) break;
+        let oldest: string | undefined;
+        for (const id of map.keys()) {
+          if (!pinned.has(id)) {
+            oldest = id;
+            break;
+          }
+        }
+        if (oldest === undefined) break;
         map.delete(oldest);
         evicted.push(oldest);
       }
@@ -604,35 +621,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   // On initial library load, auto-enrich any games that are missing metadata or tags/relations
-  useEffect(() => {
-    if (!gamesHydrated || games.length === 0) return;
-
-    const run = () => {
-      const needy = games.filter(gameNeedsEnrichment);
-      if (needy.length > 0) {
-        enqueueEnrichBatch(
-          needy.map((g) => ({ id: g.id, name: g.name, steamAppId: g.steamAppId }))
-        );
-      }
-    };
-
-    // Launching to the tray keeps the window hidden. Hold the library-wide
-    // enrichment storm (network calls, artwork downloads, full-row DB
-    // writes) until the user actually looks at the app instead of spending
-    // it against a window nobody can see.
-    if (document.hidden) {
-      const onVisible = () => {
-        if (document.hidden) return;
-        document.removeEventListener("visibilitychange", onVisible);
-        run();
-      };
-      document.addEventListener("visibilitychange", onVisible);
-      return () => document.removeEventListener("visibilitychange", onVisible);
-    }
-
-    run();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gamesHydrated]);
+  //
+  // Deliberately NOT run here. A library-wide sweep searched metadata for every
+  // row that looked incomplete on every launch: it re-hit IGDB/HLTB for games
+  // that had already been enriched but lack optional relations, and each item
+  // loads its full detail record, which evicts the open game page's media after
+  // ~16 rows (the "screenshots vanish after a few seconds" bug). The queue also
+  // produced hundreds of full-library state updates while the user was already
+  // scrolling the game page.
+  //
+  // Enrichment now runs only where it is needed:
+  //  - `addGame` / `addGames` / store-sync imports enqueue new rows;
+  //  - the game page enriches the title it opens (once metadata is present it
+  //    is not searched again);
+  //  - Library health offers a manual "fetch missing metadata" action.
 
   const addGame = useCallback((game: Game) => {
     const id = game.id || generateId();

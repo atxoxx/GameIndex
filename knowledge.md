@@ -176,6 +176,16 @@ the initial boot mirror may be deferred.
 - Memoised long-list rows may ignore callback identity only when the callbacks
   read mutable state through refs or use functional updates. State-reading
   handlers must be stabilised at the source, or included in the comparator.
+- **Game detail residency**: the in-memory detail cache is LRU
+  (`DETAIL_CACHE_MAX`) and eviction strips `screenshots`, `videos`, `releases`,
+  reviews and similar games. It must never evict the game currently on screen
+  (`selectedGameId`, set/cleared by the game page), or the media section
+  unmounts while the page is open. Enrichment patches must drop `undefined`
+  keys instead of spreading them over the live record, and library-wide
+  metadata enrichment must **not** run on hydration: it re-searched rows that
+  were already enriched and its per-game detail loads pushed the open page out
+  of the cache. Enrich on add/import, on opening a game page, or from the
+  Library health action.
 
 ### State and storage
 
