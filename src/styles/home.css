@@ -24,7 +24,9 @@
   box-shadow: var(--elevation-3);
   padding: clamp(20px, 2.8vw, 36px) clamp(24px, 4vw, 52px);
   isolation: isolate;
-  animation: homeHeroIn 500ms var(--ease-enter) both;
+  /* Was 500ms; the hero is the first thing a navigation paints, so it now
+     settles within the same reveal budget as the rest of the route. */
+  animation: homeHeroIn var(--duration-reveal, 200ms) var(--ease-enter) both;
 }
 
 @keyframes homeHeroIn {

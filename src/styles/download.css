@@ -19,7 +19,9 @@
   justify-content: center;
   z-index: var(--z-modal);
   padding: var(--space-md);
-  animation: blurIn 220ms var(--ease-out) both;
+  /* Fade only on the full-screen scrim; the static backdrop blur stays.
+     See the note on `.modal-backdrop` in styles/modals.css. */
+  animation: fadeIn var(--duration-normal) var(--ease-out) backwards;
 }
 
 .dl-modal {

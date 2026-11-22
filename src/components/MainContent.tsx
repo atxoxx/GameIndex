@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Outlet, useLocation, useNavigationType } from "react-router-dom";
 import ErrorBoundary from "./ErrorBoundary";
+import AsyncSurface from "./AsyncSurface";
+import PageLoadingFallback from "./PageLoadingFallback";
 import { recordBreadcrumb } from "../utils/crashReporter";
 
 /**
@@ -14,13 +16,14 @@ import { recordBreadcrumb } from "../utils/crashReporter";
  * deceptively bad failure mode that has caused the "Store page goes
  * blank" symptom more than once.
  *
- * Keying `<Outlet />` on `location.pathname` is what keeps the
+ * Keying the route stage on `location.pathname` is what keeps the
  * boundary useful across navigation. Without a key the `<Outlet />`
  * element identity stays the same on every route change so React
  * keeps the boundary instance alive - and its `state.error` - even
- * when the user navigates away from the crashed page. The key
- * forces a fresh `<Outlet />` (and boundary) on each pathname so
- * state always starts at `error: null`.
+ * when the user navigates away from the crashed page. The key forces
+ * a fresh stage (and boundary, and page subtree) on each pathname so
+ * state always starts at `error: null`. The same keyed stage carries
+ * the app's single route-transition fade (see `styles/page.css`).
  *
  * See `./ErrorBoundary.tsx` for the comprehensive rationale.
  */
@@ -176,9 +179,29 @@ export default function MainContent() {
 
   return (
     <main className="main-content">
-      <ErrorBoundary key={location.pathname}>
-        <Outlet />
-      </ErrorBoundary>
+      {/* One route transition for the whole app. The wrapper is keyed on the
+          pathname (the same key the boundary resets on) so every navigation
+          mounts a fresh stage and plays the single `.route-stage` fade from
+          `styles/page.css` — pages no longer animate themselves in on top of
+          it. Query-string updates (filters, search, the selected detail tab)
+          keep the same key, so in-page state changes never re-fade.
+
+          The fade is opacity-only and `backwards`-filled: it cannot delay the
+          navigation commit, cannot become the containing block for a page's
+          fixed chrome, and degrades to "fully visible" when paused or under
+          `prefers-reduced-motion`. Scroll restoration is untouched — the
+          reset below still runs in a layout effect before this stage paints. */}
+      <div className="route-stage" key={location.pathname}>
+        <ErrorBoundary key={location.pathname}>
+          {/* The routed page is a lazy chunk. AsyncSurface is the last line
+              of defence against a chunk that never resolves: after the cap
+              the skeleton becomes a retry/reload panel, so a dead import can
+              no longer leave the user looking at a frozen page skeleton. */}
+          <AsyncSurface fallback={<PageLoadingFallback />}>
+            <Outlet />
+          </AsyncSurface>
+        </ErrorBoundary>
+      </div>
     </main>
   );
 }

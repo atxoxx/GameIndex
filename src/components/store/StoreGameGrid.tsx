@@ -636,7 +636,11 @@ export default function StoreGameGrid({
               style={
                 virtual || isAppended
                   ? undefined
-                  : { animationDelay: `${globalIndex * 20}ms` }
+                  : // Cap the cascade: a 24-card first screen used to leave the
+                    // last card invisible for ~0.5s (index × 20ms + 420ms).
+                    // 24ms steps (--stagger-step) held to 7 steps keep the
+                    // calm sweep without holding content back.
+                    { animationDelay: `${Math.min(globalIndex, 7) * 24}ms` }
               }
             >
               <StoreGameCard

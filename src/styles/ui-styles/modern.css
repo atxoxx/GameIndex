@@ -506,10 +506,12 @@
   [data-ui-style="modern"] .ui-btn--primary::after {
     content: "" !important;
     position: absolute !important;
-    top: 0 !important; bottom: 0 !important; left: -50% !important;
+    top: 0 !important; bottom: 0 !important; left: 0 !important;
     width: 38% !important;
     background: linear-gradient(105deg, transparent 0%, color-mix(in srgb, var(--color-accent-contrast) 16%, transparent) 50%, transparent 100%) !important;
-    transform: skewX(-18deg) !important;
+    /* Sweep via transform (no layout); -132% matches the old left:-50%
+       start for the 38%-wide band. */
+    transform: translateX(-132%) skewX(-18deg) !important;
     opacity: 0 !important;
     pointer-events: none !important;
   }
@@ -517,8 +519,8 @@
     animation: fluentSweep 0.7s var(--ease-standard) 1 !important;
   }
   @keyframes fluentSweep {
-    from { left: -50%; opacity: 1; }
-    to { left: 135%; opacity: 0; }
+    from { transform: translateX(-132%) skewX(-18deg); opacity: 1; }
+    to   { transform: translateX(355%) skewX(-18deg); opacity: 0; }
   }
 }
 @media (prefers-reduced-motion: reduce) {

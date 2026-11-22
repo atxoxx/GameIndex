@@ -22,7 +22,11 @@
    ──────────────────────────────────────────────────────────────────── */
 
 .lib-rail {
-  animation: libRailIn 520ms cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards;
+  /* 520ms + 120ms delay left the rail invisible for ~0.6s after mount.
+     A single reveal-length lift still settles it into place while the
+     first covers decode; the per-card `.stagger-*` cascade supplies the
+     rest. */
+  animation: libRailIn var(--duration-reveal, 200ms) var(--ease-out) backwards;
 }
 
 @keyframes libRailIn {

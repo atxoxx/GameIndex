@@ -28,15 +28,9 @@
   margin: 0 auto;
   padding: var(--space-xl) var(--space-xl) var(--space-4xl);
   box-sizing: border-box;
-  /* Opacity only. A transform here — even a filled translateY(0) — becomes the
-     containing block for the fixed .docs-top button and pins it to the bottom
-     of the page instead of the viewport. */
-  animation: docsFade var(--duration-normal) var(--ease-standard) both;
-}
-
-@keyframes docsFade {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+  /* Entrance motion comes from the shared `.route-stage` fade. (This root
+     must stay transform-free for the fixed .docs-top button, which the
+     opacity-only route fade preserves.) */
 }
 
 /* ── Hero Section ────────────────────────────────────────────────────────── */

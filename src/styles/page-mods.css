@@ -45,11 +45,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 100%;
-  animation: pageIn var(--duration-normal) var(--ease-out) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mods-page { animation: none; }
+  /* Entrance motion comes from the shared `.route-stage` fade. */
 }
 
 .mods-page-split {

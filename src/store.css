@@ -842,7 +842,7 @@
    delay is set inline (capped) so the grid populates with a calm
    cascade rather than a single dump. */
 .store-game-cell {
-  animation: storeCellIn 420ms var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: storeCellIn var(--duration-reveal, 200ms) var(--ease-enter, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
 }
 
 @keyframes storeCellIn {
@@ -853,6 +853,15 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+/* The per-card delay is set inline by StoreGameGrid; strip it under reduced
+   motion so a cell never waits (global reduced-motion rules shorten the
+   duration but leave delays alone). */
+@media (prefers-reduced-motion: reduce) {
+  .store-game-cell {
+    animation-delay: 0ms !important;
   }
 }
 

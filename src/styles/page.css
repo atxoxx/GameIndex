@@ -5,12 +5,57 @@
    page root and <PageHeader /> for the title block.
    ============================================================================ */
 
+/* ── Route transition ─────────────────────────────────────────────────────
+   ONE entrance for every routed page. `<MainContent>` wraps `<Outlet />`
+   in `<div class="route-stage" key={pathname}>`, so a navigation that
+   mounts the page fades it in exactly once — instead of the old mix of
+   `.page`, `.library-page`, `.ports-page`, … each animating themselves
+   and compounding with whichever wrapper happened to win the cascade.
+
+   Deliberate choices:
+   - Opacity only. A `transform` on the route wrapper would become the
+     containing block for `position: fixed` page chrome (library bulk bar,
+     store compare tray, lightboxes) for the length of the animation and
+     visibly misplace it. Opacity is also the cheapest compositor-only
+     property, so the fade can never delay a navigation frame.
+   - No exit animation. Holding the outgoing page on screen delays the new
+     one, which is exactly the navigation latency this pass removes.
+   - `backwards` fill, not `both`, and no base `opacity: 0`: if the
+     animation is paused (the hidden-window workaround in `index.css`) or
+     stripped by `prefers-reduced-motion`, the page is still visible at
+     its natural opacity. Nothing can get stuck transparent.
+   - Keyed on pathname only, matching the ErrorBoundary reset: filtering,
+     search and detail-tab query updates are in-page state and must not
+     re-fade the page.
+   - Plain CSS, not `document.startViewTransition`. A view transition has
+     to snapshot the old DOM synchronously inside the router's commit
+     (`flushSync`), which is exactly the main-thread work that makes a
+     navigation feel slow; it also needs the outgoing page frozen for its
+     duration. A keyed CSS fade gives the same perceived swap with no
+     commit hazard and nothing held back. */
+.route-stage {
+  animation: routeEnter var(--duration-route, 140ms) var(--ease-out, ease-out) backwards;
+}
+
+@keyframes routeEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-stage {
+    animation: none;
+  }
+}
+
 /* ── Page shell ───────────────────────────────────────────────────────────
-   Every page root gets a consistent rhythm + a signature soft-rise
-   entrance (8px blur-lift, instant layout — this animates on the
-   compositor so it never triggers a reflow). Pages that don't use
-   `.page` get their own entrance keyframes, but this is the canonical
-   one-off wrapper. */
+   Every page root gets a consistent rhythm. Entrance motion comes from the
+   single `.route-stage` fade above — a page must never animate itself in
+   again or the two fades compound. */
 .page {
   display: flex;
   flex-direction: column;
@@ -19,10 +64,11 @@
   max-width: var(--content-max, 1720px);
   margin-inline: auto;
   padding: var(--page-padding, var(--space-xl) var(--space-2xl) var(--space-3xl));
-  animation: pageIn var(--duration-normal) var(--ease-out) both;
   box-sizing: border-box;
 }
 
+/* Kept for the `.page-enter` / `.animate-page-in` utilities (Big Screen and
+   non-routed surfaces), which cannot use the route wrapper. */
 @keyframes pageIn {
   from {
     opacity: 0;
@@ -31,12 +77,6 @@
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page {
-    animation: none;
   }
 }
 
@@ -145,8 +185,14 @@
    thrashing or rasterizer stall. */
 .fade-up {
   opacity: 0;
-  animation: fadeUp var(--duration-slow) var(--ease-out) both;
+  animation: fadeUp var(--duration-reveal, 200ms) var(--ease-out) both;
   animation-delay: var(--d, 0ms);
+  /* Cap inline stagger delays (hero copy, spotlight, actions). A 300ms+
+     delay left the element invisible for half a second after the page had
+     already swapped in; the cascade still reads, it just finishes sooner.
+     The first declaration is the fallback for engines without time-valued
+     `min()`. */
+  animation-delay: min(var(--d, 0ms), 120ms);
 }
 
 @keyframes fadeUp {

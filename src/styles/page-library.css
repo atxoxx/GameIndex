@@ -16,18 +16,9 @@
 
 .library-page {
   gap: var(--space-md);
-  animation: libraryPageIn 320ms var(--ease-enter);
-}
-
-@keyframes libraryPageIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  /* Entrance motion comes from the shared `.route-stage` fade in
+     styles/page.css; the old `libraryPageIn` here played a second,
+     longer fade on top of it. */
 }
 
 @keyframes runningDotPulse {

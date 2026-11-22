@@ -13,11 +13,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 100%;
-  animation: pageIn var(--duration-normal) var(--ease-out) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .emulators-page { animation: none; }
+  /* Entrance motion comes from the shared `.route-stage` fade. */
 }
 
 .emulators-page .page-header {

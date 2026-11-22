@@ -232,7 +232,8 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-md);
-  animation: blurIn 220ms var(--ease-out) both;
+  /* Fade only on the full-screen scrim (see styles/modals.css). */
+  animation: fadeIn var(--duration-normal) var(--ease-out) backwards;
 }
 
 .store-surprise-modal {
@@ -246,7 +247,7 @@
   border-radius: var(--radius-xl);
   box-shadow: inset 0 1px 0 var(--color-border-highlight), var(--elevation-4);
   overflow: hidden;
-  animation: blurIn 220ms var(--ease-out) both;
+  animation: modal-in var(--duration-normal) var(--ease-out) backwards;
 }
 
 .store-surprise-modal-header {
@@ -2778,7 +2779,9 @@
   z-index: 36;
   pointer-events: none;
   margin-bottom: calc(-1 * var(--space-lg));
-  will-change: transform;
+  /* No `will-change` here: this box has no transform of its own, and a
+     permanent layer hint on an always-mounted, zero-height sticky slot
+     pinned GPU memory on every store visit for no frame win. */
 }
 
 .store-hero-banner {
@@ -3744,7 +3747,9 @@
   position: sticky;
   top: var(--space-sm);
   z-index: 30;
-  will-change: transform;
+  /* Sticky positioning already gets its own compositor treatment; the old
+     `will-change: transform` only pinned an extra layer for the whole
+     catalogue column's toolbar on every store navigation. */
 }
 
 .store-page--hero-collapsed .ui-item-storeToolbar {

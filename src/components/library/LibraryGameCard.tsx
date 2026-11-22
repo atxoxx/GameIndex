@@ -6,6 +6,7 @@ import { useGameCardActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useCardDisplaySettings } from "../../context/SettingsContext";
 import { useGameCardArt } from "../../hooks/useGameCardArt";
+import { useProgressiveImage } from "../../hooks/useProgressiveImages";
 import { useSharedViewportVisibility } from "../../hooks/useSharedViewportVisibility";
 import { useSharedScroll } from "../../hooks/useSharedScroll";
 import { ArtworkImage } from "../ui/ArtworkImage";
@@ -99,6 +100,11 @@ function LibraryGameCardBase({
     isListOrSmall: isList,
   });
 
+  // List rows render a plain <img>; give it the same async decode hint and
+  // compositor-only reveal the store's cover hook uses. (Grid covers go
+  // through ArtworkImage, whose shared observer already owns their load.)
+  const [, listArtRef] = useProgressiveImage(displayUrl);
+
   const canAutoFetchCover = !game.coverArtUrl && !!game.name;
 
   // One shared observer for every mounted card (see the hook) instead of an
@@ -170,6 +176,7 @@ function LibraryGameCardBase({
           )}
           {displayUrl ? (
             <img
+              ref={listArtRef}
               src={displayUrl}
               alt={displayName}
               loading="lazy"

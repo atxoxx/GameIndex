@@ -1598,7 +1598,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2xl);
-  animation: importMenuIn var(--duration-normal) var(--ease-enter);
+  /* Entrance motion comes from the shared `.route-stage` fade. */
 }
 
 /* Summary stat grid */
@@ -1805,6 +1805,10 @@
   padding: var(--space-md) var(--space-lg);
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+  /* Off-screen list rows skip layout/paint. The achievements page list is
+     not windowed and nothing reads its row geometry from JS. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }
 
 .achievements-game-row:hover {

@@ -12,7 +12,10 @@
   align-items: center;
   justify-content: center;
   z-index: var(--z-modal);
-  animation: blurIn 220ms var(--ease-out) both;
+  /* Full-screen scrim: fade only. Animating a blur filter over the whole
+     viewport repaints every frame on the largest surface in the app; the
+     static `backdrop-filter` above already supplies the frosted look. */
+  animation: fadeIn var(--duration-normal) var(--ease-out) backwards;
   padding: var(--space-md);
 }
 
@@ -36,7 +39,11 @@
   max-width: min(94vw, 1100px);
   max-height: min(90vh, 840px);
   max-height: min(90dvh, 840px);
-  animation: blurIn 200ms var(--ease-out) both;
+  /* Fade + a whisper of scale instead of animating a blur filter over a
+     panel up to 1100×840 — same focus-pull read, no per-frame repaint.
+     `backwards` (not `both`) so the settled panel carries no transform and
+     cannot become the containing block for anything fixed inside it. */
+  animation: modal-in var(--duration-normal) var(--ease-out) backwards;
 }
 
 @keyframes modal-in {

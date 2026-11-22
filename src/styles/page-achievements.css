@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: var(--space-xl);
   padding-bottom: var(--space-3xl);
-  animation: importMenuIn var(--duration-normal) var(--ease-enter);
+  /* Entrance motion comes from the shared `.route-stage` fade. */
 }
 
 /* Hero Panel & Gamerscore Banner */
@@ -795,6 +795,11 @@
     box-shadow var(--duration-normal) var(--ease-standard),
     border-color var(--duration-normal) var(--ease-standard);
   position: relative;
+  /* The page grid is not virtualised; skip layout/paint for cards below the
+     fold while keeping a stable scroll height. Nothing measures these boxes
+     in JS (unlike the library/store virtual grids), so this is safe here. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 250px;
 }
 
 .ach-game-card:hover {

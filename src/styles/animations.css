@@ -43,18 +43,19 @@
   to   { opacity: 1; transform: scale(1); }
 }
 
-/* Rise — the signature page-load gesture: a soft blur clears as the
-   element settles into place. Reads premium without being loud. */
+/* Rise — the signature page-load gesture: a soft lift with a short fade.
+   It used to animate `filter: blur(6px) → 0`, which repaints the whole
+   element on every frame; the lift alone reads the same once the element
+   is in place, and stays on the compositor. (Static blur is unaffected;
+   only the animated filter is gone.) */
 @keyframes rise {
   from {
     opacity: 0;
     transform: translateY(14px);
-    filter: blur(6px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 
@@ -155,7 +156,13 @@
    is a Big Screen utility and Big Screen always mounts under the shell.
    Both animate on the compositor and honour prefers-reduced-motion globally. */
 .page-enter { animation: pageIn var(--duration-normal) var(--ease-out) both; }
-.fade-up { opacity: 0; animation: fadeUp var(--duration-slow) var(--ease-out) both; animation-delay: var(--d, 0ms); }
+.fade-up {
+  opacity: 0;
+  animation: fadeUp var(--duration-reveal, 200ms) var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+  /* Keep cascades short; see the note in styles/page.css. */
+  animation-delay: min(var(--d, 0ms), 120ms);
+}
 
 /* ── Utility Classes ────────────────────────────────────────────────── */
 
@@ -178,20 +185,24 @@
 .animate-glow-pulse   { animation: glowPulse 2.4s var(--ease-in-out) infinite; }
 .animate-running-pulse { animation: runningStatusPulse 1.8s var(--ease-in-out) infinite; }
 
-/* ── Staggered Animation Delays (for lists / grids) ─────────────────── */
+/* ── Staggered Animation Delays (for lists / grids) ───────────────────
+   A 24ms step (was `--duration-fast` = 120ms): the old scale put the 8th
+   rail card 960ms behind the first, so a freshly mounted list was visibly
+   empty for most of a second. 24ms still reads as a cascade and the last
+   item starts within ~190ms. See `--stagger-step` in theme.css. */
 
-.stagger-1  { animation-delay: calc(var(--duration-fast) * 1); }
-.stagger-2  { animation-delay: calc(var(--duration-fast) * 2); }
-.stagger-3  { animation-delay: calc(var(--duration-fast) * 3); }
-.stagger-4  { animation-delay: calc(var(--duration-fast) * 4); }
-.stagger-5  { animation-delay: calc(var(--duration-fast) * 5); }
-.stagger-6  { animation-delay: calc(var(--duration-fast) * 6); }
-.stagger-7  { animation-delay: calc(var(--duration-fast) * 7); }
-.stagger-8  { animation-delay: calc(var(--duration-fast) * 8); }
-.stagger-9  { animation-delay: calc(var(--duration-fast) * 9); }
-.stagger-10 { animation-delay: calc(var(--duration-fast) * 10); }
-.stagger-11 { animation-delay: calc(var(--duration-fast) * 11); }
-.stagger-12 { animation-delay: calc(var(--duration-fast) * 12); }
+.stagger-1  { animation-delay: calc(var(--stagger-step, 24ms) * 1); }
+.stagger-2  { animation-delay: calc(var(--stagger-step, 24ms) * 2); }
+.stagger-3  { animation-delay: calc(var(--stagger-step, 24ms) * 3); }
+.stagger-4  { animation-delay: calc(var(--stagger-step, 24ms) * 4); }
+.stagger-5  { animation-delay: calc(var(--stagger-step, 24ms) * 5); }
+.stagger-6  { animation-delay: calc(var(--stagger-step, 24ms) * 6); }
+.stagger-7  { animation-delay: calc(var(--stagger-step, 24ms) * 7); }
+.stagger-8  { animation-delay: calc(var(--stagger-step, 24ms) * 8); }
+.stagger-9  { animation-delay: calc(var(--stagger-step, 24ms) * 9); }
+.stagger-10 { animation-delay: calc(var(--stagger-step, 24ms) * 10); }
+.stagger-11 { animation-delay: calc(var(--stagger-step, 24ms) * 11); }
+.stagger-12 { animation-delay: calc(var(--stagger-step, 24ms) * 12); }
 
 /* ── Reduced Motion Overrides ───────────────────────────────────────── */
 

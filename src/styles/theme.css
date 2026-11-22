@@ -270,6 +270,18 @@
   --duration-normal: 180ms;
   --duration-slow: 280ms;
   --duration-slower: 400ms;
+  /* ── Navigation / reveal motion scale ────────────────────────────────
+     The only durations route changes, content reveals and list cascades
+     should use. Kept deliberately short: navigation must read as an
+     instant swap (≤150ms of fade), a reveal must finish while the user is
+     still reading the first row, and a staggered list must never leave an
+     item invisible for more than ~200ms in total.
+     - route:   the single cross-route fade (MainContent `.route-stage`)
+     - reveal:  content that replaces a skeleton, or a list cell settling
+     - stagger: per-item step for list/grid cascades (see `.stagger-*`) */
+  --duration-route: 140ms;
+  --duration-reveal: 200ms;
+  --stagger-step: 24ms;
   /* Accent-family crossfade outside Adaptive (the Adaptive theme runs its
      full-palette crossfade in JS on this same cadence). */
   --duration-palette: 700ms;

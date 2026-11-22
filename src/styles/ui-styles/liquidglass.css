@@ -695,10 +695,13 @@
 [data-ui-style="liquidglass"] .ui-card::after {
   content: "" !important;
   position: absolute !important;
-  top: 0 !important; bottom: 0 !important; left: -60% !important;
+  top: 0 !important; bottom: 0 !important; left: 0 !important;
   width: 48% !important;
   background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--color-text-primary) 13%, transparent) 50%, transparent 100%) !important;
-  transform: skewX(-16deg) !important;
+  /* The sweep is a transform, not an animated `left`: layout-free and
+     visually identical (the -125% offset places the 48%-wide band at the
+     same -60%-of-card start the old `left: -60%` produced). */
+  transform: translateX(-125%) skewX(-16deg) !important;
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -708,8 +711,8 @@
     animation: lgSheen 0.9s var(--ease-standard) 1 !important;
   }
   @keyframes lgSheen {
-    from { left: -60%; opacity: 1; }
-    to { left: 140%; opacity: 0; }
+    from { transform: translateX(-125%) skewX(-16deg); opacity: 1; }
+    to   { transform: translateX(292%) skewX(-16deg); opacity: 0; }
   }
 }
 @media (prefers-reduced-motion: reduce) {

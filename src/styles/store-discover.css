@@ -641,7 +641,7 @@
 .store-rail-card-snap {
   flex: 0 0 165px;
   scroll-snap-align: start;
-  animation: store-card-snap-in 380ms ease both;
+  animation: store-card-snap-in var(--duration-reveal, 200ms) ease backwards;
 }
 
 @keyframes store-card-snap-in {
