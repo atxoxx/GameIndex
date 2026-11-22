@@ -163,7 +163,7 @@ function ErrorFallback({
             {t("error.tryAgain")}
           </Button>
           <Button variant="ghost" size="md" onClick={onReload}>
-            {t("error.reloadApp")}
+            {t("error.reloadPage")}
           </Button>
         </div>
       </div>

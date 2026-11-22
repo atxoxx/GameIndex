@@ -1,6 +1,11 @@
 import type { TranslationDict } from "./index";
 
 export const es: TranslationDict = {
+  "error.reloadPage": "Recargar esta página",
+  "perf.slowTitle": "Aún cargando {label}…",
+  "perf.slowHint": "Esto está tardando más de lo esperado. Puedes seguir esperando o recargar para intentarlo de nuevo.",
+  "perf.surfaceTitle": "Este panel no terminó de cargar",
+  "perf.stalledHint": "GameIndex está ocupado: la interfaz puede responder despacio durante un momento.",
   "settings.integration.battleNet": "Battle.net",
   "settings.integration.ea": "Aplicación EA",
   "settings.integration.xbox": "Xbox / Microsoft Store",

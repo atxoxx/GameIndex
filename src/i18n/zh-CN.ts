@@ -1,6 +1,11 @@
 import type { TranslationDict } from "./index";
 
 export const zhCN: TranslationDict = {
+  "error.reloadPage": "重新加载此页面",
+  "perf.slowTitle": "仍在加载{label}…",
+  "perf.slowHint": "加载时间比预期更长。你可以继续等待，或重新加载后再试。",
+  "perf.surfaceTitle": "此面板未能加载完成",
+  "perf.stalledHint": "GameIndex 正忙——界面可能会短暂变慢。",
   "settings.integration.battleNet": "Battle.net",
   "settings.integration.ea": "EA 应用",
   "settings.integration.xbox": "Xbox / Microsoft Store",

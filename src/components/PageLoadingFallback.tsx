@@ -1,13 +1,38 @@
+import { useEffect, useState } from "react";
 import { Skeleton } from "./ui/Skeleton";
+import {
+  DEFAULT_SURFACE_TIMEOUT_MS,
+  StalledPanel,
+} from "./AsyncSurface";
 
 /**
- * Content-region skeleton shown while a lazy page chunk downloads and parses.
+ * A skeleton that can give up.
  *
- * Rendered inside the layout's content area, below the top nav and sidebar: a
- * slow route must never replace the shell, because remounting it is both a
- * visual flash and a loss of focus/scroll context.
+ * `AsyncSurface` normally replaces this with its own retry panel at 12 s. The
+ * extra 3 s here covers the one place no AsyncSurface wraps: the shell-level
+ * `<Suspense>` in `App.tsx`, which is what a lazy Big Screen shell passes
+ * through on first entry. Without this cap that path could still spin
+ * forever on a dead chunk.
  */
+const SELF_TIMEOUT_MS = DEFAULT_SURFACE_TIMEOUT_MS + 3_000;
+
 export default function PageLoadingFallback() {
+  const [stalled, setStalled] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setStalled(true), SELF_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (stalled) {
+    return (
+      <StalledPanel
+        mode="page"
+        onReload={() => window.location.reload()}
+      />
+    );
+  }
+
   return (
     <div className="page-fallback" aria-busy="true" role="status">
       <div className="page-fallback__header">

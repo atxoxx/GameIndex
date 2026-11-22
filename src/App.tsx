@@ -26,6 +26,7 @@ import { LandingRedirect } from "./components/LandingRedirect";
 import AppContextMenu from "./components/AppContextMenu";
 import PageLayoutBridge from "./components/PageLayoutBridge";
 import PageLoadingFallback from "./components/PageLoadingFallback";
+import PerfGuard from "./components/PerfGuard";
 import { scheduleIdleRoutePreloading } from "./utils/routePreload";
 import { scheduleCorePrefetch } from "./utils/preloads";
 import "./App.css";
@@ -162,6 +163,10 @@ function AppShell() {
       {!isBigScreen && <AppContextMenu />}
       <HandheldModeBridge />
       <WatchdogHealBridge />
+      {/* Renders only itself and only while a stall hint is visible, so it
+          cannot re-render the shell it is watching. Mounted once here rather
+          than per page. */}
+      <PerfGuard />
       <Suspense fallback={<PageLoadingFallback />}>
         <Routes>
           <Route element={<AppLayout />}>

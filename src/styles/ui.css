@@ -651,6 +651,87 @@
   justify-content: center;
 }
 
+/* ── Async surface recovery ───────────────────────────────────────────────
+   `AsyncSurface` swaps a hung lazy page/modal for the same `.page-error`
+   card. A page keeps it inline (the shell still paints); a dialog presents
+   it as a modal-sized overlay. No spinner remains after the cap, so a stalled
+   chunk can never look like a dead button. */
+.async-surface-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  background: var(--color-scrim);
+}
+
+.async-surface-overlay .page-error {
+  width: 100%;
+}
+
+/* ── Main-thread stall hint ───────────────────────────────────────────────
+   One small, auto-dismissing status pill from `PerfGuard`. Bottom-left so it
+   never covers the toast stack (bottom-right) or the page's primary actions.
+   It is informational only: no buttons beyond dismiss and no auto-reload. */
+.perf-hint {
+  position: fixed;
+  left: var(--space-xl);
+  bottom: 24px;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: min(420px, calc(100vw - 2 * var(--space-xl)));
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-bg-secondary) 92%, transparent);
+  box-shadow: var(--elevation-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.perf-hint__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-warning);
+}
+
+.perf-hint__message {
+  flex: 1;
+}
+
+.perf-hint__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.perf-hint__close:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Both surfaces are static; this block documents the intent and keeps the
+     hint from inheriting any future entrance animation. */
+  .perf-hint {
+    animation: none;
+  }
+}
+
 /* ── KpiTile trailing icons (pencil hover affordance) ──────────────
  * Phase 2.9 PR 3 ("A11y & Micro-Interactions"): the pencil that
  * lives in the Size tile's `trailing` slot is hidden by default
@@ -955,19 +1036,21 @@
   overflow: auto;
 }
 
-@keyframes ui-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
 /* Route-loading skeleton — shown by <Suspense> while a lazy page chunk
-   downloads. Neutral shimmer grid so navigation never flashes blank. */
+   downloads. Neutral shimmer grid so navigation never flashes blank.
+   Padding/shell mirror `.page` so the skeleton's header sits exactly where
+   the real page header will, and there is deliberately no entrance of its
+   own: the route stage fades the destination in once, so the handoff is a
+   single reveal rather than skeleton fade → content fade. */
 .page-fallback {
   display: flex;
   flex-direction: column;
   gap: var(--space-xl);
-  padding: var(--space-xl);
-  animation: ui-fade-in 120ms ease-out;
+  width: 100%;
+  max-width: var(--content-max, 1720px);
+  margin-inline: auto;
+  padding: var(--page-padding, var(--space-xl) var(--space-2xl) var(--space-3xl));
+  box-sizing: border-box;
 }
 
 .page-fallback__header {
