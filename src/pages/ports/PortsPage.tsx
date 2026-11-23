@@ -2,15 +2,18 @@ import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   CheckCircle2,
   CircuitBoard,
+  Copy,
   Hammer,
   Layers,
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   X,
 } from "lucide-react";
 
@@ -21,20 +24,24 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { StatBand } from "../../components/ui/StatBand";
 import { SubTabs } from "../../components/ui/SubTabs";
 import { useLanguage } from "../../context/LanguageContext";
+import { useSettings, type HostPlatform } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatNumber } from "../../utils/localeFormat";
 import { PORT_SOURCES, PORT_SOURCE_PRIORITY, type PortSourceId, type PortsCatalog, type PortsSyncEvent, type PortsSyncProgress } from "../../types/port";
 import PortCard from "./PortCard";
 import PortDetailModal from "./PortDetailModal";
 import PortsVirtualGrid from "./PortsVirtualGrid";
+import { computeNewPortKeys, markPortsSeen, useFavouritePorts } from "./portPrefs";
 import { formatDate, platformAccent, statusRank } from "./portFormat";
 import { groupPorts, orderTargets, type PortGameGroup } from "./portGroups";
+import SourceHealthPanel from "./SourceHealthPanel";
 import { prefetchPortCovers } from "./usePortCover";
 import "./PortsPage.css";
 /** The bundled VR catalog is large; only load it when that subtab is opened. */
 const VrModsTab = lazy(() => import("./vrMods/VrModsTab"));
 
-type PortSort = "name" | "port" | "platform" | "status";
+type PortSort = "name" | "port" | "platform" | "status" | "rating" | "projects";
 type SortDirection = "asc" | "desc";
 type PortsPageTab = "ports" | "vrMods";
 const PAGE_TAB_KEY = "gamelib_ports_page_tab_v1";
@@ -46,6 +53,7 @@ interface PortFilters {
   origin: string;
   source: PortSourceId | "all";
   runsOn: string;
+  favourites: boolean;
   sort: PortSort;
   direction: SortDirection;
 }
@@ -53,6 +61,10 @@ interface PortFilters {
 const FILTERS_KEY = "gamelib_ports_filters_v1";
 /** Skip the background refresh when the merged catalog is this fresh. */
 const REFRESH_AFTER_MS = 60 * 60_000;
+/** Wait before applying a keystroke so the virtual grid re-filters once. */
+const SEARCH_DEBOUNCE_MS = 150;
+/** How long NEW badges stay marked before the visit is recorded. */
+const MARK_SEEN_DELAY_MS = 8_000;
 const SOURCE_IDS = new Set<string>(PORT_SOURCE_PRIORITY);
 
 const DEFAULT_FILTERS: PortFilters = {
@@ -62,16 +74,19 @@ const DEFAULT_FILTERS: PortFilters = {
   origin: "all",
   source: "all",
   runsOn: "all",
+  favourites: false,
   sort: "name",
   direction: "asc",
 };
+
+const SORT_VALUES = new Set<string>(["name", "port", "platform", "status", "rating", "projects"]);
 
 function parseStoredFilters(raw: unknown): PortFilters {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return DEFAULT_FILTERS;
   const value = raw as Record<string, unknown>;
   const sort: PortSort =
-    value.sort === "port" || value.sort === "platform" || value.sort === "status"
-      ? value.sort
+    typeof value.sort === "string" && SORT_VALUES.has(value.sort)
+      ? (value.sort as PortSort)
       : "name";
   return {
     search: typeof value.search === "string" ? value.search : "",
@@ -83,9 +98,31 @@ function parseStoredFilters(raw: unknown): PortFilters {
         ? (value.source as PortSourceId)
         : "all",
     runsOn: typeof value.runsOn === "string" ? value.runsOn : "all",
+    favourites: value.favourites === true,
     sort,
     direction: value.direction === "desc" ? "desc" : "asc",
   };
+}
+
+/** Target label used by the catalog for this machine, if it is known. */
+function hostTargetName(platform: HostPlatform): string | null {
+  if (platform === "windows") return "Windows";
+  if (platform === "linux") return "Linux";
+  if (platform === "macos") return "macOS";
+  return null;
+}
+
+/**
+ * `useSettings` throws outside its provider (tests, component previews).
+ * The "runs on this PC" shortcut is optional, so a missing provider just
+ * hides it instead of taking the page down.
+ */
+function useHostPlatform(): HostPlatform {
+  try {
+    return useSettings().hostPlatform;
+  } catch {
+    return "unknown";
+  }
 }
 
 function compareText(a: string, b: string): number {
@@ -111,6 +148,9 @@ interface PortSection {
 export default function PortsPage() {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
+  const copyText = useCopyToClipboard();
+  const favourites = useFavouritePorts();
+  const hostTarget = hostTargetName(useHostPlatform());
 
   const [catalog, setCatalog] = useState<PortsCatalog | null>(null);
   const [loading, setLoading] = useState(true);
@@ -137,6 +177,19 @@ export default function PortsPage() {
     }
     return DEFAULT_FILTERS;
   });
+  // The input paints immediately; the grid only re-filters after the pause so
+  // typing a word costs one grouping pass instead of one per keystroke.
+  const [searchInput, setSearchInput] = useState(filters.search);
+
+  useEffect(() => {
+    if (searchInput === filters.search) return;
+    const timer = window.setTimeout(() => {
+      setFilters((current) =>
+        current.search === searchInput ? current : { ...current, search: searchInput },
+      );
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, filters.search]);
 
   useEffect(() => {
     try {
@@ -289,7 +342,9 @@ export default function PortsPage() {
           ? "all"
           : current.origin;
       const runsOn =
-        current.runsOn !== "all" && !targets.includes(current.runsOn)
+        current.runsOn !== "all" &&
+        current.runsOn !== hostTarget &&
+        !targets.includes(current.runsOn)
           ? "all"
           : current.runsOn;
       if (
@@ -302,46 +357,89 @@ export default function PortsPage() {
       }
       return { ...current, platform, status, origin, runsOn };
     });
-  }, [catalog, platforms, statuses, origins, targets]);
+  }, [catalog, platforms, statuses, origins, targets, hostTarget]);
+
+  // Search haystack per project, rebuilt only when the catalog changes, so a
+  // keystroke never joins/lowercases the whole catalog again.
+  const searchIndex = useMemo(() => {
+    const index = new Map<string, string>();
+    for (const project of projects) {
+      index.set(
+        project.id,
+        [
+          project.game,
+          project.portName,
+          project.platform,
+          project.group,
+          project.origin,
+          project.status,
+          project.languages,
+          project.notes,
+          ...(project.sources ?? []).map((source) => source.name),
+        ]
+          .join(" ")
+          .toLowerCase(),
+      );
+    }
+    return index;
+  }, [projects]);
+
+  // Split the facets out of `filters` so toggling favourites (which does not
+  // touch the project list) does not invalidate the filtered/grouped memos.
+  const {
+    search: searchQuery,
+    platform: platformFilter,
+    status: statusFilter,
+    origin: originFilter,
+    source: sourceFilter,
+    runsOn: runsOnFilter,
+  } = filters;
 
   const filtered = useMemo(() => {
-    const query = filters.search.trim().toLowerCase();
+    const query = searchQuery.trim().toLowerCase();
     return projects.filter((project) => {
-      if (filters.platform !== "all" && project.platform !== filters.platform) return false;
-      if (filters.status !== "all" && project.status !== filters.status) return false;
-      if (filters.origin !== "all" && project.origin !== filters.origin) return false;
+      if (platformFilter !== "all" && project.platform !== platformFilter) return false;
+      if (statusFilter !== "all" && project.status !== statusFilter) return false;
+      if (originFilter !== "all" && project.origin !== originFilter) return false;
       if (
-        filters.source !== "all" &&
-        !(project.sources ?? []).some((source) => source.id === filters.source)
+        sourceFilter !== "all" &&
+        !(project.sources ?? []).some((source) => source.id === sourceFilter)
       ) {
         return false;
       }
       if (
-        filters.runsOn !== "all" &&
-        !(project.platforms ?? []).includes(filters.runsOn)
+        runsOnFilter !== "all" &&
+        !(project.platforms ?? []).includes(runsOnFilter)
       ) {
         return false;
       }
       if (!query) return true;
-      const haystack = [
-        project.game,
-        project.portName,
-        project.platform,
-        project.group,
-        project.origin,
-        project.status,
-        project.languages,
-        project.notes,
-        ...(project.sources ?? []).map((source) => source.name),
-      ]
-        .join(" ")
-        .toLowerCase();
+      const haystack = searchIndex.get(project.id) ?? "";
       return query.split(/\s+/).every((token) => haystack.includes(token));
     });
-  }, [projects, filters]);
+  }, [
+    projects,
+    searchIndex,
+    searchQuery,
+    platformFilter,
+    statusFilter,
+    originFilter,
+    sourceFilter,
+    runsOnFilter,
+  ]);
 
-  const filteredGroups = useMemo(() => groupPorts(filtered), [filtered]);
   const allGroups = useMemo(() => groupPorts(projects), [projects]);
+
+  // Favourites apply after grouping: a group's key is what the star stores, so
+  // toggling the filter only trims the list and never rebuilds the catalog.
+  const groupedFiltered = useMemo(() => groupPorts(filtered), [filtered]);
+  const filteredGroups = useMemo(
+    () =>
+      filters.favourites
+        ? groupedFiltered.filter((group) => favourites.has(group.key))
+        : groupedFiltered,
+    [groupedFiltered, filters.favourites, favourites],
+  );
 
   const sortedGroups = useMemo(() => {
     const direction = filters.direction === "asc" ? 1 : -1;
@@ -353,6 +451,17 @@ export default function PortsPage() {
           return compareText(a.platform, b.platform) || compareText(a.game, b.game);
         case "status":
           return statusRank(a.status) - statusRank(b.status) || compareText(a.game, b.game);
+        case "rating": {
+          // Best first on the ascending direction, mirroring "status".
+          const stars = (b.stars ?? -1) - (a.stars ?? -1);
+          if (stars !== 0) return stars;
+          const rating = (b.communityRating ?? -1) - (a.communityRating ?? -1);
+          return rating !== 0 ? rating : compareText(a.game, b.game);
+        }
+        case "projects": {
+          const count = b.projects.length - a.projects.length;
+          return count !== 0 ? count : compareText(a.game, b.game);
+        }
         default:
           return compareText(a.game, b.game);
       }
@@ -425,13 +534,97 @@ export default function PortsPage() {
     setFilters((current) => ({ ...current, ...patch }));
   }, []);
 
+  const clearFilters = useCallback(() => {
+    setSearchInput("");
+    setFilters({ ...DEFAULT_FILTERS });
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    setSearchInput("");
+    setFilters((current) => (current.search ? { ...current, search: "" } : current));
+  }, []);
+
+  // NEW badges are computed once per catalog shape, then recorded after the
+  // visit (or on unmount) so they stay visible while the page is open.
+  const computedNewKeys = useMemo(
+    () => computeNewPortKeys(allGroups.map((group) => group.key)),
+    [allGroups],
+  );
+  // A background sync can stream rows in after the 8 s mark; union instead of
+  // replacing so the badges already on screen last for the whole visit.
+  const newKeysRef = useRef<Set<string>>(new Set());
+  const newKeys = useMemo(() => {
+    let grew = false;
+    for (const key of computedNewKeys) {
+      if (!newKeysRef.current.has(key)) {
+        newKeysRef.current.add(key);
+        grew = true;
+      }
+    }
+    return grew ? new Set(newKeysRef.current) : newKeysRef.current;
+  }, [computedNewKeys]);
+  const seenKeysRef = useRef<string[]>([]);
+  const mountedAtRef = useRef(Date.now());
+  useEffect(() => {
+    if (allGroups.length === 0) return;
+    const keys = allGroups.map((group) => group.key);
+    seenKeysRef.current = keys;
+    const timer = window.setTimeout(() => markPortsSeen(keys), MARK_SEEN_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [allGroups]);
+  useEffect(
+    () => () => {
+      // StrictMode's development double-mount runs this immediately; a real
+      // visit is long enough that recording it on leave is safe.
+      if (Date.now() - mountedAtRef.current < 1_000) return;
+      if (seenKeysRef.current.length > 0) markPortsSeen(seenKeysRef.current);
+    },
+    [],
+  );
+
+  // The modal navigates through the list currently on screen (sorted, filtered).
+  const selectedIndex = selected
+    ? sortedGroups.findIndex((group) => group.key === selected.key)
+    : -1;
+  const canNavigate = {
+    prev: selectedIndex > 0,
+    next: selectedIndex >= 0 && selectedIndex < sortedGroups.length - 1,
+  };
+  const navigateSelected = useCallback(
+    (direction: -1 | 1) => {
+      setSelected((current) => {
+        if (!current) return current;
+        const index = sortedGroups.findIndex((group) => group.key === current.key);
+        const next = index + direction;
+        return index >= 0 && next >= 0 && next < sortedGroups.length
+          ? sortedGroups[next]
+          : current;
+      });
+    },
+    [sortedGroups],
+  );
+
   const hasFilters =
     filters.search.trim().length > 0 ||
     filters.platform !== "all" ||
     filters.status !== "all" ||
     filters.origin !== "all" ||
     filters.source !== "all" ||
-    filters.runsOn !== "all";
+    filters.runsOn !== "all" ||
+    filters.favourites;
+
+  // Scroll-to-top key: applied search/sort/facets only, so toggling favourites
+  // keeps the viewport and a typed word only resets once the debounce lands.
+  const resetKey = [
+    searchQuery,
+    platformFilter,
+    statusFilter,
+    originFilter,
+    sourceFilter,
+    runsOnFilter,
+    filters.sort,
+    filters.direction,
+  ].join("\u0000");
 
   const progressSources = progress?.sources ?? [];
   const finishedSources = progressSources.filter((source) => source.finished);
@@ -533,6 +726,31 @@ export default function PortsPage() {
         </div>
       ) : null}
 
+      {/* A failed background refresh keeps the saved rows on screen; only a
+          failure with no data at all replaces the page with an error. */}
+      {error && projects.length > 0 ? (
+        <div className="ports-refresh-error" role="alert">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span title={error}>{t("ports.refreshFailed")}</span>
+          <Button variant="ghost" size="sm" onClick={() => void refresh(true)}>
+            {t("ports.retry")}
+          </Button>
+        </div>
+      ) : null}
+
+      {catalog && catalog.sources.length > 0 ? (
+        <SourceHealthPanel
+          sources={catalog.sources}
+          refreshing={refreshing}
+          onCatalog={(next) => {
+            setCatalog(next);
+            // A successful source retry means the page is no longer showing a
+            // failure; drop the refresh banner without waiting for a full sync.
+            setError(null);
+          }}
+        />
+      ) : null}
+
       {projects.length > 0 ? (
         <PageWidget page="ports" widget="portsStats">
           <div className="ui-item-portsStats">
@@ -579,16 +797,16 @@ export default function PortsPage() {
             <Search size={15} aria-hidden />
             <input
               type="search"
-              value={filters.search}
+              value={searchInput}
               placeholder={t("ports.searchPlaceholder")}
               aria-label={t("ports.searchPlaceholder")}
-              onChange={(event) => patchFilters({ search: event.target.value })}
+              onChange={(event) => setSearchInput(event.target.value)}
             />
-            {filters.search ? (
+            {searchInput ? (
               <button
                 type="button"
                 className="ports-search__clear"
-                onClick={() => patchFilters({ search: "" })}
+                onClick={clearSearch}
                 aria-label={t("ports.clearSearch")}
                 title={t("ports.clearSearch")}
               >
@@ -599,7 +817,7 @@ export default function PortsPage() {
 
           <div className="ports-toolbar__selects">
             <label className="ports-select">
-              <span>{t("ports.filter.platform")}</span>
+              <span>{t("ports.filter.originalPlatform")}</span>
               <select
                 value={filters.platform}
                 onChange={(event) => patchFilters({ platform: event.target.value })}
@@ -667,11 +885,18 @@ export default function PortsPage() {
                 onChange={(event) => patchFilters({ runsOn: event.target.value })}
               >
                 <option value="all">{t("ports.filter.anyPlatform")}</option>
-                {targets.map((target) => (
-                  <option key={target} value={target}>
-                    {target}
+                {hostTarget ? (
+                  <option value={hostTarget}>
+                    {t("ports.filter.thisPc", { platform: hostTarget })}
                   </option>
-                ))}
+                ) : null}
+                {targets
+                  .filter((target) => target !== hostTarget)
+                  .map((target) => (
+                    <option key={target} value={target}>
+                      {target}
+                    </option>
+                  ))}
               </select>
             </label>
 
@@ -687,6 +912,8 @@ export default function PortsPage() {
                 <option value="port">{t("ports.sort.port")}</option>
                 <option value="platform">{t("ports.sort.platform")}</option>
                 <option value="status">{t("ports.sort.status")}</option>
+                <option value="rating">{t("ports.sort.rating")}</option>
+                <option value="projects">{t("ports.sort.projects")}</option>
               </select>
             </label>
 
@@ -704,6 +931,21 @@ export default function PortsPage() {
               ) : (
                 <ArrowDown size={16} aria-hidden="true" />
               )}
+            </button>
+
+            <button
+              type="button"
+              className="ports-favourites-btn"
+              aria-pressed={filters.favourites}
+              title={t("ports.filter.favourites")}
+              onClick={() => patchFilters({ favourites: !filters.favourites })}
+            >
+              <Star
+                size={15}
+                aria-hidden="true"
+                fill={filters.favourites ? "currentColor" : "none"}
+              />
+              {t("ports.filter.favourites")}
             </button>
           </div>
 
@@ -725,7 +967,7 @@ export default function PortsPage() {
               <button
                 type="button"
                 className="ports-link-btn"
-                onClick={() => setFilters({ ...DEFAULT_FILTERS })}
+                onClick={clearFilters}
               >
                 {t("ports.clearFilters")}
               </button>
@@ -780,14 +1022,24 @@ export default function PortsPage() {
                 </div>
               ) : null}
             </div>
-          ) : error ? (
+          ) : projects.length === 0 && error ? (
             <div className="ports-empty ports-empty--error">
               <CircuitBoard size={38} strokeWidth={1.4} aria-hidden="true" />
               <h2>{t("ports.error.title")}</h2>
-              <p>{error}</p>
-              <Button variant="primary" onClick={() => void refresh(true)}>
-                {t("ports.retry")}
-              </Button>
+              <p>{t("ports.error.friendly")}</p>
+              <p className="ports-error__hint">{t("ports.error.hint")}</p>
+              <div className="ports-error__actions">
+                <Button variant="primary" onClick={() => void refresh(true)}>
+                  {t("ports.retry")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  leftIcon={<Copy size={14} />}
+                  onClick={() => void copyText(error)}
+                >
+                  {t("ports.error.copyDetails")}
+                </Button>
+              </div>
             </div>
           ) : sortedGroups.length === 0 ? (
             <div className="ports-empty">
@@ -795,10 +1047,7 @@ export default function PortsPage() {
               <h2>{t("ports.empty.title")}</h2>
               <p>{t("ports.empty.body")}</p>
               {hasFilters ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => setFilters({ ...DEFAULT_FILTERS })}
-                >
+                <Button variant="secondary" onClick={clearFilters}>
                   {t("ports.clearFilters")}
                 </Button>
               ) : null}
@@ -807,9 +1056,13 @@ export default function PortsPage() {
             <div className="ports-sections">
               <PortsVirtualGrid
                 sections={sections}
-                resetKey={JSON.stringify(filters)}
+                resetKey={resetKey}
                 renderGroup={(group) => (
-                  <PortCard group={group} onOpen={setSelected} />
+                  <PortCard
+                    group={group}
+                    isNew={newKeys.has(group.key)}
+                    onOpen={setSelected}
+                  />
                 )}
               />
             </div>
@@ -818,7 +1071,12 @@ export default function PortsPage() {
       </PageWidget>
 
       {selected ? (
-        <PortDetailModal group={selected} onClose={() => setSelected(null)} />
+        <PortDetailModal
+          group={selected}
+          onClose={() => setSelected(null)}
+          onNavigate={navigateSelected}
+          canNavigate={canNavigate}
+        />
       ) : null}
       </div>
       )}
