@@ -36,6 +36,11 @@ export interface WebGameSummary {
   releasedAt: string | null;
   /** False when the portal knows the game cannot be launched any more. */
   playable: boolean;
+  /**
+   * Other portals that list the same game. Set by the merged "All portals"
+   * view; a single-portal feed leaves it undefined.
+   */
+  alsoOn?: WebGameSource[];
 }
 
 export interface WebGameDetail extends WebGameSummary {
@@ -54,6 +59,25 @@ export interface WebGamesFeed {
   hasMore: boolean;
   /** Page number to request next; null when the source has no pagination. */
   nextPage: number | null;
+  /**
+   * True when the adapter served its last cached payload because the portal
+   * failed (stale-on-error). The UI can then say "showing cached results".
+   */
+  stale?: boolean;
+  /** Epoch ms of the served payload, fresh or cached, when known. */
+  fetchedAt?: number;
+}
+
+/** Per-portal state for the merged view and the portal status strip. */
+export interface WebGamesPortalStatus {
+  source: WebGameSource;
+  loading: boolean;
+  error: string | null;
+  /** Games this portal contributed to the current merged page. */
+  count: number;
+  total: number | null;
+  fetchedAt: number | null;
+  stale: boolean;
 }
 
 /**
