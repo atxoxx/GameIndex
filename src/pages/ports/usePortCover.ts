@@ -25,9 +25,37 @@ const EMPTY: PortCover = {
 };
 
 const covers = new Map<string, PortCover>();
+/**
+ * Hard cap for the session cover cache. Each entry holds up to three URLs, so
+ * an unbounded map would grow with every card ever scrolled past. Reading a
+ * cover refreshes its recency; the oldest entry is evicted past the cap.
+ */
+const COVERS_MAX = 400;
 const inflight = new Map<string, Promise<PortCover>>();
 /** Names already handed to a batch call, so a second prefetch skips them. */
 const prefetching = new Set<string>();
+/** Safety cap; prefetch chunks normally clear long before this. */
+const PREFETCHING_MAX = 400;
+
+/** Insert or refresh a cover as the most recently used entry. */
+function touchCover(name: string, cover: PortCover): void {
+  covers.delete(name);
+  covers.set(name, cover);
+  while (covers.size > COVERS_MAX) {
+    const oldest = covers.keys().next();
+    if (oldest.done) break;
+    covers.delete(oldest.value);
+  }
+}
+
+/** Cached cover, marked as recently used; `undefined` when absent. */
+function readCover(name: string): PortCover | undefined {
+  const cover = covers.get(name);
+  if (!cover) return undefined;
+  covers.delete(name);
+  covers.set(name, cover);
+  return cover;
+}
 
 interface Job {
   name: string;
@@ -50,10 +78,10 @@ function pump(): void {
       .then((cover) => {
         // A batch may have answered this name while the request was in flight;
         // keep that result instead of overwriting it with a slower duplicate.
-        const settled = covers.get(job.name) ?? cover;
-        if (!covers.has(job.name)) covers.set(job.name, cover);
+        const settled = readCover(job.name);
+        if (!settled) touchCover(job.name, cover);
         inflight.delete(job.name);
-        job.resolve(settled);
+        job.resolve(settled ?? cover);
       })
       .finally(() => {
         active -= 1;
@@ -68,7 +96,7 @@ function pump(): void {
  * never reach the per-name command.
  */
 function settleCover(name: string, cover: PortCover): void {
-  covers.set(name, cover);
+  touchCover(name, cover);
   inflight.delete(name);
   for (let index = queue.length - 1; index >= 0; index -= 1) {
     const job = queue[index];
@@ -81,7 +109,7 @@ function settleCover(name: string, cover: PortCover): void {
 export function requestPortCover(name: string): Promise<PortCover> {
   const key = name.trim();
   if (!key) return Promise.resolve(EMPTY);
-  const cached = covers.get(key);
+  const cached = readCover(key);
   if (cached) return Promise.resolve(cached);
   const pending = inflight.get(key);
   if (pending) return pending;
@@ -112,27 +140,37 @@ export function prefetchPortCovers(names: string[]): void {
   }
 
   for (let offset = 0; offset < cold.length; offset += PREFETCH_CHUNK) {
-    const chunk = cold.slice(offset, offset + PREFETCH_CHUNK);
+    // Never let a burst of pages stack an unbounded set of names; any names
+    // left over here are still picked up by the card's own lazy request.
+    const room = PREFETCHING_MAX - prefetching.size;
+    if (room <= 0) break;
+    const chunk = cold.slice(offset, offset + Math.min(PREFETCH_CHUNK, room));
     for (const name of chunk) prefetching.add(name);
-    void invoke<Record<string, PortCover>>("get_port_covers", { names: chunk })
-      .then((result) => {
-        if (!result) return;
-        for (const [name, cover] of Object.entries(result)) {
-          if (cover) settleCover(name.trim(), cover);
-        }
-      })
-      .catch(() => {
-        // Offline or provider down: the card's own request will retry later.
-      })
-      .finally(() => {
-        for (const name of chunk) prefetching.delete(name);
-      });
+    const release = () => {
+      for (const name of chunk) prefetching.delete(name);
+    };
+    try {
+      void invoke<Record<string, PortCover>>("get_port_covers", { names: chunk })
+        .then((result) => {
+          if (!result) return;
+          for (const [name, cover] of Object.entries(result)) {
+            if (cover) settleCover(name.trim(), cover);
+          }
+        })
+        .catch(() => {
+          // Offline or provider down: the card's own request will retry later.
+        })
+        .finally(release);
+    } catch {
+      // A synchronous IPC failure must not leave these names marked in flight.
+      release();
+    }
   }
 }
 
 /** Cached cover, for a modal that opens on an already-visible card. */
 export function peekPortCover(name: string): PortCover | null {
-  return covers.get(name.trim()) ?? null;
+  return readCover(name.trim()) ?? null;
 }
 
 export interface UsePortCoverOptions {
