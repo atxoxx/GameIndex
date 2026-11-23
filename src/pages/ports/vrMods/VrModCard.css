@@ -1,0 +1,39 @@
+/* ===========================================================================
+ * VR Mods card - only what differs from the shared Ports card
+ * ---------------------------------------------------------------------------
+ * The shell (wrapper, favourite star, NEW badge, facts and source-count chip)
+ * comes from ../PortCard.css, imported by the component so both catalogs use
+ * one set of rules. The rules below keep the VR card's extra overlays and its
+ * one-line meta row inside the fixed 104px body the virtual grid assumes.
+ * =========================================================================== */
+
+/* Second art row: the kind status (right) shares it with the NEW badge (left).
+   Cap the chip so a long translated kind cannot run under the badge. */
+.vrmod-card .ports-card__status {
+  max-width: calc(100% - 64px);
+  overflow: hidden;
+}
+
+/* Meta row: kind chip on the left, source count on the right. Both may shrink
+   (their text truncates) but the row never wraps into a second line. */
+.vrmod-card .ports-card__meta {
+  flex-wrap: nowrap;
+  gap: var(--space-2xs);
+}
+
+.vrmod-card .ports-card__meta > .ports-chip,
+.vrmod-card .ports-card__sources {
+  min-width: 0;
+}
+
+/* The count is the useful part of the chip: keep the icon attached while the
+   label ellipsises on a narrow card. */
+.vrmod-card .ports-card__sources svg {
+  flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vrmod-card .ports-card__img {
+    transition: none;
+  }
+}
