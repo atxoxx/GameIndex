@@ -1,0 +1,27 @@
+/**
+ * VR mod detail modal.
+ *
+ * The modal shell, chips, link rows, project switcher and the in-app preview
+ * overlay are shared with the Ports page (`VrMods.css` + `PortDetailModal.css`),
+ * so only the pieces that differ for this modal live here: the switcher's own
+ * dropdown sizing and the tab/select breakpoint for the mod tabs.
+ */
+
+/* The mod dropdown sits inside `.ports-modal__switcher`, whose own label heads
+   the switcher; drop the standalone dropdown's extra top margin. */
+.vrmod-switcher .vrmod-item-select {
+  margin-top: 0;
+}
+
+/* Compact mod tabs carry the switcher while they fit; the select takes over on
+   narrow screens, where the tab strip would overflow the header. The tab strip
+   itself is hidden at the same breakpoint by `PortDetailModal.css`. */
+.vrmod-item-select.is-compact-fallback {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .vrmod-item-select.is-compact-fallback {
+    display: flex;
+  }
+}

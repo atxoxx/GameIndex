@@ -7,11 +7,15 @@ import {
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
+  ExternalLink,
   FileText,
   Languages,
   Layers,
+  RefreshCw,
   Star,
   X,
 } from "lucide-react";
@@ -32,21 +36,108 @@ import type {
 import "../../../styles/game-notes.css";
 import { formatCount, formatDate, platformAccent } from "../portFormat";
 import { RepoMark } from "../portIcons";
+import PortLinkPreview from "../PortLinkPreview";
 import { loadVrModDetails } from "./vrModAssets";
 import { dedupeLinks } from "./vrModData";
 import { formatVrDate, vrKindLabelKey, vrKindTone } from "./vrModFormat";
 import "./VrMods.css";
+import "./VrModDetailModal.css";
 
 type VrTab = "overview" | "readme";
 
 interface VrModDetailModalProps {
   group: VrModGameGroup;
   onClose: () => void;
+  /**
+   * Step to the previous/next game in the page's current order. Optional so
+   * older call sites (and tests) keep compiling; the chevrons only render when
+   * the page can actually navigate.
+   */
+  onNavigate?: (direction: -1 | 1) => void;
+  canNavigate?: { prev: boolean; next: boolean };
 }
 
+/**
+ * Session caches for the optional network responses, keyed by repository URL
+ * (for the README and repository facts) and by details key.
+ *
+ * All are bounded LRU maps: reading an entry touches it (moves it to the newest
+ * slot) and writing evicts the oldest entry past the cap. README markdown and
+ * the structured details strings are large, so those keep far fewer entries
+ * than the cheap repository facts.
+ */
 const repoMetaCache = new Map<string, VrRepoMeta | null>();
 const readmeCache = new Map<string, VrReadme>();
 const detailsCache = new Map<string, string[]>();
+const REPO_META_CACHE_LIMIT = 64;
+const README_CACHE_LIMIT = 24;
+const DETAILS_CACHE_LIMIT = 64;
+
+/**
+ * Last mod picked per game group, so reopening a game lands on the mod the
+ * user was reading. Bounded like the response caches; a game dropped from the
+ * catalog simply falls out of the oldest slot eventually.
+ */
+const lastModByGroup = new Map<string, string>();
+const LAST_MOD_LIMIT = 100;
+
+function cacheRead<K, V>(map: Map<K, V>, key: K): V | undefined {
+  if (!map.has(key)) return undefined;
+  const value = map.get(key) as V;
+  map.delete(key);
+  map.set(key, value);
+  return value;
+}
+
+function cacheWrite<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+function rememberMod(groupKey: string, entryId: string): void {
+  lastModByGroup.delete(groupKey);
+  lastModByGroup.set(groupKey, entryId);
+  while (lastModByGroup.size > LAST_MOD_LIMIT) {
+    const oldest = lastModByGroup.keys().next();
+    if (oldest.done) break;
+    lastModByGroup.delete(oldest.value);
+  }
+}
+
+/** Remembered index for this group, or -1 when absent/stale. */
+function rememberedModIndex(groupKey: string, entries: VrModEntry[]): number {
+  const rememberedId = lastModByGroup.get(groupKey);
+  if (!rememberedId) return -1;
+  const index = entries.findIndex((entry) => entry.id === rememberedId);
+  if (index === -1) return -1;
+  // Touch so a frequently reopened game is not evicted by other games.
+  rememberMod(groupKey, rememberedId);
+  return index;
+}
+
+/** Test seam: drop the module caches between test cases. */
+export function resetVrModDetailModalCaches(): void {
+  repoMetaCache.clear();
+  readmeCache.clear();
+  detailsCache.clear();
+  lastModByGroup.clear();
+}
+
+/** Stable text for the diagnostics clipboard, whatever the rejection carries. */
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
+}
 
 function linkHost(url: string): string {
   try {
@@ -105,15 +196,23 @@ function defaultItemIndex(entries: VrModEntry[]): number {
 }
 
 /** Detail view for one VR mod game, mirroring the Ports project modal. */
-export default function VrModDetailModal({ group, onClose }: VrModDetailModalProps) {
+export default function VrModDetailModal({
+  group,
+  onClose,
+  onNavigate,
+  canNavigate,
+}: VrModDetailModalProps) {
   const { t, language } = useLanguage();
   const copyText = useCopyToClipboard();
   const [tab, setTab] = useState<VrTab>("overview");
   const [itemIndex, setItemIndex] = useState(() => defaultItemIndex(group.entries));
   const [readmeState, setReadmeState] = useState<{ url: string; data: VrReadme } | null>(null);
   const [readmeLoading, setReadmeLoading] = useState(false);
+  const [readmeErrorRaw, setReadmeErrorRaw] = useState<{ url: string; raw: string } | null>(null);
+  const [readmeNonce, setReadmeNonce] = useState(0);
   const [repoMetaState, setRepoMetaState] = useState<{ url: string; meta: VrRepoMeta | null } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [preview, setPreview] = useState<{ label: string; url: string } | null>(null);
   const [detailState, setDetailState] = useState<{ key: string; lines: string[] } | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -128,6 +227,19 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
   // when the mod is only published on a non-repository host (Patreon, a site).
   const primaryLink = repoLink ?? activeEntry?.links[0] ?? null;
   const allLinks = useMemo(() => dedupeLinks(activeEntry?.links ?? []), [activeEntry]);
+  // A handful of mods fit as compact tabs; above that the grouped select takes
+  // over (CSS also swaps to it on narrow screens).
+  const useModTabs = group.entries.length >= 2 && group.entries.length <= 6;
+  const modOptions = useMemo(() => {
+    const buckets = new Map<string, { entry: VrModEntry; index: number }[]>();
+    group.entries.forEach((entry, index) => {
+      const label = t(vrKindLabelKey(entry.kind));
+      const bucket = buckets.get(label) ?? [];
+      bucket.push({ entry, index });
+      buckets.set(label, bucket);
+    });
+    return [...buckets.entries()];
+  }, [group.entries, t]);
   const primaryKind = activeEntry?.kind ?? group.kinds[0] ?? "unknown";
   const platforms =
     activeEntry && activeEntry.platforms.length > 0 ? activeEntry.platforms : group.platforms;
@@ -152,12 +264,24 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
     [inlineDetails, detailState, detailKey],
   );
   const readme = readmeState?.url === repoUrl ? readmeState.data : null;
+  const readmeDiagnostics = readmeErrorRaw?.url === repoUrl ? readmeErrorRaw.raw : null;
+  const readmeFailed = readmeDiagnostics !== null;
   const repo = (repoMetaState?.url === repoUrl ? repoMetaState.meta : null) ?? readme?.repo ?? null;
   const showReadmeLoading = tab === "readme" && !!repoUrl && (readmeLoading || readme === null);
 
+  // Opening another game (same mounted modal) starts on the mod the user read
+  // last for that game, when it is still part of the catalog.
+  //
+  // Keyed on the group key only: a background sync rebuilds `group.entries` on
+  // every catalog event, and depending on that identity would reset the tab,
+  // preview and selection while the user is reading. `activeIndex` is clamped
+  // against the current list, so an entry disappearing is safe.
   useEffect(() => {
-    setItemIndex(defaultItemIndex(group.entries));
+    const remembered = rememberedModIndex(group.key, group.entries);
+    setItemIndex(remembered >= 0 ? remembered : defaultItemIndex(group.entries));
     setTab("overview");
+    setPreview(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group.key]);
 
   // Structured details are a separate JSON asset, fetched once on first
@@ -171,7 +295,7 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
       setDetailsLoading(false);
       return;
     }
-    const cached = detailsCache.get(detailKey);
+    const cached = cacheRead(detailsCache, detailKey);
     if (cached) {
       setDetailState({ key: detailKey, lines: cached });
       setDetailsLoading(false);
@@ -190,7 +314,7 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
               .filter(Boolean),
           ),
         ];
-        detailsCache.set(detailKey, lines);
+        cacheWrite(detailsCache, detailKey, lines, DETAILS_CACHE_LIMIT);
         if (mounted) setDetailState({ key: detailKey, lines });
       })
       .catch(() => {
@@ -220,27 +344,37 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        // The preview is a layer inside the modal: Escape closes that layer
+        // first, then a second Escape closes the modal.
+        if (preview) setPreview(null);
+        else onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, preview]);
+
+  // A preview belongs to the tab and mod that opened it; switching either must
+  // not leave the previous repository framed over the new content.
+  useEffect(() => {
+    setPreview(null);
+  }, [tab, activeEntry?.id]);
 
   useEffect(() => {
     if (!repoUrl) return;
-    if (repoMetaCache.has(repoUrl)) {
-      setRepoMetaState({ url: repoUrl, meta: repoMetaCache.get(repoUrl) ?? null });
+    const cached = cacheRead(repoMetaCache, repoUrl);
+    if (cached !== undefined) {
+      setRepoMetaState({ url: repoUrl, meta: cached });
       return;
     }
     let mounted = true;
     invoke<VrRepoMeta | null>("get_vr_mod_repo", { url: repoUrl })
       .then((result) => {
-        repoMetaCache.set(repoUrl, result ?? null);
+        cacheWrite(repoMetaCache, repoUrl, result ?? null, REPO_META_CACHE_LIMIT);
         if (mounted) setRepoMetaState({ url: repoUrl, meta: result ?? null });
       })
       .catch(() => {
-        repoMetaCache.set(repoUrl, null);
+        cacheWrite(repoMetaCache, repoUrl, null, REPO_META_CACHE_LIMIT);
         if (mounted) setRepoMetaState({ url: repoUrl, meta: null });
       });
     return () => {
@@ -255,12 +389,14 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
         url: repoUrl ?? "",
         data: { markdown: "", sourceUrl: "", repo: null, error: t("ports.vrMods.readme.noRepo") },
       });
+      setReadmeErrorRaw(null);
       setReadmeLoading(false);
       return;
     }
-    const cached = readmeCache.get(repoUrl);
+    const cached = cacheRead(readmeCache, repoUrl);
     if (cached) {
       setReadmeState({ url: repoUrl, data: cached });
+      setReadmeErrorRaw(null);
       setReadmeLoading(false);
       return;
     }
@@ -268,15 +404,26 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
     setReadmeLoading(true);
     invoke<VrReadme>("get_vr_mod_readme", { url: repoUrl })
       .then((result) => {
-        readmeCache.set(repoUrl, result);
-        if (mounted) setReadmeState({ url: repoUrl, data: result });
+        cacheWrite(readmeCache, repoUrl, result, README_CACHE_LIMIT);
+        if (mounted) {
+          setReadmeState({ url: repoUrl, data: result });
+          setReadmeErrorRaw(null);
+        }
       })
       .catch((error) => {
         if (mounted) {
+          // The raw rejection is only kept for the "Copy diagnostics" button;
+          // the panel itself never shows engine strings to the user.
           setReadmeState({
             url: repoUrl,
-            data: { markdown: "", sourceUrl: repoUrl, repo: null, error: String(error) },
+            data: {
+              markdown: "",
+              sourceUrl: repoUrl,
+              repo: null,
+              error: t("ports.readme.errorHint"),
+            },
           });
+          setReadmeErrorRaw({ url: repoUrl, raw: describeError(error) });
         }
       })
       .finally(() => {
@@ -285,10 +432,32 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
     return () => {
       mounted = false;
     };
-  }, [tab, repoUrl, t]);
+  }, [tab, repoUrl, t, readmeNonce]);
 
   const open = (url: string) => {
     void openUrl(url);
+  };
+
+  const openPreview = (label: string, url: string) => {
+    setPreview({ label, url });
+  };
+
+  const selectMod = (index: number) => {
+    const next = Math.max(0, Math.min(index, group.entries.length - 1));
+    setItemIndex(next);
+    const picked = group.entries[next];
+    if (picked) rememberMod(group.key, picked.id);
+  };
+
+  const retryReadme = () => {
+    if (repoUrl) readmeCache.delete(repoUrl);
+    setReadmeState(null);
+    setReadmeErrorRaw(null);
+    setReadmeNonce((value) => value + 1);
+  };
+
+  const copyDiagnostics = () => {
+    if (readmeDiagnostics) void copyText(readmeDiagnostics);
   };
 
   const copy = async () => {
@@ -370,23 +539,129 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
               ) : null}
             </div>
             {group.entries.length > 1 ? (
-              <label className="ports-modal__project-select vrmod-item-select">
-                <span>{t("ports.vrMods.itemSelect")}</span>
-                <select
-                  value={String(activeIndex)}
-                  onChange={(event) => setItemIndex(Number(event.target.value))}
+              <div className="ports-modal__switcher vrmod-switcher">
+                <div className="ports-modal__switcher-head">
+                  <span className="ports-modal__switcher-label">
+                    {t("ports.vrMods.itemSelect")}
+                  </span>
+                  <div className="ports-modal__project-nav">
+                    <button
+                      type="button"
+                      className="ports-modal__nav-btn"
+                      onClick={() => selectMod(activeIndex - 1)}
+                      disabled={activeIndex <= 0}
+                      aria-label={t("ports.vrMods.prevMod")}
+                      title={t("ports.vrMods.prevMod")}
+                    >
+                      <ChevronLeft size={14} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="ports-modal__nav-btn"
+                      onClick={() => selectMod(activeIndex + 1)}
+                      disabled={activeIndex >= group.entries.length - 1}
+                      aria-label={t("ports.vrMods.nextMod")}
+                      title={t("ports.vrMods.nextMod")}
+                    >
+                      <ChevronRight size={14} aria-hidden />
+                    </button>
+                  </div>
+                </div>
+
+                {useModTabs ? (
+                  <div
+                    className="ports-modal__project-tabs"
+                    role="group"
+                    aria-label={t("ports.vrMods.itemSelect")}
+                  >
+                    {group.entries.map((entry, index) => {
+                      const isActive = index === activeIndex;
+                      const kindLabel = t(vrKindLabelKey(entry.kind));
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          className="ports-modal__project-tab"
+                          aria-pressed={isActive}
+                          aria-label={`${entry.modName} · ${kindLabel}`}
+                          title={`${entry.modName} · ${kindLabel}`}
+                          onClick={() => selectMod(index)}
+                        >
+                          <span className="ports-modal__project-tab-name">
+                            {entry.modName}
+                          </span>
+                          <span
+                            className={`ports-modal__project-tab-status is-${vrKindTone(entry.kind)}`}
+                          >
+                            {kindLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {/*
+                  The select stays in the tree as the compact fallback: it is
+                  the primary control for large groups, and CSS swaps the tabs
+                  for it on narrow screens where the strip would overflow.
+                */}
+                <label
+                  className={`ports-modal__project-select vrmod-item-select${
+                    useModTabs ? " is-compact-fallback" : ""
+                  }`}
                 >
-                  {group.entries.map((entry, index) => (
-                    <option key={entry.id} value={index} title={entry.modName}>
-                      {itemLabel(entry)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <span>{t("ports.vrMods.itemSelect")}</span>
+                  <select
+                    value={String(activeIndex)}
+                    onChange={(event) => selectMod(Number(event.target.value))}
+                  >
+                    {modOptions.length > 1
+                      ? modOptions.map(([kindLabel, items]) => (
+                          <optgroup key={kindLabel} label={kindLabel}>
+                            {items.map(({ entry, index }) => (
+                              <option key={entry.id} value={index} title={entry.modName}>
+                                {itemLabel(entry)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))
+                      : group.entries.map((entry, index) => (
+                          <option key={entry.id} value={index} title={entry.modName}>
+                            {itemLabel(entry)}
+                          </option>
+                        ))}
+                  </select>
+                </label>
+              </div>
             ) : null}
           </div>
 
           <div className="ports-modal__head-actions">
+            {onNavigate ? (
+              <div className="ports-modal__game-nav">
+                <button
+                  type="button"
+                  className="ports-modal__icon-btn"
+                  onClick={() => onNavigate(-1)}
+                  disabled={canNavigate ? !canNavigate.prev : false}
+                  aria-label={t("ports.prevGame")}
+                  title={t("ports.prevGame")}
+                >
+                  <ChevronLeft size={18} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="ports-modal__icon-btn"
+                  onClick={() => onNavigate(1)}
+                  disabled={canNavigate ? !canNavigate.next : false}
+                  aria-label={t("ports.nextGame")}
+                  title={t("ports.nextGame")}
+                >
+                  <ChevronRight size={18} aria-hidden />
+                </button>
+              </div>
+            ) : null}
             {primaryLink ? (
               <Button
                 variant="primary"
@@ -529,16 +804,38 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
                     <div>
                       <strong>{t("ports.vrMods.readme.unavailable")}</strong>
                       <p>{readme?.error ?? t("ports.vrMods.readme.noRepo")}</p>
-                      {repoLink ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          leftIcon={<RepoMark kind={iconKind(repoLink.kind)} width={13} height={13} />}
-                          onClick={() => open(repoLink.url)}
-                        >
-                          {t("ports.vrMods.readme.openOnRepo")}
-                        </Button>
-                      ) : null}
+                      <div className="ports-modal__readme-actions">
+                        {repoLink ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<RepoMark kind={iconKind(repoLink.kind)} width={13} height={13} />}
+                            onClick={() => open(repoLink.url)}
+                          >
+                            {t("ports.vrMods.readme.openOnRepo")}
+                          </Button>
+                        ) : null}
+                        {readmeFailed ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<RefreshCw size={13} />}
+                            onClick={retryReadme}
+                          >
+                            {t("ports.retry")}
+                          </Button>
+                        ) : null}
+                        {readmeFailed ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<Copy size={13} />}
+                            onClick={copyDiagnostics}
+                          >
+                            {t("ports.error.copyDetails")}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -564,21 +861,35 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
                 <h3>{t("ports.vrMods.links.title")}</h3>
                 <div className="ports-modal__links">
                   {allLinks.map((link) => (
-                    <button
-                      key={link.url}
-                      type="button"
-                      className="ports-link-row"
-                      onClick={() => open(link.url)}
-                    >
-                      <span className="ports-link-row__icon">
-                        <RepoMark kind={iconKind(link.kind)} width={15} height={15} />
-                      </span>
-                      <span className="ports-link-row__text">
-                        <span className="ports-link-row__label">{link.label}</span>
-                        <span className="ports-link-row__host">{linkHost(link.url)}</span>
-                      </span>
-                      <ArrowUpRight size={14} className="ports-link-row__arrow" />
-                    </button>
+                    <div key={link.url} className="ports-link-item">
+                      <button
+                        type="button"
+                        className="ports-link-row"
+                        onClick={() => openPreview(link.label, link.url)}
+                        title={t("ports.openInApp")}
+                      >
+                        <span className="ports-link-row__icon">
+                          <RepoMark kind={iconKind(link.kind)} width={15} height={15} />
+                        </span>
+                        <span className="ports-link-row__text">
+                          <span className="ports-link-row__label">{link.label}</span>
+                          <span className="ports-link-row__host">{linkHost(link.url)}</span>
+                        </span>
+                        <ArrowUpRight size={14} className="ports-link-row__arrow" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        className="ports-link-item__external"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          open(link.url);
+                        }}
+                        aria-label={t("ports.openInBrowser")}
+                        title={t("ports.openInBrowser")}
+                      >
+                        <ExternalLink size={13} aria-hidden />
+                      </button>
+                    </div>
                   ))}
                 </div>
               </section>
@@ -588,19 +899,33 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
               <h3>{t("ports.vrMods.sources.title")}</h3>
               <div className="ports-modal__links">
                 {sources.map((source) => (
-                  <button
-                    key={source.id}
-                    type="button"
-                    className="ports-link-row"
-                    onClick={() => open(source.url)}
-                  >
-                    <span className="ports-link-row__icon"><Layers size={15} /></span>
-                    <span className="ports-link-row__text">
-                      <span className="ports-link-row__label">{source.name}</span>
-                      <span className="ports-link-row__host">{linkHost(source.url)}</span>
-                    </span>
-                    <ArrowUpRight size={14} className="ports-link-row__arrow" />
-                  </button>
+                  <div key={source.id} className="ports-link-item">
+                    <button
+                      type="button"
+                      className="ports-link-row"
+                      onClick={() => openPreview(source.name, source.url)}
+                      title={t("ports.openInApp")}
+                    >
+                      <span className="ports-link-row__icon"><Layers size={15} /></span>
+                      <span className="ports-link-row__text">
+                        <span className="ports-link-row__label">{source.name}</span>
+                        <span className="ports-link-row__host">{linkHost(source.url)}</span>
+                      </span>
+                      <ArrowUpRight size={14} className="ports-link-row__arrow" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="ports-link-item__external"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        open(source.url);
+                      }}
+                      aria-label={t("ports.openInBrowser")}
+                      title={t("ports.openInBrowser")}
+                    >
+                      <ExternalLink size={13} aria-hidden />
+                    </button>
+                  </div>
                 ))}
               </div>
             </section>
@@ -617,6 +942,16 @@ export default function VrModDetailModal({ group, onClose }: VrModDetailModalPro
               </Button>
             </div>
           </aside>
+
+          {preview ? (
+            <div className="ports-modal__preview">
+              <PortLinkPreview
+                url={preview.url}
+                label={preview.label}
+                onClose={() => setPreview(null)}
+              />
+            </div>
+          ) : null}
         </div>
 
         <footer className="ports-modal__foot">

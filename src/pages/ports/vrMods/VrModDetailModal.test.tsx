@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
 
 import type { VrModEntry, VrModGameGroup } from "../../../types/vrMod";
 import { resetVrModAssetCache } from "./vrModAssets";
 import { makeLink } from "./vrModData";
-import VrModDetailModal from "./VrModDetailModal";
+import VrModDetailModal, { resetVrModDetailModalCaches } from "./VrModDetailModal";
 
 const readmes: Record<string, string> = {
   "https://github.com/alice/alyssa-vr": "# Alyssa VR\n\nMain repository README.",
@@ -38,13 +39,14 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 // A stable `t`: the modal's README effect depends on it, and a fresh function
 // per render would re-run that effect forever (the real context memoises it).
 const { translate } = vi.hoisted(() => ({ translate: (key: string) => key }));
+const { copyText } = vi.hoisted(() => ({ copyText: vi.fn(async (_value: string) => true) }));
 
 vi.mock("../../../context/LanguageContext", () => ({
   useLanguage: () => ({ language: "en", t: translate }),
 }));
 
 vi.mock("../../../hooks/useCopyToClipboard", () => ({
-  useCopyToClipboard: () => vi.fn(async () => true),
+  useCopyToClipboard: () => copyText,
 }));
 
 function entry(overrides: Partial<VrModEntry> & Pick<VrModEntry, "id" | "modName">): VrModEntry {
@@ -141,7 +143,9 @@ describe("VrModDetailModal", () => {
   beforeEach(() => {
     cleanup();
     resetVrModAssetCache();
+    resetVrModDetailModalCaches();
     fetchMock.mockClear();
+    copyText.mockClear();
     vi.stubGlobal("fetch", fetchMock);
   });
 
@@ -236,5 +240,114 @@ describe("VrModDetailModal", () => {
 
     expect(await screen.findByText("loaded")).toBeInTheDocument();
     expect(document.querySelector(".vrmod-details-skeleton")).not.toBeInTheDocument();
+  });
+
+  it("renders compact mod tabs for a small group and switches with them", async () => {
+    render(<VrModDetailModal group={group} onClose={() => {}} />);
+
+    const first = screen.getByRole("button", {
+      name: "Alyssa VR · ports.vrMods.kind.dedicated",
+    });
+    const fork = screen.getByRole("button", {
+      name: "Alyssa VR Fork · ports.vrMods.kind.dedicated",
+    });
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    expect(fork).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(fork);
+    expect(screen.getByText("Fork description.")).toBeInTheDocument();
+    expect(fork).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("Repo bob")).toBeInTheDocument();
+  });
+
+  it("steps between mods with the prev/next chevrons and disables the ends", async () => {
+    render(<VrModDetailModal group={group} onClose={() => {}} />);
+
+    const prev = screen.getByRole("button", { name: "ports.vrMods.prevMod" });
+    const next = screen.getByRole("button", { name: "ports.vrMods.nextMod" });
+    expect(prev).toBeDisabled();
+    expect(next).not.toBeDisabled();
+
+    fireEvent.click(next);
+    expect(screen.getByText("Fork description.")).toBeInTheDocument();
+    expect(next).toBeDisabled();
+    expect(prev).not.toBeDisabled();
+
+    fireEvent.click(prev);
+    expect(screen.getByText("A short description.")).toBeInTheDocument();
+    expect(await screen.findByText("Repo alice")).toBeInTheDocument();
+  });
+
+  it("renders game navigation only when the page passes onNavigate", () => {
+    const onNavigate = vi.fn();
+    const { unmount } = render(<VrModDetailModal group={group} onClose={() => {}} />);
+    expect(screen.queryByRole("button", { name: "ports.prevGame" })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <VrModDetailModal
+        group={group}
+        onClose={() => {}}
+        onNavigate={onNavigate}
+        canNavigate={{ prev: false, next: true }}
+      />,
+    );
+    const prev = screen.getByRole("button", { name: "ports.prevGame" });
+    const next = screen.getByRole("button", { name: "ports.nextGame" });
+    expect(prev).toBeDisabled();
+
+    fireEvent.click(next);
+    expect(onNavigate).toHaveBeenCalledWith(1);
+    fireEvent.click(prev);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("reopens a game on the mod the user picked last", async () => {
+    const { unmount } = render(<VrModDetailModal group={group} onClose={() => {}} />);
+    fireEvent.change(itemSelect(), { target: { value: "1" } });
+    expect(screen.getByText("Fork description.")).toBeInTheDocument();
+    unmount();
+
+    // A rebuilt entries array (same ids) must still restore the selection.
+    render(<VrModDetailModal group={{ ...group, entries: [...group.entries] }} onClose={() => {}} />);
+    expect(screen.getByText("Fork description.")).toBeInTheDocument();
+    expect(screen.queryByText("A short description.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Repo bob")).toBeInTheDocument();
+  });
+
+  it("opens link rows in an in-app preview and closes it before the modal", async () => {
+    const onClose = vi.fn();
+    render(<VrModDetailModal group={group} onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Source/ }));
+    expect(screen.getByRole("region", { name: "ports.preview.title" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "ports.preview.title" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+  });
+
+  it("shows a friendly README failure with retry and diagnostic copy", async () => {
+    render(<VrModDetailModal group={group} onClose={() => {}} />);
+    // The repository-meta call already went out at mount; reject the README one.
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("git clone failed"));
+    fireEvent.click(screen.getByRole("tab", { name: "ports.vrMods.tab.readme" }));
+
+    expect(await screen.findByText("ports.readme.errorHint")).toBeInTheDocument();
+    expect(screen.getByText("ports.vrMods.readme.unavailable")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "ports.error.copyDetails" }));
+    expect(copyText).toHaveBeenCalledWith("git clone failed");
+
+    fireEvent.click(screen.getByRole("button", { name: "ports.retry" }));
+    expect(await screen.findByText(/Main repository README/)).toBeInTheDocument();
   });
 });
