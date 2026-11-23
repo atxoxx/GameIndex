@@ -159,6 +159,26 @@
   gap: var(--space-sm);
 }
 
+.webgame-shot {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.webgame-shot:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.webgame-shot:hover img {
+  border-color: var(--color-border-light);
+}
+
 .webgame-shots img {
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -184,6 +204,80 @@
 .webgame-state__actions {
   display: flex;
   gap: var(--space-sm);
+}
+
+/* Shared by the full page and the Deals detail modal. */
+.webgame-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+
+.webgame-error__title,
+.webgame-error h1,
+.webgame-error h2,
+.webgame-error h3 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--text-md);
+}
+
+.webgame-error__hint {
+  margin: 0;
+  max-width: 68ch;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.webgame-error__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.webgame-error__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+}
+
+.webgame-error__details {
+  width: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.webgame-error__details summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.webgame-error__details pre {
+  max-height: 160px;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-sm);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 @keyframes webgame-spin {

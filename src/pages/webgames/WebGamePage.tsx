@@ -1,14 +1,71 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowLeft, ExternalLink, Loader2, Play, RefreshCw, Star } from "lucide-react";
-import type { WebGameDetail } from "../../types/webgames";
+import {
+  ArrowLeft,
+  Copy,
+  ExternalLink,
+  Loader2,
+  Play,
+  RefreshCw,
+  Star,
+} from "lucide-react";
+import type { WebGameDetail, WebGameSource, WebGameSummary } from "../../types/webgames";
+import { WEB_GAME_SOURCES } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Button } from "../../components/ui";
+import ImageLightbox from "../../components/game/ImageLightbox";
 import { formatNumber } from "../../utils/localeFormat";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
+import { rememberWebGamePlayed, useWebGameFavourite } from "../../utils/webGamePrefs";
 import "../../styles/page-webgame.css";
+
+interface Failure {
+  message: string;
+  rateLimited: boolean;
+  badRoute?: boolean;
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
+}
+
+function toFailure(error: unknown): Failure {
+  const message = describeError(error);
+  return {
+    message,
+    rateLimited: /rate.?limit|too many requests|\b429\b/i.test(message),
+  };
+}
+
+/** Keep only the summary fields when recording a game as recently played. */
+function summaryFromDetail(detail: WebGameDetail): WebGameSummary {
+  return {
+    source: detail.source,
+    id: detail.id,
+    slug: detail.slug,
+    title: detail.title,
+    author: detail.author,
+    url: detail.url,
+    coverUrl: detail.coverUrl,
+    blurb: detail.blurb,
+    genres: detail.genres,
+    rating: detail.rating,
+    ratingCount: detail.ratingCount,
+    plays: detail.plays,
+    releasedAt: detail.releasedAt,
+    playable: detail.playable,
+    alsoOn: detail.alsoOn,
+  };
+}
 
 /**
  * In-app game page for the web-game portals.
@@ -22,30 +79,51 @@ export default function WebGamePage() {
   const navigate = useNavigate();
   const { t } = useLanguage();
   const { showToast } = useToast();
+  const copyText = useCopyToClipboard();
 
   const [detail, setDetail] = useState<WebGameDetail | null>(null);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [nonce, setNonce] = useState(0);
   const [starting, setStarting] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  // The route always carries a known portal id in practice; fall back to a
+  // valid source key so the favourites hook stays stable on a bad link.
+  const favouriteSource: WebGameSource = (WEB_GAME_SOURCES as readonly string[]).includes(
+    source,
+  )
+    ? (source as WebGameSource)
+    : "gx";
+  const { isFavourite, toggle: toggleFavourite } = useWebGameFavourite(
+    favouriteSource,
+    id,
+  );
 
   useEffect(() => {
     if (!source || !id) {
       setLoading(false);
-      setError(t("webgames.badRoute"));
+      setDetail(null);
+      setDetailKey(null);
+      setFailure({ message: t("webgames.badRoute"), rateLimited: false, badRoute: true });
       return;
     }
     let cancelled = false;
     setLoading(true);
-    setError(null);
+    setDetail(null);
+    setDetailKey(null);
+    setFailure(null);
+    setLightboxIndex(null);
     invoke<WebGameDetail>("fetch_webgame_detail", { source, id })
       .then((value) => {
-        if (!cancelled) setDetail(value);
+        if (cancelled) return;
+        setDetail(value);
+        setDetailKey(`${source}:${id}`);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setDetail(null);
-        setError(err instanceof Error ? err.message : String(err));
+        setFailure(toFailure(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -74,12 +152,24 @@ export default function WebGamePage() {
         title: detail.title,
         pageUrl: detail.url,
       });
+      rememberWebGamePlayed(summaryFromDetail(detail));
     } catch (err) {
       showToast(err instanceof Error ? err.message : t("webgames.playFailed"), "error");
     } finally {
       setStarting(false);
     }
   }, [detail, showToast, t]);
+
+  const copyDiagnostics = useCallback(() => {
+    if (!failure) return;
+    const diagnostics = [
+      `source: ${source || "-"}`,
+      `id: ${id || "-"}`,
+      `url: ${detail?.url ?? "-"}`,
+      `error: ${failure.message}`,
+    ].join("\n");
+    void copyText(diagnostics);
+  }, [copyText, detail?.url, failure, id, source]);
 
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
@@ -97,24 +187,70 @@ export default function WebGamePage() {
     );
   }
 
-  if (error || !detail) {
+  if (failure) {
+    const portalName = source ? t(`webgames.source.${source}`) : "—";
+    const hint = failure.badRoute
+      ? t("webgames.badRoute")
+      : failure.rateLimited
+        ? t("webgames.rateLimited", { source: portalName, seconds: 60 })
+        : t("webgames.errorHint");
+
     return (
       <div className="webgame-page page">
-        <div className="webgame-state">
-          <h1>{t("webgames.loadFailed")}</h1>
-          <p>{error ?? t("webgames.loadFailedBody")}</p>
-          <div className="webgame-state__actions">
-            <Button variant="secondary" onClick={goBack} leftIcon={<ArrowLeft size={15} />}>
-              {t("common.back")}
-            </Button>
-            <Button onClick={() => setNonce((value) => value + 1)} leftIcon={<RefreshCw size={15} />}>
+        <button type="button" className="webgame-back" onClick={goBack}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          {t("common.back")}
+        </button>
+
+        <div className="webgame-error" role="alert">
+          <h1 className="webgame-error__title">{t("webgames.errorTitle")}</h1>
+          <p className="webgame-error__hint">{hint}</p>
+          <p className="webgame-error__meta">
+            <span className="webgame-modal__source">{portalName}</span>
+            {id && <span>{id}</span>}
+          </p>
+          <div className="webgame-error__actions">
+            {!failure.badRoute && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Copy size={14} />}
+                onClick={copyDiagnostics}
+              >
+                {t("ports.error.copyDetails")}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<RefreshCw size={14} />}
+              onClick={() => {
+                setFailure(null);
+                setLoading(true);
+                setNonce((value) => value + 1);
+              }}
+            >
               {t("common.retry")}
             </Button>
           </div>
+          {!failure.badRoute && (
+            <details className="webgame-error__details">
+              <summary>{t("common.details")}</summary>
+              <pre>{failure.message}</pre>
+            </details>
+          )}
         </div>
       </div>
     );
   }
+
+  // Ignore a detail row left from the previous route until the new fetch runs.
+  if (!detail || detailKey !== `${source}:${id}`) return null;
+
+  const favouriteLabel = t(
+    isFavourite ? "ports.favourite.remove" : "ports.favourite.add",
+  );
+  const screenshots = detail.screenshots;
 
   return (
     <div className="webgame-page page">
@@ -133,7 +269,7 @@ export default function WebGamePage() {
         </div>
 
         <div className="webgame-hero__body">
-          <span className="webgame-hero__source">{detail.source}</span>
+          <span className="webgame-hero__source">{t(`webgames.source.${detail.source}`)}</span>
           <h1 className="webgame-hero__title">{detail.title}</h1>
           {detail.author && <p className="webgame-hero__author">{detail.author}</p>}
 
@@ -186,6 +322,16 @@ export default function WebGamePage() {
             >
               {t("webgames.openPortal")}
             </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              active={isFavourite}
+              aria-pressed={isFavourite}
+              leftIcon={<Star size={15} fill={isFavourite ? "currentColor" : "none"} />}
+              onClick={toggleFavourite}
+            >
+              {favouriteLabel}
+            </Button>
           </div>
 
           {!detail.embeddable && (
@@ -210,12 +356,20 @@ export default function WebGamePage() {
         </section>
       ) : null}
 
-      {detail.screenshots.length > 0 && (
+      {screenshots.length > 0 && (
         <section className="webgame-section">
           <h2>{t("webgames.screenshots")}</h2>
           <div className="webgame-shots">
-            {detail.screenshots.map((url) => (
-              <img key={url} src={url} alt="" loading="lazy" decoding="async" />
+            {screenshots.map((url, index) => (
+              <button
+                key={`${url}-${index}`}
+                type="button"
+                className="webgame-shot"
+                aria-label={t("screenshots.openAria", { n: index + 1 })}
+                onClick={() => setLightboxIndex(index)}
+              >
+                <img src={url} alt="" loading="lazy" decoding="async" />
+              </button>
             ))}
           </div>
         </section>
@@ -232,6 +386,17 @@ export default function WebGamePage() {
             ))}
           </div>
         </section>
+      )}
+
+      {screenshots.length > 0 && (
+        <ImageLightbox
+          images={screenshots}
+          currentIndex={lightboxIndex ?? 0}
+          isOpen={lightboxIndex !== null}
+          onClose={() => setLightboxIndex(null)}
+          onSelectIndex={setLightboxIndex}
+          title={detail.title}
+        />
       )}
     </div>
   );

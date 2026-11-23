@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { WebGameDetail, WebGameSummary } from "../../types/webgames";
 import WebGameDetailModal from "./WebGameDetailModal";
@@ -13,6 +14,20 @@ vi.mock("../../context/ToastContext", () => ({
 }));
 vi.mock("../../context/SteamGridDbContext", () => ({ useSteamGridArt: () => null }));
 vi.mock("../../context/SettingsContext", () => ({ useAnimatedMediaEnabled: () => false }));
+
+const copyMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../hooks/useCopyToClipboard", () => ({
+  useCopyToClipboard: () => copyMock,
+}));
+
+const prefsMock = vi.hoisted(() => ({
+  rememberWebGamePlayed: vi.fn(),
+  toggle: vi.fn(),
+}));
+vi.mock("../../utils/webGamePrefs", () => ({
+  rememberWebGamePlayed: prefsMock.rememberWebGamePlayed,
+  useWebGameFavourite: () => ({ isFavourite: false, toggle: prefsMock.toggle }),
+}));
 
 const SUMMARY: WebGameSummary = {
   source: "gx",
@@ -34,7 +49,10 @@ const SUMMARY: WebGameSummary = {
 const DETAIL: WebGameDetail = {
   ...SUMMARY,
   descriptionHtml: "<p>Long description</p>",
-  screenshots: ["https://example.com/shot.jpg"],
+  screenshots: [
+    "https://example.com/shot-1.jpg",
+    "https://example.com/shot-2.jpg",
+  ],
   tags: ["Cozy"],
   playUrl: null,
   embeddable: true,
@@ -42,8 +60,18 @@ const DETAIL: WebGameDetail = {
 
 const invokeMock = invoke as unknown as Mock;
 
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname}</div>;
+}
+
 beforeEach(() => {
+  // jsdom has no layout engine; the lightbox scrolls its active thumbnail.
+  Element.prototype.scrollIntoView = vi.fn();
   invokeMock.mockReset();
+  prefsMock.rememberWebGamePlayed.mockReset();
+  prefsMock.toggle.mockReset();
+  copyMock.mockReset().mockResolvedValue(true);
   invokeMock.mockImplementation((command: string) => {
     if (command === "fetch_webgame_detail") return Promise.resolve(DETAIL);
     return Promise.resolve(null);
@@ -63,7 +91,7 @@ describe("WebGameDetailModal", () => {
     expect(screen.getByText("webgames.about")).toBeInTheDocument();
   });
 
-  it("starts the shared player from the footer", async () => {
+  it("starts the shared player from the footer and remembers the game", async () => {
     render(<WebGameDetailModal game={SUMMARY} onClose={vi.fn()} onOpenUrl={vi.fn()} />);
     await screen.findByText("Long description");
 
@@ -77,6 +105,7 @@ describe("WebGameDetailModal", () => {
         pageUrl: "https://gx.games/games/abc/test-game/",
       }),
     );
+    expect(prefsMock.rememberWebGamePlayed).toHaveBeenCalledWith(SUMMARY);
   });
 
   it("opens the portal page from the footer", async () => {
@@ -87,6 +116,105 @@ describe("WebGameDetailModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "webgames.openPortal" }));
 
     expect(onOpenUrl).toHaveBeenCalledWith(SUMMARY.url);
+  });
+
+  it("toggles the favourite from the footer", async () => {
+    render(<WebGameDetailModal game={SUMMARY} onClose={vi.fn()} onOpenUrl={vi.fn()} />);
+    await screen.findByText("Long description");
+
+    fireEvent.click(screen.getByRole("button", { name: "ports.favourite.add" }));
+
+    expect(prefsMock.toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the full page and closes the modal", async () => {
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/deals"]}>
+        <WebGameDetailModal game={SUMMARY} onClose={onClose} onOpenUrl={vi.fn()} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Long description");
+
+    fireEvent.click(screen.getByRole("button", { name: "webgames.openPage" }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/webgames/gx/abc"),
+    );
+  });
+
+  it("renders navigation chevrons only when a handler is given", async () => {
+    const onNavigate = vi.fn();
+    const { rerender } = render(
+      <WebGameDetailModal
+        game={SUMMARY}
+        onClose={vi.fn()}
+        onOpenUrl={vi.fn()}
+        onNavigate={onNavigate}
+        canNavigate={{ prev: false, next: true }}
+      />,
+    );
+    await screen.findByText("Long description");
+
+    expect(screen.getByRole("button", { name: "webgames.prevGame" })).toBeDisabled();
+    const next = screen.getByRole("button", { name: "webgames.nextGame" });
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    expect(onNavigate).toHaveBeenCalledWith(1);
+
+    rerender(<WebGameDetailModal game={SUMMARY} onClose={vi.fn()} onOpenUrl={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "webgames.prevGame" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "webgames.nextGame" })).toBeNull();
+  });
+
+  it("shows the friendly failure state for a rate-limited portal", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "fetch_webgame_detail") {
+        return Promise.reject(new Error("gx.games rate-limited the detail request"));
+      }
+      return Promise.resolve(null);
+    });
+
+    render(<WebGameDetailModal game={SUMMARY} onClose={vi.fn()} onOpenUrl={vi.fn()} />);
+
+    expect(await screen.findByText("webgames.errorTitle")).toBeInTheDocument();
+    expect(screen.getByText("webgames.rateLimited")).toBeInTheDocument();
+    expect(screen.getByText("gx.games rate-limited the detail request")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "ports.error.copyDetails" }));
+    expect(copyMock).toHaveBeenCalledWith(
+      expect.stringContaining("gx.games rate-limited the detail request"),
+    );
+
+    const callsBefore = invokeMock.mock.calls.filter(
+      (call) => call[0] === "fetch_webgame_detail",
+    ).length;
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter((call) => call[0] === "fetch_webgame_detail"),
+      ).toHaveLength(callsBefore + 1),
+    );
+  });
+
+  it("opens screenshots in the shared lightbox with arrow navigation", async () => {
+    render(<WebGameDetailModal game={SUMMARY} onClose={vi.fn()} onOpenUrl={vi.fn()} />);
+    await screen.findByText("Long description");
+
+    const shots = screen.getAllByRole("button", { name: "screenshots.openAria" });
+    expect(shots).toHaveLength(2);
+    fireEvent.click(shots[0]);
+
+    expect(document.querySelector(".image-lightbox")).not.toBeNull();
+    expect(screen.getByText("1 / 2")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByText("2 / 2")).toBeInTheDocument());
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector(".image-lightbox")).toBeNull());
   });
 
   it("sanitizes portal description HTML before rendering", async () => {
