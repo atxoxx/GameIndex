@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, RefreshCw, AlertTriangle } from "lucide-react";
+import { ChevronDown, RefreshCw } from "lucide-react";
 import type { WebGameSource } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatDate, formatNumber } from "../../utils/localeFormat";
@@ -51,14 +51,16 @@ export default function WebGamesSourceHealth({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
       >
-        <span className="webgames-health__title">{t("webgames.health.title")}</span>
-        <span className="webgames-health__summary">
-          {t("webgames.health.summary", { ok, total })}
+        <span className="webgames-health__heading">
+          <span className="webgames-health__title">{t("webgames.health.title")}</span>
+          <span
+            className={`webgames-health__summary${failed > 0 ? " is-degraded" : ""}`}
+          >
+            <span className="webgames-health__summary-dot" aria-hidden="true" />
+            {t("webgames.health.summary", { ok, total })}
+          </span>
         </span>
         {loading && <span className="webgames-health__spinner" aria-hidden="true" />}
-        {failed > 0 && (
-          <AlertTriangle size={13} className="webgames-health__warn" aria-hidden="true" />
-        )}
         <ChevronDown
           size={14}
           className={`webgames-health__chevron${open ? " is-open" : ""}`}
@@ -70,6 +72,16 @@ export default function WebGamesSourceHealth({
         <div className="webgames-health__rows">
           {statuses.map((status) => {
             const canRetry = retryable ? retryable.includes(status.source) : true;
+            const absolute =
+              status.fetchedAt !== null
+                ? t("webgames.health.fetched", {
+                    date: formatDate(status.fetchedAt, language),
+                  })
+                : null;
+            const relative =
+              status.fetchedAt !== null
+                ? formatRelative(status.fetchedAt, language)
+                : null;
             return (
               <div
                 key={status.source}
@@ -91,43 +103,39 @@ export default function WebGamesSourceHealth({
                   {t(`webgames.source.${status.source}`)}
                 </span>
                 <span className="webgames-health__count">
-                  {formatNumber(status.count, language)}
+                  <strong>{formatNumber(status.count, language)}</strong>
                   {status.total !== null && status.total > status.count
                     ? ` / ${formatNumber(status.total, language)}`
                     : ""}
                 </span>
                 <span
                   className="webgames-health__when"
-                  title={
-                    status.fetchedAt !== null
-                      ? formatRelative(status.fetchedAt, language)
-                      : undefined
-                  }
+                  title={absolute ?? undefined}
                 >
-                  {status.fetchedAt !== null
-                    ? t("webgames.health.fetched", {
-                        date: formatDate(status.fetchedAt, language),
-                      })
-                    : "—"}
+                  {relative ?? "—"}
                 </span>
                 {status.stale && (
                   <span className="webgames-health__badge">{t("webgames.cached")}</span>
+                )}
+                {canRetry && (
+                  <button
+                    type="button"
+                    className={`webgames-health__retry${
+                      status.error || status.stale ? " is-visible" : ""
+                    }`}
+                    onClick={() => onRetry(status.source)}
+                    disabled={status.loading}
+                    title={t("webgames.health.retry")}
+                  >
+                    <RefreshCw size={12} aria-hidden="true" />
+                    {t("webgames.health.retry")}
+                  </button>
                 )}
                 {status.error && (
                   <span className="webgames-health__error" title={status.error}>
                     {status.error}
                   </span>
                 )}
-                <button
-                  type="button"
-                  className="webgames-health__retry"
-                  onClick={() => onRetry(status.source)}
-                  disabled={!canRetry || status.loading}
-                  title={t("webgames.health.retry")}
-                >
-                  <RefreshCw size={12} aria-hidden="true" />
-                  {t("webgames.health.retry")}
-                </button>
               </div>
             );
           })}

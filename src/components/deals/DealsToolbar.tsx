@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownUp,
+  ChevronDown,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -163,6 +164,7 @@ export default function DealsToolbar({
                 </option>
               ))}
             </select>
+            <ChevronDown size={13} className="deals-sort__chevron" aria-hidden="true" />
           </label>
 
           {filters.length > 0 && (
@@ -183,6 +185,8 @@ export default function DealsToolbar({
               )}
             </button>
           )}
+
+          <span className="deals-toolbar__sep" aria-hidden="true" />
 
           <DensityToggle
             density={density}
