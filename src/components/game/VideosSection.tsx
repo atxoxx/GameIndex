@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
-import type { AboutBundle, Game, MovieEntry } from "../../types/game";
+import type { Game, MovieEntry } from "../../types/game";
 import { gameDisplayName } from "../../types/game";
 import { steamCodeForUi } from "../../i18n/languages";
 import { IconVideo } from "./icons";
@@ -9,6 +8,7 @@ import { getVideoEmbedUrl, getVideoThumbnail } from "./video";
 import { formatNumber } from "../../utils/localeFormat";
 import { useBigScreen } from "../../context/BigScreenContext";
 import { useFocusable } from "../../hooks/useFocusable";
+import { getAboutBundle } from "../../utils/aboutBundle";
 
 /**
  * VideosSection
@@ -229,10 +229,7 @@ export default function VideosSection({ game }: VideosSectionProps) {
     if (!game.steamAppId && !game.name) return;
     let cancelled = false;
     const myCounter = ++movieFetchCounter.current;
-    invoke<AboutBundle>("get_about_bundle", {
-      steamAppId: game.steamAppId ?? undefined,
-      gameName: game.name ?? undefined,
-    })
+    getAboutBundle(game.steamAppId, game.name)
       .then((bundle) => {
         if (cancelled || myCounter !== movieFetchCounter.current) return;
         const payload =

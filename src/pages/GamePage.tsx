@@ -192,12 +192,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const { isSimpleUi, showDeckVerified, showFullLinuxUi } = useSettings();
   const { detailSectionVisible } = useLayoutSettings();
   const { enabled: savesEnabled } = useSaves();
-  const mapLookup = useGameMaps(game.name);
   const [mapHasResult, setMapHasResult] = useState<boolean | null>(() =>
     readPersistedLookupFound(game.id)
   );
-  const mapAvailable = mapHasResult ?? mapLookup.sources.length > 0;
-  const mapStatusKnown = mapLookup.status !== "loading" || mapHasResult !== null;
 
   useEffect(() => {
     setMapHasResult(readPersistedLookupFound(game.id));
@@ -262,6 +259,13 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
   const effectiveTab: GamePageTab =
     activeTab !== "overview" && !isTabVisible(activeTab) ? "overview" : activeTab;
+
+  // Provider catalogues are only needed once the Map tab is opened. Resolving
+  // them during the Overview mount made the first game page race five
+  // catalogue loads/rebuilds against its own detail, media and rail requests.
+  const mapLookup = useGameMaps(game.name, { enabled: effectiveTab === "map" });
+  const mapAvailable = mapHasResult ?? mapLookup.sources.length > 0;
+  const mapStatusKnown = mapLookup.status !== "loading" || mapHasResult !== null;
 
   const handleTabChange = useCallback(
     (newTab: GamePageTab) => {

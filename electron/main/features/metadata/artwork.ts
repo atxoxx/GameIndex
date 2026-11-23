@@ -459,10 +459,9 @@ export async function deleteGameArtwork(
 export async function ensureArtworkThumbnails(): Promise<number> {
   const root = artworkRoot();
   let written = 0;
-  let processed = 0;
   let games: fs.Dirent[];
   try {
-    games = fs.readdirSync(root, { withFileTypes: true });
+    games = await fsp.readdir(root, { withFileTypes: true });
   } catch {
     return 0;
   }
@@ -471,7 +470,7 @@ export async function ensureArtworkThumbnails(): Promise<number> {
     const gameDir = path.join(root, game.name);
     let files: fs.Dirent[];
     try {
-      files = fs.readdirSync(gameDir, { withFileTypes: true });
+      files = await fsp.readdir(gameDir, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -482,10 +481,12 @@ export async function ensureArtworkThumbnails(): Promise<number> {
       if (writeThumbnail(path.join(gameDir, file.name), game.name, match[1].toLowerCase())) {
         written += 1;
       }
-      processed += 1;
-      // Decoding is synchronous; yield periodically so a large library does
-      // not monopolise the main process while the window paints.
-      if (processed % 8 === 0) await new Promise((resolve) => setImmediate(resolve));
+      // `nativeImage` decoding/encoding is synchronous and a large cover can
+      // take a visible beat. Yield after *every* file (not every eighth) so
+      // the main process keeps answering IPC and painting while a fresh
+      // library backfills; the total work is unchanged, but it is sliced into
+      // single-image tasks instead of bursts of eight.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
   return written;

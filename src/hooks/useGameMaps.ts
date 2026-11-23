@@ -9,13 +9,31 @@ export interface GameMapsLookup {
   sources: MapSourceResult[];
 }
 
+export interface GameMapsOptions {
+  /**
+   * Resolve the providers only when the surface that needs them is open.
+   *
+   * The first lookup of a session can load or rebuild five provider
+   * catalogues; on the game page it is only needed for the Map tab badge and
+   * the tab body. Firing it during the Overview mount put that work on the
+   * busiest frames of the first game open, so the page passes `false` until
+   * the Map tab is actually selected. A persisted result still shows the
+   * badge immediately on revisit.
+   */
+  enabled?: boolean;
+}
+
 /**
  * Resolve the external map providers that host a map for a game. The
  * backend caches each provider's catalog, so repeated mounts are cheap.
  * A failed lookup is reported as an empty `ready` result rather than
  * thrown, so callers can simply gate the Map tab on `sources.length`.
  */
-export function useGameMaps(gameName: string | undefined): GameMapsLookup {
+export function useGameMaps(
+  gameName: string | undefined,
+  options: GameMapsOptions = {},
+): GameMapsLookup {
+  const { enabled = true } = options;
   const [lookup, setLookup] = useState<GameMapsLookup>({
     status: "loading",
     sources: [],
@@ -26,6 +44,13 @@ export function useGameMaps(gameName: string | undefined): GameMapsLookup {
   useEffect(() => {
     if (!name) {
       setLookup({ status: "ready", sources: [] });
+      return;
+    }
+
+    // Not needed yet: stay in the unresolved state so the tab badge keeps its
+    // "unknown" rendering instead of reporting a false negative.
+    if (!enabled) {
+      setLookup({ status: "loading", sources: [] });
       return;
     }
 
@@ -44,7 +69,7 @@ export function useGameMaps(gameName: string | undefined): GameMapsLookup {
     return () => {
       cancelled = true;
     };
-  }, [name]);
+  }, [name, enabled]);
 
   return lookup;
 }

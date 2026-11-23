@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
-import type { AboutBundle, Game, MovieEntry } from "../../types/game";
+import type { Game, MovieEntry } from "../../types/game";
 import { steamCodeForUi } from "../../i18n/languages";
 import { getVideoEmbedUrl, getVideoThumbnail } from "./video";
 import { IconImage, IconMaximize, IconVideo } from "./icons";
+import { getAboutBundle } from "../../utils/aboutBundle";
 
 interface GameMediaSpotlightProps {
   game: Game;
@@ -189,10 +189,7 @@ export default function GameMediaSpotlight({
     let cancelled = false;
     const counter = ++movieFetchRef.current;
 
-    invoke<AboutBundle>("get_about_bundle", {
-      steamAppId: effectiveSteamAppId ?? undefined,
-      gameName: game.name ?? undefined,
-    })
+    getAboutBundle(effectiveSteamAppId, game.name)
       .then((bundle) => {
         if (cancelled || counter !== movieFetchRef.current) return;
         const payload =

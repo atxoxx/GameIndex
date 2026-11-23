@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import type { Game, RichAboutPayload, AboutBundle } from "../../types/game";
 import { IconFileText, IconLink, IconChevronDown } from "./icons";
 import { useBigScreen } from "../../context/BigScreenContext";
@@ -8,6 +7,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { UI_LANGUAGES, steamCodeForUi } from "../../i18n/languages";
 import { FlagIcon } from "../ui";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
+import { getAboutBundle } from "../../utils/aboutBundle";
 
 /**
  * AboutSection
@@ -118,6 +118,17 @@ export default function AboutSection({
       (c) => bundle.byLanguage[c]?.aboutHtml || bundle.byLanguage[c]?.aboutText,
     );
   }, [bundle]);
+
+  // Steam's about body is a large HTML blob (with embedded media). Sanitizing
+  // it — and deriving the peek summary — on every render re-parsed that blob
+  // for each state update that lands after the page paints (enrichment, rail
+  // cards, palette). Both are pure functions of the selected payload, so do
+  // them once per payload instead.
+  const safeAboutHtml = useMemo(
+    () => (payload?.aboutHtml ? sanitizeRichHtml(payload.aboutHtml) : ""),
+    [payload?.aboutHtml],
+  );
+  const summaryHint = useMemo(() => summarisePayload(payload), [payload]);
   const toggleFocus = useFocusable(() => setCollapsed((c) => !c));
   const fetchCounter = useRef(0);
   // Tracks the identity key we last kicked off a fetch for. If
@@ -161,10 +172,7 @@ export default function AboutSection({
     const name = gameNameOverride ?? game.name ?? null;
     const myCounter = ++fetchCounter.current;
 
-    invoke<AboutBundle>("get_about_bundle", {
-      steamAppId: steam ?? undefined,
-      gameName: name ?? undefined,
-    })
+    getAboutBundle(steam, name)
       .then((result) => {
         // Last-write-wins: ignore a stale response from a prior
         // mount (e.g. user navigated between games quickly).
@@ -203,7 +211,6 @@ export default function AboutSection({
 
   const sourceLabel =
     payload?.sourceName ?? (game.metadataSource as string | undefined) ?? null;
-  const summaryHint = summarisePayload(payload);
 
   return (
     <section className="game-section about-section">
@@ -258,7 +265,7 @@ export default function AboutSection({
             // Sanitized with the shared allowlist sanitizer. Steam's
             // `about_the_game` field is curated HTML but we still
             // scrub it as defence in depth. The output is intentional.
-            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(payload.aboutHtml) }}
+            dangerouslySetInnerHTML={{ __html: safeAboutHtml }}
           />
         ) : payload?.aboutText || game.description ? (
           <p className="game-description about-section__text">

@@ -70,4 +70,22 @@ describe("useGameMaps", () => {
     expect(result.current.sources).toEqual([]);
     expect(invokeMock).not.toHaveBeenCalled();
   });
+
+  it("stays unresolved until the consumer enables the lookup", async () => {
+    invokeMock.mockResolvedValue(sources);
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useGameMaps("Elden Ring", { enabled }),
+      { initialProps: { enabled: false } },
+    );
+
+    expect(result.current.status).toBe("loading");
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(result.current.sources).toHaveLength(2);
+  });
 });
