@@ -8,7 +8,7 @@
  * hot path — this is the durable layer beneath it.
  */
 
-import { readJson, writeJson } from "./persistedJson";
+import { parseJson, writeJson } from "./persistedJson";
 
 /** Structural match of `GameAccentPalette` kept local to avoid an import
  *  cycle with the hook. */
@@ -26,17 +26,47 @@ interface CacheEntry extends CachedGameAccent {
 const LS_KEY = "gamelib.accent_palette_cache";
 const MAX_ENTRIES = 100;
 
+/**
+ * Last parsed blob, keyed by the exact raw string it came from.
+ *
+ * `useGameAccent` is mounted by several surfaces at once (hero, global accent
+ * sync, big-screen overlay), and each mount reads the cache twice: once in
+ * the lazy initializer, once in the decode effect. Re-parsing the ~100-entry
+ * JSON blob on every one of those reads was pure duplicate work; comparing
+ * the raw string is O(1) and stays correct if another window rewrites the
+ * key or the storage is cleared.
+ */
+let parsedSnapshot: {
+  raw: string | null;
+  entries: Record<string, CacheEntry> | null;
+} | null = null;
+
 function readRaw(): Record<string, CacheEntry> | null {
-  return readJson<Record<string, CacheEntry> | null>(
-    LS_KEY,
+  if (typeof localStorage === "undefined") return null;
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(LS_KEY);
+  } catch {
+    return null;
+  }
+  if (parsedSnapshot && parsedSnapshot.raw === raw) {
+    return parsedSnapshot.entries;
+  }
+  const entries = parseJson<Record<string, CacheEntry> | null>(
+    raw,
     null,
     (value): value is Record<string, CacheEntry> =>
       value !== null && typeof value === "object",
   );
+  parsedSnapshot = { raw, entries };
+  return entries;
 }
 
 function writeRaw(entries: Record<string, CacheEntry>): void {
   writeJson(LS_KEY, entries);
+  // Drop the snapshot rather than retaining the pre-write blob; the next
+  // read re-parses once and caches the fresh value.
+  parsedSnapshot = null;
 }
 
 function isValidEntry(entry: unknown): entry is CacheEntry {

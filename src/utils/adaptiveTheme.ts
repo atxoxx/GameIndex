@@ -73,6 +73,26 @@ export interface SampledColors {
 const COLOR_CACHE = new Map<string, SampledColors>();
 const MAX_CACHE_SIZE = 150;
 
+/** Read a cached sample as most-recently-used, so eviction is LRU rather
+ *  than plain insertion order. */
+function getCachedColors(imageUrl: string): SampledColors | undefined {
+  const cached = COLOR_CACHE.get(imageUrl);
+  if (!cached) return undefined;
+  COLOR_CACHE.delete(imageUrl);
+  COLOR_CACHE.set(imageUrl, cached);
+  return cached;
+}
+
+function putCachedColors(imageUrl: string, colors: SampledColors): void {
+  if (COLOR_CACHE.has(imageUrl)) COLOR_CACHE.delete(imageUrl);
+  COLOR_CACHE.set(imageUrl, colors);
+  while (COLOR_CACHE.size > MAX_CACHE_SIZE) {
+    const oldestKey = COLOR_CACHE.keys().next().value;
+    if (oldestKey === undefined) break;
+    COLOR_CACHE.delete(oldestKey);
+  }
+}
+
 /** Default fallback sampled colors when no artwork is available (sleek dark violet/indigo). */
 export const DEFAULT_ADAPTIVE_COLORS: SampledColors = {
   dominant: { r: 124, g: 102, b: 255 },
@@ -181,8 +201,96 @@ function easeInOutCubic(t: number): number {
 }
 
 /** Sample size for the off-DOM canvas — 48×48 keeps the per-pixel pass
- *  (~2 300 weighted pixels) negligible while preserving color identity. */
-const SAMPLE_SIZE = 48;
+ *  (~2 300 weighted pixels) negligible while preserving color identity.
+ *  Shared with `useGameAccent`, which reuses the same decoded pixels. */
+export const ARTWORK_SAMPLE_SIZE = 48;
+const SAMPLE_SIZE = ARTWORK_SAMPLE_SIZE;
+
+/** Upper bound on a single artwork decode before we give up and let the
+ *  caller keep its current palette. */
+const ARTWORK_DECODE_TIMEOUT_MS = 4000;
+
+/**
+ * In-flight registry shared by every consumer that samples artwork (the
+ * Adaptive theme and `useGameAccent`).
+ *
+ * The same cover is often sampled twice in the same frame — the game hero
+ * wants an accent palette while the Adaptive theme wants an ambient sample —
+ * and each used to create its own `Image` + canvas + `getImageData` pass.
+ * Joining one promise per URL means the image is fetched/decoded once; each
+ * consumer then runs its own cheap quantization over the shared pixels.
+ *
+ * Only the in-flight promise is retained (no decoded pixel buffers): the
+ * finished palettes already have their own bounded caches above and in
+ * `useGameAccent`.
+ */
+const PIXEL_INFLIGHT = new Map<string, Promise<Uint8ClampedArray | null>>();
+
+/**
+ * Decode an artwork URL into a 48×48 RGBA buffer, sharing one in-flight
+ * promise per URL between all consumers.
+ *
+ * Resolves `null` for a missing URL, load error/timeout, or a tainted canvas,
+ * matching the old per-hook failure behavior (callers keep their fallback).
+ */
+export function loadArtworkPixels(
+  imageUrl: string
+): Promise<Uint8ClampedArray | null> {
+  if (!imageUrl) return Promise.resolve(null);
+
+  const inFlight = PIXEL_INFLIGHT.get(imageUrl);
+  if (inFlight) return inFlight;
+
+  const promise = new Promise<Uint8ClampedArray | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+
+    let settled = false;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    const finish = (data: Uint8ClampedArray | null) => {
+      if (settled) return;
+      settled = true;
+      if (timeout !== null) clearTimeout(timeout);
+      img.onload = null;
+      img.onerror = null;
+      resolve(data);
+    };
+
+    timeout = setTimeout(() => {
+      img.src = "";
+      finish(null);
+    }, ARTWORK_DECODE_TIMEOUT_MS);
+
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = SAMPLE_SIZE;
+        canvas.height = SAMPLE_SIZE;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+        finish(ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data);
+      } catch {
+        // tainted canvas / decode failure → no usable sample
+        finish(null);
+      }
+    };
+
+    img.onerror = () => finish(null);
+
+    img.src = imageUrl;
+  });
+
+  PIXEL_INFLIGHT.set(imageUrl, promise);
+  const cleanup = () => {
+    if (PIXEL_INFLIGHT.get(imageUrl) === promise) PIXEL_INFLIGHT.delete(imageUrl);
+  };
+  void promise.then(cleanup, cleanup);
+  return promise;
+}
 
 /**
  * Turn raw RGBA pixel data into the sampled colors the adaptive theme
@@ -260,9 +368,16 @@ export function samplePixelData(
   };
 }
 
+/** In-flight `sampleArtworkColors` promises, so two simultaneous Adaptive
+ *  consumers sampling the same URL share one quantization pass. */
+const SAMPLE_INFLIGHT = new Map<string, Promise<SampledColors | null>>();
+
 /**
  * Sample the ambient average and the dominant *actual artwork color* from
  * an image URL using a tiny 48×48 offscreen canvas + weighted median-cut.
+ *
+ * Pixels come from `loadArtworkPixels`, which is shared with `useGameAccent`,
+ * so the cover is decoded once even when both consumers mount together.
  *
  * Resolves `null` when no usable sample can be extracted (missing URL,
  * load timeout, network error, or a canvas that is tainted/CORS-blocked)
@@ -274,57 +389,33 @@ export function sampleArtworkColors(imageUrl: string): Promise<SampledColors | n
     return Promise.resolve(null);
   }
 
-  const cached = COLOR_CACHE.get(imageUrl);
+  const cached = getCachedColors(imageUrl);
   if (cached) {
     return Promise.resolve(cached);
   }
 
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
+  const inFlight = SAMPLE_INFLIGHT.get(imageUrl);
+  if (inFlight) return inFlight;
 
-    const timeout = setTimeout(() => {
-      img.src = "";
-      resolve(null);
-    }, 4000);
+  const promise = loadArtworkPixels(imageUrl).then(
+    (data) => {
+      if (!data) return null;
+      const result = samplePixelData(data, SAMPLE_SIZE);
+      putCachedColors(imageUrl, result);
+      return result;
+    },
+    // A decoder failure is a "no usable sample", never a rejection — every
+    // caller relies on the promise resolving (old implementation never
+    // rejected either).
+    () => null
+  );
 
-    img.onload = () => {
-      clearTimeout(timeout);
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = SAMPLE_SIZE;
-        canvas.height = SAMPLE_SIZE;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-        const result = samplePixelData(
-          ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data,
-          SAMPLE_SIZE
-        );
-
-        if (COLOR_CACHE.size >= MAX_CACHE_SIZE) {
-          const firstKey = COLOR_CACHE.keys().next().value;
-          if (firstKey) COLOR_CACHE.delete(firstKey);
-        }
-        COLOR_CACHE.set(imageUrl, result);
-
-        resolve(result);
-      } catch {
-        resolve(null);
-      }
-    };
-
-    img.onerror = () => {
-      clearTimeout(timeout);
-      resolve(null);
-    };
-
-    img.src = imageUrl;
-  });
+  SAMPLE_INFLIGHT.set(imageUrl, promise);
+  const cleanup = () => {
+    if (SAMPLE_INFLIGHT.get(imageUrl) === promise) SAMPLE_INFLIGHT.delete(imageUrl);
+  };
+  void promise.then(cleanup, cleanup);
+  return promise;
 }
 
 /**

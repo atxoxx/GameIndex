@@ -161,6 +161,30 @@ const collectionCache = new Map<number, CollectionCacheEntry>();
 const COLLECTION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const COLLECTION_CACHE_MAX_ENTRIES = 50; // ~50 collections × ~5KB each = 250KB ceiling
 
+/** Read a collection entry as most-recently-used so the cap evicts LRU. */
+function readCollectionCache(
+  collectionId: number
+): CollectionCacheEntry | undefined {
+  const entry = collectionCache.get(collectionId);
+  if (!entry) return undefined;
+  collectionCache.delete(collectionId);
+  collectionCache.set(collectionId, entry);
+  return entry;
+}
+
+function writeCollectionCache(
+  collectionId: number,
+  entry: CollectionCacheEntry
+): void {
+  collectionCache.delete(collectionId);
+  collectionCache.set(collectionId, entry);
+  while (collectionCache.size > COLLECTION_CACHE_MAX_ENTRIES) {
+    const oldest = collectionCache.keys().next().value;
+    if (oldest === undefined) break;
+    collectionCache.delete(oldest);
+  }
+}
+
 /* ─── Module-level IGDB relations cache ──────────────────────────────
  *
  * `get_game_relations` fans out into several metered IGDB requests, so
@@ -172,7 +196,31 @@ interface RelationsCacheEntry {
 }
 const relationsCache = new Map<number, RelationsCacheEntry>();
 const RELATIONS_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
-const RELATIONS_CACHE_MAX_ENTRIES = 200;
+/** Lowered from 200: each assembled graph carries several game lists with
+ *  cover URLs, and store browsing rarely revisits an old graph within 6h.
+ *  64 keeps the retained payload comfortably under ~1MB. */
+const RELATIONS_CACHE_MAX_ENTRIES = 64;
+
+function readRelationsCache(igdbId: number): RelationsCacheEntry | undefined {
+  const entry = relationsCache.get(igdbId);
+  if (!entry) return undefined;
+  relationsCache.delete(igdbId);
+  relationsCache.set(igdbId, entry);
+  return entry;
+}
+
+function writeRelationsCache(
+  igdbId: number,
+  entry: RelationsCacheEntry
+): void {
+  relationsCache.delete(igdbId);
+  relationsCache.set(igdbId, entry);
+  while (relationsCache.size > RELATIONS_CACHE_MAX_ENTRIES) {
+    const oldest = relationsCache.keys().next().value;
+    if (oldest === undefined) break;
+    relationsCache.delete(oldest);
+  }
+}
 
 /* ─── Library scan helpers ──────────────────────────────────────────── */
 
@@ -211,15 +259,59 @@ function namesMatch(a: string, b: string): boolean {
 /** First library game per normalized name (same semantics as `library.find`). */
 const libraryIndexCache = new WeakMap<Game[], Map<string, Game>>();
 
+/**
+ * Last built index plus the array it came from, so the identity swap caused
+ * by `loadGameDetail` (a new array with one updated game) can reuse the
+ * index built moments earlier instead of rebuilding the whole-map scan on
+ * first open.
+ */
+let lastLibraryIndex: { library: Game[]; index: Map<string, Game> } | null = null;
+
+/** How many individual entries may differ between two library arrays before
+ *  we rebuild. The detail-load swap changes exactly one. */
+const LIBRARY_INDEX_REUSE_MAX_CHANGED = 8;
+
 function libraryIndexFor(library: Game[]): Map<string, Game> {
-  let index = libraryIndexCache.get(library);
-  if (index) return index;
-  index = new Map<string, Game>();
+  const exact = libraryIndexCache.get(library);
+  if (exact) return exact;
+
+  const previous = lastLibraryIndex;
+  if (previous && previous.library !== library && previous.library.length === library.length) {
+    // Reuse is only safe when the changed entries carry identical values for
+    // every field the index is read for (`id`, `name`, `coverArtUrl` by
+    // `appendExternal` / the collection / similar cross-links), so relation
+    // results stay bit-for-bit the same as a fresh build.
+    let changed = 0;
+    let reusable = true;
+    for (let i = 0; i < library.length; i++) {
+      const before = previous.library[i];
+      const after = library[i];
+      if (before === after) continue;
+      changed += 1;
+      if (
+        changed > LIBRARY_INDEX_REUSE_MAX_CHANGED ||
+        before.id !== after.id ||
+        before.name !== after.name ||
+        before.coverArtUrl !== after.coverArtUrl
+      ) {
+        reusable = false;
+        break;
+      }
+    }
+    if (reusable) {
+      libraryIndexCache.set(library, previous.index);
+      lastLibraryIndex = { library, index: previous.index };
+      return previous.index;
+    }
+  }
+
+  const index = new Map<string, Game>();
   for (const game of library) {
     const key = normalizeName(game.name);
     if (!index.has(key)) index.set(key, game);
   }
   libraryIndexCache.set(library, index);
+  lastLibraryIndex = { library, index };
   return index;
 }
 
@@ -848,7 +940,7 @@ function useCollectionGames(collectionId: number | undefined): {
     }
 
     // Serve from cache when fresh.
-    const cached = collectionCache.get(collectionId);
+    const cached = readCollectionCache(collectionId);
     if (
       cached !== undefined &&
       Date.now() - cached.fetchedAt < COLLECTION_CACHE_TTL_MS
@@ -866,17 +958,7 @@ function useCollectionGames(collectionId: number | undefined): {
     })
       .then((result) => {
         if (cancelled) return;
-        // Bounded FIFO eviction: if adding this entry would
-        // exceed the cap, drop the oldest (first-inserted) entry
-        // first. Map iteration order is insertion order, so the
-        // first key is the oldest.
-        if (collectionCache.size >= COLLECTION_CACHE_MAX_ENTRIES) {
-          const oldestKey = collectionCache.keys().next().value;
-          if (oldestKey !== undefined) {
-            collectionCache.delete(oldestKey);
-          }
-        }
-        collectionCache.set(collectionId, {
+        writeCollectionCache(collectionId, {
           games: result,
           fetchedAt: Date.now(),
         });
@@ -911,7 +993,7 @@ function useGameRelations(igdbId?: number | null): GameRelationsResult | null {
       return;
     }
 
-    const cached = relationsCache.get(igdbId);
+    const cached = readRelationsCache(igdbId);
     if (cached !== undefined && Date.now() - cached.fetchedAt < RELATIONS_CACHE_TTL_MS) {
       setData(cached.data);
       return;
@@ -922,13 +1004,7 @@ function useGameRelations(igdbId?: number | null): GameRelationsResult | null {
     invoke<GameRelationsResult>("get_game_relations", { igdbId })
       .then((result) => {
         if (cancelled) return;
-        if (relationsCache.size >= RELATIONS_CACHE_MAX_ENTRIES) {
-          const oldestKey = relationsCache.keys().next().value;
-          if (oldestKey !== undefined) {
-            relationsCache.delete(oldestKey);
-          }
-        }
-        relationsCache.set(igdbId, { data: result, fetchedAt: Date.now() });
+        writeRelationsCache(igdbId, { data: result, fetchedAt: Date.now() });
         setData(result);
       })
       .catch((err) => {

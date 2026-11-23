@@ -467,45 +467,71 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   // several times (top games, daily/weekly buckets, genres, platforms), and
   // consumers call these during render — sometimes more than once per commit
   // (e.g. the activity dashboard plus the scope ribbons).
+  //
+  // The cache is keyed on a generation object that holds the *current*
+  // identities only. Storing the sessions/games arrays inside each cache
+  // entry used to pin the previous history array after every reload (which
+  // carries the full metrics payload) for as long as any entry survived.
+  const statsGeneration = useMemo(
+    () => ({ sessions, games }),
+    [sessions, games]
+  );
   const allStatsCacheRef = useRef<{
-    sessions: GameSession[];
-    games: Game[];
+    generation: typeof statsGeneration;
     stats: ActivityStats;
   } | null>(null);
   const getAllStats = useCallback((): ActivityStats => {
     const cached = allStatsCacheRef.current;
-    if (cached && cached.sessions === sessions && cached.games === games) {
+    if (cached && cached.generation === statsGeneration) {
       return cached.stats;
     }
     const stats = computeStats(sessions, games);
-    allStatsCacheRef.current = { sessions, games, stats };
+    allStatsCacheRef.current = { generation: statsGeneration, stats };
     return stats;
-  }, [sessions, games]);
+  }, [sessions, games, statsGeneration]);
 
-  // Per-game stats cache. Each entry is keyed by the same identities, so a
-  // re-render of several campaign rails over the same game reuses one result.
+  // Per-game stats cache. Each entry is keyed by the same generation, so a
+  // re-render of several campaign rails over the same game reuses one result
+  // and a history reload drops every stale entry at once.
   const gameStatsCacheRef = useRef(
-    new Map<string, { sessions: GameSession[]; games: Game[]; stats: ActivityStats }>(),
+    new Map<
+      string,
+      { generation: typeof statsGeneration; stats: ActivityStats }
+    >(),
   );
   const getGameStats = useCallback(
     (gameId: string): ActivityStats => {
       const cache = gameStatsCacheRef.current;
       const entry = cache.get(gameId);
-      if (entry && entry.sessions === sessions && entry.games === games) {
+      if (entry && entry.generation === statsGeneration) {
         return entry.stats;
       }
-      const stats = computeStats(sessionsByGame.get(gameId) ?? EMPTY_SESSIONS, games);
-      cache.set(gameId, { sessions, games, stats });
-      // Bound the cache: one entry per game is small, but a long session with a
-      // huge library should not keep stats for games nobody asks about again.
-      if (cache.size > 64) {
+      const stats = computeStats(
+        sessionsByGame.get(gameId) ?? EMPTY_SESSIONS,
+        games
+      );
+      // Re-insert for LRU order, then evict the oldest beyond the cap. The
+      // eviction is unconditional so the map cannot drift past the bound.
+      cache.delete(gameId);
+      cache.set(gameId, { generation: statsGeneration, stats });
+      while (cache.size > 64) {
         const oldest = cache.keys().next().value;
-        if (oldest !== undefined && oldest !== gameId) cache.delete(oldest);
+        if (oldest === undefined) break;
+        cache.delete(oldest);
       }
       return stats;
     },
-    [sessions, games, sessionsByGame]
+    [sessionsByGame, games, statsGeneration]
   );
+
+  // Release cached stats — and the generation object they point at, which
+  // references the history array — as soon as the history or library identity
+  // changes. Without this, the last cache entry would keep the previous
+  // (multi-MB) session history alive even after `reloadSessions` replaced it.
+  useEffect(() => {
+    allStatsCacheRef.current = null;
+    gameStatsCacheRef.current.clear();
+  }, [sessions, games]);
 
   const contextValue = useMemo(() => ({
     sessions,

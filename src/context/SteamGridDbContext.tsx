@@ -47,6 +47,10 @@ const prefetchQueue: string[] = [];
 let prefetchActive = 0;
 const MAX_CONCURRENT_PREFETCH = 1;
 const MAX_PREFETCH_CACHE = 12;
+/** Hard cap on the pending queue. Spotlight rotations can enqueue far more
+ *  distinct assets than the cache holds; without a bound the array (and the
+ *  `includes` scan) grew for the life of the session. */
+const MAX_PREFETCH_QUEUE = 16;
 
 function processPrefetchQueue() {
   while (prefetchActive < MAX_CONCURRENT_PREFETCH && prefetchQueue.length > 0) {
@@ -78,6 +82,10 @@ function schedulePrefetch(url: string) {
     const oldest = prefetchCache.values().next().value;
     if (oldest) prefetchCache.delete(oldest);
   }
+  // Drop the oldest queued URL when full: it will simply be scheduled again
+  // if its artwork is still on screen, which is cheaper than an unbounded
+  // backlog of stale assets.
+  while (prefetchQueue.length >= MAX_PREFETCH_QUEUE) prefetchQueue.shift();
   prefetchQueue.push(url);
   if (typeof window.requestIdleCallback === "function") {
     window.requestIdleCallback(() => processPrefetchQueue(), { timeout: 3000 });

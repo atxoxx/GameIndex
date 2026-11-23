@@ -39,16 +39,71 @@ export interface UseSteamGameStatsResult {
   refresh: () => Promise<void>;
 }
 
+/* ── Shared per-appid cache ─────────────────────────────────────────
+ * The game page mounts this hook three times for the same appid (info
+ * KPI, ratings KPI, quick stats bar). Without a shared cache each mount
+ * issued its own IPC call and kept its own copy of the payload; with it,
+ * every consumer on the page shares one result object and one request.
+ *
+ * The payload is small (details + review aggregates), but the map is
+ * still a hard-bounded LRU so browsing many store pages cannot grow it
+ * without limit. The Rust side already caches `appdetails` for 24h, so
+ * serving a session hit here matches the old backend-cache behavior.
+ */
+const STATS_CACHE_MAX = 24;
+const statsCache = new Map<number, SteamGameStats>();
+const statsInFlight = new Map<number, Promise<SteamGameStats>>();
+
+function readCachedStats(appId: number): SteamGameStats | null {
+  const cached = statsCache.get(appId);
+  if (!cached) return null;
+  statsCache.delete(appId);
+  statsCache.set(appId, cached);
+  return cached;
+}
+
+function writeCachedStats(appId: number, data: SteamGameStats): void {
+  statsCache.delete(appId);
+  statsCache.set(appId, data);
+  while (statsCache.size > STATS_CACHE_MAX) {
+    const oldest = statsCache.keys().next().value;
+    if (oldest === undefined) break;
+    statsCache.delete(oldest);
+  }
+}
+
+/** Fetch once per appid; concurrent consumers join the same promise. */
+function requestStats(appId: number): Promise<SteamGameStats> {
+  const existing = statsInFlight.get(appId);
+  if (existing) return existing;
+
+  const promise = invoke<SteamGameStats>("get_steam_game_stats", {
+    appId,
+  }).then((result) => {
+    writeCachedStats(appId, result);
+    return result;
+  });
+
+  statsInFlight.set(appId, promise);
+  const cleanup = () => {
+    if (statsInFlight.get(appId) === promise) statsInFlight.delete(appId);
+  };
+  void promise.then(cleanup, cleanup);
+  return promise;
+}
+
 export function useSteamGameStats(
   appId: number | undefined
 ): UseSteamGameStatsResult {
-  const [data, setData] = useState<SteamGameStats | null>(null);
+  const [data, setData] = useState<SteamGameStats | null>(() =>
+    appId ? readCachedStats(appId) : null
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
   const load = useCallback(
-    async (showLoading: boolean) => {
+    async (showLoading: boolean, force = false) => {
       if (!appId) {
         setData(null);
         setError(null);
@@ -57,13 +112,24 @@ export function useSteamGameStats(
       }
 
       const requestId = ++requestIdRef.current;
+
+      // Shared cache first — a second surface mounting for the same game
+      // reuses the already-fetched payload instead of re-querying.
+      if (!force) {
+        const cached = readCachedStats(appId);
+        if (cached) {
+          setData(cached);
+          setError(null);
+          setIsLoading(false);
+          return;
+        }
+      }
+
       if (showLoading) setIsLoading(true);
       setError(null);
 
       try {
-        const result = await invoke<SteamGameStats>("get_steam_game_stats", {
-          appId,
-        });
+        const result = await requestStats(appId);
         if (requestIdRef.current !== requestId) return;
         setData(result);
       } catch (err) {
@@ -81,15 +147,22 @@ export function useSteamGameStats(
   );
 
   useEffect(() => {
+    requestIdRef.current += 1;
     if (!appId) {
-      requestIdRef.current += 1;
       setData(null);
       setError(null);
       setIsLoading(false);
       return;
     }
     // A different game must not show the previous game's facts while the
-    // request is in flight.
+    // request is in flight — unless the new appid is already cached.
+    const cached = readCachedStats(appId);
+    if (cached) {
+      setData(cached);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
     setData(null);
     void load(true);
     return () => {
@@ -99,7 +172,7 @@ export function useSteamGameStats(
   }, [appId, load]);
 
   const refresh = useCallback(async () => {
-    await load(false);
+    await load(false, true);
   }, [load]);
 
   return { data, isLoading, error, refresh };

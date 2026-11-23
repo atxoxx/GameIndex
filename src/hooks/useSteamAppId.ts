@@ -90,7 +90,7 @@ interface MissEntry {
 }
 type MissCache = Record<string, MissEntry>;
 
-function readMissCache(): MissCache {
+function readMissCacheFile(): MissCache {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(MISS_CACHE_KEY);
@@ -103,7 +103,7 @@ function readMissCache(): MissCache {
   }
 }
 
-function writeMissCache(c: MissCache): void {
+function writeMissCacheFile(c: MissCache): void {
   if (typeof window === "undefined") return;
   try {
     // FIFO trim by JS Object.keys insertion order — spec preserved
@@ -121,18 +121,49 @@ function writeMissCache(c: MissCache): void {
   }
 }
 
+/* ── In-memory miss cache ────────────────────────────────────────────
+ * The persisted map is parsed once per session instead of twice per
+ * hook mount (the lazy initializer and the resolve effect both consult
+ * it). Writes go through the same Map and are flushed to localStorage,
+ * which also keeps the on-disk blob bounded. */
+let missCacheMemory: Map<string, number> | null = null;
+
+function trimMissCache(map: Map<string, number>): void {
+  while (map.size > MISS_CACHE_CAP) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+function getMissCache(): Map<string, number> {
+  if (missCacheMemory) return missCacheMemory;
+  const map = new Map<string, number>();
+  const stored = readMissCacheFile();
+  for (const [gameId, entry] of Object.entries(stored)) {
+    if (entry && typeof entry.ts === "number") map.set(gameId, entry.ts);
+  }
+  trimMissCache(map);
+  missCacheMemory = map;
+  return map;
+}
+
 function isMissCached(gameId: string, now: number): boolean {
-  const c = readMissCache();
-  const e = c[gameId];
-  if (!e) return false;
-  if (now - e.ts > MISS_TTL_MS) return false;
-  return true;
+  const ts = getMissCache().get(gameId);
+  if (ts == null) return false;
+  return now - ts <= MISS_TTL_MS;
 }
 
 function setMissCached(gameId: string, now: number): void {
-  const c = readMissCache();
-  c[gameId] = { ts: now };
-  writeMissCache(c);
+  const map = getMissCache();
+  // Re-insert so this id becomes the most recent entry.
+  map.delete(gameId);
+  map.set(gameId, now);
+  trimMissCache(map);
+
+  const out: MissCache = {};
+  for (const [id, ts] of map) out[id] = { ts };
+  writeMissCacheFile(out);
 }
 
 /* ── Module-level positive cache ─────────────────────────────────────
@@ -143,6 +174,27 @@ function setMissCached(gameId: string, now: number): void {
  * persisted via updateGame, so the lookup should hit that branch
  * from the start. */
 const sessionPositiveCache = new Map<string, number>();
+/** Modest LRU bound: one number per game is tiny, but a very large library
+ *  (or repeated lookups) should still not grow the map forever. */
+const POSITIVE_CACHE_CAP = 512;
+
+function getPositiveCached(gameId: string): number | undefined {
+  const appId = sessionPositiveCache.get(gameId);
+  if (appId === undefined) return undefined;
+  sessionPositiveCache.delete(gameId);
+  sessionPositiveCache.set(gameId, appId);
+  return appId;
+}
+
+function setPositiveCached(gameId: string, appId: number): void {
+  sessionPositiveCache.delete(gameId);
+  sessionPositiveCache.set(gameId, appId);
+  while (sessionPositiveCache.size > POSITIVE_CACHE_CAP) {
+    const oldest = sessionPositiveCache.keys().next().value;
+    if (oldest === undefined) break;
+    sessionPositiveCache.delete(oldest);
+  }
+}
 
 /* ── Module-level in-flight promise dedup ─────────────────────────────
  * A `Map<gameId, Promise<{appId, isLeader}>>`. When two sibling
@@ -246,7 +298,7 @@ export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResul
     if (fromPath != null) return fromPath;
     const fromWebsites = extractSteamAppIdFromWebsites(game.websites);
     if (fromWebsites != null) return fromWebsites;
-    const cached = sessionPositiveCache.get(game.id);
+    const cached = getPositiveCached(game.id);
     if (cached != null) return cached;
     if (isMissCached(game.id, Date.now())) return null;
     return undefined;
@@ -283,13 +335,14 @@ export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResul
     // `game.steamAppId` on the next load.
     const fromWebsites = extractSteamAppIdFromWebsites(game.websites);
     if (fromWebsites != null) {
-      sessionPositiveCache.set(game.id, fromWebsites);
+      setPositiveCached(game.id, fromWebsites);
       setResolved(fromWebsites);
       updateGame(game.id, { steamAppId: fromWebsites });
       return;
     }
-    if (sessionPositiveCache.has(game.id)) {
-      setResolved(sessionPositiveCache.get(game.id)!);
+    const positive = getPositiveCached(game.id);
+    if (positive != null) {
+      setResolved(positive);
       return;
     }
     if (isMissCached(game.id, Date.now())) {
@@ -310,7 +363,7 @@ export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResul
       .then(({ appId, isLeader }) => {
         if (cancelled) return;
         if (appId != null && Number.isFinite(appId)) {
-          sessionPositiveCache.set(game.id, appId);
+          setPositiveCached(game.id, appId);
           setResolved(appId);
           if (isLeader) {
             // Persist on the game row so a future reload uses the
