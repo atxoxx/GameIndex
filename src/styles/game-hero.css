@@ -1,9 +1,15 @@
 /* ══ GameHero — full-bleed cinematic header ════════════════════════════════
    The detail header is no longer a card. The artwork bleeds edge-to-edge
-   across the content panel and dissolves into the page through a mask, so
+   across the content panel and dissolves into the page at its bottom edge, so
    the game reads as part of the surface instead of a framed widget: no
    border, radius, background or height cap. Poster, title block, hairline
    stat row and actions sit directly on the art.
+
+   Raster budget: this block is the largest painted surface on the detail
+   page, so it deliberately keeps its offscreen layers to the two static
+   gradient masks that are load-bearing (art + scrim). No `filter`, no
+   full-bleed `mix-blend-mode`, no per-frame re-raster — see the notes on each
+   art layer below.
 
    Settings → Interface still reorders/hides the element blocks (the inline
    `order` model lives in GameHero) and the poster still docks left or right
@@ -66,36 +72,33 @@
 
 /* ── Art layers ───────────────────────────────────────────────────────── */
 
-/* Backdrop art. The mask dissolves the bottom of every art layer into the
- * page, which is what removes the card edge without faking a matching
- * background colour (the app panel carries a mesh gradient). */
+/* Backdrop art. This is the one layer that genuinely needs transparency: a
+ * static gradient mask dissolves the bottom edge into the page without faking
+ * the panel's mesh colour (a page-coloured overlay would leave a seam where
+ * the mesh tint changes). The mask is never animated, so it rasterises once.
+ *
+ * Deliberately gone from this rule:
+ *  - `filter: saturate(114%)` — a 14% nudge that promoted the biggest layer on
+ *    the page to a full-size offscreen filter surface, re-painted whenever the
+ *    layer moved;
+ *  - the 46s `heroBgDrift` scale() — a 1.2%/6% move nobody can see, but it
+ *    changed the raster scale, so Chromium re-rasterised the art AND every
+ *    `backdrop-filter` reading it, frame after frame, for 138s. A static hero
+ *    lets the compositor (and the frosted controls above it) go idle. The
+ *    `is-paused` class from GameHero is now a harmless no-op. */
 .game-hero__bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   background-size: cover;
   background-position: center 30%;
-  filter: saturate(114%);
-  animation: heroBgDrift 46s ease-in-out 3 alternate both;
   -webkit-mask-image: linear-gradient(to bottom, black 0%, black calc(100% - var(--hero-fade)), transparent 100%);
   mask-image: linear-gradient(to bottom, black 0%, black calc(100% - var(--hero-fade)), transparent 100%);
 }
 
-@keyframes heroBgDrift {
-  from { transform: scale(1) translateY(0); }
-  to   { transform: scale(1.06) translateY(-1.2%); }
-}
-
-/* The drift is a compositing job on a masked, full-width filtered layer. Park
- * it while the hero is scrolled out of view or the window is hidden. */
-.game-hero__bg.is-paused {
-  animation-play-state: paused;
-}
-
 /* No-art fallback keeps the game's palette: deepened accent into the panel
- * tone. Nothing to drift here. */
+ * tone. WebKit paints these gradients without any offscreen surface. */
 .game-hero__bg--fallback {
-  animation: none;
   background:
     radial-gradient(120% 140% at 18% 0%,
       color-mix(in srgb, var(--game-accent) 34%, var(--color-bg-secondary)),
@@ -107,7 +110,14 @@
 
 /* Legibility wash: dense at the inline start (poster + title), opening up on
  * the far side so the art still reads, plus a bottom lift under the footer.
- * Masked with the art so the two layers fade together. */
+ * Masked with the art so the two layers fade together.
+ *
+ * This one keeps its mask: the horizontal ramp cannot fade to transparent at
+ * the bottom without one (a gradient has no second alpha axis), and a
+ * page-coloured overlay would leave a seam where the panel's mesh tint
+ * changes. It is a static gradient mask on a static layer, so it costs one
+ * small mask texture and no per-frame work — unlike the art layer, which
+ * used to pay for a filter surface and a re-rasterising drift as well. */
 .game-hero__scrim {
   position: absolute;
   inset: 0;
@@ -128,22 +138,24 @@
 }
 
 /* Film-grain veil: the tactile "printed art" texture that keeps large flat
- * gradients from looking plastic. Soft-light keeps it gentle over text. */
+ * gradients from looking plastic. Normal blending at ~4% reads the same as
+ * soft-light did, without asking Chromium to render the whole hero into an
+ * offscreen group so the grain can sample its backdrop on every frame. It
+ * covers the bottom fade too; at this opacity that is imperceptible. */
 .game-hero::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 3;
   pointer-events: none;
-  opacity: 0.045;
+  opacity: 0.04;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 160px 160px;
-  mix-blend-mode: soft-light;
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black calc(100% - var(--hero-fade)), transparent 100%);
-  mask-image: linear-gradient(to bottom, black 0%, black calc(100% - var(--hero-fade)), transparent 100%);
 }
 
-/* Cursor spotlight tinted with the game's accent. */
+/* Cursor spotlight tinted with the game's accent. A plain alpha veil, not a
+ * screen blend: blending a full-hero layer makes the hero render into an
+ * offscreen group for as long as the pointer is over it. */
 .game-hero__spotlight {
   position: absolute;
   inset: 0;
@@ -151,12 +163,11 @@
   pointer-events: none;
   background: radial-gradient(
     620px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    color-mix(in srgb, var(--game-accent) 20%, transparent),
+    color-mix(in srgb, var(--game-accent) 26%, transparent),
     transparent 64%
   );
   opacity: var(--hero-hovered, 0);
   transition: opacity var(--duration-normal) var(--ease-standard);
-  mix-blend-mode: screen;
 }
 
 /* ── Composition ──────────────────────────────────────────────────────── */
@@ -728,9 +739,6 @@ button.game-hero-genre-chip:hover {
 /* ── Motion & size adaptations ────────────────────────────────────────── */
 
 @media (prefers-reduced-motion: reduce) {
-  .game-hero__bg {
-    animation: none;
-  }
   .game-hero:hover .game-hero__poster {
     transform: none;
   }
