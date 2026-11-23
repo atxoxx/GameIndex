@@ -1,0 +1,178 @@
+/* ===========================================================================
+ * VR Mods - snapshot source health
+ *
+ * Collapsible strip below the toolbar: one row per source recorded in the
+ * prebuilt catalogue, plus the snapshot date and a single reload action.
+ * Mirrors `.ports-health` on the Ports subtab so both read as one design.
+ * =========================================================================== */
+
+.vrmods-health {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.vrmods-health__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-sm) var(--space-lg);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vrmods-health__head:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.vrmods-health__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.vrmods-health__heading > svg {
+  flex-shrink: 0;
+  color: var(--color-accent);
+}
+
+.vrmods-health__title {
+  font-weight: var(--font-weight-semibold, 600);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.vrmods-health__summary {
+  padding: var(--space-4xs) var(--space-sm);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  color: color-mix(in srgb, var(--color-success) 75%, var(--color-text-primary));
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.vrmods-health__summary.is-degraded {
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  color: color-mix(in srgb, var(--color-warning) 75%, var(--color-text-primary));
+}
+
+.vrmods-health__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0 var(--space-lg) var(--space-md);
+  list-style: none;
+}
+
+.vrmods-health__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding: var(--space-md);
+  border: 1px solid var(--color-border-faint);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-bg-primary) 35%, transparent);
+}
+
+.vrmods-health__row.is-failed {
+  border-color: color-mix(in srgb, var(--color-danger) 32%, var(--color-border));
+}
+
+.vrmods-health__row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.vrmods-health__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold, 600);
+  color: var(--color-text-primary);
+}
+
+.vrmods-health__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  flex-shrink: 0;
+  padding: var(--space-4xs) var(--space-sm);
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.5;
+}
+
+.vrmods-health__badge.is-ok {
+  background: color-mix(in srgb, var(--color-success) 13%, transparent);
+  color: var(--color-success);
+}
+
+.vrmods-health__badge.is-failed {
+  background: color-mix(in srgb, var(--color-danger) 13%, transparent);
+  color: var(--color-danger);
+}
+
+.vrmods-health__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vrmods-health__error {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-2xs);
+  line-height: 1.45;
+  color: var(--color-danger);
+}
+
+.vrmods-health__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 0 var(--space-lg) var(--space-md);
+}
+
+.vrmods-health__snapshot {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .vrmods-health__list {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--space-md);
+  }
+
+  .vrmods-health__head {
+    padding-inline: var(--space-md);
+  }
+
+  .vrmods-health__foot {
+    flex-wrap: wrap;
+    padding-inline: var(--space-md);
+  }
+}

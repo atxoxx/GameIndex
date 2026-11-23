@@ -1,7 +1,7 @@
 /**
  * Derived, read-only view of one loaded VR mods catalogue.
  *
- * Grouping ~2,400 games, sorting them three ways and building per-group search
+ * Grouping ~2,400 games, sorting them five ways and building per-group search
  * metadata costs ~70 ms. Building this index inside a `useMemo` keyed on the
  * fetched snapshot runs that work once per load (or retry) instead of on every
  * keystroke, filter change or scroll frame.
@@ -19,10 +19,17 @@ export interface VrGroupMeta {
 export interface VrCatalogIndex {
   catalog: VrModsCatalog;
   groups: VrModGameGroup[];
-  /** Groups pre-sorted by game title, mod name and newest entry. */
+  /**
+   * Groups pre-sorted by game title, mod name, newest entry, mod count and
+   * repository count. The three "most first" orders (`dateOrder`, `modsOrder`,
+   * `reposOrder`) read as their label says on the ascending direction, exactly
+   * like `date` always has; the page's direction toggle reverses them.
+   */
   nameOrder: VrModGameGroup[];
   modOrder: VrModGameGroup[];
   dateOrder: VrModGameGroup[];
+  modsOrder: VrModGameGroup[];
+  reposOrder: VrModGameGroup[];
   meta: Map<string, VrGroupMeta>;
   /** Platforms present in the catalogue, alphabetically. */
   platforms: string[];
@@ -47,6 +54,16 @@ export function buildVrCatalogIndex(catalog: VrModsCatalog): VrCatalogIndex {
   const dateOrder = [...groups].sort(
     (a, b) => (b.date ?? "").localeCompare(a.date ?? "") || collator.compare(a.title, b.title),
   );
+  // `githubLinks` is already deduped per group, so its length is the number of
+  // distinct repositories; both counts tie-break on the game title so the
+  // order is stable across loads.
+  const modsOrder = [...groups].sort(
+    (a, b) => b.entries.length - a.entries.length || collator.compare(a.title, b.title),
+  );
+  const reposOrder = [...groups].sort(
+    (a, b) =>
+      b.githubLinks.length - a.githubLinks.length || collator.compare(a.title, b.title),
+  );
 
   const meta = new Map<string, VrGroupMeta>();
   for (const group of groups) {
@@ -70,6 +87,8 @@ export function buildVrCatalogIndex(catalog: VrModsCatalog): VrCatalogIndex {
     nameOrder,
     modOrder,
     dateOrder,
+    modsOrder,
+    reposOrder,
     meta,
     platforms: [...new Set(groups.flatMap((group) => group.platforms))].sort((a, b) =>
       collator.compare(a, b),

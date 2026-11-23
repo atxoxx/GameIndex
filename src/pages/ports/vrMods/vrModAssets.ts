@@ -53,8 +53,8 @@ export function loadVrModDetails(): Promise<VrModDetails> {
   return detailsPromise;
 }
 
-/** Test hook: drop the memoised promises so a suite can exercise first loads
- * and retries without resetting every module. Not used by production code. */
+/** Test hook, and the tab's explicit "Reload catalog" path: drop the memoised
+ * promises so the next load actually refetches the asset. */
 export function resetVrModAssetCache(): void {
   catalogPromise = null;
   detailsPromise = null;

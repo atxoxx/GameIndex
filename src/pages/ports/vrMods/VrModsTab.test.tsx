@@ -11,6 +11,10 @@ vi.mock("../../../context/LanguageContext", () => ({
   useLanguage: () => ({ language: "en", t: translate }),
 }));
 
+vi.mock("../../../context/ToastContext", () => ({
+  useToast: () => ({ showToast: vi.fn() }),
+}));
+
 function entry(overrides: Partial<VrModEntry> & Pick<VrModEntry, "id" | "modName">): VrModEntry {
   return {
     gameKey: "alyssa",
@@ -88,7 +92,7 @@ describe("VrModsTab", () => {
     expect(screen.getByText("Zelda")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "ports.vrMods.loading" })).not.toBeInTheDocument();
     // The filter's platform list is derived from the loaded catalogue.
-    expect((screen.getByRole("combobox", { name: /ports\.vrMods\.filter\.platform/ }) as HTMLSelectElement)
+    expect((screen.getByRole("combobox", { name: /ports\.vrMods\.filter\.vrPlatform/ }) as HTMLSelectElement)
       .options).toHaveLength(3);
   });
 
@@ -108,5 +112,82 @@ describe("VrModsTab", () => {
 
     expect(await screen.findByText("Alyssa")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("replaces the raw error with a friendly message and details copy", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(new Response("missing", { status: 500 })),
+    );
+
+    render(<VrModsTab />);
+
+    expect(await screen.findByText("ports.vrMods.error.friendly")).toBeInTheDocument();
+    expect(screen.getByText("ports.error.hint")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "ports.error.copyDetails" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("VR mods catalog: HTTP 500")).not.toBeInTheDocument();
+  });
+
+  it("keeps the snapshot and warns when a reload fails", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(catalog))
+      .mockRejectedValueOnce(new Error("asset offline"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<VrModsTab />);
+    expect(await screen.findByText("Alyssa")).toBeInTheDocument();
+
+    // The health panel starts collapsed, like the Ports one.
+    fireEvent.click(
+      screen.getByRole("button", { name: /ports\.vrMods\.health\.title/ }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "ports.vrMods.health.reload" }),
+    );
+
+    const banner = await screen.findByText("ports.vrMods.refreshFailed");
+    expect(banner).toHaveAttribute("title", "asset offline");
+    // The grid survives the failed reload; only a load with no data is fatal.
+    expect(screen.getByText("Alyssa")).toBeInTheDocument();
+    expect(screen.queryByText("ports.error.title")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers mod-count and repo-count sorts", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse(catalog)));
+
+    render(<VrModsTab />);
+    await screen.findByText("Alyssa");
+
+    const sort = screen.getByRole("combobox", {
+      name: "ports.vrMods.sort.label",
+    }) as HTMLSelectElement;
+    expect([...sort.options].map((option) => option.value)).toEqual([
+      "name",
+      "mod",
+      "date",
+      "mods",
+      "repos",
+    ]);
+  });
+
+  it("trims the grid to favourites without leaving the page", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse(catalog)));
+
+    render(<VrModsTab />);
+    await screen.findByText("Alyssa");
+
+    const star = screen.getByRole("button", { name: "ports.filter.favourites" });
+    fireEvent.click(star);
+
+    expect(screen.getByText("ports.vrMods.empty.title")).toBeInTheDocument();
+    expect(screen.queryByText("Alyssa")).not.toBeInTheDocument();
+
+    fireEvent.click(star);
+
+    expect(screen.getByText("Alyssa")).toBeInTheDocument();
   });
 });
