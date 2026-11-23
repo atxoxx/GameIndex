@@ -15,8 +15,17 @@
  * Detection is cached: the values cannot change during a normal run and the
  * probe may spawn helper binaries. `refreshHardware()` clears the cache when
  * the user asks for a re-detect (eGPU, driver install).
+ *
+ * The probes are asynchronous on purpose. The game Overview mounts
+ * `SystemRequirementsCard`, which asks for `get_system_info` on every first
+ * visit of a session. Running PowerShell/CIM through `execFileSync` here blocked
+ * the Electron main thread — and with it every IPC reply, window message and
+ * paint — for as long as the probe took (commonly 0.3–3 s on Windows), which
+ * read as an unresponsive window exactly while the first game page loaded.
+ * Spawning the helper without blocking keeps the UI live and lets the
+ * requirements card fill in the host comparison a moment later.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -59,19 +68,26 @@ const IS_LINUX = process.platform === "linux";
 const IS_MAC = process.platform === "darwin";
 
 let cached: HardwareSummary | null = null;
+/** Shared in-flight detection so concurrent callers spawn one probe, not N. */
+let inFlight: Promise<HardwareSummary> | null = null;
 let pciIdsCache: Map<string, PciIdEntry> | null | undefined;
 
-function run(command: string, args: string[], timeout = 4000): string | null {
-  try {
-    return execFileSync(command, args, {
-      encoding: "utf8",
-      timeout,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return null;
-  }
+function run(command: string, args: string[], timeout = 4000): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      args,
+      {
+        encoding: "utf8",
+        timeout,
+        windowsHide: true,
+        maxBuffer: 4 * 1024 * 1024,
+      },
+      (error, stdout) => {
+        resolve(error ? null : stdout);
+      },
+    );
+  });
 }
 
 function readText(file: string): string | null {
@@ -106,27 +122,30 @@ function linuxCpuName(): string | null {
   return null;
 }
 
-function windowsCpuName(): string | null {
-  const raw = run("powershell.exe", [
+function windowsCpuName(): Promise<string | null> {
+  return run("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     "(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name)",
-  ]);
-  const name = raw?.trim();
-  return name && name.length > 0 ? name : null;
+  ]).then((raw) => {
+    const name = raw?.trim();
+    return name && name.length > 0 ? name : null;
+  });
 }
 
-function macCpuName(): string | null {
-  return run("sysctl", ["-n", "machdep.cpu.brand_string"])?.trim() || null;
+function macCpuName(): Promise<string | null> {
+  return run("sysctl", ["-n", "machdep.cpu.brand_string"]).then(
+    (raw) => raw?.trim() || null,
+  );
 }
 
-function cpuName(): string {
+async function cpuName(): Promise<string> {
   const fromOs = os.cpus()[0]?.model?.replace(/\s+/g, " ").trim();
   if (fromOs) return fromOs;
   if (IS_LINUX) return linuxCpuName() ?? "Unknown CPU";
-  if (IS_WINDOWS) return windowsCpuName() ?? "Unknown CPU";
-  if (IS_MAC) return macCpuName() ?? "Unknown CPU";
+  if (IS_WINDOWS) return (await windowsCpuName()) ?? "Unknown CPU";
+  if (IS_MAC) return (await macCpuName()) ?? "Unknown CPU";
   return "Unknown CPU";
 }
 
@@ -197,28 +216,29 @@ function pciIds(): Map<string, PciIdEntry> | null {
   return null;
 }
 
-function nvidiaSmiGpus(): NvidiaSmiGpu[] {
-  const raw = run("nvidia-smi", [
+function nvidiaSmiGpus(): Promise<NvidiaSmiGpu[]> {
+  return run("nvidia-smi", [
     "--query-gpu=name,memory.total,pci.bus_id",
     "--format=csv,noheader,nounits",
-  ]);
-  return raw ? parseNvidiaSmi(raw) : [];
+  ]).then((raw) => (raw ? parseNvidiaSmi(raw) : []));
 }
 
-function vulkanDevices(): VulkanDevice[] {
-  const raw = run("vulkaninfo", ["--summary"], 6000);
-  return raw ? parseVulkanInfoSummary(raw) : [];
+function vulkanDevices(): Promise<VulkanDevice[]> {
+  return run("vulkaninfo", ["--summary"], 6000).then((raw) =>
+    raw ? parseVulkanInfoSummary(raw) : [],
+  );
 }
 
 function lspciDevices() {
-  const raw = run("lspci", ["-nn"], 4000);
-  return raw ? parseLspciNn(raw) : [];
+  return run("lspci", ["-nn"], 4000).then((raw) =>
+    raw ? parseLspciNn(raw) : [],
+  );
 }
 
-function linuxGpus(): DetectedGpu[] {
+async function linuxGpus(): Promise<DetectedGpu[]> {
   const cards = linuxDrmCards();
   // Spawn each helper at most once per detection pass.
-  const smi = nvidiaSmiGpus();
+  const smi = await nvidiaSmiGpus();
   if (cards.length === 0) {
     // No DRM devices (headless box / VM). Fall back to nvidia-smi so a
     // discrete card that has no DRM node yet is still listed.
@@ -235,8 +255,7 @@ function linuxGpus(): DetectedGpu[] {
     }));
   }
 
-  const vulkan = vulkanDevices();
-  const lspci = lspciDevices();
+  const [vulkan, lspci] = await Promise.all([vulkanDevices(), lspciDevices()]);
   const ids = pciIds();
 
   return cards.map((card, index) => {
@@ -287,8 +306,8 @@ function linuxGpus(): DetectedGpu[] {
 
 // ── Windows GPU detection ────────────────────────────────────────────
 
-function windowsGpus(): DetectedGpu[] {
-  const raw = run(
+async function windowsGpus(): Promise<DetectedGpu[]> {
+  const raw = await run(
     "powershell.exe",
     [
       "-NoProfile",
@@ -300,7 +319,7 @@ function windowsGpus(): DetectedGpu[] {
   );
   if (!raw) return [];
   const controllers = parseWindowsVideoControllers(raw);
-  const smi = nvidiaSmiGpus();
+  const smi = await nvidiaSmiGpus();
 
   const seen = new Set<string>();
   const out: DetectedGpu[] = [];
@@ -345,8 +364,8 @@ interface MacDisplayRow {
   spdisplays_vendor?: string;
 }
 
-function macGpus(): DetectedGpu[] {
-  const raw = run("system_profiler", ["SPDisplaysDataType", "-json"], 10000);
+async function macGpus(): Promise<DetectedGpu[]> {
+  const raw = await run("system_profiler", ["SPDisplaysDataType", "-json"], 10000);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as {
@@ -396,24 +415,48 @@ function macGpus(): DetectedGpu[] {
 
 // ── Public API ───────────────────────────────────────────────────────
 
-export function detectGpus(): DetectedGpu[] {
+/** Monotonic token so a refresh can invalidate a probe that is still running. */
+let detectionGeneration = 0;
+
+export function detectGpus(): Promise<DetectedGpu[]> {
   if (IS_LINUX) return linuxGpus();
   if (IS_WINDOWS) return windowsGpus();
   if (IS_MAC) return macGpus();
-  return [];
+  return Promise.resolve([]);
 }
 
-/** Cached host summary; detection runs once per process. */
-export function getHardwareSummary(): HardwareSummary {
-  if (!cached) {
-    cached = { cpuName: cpuName(), ramGb: ramGb(), gpus: detectGpus() };
-  }
-  return cached;
+/**
+ * Cached host summary; detection runs once per process.
+ *
+ * Always resolves — callers never await a blocked thread, only a pending
+ * promise. Concurrent callers (the boot-time idle probe and the game page's
+ * `get_system_info`) share one in-flight detection.
+ */
+export function getHardwareSummary(): Promise<HardwareSummary> {
+  if (cached) return Promise.resolve(cached);
+  if (inFlight) return inFlight;
+
+  const generation = detectionGeneration;
+  const pending = (async () => {
+    const [cpu, gpus] = await Promise.all([cpuName(), detectGpus()]);
+    const summary: HardwareSummary = { cpuName: cpu, ramGb: ramGb(), gpus };
+    if (generation === detectionGeneration) cached = summary;
+    return summary;
+  })();
+
+  inFlight = pending;
+  const release = () => {
+    if (inFlight === pending) inFlight = null;
+  };
+  pending.then(release, release);
+  return pending;
 }
 
 /** Force the next call to re-detect (GPU plugged in / driver installed). */
 export function refreshHardware(): null {
   cached = null;
+  inFlight = null;
+  detectionGeneration += 1;
   pciIdsCache = undefined;
   return null;
 }

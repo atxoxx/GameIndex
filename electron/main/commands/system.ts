@@ -40,7 +40,7 @@ export const systemCommands: Record<string, CommandHandler> = {
 
   get_system_info: () => getHardwareSummary(),
 
-  detect_gpus: () => getHardwareSummary().gpus,
+  detect_gpus: () => getHardwareSummary().then((summary) => summary.gpus),
 
   refresh_hardware: () => refreshHardware(),
 

@@ -14,8 +14,12 @@
  * Every read is best-effort: missing files, blocked commands or malformed
  * payloads degrade to `{ isHandheld: false, reason: "none" }` and never throw.
  * The answer cannot change during a normal run, so it is cached.
+ *
+ * The Windows probe is asynchronous: `HandheldModeBridge` asks for it once at
+ * boot, and a synchronous CIM query there would block the main thread (window
+ * messages, IPC and the first paint) for the whole probe.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 
 export interface HandheldHostInfo {
@@ -42,6 +46,8 @@ export const HANDHELD_MODEL_MATCHERS: readonly string[] = [
 const DMI_ROOT = "/sys/devices/virtual/dmi/id";
 
 let cached: HandheldHostInfo | null = null;
+/** Shared in-flight probe so concurrent callers spawn one helper, not N. */
+let inFlight: Promise<HandheldHostInfo> | null = null;
 
 function none(): HandheldHostInfo {
   return { isHandheld: false, reason: "none", vendor: null, model: null };
@@ -65,18 +71,22 @@ function readFirstLine(file: string): string | null {
   return clean(readText(file)?.split(/\r?\n/)[0] ?? null);
 }
 
-function run(command: string, args: string[], timeout = 3000): string | null {
-  try {
-    const out = execFileSync(command, args, {
-      encoding: "utf8",
-      timeout,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    return out.length > 0 ? out : null;
-  } catch {
-    return null;
-  }
+function run(command: string, args: string[], timeout = 3000): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      args,
+      {
+        encoding: "utf8",
+        timeout,
+        windowsHide: true,
+        maxBuffer: 1024 * 1024,
+      },
+      (error, stdout) => {
+        resolve(!error && stdout.length > 0 ? stdout : null);
+      },
+    );
+  });
 }
 
 /**
@@ -147,49 +157,61 @@ interface WinComputerSystem {
   Model?: unknown;
 }
 
-function windowsHostInfo(): HandheldHostInfo {
+function windowsHostInfo(): Promise<HandheldHostInfo> {
   // One short CIM read; the same PowerShell style `detect.ts` uses.
-  const raw = run("powershell.exe", [
+  return run("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     "Get-CimInstance Win32_ComputerSystem | Select-Object -First 1 Manufacturer,Model | ConvertTo-Json -Compress",
-  ]);
-  if (!raw) return none();
+  ]).then((raw) => {
+    if (!raw) return none();
 
-  let vendor: string | null = null;
-  let model: string | null = null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    const record = (
-      Array.isArray(parsed) ? parsed[0] : parsed
-    ) as WinComputerSystem | null;
-    if (record && typeof record === "object") {
-      vendor = clean(typeof record.Manufacturer === "string" ? record.Manufacturer : null);
-      model = clean(typeof record.Model === "string" ? record.Model : null);
+    let vendor: string | null = null;
+    let model: string | null = null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const record = (
+        Array.isArray(parsed) ? parsed[0] : parsed
+      ) as WinComputerSystem | null;
+      if (record && typeof record === "object") {
+        vendor = clean(typeof record.Manufacturer === "string" ? record.Manufacturer : null);
+        model = clean(typeof record.Model === "string" ? record.Model : null);
+      }
+    } catch {
+      // Older PowerShell builds occasionally emit the scalar model only.
+      model = clean(raw);
     }
-  } catch {
-    // Older PowerShell builds occasionally emit the scalar model only.
-    model = clean(raw);
-  }
 
-  if (matchHandheldModel(vendor, model)) {
-    return { isHandheld: true, reason: "windows-model", vendor, model };
-  }
-  return { isHandheld: false, reason: "none", vendor, model };
+    if (matchHandheldModel(vendor, model)) {
+      return { isHandheld: true, reason: "windows-model", vendor, model };
+    }
+    return { isHandheld: false, reason: "none", vendor, model };
+  });
 }
 
 // ── Public API ───────────────────────────────────────────────────────
 
-/** Cached host answer; detection runs once per process. Never throws. */
-export function detectHandheldHostInfo(): HandheldHostInfo {
-  if (cached) return cached;
-  try {
-    if (process.platform === "linux") cached = linuxHostInfo();
-    else if (process.platform === "win32") cached = windowsHostInfo();
-    else cached = none();
-  } catch {
-    cached = none();
-  }
-  return cached;
+/** Cached host answer; detection runs once per process. Never rejects. */
+export function detectHandheldHostInfo(): Promise<HandheldHostInfo> {
+  if (cached) return Promise.resolve(cached);
+  if (inFlight) return inFlight;
+
+  const pending = (async () => {
+    try {
+      if (process.platform === "linux") cached = linuxHostInfo();
+      else if (process.platform === "win32") cached = await windowsHostInfo();
+      else cached = none();
+    } catch {
+      cached = none();
+    }
+    return cached;
+  })();
+
+  inFlight = pending;
+  const release = () => {
+    if (inFlight === pending) inFlight = null;
+  };
+  pending.then(release, release);
+  return pending;
 }
