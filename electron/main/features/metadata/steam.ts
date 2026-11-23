@@ -228,6 +228,18 @@ export async function searchSteam(gameName: string): Promise<MetadataResult | nu
 // ── Live player count ──────────────────────────────────────────────────
 
 let playerCountMemo = new Map<number, { count: number | null; at: number }>();
+/** Player counts are tiny, but the memo must stay bounded on both read paths. */
+const PLAYER_COUNT_MEMO_MAX = 128;
+
+function memoPlayerCount(appId: number, count: number | null): void {
+  playerCountMemo.delete(appId);
+  playerCountMemo.set(appId, { count, at: Date.now() });
+  while (playerCountMemo.size > PLAYER_COUNT_MEMO_MAX) {
+    const oldest = playerCountMemo.keys().next().value;
+    if (oldest === undefined) return;
+    playerCountMemo.delete(oldest);
+  }
+}
 
 /** Concurrent Steam players (`null` = Steam has no data for the appid). */
 export async function getSteamPlayerCount(appId: number): Promise<number | null> {
@@ -236,7 +248,7 @@ export async function getSteamPlayerCount(appId: number): Promise<number | null>
   const key = `players:${appId}`;
   const disk = cacheGet<number | null>("steam", key, TTL.playerCount);
   if (disk !== undefined) {
-    playerCountMemo.set(appId, { count: disk, at: Date.now() });
+    memoPlayerCount(appId, disk);
     return disk;
   }
   const payload = (await fetchJson(`${PLAYER_COUNT_API}?appid=${appId}`, 10_000)) as
@@ -247,11 +259,7 @@ export async function getSteamPlayerCount(appId: number): Promise<number | null>
       ? payload.response.player_count
       : null;
   cacheSet("steam", key, count);
-  if (playerCountMemo.size > 128) {
-    const oldest = [...playerCountMemo.entries()].sort((a, b) => a[1].at - b[1].at)[0];
-    if (oldest) playerCountMemo.delete(oldest[0]);
-  }
-  playerCountMemo.set(appId, { count, at: Date.now() });
+  memoPlayerCount(appId, count);
   return count;
 }
 

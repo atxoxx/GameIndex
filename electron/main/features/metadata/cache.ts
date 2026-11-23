@@ -48,6 +48,20 @@ const PRUNE_EVERY_FLUSHES = 64;
 const WRITE_CONCURRENCY = 32;
 /** Memory is a cross-namespace LRU-ish bound, unchanged from the old cache. */
 const MAX_MEMORY_ENTRIES = 8000;
+/**
+ * Entry-count alone is a poor cap: one maps index or Steam history series can
+ * be megabytes while a player count is a few bytes. Bound the retained values
+ * with an approximate byte budget too. Sizes are estimates (the pending disk
+ * write serialises the same value); a single value larger than the budget is
+ * served but not retained, because it can be re-read from its per-key file.
+ */
+const MAX_MEMORY_BYTES = 32 * 1024 * 1024;
+
+interface MemoryEntry {
+  envelope: Envelope;
+  /** Approximate retained size of the key + value, in characters. */
+  bytes: number;
+}
 
 interface PendingWrite {
   /** `null` means "delete this entry's file". */
@@ -71,7 +85,8 @@ interface NamespaceState {
   pruning: boolean;
 }
 
-const memory = new Map<string, Envelope>();
+const memory = new Map<string, MemoryEntry>();
+let memoryTotalBytes = 0;
 const states = new Map<string, NamespaceState>();
 
 /**
@@ -226,7 +241,7 @@ function ensureLoaded(namespace: string): void {
         for (const [key, envelope] of Object.entries(parsed as Record<string, unknown>)) {
           if (!isEnvelope(envelope)) continue;
           const fullKey = keyOf(namespace, key);
-          if (!memory.has(fullKey)) memory.set(fullKey, envelope);
+          if (!memory.has(fullKey)) remember(fullKey, envelope);
           markDirty(namespace, key, envelope);
           seeded += 1;
         }
@@ -265,8 +280,13 @@ export function cacheGet<T>(namespace: string, key: string, ttlMs: number): T | 
   const fullKey = keyOf(namespace, key);
   const hit = memory.get(fullKey);
   if (hit) {
-    if (Date.now() - hit.updatedAt < ttlMs) return hit.value as T;
-    memory.delete(fullKey);
+    if (Date.now() - hit.envelope.updatedAt < ttlMs) {
+      // Refresh insertion order so the byte/entry cap behaves like an LRU.
+      memory.delete(fullKey);
+      memory.set(fullKey, hit);
+      return hit.envelope.value as T;
+    }
+    forget(fullKey);
     return undefined;
   }
 
@@ -279,23 +299,51 @@ export function cacheGet<T>(namespace: string, key: string, ttlMs: number): T | 
   if (pending) {
     if (!pending.envelope) return undefined;
     if (Date.now() - pending.envelope.updatedAt >= ttlMs) return undefined;
-    memory.set(fullKey, pending.envelope);
+    remember(fullKey, pending.envelope);
     return pending.envelope.value as T;
   }
 
   const diskHit = readEntry(namespace, key);
   if (!diskHit) return undefined;
   if (Date.now() - diskHit.updatedAt >= ttlMs) return undefined;
-  memory.set(fullKey, diskHit);
+  remember(fullKey, diskHit);
   return diskHit.value as T;
+}
+
+/** Approximate retained size; values are JSON-serialisable by construction. */
+function estimateBytes(fullKey: string, envelope: Envelope): number {
+  try {
+    return fullKey.length * 2 + JSON.stringify(envelope.value).length + 48;
+  } catch {
+    // Circular or exotic value: charge a nominal size instead of throwing.
+    return 1024;
+  }
+}
+
+function forget(fullKey: string): void {
+  const entry = memory.get(fullKey);
+  if (!entry) return;
+  memoryTotalBytes -= entry.bytes;
+  memory.delete(fullKey);
+}
+
+function remember(fullKey: string, envelope: Envelope): void {
+  const bytes = estimateBytes(fullKey, envelope);
+  forget(fullKey);
+  // A single value over the whole budget is served from this call, written to
+  // its file, and re-read from disk next time instead of pinning memory.
+  if (bytes > MAX_MEMORY_BYTES) return;
+  memory.set(fullKey, { envelope, bytes });
+  memoryTotalBytes += bytes;
+  evictMemoryIfNeeded();
 }
 
 /** Throttle memory growth; entries still pending on disk are unaffected. */
 function evictMemoryIfNeeded(): void {
-  while (memory.size > MAX_MEMORY_ENTRIES) {
+  while (memory.size > MAX_MEMORY_ENTRIES || memoryTotalBytes > MAX_MEMORY_BYTES) {
     const oldest = memory.keys().next().value;
     if (!oldest) return;
-    memory.delete(oldest);
+    forget(oldest);
   }
 }
 
@@ -311,8 +359,7 @@ function markDirty(namespace: string, key: string, envelope: Envelope | null): P
 
 export function cacheSet(namespace: string, key: string, value: unknown): void {
   const envelope: Envelope = { updatedAt: Date.now(), value };
-  memory.set(keyOf(namespace, key), envelope);
-  evictMemoryIfNeeded();
+  remember(keyOf(namespace, key), envelope);
 
   ensureLoaded(namespace);
   markDirty(namespace, key, envelope);
@@ -338,7 +385,7 @@ export function cacheDelete(namespace: string, key: string): void {
   // Migrate first: otherwise legacy seeding could put the entry back into
   // memory after we remove it.
   ensureLoaded(namespace);
-  memory.delete(keyOf(namespace, key));
+  forget(keyOf(namespace, key));
   markDirty(namespace, key, null);
   scheduleFlush(namespace, stateFor(namespace));
 }

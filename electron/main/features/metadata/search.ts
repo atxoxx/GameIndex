@@ -31,6 +31,8 @@ function warnOnce(label: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   const key = `${label}|${message.slice(0, 80)}`;
   if (warned.has(key)) return;
+  // Distinct provider messages are few, but keep the set hard-bounded.
+  if (warned.size >= 128) warned.clear();
   warned.add(key);
   console.warn(`[metadata] ${label}:`, error);
 }

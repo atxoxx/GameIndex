@@ -1581,11 +1581,21 @@ export class DownloadManager {
     if (record.kind === "torrent") await this.torrent.stop(record.id);
     this.debridParams.delete(record.id);
     this.records.delete(record.id);
+    // An alias points old id -> current id; drop every alias whose target left.
+    for (const [oldId, newId] of this.aliases) {
+      if (newId === record.id) this.aliases.delete(oldId);
+    }
     this.aliases.delete(record.id);
     this.samples.delete(record.id);
     this.stallSince.delete(record.id);
     this.automationPaused.delete(record.id);
     this.requested.delete(record.id);
+    // Per-record bookkeeping a removed download must not leave behind: the
+    // generation counter (so an in-flight worker can never match again), the
+    // settled worker promise and the post-action latch.
+    this.generations.delete(record.id);
+    this.workerRuns.delete(record.id);
+    this.postActionRan.delete(record.id);
     forgetFileRevision(this.fileRevisions, record.id);
 
     const historyRecord: DownloadRecord = { ...record };

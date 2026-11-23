@@ -12,7 +12,13 @@
  *    the provider does not know is not re-scraped on every render.
  *
  * File: `kv.db` (`documents` → `extras-cache`; see `state/STORAGE.md`).
+ *
+ * The document is several megabytes and the SQLite write is synchronous, so a
+ * write per cache miss used to re-serialise the whole thing on the main thread.
+ * The in-memory document is authoritative; mutations are coalesced and written
+ * once after a short debounce, and `flushExtrasCache` covers the quit path.
  */
+import { app } from "electron";
 import { createSqliteStore } from "../../state/sqliteStore";
 
 interface CacheEnvelope {
@@ -26,6 +32,9 @@ interface CacheDocument {
 }
 
 const MAX_ENTRIES = 800;
+
+/** Coalesce bursts of misses into one synchronous document write. */
+const WRITE_DEBOUNCE_MS = 500;
 
 const store = createSqliteStore<CacheDocument>({
   domain: "kv",
@@ -45,6 +54,42 @@ export interface CacheHit<T> {
   at: number;
 }
 
+let writeTimer: ReturnType<typeof setTimeout> | null = null;
+let writePending = false;
+
+/**
+ * Persist the in-memory document now. Called from the debounce timer and the
+ * app's quit path; safe to call when nothing is pending.
+ */
+export function flushExtrasCache(): void {
+  if (writeTimer) {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+  }
+  if (!writePending) return;
+  writePending = false;
+  try {
+    // `read()` is the cached document the writers just mutated, so this writes
+    // the coalesced state without re-parsing the JSON.
+    store.write(store.read());
+  } catch (error) {
+    // Keep the change in memory: the next mutation or the quit flush retries.
+    writePending = true;
+    console.warn("[extras-cache] failed to persist the cache document:", error);
+  }
+}
+
+function scheduleWrite(): void {
+  writePending = true;
+  if (writeTimer) return;
+  writeTimer = setTimeout(flushExtrasCache, WRITE_DEBOUNCE_MS);
+  // Never hold the process open just for a cache write.
+  (writeTimer as unknown as { unref?: () => void }).unref?.();
+}
+
+// The debounce is short, but a quit can beat it; persist what is pending.
+app.on("before-quit", flushExtrasCache);
+
 /** Any stored entry, fresh or stale. `undefined` means "never cached". */
 export function cacheLookup<T>(key: string): CacheHit<T> | undefined {
   const entry = store.read().entries[key];
@@ -62,7 +107,7 @@ export function cacheStore(key: string, value: unknown): void {
       .slice(0, keys.length - MAX_ENTRIES)
       .forEach((stale) => delete doc.entries[stale]);
   }
-  store.write(doc);
+  scheduleWrite();
 }
 
 /**

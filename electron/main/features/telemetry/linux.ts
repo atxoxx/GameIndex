@@ -54,6 +54,12 @@ const HWMON_CACHE_MS = 60_000;
  * picked up within this window, which is well under MANGOHUD_STALE_MS.
  */
 const CSV_DISCOVERY_CACHE_MS = 2_500;
+/**
+ * A pathological home directory can hold thousands of CSVs; only logs from the
+ * last few seconds matter (MANGOHUD_STALE_MS), so keep the newest candidates
+ * and bound both the cached path array and the stats the sampler performs.
+ */
+const MAX_CSV_CANDIDATES = 64;
 
 interface HwmonTempFile {
   file: string;
@@ -402,6 +408,21 @@ function csvCandidates(dirs: string[]): string[] {
       if (!lower.endsWith(".csv") || lower.includes("summary")) continue;
       out.push(path.join(dir, entry));
     }
+  }
+  if (out.length > MAX_CSV_CANDIDATES) {
+    // Keep the most recently written logs; `newestMangohudLog` only accepts a
+    // file modified within MANGOHUD_STALE_MS, so older names cannot win.
+    const ranked = out.map((file) => {
+      try {
+        return { file, mtime: fs.statSync(file).mtimeMs };
+      } catch {
+        return { file, mtime: 0 };
+      }
+    });
+    ranked.sort((a, b) => b.mtime - a.mtime);
+    const trimmed = ranked.slice(0, MAX_CSV_CANDIDATES).map((entry) => entry.file);
+    out.length = 0;
+    out.push(...trimmed);
   }
   csvDiscovery = { at: now, key, files: out };
   return out;

@@ -302,6 +302,9 @@ export function registerMetadataCommands(): void {
         const issue = providerIssue(error);
         if (!issue) throw error;
         if (!warnedProviders.has(issue.key)) {
+          // Provider failures are few, but the key includes a message prefix;
+          // keep the de-dup set hard-bounded across a long session.
+          if (warnedProviders.size >= 64) warnedProviders.clear();
           warnedProviders.add(issue.key);
           console.warn(`[metadata] ${issue.message}`);
         }
