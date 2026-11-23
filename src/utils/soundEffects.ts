@@ -5,24 +5,67 @@
  * and tactile micro-cues without audio files, network requests, or external deps.
  *
  * All sounds are synthesized mathematically using oscillators and envelope shaping.
- * Lazily initialized on the first user interaction to comply with browser autoplay policies.
+ * The shared AudioContext is created lazily on the first sound (browser autoplay
+ * policy), suspended again once the UI has been quiet for a moment, and closed
+ * when sounds are turned off so an idle library window holds no audio stream.
  */
 
 let audioCtx: AudioContext | null = null;
+/** Quiet window after which the context suspends and releases its stream. */
+const IDLE_SUSPEND_MS = 2_000;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function suspendAudioContext(): void {
+  const ctx = audioCtx;
+  if (!ctx || ctx.state !== "running") return;
+  void ctx.suspend().catch(() => {});
+}
+
+function scheduleIdleSuspend(): void {
+  clearIdleTimer();
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    suspendAudioContext();
+  }, IDLE_SUSPEND_MS);
+}
+
+/**
+ * Close the shared context. Safe to call at any time: the next sound rebuilds
+ * it, and a disabled/muted UI should not keep an audio graph (or the mixer
+ * buffers behind it) alive.
+ */
+export function releaseSoundEffects(): void {
+  clearIdleTimer();
+  const ctx = audioCtx;
+  audioCtx = null;
+  if (ctx && ctx.state !== "closed") {
+    void ctx.close().catch(() => {});
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
+  // A context closed by `releaseSoundEffects` (or discarded by the page) must
+  // be rebuilt lazily instead of scheduling into a dead graph.
+  if (audioCtx && audioCtx.state === "closed") audioCtx = null;
   if (!audioCtx) {
     const AudioContextClass =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioContextClass) {
-      audioCtx = new AudioContextClass();
-    }
+    if (!AudioContextClass) return null;
+    audioCtx = new AudioContextClass();
   }
-  if (audioCtx && audioCtx.state === "suspended") {
+  if (audioCtx.state === "suspended") {
     audioCtx.resume().catch(() => {});
   }
+  scheduleIdleSuspend();
   return audioCtx;
 }
 
@@ -36,6 +79,9 @@ let soundVolume = 0.25;
 export function updateSoundConfig(enabled: boolean, volume: number): void {
   soundEnabled = enabled;
   soundVolume = Math.max(0, Math.min(1, volume / 100));
+  // A muted or disabled UI owns no audio graph: closing it here means a
+  // library session that never plays a sound never keeps one open.
+  if (!soundEnabled || soundVolume <= 0) releaseSoundEffects();
 }
 
 // Initial hydration from localStorage
@@ -55,6 +101,16 @@ if (typeof window !== "undefined") {
   } catch {
     /* non-fatal */
   }
+}
+
+// A hidden window has nothing to say: suspend on hide so the audio service can
+// release the stream, and let the next real sound resume it on demand.
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) return;
+    clearIdleTimer();
+    suspendAudioContext();
+  });
 }
 
 /**

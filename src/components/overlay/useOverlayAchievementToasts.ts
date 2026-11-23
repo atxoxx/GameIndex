@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { playOneShot } from "../../utils/oneShotAudio";
 
 export interface OverlayAchievementNotice {
   /** Stable identity for dedupe + React keys. */
@@ -79,14 +80,7 @@ export function noticesFromPayload(
 }
 
 function playAchievementChime(): void {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+  playOneShot((ctx, now) => {
     [660, 880, 1320].forEach((frequency, index) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -103,9 +97,8 @@ function playAchievementChime(): void {
       osc.start(now + index * 0.09);
       osc.stop(now + index * 0.09 + 0.24);
     });
-  } catch {
-    /* Audio unavailable or blocked */
-  }
+    return 250 + 2 * 90;
+  });
 }
 
 export interface OverlayAchievementToasts {

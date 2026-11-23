@@ -23,6 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useOverlayBounds } from "../hooks/useOverlayBounds";
 import { useOverlayWindowControls } from "../hooks/useOverlayWindowControls";
+import { playOneShot } from "../utils/oneShotAudio";
 import {
   OVERLAY_HISTORY_LIMIT,
   pendingFlush,
@@ -453,27 +454,20 @@ export interface OverlayContextValue {
 const OverlayContext = createPersistentContext<OverlayContextValue | null>("__gamelib_overlay_context__", null);
 
 function playShutterSound() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+  playOneShot((ctx, now) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(800, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(150, ctx.currentTime + 0.09);
-    gain.gain.setValueAtTime(0.2, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.09);
+    osc.frequency.setValueAtTime(800, now);
+    osc.frequency.exponentialRampToValueAtTime(150, now + 0.09);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.09);
-  } catch {
-    // Audio unsupported or not permitted
-  }
+    osc.start(now);
+    osc.stop(now + 0.09);
+    return 90;
+  });
 }
 
 /** Resolve the current theme surface colour to an RGB triple for the native
@@ -494,29 +488,22 @@ function resolveSurfaceRgb(): [number, number, number] {
 
 /** Short rising (start) or falling (stop) tone for the recorder. */
 function playRecordTone(start: boolean) {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+  playOneShot((ctx, now) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
     const from = start ? 520 : 780;
     const to = start ? 780 : 520;
-    osc.frequency.setValueAtTime(from, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+    osc.frequency.setValueAtTime(from, now);
+    osc.frequency.exponentialRampToValueAtTime(to, now + 0.12);
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.12);
-  } catch {
-    // Audio unsupported or not permitted
-  }
+    osc.start(now);
+    osc.stop(now + 0.12);
+    return 120;
+  });
 }
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
