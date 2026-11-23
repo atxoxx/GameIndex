@@ -6,7 +6,9 @@
  * background refresh runs when it is old. Each source snapshot is reused for 12
  * hours, so a refresh only hits the sites that are actually stale. A refresh
  * starts all five sources at once (the merge priority is independent of fetch
- * order) and streams `ports:sync` events while it works:
+ * order) and streams `ports:sync` events while it works. A refresh may name a
+ * subset of sources (the per-source "Retry" button): only those are fetched,
+ * the rest reuse their cached snapshots, and the merged catalog stays complete.
  *
  * - `start` when the run begins;
  * - `progress` at most every ~500 ms, only when a counter changed;
@@ -19,6 +21,13 @@
  * Every event carries an increasing `version` so the renderer can ignore ones
  * that arrive out of order. If a source fails, its last snapshot is reused and
  * the catalog is flagged `stale`; the run continues.
+ *
+ * Progress always lists all five sources, including the ones a subset refresh
+ * left untouched (finished, with their snapshot counts and their previous
+ * ok/error), so the renderer's progress rows and health panel keep their shape.
+ * A refresh requested while another sync runs joins it when it already covers
+ * the sources, otherwise it is queued and run once the active sync finishes - a
+ * retry is never silently dropped.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -77,6 +86,24 @@ interface RunState {
   catalog: PortsCatalog | null;
 }
 
+/** Everything a single sync run does, decided synchronously up front. */
+interface RunPlan {
+  state: RunState;
+  /** Sources that actually need a network fetch, with their usable fallback. */
+  pending: Array<{ id: PortSourceId; cached: SourceSnapshot | null }>;
+}
+
+/** A refresh requested while another sync was already running. */
+interface QueuedRefresh {
+  /** Sources to run, or `null` for every source. */
+  sources: Set<PortSourceId> | null;
+  force: boolean;
+  waiters: Array<{
+    resolve: (catalog: PortsCatalog) => void;
+    reject: (error: unknown) => void;
+  }>;
+}
+
 const EMPTY_CATALOG: PortsCatalog = {
   source: "Merged catalog",
   fetchedAt: 0,
@@ -112,6 +139,14 @@ let inFlight: Promise<PortsCatalog> | null = null;
 let progress: PortsSyncProgress = createProgress(null);
 /** Grows with every `ports:sync` event so the renderer can drop stale ones. */
 let eventVersion = 0;
+
+/** Source selection of the running sync; `null` means every source. */
+let activeSelection: PortSourceId[] | null = null;
+/** Sources the running sync is actually fetching (fresh snapshots excluded). */
+let activeFetching: Set<PortSourceId> | null = null;
+let activeForce = false;
+/** Requested sources waiting for the running sync to finish. */
+let queued: QueuedRefresh | null = null;
 
 function sourceFile(id: PortSourceId): string {
   return cachePath("ports", "sources", `${id}.json`);
@@ -271,6 +306,40 @@ async function fetchSource(
   }
 }
 
+/**
+ * Record a cached snapshot as finished for this run. `previous` carries the
+ * health (ok/error) of the catalog the UI is showing; count and fetchedAt still
+ * come from the snapshot so they describe the rows actually merged.
+ */
+function reuseCached(
+  state: RunState,
+  id: PortSourceId,
+  cached: SourceSnapshot | null,
+  previous?: PortSourceSummary,
+): void {
+  const projects = cached?.projects ?? [];
+  const fetchedAt = cached?.fetchedAt ?? 0;
+  const ok = previous?.ok ?? true;
+  const error = previous?.error;
+  state.rows.set(id, projects);
+  state.summaries.set(id, {
+    id,
+    name: PORT_SOURCES[id].name,
+    url: PORT_SOURCES[id].url,
+    count: projects.length,
+    ok,
+    ...(error !== undefined ? { error } : {}),
+    fetchedAt,
+  });
+  setSourceProgress(state, id, {
+    done: projects.length,
+    total: projects.length,
+    finished: true,
+    ok,
+    ...(error !== undefined ? { error } : {}),
+  });
+}
+
 function createRunState(startedAt: number): RunState {
   const summaries = new Map<PortSourceId, PortSourceSummary>();
   for (const id of PORT_SOURCE_PRIORITY) {
@@ -359,12 +428,22 @@ async function runSource(
   publishSourceDone(state);
 }
 
-async function runSync(force: boolean): Promise<PortsCatalog> {
+/**
+ * Decide what one run does, synchronously. `selection` limits the sources that
+ * may be fetched; every other source reuses its snapshot so the merge is whole.
+ */
+function planRun(force: boolean, selection: PortSourceId[] | null): RunPlan {
   const startedAt = Date.now();
   const state = createRunState(startedAt);
-  progress = state.progress;
-
+  const selected = selection ? new Set(selection) : null;
   const pending: Array<{ id: PortSourceId; cached: SourceSnapshot | null }> = [];
+
+  // Health of the catalog the UI is already showing, so a source left untouched
+  // by a subset retry keeps its real ok/error instead of looking healthy.
+  const previousHealth = new Map<PortSourceId, PortSourceSummary>();
+  for (const summary of (memory ?? readMerged())?.sources ?? []) {
+    previousHealth.set(summary.id, summary);
+  }
 
   for (const id of PORT_SOURCE_PRIORITY) {
     const cached = readSnapshot(id);
@@ -373,30 +452,51 @@ async function runSync(force: boolean): Promise<PortsCatalog> {
     if (!force && fresh && cached) {
       // A fresh snapshot is already done: no request, and its rows join the
       // first merge that runs.
-      state.rows.set(id, cached.projects);
-      state.summaries.set(id, {
+      reuseCached(state, id, cached);
+      continue;
+    }
+
+    if (selected && !selected.has(id)) {
+      if (fresh && cached) {
+        // Recently fetched even though `force` skipped it for this subset:
+        // its data is healthy.
+        reuseCached(state, id, cached);
+        continue;
+      }
+
+      // Untouched and stale/missing: carry the previous health and keep the
+      // catalog flagged stale so an unrelated retry cannot clear the banner.
+      state.stale = true;
+      const previous = previousHealth.get(id);
+      reuseCached(
+        state,
         id,
-        name: PORT_SOURCES[id].name,
-        url: PORT_SOURCES[id].url,
-        count: cached.projects.length,
-        ok: true,
-        fetchedAt: cached.fetchedAt,
-      });
-      setSourceProgress(state, id, {
-        done: cached.projects.length,
-        total: cached.projects.length,
-        finished: true,
-        ok: true,
-      });
+        cached,
+        previous ?? {
+          id,
+          name: PORT_SOURCES[id].name,
+          url: PORT_SOURCES[id].url,
+          count: 0,
+          ok: false,
+          error: "Not refreshed",
+          fetchedAt: 0,
+        },
+      );
       continue;
     }
 
     pending.push({ id, cached });
   }
 
+  return { state, pending };
+}
+
+async function runSync({ state, pending }: RunPlan): Promise<PortsCatalog> {
+  progress = state.progress;
   publish("start", true);
 
-  // All sources run at once; each one merges and emits on its own completion.
+  // Every pending source runs at once; each one merges and emits on its own
+  // completion.
   await Promise.all(pending.map(({ id, cached }) => runSource(state, id, cached)));
 
   // The last source-done already merged every row, so it is the final catalog.
@@ -405,6 +505,87 @@ async function runSync(force: boolean): Promise<PortsCatalog> {
   progress = state.progress;
   publish("done", false, { ...catalog, syncing: false });
   return catalog;
+}
+
+/** Run queued requests once the active sync has finished. */
+function drainQueued(): void {
+  const next = queued;
+  if (!next) return;
+  queued = null;
+
+  const selection = next.sources
+    ? PORT_SOURCE_PRIORITY.filter((id) => next.sources!.has(id))
+    : null;
+  startSync(next.force, selection).then(
+    (catalog) => {
+      for (const waiter of next.waiters) waiter.resolve(catalog);
+    },
+    (error: unknown) => {
+      for (const waiter of next.waiters) waiter.reject(error);
+    },
+  );
+}
+
+function startSync(force: boolean, selection: PortSourceId[] | null): Promise<PortsCatalog> {
+  const plan = planRun(force, selection);
+
+  activeSelection = selection;
+  activeForce = force;
+  activeFetching = new Set(plan.pending.map(({ id }) => id));
+
+  const run = runSync(plan).finally(() => {
+    activeSelection = null;
+    activeForce = false;
+    activeFetching = null;
+    inFlight = null;
+    progress = { ...progress, active: false };
+    drainQueued();
+  });
+  inFlight = run;
+  return run;
+}
+
+/**
+ * Normalize a requested source list: unknown ids and duplicates are dropped,
+ * the priority order is restored, and an empty/invalid list means every source.
+ */
+function normalizeSources(sources?: readonly PortSourceId[]): PortSourceId[] | null {
+  if (!Array.isArray(sources) || sources.length === 0) return null;
+  const wanted = sources as readonly string[];
+  const filtered = PORT_SOURCE_PRIORITY.filter((id) => wanted.includes(id));
+  if (filtered.length === 0 || filtered.length === PORT_SOURCE_PRIORITY.length) return null;
+  return filtered;
+}
+
+/** True when the running sync already serves the requested refresh. */
+function coveredByActive(requested: PortSourceId[] | null, force: boolean): boolean {
+  if (!inFlight) return false;
+
+  // A non-forced refresh is satisfied by any running sync: it rebuilds a
+  // complete merge and reuses fresh snapshots under the same TTL rules.
+  if (!force) {
+    if (requested === null) return true;
+    return activeSelection === null || requested.every((id) => activeSelection!.includes(id));
+  }
+
+  // A forced refresh must actually (re)fetch every requested source; otherwise
+  // the retry would be swallowed and queued instead.
+  if (requested === null) return activeSelection === null && activeForce;
+  return requested.every((id) => activeFetching?.has(id));
+}
+
+/** Queue a refresh behind the active sync and resolve once it has run. */
+function enqueueRefresh(requested: PortSourceId[] | null, force: boolean): Promise<PortsCatalog> {
+  return new Promise<PortsCatalog>((resolve, reject) => {
+    if (!queued) {
+      queued = { sources: requested ? new Set(requested) : null, force, waiters: [] };
+    } else {
+      if (queued.sources === null || requested === null) queued.sources = null;
+      else for (const id of requested) queued.sources.add(id);
+      queued.force = queued.force || force;
+    }
+    queued.waiters.push({ resolve, reject });
+  });
 }
 
 /** Last merged catalog, without touching the network. */
@@ -419,13 +600,27 @@ export function getPortsSyncProgress(): PortsSyncProgress {
 }
 
 /**
- * Refresh stale sources and rebuild the merge. Concurrent calls share one run.
- * `force` bypasses both the per-source TTL and the rebuild throttle.
+ * Refresh stale sources and rebuild the merge. `sources` limits the run to a
+ * subset (per-source retry); omitted/empty/invalid means every source.
+ *
+ * Concurrent calls share the running sync when it covers the request, and are
+ * queued to run right after it otherwise, so a retry is never dropped. `force`
+ * bypasses the per-source TTL and the merged-cache rebuild throttle.
  */
-export async function refreshPortsCatalog(force = false): Promise<PortsCatalog> {
-  if (inFlight) return inFlight;
+export async function refreshPortsCatalog(
+  force = false,
+  sources?: PortSourceId[],
+): Promise<PortsCatalog> {
+  const requested = normalizeSources(sources);
 
-  if (!force) {
+  if (inFlight) {
+    if (coveredByActive(requested, force)) return inFlight;
+    return enqueueRefresh(requested, force);
+  }
+
+  // The rebuild throttle only guards whole-catalog refreshes; an explicit
+  // per-source retry must not be swallowed right after a failed run.
+  if (!force && requested === null) {
     const cached = memory ?? readMerged();
     if (cached && Date.now() - cached.fetchedAt < MIN_REFRESH_MS) {
       memory = cached;
@@ -433,9 +628,5 @@ export async function refreshPortsCatalog(force = false): Promise<PortsCatalog> 
     }
   }
 
-  inFlight = runSync(force).finally(() => {
-    inFlight = null;
-    progress = { ...progress, active: false };
-  });
-  return inFlight;
+  return startSync(force, requested);
 }

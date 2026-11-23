@@ -8,7 +8,11 @@
  * `get_ports_sync_status` exposes the same progress for a poll fallback.
  */
 import { registerCommands, type CommandHandler } from "../ipc";
-import { readFlag as flag, readKeyTrimmedString as text } from "../lib/args";
+import {
+  readFlag as flag,
+  readKeyTrimmedString as text,
+  readStringArray,
+} from "../lib/args";
 import { getPortCover, getPortCovers } from "../features/ports/covers";
 import { fetchPortReadme, fetchPortRepoMeta } from "../features/ports/readme";
 import {
@@ -16,11 +20,17 @@ import {
   getPortsSyncProgress,
   refreshPortsCatalog,
 } from "../features/ports/sync";
+import type { PortSourceId } from "../../../src/types/port";
 
 export const portCommands: Record<string, CommandHandler> = {
   get_ports_catalog: () => getPortsCatalog(),
 
-  refresh_ports_catalog: (args) => refreshPortsCatalog(flag(args, "force")),
+  // `sources` (optional string[]) retries only those sources; omitted means all.
+  refresh_ports_catalog: (args) =>
+    refreshPortsCatalog(
+      flag(args, "force"),
+      readStringArray(args.sources) as PortSourceId[],
+    ),
 
   get_ports_sync_status: () => getPortsSyncProgress(),
 
