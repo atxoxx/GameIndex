@@ -1,0 +1,155 @@
+/* ============================================================================
+   Web-game card extras
+   ----------------------------------------------------------------------------
+   Only the pieces the shared DealsCard shell does not own: the outer wrapper
+   that hosts the sibling favourite button, the extra status badges, the
+   "also on" hint and the centred Play overlay. Everything here is scoped to
+   `.webgame-card` or to a class only WebGameCard renders, so other deals
+   sources keep their current layout.
+   ============================================================================ */
+
+/* Wrapper makes the favourite star a sibling of the card button (valid HTML)
+   while still letting the tile stretch to the grid cell's height. */
+.webgame-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+}
+
+.webgame-card > .deals-tile {
+  flex: 1;
+  min-width: 0;
+}
+
+.webgame-card__fav {
+  position: absolute;
+  top: var(--space-sm);
+  right: var(--space-sm);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-bg-primary) 82%, transparent);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.webgame-card__fav:hover {
+  color: var(--color-warning);
+  transform: scale(1.06);
+}
+
+/* The tile lifts 2px on hover; keep the sibling star on the same plane. */
+.webgame-card:hover .webgame-card__fav {
+  transform: translateY(-2px);
+}
+
+.webgame-card:hover .webgame-card__fav:hover {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.webgame-card__fav.is-active {
+  color: var(--color-warning);
+}
+
+.webgame-card__fav:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The star is always visible, so reserve room for it in the badge row. */
+.webgame-card .deals-tile__badges {
+  right: calc(var(--space-sm) + 36px);
+}
+
+.webgame-card__badge--continue {
+  color: var(--color-success);
+}
+
+.webgame-card__badge--new {
+  color: var(--color-info);
+}
+
+.webgame-card__badge--muted {
+  color: var(--color-text-tertiary);
+}
+
+/* The cross-portal hint gets its own meta row and truncates instead of
+   pushing the rating/plays/year row wider. */
+.deals-tile__meta-item.webgame-card__also-on {
+  display: block;
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+}
+
+/* ── Play overlay (rendered only when DealsCard gets `playAction`) ───────── */
+.deals-tile__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-md);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  cursor: pointer;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.96);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard),
+    background var(--transition-fast);
+}
+
+.deals-tile:hover .deals-tile__play,
+.deals-tile:focus-within .deals-tile__play,
+.deals-tile__play:focus-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.deals-tile__play:hover {
+  background: color-mix(in srgb, var(--color-accent) 82%, var(--color-text-primary));
+}
+
+.deals-tile__play:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Touch layouts have no hover: keep the primary action discoverable. */
+@media (hover: none) {
+  .deals-tile__play {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deals-tile__play,
+  .webgame-card__fav {
+    transition: none;
+  }
+}

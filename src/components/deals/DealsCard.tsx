@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
-import { Check, Copy, ExternalLink, Heart, Tag } from "lucide-react";
+import { Check, Copy, ExternalLink, Heart, Play, Tag } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import { useDealsArt } from "./useDealsArt";
 
@@ -34,6 +34,11 @@ export interface DealsCardProps {
     open?: DealsCardAction;
   };
   menu?: ReactNode;
+  /**
+   * Optional primary action drawn as a centred cover overlay (web games use it
+   * for "Play"). Omitted by every other source, so their cards are unchanged.
+   */
+  playAction?: DealsCardAction;
   onOpen: () => void;
   onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
   ariaLabel: string;
@@ -66,6 +71,7 @@ export default function DealsCard({
   status,
   actions,
   menu,
+  playAction,
   onOpen,
   onContextMenu,
   ariaLabel,
@@ -186,6 +192,20 @@ export default function DealsCard({
               </button>
             )}
           </div>
+        )}
+
+        {playAction && (
+          <button
+            type="button"
+            className="deals-tile__play"
+            onClick={(event) => {
+              event.stopPropagation();
+              playAction.onClick(event);
+            }}
+          >
+            <Play size={15} fill="currentColor" aria-hidden="true" />
+            <span>{playAction.label}</span>
+          </button>
         )}
       </div>
 

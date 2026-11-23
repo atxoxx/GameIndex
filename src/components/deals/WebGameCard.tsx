@@ -1,10 +1,20 @@
-import { Gamepad2, Star } from "lucide-react";
+import { Calendar, Gamepad2, History, Star } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { WebGameSummary } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatNumber } from "../../utils/localeFormat";
+import {
+  rememberWebGamePlayed,
+  useRecentWebGames,
+  useWebGameFavourite,
+  webGameKey,
+} from "../../utils/webGamePrefs";
 import DealsCard from "./DealsCard";
+import { useWebGameCover } from "./useWebGameCover";
 import { webGameTint } from "../../pages/deals/dealsConstants";
+import "./WebGameCard.css";
+
+const NEW_BADGE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface WebGameCardProps {
   game: WebGameSummary;
@@ -12,11 +22,14 @@ interface WebGameCardProps {
   index: number;
   onOpenUrl: (url: string | null | undefined) => void;
   onInspect: (game: WebGameSummary) => void;
+  /** Direct in-app play; the deals page owns the player window. */
+  onPlay?: (game: WebGameSummary) => void;
 }
 
 /**
  * One web-game portal card. Opens the in-app detail modal; the external icon
- * keeps the portal page one click away.
+ * keeps the portal page one click away and the star is a sibling of the card
+ * button (never nested inside it) so the markup stays valid.
  */
 export default function WebGameCard({
   game,
@@ -24,53 +37,133 @@ export default function WebGameCard({
   index,
   onOpenUrl,
   onInspect,
+  onPlay,
 }: WebGameCardProps) {
   const { t } = useLanguage();
+  const { ref, coverUrl } = useWebGameCover(game);
+  const { isFavourite, toggle: toggleFavourite } = useWebGameFavourite(game.source, game.id);
+
+  const key = webGameKey(game.source, game.id);
+  const recent = useRecentWebGames();
+  const latest = recent[0];
+  const isContinue = latest
+    ? webGameKey(latest.game.source, latest.game.id) === key
+    : false;
+
+  const release = game.releasedAt ? new Date(game.releasedAt) : null;
+  const releaseTime =
+    release && !Number.isNaN(release.getTime()) ? release.getTime() : null;
+  const year = release && releaseTime !== null ? release.getFullYear() : null;
+  const age = releaseTime === null ? null : Date.now() - releaseTime;
+  const isNew = age !== null && age >= 0 && age <= NEW_BADGE_WINDOW_MS;
+
+  const alsoOn = (game.alsoOn ?? [])
+    .filter((source) => source !== game.source)
+    .map((source) => t(`webgames.source.${source}`));
+  const alsoOnLabel =
+    alsoOn.length > 0 ? t("webgames.alsoOn", { sources: alsoOn.join(", ") }) : null;
+
+  const playable = game.playable && Boolean(onPlay);
 
   return (
-    <DealsCard
-      kind="web"
-      title={game.title}
-      subtitle={game.author}
-      image={game.coverUrl}
-      fallbackLabel={game.source}
-      tint={webGameTint(game.source)}
-      price={null}
-      priceNote={game.genres[0] ?? null}
-      meta={
-        <>
-          {game.rating !== null && (
-            <span className="deals-tile__meta-item">
-              <Star size={12} aria-hidden="true" />
-              {game.rating.toFixed(1)}
-            </span>
-          )}
-          {game.plays !== null && game.plays > 0 && (
-            <span className="deals-tile__meta-item">
-              <Gamepad2 size={12} aria-hidden="true" />
-              {formatNumber(game.plays)}
-            </span>
-          )}
-        </>
-      }
-      topBadges={
-        game.playable ? (
-          <span className="deals-tile__badge deals-tile__badge--owned">
-            <Gamepad2 size={10} aria-hidden="true" />
-            {t("webgames.playInApp")}
-          </span>
-        ) : null
-      }
-      actions={{
-        open: {
-          label: t("webgames.openPortal"),
-          onClick: () => onOpenUrl(game.url),
-        },
-      }}
-      onOpen={() => onInspect(game)}
-      ariaLabel={t("webgames.openGame", { game: game.title })}
-      index={index}
-      density={density}
-    />
+    <div className="webgame-card" ref={ref} data-webgame-key={key}>
+      <DealsCard
+        kind="web"
+        title={game.title}
+        subtitle={game.author}
+        image={coverUrl}
+        fallbackLabel={game.source}
+        tint={webGameTint(game.source)}
+        price={null}
+        priceNote={game.genres[0] ?? null}
+        meta={
+          <>
+            {game.rating !== null && (
+              <span className="deals-tile__meta-item">
+                <Star size={12} aria-hidden="true" />
+                {game.rating.toFixed(1)}
+              </span>
+            )}
+            {game.plays !== null && game.plays > 0 && (
+              <span className="deals-tile__meta-item">
+                <Gamepad2 size={12} aria-hidden="true" />
+                {formatNumber(game.plays)}
+              </span>
+            )}
+            {year !== null && (
+              <span className="deals-tile__meta-item">
+                <Calendar size={12} aria-hidden="true" />
+                {year}
+              </span>
+            )}
+            {alsoOnLabel && (
+              <span className="deals-tile__meta-item webgame-card__also-on" title={alsoOnLabel}>
+                {alsoOnLabel}
+              </span>
+            )}
+          </>
+        }
+        topBadges={
+          <>
+            {isContinue && (
+              <span className="deals-tile__badge webgame-card__badge--continue">
+                <History size={10} aria-hidden="true" />
+                {t("webgames.continue")}
+              </span>
+            )}
+            {isNew && (
+              <span className="deals-tile__badge webgame-card__badge--new">
+                {t("ports.card.new")}
+              </span>
+            )}
+            {game.playable ? (
+              <span className="deals-tile__badge deals-tile__badge--owned">
+                <Gamepad2 size={10} aria-hidden="true" />
+                {t("webgames.playInApp")}
+              </span>
+            ) : (
+              <span className="deals-tile__badge webgame-card__badge--muted">
+                {t("webgames.externalOnly")}
+              </span>
+            )}
+          </>
+        }
+        actions={{
+          open: {
+            label: t("webgames.openPortal"),
+            onClick: () => onOpenUrl(game.url),
+          },
+        }}
+        playAction={
+          playable
+            ? {
+                label: t("webgames.play"),
+                onClick: () => {
+                  rememberWebGamePlayed(game);
+                  onPlay?.(game);
+                },
+              }
+            : undefined
+        }
+        onOpen={() => onInspect(game)}
+        ariaLabel={t("webgames.openGame", { game: game.title })}
+        index={index}
+        density={density}
+      />
+
+      <button
+        type="button"
+        className={`webgame-card__fav${isFavourite ? " is-active" : ""}`}
+        title={isFavourite ? t("ports.favourite.remove") : t("ports.favourite.add")}
+        aria-label={isFavourite ? t("ports.favourite.remove") : t("ports.favourite.add")}
+        aria-pressed={isFavourite}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleFavourite();
+        }}
+      >
+        <Star size={15} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" />
+      </button>
+    </div>
   );
 }
