@@ -15,6 +15,7 @@ import type {
 import {
   WEB_GAME_TTL,
   cachedPortal,
+  cachedPortalFeed,
   ensureOk,
   fetchPortalJson,
   fetchPortalText,
@@ -168,7 +169,7 @@ export async function fetchGxGames(rawQuery: unknown): Promise<WebGamesFeed> {
   const query = (rawQuery ?? {}) as WebGamesQuery;
   const url = buildListUrl(query);
 
-  return cachedPortal(`webgames:gx:list:${url}`, WEB_GAME_TTL.list, async () => {
+  return cachedPortalFeed(`webgames:gx:list:${url}`, WEB_GAME_TTL.list, async () => {
     const payload = await fetchPortalJson<{
       data?: { games?: GxGame[]; pagination?: { totalItems?: unknown; totalPages?: unknown; currPage?: unknown } };
     }>(url);

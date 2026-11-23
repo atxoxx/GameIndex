@@ -6,7 +6,8 @@
  * cache with a TTL and stale-on-error, and a normalised error message.
  */
 import { DEFAULT_USER_AGENT, httpText } from "../../lib/http";
-import { cached } from "../extras/cache";
+import type { WebGamesFeed } from "../../../../src/types/webgames";
+import { cacheLookup, cacheStore, cached } from "../extras/cache";
 
 export const WEB_GAME_UA = DEFAULT_USER_AGENT;
 
@@ -113,6 +114,40 @@ export function cachedPortal<T>(
   load: () => Promise<T>,
 ): Promise<T> {
   return cached(key, ttl, load, { staleOnError: true });
+}
+
+/**
+ * Cached portal feed with provenance.
+ *
+ * The list feeds carry `stale`/`fetchedAt` so the UI can say "showing cached
+ * results" and date them. That needs to know *which* path produced the value,
+ * which `cached()` hides, so the two cache primitives are used directly:
+ *
+ *  • fresh cache hit — serve it untouched (`stale: false`, `fetchedAt: at`),
+ *  • fresh fetch — store and date the payload now,
+ *  • loader failure with a cached hit — serve it marked `stale: true`.
+ *
+ * Without a cached hit the loader error propagates, exactly like `cached`.
+ */
+export function cachedPortalFeed<T extends WebGamesFeed>(
+  key: string,
+  ttl: number,
+  load: () => Promise<T>,
+): Promise<T> {
+  const hit = cacheLookup<T>(key);
+  if (hit && Date.now() - hit.at < ttl) {
+    return Promise.resolve({ ...hit.value, stale: false, fetchedAt: hit.at } as T);
+  }
+  return load().then(
+    (value) => {
+      cacheStore(key, value);
+      return { ...value, stale: false, fetchedAt: Date.now() } as T;
+    },
+    (error: unknown) => {
+      if (hit) return { ...hit.value, stale: true, fetchedAt: hit.at } as T;
+      throw error;
+    },
+  );
 }
 
 export function ensureOk(response: WebGameResponse, what: string): void {

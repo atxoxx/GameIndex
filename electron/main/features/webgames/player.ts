@@ -3,24 +3,41 @@
  *
  * Every portal is played the same way: a dedicated window with a fixed control
  * bar above the game, hosting the bare game URL in an isolated `<webview>`.
- * The host document is a local `data:` page (see `playerShell.ts`) and owns the
- * volume slider, applying the level inside the guest by patching media elements
- * and Web Audio gains.
+ * The host document is a local `file://` page (see `playerShell.ts`) and owns
+ * the volume slider, navigation, the failure panel and the copy action.
  *
  * The guest is untrusted third-party content: it gets its own session
  * partition, no preload, no Node, and every popup goes to the system browser.
+ *
+ * The main process keeps the machine awake while a player is open and remembers
+ * each source's last window bounds, clamped back onto a visible display.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, shell, type WebContents } from "electron";
+import { app, BrowserWindow, powerSaveBlocker, screen, shell, type WebContents } from "electron";
 import type { WebGameSource } from "../../../../src/types/webgames";
 import { getWindowByLabel } from "../../ipc";
 import { playerShellHtml } from "./playerShell";
 
 const players = new Map<string, BrowserWindow>();
 const volumes = new Map<WebGameSource, number>();
+/** One display-sleep blocker per open player window. */
+const blockers = new Map<string, number>();
 const DEFAULT_VOLUME = 0.7;
 const SHELL_FILE = "gi-webgame-player-v1.html";
+
+const BOUNDS_FILE = "webgame-player-windows.json";
+const DEFAULT_WIDTH = 1280;
+const DEFAULT_HEIGHT = 820;
+const MIN_WIDTH = 640;
+const MIN_HEIGHT = 480;
+
+interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 /**
  * Write the static shell once. A real `file://` document is required: `data:`
@@ -35,6 +52,148 @@ function playerShellPath(): string {
   shellPath = file;
   return file;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Remembered window bounds                                                   */
+/* -------------------------------------------------------------------------- */
+
+let savedBounds: Record<string, WindowBounds> | null = null;
+let boundsWriteTimer: ReturnType<typeof setTimeout> | null = null;
+
+function boundsFile(): string {
+  return path.join(app.getPath("userData"), BOUNDS_FILE);
+}
+
+/** Accept only complete, sane rectangles; the JSON file is user-writable. */
+function readBounds(value: unknown): WindowBounds | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const numbers = [record.x, record.y, record.width, record.height].map(Number);
+  if (numbers.some((number) => !Number.isFinite(number))) return null;
+  const [x, y, width, height] = numbers.map((number) => Math.round(number));
+  if (width < 320 || height < 240) return null;
+  return { x, y, width, height };
+}
+
+function loadSavedBounds(): Record<string, WindowBounds> {
+  if (savedBounds) return savedBounds;
+  const bounds: Record<string, WindowBounds> = {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(boundsFile(), "utf8")) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [source, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const rect = readBounds(value);
+        if (rect) bounds[source] = rect;
+      }
+    }
+  } catch {
+    // Missing or malformed: every source starts from the default size.
+  }
+  savedBounds = bounds;
+  return bounds;
+}
+
+function persistSavedBounds(): void {
+  if (!savedBounds) return;
+  try {
+    const file = boundsFile();
+    const temp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(savedBounds), "utf8");
+    fs.renameSync(temp, file);
+  } catch (error) {
+    // Window geometry is a nicety; never fail a player over it.
+    console.warn("[webgames] failed to save player window bounds:", error);
+  }
+}
+
+function scheduleBoundsWrite(): void {
+  if (boundsWriteTimer) clearTimeout(boundsWriteTimer);
+  boundsWriteTimer = setTimeout(() => {
+    boundsWriteTimer = null;
+    persistSavedBounds();
+  }, 500);
+  (boundsWriteTimer as unknown as { unref?: () => void }).unref?.();
+}
+
+/** Clamp saved geometry onto the display it belongs to (or the nearest one). */
+function visibleBounds(saved: WindowBounds): WindowBounds {
+  let area = { x: 0, y: 0, width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
+  try {
+    area = screen.getDisplayMatching(saved).workArea;
+  } catch {
+    try {
+      area = screen.getPrimaryDisplay().workArea;
+    } catch {
+      // Headless / no display: keep the fallback box.
+    }
+  }
+  const width = Math.min(Math.max(saved.width, MIN_WIDTH), Math.max(MIN_WIDTH, area.width));
+  const height = Math.min(Math.max(saved.height, MIN_HEIGHT), Math.max(MIN_HEIGHT, area.height));
+  return {
+    width,
+    height,
+    x: Math.min(Math.max(saved.x, area.x), Math.max(area.x, area.x + area.width - width)),
+    y: Math.min(Math.max(saved.y, area.y), Math.max(area.y, area.y + area.height - height)),
+  };
+}
+
+function initialBounds(source: WebGameSource): {
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+} {
+  const saved = loadSavedBounds()[source];
+  if (!saved) return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
+  return visibleBounds(saved);
+}
+
+/** Remember bounds per source; a destroyed window is simply skipped. */
+function rememberBounds(source: WebGameSource, window: BrowserWindow): void {
+  const save = () => {
+    if (window.isDestroyed()) return;
+    const rect = readBounds(window.getNormalBounds());
+    if (!rect) return;
+    loadSavedBounds()[source] = rect;
+    scheduleBoundsWrite();
+  };
+  window.on("resize", save);
+  window.on("move", save);
+  window.on("close", () => {
+    save();
+    // Flush on close so quitting right after moving a window still persists it.
+    persistSavedBounds();
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Power save blocker                                                         */
+/* -------------------------------------------------------------------------- */
+
+function keepAwake(gameKey: string): void {
+  try {
+    const id = powerSaveBlocker.start("prevent-display-sleep");
+    blockers.set(gameKey, id);
+  } catch (error) {
+    // Not fatal: the game still runs, the display may just sleep.
+    console.warn("[webgames] could not start the power save blocker:", error);
+  }
+}
+
+function releaseAwake(gameKey: string): void {
+  const id = blockers.get(gameKey);
+  if (id === undefined) return;
+  blockers.delete(gameKey);
+  try {
+    if (powerSaveBlocker.isStarted(id)) powerSaveBlocker.stop(id);
+  } catch {
+    // Already stopped or the process is shutting down.
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Window                                                                     */
+/* -------------------------------------------------------------------------- */
 
 export interface WebGamePlayerRequest {
   source: WebGameSource;
@@ -61,15 +220,17 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
 
   const volume = volumes.get(source) ?? DEFAULT_VOLUME;
   volumes.set(source, volume);
+  const bounds = initialBounds(source);
 
   const owner = getWindowByLabel("main");
   const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 640,
-    minHeight: 480,
+    width: bounds.width,
+    height: bounds.height,
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     title: `${request.title || "Web game"} — ${source}`,
-    backgroundColor: "#000000",
+    backgroundColor: "black",
     autoHideMenuBar: true,
     show: false,
     parent: owner && !owner.isDestroyed() ? owner : undefined,
@@ -112,8 +273,12 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
     }
   });
 
+  rememberBounds(source, window);
+  keepAwake(gameKey);
+
   window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
+    releaseAwake(gameKey);
     if (players.get(gameKey) === window) players.delete(gameKey);
   });
   players.set(gameKey, window);
@@ -156,12 +321,14 @@ export function closeWebGamePlayer(rawSource?: unknown, rawGameId?: unknown): nu
       if (!window.isDestroyed()) window.close();
     }
     players.clear();
+    for (const key of Array.from(blockers.keys())) releaseAwake(key);
     return null;
   }
   const key = `${source}:${gameId}`;
   const window = players.get(key);
   if (window && !window.isDestroyed()) window.close();
   players.delete(key);
+  releaseAwake(key);
   return null;
 }
 

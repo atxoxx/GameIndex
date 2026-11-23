@@ -17,6 +17,7 @@ import {
   WEB_GAME_TTL,
   absoluteUrl,
   cachedPortal,
+  cachedPortalFeed,
   ensureOk,
   fetchPortalJson,
   fetchPortalText,
@@ -131,7 +132,7 @@ export async function fetchFoundplayGames(rawQuery: unknown): Promise<WebGamesFe
   if (query.multiplayer) params.set("multiplayer", "true");
   const url = `${ORIGIN}/api/games?${params.toString()}`;
 
-  return cachedPortal(`webgames:foundplay:list:${url}`, WEB_GAME_TTL.list, async () => {
+  return cachedPortalFeed(`webgames:foundplay:list:${url}`, WEB_GAME_TTL.list, async () => {
     const payload = await fetchPortalJson<{ total?: unknown; games?: FoundplayRow[] }>(url);
     const rows = Array.isArray(payload.games) ? payload.games : [];
     const slugs = rows

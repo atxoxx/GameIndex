@@ -15,6 +15,7 @@ import type {
 import {
   WEB_GAME_TTL,
   cachedPortal,
+  cachedPortalFeed,
   ensureOk,
   fetchPortalText,
   pageNumber,
@@ -65,7 +66,7 @@ export async function fetchNewgroundsGames(rawQuery: unknown): Promise<WebGamesF
       }).toString()}`
     : buildBrowseUrl(query);
 
-  return cachedPortal(`webgames:newgrounds:list:${url}`, WEB_GAME_TTL.list, async () => {
+  return cachedPortalFeed(`webgames:newgrounds:list:${url}`, WEB_GAME_TTL.list, async () => {
     const response = await fetchPortalText(url);
     ensureOk(response, "browse");
     const games = parseNewgroundsCards(response.text);

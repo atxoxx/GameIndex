@@ -19,6 +19,7 @@ import type {
 import {
   WEB_GAME_TTL,
   cachedPortal,
+  cachedPortalFeed,
   ensureOk,
   fetchPortalJson,
   fetchPortalText,
@@ -131,23 +132,29 @@ export async function fetchBrowsercraftGames(rawQuery: unknown): Promise<WebGame
 
   if (query.query?.trim()) {
     const term = query.query.trim().toLowerCase();
-    const games = (await fetchCatalog())
-      .filter((row) => row.title.toLowerCase().includes(term))
-      .sort((a, b) => {
-        if (sort.sort === "title") return a.title.localeCompare(b.title) * (sort.order === "asc" ? 1 : -1);
-        if (sort.sort === "rating") return Number(b.rating ?? 0) - Number(a.rating ?? 0);
-        return (
-          (Date.parse(b.releaseDate ?? "") || 0) - (Date.parse(a.releaseDate ?? "") || 0)
-        );
-      });
-    const start = (page - 1) * PAGE_SIZE;
-    const slice = games.slice(start, start + PAGE_SIZE);
-    return {
-      games: slice.map(toSummary),
-      total: games.length,
-      hasMore: start + slice.length < games.length,
-      nextPage: start + slice.length < games.length ? page + 1 : null,
-    };
+    return cachedPortalFeed(
+      `webgames:browsercraft:search:${sort.sort}:${sort.order}:${page}:${term}`,
+      WEB_GAME_TTL.list,
+      async () => {
+        const games = (await fetchCatalog())
+          .filter((row) => row.title.toLowerCase().includes(term))
+          .sort((a, b) => {
+            if (sort.sort === "title") {
+              return a.title.localeCompare(b.title) * (sort.order === "asc" ? 1 : -1);
+            }
+            if (sort.sort === "rating") return Number(b.rating ?? 0) - Number(a.rating ?? 0);
+            return (Date.parse(b.releaseDate ?? "") || 0) - (Date.parse(a.releaseDate ?? "") || 0);
+          });
+        const start = (page - 1) * PAGE_SIZE;
+        const slice = games.slice(start, start + PAGE_SIZE);
+        return {
+          games: slice.map(toSummary),
+          total: games.length,
+          hasMore: start + slice.length < games.length,
+          nextPage: start + slice.length < games.length ? page + 1 : null,
+        };
+      },
+    );
   }
 
   const key =
@@ -156,7 +163,7 @@ export async function fetchBrowsercraftGames(rawQuery: unknown): Promise<WebGame
       : "games";
   const url = `${ORIGIN}/api/listing?key=${encodeURIComponent(key)}&page=${page}&sort=${sort.sort}&order=${sort.order}`;
 
-  return cachedPortal(`webgames:browsercraft:list:${url}`, WEB_GAME_TTL.list, async () => {
+  return cachedPortalFeed(`webgames:browsercraft:list:${url}`, WEB_GAME_TTL.list, async () => {
     const response = await fetchPortalJson<ListingResponse>(url);
     const rows = Array.isArray(response.games) ? response.games : [];
     return {

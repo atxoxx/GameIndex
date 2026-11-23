@@ -10,6 +10,7 @@ import {
   fetchWebGames,
   resolveWebGamePlay,
 } from "../features/webgames";
+import { cacheWebGameCover } from "../features/webgames/covers";
 import {
   closeWebGamePlayer,
   openWebGamePlayer,
@@ -46,6 +47,8 @@ export const webGameCommands: Record<string, CommandHandler> = {
   close_webgame_player: (args) => closeWebGamePlayer(args.source, args.gameId),
 
   webgame_player_volume: (args) => setWebGameVolume(args.source, args.volume),
+
+  cache_webgame_cover: (args) => cacheWebGameCover(text(args.url)),
 };
 
 export function registerWebGameCommands(): void {
