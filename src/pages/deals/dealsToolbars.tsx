@@ -29,11 +29,14 @@ import {
   type ItchFiltersState,
 } from "./itchConstants";
 import {
+  WEBGAMES_ALL_SORTS,
   WEBGAMES_FACETS,
+  defaultAllWebGamesFilters,
   defaultWebGamesFilters,
+  webGameGenreKey,
   type WebGamesFiltersState,
 } from "./webgamesConstants";
-import type { WebGameSource } from "../../types/webgames";
+import { WEB_GAME_SOURCES, type WebGameSource } from "../../types/webgames";
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -419,7 +422,8 @@ function scopeToggle(
 
 /**
  * Web-games toolbar: one shape, filled from the portal's own facet table.
- * Sorts use i18n keys; portal genre labels are proper nouns passed through.
+ * Sorts use i18n keys; common genres are localised through `webgames.genre.*`
+ * and anything the table does not know keeps the portal's own label.
  */
 export function webgamesToolbar(
   filters: WebGamesFiltersState,
@@ -436,7 +440,13 @@ export function webgamesToolbar(
     neutral: "all",
     options: [
       { value: "all", label: t("webgames.categoryAll") },
-      ...facets.categories,
+      ...facets.categories.map((category) => {
+        const genreKey = webGameGenreKey(category.value, category.label);
+        return {
+          value: category.value,
+          label: genreKey ? t(genreKey) : category.label,
+        };
+      }),
     ],
     onChange: (value) => setFilters((prev) => ({ ...prev, category: value })),
   };
@@ -489,6 +499,7 @@ export function webgamesToolbar(
       onToggle: () => setFilters((prev) => ({ ...prev, phone: !prev.phone })),
     });
   }
+  toggles.push(favouritesToggle(filters, setFilters, t));
 
   return {
     searchPlaceholder: t("webgames.searchPlaceholder"),
@@ -500,5 +511,60 @@ export function webgamesToolbar(
     filters: [categoryFilter, ...extraFilters],
     toggles,
     onReset: () => setFilters(defaultWebGamesFilters(source)),
+  };
+}
+
+/**
+ * Toolbar for the merged "All portals" view.
+ *
+ * Only the search query is portable across portals, so this view deliberately
+ * drops the per-portal facets. Ordering is client-side and the portal select
+ * narrows the merged rows rather than the requests.
+ */
+export function allWebGamesToolbar(
+  filters: WebGamesFiltersState,
+  setFilters: Setter<WebGamesFiltersState>,
+  t: Translate,
+): DealsTabToolbar {
+  return {
+    searchPlaceholder: t("webgames.searchPlaceholder"),
+    sort: {
+      value: filters.sort,
+      onChange: (value) => setFilters((prev) => ({ ...prev, sort: value })),
+      options: WEBGAMES_ALL_SORTS.map((sort) => ({ value: sort.value, label: t(sort.label) })),
+    },
+    filters: [
+      {
+        id: "portal",
+        label: t("webgames.portalFilter"),
+        value: filters.category,
+        neutral: "all",
+        options: [
+          { value: "all", label: t("webgames.source.all") },
+          ...WEB_GAME_SOURCES.map((source) => ({
+            value: source,
+            label: t(`webgames.source.${source}`),
+          })),
+        ],
+        onChange: (value) => setFilters((prev) => ({ ...prev, category: value })),
+      },
+    ],
+    toggles: [favouritesToggle(filters, setFilters, t)],
+    onReset: () => setFilters(defaultAllWebGamesFilters()),
+  };
+}
+
+function favouritesToggle(
+  filters: WebGamesFiltersState,
+  setFilters: Setter<WebGamesFiltersState>,
+  t: Translate,
+): DealsToolbarToggle {
+  return {
+    id: "favourites",
+    label: t("ports.filter.favourites"),
+    icon: <Heart size={13} fill={filters.favouritesOnly ? "currentColor" : "none"} aria-hidden="true" />,
+    active: filters.favouritesOnly,
+    onToggle: () =>
+      setFilters((prev) => ({ ...prev, favouritesOnly: !prev.favouritesOnly })),
   };
 }

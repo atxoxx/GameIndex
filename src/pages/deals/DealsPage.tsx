@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   CircleDollarSign,
@@ -20,6 +20,7 @@ import type { GamePassGame, Giveaway, PlaytesterGame } from "../../types/deals";
 import type { DealGroup, SubTab } from "./dealsConstants";
 import { useDealsPageController } from "./useDealsPageController";
 import {
+  allWebGamesToolbar,
   dealsToolbar,
   gamePassToolbar,
   giveawaysToolbar,
@@ -38,14 +39,82 @@ import ItchGameDetailModal from "../../components/deals/ItchGameDetailModal";
 import WebGameDetailModal from "../../components/deals/WebGameDetailModal";
 import WebGamesPanel from "../../components/deals/WebGamesPanel";
 import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
+import WebGamesSourceHealth from "../../components/deals/WebGamesSourceHealth";
 import { WEBGAMES_FACETS } from "./webgamesConstants";
-import type { WebGameSummary } from "../../types/webgames";
+import {
+  WEB_GAME_SOURCES,
+  type WebGameSource,
+  type WebGameSummary,
+} from "../../types/webgames";
+import {
+  clearWebGameSearches,
+  rememberWebGamePlayed,
+  rememberWebGameSearch,
+  useRecentWebGameSearches,
+  type WebGameSearchScope,
+} from "../../utils/webGamePrefs";
 import type { ItchGameSummary } from "../../types/itch";
 import DealDetailModal, {
   type ModalDealTarget,
 } from "../../components/deals/DealDetailModal";
 import PlaytesterDetailModal from "../../components/deals/PlaytesterDetailModal";
 import "./DealsPage.css";
+
+/**
+ * Recent-search chips for the Web games toolbar.
+ *
+ * Their own line so they do not push the sort/filter controls around, and they
+ * only appear once the scope has remembered something (or when "Search all
+ * portals" is useful).
+ */
+function WebGamesSearchChips({
+  scope,
+  query,
+  onPick,
+  onSearchAll,
+}: {
+  scope: WebGameSearchScope;
+  query: string;
+  onPick: (value: string) => void;
+  onSearchAll?: () => void;
+}) {
+  const { t } = useLanguage();
+  const searches = useRecentWebGameSearches(scope);
+  const showSearchAll = Boolean(onSearchAll) && query.trim().length > 0;
+  if (searches.length === 0 && !showSearchAll) return null;
+
+  return (
+    <div className="webgames-searches">
+      {searches.length > 0 && (
+        <>
+          <span className="webgames-searches__label">{t("webgames.recentSearches")}</span>
+          {searches.map((term) => (
+            <button
+              key={term}
+              type="button"
+              className="deals-chip"
+              onClick={() => onPick(term)}
+            >
+              <span className="deals-chip__label">{term}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="deals-chip deals-chip--reset"
+            onClick={() => clearWebGameSearches(scope)}
+          >
+            {t("webgames.clearRecentSearches")}
+          </button>
+        </>
+      )}
+      {showSearchAll && (
+        <button type="button" className="webgames-searches__all" onClick={onSearchAll}>
+          {t("webgames.searchAll")}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * Deals page.
@@ -91,6 +160,31 @@ export default function DealsPage() {
             : typeof err === "string"
               ? err
               : t("deals.errorOpenLink"),
+          "error",
+        );
+      }
+    },
+    [showToast, t],
+  );
+
+  /** Launch a portal game in the in-app player window. */
+  const handlePlayWebGame = useCallback(
+    async (game: WebGameSummary) => {
+      try {
+        await invoke<void>("open_webgame_player", {
+          source: game.source,
+          gameId: game.id,
+          title: game.title,
+          pageUrl: game.url,
+        });
+        rememberWebGamePlayed(game);
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : typeof err === "string"
+              ? err
+              : t("webgames.playFailed"),
           "error",
         );
       }
@@ -146,9 +240,13 @@ export default function DealsPage() {
           t,
         );
       case "webgames":
-        return webSource === "itch"
-          ? itchToolbar(filters.itch, setFilters.itch, t)
-          : webgamesToolbar(filters.web, setFilters.web, webSource, t);
+        if (webSource === "itch") {
+          return itchToolbar(filters.itch, setFilters.itch, t);
+        }
+        if (webSource === "all") {
+          return allWebGamesToolbar(filters.webAll, setFilters.webAll, t);
+        }
+        return webgamesToolbar(filters.web, setFilters.web, webSource, t);
       default:
         return null;
     }
@@ -165,7 +263,9 @@ export default function DealsPage() {
     filters.playtester,
     filters.itch,
     filters.web,
+    filters.webAll,
     setFilters.web,
+    setFilters.webAll,
     webSource,
     giveawayStores,
     playtesterFacets,
@@ -184,7 +284,9 @@ export default function DealsPage() {
             : activeTab === "webgames"
               ? webSource === "itch"
                 ? feeds.itch
-                : feeds.web
+                : webSource === "all"
+                  ? feeds.webAll
+                  : feeds.web
               : null;
 
   const searchValue =
@@ -197,7 +299,9 @@ export default function DealsPage() {
           : activeTab === "webgames"
             ? webSource === "itch"
               ? filters.itch.query
-              : filters.web.query
+              : webSource === "all"
+                ? filters.webAll.query
+                : filters.web.query
             : filters.playtester.searchQuery;
 
   const setSearch = (value: string) => {
@@ -209,10 +313,38 @@ export default function DealsPage() {
       setFilters.giveaways((prev) => ({ ...prev, searchQuery: value }));
     } else if (activeTab === "webgames") {
       if (webSource === "itch") setFilters.itch((prev) => ({ ...prev, query: value }));
+      else if (webSource === "all") setFilters.webAll((prev) => ({ ...prev, query: value }));
       else setFilters.web((prev) => ({ ...prev, query: value }));
     } else {
       setFilters.playtester((prev) => ({ ...prev, searchQuery: value }));
     }
+  };
+
+  /** Recent-search scope: itch is not part of the search store. */
+  const searchScope: WebGameSearchScope =
+    webSource === "all" || webSource === "itch" ? "all" : webSource;
+
+  const rememberCurrentSearch = useCallback(() => {
+    if (activeTab !== "webgames") return;
+    if (webSource === "itch" || webSource === "all") {
+      rememberWebGameSearch("all", searchValue);
+      return;
+    }
+    rememberWebGameSearch(webSource, searchValue);
+  }, [activeTab, webSource, searchValue]);
+
+  const handleToolbarKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter") return;
+    const target = event.target as HTMLElement | null;
+    if (!target || target.tagName !== "INPUT") return;
+    rememberCurrentSearch();
+  };
+
+  const handleSearchAll = () => {
+    const value = searchValue.trim();
+    if (!value) return;
+    controller.searchAllPortals(value);
+    rememberWebGameSearch("all", value);
   };
 
   const signInToItch = useCallback(async () => {
@@ -284,6 +416,42 @@ export default function DealsPage() {
         ? { type: "giveaway", data: selectedGiveaway }
         : null;
 
+  // Game-to-game navigation inside the detail modal follows whatever the grid
+  // currently shows - the single portal's list or the merged All list. A game
+  // opened from a recent chip may not be in the list, so it gets no arrows.
+  const webGameList = useMemo<WebGameSummary[]>(() => {
+    if (activeTab !== "webgames" || webSource === "itch") return [];
+    return webSource === "all" ? feeds.webAll.items : feeds.web.items;
+  }, [activeTab, webSource, feeds.webAll.items, feeds.web.items]);
+
+  const selectedWebGameIndex = selectedWebGame
+    ? webGameList.findIndex(
+        (game) => game.source === selectedWebGame.source && game.id === selectedWebGame.id,
+      )
+    : -1;
+
+  const webGameNavigation =
+    selectedWebGame && selectedWebGameIndex >= 0
+      ? {
+          prev: selectedWebGameIndex > 0,
+          next: selectedWebGameIndex < webGameList.length - 1,
+        }
+      : undefined;
+
+  const handleNavigateWebGame = useCallback(
+    (direction: -1 | 1) => {
+      setSelectedWebGame((current) => {
+        if (!current) return current;
+        const index = webGameList.findIndex(
+          (game) => game.source === current.source && game.id === current.id,
+        );
+        if (index < 0) return current;
+        return webGameList[index + direction] ?? current;
+      });
+    },
+    [webGameList],
+  );
+
   const closeDealModal = () => {
     setSelectedDeal(null);
     setSelectedGamePass(null);
@@ -330,20 +498,35 @@ export default function DealsPage() {
           />
 
           {toolbar && activeFeed && (
-            <DealsToolbar
-              search={searchValue}
-              onSearchChange={setSearch}
-              searchPlaceholder={toolbar.searchPlaceholder}
-              sort={toolbar.sort}
-              filters={toolbar.filters}
-              toggles={toolbar.toggles}
-              density={density}
-              onDensityChange={setDensity}
-              loading={activeFeed.loading}
-              onReload={() =>
-                controller.reloadSource(activeTab as Exclude<SubTab, "overview">)
-              }
-            />
+            <div className="deals-toolbar-host" onKeyDown={handleToolbarKeyDown}>
+              <DealsToolbar
+                search={searchValue}
+                onSearchChange={setSearch}
+                searchPlaceholder={toolbar.searchPlaceholder}
+                sort={toolbar.sort}
+                filters={toolbar.filters}
+                toggles={toolbar.toggles}
+                density={density}
+                onDensityChange={setDensity}
+                loading={activeFeed.loading}
+                onReload={() =>
+                  controller.reloadSource(activeTab as Exclude<SubTab, "overview">)
+                }
+              />
+              {activeTab === "webgames" && webSource !== "itch" && (
+                <WebGamesSearchChips
+                  scope={searchScope}
+                  query={searchValue}
+                  onPick={(term) => {
+                    setSearch(term);
+                    rememberWebGameSearch(searchScope, term);
+                  }}
+                  onSearchAll={
+                    webSource === "all" ? undefined : handleSearchAll
+                  }
+                />
+              )}
+            </div>
           )}
         </div>
       </PageWidget>
@@ -446,6 +629,15 @@ export default function DealsPage() {
           {activeTab === "webgames" && (
             <>
               <WebGamesSourceTabs value={webSource} onChange={setWebSource} />
+              {webSource !== "itch" && (
+                <WebGamesSourceHealth
+                  onRetry={controller.reloadWebPortal}
+                  onRefreshAll={controller.refreshAllWebPortals}
+                  retryable={
+                    webSource === "all" ? WEB_GAME_SOURCES : [webSource as WebGameSource]
+                  }
+                />
+              )}
               {webSource === "itch" ? (
                 <ItchPanel
                   games={feeds.itch.items}
@@ -467,18 +659,34 @@ export default function DealsPage() {
               ) : (
                 <WebGamesPanel
                   source={webSource}
-                  games={feeds.web.items}
-                  total={feeds.web.total}
-                  loading={feeds.web.loading}
-                  error={feeds.web.error}
+                  games={webSource === "all" ? feeds.webAll.items : feeds.web.items}
+                  total={webSource === "all" ? feeds.webAll.total : feeds.web.total}
+                  loading={webSource === "all" ? feeds.webAll.loading : feeds.web.loading}
+                  error={webSource === "all" ? feeds.webAll.error : feeds.web.error}
+                  errorInfo={
+                    webSource === "all" ? feeds.webAll.errorInfo : feeds.web.errorInfo
+                  }
+                  stale={webSource === "all" ? feeds.webAll.stale : feeds.web.stale}
+                  fetchedAt={
+                    webSource === "all" ? feeds.webAll.fetchedAt : feeds.web.fetchedAt
+                  }
                   density={density}
-                  hasMore={feeds.web.hasMore}
-                  loadingMore={feeds.web.loadingMore}
-                  topOnly={WEBGAMES_FACETS[webSource].topOnly === true}
-                  onLoadMore={feeds.web.loadMore}
+                  hasMore={webSource === "all" ? false : feeds.web.hasMore}
+                  loadingMore={webSource === "all" ? false : feeds.web.loadingMore}
+                  capped={webSource === "all" ? false : feeds.web.capped}
+                  topOnly={
+                    webSource === "all"
+                      ? true
+                      : WEBGAMES_FACETS[webSource].topOnly === true
+                  }
+                  allView={webSource === "all"}
+                  onLoadMore={webSource === "all" ? () => undefined : feeds.web.loadMore}
                   onOpenUrl={handleOpenUrl}
                   onInspect={setSelectedWebGame}
-                  onReload={feeds.web.reload}
+                  onPlay={handlePlayWebGame}
+                  onReload={
+                    webSource === "all" ? feeds.webAll.reload : feeds.web.reload
+                  }
                   onResetFilters={toolbar?.onReset ?? (() => undefined)}
                 />
               )}
@@ -503,6 +711,8 @@ export default function DealsPage() {
         game={selectedWebGame}
         onClose={() => setSelectedWebGame(null)}
         onOpenUrl={handleOpenUrl}
+        onNavigate={webGameNavigation ? handleNavigateWebGame : undefined}
+        canNavigate={webGameNavigation}
       />
 
       <ItchGameDetailModal

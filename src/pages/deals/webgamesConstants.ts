@@ -2,8 +2,9 @@
  * Web-game group primitives: per-source facets, filter state and defaults.
  *
  * Each portal exposes a different set of sorts and facets, so the toolbar is
- * generated from this table instead of branching in the component. Labels for
- * portal-specific genres are plain text; generic controls use i18n keys.
+ * generated from this table instead of branching in the component. Sorts use
+ * i18n keys; the shared genre vocabulary is localised through
+ * `webGameGenreKey` and portal-specific labels are plain text fallbacks.
  */
 import type { WebGameSource } from "../../types/webgames";
 
@@ -15,12 +16,82 @@ export interface WebGamesFiltersState {
   interval: string;
   multiplayer: boolean;
   phone: boolean;
+  /** Client-side only: keep games in the web-game favourites set. */
+  favouritesOnly: boolean;
 }
 
 export const WEBGAMES_FILTER_KEY = "gamelib.deals.filters.webgames_v1";
 
+/** The merged "All portals" view keeps its own filter document. */
+export const WEBGAMES_ALL_FILTER_KEY = `${WEBGAMES_FILTER_KEY}.all`;
+
 export function webGamesFilterKey(source: WebGameSource): string {
   return `${WEBGAMES_FILTER_KEY}.${source}`;
+}
+
+/** Sorts the merged view can compute locally (it has no server ordering). */
+export const WEBGAMES_ALL_SORTS: { value: string; label: string }[] = [
+  { value: "topRated", label: "webgames.sort.topRated" },
+  { value: "mostPlayed", label: "webgames.sort.mostPlayed" },
+  { value: "newest", label: "webgames.sort.newest" },
+  { value: "az", label: "webgames.sort.az" },
+];
+
+/**
+ * Common portal genre vocabulary.
+ *
+ * Every portal names the same handful of genres differently ("Puzzles" vs
+ * "puzzle", "role-playing-rpg" vs "rpg", a numeric Newgrounds id). Genres the
+ * table knows are shown through `webgames.genre.*`; everything else keeps the
+ * portal's own label so nothing is silently renamed.
+ */
+const WEBGAME_GENRE_KEYS: Record<string, string> = {
+  action: "webgames.genre.action",
+  adventure: "webgames.genre.adventure",
+  arcade: "webgames.genre.arcade",
+  puzzle: "webgames.genre.puzzle",
+  puzzles: "webgames.genre.puzzle",
+  racing: "webgames.genre.racing",
+  rpg: "webgames.genre.rpg",
+  "role-playing": "webgames.genre.rpg",
+  "role-playing-rpg": "webgames.genre.rpg",
+  shooter: "webgames.genre.shooter",
+  simulation: "webgames.genre.simulation",
+  simulator: "webgames.genre.simulation",
+  sports: "webgames.genre.sports",
+  sport: "webgames.genre.sports",
+  strategy: "webgames.genre.strategy",
+  "real-time-strategy": "webgames.genre.strategy",
+  "real-time-strategy-rts": "webgames.genre.strategy",
+  "turn-based-strategy": "webgames.genre.strategy",
+  "turn-based-strategy-tbs": "webgames.genre.strategy",
+  platformer: "webgames.genre.platformer",
+  platform: "webgames.genre.platformer",
+  horror: "webgames.genre.horror",
+};
+
+function genreSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^genre\//, "")
+    .replace(/[_\s]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Resolve a portal category to a shared i18n key.
+ *
+ * Called with both the facet value and its label: Newgrounds identifies genres
+ * by numeric id, so the value alone is not enough there.
+ */
+export function webGameGenreKey(...values: (string | null | undefined)[]): string | null {
+  for (const value of values) {
+    if (!value) continue;
+    const key = WEBGAME_GENRE_KEYS[genreSlug(value)];
+    if (key) return key;
+  }
+  return null;
 }
 
 export interface WebGamesFacetConfig {
@@ -198,6 +269,21 @@ export function defaultWebGamesFilters(source: WebGameSource): WebGamesFiltersSt
     interval: facets.interval?.[1]?.value ?? "week",
     multiplayer: false,
     phone: false,
+    favouritesOnly: false,
+  };
+}
+
+/** Defaults for the merged view: client-side sort, portal filter, favourites. */
+export function defaultAllWebGamesFilters(): WebGamesFiltersState {
+  return {
+    sort: WEBGAMES_ALL_SORTS[0]?.value ?? "topRated",
+    category: "all",
+    query: "",
+    platform: "all",
+    interval: "week",
+    multiplayer: false,
+    phone: false,
+    favouritesOnly: false,
   };
 }
 

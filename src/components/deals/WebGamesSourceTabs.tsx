@@ -1,15 +1,16 @@
-import { Compass, Flame, Gamepad2, Joystick, Telescope } from "lucide-react";
+import { Compass, Flame, Gamepad2, Joystick, Layers, Telescope } from "lucide-react";
 import { SubTabs } from "../ui";
 import { useLanguage } from "../../context/LanguageContext";
 import type { WebGameSource } from "../../types/webgames";
 
-export type WebGamesGroupSource = "itch" | WebGameSource;
+export type WebGamesGroupSource = "all" | "itch" | WebGameSource;
 
 export const WEBGAMES_GROUP_SOURCES: {
   id: WebGamesGroupSource;
   labelKey: string;
   icon: typeof Joystick;
 }[] = [
+  { id: "all", labelKey: "webgames.source.all", icon: Layers },
   { id: "itch", labelKey: "webgames.source.itch", icon: Joystick },
   { id: "gx", labelKey: "webgames.source.gx", icon: Gamepad2 },
   { id: "newgrounds", labelKey: "webgames.source.newgrounds", icon: Flame },

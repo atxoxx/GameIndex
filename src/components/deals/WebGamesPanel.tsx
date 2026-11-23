@@ -1,84 +1,283 @@
-import { Gamepad2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Gamepad2, Play } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
-import type { WebGameSource, WebGameSummary } from "../../types/webgames";
+import type { WebGameSummary } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useVisibleInterval } from "../../hooks/useVisibleInterval";
+import { useRecentWebGames } from "../../utils/webGamePrefs";
+import { formatDate } from "../../utils/localeFormat";
+import { webGameRetrySeconds, type WebGameErrorInfo } from "../../pages/deals/webGameErrors";
 import { Button } from "../ui";
 import DealsResults from "./DealsResults";
+import { DealsErrorState } from "./DealsEmptyState";
 import WebGameCard from "./WebGameCard";
+import type { WebGamesGroupSource } from "./WebGamesSourceTabs";
+
+/** How far past the bottom sentinel a server page preloads. */
+const AUTO_LOAD_PX = 700;
 
 interface WebGamesPanelProps {
-  source: WebGameSource;
+  source: WebGamesGroupSource;
   games: WebGameSummary[];
   total: number;
   loading: boolean;
   error: string | null;
+  errorInfo?: WebGameErrorInfo | null;
+  stale?: boolean;
+  fetchedAt?: number | null;
   density: ViewDensity;
   hasMore: boolean;
   loadingMore: boolean;
   topOnly: boolean;
+  /** True once the feed stopped accumulating at its retained-games cap. */
+  capped?: boolean;
+  /** True for the merged "All portals" view. */
+  allView?: boolean;
   onLoadMore: () => void;
   onOpenUrl: (url: string | null | undefined) => void;
   onInspect: (game: WebGameSummary) => void;
+  onPlay?: (game: WebGameSummary) => void;
   onReload: () => void;
   onResetFilters: () => void;
 }
 
-/** Source grid for one portal (itch.io keeps its own richer panel). */
+/**
+ * Source grid for one portal - and for the merged "All portals" view, which
+ * reuses the same grid but has no server pagination.
+ *
+ * Itch.io keeps its own richer panel, so this component never renders it.
+ */
 export default function WebGamesPanel({
   source,
   games,
   total,
   loading,
   error,
+  errorInfo,
+  stale = false,
+  fetchedAt,
   density,
   hasMore,
   loadingMore,
   topOnly,
+  capped = false,
+  allView = false,
   onLoadMore,
   onOpenUrl,
   onInspect,
+  onPlay,
   onReload,
   onResetFilters,
 }: WebGamesPanelProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const copy = useCopyToClipboard();
+  const recent = useRecentWebGames();
+  const [now, setNow] = useState(() => Date.now());
+
+  const sourceLabel = t(`webgames.source.${source}`);
+  const rateSeconds =
+    errorInfo?.rateLimited && errorInfo.retryAt
+      ? webGameRetrySeconds(errorInfo.retryAt, now)
+      : 0;
+  const rateLimited = errorInfo?.rateLimited === true && rateSeconds > 0;
+
+  // Tick only while a rate-limit cooldown is actually counting down.
+  useVisibleInterval(() => setNow(Date.now()), 1000, rateLimited);
+
+  const visibleRecents = useMemo(() => {
+    const list =
+      source === "all" ? recent : recent.filter((entry) => entry.game.source === source);
+    return list.slice(0, 6);
+  }, [recent, source]);
+
+  const showStaleNotice = stale && games.length > 0;
+  const showFatalError = Boolean(error) && games.length === 0;
+  const gridLoading = loading && games.length === 0;
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Server-side pagination: the manual button stays as the fallback, but the
+  // next page starts loading before the reader has to reach it.
+  useEffect(() => {
+    if (
+      !hasMore ||
+      capped ||
+      loadingMore ||
+      loading ||
+      topOnly ||
+      error ||
+      games.length === 0
+    ) {
+      return;
+    }
+    const node = sentinelRef.current;
+    if (!node) return;
+
+    let fired = false;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      if (fired) return;
+      const rect = node.getBoundingClientRect();
+      const viewport = window.innerHeight || document.documentElement.clientHeight;
+      if (rect.top <= viewport + AUTO_LOAD_PX) {
+        fired = true;
+        onLoadMore();
+      }
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(check);
+    };
+
+    // `.app-main` owns the scroll; fall back to the window for other shells.
+    let scroller: EventTarget = window;
+    let parent = node.parentElement;
+    while (parent) {
+      const { overflowY } = getComputedStyle(parent);
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+        scroller = parent;
+        break;
+      }
+      parent = parent.parentElement;
+    }
+
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    schedule();
+
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [hasMore, capped, loadingMore, loading, topOnly, error, games.length, onLoadMore]);
 
   return (
     <div className="deals-webgames">
-      <DealsResults
-        loading={loading}
-        error={error}
-        empty={total === 0}
-        shown={games.length}
-        total={total}
-        density={density}
-        items={games}
-        renderItem={(game, index) => (
-          <WebGameCard
-            key={`${game.source}-${game.id}`}
-            game={game}
-            density={density}
-            index={index}
-            onOpenUrl={onOpenUrl}
-            onInspect={onInspect}
-          />
-        )}
-        skeletonCount={12}
-        emptyIcon={<Gamepad2 size={22} strokeWidth={1.6} />}
-        emptyMessage={t("webgames.empty", { source })}
-        onRetry={onReload}
-        onReset={onResetFilters}
-      />
+      {visibleRecents.length > 0 && (
+        <div className="webgames-recent">
+          <span className="webgames-recent__title">{t("webgames.recent")}</span>
+          <div className="webgames-recent__list">
+            {visibleRecents.map((entry) => (
+              <div
+                key={`${entry.game.source}:${entry.game.id}`}
+                className="webgames-recent__chip"
+              >
+                <button
+                  type="button"
+                  className="webgames-recent__open"
+                  onClick={() => onInspect(entry.game)}
+                  title={entry.game.title}
+                >
+                  {entry.game.coverUrl ? (
+                    <img
+                      className="webgames-recent__cover"
+                      src={entry.game.coverUrl}
+                      alt=""
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="webgames-recent__cover is-fallback" aria-hidden="true">
+                      <Gamepad2 size={14} />
+                    </span>
+                  )}
+                  <span className="webgames-recent__label">{entry.game.title}</span>
+                </button>
+                {onPlay && entry.game.playable && (
+                  <button
+                    type="button"
+                    className="webgames-recent__play"
+                    onClick={() => onPlay(entry.game)}
+                    aria-label={t("webgames.play")}
+                    title={t("webgames.continue")}
+                  >
+                    <Play size={12} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-      {topOnly && !loading && !error && games.length > 0 && (
+      {showStaleNotice && (
+        <p className="webgames-notice" role="status">
+          {fetchedAt
+            ? t("webgames.staleNotice", {
+                date: formatDate(fetchedAt, language),
+                source: sourceLabel,
+              })
+            : t("webgames.cached")}
+        </p>
+      )}
+
+      {showFatalError ? (
+        <DealsErrorState
+          title={`${t("webgames.errorTitle")} · ${sourceLabel}`}
+          message={
+            rateLimited
+              ? t("webgames.rateLimited", {
+                  source: sourceLabel,
+                  seconds: rateSeconds,
+                })
+              : t("webgames.errorFeed")
+          }
+          hint={rateLimited ? undefined : t("webgames.errorHint")}
+          details={errorInfo?.message ?? error ?? undefined}
+          onCopy={() => void copy(errorInfo?.message ?? error ?? "")}
+          onRetry={onReload}
+          retryDisabled={rateLimited}
+          retryLabel={
+            rateLimited ? t("webgames.retryIn", { seconds: rateSeconds }) : undefined
+          }
+        />
+      ) : (
+        <DealsResults
+          loading={gridLoading}
+          error={null}
+          empty={!loading && games.length === 0}
+          shown={games.length}
+          total={total}
+          density={density}
+          items={games}
+          renderItem={(game, index) => (
+            <WebGameCard
+              key={`${game.source}-${game.id}`}
+              game={game}
+              density={density}
+              index={index}
+              onOpenUrl={onOpenUrl}
+              onInspect={onInspect}
+              onPlay={onPlay}
+            />
+          )}
+          skeletonCount={12}
+          emptyIcon={<Gamepad2 size={22} strokeWidth={1.6} />}
+          emptyMessage={t("webgames.empty", { source: sourceLabel })}
+          onRetry={onReload}
+          onReset={onResetFilters}
+        />
+      )}
+
+      {allView && !loading && games.length > 0 && (
+        <p className="webgames-top-note">{t("webgames.allHint")}</p>
+      )}
+
+      {!allView && topOnly && !loading && !error && games.length > 0 && (
         <p className="webgames-top-note">{t("webgames.topResults")}</p>
       )}
 
-      {!topOnly && !loading && !error && hasMore && games.length > 0 && (
-        <div className="deals-load-more">
-          <Button variant="secondary" size="md" isLoading={loadingMore} onClick={onLoadMore}>
-            {t("deals.loadMore")}
-          </Button>
-        </div>
+      {!topOnly && !capped && !loading && !error && hasMore && games.length > 0 && (
+        <>
+          <div ref={sentinelRef} className="deals-results__sentinel" aria-hidden="true" />
+          <div className="deals-load-more">
+            <Button variant="secondary" size="md" isLoading={loadingMore} onClick={onLoadMore}>
+              {t("deals.loadMore")}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );

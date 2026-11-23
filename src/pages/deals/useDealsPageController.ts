@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useSearchParams } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { usePersistedJson } from "../../hooks/usePersistedJson";
@@ -37,11 +38,33 @@ import {
 } from "./dealsFilters";
 import { useItchFeed } from "./useItchFeed";
 import { useWebGameFeed } from "./useWebGameFeed";
-import { WEB_GAME_SOURCES } from "../../types/webgames";
+import { useAllWebGames } from "./useAllWebGames";
+import { WEB_GAME_SOURCES, type WebGameSource } from "../../types/webgames";
+import type { WebGamesFiltersState } from "./webgamesConstants";
+import { useFavouriteWebGames, webGameKey } from "../../utils/webGamePrefs";
 import type { WebGamesGroupSource } from "../../components/deals/WebGamesSourceTabs";
 
 /** Which portal the Web games group is showing; persisted like the tab. */
 const WEBGAMES_SOURCE_KEY = "gamelib.deals.webgames.source_v1";
+
+const WEBGAMES_SOURCE_VALUES: WebGamesGroupSource[] = [
+  "all",
+  "itch",
+  ...WEB_GAME_SOURCES,
+];
+
+/** Params the Web games group mirrors into the URL. */
+const WEBGAMES_URL_FILTER_PARAMS = [
+  "q",
+  "sort",
+  "category",
+  "platform",
+  "interval",
+  "mp",
+  "phone",
+  "fav",
+] as const;
+
 
 interface FeedState<T> {
   data: T | null;
@@ -127,6 +150,110 @@ function useSourceFeed<T>(
   return { data: state.data, loading: state.loading, error: state.error, reload };
 }
 
+/** Managed URL keys for the web-games group; all others are preserved. */
+const WEBGAMES_URL_MANAGED_PARAMS: string[] = ["tab", "source", ...WEBGAMES_URL_FILTER_PARAMS];
+
+function hasManagedWebGamesParams(params: URLSearchParams): boolean {
+  return WEBGAMES_URL_MANAGED_PARAMS.some((key) => params.has(key));
+}
+
+function readWebGamesUrlFilters(params: URLSearchParams): Partial<WebGamesFiltersState> {
+  const patch: Partial<WebGamesFiltersState> = {};
+  const query = params.get("q");
+  if (query !== null) patch.query = query;
+  const sort = params.get("sort");
+  if (sort) patch.sort = sort;
+  const category = params.get("category");
+  if (category) patch.category = category;
+  const platform = params.get("platform");
+  if (platform) patch.platform = platform;
+  const interval = params.get("interval");
+  if (interval) patch.interval = interval;
+  const multiplayer = params.get("mp");
+  if (multiplayer !== null) patch.multiplayer = multiplayer === "1";
+  const phone = params.get("phone");
+  if (phone !== null) patch.phone = phone === "1";
+  const favourite = params.get("fav");
+  if (favourite !== null) patch.favouritesOnly = favourite === "1";
+  return patch;
+}
+
+/**
+ * Remember the `.app-main` scroll offset per web-games source.
+ *
+ * Switching portals is a same-route state change, so the shell's route-level
+ * scroll reset never runs. Returning to a portal therefore lands where the
+ * reader left it; the effect intentionally only restores on a source change so
+ * it does not fight the shell's tab/route reset.
+ */
+function useWebGamesScrollMemory(activeTab: SubTab, source: WebGamesGroupSource): void {
+  const memoryRef = useRef(new Map<string, number>());
+  const previousSourceRef = useRef(source);
+
+  useEffect(() => {
+    if (activeTab !== "webgames") return;
+    const main = document.querySelector<HTMLElement>(".app-main");
+    if (!main) return;
+    let frame = 0;
+    const store = () => {
+      frame = 0;
+      memoryRef.current.set(source, main.scrollTop);
+    };
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(store);
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      main.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [activeTab, source]);
+
+  useLayoutEffect(() => {
+    if (activeTab !== "webgames") {
+      previousSourceRef.current = source;
+      return;
+    }
+    if (previousSourceRef.current === source) return;
+    previousSourceRef.current = source;
+
+    const target = memoryRef.current.get(source);
+    if (target === undefined) return;
+    const main = document.querySelector<HTMLElement>(".app-main");
+    if (!main) return;
+
+    // The new portal's grid may mount from cache instantly or after a fetch;
+    // re-apply briefly until the scroller can hold the offset, and stop as
+    // soon as the reader scrolls themselves.
+    let frame = 0;
+    const started = performance.now();
+    const cancel = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const step = () => {
+      frame = 0;
+      main.scrollTop = target;
+      if (main.scrollHeight - main.clientHeight + 1 >= target) return;
+      if (performance.now() - started > 700) return;
+      frame = window.requestAnimationFrame(step);
+    };
+    step();
+
+    const onIntent = () => cancel();
+    window.addEventListener("wheel", onIntent, { passive: true });
+    window.addEventListener("touchstart", onIntent, { passive: true });
+    window.addEventListener("keydown", onIntent);
+    return () => {
+      cancel();
+      window.removeEventListener("wheel", onIntent);
+      window.removeEventListener("touchstart", onIntent);
+      window.removeEventListener("keydown", onIntent);
+    };
+  }, [activeTab, source]);
+}
+
 /**
  * useDealsPageController - all deals page state in one place.
  *
@@ -137,6 +264,8 @@ function useSourceFeed<T>(
  */
 export function useDealsPageController() {
   const { t } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamString = searchParams.toString();
 
   const [activeTab, setActiveTab] = usePersistedState<SubTab>(
     DEALS_FILTER_KEYS.tab,
@@ -147,7 +276,7 @@ export function useDealsPageController() {
   const [webSource, setWebSource] = usePersistedState<WebGamesGroupSource>(
     WEBGAMES_SOURCE_KEY,
     "gx",
-    ["itch", ...WEB_GAME_SOURCES] as WebGamesGroupSource[],
+    WEBGAMES_SOURCE_VALUES,
   );
 
   // The itch.io tab became the Web games group. Anyone who had it selected
@@ -232,10 +361,122 @@ export function useDealsPageController() {
   // Neither this hook nor `useItchFeed` fetches until the group is opened, so
   // the five portals cost nothing while the user browses deals or Game Pass.
   const web = useWebGameFeed(
-    webSource === "itch" ? "gx" : webSource,
-    activeTab === "webgames" && webSource !== "itch",
+    webSource === "itch" || webSource === "all" ? "gx" : webSource,
+    activeTab === "webgames" && webSource !== "itch" && webSource !== "all",
     t("webgames.errorFeed"),
   );
+
+  // The merged view fetches the four generic portals concurrently; itch is its
+  // own tab and is never folded into the merge.
+  const all = useAllWebGames(
+    activeTab === "webgames" && webSource === "all",
+    t("webgames.errorFeed"),
+  );
+
+  // ── Web-games URL state (webgames group only) ────────────────────────────
+  // The URL mirrors the group so a reload keeps the portal and the filters in
+  // view. Everything else keeps localStorage as its durable fallback. The
+  // detail modal's selection is deliberately not encoded: the full-page route
+  // (`/webgames/:source/:id`) is the shareable game link.
+  const pendingUrlFiltersRef = useRef<{
+    source: WebGamesGroupSource;
+    patch: Partial<WebGamesFiltersState>;
+  } | null>(null);
+  const urlTargetRef = useRef<{
+    tab: SubTab | null;
+    source: WebGamesGroupSource | null;
+  }>({ tab: null, source: null });
+
+  // Start writing the URL only after an initial URL state has been applied, so
+  // the first paint cannot erase the params the reader arrived with.
+  const [urlSynced, setUrlSynced] = useState(
+    () => !hasManagedWebGamesParams(searchParams),
+  );
+
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    const tabTarget =
+      tab && (SUB_TABS as string[]).includes(tab) ? (tab as SubTab) : null;
+    if (tabTarget) setActiveTab(tabTarget);
+
+    const sourceParam = searchParams.get("source");
+    const source =
+      sourceParam && (WEBGAMES_SOURCE_VALUES as string[]).includes(sourceParam)
+        ? (sourceParam as WebGamesGroupSource)
+        : null;
+    if (source) setWebSource(source);
+    urlTargetRef.current = { tab: tabTarget, source };
+
+    const hasFilters = WEBGAMES_URL_FILTER_PARAMS.some((key) => searchParams.has(key));
+    if (!hasFilters) return;
+    const patch = readWebGamesUrlFilters(searchParams);
+    if (Object.keys(patch).length === 0) return;
+    pendingUrlFiltersRef.current = {
+      source: source ?? webSource,
+      patch,
+    };
+    // One-shot restore from the URL the page mounted with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingUrlFiltersRef.current;
+    if (!pending || pending.source !== webSource) return;
+    pendingUrlFiltersRef.current = null;
+    if (webSource === "itch") return;
+    const apply = (prev: WebGamesFiltersState) => ({ ...prev, ...pending.patch });
+    if (webSource === "all") all.setFilters(apply);
+    else web.setFilters(apply);
+  }, [activeTab, webSource, all.setFilters, web.setFilters]);
+
+  useEffect(() => {
+    if (urlSynced) return;
+    const target = urlTargetRef.current;
+    const tabOk = target.tab === null || target.tab === activeTab;
+    const sourceOk = target.source === null || target.source === webSource;
+    const filtersOk = pendingUrlFiltersRef.current === null;
+    if (tabOk && sourceOk && filtersOk) setUrlSynced(true);
+  }, [urlSynced, activeTab, webSource]);
+
+  useEffect(() => {
+    if (!urlSynced) return;
+    const params = new URLSearchParams();
+    params.set("tab", activeTab);
+    if (activeTab === "webgames") {
+      params.set("source", webSource);
+      if (webSource !== "itch") {
+        const filters = webSource === "all" ? all.filters : web.filters;
+        if (filters.query) params.set("q", filters.query);
+        params.set("sort", filters.sort);
+        if (filters.category !== "all") params.set("category", filters.category);
+        if (filters.platform !== "all") params.set("platform", filters.platform);
+        if (filters.interval !== "week") params.set("interval", filters.interval);
+        if (filters.multiplayer) params.set("mp", "1");
+        if (filters.phone) params.set("phone", "1");
+        if (filters.favouritesOnly) params.set("fav", "1");
+      }
+    }
+
+    // Keep params owned by other features; replace only this group's, without
+    // pushing a history entry for every keystroke.
+    const next = new URLSearchParams(searchParamString);
+    for (const key of WEBGAMES_URL_MANAGED_PARAMS) next.delete(key);
+    params.forEach((value, key) => next.set(key, value));
+    const nextString = next.toString();
+    if (nextString === searchParamString) return;
+    setSearchParams(next, { replace: true });
+  }, [
+    urlSynced,
+    activeTab,
+    webSource,
+    web.filters,
+    all.filters,
+    searchParamString,
+    setSearchParams,
+  ]);
+
+  useWebGamesScrollMemory(activeTab, webSource);
+
 
   // ── Playtester pagination ────────────────────────────────────────────────
   const [ptExtra, setPtExtra] = useState<PlaytesterGame[]>([]);
@@ -325,6 +566,23 @@ export function useDealsPageController() {
     [playtesterGames, ptFilters, filterContext],
   );
 
+  // ── Web games (single portal and merged) ────────────────────────────────
+  const favouriteWebGames = useFavouriteWebGames();
+
+  const webGames = useMemo(() => {
+    if (!web.filters.favouritesOnly) return web.games;
+    return web.games.filter((game) =>
+      favouriteWebGames.has(webGameKey(game.source, game.id)),
+    );
+  }, [web.games, web.filters.favouritesOnly, favouriteWebGames]);
+
+  const allWebGames = useMemo(() => {
+    if (!all.filters.favouritesOnly) return all.games;
+    return all.games.filter((game) =>
+      favouriteWebGames.has(webGameKey(game.source, game.id)),
+    );
+  }, [all.games, all.filters.favouritesOnly, favouriteWebGames]);
+
   // ── Overview rails ──────────────────────────────────────────────────────
   const rails = useMemo(
     () => ({
@@ -368,10 +626,11 @@ export function useDealsPageController() {
       else if (source === "itch") itch.reload();
       else if (source === "webgames") {
         if (webSource === "itch") itch.reload();
+        else if (webSource === "all") all.reload();
         else web.reload();
       } else playtester.reload();
     },
-    [deals, gamepass, giveaways, playtester, itch, web, webSource],
+    [deals, gamepass, giveaways, playtester, itch, web, all, webSource],
   );
 
   const reloadAll = useCallback(() => {
@@ -381,15 +640,41 @@ export function useDealsPageController() {
     playtester.reload();
     if (activeTab === "webgames") {
       if (webSource === "itch") itch.reload();
+      else if (webSource === "all") all.reload();
       else web.reload();
     }
-  }, [deals, gamepass, giveaways, playtester, itch, web, activeTab, webSource]);
+  }, [deals, gamepass, giveaways, playtester, itch, web, all, activeTab, webSource]);
+
+  /** Health strip: retry the portal in view, or one portal of the merge. */
+  const reloadWebPortal = useCallback(
+    (source: WebGameSource) => {
+      if (webSource === "all") all.reload(source);
+      else if (webSource === source) web.reload();
+    },
+    [all, web, webSource],
+  );
+
+  const refreshAllWebPortals = useCallback(() => {
+    all.refreshAll();
+  }, [all]);
+
+  /** "Search all portals" from a single-portal toolbar. */
+  const searchAllPortals = useCallback(
+    (query: string) => {
+      const value = query.trim();
+      all.setFilters((prev) => ({ ...prev, query: value }));
+      setWebSource("all");
+      setActiveTab("webgames");
+    },
+    [all, setWebSource, setActiveTab],
+  );
 
   return {
     activeTab,
     setActiveTab,
     webSource,
     setWebSource,
+    searchAllPortals,
     filters: {
       deals: dealFilters,
       gamepass: gpFilters,
@@ -397,6 +682,7 @@ export function useDealsPageController() {
       playtester: ptFilters,
       itch: itch.filters,
       web: web.filters,
+      webAll: all.filters,
     },
     setFilters: {
       deals: setDealFilters,
@@ -405,6 +691,7 @@ export function useDealsPageController() {
       playtester: setPtFilters,
       itch: itch.setFilters,
       web: web.setFilters,
+      webAll: all.setFilters,
     },
     feeds: {
       deals: {
@@ -443,19 +730,38 @@ export function useDealsPageController() {
         reload: itch.reload,
       },
       web: {
-        items: web.games,
+        items: webGames,
         total: web.total,
         loading: web.loading,
         loadingMore: web.loadingMore,
         error: web.error,
+        errorInfo: web.errorInfo,
+        stale: web.stale,
+        fetchedAt: web.fetchedAt,
+        capped: web.capped,
         hasMore: web.hasMore,
         loadMore: web.loadMore,
         reload: web.reload,
+      },
+      webAll: {
+        items: allWebGames,
+        total: all.total,
+        loading: all.loading,
+        loadingMore: false,
+        error: all.error,
+        errorInfo: all.errorInfo,
+        stale: all.stale,
+        fetchedAt: all.fetchedAt,
+        hasMore: false,
+        loadMore: () => undefined,
+        reload: () => all.reload(),
       },
     },
     rails,
     reloadSource,
     reloadAll,
+    reloadWebPortal,
+    refreshAllWebPortals,
     now,
   };
 }

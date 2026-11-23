@@ -9,9 +9,16 @@ import {
   defaultWebGamesFilters,
   type WebGamesFiltersState,
 } from "./webgamesConstants";
+import { webGameErrorInfo, type WebGameErrorInfo } from "./webGameErrors";
+import { setWebGamePortalStatus } from "./webGameStatus";
 
 const QUERY_DEBOUNCE_MS = 300;
 const PAGE_SIZE_HINT = 40;
+/** Query variants kept per portal so sort/genre/search flips paint instantly. */
+const CACHE_QUERY_LIMIT = 5;
+/** Games kept per query; beyond this the grid stops growing but the view is
+ *  still told there is more, so the note stays honest without unbounded DOM. */
+const MAX_RETAINED_GAMES = 300;
 
 type WebGamesFilterDocument = Record<WebGameSource, WebGamesFiltersState>;
 
@@ -30,6 +37,11 @@ interface FeedState {
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
+  errorInfo: WebGameErrorInfo | null;
+  stale: boolean;
+  fetchedAt: number | null;
+  /** True once a page was dropped to stay under `MAX_RETAINED_GAMES`. */
+  capped: boolean;
   key: string | null;
 }
 
@@ -41,16 +53,77 @@ const EMPTY: FeedState = {
   loading: false,
   loadingMore: false,
   error: null,
+  errorInfo: null,
+  stale: false,
+  fetchedAt: null,
+  capped: false,
   key: null,
 };
 
-/** Last settled feed per portal, so returning from a game page keeps the grid. */
-const caches = new Map<WebGameSource, { key: string; state: FeedState }>();
+/**
+ * Small per-portal LRU of settled feeds.
+ *
+ * A single entry per portal kept flipping sort or genre from fetching again;
+ * five is enough to cover the common "try top, played and new" loop while
+ * still bounding memory across the four portals.
+ */
+const caches = new Map<WebGameSource, Map<string, FeedState>>();
 
-function message(err: unknown, fallback: string): string {
-  if (typeof err === "string") return err;
-  if (err instanceof Error) return err.message;
-  return fallback;
+function cacheGet(source: WebGameSource, key: string): FeedState | null {
+  const entry = caches.get(source);
+  if (!entry) return null;
+  const state = entry.get(key);
+  if (!state) return null;
+  // Refresh recency.
+  entry.delete(key);
+  entry.set(key, state);
+  return state;
+}
+
+function cacheSet(source: WebGameSource, key: string, state: FeedState): void {
+  let entry = caches.get(source);
+  if (!entry) {
+    entry = new Map();
+    caches.set(source, entry);
+  }
+  entry.delete(key);
+  entry.set(key, state);
+  while (entry.size > CACHE_QUERY_LIMIT) {
+    const oldest = entry.keys().next();
+    if (oldest.done) break;
+    entry.delete(oldest.value);
+  }
+}
+
+function clearSourceCache(source: WebGameSource): void {
+  caches.delete(source);
+}
+
+function gameKey(game: WebGameSummary): string {
+  return `${game.source}:${game.id}`;
+}
+
+function appendPage(previous: FeedState, feed: WebGamesFeed): FeedState {
+  const seen = new Set(previous.games.map(gameKey));
+  const fresh = feed.games.filter((game) => !seen.has(gameKey(game)));
+  const combined = [...previous.games, ...fresh];
+  const capped = combined.length > MAX_RETAINED_GAMES;
+  const games = capped ? combined.slice(0, MAX_RETAINED_GAMES) : combined;
+  return {
+    ...previous,
+    games,
+    total: feed.total ?? previous.total ?? games.length,
+    // At the cap we keep reporting "more" (the portal has more) but stop
+    // growing the list; `loadMore` refuses once `capped` is set.
+    hasMore: capped ? true : feed.hasMore,
+    nextPage: feed.nextPage,
+    loadingMore: false,
+    error: null,
+    errorInfo: null,
+    stale: feed.stale === true || previous.stale,
+    fetchedAt: feed.fetchedAt ?? previous.fetchedAt ?? Date.now(),
+    capped: previous.capped || capped,
+  };
 }
 
 /**
@@ -93,21 +166,23 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
   const key = `${source}|${JSON.stringify(payload)}#${nonce}`;
 
   const [state, setState] = useState<FeedState>(() => {
-    const cached = caches.get(source);
-    return cached && cached.key === key ? cached.state : { ...EMPTY, loading: true };
+    const cached = cacheGet(source, key);
+    return cached ?? { ...EMPTY, loading: true };
   });
 
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   const sourceRef = useRef(source);
   const requestRef = useRef(0);
+  const fallbackRef = useRef(fallbackError);
+  fallbackRef.current = fallbackError;
 
   // Switching portal must not paint the previous portal's cards.
   useEffect(() => {
     if (sourceRef.current === source) return;
     sourceRef.current = source;
-    const cached = caches.get(source);
-    setState(cached ? cached.state : { ...EMPTY, loading: true });
+    const cached = cacheGet(source, key);
+    setState(cached ?? { ...EMPTY, loading: true });
     setQuery(filters.query);
     // `filters.query` intentionally only read at the switch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -126,79 +201,134 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
     if (!enabled) return;
     if (state.key === key) return;
 
-    const cached = caches.get(source);
-    if (cached && cached.key === key) {
-      setState(cached.state);
+    const cached = cacheGet(source, key);
+    if (cached) {
+      setState(cached);
       return;
     }
 
     const request = ++requestRef.current;
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+    setState((prev) => ({ ...prev, loading: true, error: null, errorInfo: null }));
+    setWebGamePortalStatus(source, { loading: true, error: null });
 
     void (async () => {
       try {
         const feed = await loadPage(1);
         if (request !== requestRef.current) return;
-        setState({
-          games: feed.games,
+        const games = feed.games.slice(0, MAX_RETAINED_GAMES);
+        const fetchedAt = feed.fetchedAt ?? Date.now();
+        const next: FeedState = {
+          games,
           total: feed.total,
           hasMore: feed.hasMore,
           nextPage: feed.nextPage,
           loading: false,
           loadingMore: false,
           error: null,
+          errorInfo: null,
+          stale: feed.stale === true,
+          fetchedAt,
+          capped: feed.games.length > MAX_RETAINED_GAMES,
           key,
+        };
+        setState(next);
+        setWebGamePortalStatus(source, {
+          loading: false,
+          error: null,
+          count: games.length,
+          total: next.total,
+          fetchedAt,
+          stale: next.stale,
         });
       } catch (err) {
         if (request !== requestRef.current) return;
-        setState({
-          ...EMPTY,
-          loading: false,
-          error: message(err, fallbackError),
-          key: null,
+        const info = webGameErrorInfo(err, fallbackRef.current);
+        setState((prev) => {
+          // A failed page 1 keeps whatever is already on screen and marks it
+          // stale, instead of replacing a usable grid with a full-page error.
+          if (prev.games.length > 0) {
+            return {
+              ...prev,
+              loading: false,
+              error: info.message,
+              errorInfo: info,
+              stale: true,
+              key,
+            };
+          }
+          return {
+            ...EMPTY,
+            loading: false,
+            error: info.message,
+            errorInfo: info,
+            key,
+          };
         });
+        setWebGamePortalStatus(source, { loading: false, error: info.message });
       }
     })();
-  }, [enabled, key, state.key, source, loadPage, fallbackError]);
+  }, [enabled, key, state.key, source, loadPage]);
 
   useEffect(() => {
     if (state.key && !state.loading && !state.loadingMore) {
-      caches.set(source, { key: state.key, state });
+      cacheSet(source, state.key, state);
     }
   }, [source, state]);
 
   const loadMore = useCallback(async () => {
-    if (!state.hasMore || !state.nextPage || state.loading || state.loadingMore) return;
+    if (
+      !state.hasMore ||
+      !state.nextPage ||
+      state.loading ||
+      state.loadingMore ||
+      state.capped
+    ) {
+      return;
+    }
     const request = requestRef.current;
     setState((prev) => ({ ...prev, loadingMore: true }));
+    setWebGamePortalStatus(source, { loading: true });
     try {
       const feed = await loadPage(state.nextPage);
       if (request !== requestRef.current) return;
-      setState((prev) => {
-        const seen = new Set(prev.games.map((game) => game.id));
-        const fresh = feed.games.filter((game) => !seen.has(game.id));
-        const games = [...prev.games, ...fresh];
-        return {
-          ...prev,
-          games,
-          total: feed.total ?? prev.total ?? games.length,
-          hasMore: feed.hasMore,
-          nextPage: feed.nextPage,
-          loadingMore: false,
-        };
+      const next = appendPage(state, feed);
+      setState(next);
+      setWebGamePortalStatus(source, {
+        loading: false,
+        error: null,
+        count: next.games.length,
+        total: next.total,
+        fetchedAt: next.fetchedAt,
+        stale: next.stale,
       });
     } catch (err) {
       if (request !== requestRef.current) return;
+      const info = webGameErrorInfo(err, fallbackRef.current);
       setState((prev) => ({
         ...prev,
         loadingMore: false,
-        error: prev.games.length === 0 ? message(err, fallbackError) : prev.error,
+        stale: prev.games.length > 0 ? true : prev.stale,
+        error: prev.games.length === 0 ? info.message : prev.error,
+        errorInfo: prev.games.length === 0 ? info : prev.errorInfo,
       }));
+      setWebGamePortalStatus(source, { loading: false, error: info.message });
     }
-  }, [state.hasMore, state.nextPage, state.loading, state.loadingMore, loadPage, fallbackError]);
+  }, [
+    state.hasMore,
+    state.nextPage,
+    state.loading,
+    state.loadingMore,
+    state.capped,
+    state.games,
+    state.total,
+    state.stale,
+    state.fetchedAt,
+    loadPage,
+    source,
+  ]);
 
   const reload = useCallback(() => {
-    caches.delete(source);
+    clearSourceCache(source);
     setNonce((current) => current + 1);
   }, [source]);
 
@@ -210,6 +340,10 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
     loading: state.loading,
     loadingMore: state.loadingMore,
     error: state.error,
+    errorInfo: state.errorInfo,
+    stale: state.stale,
+    fetchedAt: state.fetchedAt,
+    capped: state.capped,
     hasMore: state.hasMore,
     loadMore,
     reload,

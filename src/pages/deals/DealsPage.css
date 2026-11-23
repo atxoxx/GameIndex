@@ -1665,6 +1665,364 @@
   margin-left: auto;
 }
 
+/* ── Web games: health, recents, search chips, notices ─────────────────── */
+.deals-toolbar-host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.webgames-health {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-text-primary) 3%, transparent);
+}
+
+.webgames-health__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-xs) var(--space-md);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.webgames-health__head:hover {
+  background: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  color: var(--color-text-primary);
+}
+
+.webgames-health__title {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.webgames-health__summary {
+  color: var(--color-text-tertiary);
+}
+
+.webgames-health.has-failures .webgames-health__summary {
+  color: var(--color-warning);
+}
+
+.webgames-health__warn {
+  color: var(--color-warning);
+}
+
+.webgames-health__chevron {
+  margin-left: auto;
+  transition: transform var(--transition-fast);
+}
+
+.webgames-health__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.webgames-health__spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--color-text-primary) 18%, transparent);
+  border-top-color: var(--color-accent);
+  border-radius: var(--radius-full);
+  animation: deals-spin 900ms linear infinite;
+}
+
+.webgames-health__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding: 0 var(--space-md) var(--space-md);
+}
+
+.webgames-health__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-text-primary) 3%, transparent);
+  color: var(--color-text-secondary);
+  font-size: var(--text-2xs);
+}
+
+.webgames-health__row.has-error {
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+}
+
+.webgames-health__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-text-tertiary);
+  flex-shrink: 0;
+}
+
+.webgames-health__dot.is-ok {
+  background: var(--color-success);
+}
+
+.webgames-health__dot.is-error {
+  background: var(--color-danger);
+}
+
+.webgames-health__dot.is-loading {
+  background: var(--color-accent);
+}
+
+.webgames-health__source {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  min-width: 96px;
+}
+
+.webgames-health__count {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.webgames-health__when {
+  color: var(--color-text-tertiary);
+}
+
+.webgames-health__badge {
+  padding: var(--space-4xs) var(--space-xs);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-warning);
+}
+
+.webgames-health__error {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--color-danger);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webgames-health__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  margin-left: auto;
+  padding: var(--space-3xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}
+
+.webgames-health__retry:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+  color: var(--color-text-primary);
+}
+
+.webgames-health__retry:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.webgames-health__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-2xs);
+}
+
+.webgames-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-sm);
+}
+
+.webgames-recent__title {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.webgames-recent__list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  overflow-x: auto;
+  padding-bottom: var(--space-2xs);
+}
+
+.webgames-recent__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex: 0 0 auto;
+  padding-right: var(--space-2xs);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+}
+
+.webgames-recent__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-3xs) var(--space-sm) var(--space-3xs) var(--space-3xs);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  max-width: 220px;
+}
+
+.webgames-recent__open:hover {
+  color: var(--color-text-primary);
+}
+
+.webgames-recent__cover {
+  width: 30px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.webgames-recent__cover.is-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.webgames-recent__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webgames-recent__play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  cursor: pointer;
+}
+
+.webgames-searches {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.webgames-searches__label {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.webgames-searches__all {
+  margin-left: auto;
+  padding: var(--space-2xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
+  font-family: inherit;
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}
+
+.webgames-searches__all:hover {
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+
+.webgames-notice {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+/* Extended state props (Web games errors/empty). */
+.deals-state__title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.deals-state__hint {
+  margin: 0;
+  max-width: 56ch;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--line-height-relaxed);
+}
+
+.deals-state__actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.deals-state__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.deals-state__details {
+  width: 100%;
+  max-width: 72ch;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  text-align: left;
+}
+
+.deals-state__details summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.deals-state__raw {
+  max-height: 160px;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-sm);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ── Responsive ────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   /* The control band runs out of room beside the search well before the page
