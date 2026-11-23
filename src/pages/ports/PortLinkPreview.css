@@ -1,0 +1,136 @@
+/**
+ * In-app link preview (repository / website / catalog page).
+ *
+ * The panel fills the modal body; only its header is DOM chrome. The page
+ * itself is a native child webview positioned over `.ports-preview__frame`, so
+ * that frame must keep a real rectangle (no `display: none` while visible) and
+ * must not be transformed by an ancestor.
+ */
+
+.ports-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--color-bg-secondary);
+}
+
+.ports-preview__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-bg-primary) 55%, transparent);
+  flex-shrink: 0;
+}
+
+.ports-preview__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.ports-preview__icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.ports-preview__labels {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.ports-preview__label {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold, 600);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ports-preview__host {
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ports-preview__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-shrink: 0;
+}
+
+.ports-preview__frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-bg-primary);
+}
+
+.ports-preview__loading,
+.ports-preview__failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl);
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.ports-preview__failed svg {
+  color: var(--color-warning);
+}
+
+.ports-preview__failed p {
+  margin: 0;
+  max-width: 46ch;
+  line-height: 1.5;
+}
+
+.ports-preview__spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid color-mix(in srgb, var(--color-accent) 25%, transparent);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: ports-preview-spin 720ms linear infinite;
+}
+
+@keyframes ports-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ports-preview__spinner {
+    animation: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .ports-preview__bar {
+    padding: var(--space-sm) var(--space-md);
+  }
+}

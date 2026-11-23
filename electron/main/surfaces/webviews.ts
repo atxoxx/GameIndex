@@ -32,7 +32,7 @@ import {
   screen,
   type WebContents,
 } from "electron";
-import { getWindowByLabel, registerCommands, setWebviewOpHandler } from "../ipc";
+import { getWindowByLabel, emit, registerCommands, setWebviewOpHandler } from "../ipc";
 import {
   WEBLINKS_PREVIEW_INIT_SCRIPT,
   WEBVIEW_CONSENT_SCRIPT,
@@ -273,6 +273,8 @@ export function installEmbeddedWebviews(): void {
           spellcheck: false,
         },
       });
+      // Transparent native surface: the framed preview paints its own backdrop.
+      // eslint-disable-next-line gameindex/no-hardcoded-colors
       view.setBackgroundColor("#00000000");
       view.setBounds(
         clampBounds({
@@ -317,6 +319,26 @@ export function installEmbeddedWebviews(): void {
 
       // Cap the number of co-resident preview pages.
       for (const stale of registerLabel(label)) closeWebview(stale);
+
+      // Report the first main-frame load failure so the owning preview can
+      // offer its browser fallback instead of a blank native surface. Failures
+      // after a page has loaded once are left to that page (the user can go
+      // back); code -3 is an aborted load (redirect / stop), not a failure.
+      let loadedOnce = false;
+      view.webContents.on("did-finish-load", () => {
+        loadedOnce = true;
+      });
+      view.webContents.on(
+        "did-fail-load",
+        (_event, code, description, failedUrl, isMainFrame) => {
+          if (!isMainFrame || loadedOnce || code === -3) return;
+          emit(`__gi_webview:${label}:tauri://error`, {
+            code,
+            description,
+            url: failedUrl,
+          });
+        },
+      );
 
       void view.webContents.loadURL(url).catch((error: unknown) => {
         console.error(`[webviews] failed to load "${url}":`, error);

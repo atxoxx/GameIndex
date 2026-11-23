@@ -81,8 +81,295 @@
   color: var(--color-text-secondary);
 }
 
+/* -- Project switcher ------------------------------------------------------ */
+
+.ports-modal__switcher {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+  max-width: 100%;
+  margin-top: var(--space-2xs);
+}
+
+.ports-modal__switcher-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.ports-modal__switcher-label {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold, 600);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.ports-modal__project-nav,
+.ports-modal__game-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  flex-shrink: 0;
+}
+
+.ports-modal__nav-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.ports-modal__nav-btn:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-highlight);
+  background: var(--color-bg-hover);
+}
+
+.ports-modal__nav-btn:disabled,
+.ports-modal__icon-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ports-modal__nav-btn:disabled:hover,
+.ports-modal__icon-btn:disabled:hover {
+  color: var(--color-text-secondary);
+  border-color: var(--color-border);
+  background: var(--color-bg-primary);
+}
+
+.ports-modal__nav-btn:focus-visible,
+.ports-link-item__external:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+.ports-modal__switcher .ports-modal__project-select {
+  margin-top: 0;
+}
+
+/* Compact tabs: one chip per port, port name + status. */
+.ports-modal__project-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: var(--space-3xs);
+  scrollbar-width: thin;
+}
+
+.ports-modal__project-cluster {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex: 0 0 auto;
+}
+
+.ports-modal__project-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-shrink: 0;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold, 600);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.ports-modal__project-platform-count {
+  min-width: 16px;
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+  color: var(--color-text-secondary);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.ports-modal__project-tablist {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2xs);
+}
+
+.ports-modal__project-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3xs);
+  min-width: 0;
+  max-width: 190px;
+  padding: var(--space-2xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.ports-modal__project-tab:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-highlight);
+  background: var(--color-bg-hover);
+}
+
+.ports-modal__project-tab[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-bg-primary));
+  color: var(--color-text-primary);
+}
+
+.ports-modal__project-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+.ports-modal__project-tab-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.ports-modal__project-tab-status {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+}
+
+.ports-modal__project-tab-status.is-success {
+  color: var(--color-success);
+}
+
+.ports-modal__project-tab-status.is-warning {
+  color: var(--color-warning);
+}
+
+.ports-modal__project-tab-status.is-info {
+  color: var(--color-info);
+}
+
+.ports-modal__project-tab-status.is-accent {
+  color: var(--color-accent);
+}
+
+/* Wide headers get the tabs; the select takes over on narrow screens. */
+.ports-modal__project-select.is-compact-fallback {
+  display: none;
+}
+
+/* -- Link rows with an external fallback ---------------------------------- */
+
+.ports-link-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.ports-link-item .ports-link-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ports-link-item__external {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.ports-link-item__external:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border);
+  background: var(--color-bg-hover);
+}
+
+/* -- README error actions ------------------------------------------------- */
+
+.ports-modal__readme-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin-top: var(--space-2xs);
+}
+
+/* -- In-app preview overlay ----------------------------------------------- */
+
+.ports-modal__body {
+  position: relative;
+}
+
+.ports-modal__preview {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  min-height: 0;
+  background: var(--color-bg-secondary);
+}
+
+.ports-modal__preview.is-hidden {
+  /* Hide the DOM too; the child also hides the native view. */
+  display: none;
+}
+
 @media (max-width: 820px) {
   .ports-modal__project-select {
     max-width: none;
+  }
+
+  .ports-modal__project-select.is-compact-fallback {
+    display: flex;
+  }
+
+  .ports-modal__project-tabs {
+    display: none;
+  }
+
+  .ports-modal__head-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }

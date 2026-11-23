@@ -7,12 +7,16 @@ import {
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
+  ExternalLink,
   FileText,
   Globe,
   Languages,
   Layers,
+  RefreshCw,
   Star,
   X,
 } from "lucide-react";
@@ -40,6 +44,7 @@ import {
   statusTone,
 } from "./portFormat";
 import { RepoMark } from "./portIcons";
+import PortLinkPreview from "./PortLinkPreview";
 import type { PortGameGroup } from "./portGroups";
 import { usePortCover } from "./usePortCover";
 
@@ -48,15 +53,78 @@ type PortTab = "overview" | "readme";
 interface PortDetailModalProps {
   group: PortGameGroup;
   onClose: () => void;
+  /**
+   * Step to the previous/next game in the page's current order. Optional so
+   * older call sites (and tests) keep compiling; the chevrons only render when
+   * the page can actually navigate.
+   */
+  onNavigate?: (direction: -1 | 1) => void;
+  canNavigate?: { prev: boolean; next: boolean };
 }
 
 /**
  * Session caches for the two optional network responses, keyed by merged
  * project id. Reopening the modal (or flipping back to a project) then paints
  * instantly instead of showing the README skeleton again.
+ *
+ * Both are bounded LRU maps: repository facts are cheap, but README markdown is
+ * large, so it keeps far fewer entries. Reading an entry touches it (moves it
+ * to the newest slot), writing evicts the oldest entry past the cap.
  */
 const repoMetaCache = new Map<string, PortRepoMeta | null>();
 const readmeCache = new Map<string, PortReadme>();
+const REPO_META_CACHE_LIMIT = 64;
+const README_CACHE_LIMIT = 24;
+
+/**
+ * Last project picked per game group, so reopening a game lands on the port
+ * the user was reading. Bounded like the response caches; a game dropped from
+ * the catalog simply falls out of the oldest slot eventually.
+ */
+const lastProjectByGroup = new Map<string, string>();
+const LAST_PROJECT_LIMIT = 100;
+
+function cacheRead<K, V>(map: Map<K, V>, key: K): V | undefined {
+  if (!map.has(key)) return undefined;
+  const value = map.get(key) as V;
+  map.delete(key);
+  map.set(key, value);
+  return value;
+}
+
+function cacheWrite<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+function rememberProject(groupKey: string, projectId: string): void {
+  lastProjectByGroup.delete(groupKey);
+  lastProjectByGroup.set(groupKey, projectId);
+  while (lastProjectByGroup.size > LAST_PROJECT_LIMIT) {
+    const oldest = lastProjectByGroup.keys().next();
+    if (oldest.done) break;
+    lastProjectByGroup.delete(oldest.value);
+  }
+}
+
+/** Remembered index for this group, or -1 when absent/stale. */
+function rememberedProjectIndex(
+  groupKey: string,
+  projects: PortProject[],
+): number {
+  const rememberedId = lastProjectByGroup.get(groupKey);
+  if (!rememberedId) return -1;
+  const index = projects.findIndex((item) => item.id === rememberedId);
+  if (index === -1) return -1;
+  // Touch so a frequently reopened game is not evicted by other games.
+  rememberProject(groupKey, rememberedId);
+  return index;
+}
 
 function linkHost(url: string): string {
   try {
@@ -70,6 +138,17 @@ function primaryRepo(project: PortProject): PortLink | null {
   return project.links.find((link) => link.kind !== "website") ?? null;
 }
 
+/** Stable text for the diagnostics clipboard, whatever the rejection carries. */
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
+}
+
 /**
  * Detail view for one catalog row.
  *
@@ -80,8 +159,17 @@ function primaryRepo(project: PortProject): PortLink | null {
  * itself is fetched lazily when its tab is selected and then cached per
  * project. The README is rendered with the app's dependency-free Markdown
  * renderer, so no remote HTML is ever injected.
+ *
+ * Repository/website/catalog links open in an in-app native preview by default
+ * (`PortLinkPreview`); the small external icon next to each row keeps the old
+ * "hand it to the OS browser" action one click away.
  */
-export default function PortDetailModal({ group, onClose }: PortDetailModalProps) {
+export default function PortDetailModal({
+  group,
+  onClose,
+  onNavigate,
+  canNavigate,
+}: PortDetailModalProps) {
   const { t, language } = useLanguage();
   const copyText = useCopyToClipboard();
   const [tab, setTab] = useState<PortTab>("overview");
@@ -91,11 +179,19 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     data: PortReadme;
   } | null>(null);
   const [readmeLoadingId, setReadmeLoadingId] = useState<string | null>(null);
+  const [readmeErrorRaw, setReadmeErrorRaw] = useState<{
+    id: string;
+    raw: string;
+  } | null>(null);
+  const [readmeNonce, setReadmeNonce] = useState(0);
   const [repoMetaState, setRepoMetaState] = useState<{
     id: string;
     meta: PortRepoMeta | null;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [preview, setPreview] = useState<{ label: string; url: string } | null>(
+    null,
+  );
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const activeProjectIndex = Math.min(activeIndex, group.projects.length - 1);
   const project: PortProject =
@@ -110,12 +206,26 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     });
     return [...buckets.entries()];
   }, [group.projects, t]);
+  // A handful of projects fit as compact tabs; more than that (or more than
+  // three original platforms) would overflow the header, so the grouped select
+  // takes over.
+  const useProjectTabs =
+    group.projects.length <= 6 && projectOptions.length <= 3;
   const renderProjectOption = (item: PortProject, index: number) => (
     <option key={item.id} value={index}>
       {item.portName}
       {item.status ? ` · ${item.status}` : ""}
     </option>
   );
+  const rememberIndex = (index: number) => {
+    const picked = group.projects[index];
+    if (picked) rememberProject(group.key, picked.id);
+  };
+  const selectProject = (index: number) => {
+    const next = Math.max(0, Math.min(index, group.projects.length - 1));
+    setActiveIndex(next);
+    rememberIndex(next);
+  };
   const cover = usePortCover(group.game, {
     initialUrl: project.imageUrl ?? group.primary.imageUrl ?? null,
   });
@@ -128,6 +238,9 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     null;
   const repoStars = repo?.stars ?? project.stars;
   const aboutText = project.notes || repo?.description || "";
+  const readmeDiagnostics =
+    readmeErrorRaw?.id === project.id ? readmeErrorRaw.raw : null;
+  const readmeFailed = readmeDiagnostics !== null;
   // The README tab owns its own skeleton/error state; nothing README-shaped is
   // requested until the tab is opened.
   const readmeLoading =
@@ -135,13 +248,23 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     !!repoUrl &&
     (readmeLoadingId === project.id || readme === null);
 
-  // Opening another group (same mounted modal) starts on its first project.
+  // Opening another group (same mounted modal) starts on the project the user
+  // read last for that game, when it is still part of the catalog.
+  //
+  // Keyed on the group only: a background sync rebuilds `group.projects` on
+  // every catalog event, and depending on that identity would reset the tab,
+  // preview and selection while the user is reading. `activeProjectIndex` is
+  // clamped against the current list, so a project disappearing is safe.
   useEffect(() => {
-    setActiveIndex(0);
+    const remembered = rememberedProjectIndex(group.key, group.projects);
+    setActiveIndex(remembered >= 0 ? remembered : 0);
     setTab("overview");
+    setPreview(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group.key]);
 
-  // Scroll lock + focus restore, matching the edit modal's behavior.
+  // Scroll lock + focus restore. The modal is portaled and only locks body
+  // overflow; closing restores focus without scrolling the page underneath.
   useEffect(() => {
     const restoreFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
@@ -158,18 +281,27 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        // The preview is a layer inside the modal: Escape closes that layer
+        // first, then a second Escape closes the modal.
+        if (preview) setPreview(null);
+        else onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, preview]);
+
+  // A preview belongs to the project whose link opened it; switching ports must
+  // not leave the previous repository framed over the new one.
+  useEffect(() => {
+    setPreview(null);
+  }, [project.id]);
 
   // Repository facts for the overview card. Cheap (the main process caches it
   // on disk for hours) and never required for the first paint.
   useEffect(() => {
     if (!repoUrl) return;
-    const cached = repoMetaCache.get(project.id);
+    const cached = cacheRead(repoMetaCache, project.id);
     if (cached !== undefined) {
       setRepoMetaState({ id: project.id, meta: cached });
       return;
@@ -178,11 +310,11 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     invoke<PortRepoMeta | null>("get_port_repo", { url: repoUrl })
       .then((result) => {
         const meta = result ?? null;
-        repoMetaCache.set(project.id, meta);
+        cacheWrite(repoMetaCache, project.id, meta, REPO_META_CACHE_LIMIT);
         if (mounted) setRepoMetaState({ id: project.id, meta });
       })
       .catch(() => {
-        repoMetaCache.set(project.id, null);
+        cacheWrite(repoMetaCache, project.id, null, REPO_META_CACHE_LIMIT);
         if (mounted) setRepoMetaState({ id: project.id, meta: null });
       });
     return () => {
@@ -191,6 +323,7 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
   }, [project.id, repoUrl]);
 
   // The README is fetched only once its tab is opened, then cached per project.
+  // `readmeNonce` is the explicit retry switch.
   useEffect(() => {
     if (tab !== "readme") return;
     if (!repoUrl) {
@@ -203,12 +336,14 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
           error: t("ports.readme.noRepo"),
         },
       });
+      setReadmeErrorRaw(null);
       setReadmeLoadingId(null);
       return;
     }
-    const cached = readmeCache.get(project.id);
+    const cached = cacheRead(readmeCache, project.id);
     if (cached) {
       setReadmeState({ id: project.id, data: cached });
+      setReadmeErrorRaw(null);
       setReadmeLoadingId(null);
       return;
     }
@@ -216,20 +351,26 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     setReadmeLoadingId(project.id);
     invoke<PortReadme>("get_port_readme", { url: repoUrl })
       .then((result) => {
-        readmeCache.set(project.id, result);
-        if (mounted) setReadmeState({ id: project.id, data: result });
+        cacheWrite(readmeCache, project.id, result, README_CACHE_LIMIT);
+        if (mounted) {
+          setReadmeState({ id: project.id, data: result });
+          setReadmeErrorRaw(null);
+        }
       })
       .catch((error) => {
         if (mounted) {
+          // The raw rejection is only kept for the "Copy diagnostics" button;
+          // the panel itself never shows engine strings to the user.
           setReadmeState({
             id: project.id,
             data: {
               markdown: "",
               sourceUrl: repoUrl,
               repo: null,
-              error: String(error),
+              error: t("ports.readme.errorHint"),
             },
           });
+          setReadmeErrorRaw({ id: project.id, raw: describeError(error) });
         }
       })
       .finally(() => {
@@ -238,10 +379,25 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
     return () => {
       mounted = false;
     };
-  }, [tab, project.id, repoUrl, t]);
+  }, [tab, project.id, repoUrl, t, readmeNonce]);
 
   const open = (url: string) => {
     void openUrl(url);
+  };
+
+  const openPreview = (label: string, url: string) => {
+    setPreview({ label, url });
+  };
+
+  const retryReadme = () => {
+    readmeCache.delete(project.id);
+    setReadmeState(null);
+    setReadmeErrorRaw(null);
+    setReadmeNonce((value) => value + 1);
+  };
+
+  const copyDiagnostics = () => {
+    if (readmeDiagnostics) void copyText(readmeDiagnostics);
   };
 
   const copy = async () => {
@@ -350,30 +506,143 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
                 </span>
               ) : null}
             </div>
+
             {group.projects.length > 1 ? (
-              <label className="ports-modal__project-select">
-                <span>{t("ports.projectTabs")}</span>
-                <select
-                  value={String(activeProjectIndex)}
-                  onChange={(event) => setActiveIndex(Number(event.target.value))}
+              <div className="ports-modal__switcher">
+                <div className="ports-modal__switcher-head">
+                  <span className="ports-modal__switcher-label">
+                    {t("ports.projectTabs")}
+                  </span>
+                  <div className="ports-modal__project-nav">
+                    <button
+                      type="button"
+                      className="ports-modal__nav-btn"
+                      onClick={() => selectProject(activeProjectIndex - 1)}
+                      disabled={activeProjectIndex <= 0}
+                      aria-label={t("ports.prevProject")}
+                      title={t("ports.prevProject")}
+                    >
+                      <ChevronLeft size={14} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="ports-modal__nav-btn"
+                      onClick={() => selectProject(activeProjectIndex + 1)}
+                      disabled={activeProjectIndex >= group.projects.length - 1}
+                      aria-label={t("ports.nextProject")}
+                      title={t("ports.nextProject")}
+                    >
+                      <ChevronRight size={14} aria-hidden />
+                    </button>
+                  </div>
+                </div>
+
+                {useProjectTabs ? (
+                  <div
+                    className="ports-modal__project-tabs"
+                    role="group"
+                    aria-label={t("ports.projectTabs")}
+                  >
+                    {projectOptions.map(([platform, items]) => (
+                      <div key={platform} className="ports-modal__project-cluster">
+                        {projectOptions.length > 1 ? (
+                          <span className="ports-modal__project-platform">
+                            {platform}
+                            <span className="ports-modal__project-platform-count">
+                              {items.length}
+                            </span>
+                          </span>
+                        ) : null}
+                        <div className="ports-modal__project-tablist">
+                          {items.map(({ project: item, index }) => {
+                            const isActive = index === activeProjectIndex;
+                            const status =
+                              item.status || t("ports.status.unknown");
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                className="ports-modal__project-tab"
+                                aria-pressed={isActive}
+                                title={`${item.portName} · ${status}`}
+                                onClick={() => selectProject(index)}
+                              >
+                                <span className="ports-modal__project-tab-name">
+                                  {item.portName}
+                                </span>
+                                <span
+                                  className={`ports-modal__project-tab-status is-${statusTone(
+                                    item.status,
+                                  )}`}
+                                >
+                                  {status}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {/*
+                  The select stays in the tree as the compact fallback: it is
+                  the primary control for large groups, and CSS swaps the tabs
+                  for it on narrow screens where the strip would overflow.
+                */}
+                <label
+                  className={`ports-modal__project-select${
+                    useProjectTabs ? " is-compact-fallback" : ""
+                  }`}
                 >
-                  {group.originalPlatforms.length > 1
-                    ? projectOptions.map(([platform, items]) => (
-                        <optgroup key={platform} label={platform}>
-                          {items.map(({ project: item, index }) =>
-                            renderProjectOption(item, index),
-                          )}
-                        </optgroup>
-                      ))
-                    : group.projects.map((item, index) =>
-                        renderProjectOption(item, index),
-                      )}
-                </select>
-              </label>
+                  <span>{t("ports.projectTabs")}</span>
+                  <select
+                    value={String(activeProjectIndex)}
+                    onChange={(event) => selectProject(Number(event.target.value))}
+                  >
+                    {group.originalPlatforms.length > 1
+                      ? projectOptions.map(([platform, items]) => (
+                          <optgroup key={platform} label={platform}>
+                            {items.map(({ project: item, index }) =>
+                              renderProjectOption(item, index),
+                            )}
+                          </optgroup>
+                        ))
+                      : group.projects.map((item, index) =>
+                          renderProjectOption(item, index),
+                        )}
+                  </select>
+                </label>
+              </div>
             ) : null}
           </div>
 
           <div className="ports-modal__head-actions">
+            {onNavigate ? (
+              <div className="ports-modal__game-nav">
+                <button
+                  type="button"
+                  className="ports-modal__icon-btn"
+                  onClick={() => onNavigate(-1)}
+                  disabled={canNavigate ? !canNavigate.prev : false}
+                  aria-label={t("ports.prevGame")}
+                  title={t("ports.prevGame")}
+                >
+                  <ChevronLeft size={18} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="ports-modal__icon-btn"
+                  onClick={() => onNavigate(1)}
+                  disabled={canNavigate ? !canNavigate.next : false}
+                  aria-label={t("ports.nextGame")}
+                  title={t("ports.nextGame")}
+                >
+                  <ChevronRight size={18} aria-hidden />
+                </button>
+              </div>
+            ) : null}
             {repoLink ? (
               <Button
                 variant="primary"
@@ -503,16 +772,38 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
                     <div>
                       <strong>{t("ports.readme.unavailable")}</strong>
                       <p>{readme?.error ?? t("ports.readme.noRepo")}</p>
-                      {repoLink ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          leftIcon={<RepoMark kind={repoLink.kind} width={13} height={13} />}
-                          onClick={() => open(repoLink.url)}
-                        >
-                          {t("ports.readme.openOnRepo")}
-                        </Button>
-                      ) : null}
+                      <div className="ports-modal__readme-actions">
+                        {repoLink ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<RepoMark kind={repoLink.kind} width={13} height={13} />}
+                            onClick={() => open(repoLink.url)}
+                          >
+                            {t("ports.readme.openOnRepo")}
+                          </Button>
+                        ) : null}
+                        {readmeFailed ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<RefreshCw size={13} />}
+                            onClick={retryReadme}
+                          >
+                            {t("ports.retry")}
+                          </Button>
+                        ) : null}
+                        {readmeFailed ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<Copy size={13} />}
+                            onClick={copyDiagnostics}
+                          >
+                            {t("ports.error.copyDetails")}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -549,21 +840,35 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
                 <h3>{t("ports.links.title")}</h3>
                 <div className="ports-modal__links">
                   {project.links.map((link) => (
-                    <button
-                      key={`${link.url}-${link.label}`}
-                      type="button"
-                      className="ports-link-row"
-                      onClick={() => open(link.url)}
-                    >
-                      <span className="ports-link-row__icon">
-                        <RepoMark kind={link.kind} width={15} height={15} />
-                      </span>
-                      <span className="ports-link-row__text">
-                        <span className="ports-link-row__label">{link.label}</span>
-                        <span className="ports-link-row__host">{linkHost(link.url)}</span>
-                      </span>
-                      <ArrowUpRight size={14} className="ports-link-row__arrow" />
-                    </button>
+                    <div key={`${link.url}-${link.label}`} className="ports-link-item">
+                      <button
+                        type="button"
+                        className="ports-link-row"
+                        onClick={() => openPreview(link.label, link.url)}
+                        title={t("ports.openInApp")}
+                      >
+                        <span className="ports-link-row__icon">
+                          <RepoMark kind={link.kind} width={15} height={15} />
+                        </span>
+                        <span className="ports-link-row__text">
+                          <span className="ports-link-row__label">{link.label}</span>
+                          <span className="ports-link-row__host">{linkHost(link.url)}</span>
+                        </span>
+                        <ArrowUpRight size={14} className="ports-link-row__arrow" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        className="ports-link-item__external"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          open(link.url);
+                        }}
+                        aria-label={t("ports.openInBrowser")}
+                        title={t("ports.openInBrowser")}
+                      >
+                        <ExternalLink size={13} aria-hidden />
+                      </button>
+                    </div>
                   ))}
                 </div>
               </section>
@@ -582,21 +887,35 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
                       },
                     ]
                 ).map((source) => (
-                  <button
-                    key={`${source.id}-${source.url}`}
-                    type="button"
-                    className="ports-link-row"
-                    onClick={() => open(source.url)}
-                  >
-                    <span className="ports-link-row__icon">
-                      <Layers size={15} />
-                    </span>
-                    <span className="ports-link-row__text">
-                      <span className="ports-link-row__label">{source.name}</span>
-                      <span className="ports-link-row__host">{linkHost(source.url)}</span>
-                    </span>
-                    <ArrowUpRight size={14} className="ports-link-row__arrow" />
-                  </button>
+                  <div key={`${source.id}-${source.url}`} className="ports-link-item">
+                    <button
+                      type="button"
+                      className="ports-link-row"
+                      onClick={() => openPreview(source.name, source.url)}
+                      title={t("ports.openInApp")}
+                    >
+                      <span className="ports-link-row__icon">
+                        <Layers size={15} />
+                      </span>
+                      <span className="ports-link-row__text">
+                        <span className="ports-link-row__label">{source.name}</span>
+                        <span className="ports-link-row__host">{linkHost(source.url)}</span>
+                      </span>
+                      <ArrowUpRight size={14} className="ports-link-row__arrow" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="ports-link-item__external"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        open(source.url);
+                      }}
+                      aria-label={t("ports.openInBrowser")}
+                      title={t("ports.openInBrowser")}
+                    >
+                      <ExternalLink size={13} aria-hidden />
+                    </button>
+                  </div>
                 ))}
               </div>
             </section>
@@ -616,13 +935,30 @@ export default function PortDetailModal({ group, onClose }: PortDetailModalProps
                   variant="ghost"
                   size="sm"
                   leftIcon={<Globe size={14} />}
-                  onClick={() => open(project.wikiUrl as string)}
+                  onClick={() =>
+                    openPreview(t("ports.openWiki"), project.wikiUrl as string)
+                  }
                 >
                   {t("ports.openWiki")}
                 </Button>
               ) : null}
             </div>
           </aside>
+
+          {preview ? (
+            <div
+              className={`ports-modal__preview${
+                tab === "overview" ? "" : " is-hidden"
+              }`}
+            >
+              <PortLinkPreview
+                url={preview.url}
+                label={preview.label}
+                visible={tab === "overview"}
+                onClose={() => setPreview(null)}
+              />
+            </div>
+          ) : null}
         </div>
 
         <footer className="ports-modal__foot">
