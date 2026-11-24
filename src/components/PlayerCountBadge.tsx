@@ -1,5 +1,9 @@
-import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import {
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { ChevronRight, Eye } from "lucide-react";
 import useSteamPlayerCount from "../hooks/useSteamPlayerCount";
 import PlayerCountModal from "./PlayerCountModal";
 import { useLanguage } from "../context/LanguageContext";
@@ -26,8 +30,15 @@ import { formatCompactPlayerCount } from "../utils/playerCount";
  */
 
 export interface PlayerCountBadgeProps {
-  /** Steam appid. When undefined the badge is hidden. */
+  /** Steam appid. When undefined the badge is hidden unless `igdbId` is set. */
   appId?: number;
+  /**
+   * IGDB id for games Steam cannot describe (Battle.net, Epic, standalone).
+   * A game without an appid gets a compact "Community" trigger that opens the
+   * same modal on its Community tab — viewers and estimates only, never a
+   * player count, because no trustworthy live number exists for these titles.
+   */
+  igdbId?: number;
   /** Extra className merged onto the root pill element for per-surface
    *  positioning (e.g. "hero-player-count" for absolute top-right). */
   className?: string;
@@ -39,6 +50,7 @@ export interface PlayerCountBadgeProps {
 
 export default function PlayerCountBadge({
   appId,
+  igdbId,
   className = "",
   gameName,
   interactive = true,
@@ -47,7 +59,60 @@ export default function PlayerCountBadge({
   const { t, language } = useLanguage();
   const [open, setOpen] = useState(false);
 
-  if (!appId || count === null || count <= 0) return null;
+  if (!appId) {
+    if (!igdbId || !interactive) return null;
+    const toggleCommunity = (
+      event: ReactMouseEvent | ReactKeyboardEvent
+    ) => {
+      event.stopPropagation();
+      setOpen((current) => !current);
+    };
+    return (
+      <>
+        <div
+          className={[
+            "steam-player-count",
+            "steam-player-count--clickable",
+            "steam-player-count--community",
+            className,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          title={t("community.triggerTitle")}
+          role="button"
+          tabIndex={0}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={t("community.triggerTitle")}
+          onClick={toggleCommunity}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggleCommunity(event);
+            }
+          }}
+        >
+          <Eye size={13} aria-hidden="true" />
+          <span className="steam-player-count-text">{t("community.trigger")}</span>
+          <ChevronRight
+            size={12}
+            className="steam-player-count-chevron"
+            aria-hidden="true"
+          />
+        </div>
+
+        {open && (
+          <PlayerCountModal
+            igdbId={igdbId}
+            gameName={gameName}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  if (count === null || count <= 0) return null;
 
   const formatted = count.toLocaleString(language);
   const toggle = () => setOpen((current) => !current);
@@ -127,6 +192,7 @@ export default function PlayerCountBadge({
       {interactive && open && (
         <PlayerCountModal
           appId={appId}
+          igdbId={igdbId}
           gameName={gameName}
           currentCount={count}
           onClose={() => setOpen(false)}

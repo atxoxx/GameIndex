@@ -25,6 +25,7 @@ import { artworkAssetUrl, deleteGameArtwork, downloadArtwork, downloadImageAsDat
 import { fetchGamepassCatalog, fetchGamePricesBatch, fetchGiveaways, fetchIsthereanydealDeals } from "../features/metadata/deals";
 import { fetchIgdbPlatforms, fetchIgdbStoreGames, fetchSpotlightGames } from "../features/metadata/igdb";
 import { fetchSteamGenresAndTags, fetchGameReviews, getSteamGameStats, getSteamPlayerCount, getSteamPlayerHistory } from "../features/metadata/steam";
+import { getMmoEstimate, getTwitchViewers } from "../features/metadata/community";
 import { fetchTimeToBeat } from "../features/metadata/hltb";
 import {
   readMediaFile,
@@ -74,6 +75,9 @@ export const metadataCommands: Record<string, CommandHandler> = {
   get_steam_player_count: (args) => getSteamPlayerCount(num(args, "appId") ?? 0),
   get_steam_player_history: (args) =>
     getSteamPlayerHistory(num(args, "appId") ?? 0, num(args, "rangeDays") ?? 0),
+  get_twitch_viewers: (args) =>
+    getTwitchViewers(num(args, "igdbId") ?? null, str(args, "gameName") ?? null),
+  get_mmo_estimate: (args) => getMmoEstimate(str(args, "gameName") ?? ""),
   get_steam_game_stats: (args) => getSteamGameStats(num(args, "appId") ?? 0),
   get_steam_tags: (args) => fetchSteamGenresAndTags(num(args, "appId") ?? 0),
   fetch_game_reviews: (args) =>

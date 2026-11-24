@@ -229,7 +229,14 @@ async function fetchToken(): Promise<CachedToken> {
   }
 }
 
-async function getToken(): Promise<string> {
+/**
+ * App access token from the Twitch client-credentials grant.
+ *
+ * IGDB and Helix share it: IGDB lives on api.igdb.com, viewer counts on
+ * api.twitch.tv, and both accept the same app token. Exported so the
+ * community-stats provider does not fetch a second token.
+ */
+export async function getTwitchAppToken(): Promise<string> {
   const now = Date.now();
   if (tokenMemo && tokenMemo.expiresAt > now) return tokenMemo.token;
   const disk = cacheGet<CachedToken>("igdb", "token", 60 * 24 * 60 * 60_000);
@@ -259,7 +266,7 @@ async function igdbGate(): Promise<void> {
 
 async function igdbPost<T>(endpoint: string, body: string): Promise<T> {
   const { clientId } = requireIgdbCredentials();
-  const token = await getToken();
+  const token = await getTwitchAppToken();
   await igdbGate();
   return httpJson<T>(`${API}/${endpoint}`, {
     method: "POST",

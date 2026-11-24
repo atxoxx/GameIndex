@@ -622,4 +622,10 @@ export const TTL = {
   launchbox: 24 * 60 * 60_000,
   /** ProtonDB summaries. */
   protondb: 12 * 60 * 60_000,
+  /** Live Twitch viewers for one category (Helix allows generous polling). */
+  twitchViewers: 2 * 60_000,
+  /** MMO Stats daily estimates — one row per day, site caches for an hour. */
+  mmoEstimate: 6 * 60 * 60_000,
+  /** Retry window after a transient MMO Stats failure (not an abstention). */
+  mmoEstimateMiss: 30 * 60_000,
 } as const;

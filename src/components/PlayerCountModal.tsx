@@ -14,7 +14,9 @@ import {
   ArrowUpRight,
   ChevronRight,
   Copy,
+  Eye,
   RefreshCw,
+  Users,
   X,
 } from "lucide-react";
 import { SubTabs, type SubTabItem } from "./ui/SubTabs";
@@ -33,6 +35,10 @@ import {
   refreshSteamPlayerCount,
   useSteamPlayerCountInfo,
 } from "../hooks/useSteamPlayerCount";
+import {
+  useCommunityStats,
+  type CommunityStatsResult,
+} from "../hooks/useCommunityStats";
 import {
   formatCompactPlayerCount,
   formatPlayerAxisLabel,
@@ -80,7 +86,7 @@ import "./player-count-modal.css";
  *    work instead of a timer.
  */
 
-type TabId = "overview" | "activity";
+type TabId = "overview" | "activity" | "community";
 
 const ACTIVITY_RANGES: PlayerHistoryRange[] = [7, 30, 90, 180, 0];
 
@@ -91,12 +97,15 @@ const STEAM_GLYPH =
   "M12 2a10 10 0 0 0-10 10c0 4.7 3.25 8.65 7.66 9.7l2.84-4.14a2.98 2.98 0 0 1-.5-.06l-3.23-1.32a3.02 3.02 0 0 1-1.77-2.78c0-1.66 1.34-3 3-3 .76 0 1.45.28 1.99.75l3.24-1.32c.1-.8.5-1.5 1.12-2.02A4.5 4.5 0 0 1 21 12.5a4.5 4.5 0 0 1-4.5 4.5c-.75 0-1.46-.19-2.08-.52l-2.42 3.52c4.4-.38 7.84-4.08 7.84-8.6A10 10 0 0 0 12 2zm4.5 8a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z";
 
 export interface PlayerCountModalProps {
-  appId: number;
+  /** Steam appid. Absent for launcher-only games (Battle.net, Epic, …). */
+  appId?: number;
+  /** IGDB id — resolves the exact Twitch category for community stats. */
+  igdbId?: number;
   /** Local game title, so the header never flashes a placeholder. */
   gameName?: string;
   /** Count captured by the badge at click time, so the header never
    *  renders an empty frame before the shared store settles. */
-  currentCount: number;
+  currentCount?: number;
   onClose: () => void;
 }
 
@@ -303,10 +312,157 @@ function ActivitySection({
   );
 }
 
+function CommunitySection({ stats }: { stats: CommunityStatsResult }) {
+  const { t, language } = useLanguage();
+  const { twitch, mmo, isLoading, twitchError, mmoError } = stats;
+  const hasAny = twitch !== null || mmo !== null;
+  const twitchUrl = twitch?.directoryUrl ?? "https://www.twitch.tv/directory";
+  const mmoAsOf = mmo
+    ? formatPlayerSampleTime(Date.parse(`${mmo.asOf}T12:00:00Z`), language, {
+        withYear: true,
+      }) ?? mmo.asOf
+    : null;
+  const confidenceKey =
+    mmo?.confidence === "HIGH"
+      ? "community.confidenceHigh"
+      : mmo?.confidence === "MEDIUM"
+        ? "community.confidenceMedium"
+        : mmo?.confidence === "LOW"
+          ? "community.confidenceLow"
+          : null;
+
+  return (
+    <div
+      className="pc-community"
+      role="tabpanel"
+      aria-label={t("community.tab")}
+    >
+      <p className="pc-community__intro">{t("community.intro")}</p>
+
+      {isLoading && !hasAny ? <Skeleton shape="rect" height="132px" /> : null}
+
+      {twitch ? (
+        <section className="pc-card">
+          <header className="pc-card__head">
+            <span className="pc-card__title">
+              <Eye size={13} aria-hidden="true" />
+              {t("community.twitchTitle")}
+            </span>
+            {twitch.viewers > 0 ? (
+              <span className="pc-card__live">
+                <span className="pc-live-dot" aria-hidden="true" />
+                {t("community.live")}
+              </span>
+            ) : null}
+          </header>
+
+          {twitch.viewers > 0 ? (
+            <>
+              <div className="pc-card__value">
+                {twitch.exact ? "" : "~"}
+                {formatCompactPlayerCount(twitch.viewers)}
+              </div>
+              <p className="pc-card__meta">
+                {t("community.twitchChannels", { count: twitch.streams })}
+                {!twitch.exact ? (
+                  <>
+                    <span className="pc-sep">·</span>
+                    {t("community.twitchLowerBound")}
+                  </>
+                ) : null}
+              </p>
+            </>
+          ) : (
+            <p className="pc-muted-line">{t("community.twitchNone")}</p>
+          )}
+
+          <p className="pc-card__note">{t("community.twitchNote")}</p>
+          {twitchError ? (
+            <p className="pc-muted-line">{t("community.twitchError")}</p>
+          ) : null}
+          <a
+            className="pc-link"
+            href={twitchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("community.twitchOpen")}
+            <ChevronRight size={13} aria-hidden="true" />
+          </a>
+        </section>
+      ) : null}
+
+      {mmo ? (
+        <section className="pc-card">
+          <header className="pc-card__head">
+            <span className="pc-card__title">
+              <Users size={13} aria-hidden="true" />
+              {t("community.mmoTitle")}
+            </span>
+            <Badge>{t("community.estimateBadge")}</Badge>
+          </header>
+
+          <div className="pc-card__value">
+            ~{formatCompactPlayerCount(mmo.players)}
+            <span className="pc-card__suffix"> {t("community.perDay")}</span>
+          </div>
+
+          {mmo.low !== null && mmo.high !== null ? (
+            <p className="pc-card__meta">
+              {t("community.mmoRange", {
+                low: formatCompactPlayerCount(mmo.low),
+                high: formatCompactPlayerCount(mmo.high),
+              })}
+              {confidenceKey ? (
+                <>
+                  <span className="pc-sep">·</span>
+                  {t(confidenceKey)}
+                </>
+              ) : null}
+              {mmoAsOf ? (
+                <>
+                  <span className="pc-sep">·</span>
+                  {t("community.mmoAsOf", { date: mmoAsOf })}
+                </>
+              ) : null}
+            </p>
+          ) : null}
+
+          <p className="pc-card__note">{t("community.mmoNote")}</p>
+          {mmo.stale ? (
+            <p className="pc-muted-line">{t("community.mmoStale")}</p>
+          ) : null}
+          <a
+            className="pc-link"
+            href={mmo.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("community.mmoSource")}
+            <ChevronRight size={13} aria-hidden="true" />
+          </a>
+        </section>
+      ) : null}
+
+      {!isLoading && !hasAny ? (
+        <div className="pc-community__empty">
+          <p className="pc-muted-line">
+            {twitchError ? t("community.twitchError") : t("community.twitchEmpty")}
+          </p>
+          <p className="pc-muted-line">
+            {mmoError ? t("community.mmoError") : t("community.mmoEmpty")}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function PlayerCountModal({
   appId,
+  igdbId,
   gameName,
-  currentCount,
+  currentCount = 0,
   onClose,
 }: PlayerCountModalProps) {
   const { t, language } = useLanguage();
@@ -320,7 +476,8 @@ export default function PlayerCountModal({
   const live = useSteamPlayerCountInfo(appId);
   const spark = useSteamPlayerHistory(appId, 7);
   const { refresh: refreshSpark } = spark;
-  const [tab, setTab] = useState<TabId>("overview");
+  const community = useCommunityStats({ igdbId, gameName, enabled: true });
+  const [tab, setTab] = useState<TabId>(appId ? "overview" : "community");
   const [activityRange, setActivityRange] = useState<PlayerHistoryRange>(7);
   const activity = useSteamPlayerHistory(
     appId,
@@ -332,7 +489,7 @@ export default function PlayerCountModal({
   const [refreshing, setRefreshing] = useState(false);
 
   const liveCount = live.count ?? currentCount;
-  const title = gameName?.trim() || t("steamPlayer.modalTitle");
+  const title = gameName?.trim() || (appId ? t("steamPlayer.modalTitle") : t("community.title"));
 
   const rangeShort = t("steamPlayer.rangeDaysShort", { days: 7 });
   const trend = spark.data
@@ -425,13 +582,33 @@ export default function PlayerCountModal({
         refreshSteamPlayerCount(appId),
         refreshSpark(),
         tab === "activity" ? refreshActivity() : Promise.resolve(),
+        community.refresh(),
       ]);
     } finally {
       setRefreshing(false);
     }
-  }, [appId, refreshSpark, refreshActivity, tab]);
+  }, [appId, refreshSpark, refreshActivity, tab, community]);
 
   const summary = useMemo(() => {
+    if (!appId) {
+      const lines = [title];
+      if (community.twitch && community.twitch.viewers > 0) {
+        lines.push(
+          `${t("community.twitchTitle")}: ${formatCompactPlayerCount(
+            community.twitch.viewers
+          )}`
+        );
+      }
+      if (community.mmo) {
+        lines.push(
+          `${t("community.mmoTitle")}: ~${formatCompactPlayerCount(
+            community.mmo.players
+          )} ${t("community.perDay")}`
+        );
+      }
+      lines.push(t("community.sourceSummary"));
+      return lines.join("\n");
+    }
     const lines = [
       title,
       `${t("steamPlayer.currentPlayers")}: ${liveCount.toLocaleString(language)}`,
@@ -452,7 +629,7 @@ export default function PlayerCountModal({
     return lines.join("\n");
   }, [
     title, liveCount, language, spark.data, rangeShort, peakWhen,
-    allTimeWhen, t,
+    allTimeWhen, t, appId, community.twitch, community.mmo,
   ]);
 
   const handleCopy = useCallback(async () => {
@@ -464,8 +641,13 @@ export default function PlayerCountModal({
   }, [summary, showToast, t]);
 
   const tabs: SubTabItem<TabId>[] = [
-    { id: "overview", label: t("steamPlayer.tabOverview") },
-    { id: "activity", label: t("steamPlayer.tabActivity") },
+    ...(appId
+      ? [
+          { id: "overview" as const, label: t("steamPlayer.tabOverview") },
+          { id: "activity" as const, label: t("steamPlayer.tabActivity") },
+        ]
+      : []),
+    { id: "community", label: t("community.tab") },
   ];
 
   return createPortal(
@@ -484,21 +666,33 @@ export default function PlayerCountModal({
       >
         <header className="modal-header pc-modal-header">
           <div className="modal-header-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-              <path d={STEAM_GLYPH} />
-            </svg>
+            {appId ? (
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <path d={STEAM_GLYPH} />
+              </svg>
+            ) : (
+              <Eye size={18} />
+            )}
           </div>
 
           <div className="modal-header-text">
             <h2 id={titleId} className="modal-title">
               {title}
             </h2>
-            <p className="modal-subtitle">{t("steamPlayer.modalSubtitle")}</p>
+            <p className="modal-subtitle">
+              {appId ? t("steamPlayer.modalSubtitle") : t("community.subtitle")}
+            </p>
             <div className="pc-badges">
-              <Badge>{t("steamPlayer.appIdBadge", { appId })}</Badge>
+              {appId ? (
+                <Badge>{t("steamPlayer.appIdBadge", { appId })}</Badge>
+              ) : community.twitch?.gameName ? (
+                <Badge>{community.twitch.gameName}</Badge>
+              ) : null}
               <span className="pc-freshness">
                 <span className="pc-freshness__dot" aria-hidden="true" />
-                <FreshnessLabel updatedAt={live.updatedAt} />
+                <FreshnessLabel
+                  updatedAt={appId ? live.updatedAt : community.updatedAt}
+                />
               </span>
             </div>
           </div>
@@ -540,7 +734,9 @@ export default function PlayerCountModal({
           />
 
           <div className="pc-modal-content">
-            {tab === "overview" ? (
+            {tab === "community" ? (
+              <CommunitySection stats={community} />
+            ) : tab === "overview" ? (
               <div
                 className="pc-overview"
                 role="tabpanel"
@@ -668,30 +864,55 @@ export default function PlayerCountModal({
               {t("steamPlayer.copySummary")}
             </Button>
             <nav className="pc-links" aria-label={t("steamPlayer.externalLinksAria")}>
-              <a
-                href={`https://store.steampowered.com/app/${appId}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={t("steamPlayer.openSteamStore")}
-              >
-                {t("steamPlayer.steam")}
-              </a>
-              <a
-                href={`https://steamcommunity.com/app/${appId}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={t("steamPlayer.openCommunityHub")}
-              >
-                {t("steamPlayer.communityHub")}
-              </a>
-              <a
-                href={`https://steamdb.info/app/${appId}/charts/`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={t("steamPlayer.openSteamDbCharts")}
-              >
-                {t("steamPlayer.steamDb")}
-              </a>
+              {appId ? (
+                <>
+                  <a
+                    href={`https://store.steampowered.com/app/${appId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={t("steamPlayer.openSteamStore")}
+                  >
+                    {t("steamPlayer.steam")}
+                  </a>
+                  <a
+                    href={`https://steamcommunity.com/app/${appId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={t("steamPlayer.openCommunityHub")}
+                  >
+                    {t("steamPlayer.communityHub")}
+                  </a>
+                  <a
+                    href={`https://steamdb.info/app/${appId}/charts/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={t("steamPlayer.openSteamDbCharts")}
+                  >
+                    {t("steamPlayer.steamDb")}
+                  </a>
+                </>
+              ) : (
+                <>
+                  {community.twitch ? (
+                    <a
+                      href={community.twitch.directoryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t("community.twitchOpen")}
+                    </a>
+                  ) : null}
+                  {community.mmo ? (
+                    <a
+                      href={community.mmo.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t("community.mmoOpen")}
+                    </a>
+                  ) : null}
+                </>
+              )}
             </nav>
           </div>
         </footer>

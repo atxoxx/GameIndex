@@ -578,12 +578,13 @@ export default function GameHero({
           onClick={canInteract ? () => onTabChange!("reviews") : undefined}
         />
       )}
-      {steamAppId != null && (
+      {(steamAppId != null || game?.igdbId != null) && (
         <HeroStat
           icon={<IconUsers size={13} />}
           value={
             <PlayerCountBadge
-              appId={steamAppId}
+              appId={steamAppId ?? undefined}
+              igdbId={game?.igdbId ?? undefined}
               gameName={game ? gameDisplayName(game) : undefined}
             />
           }

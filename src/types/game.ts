@@ -1535,6 +1535,68 @@ export interface SteamPlayerHistory {
   downsampled: boolean;
 }
 
+// ─── Community stats (non-Steam audience signals) ─────────────────────────────
+
+/**
+ * Live Twitch viewership for a game's Twitch category, returned by
+ * `get_twitch_viewers`.
+ *
+ * This is an **attention proxy**, not a player count: people watching a
+ * stream are not necessarily playing, and players who do not watch Twitch
+ * are invisible. The UI must therefore always label it "Twitch viewers" and
+ * never merge it into a "players" figure.
+ */
+export interface TwitchViewerCount {
+  /** Twitch category id, or `null` when no category could be resolved. */
+  gameId: string | null;
+  /** Twitch category display name, when resolved. */
+  gameName: string | null;
+  /** Sum of `viewer_count` across the sampled live streams. */
+  viewers: number;
+  /** Number of live streams that were summed. */
+  streams: number;
+  /**
+   * `false` when the stream list was capped before the last page, which
+   * makes `viewers` a lower bound rather than the full category total.
+   */
+  exact: boolean;
+  /** Unix-ms timestamp of the fetch. */
+  asOf: number;
+  /** Twitch directory deep link for the category. */
+  directoryUrl: string;
+}
+
+/** Confidence band MMO Stats publishes with each daily estimate. */
+export type MmoEstimateConfidence = "LOW" | "MEDIUM" | "HIGH";
+
+/**
+ * MMO Stats daily-player estimate, returned by `get_mmo_estimate`.
+ *
+ * MMO Stats models **people who play on a typical day** — not concurrent
+ * players — and publishes a roughly 50% interval around the central value.
+ * `null` from the command means the site abstains ("No reliable estimate")
+ * or the title has no MMO Stats page; the UI must render nothing rather
+ * than a zero.
+ */
+export interface MmoPlayerEstimate {
+  /** MMO Stats page slug, e.g. `world-of-warcraft`. */
+  slug: string;
+  /** Day the estimate describes (`YYYY-MM-DD`). */
+  asOf: string;
+  /** Central daily-player estimate. */
+  players: number;
+  /** Low end of the published interval, when present. */
+  low: number | null;
+  /** High end of the published interval, when present. */
+  high: number | null;
+  /** Published confidence band, when present. */
+  confidence: MmoEstimateConfidence | null;
+  /** `true` when the row is older than the 7-day freshness window. */
+  stale: boolean;
+  /** MMO Stats game page the figure came from. */
+  sourceUrl: string;
+}
+
 // ─── View Density ──────────────────────────────────────────────────────────────
 
 /**

@@ -88,6 +88,7 @@ describe("PlayerCountBadge / PlayerCountModal", () => {
     expect(within(dialog).getByRole("heading", { name: "Counter-Strike 2" })).toBeInTheDocument();
     expect(within(dialog).getByText("Overview")).toBeInTheDocument();
     expect(within(dialog).getByText("Activity")).toBeInTheDocument();
+    expect(within(dialog).getByText("Community")).toBeInTheDocument();
     expect(within(dialog).getByText("42,318")).toBeInTheDocument();
     expect(within(dialog).getByText("Last 7 days")).toBeInTheDocument();
 
@@ -158,5 +159,98 @@ describe("PlayerCountBadge / PlayerCountModal", () => {
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows Twitch viewers and the MMO Stats estimate on the Community tab", async () => {
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case "get_steam_player_count":
+          return Promise.resolve(42_318);
+        case "get_steam_player_history":
+          return Promise.resolve(history);
+        case "get_twitch_viewers":
+          return Promise.resolve({
+            gameId: "21779",
+            gameName: "World of Warcraft",
+            viewers: 123_456,
+            streams: 210,
+            exact: true,
+            asOf: Date.now(),
+            directoryUrl: "https://www.twitch.tv/directory/category/world-of-warcraft",
+          });
+        case "get_mmo_estimate":
+          return Promise.resolve({
+            slug: "world-of-warcraft",
+            asOf: "2026-11-23",
+            players: 730_000,
+            low: 419_750,
+            high: 1_581_667,
+            confidence: "LOW",
+            stale: false,
+            sourceUrl: "https://mmostats.com/game/world-of-warcraft",
+          });
+        default:
+          return Promise.resolve(null);
+      }
+    });
+
+    const dialog = await openModal();
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Community" }));
+
+    expect(await within(dialog).findByText("Twitch viewers")).toBeInTheDocument();
+    expect(within(dialog).getByText("123.5K")).toBeInTheDocument();
+    expect(within(dialog).getByText("210 live channels")).toBeInTheDocument();
+    expect(within(dialog).getByText(/730K/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/419.8K–1.6M/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/low confidence/)).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("get_mmo_estimate", {
+      gameName: "Counter-Strike 2",
+    });
+  });
+
+  it("gives a non-Steam game a Community trigger that opens on community data", async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === "get_twitch_viewers") {
+        return Promise.resolve({
+          gameId: "21779",
+          gameName: "World of Warcraft",
+          viewers: 98_765,
+          streams: 180,
+          exact: true,
+          asOf: Date.now(),
+          directoryUrl: "https://www.twitch.tv/directory/category/world-of-warcraft",
+        });
+      }
+      if (command === "get_mmo_estimate") {
+        return Promise.resolve({
+          slug: "world-of-warcraft",
+          asOf: "2026-11-23",
+          players: 730_000,
+          low: 419_750,
+          high: 1_581_667,
+          confidence: "LOW",
+          stale: false,
+          sourceUrl: "https://mmostats.com/game/world-of-warcraft",
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    render(<PlayerCountBadge igdbId={115} gameName="World of Warcraft" />);
+    const trigger = await screen.findByRole("button", { name: /community stats/i });
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("tab", { name: "Overview" })).not.toBeInTheDocument();
+    expect(await within(dialog).findByText("Twitch viewers")).toBeInTheDocument();
+    expect(within(dialog).getByText("98.8K")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("get_twitch_viewers", {
+      igdbId: 115,
+      gameName: "World of Warcraft",
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      "get_steam_player_count",
+      expect.anything()
+    );
   });
 });

@@ -541,6 +541,115 @@
   }
 }
 
+/* ── Community signals ─────────────────────────────────────────────── */
+
+.pc-community {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.pc-community__intro {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-muted);
+}
+
+.pc-community__empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding: var(--space-lg);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-tertiary);
+}
+
+.pc-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+  padding: var(--space-lg);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-tertiary);
+}
+
+.pc-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-2xs);
+}
+
+.pc-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.pc-card__live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.pc-card__value {
+  font-family: var(--font-display);
+  font-size: var(--text-4xl);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.pc-card__suffix {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: normal;
+  color: var(--color-text-muted);
+}
+
+.pc-card__meta {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-secondary);
+}
+
+.pc-card__note {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--text-2xs);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-muted);
+}
+
+.pc-card .pc-link {
+  align-self: flex-start;
+  margin-top: var(--space-2xs);
+}
+
+.steam-player-count--community {
+  border-color: color-mix(in srgb, var(--color-accent) 38%, var(--color-border));
+  box-shadow:
+    var(--elevation-2),
+    0 0 10px color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pc-live-dot {
     animation: none;
