@@ -234,4 +234,30 @@ describe("Twitch provider", () => {
     const viewers = await getTwitchViewers(null, "The Witcher 3");
     expect(viewers).toMatchObject({ gameId: "2", viewers: 321 });
   });
+
+  it("maps CS2 to Twitch's Counter-Strike category", async () => {
+    httpJson.mockImplementation((url: string) => {
+      if (url.includes("/games?name=Counter-Strike%202")) {
+        return Promise.resolve({ data: [] });
+      }
+      if (url.includes("/games?name=Counter-Strike")) {
+        return Promise.resolve({
+          data: [{ id: "32399", name: "Counter-Strike" }],
+        });
+      }
+      return Promise.resolve({
+        data: [
+          { user_id: "a", viewer_count: 25_000 },
+          { user_id: "b", viewer_count: 21_958 },
+        ],
+      });
+    });
+
+    const viewers = await getTwitchViewers(null, "Counter-Strike 2");
+    expect(viewers).toMatchObject({
+      gameId: "32399",
+      gameName: "Counter-Strike",
+      viewers: 46_958,
+    });
+  });
 });

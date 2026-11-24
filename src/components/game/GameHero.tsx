@@ -82,6 +82,8 @@ interface GameHeroProps {
   tagline?: string;
   /** Resolved Steam app id for the "Players Now" stat. */
   steamAppId?: number | null;
+  /** IGDB id for store pages; the library variant derives it from `game`. */
+  igdbId?: number | null;
   /** Info-row meta fragments (Store). Library derives its own when omitted. */
   metaItems?: ReactNode[];
   /** Right-aligned action cluster (Store). Library uses <GameLaunchActions>. */
@@ -177,6 +179,7 @@ export default function GameHero({
   eyebrow,
   tagline,
   steamAppId: steamAppIdProp,
+  igdbId: igdbIdProp,
   metaItems,
   actions,
   friends: friendsProp,
@@ -203,7 +206,7 @@ export default function GameHero({
   );
   const rating = ratingProp ?? (game?.igdbRating || game?.criticRating) ?? null;
   /** Read once: the aliased `isGame` check narrows `game` inside JSX. */
-  const heroIgdbId = game?.igdbId ?? null;
+  const heroIgdbId = game?.igdbId ?? igdbIdProp ?? null;
 
   const [coverErrored, setCoverErrored] = useState(false);
   /** The cover URL failed but SteamGridDB art may still stand in. */
@@ -587,7 +590,7 @@ export default function GameHero({
             <PlayerCountBadge
               appId={steamAppId ?? undefined}
               igdbId={heroIgdbId ?? undefined}
-              gameName={game ? gameDisplayName(game) : undefined}
+              gameName={game ? gameDisplayName(game) : name || undefined}
             />
           }
         />

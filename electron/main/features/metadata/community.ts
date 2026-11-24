@@ -371,9 +371,22 @@ function twitchCategoryMatches(candidate: string, wanted: string): boolean {
 }
 
 /**
+ * Titles whose live streams sit in a differently named Twitch category.
+ * Counter-Strike 2 has no category of its own — Twitch kept "Counter-Strike"
+ * (id 32399), so the name lookup and search both miss without this.
+ */
+const TWITCH_CATEGORY_ALIASES: Record<string, string> = {
+  "counter strike 2": "Counter-Strike",
+  "counter strike global offensive": "Counter-Strike",
+  cs2: "Counter-Strike",
+  csgo: "Counter-Strike",
+};
+
+/**
  * Resolve a Twitch category. `igdb_id` is exact when available (Twitch owns
- * IGDB); otherwise name lookup and category search must pass the match test,
- * so a similar title can never inherit the wrong game's viewers.
+ * IGDB); otherwise name lookup, a known alias, then category search must pass
+ * the match test, so a similar title can never inherit the wrong game's
+ * viewers.
  */
 async function resolveTwitchGame(
   igdbId: number | null,
@@ -397,6 +410,17 @@ async function resolveTwitchGame(
     twitchCategoryMatches(candidate.name, gameName),
   );
   if (named?.id) return named;
+
+  const alias = TWITCH_CATEGORY_ALIASES[wanted];
+  if (alias) {
+    const byAlias = await twitchHelix<{ data?: TwitchGame[] }>(
+      `/games?name=${encodeURIComponent(alias)}`,
+    );
+    const aliased = byAlias.data?.find(
+      (candidate) => normalizeGameTitle(candidate.name) === normalizeGameTitle(alias),
+    );
+    if (aliased?.id) return aliased;
+  }
 
   const search = await twitchHelix<{ data?: TwitchGame[] }>(
     `/search/categories?query=${encodeURIComponent(gameName)}`,

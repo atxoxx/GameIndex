@@ -571,6 +571,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
             }
             accentSrc={data.images.cover ?? data.images.hero ?? data.images.banner ?? null}
             steamAppId={steamAppId ?? null}
+            igdbId={data.igdbId ?? null}
             eyebrow={t("gamePage.store")}
             tagline={data.storyline ?? undefined}
             rating={data.igdbRating || data.criticRating || null}
