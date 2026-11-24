@@ -152,6 +152,9 @@ export interface HttpOptions {
 
 const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 
+/** A response body exceeded the caller's streaming byte cap. */
+export class ResponseTooLargeError extends Error {}
+
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -311,7 +314,7 @@ async function readTextCappedInner(response: Response, maxBytes?: number): Promi
   const declared = Number(response.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body.cancel().catch(() => undefined);
-    throw new Error(`response too large (${declared} > ${maxBytes} bytes)`);
+    throw new ResponseTooLargeError(`response too large (${declared} > ${maxBytes} bytes)`);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -324,7 +327,7 @@ async function readTextCappedInner(response: Response, maxBytes?: number): Promi
     bytes += value.byteLength;
     if (bytes > maxBytes) {
       await reader.cancel().catch(() => undefined);
-      throw new Error(`response too large (> ${maxBytes} bytes)`);
+      throw new ResponseTooLargeError(`response too large (> ${maxBytes} bytes)`);
     }
     text += decoder.decode(value, { stream: true });
   }
@@ -377,7 +380,7 @@ async function readBufferCappedInner(response: Response, maxBytes?: number): Pro
     const declared = Number(response.headers.get("content-length") ?? "");
     if (Number.isFinite(declared) && declared > cap) {
       await response.body.cancel().catch(() => undefined);
-      throw new Error(`response too large (${declared} > ${cap} bytes)`);
+      throw new ResponseTooLargeError(`response too large (${declared} > ${cap} bytes)`);
     }
   }
   const reader = response.body.getReader();
@@ -390,7 +393,7 @@ async function readBufferCappedInner(response: Response, maxBytes?: number): Pro
     bytes += value.byteLength;
     if (cap !== undefined && bytes > cap) {
       await reader.cancel().catch(() => undefined);
-      throw new Error(`response too large (> ${cap} bytes)`);
+      throw new ResponseTooLargeError(`response too large (> ${cap} bytes)`);
     }
     chunks.push(Buffer.from(value));
   }

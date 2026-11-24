@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { emit } from "../../ipc";
-import { listGames } from "../../state/libraryStore";
+import { listStoreWatcherGames } from "../../state/libraryStore";
 import { epicManifestsDir, parseEpicItem } from "./epic";
 import { measureFolder, resolveExecutable } from "./exe";
 import { steamManifestPaths, steamManifestFor } from "./steam";
@@ -96,7 +96,7 @@ const previousKeys = new Set<string>();
 const missingReported = new Set<number>();
 
 function loadTargets(): Target[] {
-  return listGames().flatMap((game) => {
+  return listStoreWatcherGames().flatMap((game) => {
     const target: Target = {
       gameId: game.id,
       title: game.name,

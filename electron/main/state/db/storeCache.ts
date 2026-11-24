@@ -1,0 +1,201 @@
+/**
+ * Row-sized persistence for the Store catalogue cache.
+ *
+ * `storeCacheCodec.save` remains the full import/replacement path. Catalogue
+ * and detail fetches use these upserts so one new page does not rewrite every
+ * cached page (or every cached detail) in `store_cache.db`.
+ */
+import { openDb, prepare, withTransaction } from "./sqlite";
+
+export interface StoreCacheEntryWrite {
+  data: unknown;
+  fetchedAt: number;
+}
+
+export interface StoreCacheEvictions {
+  categories?: readonly string[];
+  details?: readonly string[];
+}
+
+export interface StoreCacheBatchWrite {
+  categories?: Readonly<Record<string, StoreCacheEntryWrite>>;
+  details?: Readonly<Record<string, StoreCacheEntryWrite>>;
+  evictions?: StoreCacheEvictions;
+}
+
+export interface StoreCacheBatchResult {
+  categories: number;
+  details: number;
+}
+
+function fetchedAt(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
+}
+
+function payload(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+/** Upsert one category page and atomically remove keys evicted by pruning. */
+export function upsertStoreCacheCategory(
+  category: string,
+  entry: StoreCacheEntryWrite,
+  evict: readonly string[] = [],
+): void {
+  const db = openDb("store_cache");
+  withTransaction(db, () => {
+    prepare(
+      "store_cache",
+      `INSERT INTO store_cache(category, page, payload_json, fetched_at) VALUES (?, 0, ?, ?)
+       ON CONFLICT(category, page) DO UPDATE SET
+         payload_json = excluded.payload_json,
+         fetched_at = excluded.fetched_at`,
+    ).run(category, payload(entry.data), fetchedAt(entry.fetchedAt));
+    const remove = prepare("store_cache", "DELETE FROM store_cache WHERE category = ? AND page = 0");
+    for (const key of evict) {
+      if (key !== category) remove.run(key);
+    }
+  });
+}
+
+/** Upsert one detail slug and atomically remove keys evicted by pruning. */
+export function upsertStoreCacheDetail(
+  slug: string,
+  entry: StoreCacheEntryWrite,
+  evict: readonly string[] = [],
+): void {
+  const db = openDb("store_cache");
+  withTransaction(db, () => {
+    prepare(
+      "store_cache",
+      `INSERT INTO store_detail(slug, payload_json, fetched_at) VALUES (?, ?, ?)
+       ON CONFLICT(slug) DO UPDATE SET
+         payload_json = excluded.payload_json,
+         fetched_at = excluded.fetched_at`,
+    ).run(slug, payload(entry.data), fetchedAt(entry.fetchedAt));
+    const remove = prepare("store_cache", "DELETE FROM store_detail WHERE slug = ?");
+    for (const key of evict) {
+      if (key !== slug) remove.run(key);
+    }
+  });
+}
+
+/** Upsert supplied category/detail rows and apply every eviction atomically. */
+export function patchStoreCacheEntries(patch: StoreCacheBatchWrite): StoreCacheBatchResult {
+  const categories = Object.entries(patch.categories ?? {});
+  const details = Object.entries(patch.details ?? {});
+  const evictedCategories = patch.evictions?.categories ?? [];
+  const evictedDetails = patch.evictions?.details ?? [];
+  if (
+    categories.length === 0 &&
+    details.length === 0 &&
+    evictedCategories.length === 0 &&
+    evictedDetails.length === 0
+  ) {
+    return { categories: 0, details: 0 };
+  }
+
+  const db = openDb("store_cache");
+  return withTransaction(db, () => {
+    let writtenCategories = 0;
+    let writtenDetails = 0;
+    if (categories.length > 0) {
+      const upsert = prepare(
+        "store_cache",
+        `INSERT INTO store_cache(category, page, payload_json, fetched_at) VALUES (?, 0, ?, ?)
+         ON CONFLICT(category, page) DO UPDATE SET
+           payload_json = excluded.payload_json,
+           fetched_at = excluded.fetched_at`,
+      );
+      for (const [key, entry] of categories) {
+        writtenCategories += upsert.run(
+          key,
+          payload(entry.data),
+          fetchedAt(entry.fetchedAt),
+        ).changes;
+      }
+    }
+    if (details.length > 0) {
+      const upsert = prepare(
+        "store_cache",
+        `INSERT INTO store_detail(slug, payload_json, fetched_at) VALUES (?, ?, ?)
+         ON CONFLICT(slug) DO UPDATE SET
+           payload_json = excluded.payload_json,
+           fetched_at = excluded.fetched_at`,
+      );
+      for (const [slug, entry] of details) {
+        writtenDetails += upsert.run(
+          slug,
+          payload(entry.data),
+          fetchedAt(entry.fetchedAt),
+        ).changes;
+      }
+    }
+    if (evictedCategories.length > 0) {
+      const remove = prepare(
+        "store_cache",
+        "DELETE FROM store_cache WHERE category = ? AND page = 0",
+      );
+      for (const key of evictedCategories) remove.run(key);
+    }
+    if (evictedDetails.length > 0) {
+      const remove = prepare("store_cache", "DELETE FROM store_detail WHERE slug = ?");
+      for (const key of evictedDetails) remove.run(key);
+    }
+    return { categories: writtenCategories, details: writtenDetails };
+  });
+}
+
+/** Atomically remove category/detail keys evicted by bounded cache reads. */
+export function deleteStoreCacheEntries(evictions: StoreCacheEvictions): void {
+  const categories = evictions.categories ?? [];
+  const details = evictions.details ?? [];
+  if (categories.length === 0 && details.length === 0) return;
+  const db = openDb("store_cache");
+  withTransaction(db, () => {
+    if (categories.length > 0) {
+      const remove = prepare(
+        "store_cache",
+        "DELETE FROM store_cache WHERE category = ? AND page = 0",
+      );
+      for (const key of categories) remove.run(key);
+    }
+    if (details.length > 0) {
+      const remove = prepare("store_cache", "DELETE FROM store_detail WHERE slug = ?");
+      for (const key of details) remove.run(key);
+    }
+  });
+}
+
+export interface StoreCacheReplacement {
+  categories?: Record<string, { data?: unknown; fetchedAt?: number }>;
+  detailCache?: Record<string, { data?: unknown; fetchedAt?: number }>;
+}
+
+/** Full codec save: replace both caches in one transaction. */
+export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
+  const db = openDb("store_cache");
+  withTransaction(db, () => {
+    prepare("store_cache", "DELETE FROM store_cache").run();
+    prepare("store_cache", "DELETE FROM store_detail").run();
+
+    const categoryInsert = prepare(
+      "store_cache",
+      "INSERT INTO store_cache(category, page, payload_json, fetched_at) VALUES (?, 0, ?, ?)",
+    );
+    for (const [key, entry] of Object.entries(doc.categories ?? {})) {
+      if (!entry || entry.data === undefined) continue;
+      categoryInsert.run(key, payload(entry.data), fetchedAt(entry.fetchedAt));
+    }
+
+    const detailInsert = prepare(
+      "store_cache",
+      "INSERT INTO store_detail(slug, payload_json, fetched_at) VALUES (?, ?, ?)",
+    );
+    for (const [slug, entry] of Object.entries(doc.detailCache ?? {})) {
+      if (!entry || entry.data === undefined) continue;
+      detailInsert.run(slug, payload(entry.data), fetchedAt(entry.fetchedAt));
+    }
+  });
+}

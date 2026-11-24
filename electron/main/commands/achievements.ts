@@ -53,6 +53,7 @@ import {
   listCachedGames,
   replaceCacheFromPayload,
   saveGamePayload,
+  saveGamePayloads,
 } from "../features/achievements/store";
 
 function stringArg(args: CommandArgs, key: string): string {
@@ -182,6 +183,23 @@ export const achievementCommands: Record<string, CommandHandler> = {
     if (!data.trim()) throw new Error(`Missing "data" for game "${gameId}".`);
     saveGamePayload(gameId, data);
     return null;
+  },
+
+  save_achievements_batch: (args) => {
+    if (!Array.isArray(args.entries)) {
+      throw new Error('save_achievements_batch expects an `entries` array.');
+    }
+    const entries = args.entries.map((value, index) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error(`save_achievements_batch entries[${index}] must be an object.`);
+      }
+      const entry = value as Record<string, unknown>;
+      const gameId = requiredString(entry, "gameId");
+      const data = stringArg(entry, "data");
+      if (!data.trim()) throw new Error(`Missing "data" for game "${gameId}".`);
+      return { gameId, data };
+    });
+    return saveGamePayloads(entries);
   },
 
   get_achievement_overview: () => buildOverview(listCachedGames()),

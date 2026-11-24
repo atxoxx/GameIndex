@@ -16,6 +16,7 @@ import {
   listGames,
   listGamesSummary,
   patchGameRecord,
+  patchGameRecords,
   replaceLibrary,
   setLastPlayed,
   upsertGames,
@@ -70,6 +71,10 @@ export const libraryCommands: Record<string, CommandHandler> = {
     patchGameRecord(id, args.patch);
     return null;
   },
+
+  /** Internal bulk counterpart to `patch_game`; all supplied patches commit
+   *  together or none do. Phase 2 renderer persistence can use this directly. */
+  patch_games_batch: (args) => patchGameRecords(args.patches),
 
   delete_games: (args) => {
     const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];

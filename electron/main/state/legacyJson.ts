@@ -24,7 +24,7 @@ import path from "node:path";
 
 import { userDataPath } from "../lib/paths";
 import { mergePluginConfigValues } from "./db/codecs";
-import { kvSetJson } from "./db/sqlite";
+import { kvGetJson, kvSetJson } from "./db/sqlite";
 
 /**
  * Every `*.json` document the pre-SQLite Electron build wrote for domain data.
@@ -85,8 +85,70 @@ export interface ParkedLegacyJson {
 }
 
 const PARKED_KEY = "storage:legacy-json-parked";
+const PARKED_MARKER_VERSION = 2;
 
 let parked: ParkedLegacyJson | null = null;
+
+interface ParkedMarkerRead {
+  trusted: ParkedLegacyJson | null;
+  previous?: Record<string, unknown>;
+}
+
+function isMissingPathError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function parseParkedRecord(value: unknown): ParkedLegacyJson | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const dir = record.dir;
+  const files =
+    Array.isArray(record.files) &&
+    record.files.every((file): file is string => typeof file === "string")
+      ? record.files
+      : null;
+  const pluginConfigs = record.pluginConfigs;
+  if (dir !== null && typeof dir !== "string") return null;
+  if (files === null) return null;
+  if (
+    typeof pluginConfigs !== "number" ||
+    !Number.isInteger(pluginConfigs) ||
+    pluginConfigs < 0
+  ) {
+    return null;
+  }
+  return { dir, files: [...files], pluginConfigs };
+}
+
+/**
+ * Older markers were audit records written even after partial failures. Only a
+ * versioned record explicitly marked complete may short-circuit the sweep;
+ * valid older records are retained for the upgraded marker's audit trail.
+ */
+function readParkedMarker(): ParkedMarkerRead {
+  try {
+    const value = kvGetJson<unknown>(PARKED_KEY);
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return { trusted: null };
+    }
+    const record = value as Record<string, unknown>;
+    const parsed = parseParkedRecord(record);
+    if (
+      parsed &&
+      record.version === PARKED_MARKER_VERSION &&
+      record.complete === true &&
+      typeof record.at === "number" &&
+      Number.isFinite(record.at)
+    ) {
+      return { trusted: parsed };
+    }
+    return { trusted: null, previous: parsed ? record : undefined };
+  } catch (error) {
+    console.error("[legacy-json] could not read the completion marker from kv.db:", error);
+    return { trusted: null };
+  }
+}
 
 function timestampLabel(): string {
   const iso = new Date().toISOString();
@@ -106,14 +168,23 @@ function moveFile(source: string, destination: string): void {
 
 /**
  * Move the legacy documents aside. Safe to call repeatedly: the result is
- * memoized per process and a second launch simply finds nothing left to move.
+ * memoized per process, and a trusted persisted completion marker skips the
+ * filesystem sweep on later launches. A failed sweep never writes a trusted
+ * marker, so the next launch retries.
  */
 export function parkLegacyJsonDocuments(): ParkedLegacyJson {
   if (parked) return parked;
 
+  const marker = readParkedMarker();
+  if (marker.trusted) {
+    parked = marker.trusted;
+    return parked;
+  }
+
   const root = userDataPath();
   const files: string[] = [];
   let dir: string | null = null;
+  let complete = true;
 
   const ensureBackupDir = (): string | null => {
     if (dir !== null) return dir;
@@ -123,6 +194,7 @@ export function parkLegacyJsonDocuments(): ParkedLegacyJson {
       dir = candidate;
       return dir;
     } catch (error) {
+      complete = false;
       console.error("[legacy-json] cannot create the backup folder:", error);
       return null;
     }
@@ -132,8 +204,12 @@ export function parkLegacyJsonDocuments(): ParkedLegacyJson {
     const source = path.join(root, name);
     try {
       if (!fs.statSync(source).isFile()) continue;
-    } catch {
-      continue; // absent or unreadable: nothing to preserve
+    } catch (error) {
+      if (!isMissingPathError(error)) {
+        complete = false;
+        console.error(`[legacy-json] could not inspect ${name}:`, error);
+      }
+      continue; // absent: nothing to preserve; unreadable: retry next launch
     }
     const target = ensureBackupDir();
     if (target === null) break;
@@ -141,31 +217,40 @@ export function parkLegacyJsonDocuments(): ParkedLegacyJson {
       moveFile(source, path.join(target, name));
       files.push(name);
     } catch (error) {
+      complete = false;
       console.error(`[legacy-json] could not move ${name}:`, error);
     }
   }
 
-  const pluginConfigs = migratePluginConfigs(root, ensureBackupDir);
+  const pluginMigration = migratePluginConfigs(root, ensureBackupDir);
+  const pluginConfigs = pluginMigration.migrated;
+  if (!pluginMigration.complete) complete = false;
 
   parked = {
     dir: files.length > 0 || pluginConfigs > 0 ? dir : null,
     files,
     pluginConfigs,
   };
-  if (files.length === 0 && pluginConfigs === 0) return parked;
+  if (files.length > 0 || pluginConfigs > 0) {
+    console.info(
+      `[legacy-json] moved ${files.length} legacy document(s) and ${pluginConfigs} plugin config(s) to ${parked.dir}`,
+    );
+  }
+  if (!complete) return parked;
 
-  console.info(
-    `[legacy-json] moved ${files.length} legacy document(s) and ${pluginConfigs} plugin config(s) to ${parked.dir}`,
-  );
   try {
     kvSetJson(PARKED_KEY, {
+      version: PARKED_MARKER_VERSION,
+      complete: true,
       at: Date.now(),
       dir: parked.dir,
       files,
       pluginConfigs,
+      ...(marker.previous ? { previous: marker.previous } : {}),
     });
   } catch (error) {
-    // The move itself succeeded; a missing record only loses the audit trail.
+    // The sweep itself succeeded; a missing marker only causes a harmless
+    // repeat on the next launch, where the moved files are already absent.
     console.error("[legacy-json] could not record the move in kv.db:", error);
   }
   return parked;
@@ -180,36 +265,58 @@ export function parkLegacyJsonDocuments(): ParkedLegacyJson {
 function migratePluginConfigs(
   root: string,
   ensureBackupDir: () => string | null,
-): number {
+): { migrated: number; complete: boolean } {
   const pluginsRoot = path.join(root, "plugins");
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(pluginsRoot, { withFileTypes: true });
-  } catch {
-    return 0;
+  } catch (error) {
+    if (isMissingPathError(error)) return { migrated: 0, complete: true };
+    console.error("[legacy-json] cannot inspect the plugin config folder:", error);
+    return { migrated: 0, complete: false };
   }
 
   let migrated = 0;
+  let complete = true;
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const configFile = path.join(pluginsRoot, entry.name, "config.json");
-    let values: Record<string, string>;
+    let raw: string;
     try {
-      const parsed = JSON.parse(fs.readFileSync(configFile, "utf8")) as {
-        values?: unknown;
-      };
-      const raw = parsed?.values;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      values = {};
-      for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-        if (typeof value === "string") values[key] = value;
+      raw = fs.readFileSync(configFile, "utf8");
+    } catch (error) {
+      if (!isMissingPathError(error)) {
+        complete = false;
+        console.error(
+          `[legacy-json] could not read the config for plugin ${entry.name}:`,
+          error,
+        );
       }
-    } catch {
       continue; // missing or unreadable: leave the file alone
     }
 
+    let parsed: { values?: unknown };
+    try {
+      parsed = JSON.parse(raw) as { values?: unknown };
+    } catch {
+      complete = false;
+      continue; // invalid JSON: leave the file alone for a later retry
+    }
+    const rawValues = parsed?.values;
+    if (!rawValues || typeof rawValues !== "object" || Array.isArray(rawValues)) {
+      complete = false;
+      continue;
+    }
+    const values: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawValues as Record<string, unknown>)) {
+      if (typeof value === "string") values[key] = value;
+    }
+
     const target = ensureBackupDir();
-    if (target === null) break;
+    if (target === null) {
+      complete = false;
+      break;
+    }
     try {
       mergePluginConfigValues(entry.name, values);
       const destination = path.join(target, "plugins", entry.name, "config.json");
@@ -217,13 +324,14 @@ function migratePluginConfigs(
       moveFile(configFile, destination);
       migrated += 1;
     } catch (error) {
+      complete = false;
       console.error(
         `[legacy-json] could not migrate the config for plugin ${entry.name}:`,
         error,
       );
     }
   }
-  return migrated;
+  return { migrated, complete };
 }
 
 /** Test/harness hook: forget the memoized result (never used by the app). */

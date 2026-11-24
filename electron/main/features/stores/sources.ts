@@ -30,6 +30,7 @@ import { unixNow } from "./types";
 
 const NEW_SOURCE_WINDOW_SECS = 7 * 24 * 60 * 60;
 const FETCH_TIMEOUT_MS = 15_000;
+const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 const SEARCH_SCORE_FLOOR = 0.2;
 
 /** Canonical document name of the renderer's opaque availability map. */
@@ -152,6 +153,7 @@ async function fetchSource(url: string): Promise<GameSource> {
   const response = await httpText(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
     retries: 1,
+    maxBytes: MAX_SOURCE_BYTES,
     headers: { accept: "application/json,text/plain,*/*" },
   });
   if (!response.ok) {

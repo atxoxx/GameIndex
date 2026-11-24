@@ -33,12 +33,15 @@ import {
   getGameRow,
   listGameRows,
   listGameSummaries,
+  listStoreWatcherGameRows,
   patchGameRow,
+  patchGameRows,
   replaceLibraryRows,
   setGameLastPlayed,
   toSummaryGame,
   upsertGameRows,
 } from "./db";
+import type { GamePatch, StoreWatcherGameRow } from "./db/games";
 import { HEAVY_GAME_FIELDS } from "./db/gameRows";
 import { DB_FILES } from "./db/schema";
 
@@ -106,6 +109,12 @@ export function listGamesSummary(): Game[] {
   return listGameSummaries();
 }
 
+/** Only the fields the store-install watcher inspects; never full game rows. */
+export function listStoreWatcherGames(): StoreWatcherGameRow[] {
+  ensureStorage("games");
+  return listStoreWatcherGameRows();
+}
+
 export function getGame(id: string): Game | null {
   ensureStorage("games");
   return getGameRow(id);
@@ -155,17 +164,43 @@ export function upsertGames(rows: unknown): SaveStats {
   return { written: upsertGameRows(incoming), deleted: 0 };
 }
 
-/** Apply a sparse patch to one row; absent keys keep their stored value. */
-export function patchGameRecord(id: string, patch: unknown): void {
-  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return;
+function filteredPatch(patch: unknown): Record<string, unknown> | null {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return null;
   const filtered: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
     if (PATCH_PROTECTED_FIELDS.has(key) || value === undefined) continue;
     filtered[key] = value;
   }
-  if (Object.keys(filtered).length === 0) return;
+  return Object.keys(filtered).length > 0 ? filtered : null;
+}
+
+/** Apply a sparse patch to one row; absent keys keep their stored value. */
+export function patchGameRecord(id: string, patch: unknown): void {
+  const filtered = filteredPatch(patch);
+  if (!filtered) return;
   ensureStorage("games");
   patchGameRow(id, filtered);
+}
+
+/**
+ * Apply `{ id, patch }` entries atomically. This is the bulk persistence path
+ * for renderer changes that can be expressed without hydrating full detail.
+ */
+export function patchGameRecords(patches: unknown): SaveStats {
+  if (!Array.isArray(patches)) throw new Error("expected a `patches` array");
+  const incoming: GamePatch[] = [];
+  for (const entry of patches) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error("every game patch must be an object");
+    }
+    const row = entry as Record<string, unknown>;
+    const id = typeof row.id === "string" ? row.id : "";
+    if (!id) throw new Error("every game patch needs a non-empty `id`");
+    const patch = filteredPatch(row.patch);
+    if (patch) incoming.push({ id, patch });
+  }
+  ensureStorage("games");
+  return { written: patchGameRows(incoming), deleted: 0 };
 }
 
 export function deleteGames(ids: string[]): number {

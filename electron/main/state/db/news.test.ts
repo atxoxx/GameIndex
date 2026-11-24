@@ -4,7 +4,8 @@
  * These pin the hot-path contract: read markers, bookmarks, history, prefs and
  * feed edits must not rewrite `news_articles` (the article bodies are the
  * expensive part), and an ingest must update and prune the corpus in place.
- * None of these paths may run the codec's whole-snapshot `save`.
+ * None of the targeted paths may run the codec's whole-snapshot `save`; the
+ * final test separately pins that explicit full-save/import path.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -71,6 +72,43 @@ function feed(link: string, title = `Title ${link}`) {
 }
 
 describe("targeted news writes", () => {
+  it("hydrates the snapshot without selecting article bodies", async () => {
+    db.prepare(
+      `INSERT INTO news_articles(link, title, description, content, pub_date, source_name, source_url, first_seen, fetched_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "projected-article",
+      "Projected title",
+      "Projected description",
+      "heavy-body".repeat(1000),
+      "2026-11-24",
+      "Example",
+      "https://example.test/feed.xml",
+      100,
+      200,
+    );
+    const prepareSpy = vi.spyOn(db, "prepare");
+
+    const snapshot = news.newsSnapshot();
+
+    expect(snapshot.articles.find((article) => article.link === "projected-article")).toMatchObject({
+      title: "Projected title",
+      description: "Projected description",
+      content: "",
+    });
+    const articleSelects = prepareSpy.mock.calls
+      .map(([statement]) => String(statement))
+      .filter((statement) => /FROM\s+news_articles/i.test(statement));
+    expect(articleSelects.length).toBeGreaterThan(0);
+    expect(articleSelects.every((statement) => !/\bcontent\b/i.test(statement))).toBe(true);
+    prepareSpy.mockRestore();
+
+    expect(news.readArticle("projected-article")?.content).toBe("heavy-body".repeat(1000));
+    const { newsCodec } = await import("./codecs");
+    const full = newsCodec.load("news") as { articles: Array<{ content: string }> };
+    expect(full.articles[0].content).toBe("heavy-body".repeat(1000));
+  });
+
   it("writes a pref without touching the article corpus", () => {
     news.ingest([feed("pref-article")]);
     // A sentinel that only a full article rewrite (codec `save`) could lose.
@@ -163,5 +201,38 @@ describe("targeted news writes", () => {
     expect(row("SELECT 1 AS found FROM news_articles WHERE link = ?", "expired-link")).toBeUndefined();
     expect(row("SELECT 1 AS found FROM news_articles WHERE link = ?", "fresh-link")).toBeDefined();
     expect(news.newsSnapshot().articles.map((entry) => entry.link)).toContain("fresh-link");
+  });
+
+  it("keeps the full codec save/load path body-preserving", async () => {
+    const { newsCodec, newsSnapshotCodec } = await import("./codecs");
+    const document = newsCodec.load("news") as {
+      updatedAt: string;
+      feeds: unknown[];
+      articles: Array<Record<string, unknown>>;
+      read: unknown[];
+      saved: unknown[];
+      history: unknown[];
+      prefs: Record<string, string>;
+    };
+    document.articles = [
+      {
+        link: "full-save-article",
+        title: "Full save",
+        description: "description",
+        content: "preserved full body",
+        pubDate: "2026-11-24",
+        sourceName: "Example",
+        sourceUrl: "https://example.test/feed.xml",
+        imageUrl: null,
+        firstSeen: 1,
+        fetchedAt: 2,
+      },
+    ];
+
+    newsSnapshotCodec.save("news", document);
+
+    const loaded = newsCodec.load("news") as typeof document;
+    expect(loaded.articles[0].content).toBe("preserved full body");
+    expect(news.readArticle("full-save-article")?.content).toBe("preserved full body");
   });
 });

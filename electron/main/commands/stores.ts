@@ -40,6 +40,7 @@ import {
   getRandomStoreGames,
   getStoreGameDetail,
   loadStoreCacheRaw,
+  saveStoreCachePatch,
   saveStoreCacheRaw,
   searchStoreGames,
   storeCacheStats,
@@ -73,7 +74,6 @@ import {
   setDlcWatch,
   toggleDlcOwned,
 } from "../features/stores/dlc";
-import { storeArtworkFile } from "../features/stores/artwork";
 import { launchRockstarTitle } from "../features/stores/rockstar";
 import { detectRockstarClient } from "../features/stores/rockstar";
 import { detectUplayClient } from "../features/stores/uplay";
@@ -394,6 +394,7 @@ const commands: Record<string, CommandHandler> = {
     saveStoreCacheRaw(argString(args, "data"));
     return null;
   },
+  save_store_cache_patch: (args) => saveStoreCachePatch(args),
   fetch_store_games: (args) => {
     if (process.env.GI_IGDB_DEBUG === "1") {
       console.log("[store] fetch_store_games args:", JSON.stringify(args));
@@ -410,13 +411,9 @@ const commands: Record<string, CommandHandler> = {
   get_random_store_games: (args) =>
     getRandomStoreGames(positiveInt(argNumber(args, "limit"), 10)),
 
-  // ── Artwork ────────────────────────────────────────────────────────
-  store_artwork_file: (args) =>
-    storeArtworkFile(
-      argString(args, "gameId", "game_id"),
-      argString(args, "slot"),
-      argString(args, "filePath", "file_path"),
-    ),
+  // `store_artwork_file` is registered once, by the metadata workstream
+  // (`commands/metadata.ts` → `features/metadata/artwork.ts`), which owns the
+  // asynchronous, size-capped, derivative-producing implementation.
 
   /** Diagnostics only — not part of the Tauri catalog. */
   __store_scan_report: async () => {

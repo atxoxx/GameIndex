@@ -259,6 +259,28 @@ export function encodeGame(game: Game): EncodedGameRow {
   return { values, extra };
 }
 
+/**
+ * Encode only the fields present in a sparse patch, using the same per-column
+ * rules as `encodeGame`. The returned column values for absent fields are not
+ * meaningful; callers must iterate `fields` (or the patch's own keys).
+ *
+ * Keeping this in the codec module means targeted writes cannot drift from the
+ * full-save path for nulls, invalid values, JSON columns or asset URLs.
+ */
+export function encodeGamePatch(patch: Record<string, unknown>): {
+  values: Record<string, unknown>;
+  extra: Record<string, unknown>;
+  fields: readonly GameColumn[];
+} {
+  const encoded = encodeGame(patch as unknown as Game);
+  const fields = GAME_COLUMNS.filter(
+    (column) =>
+      Object.prototype.hasOwnProperty.call(patch, column.field) &&
+      patch[column.field] !== undefined,
+  );
+  return { values: encoded.values, extra: encoded.extra, fields };
+}
+
 /** `extra_json` body for an encoded row (`null` when nothing is left over). */
 export function extraJsonOf(encoded: EncodedGameRow): string | null {
   return Object.keys(encoded.extra).length > 0 ? JSON.stringify(encoded.extra) : null;

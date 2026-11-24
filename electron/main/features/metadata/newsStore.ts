@@ -15,8 +15,12 @@
  * document with `mutateCache`, so `read()` stays truthful without running the
  * codec's whole-snapshot `save`. Targeted writes therefore do not advance the
  * document's `updatedAt` (the codec save path owns that marker).
+ *
+ * The in-memory document is a snapshot: article bodies stay in `news_articles`
+ * and are loaded one at a time by `readArticle`. It must never be passed to the
+ * full codec's `save`, which would replace the corpus with bodyless rows.
  */
-import { newsCodec } from "../../state/db/codecs";
+import { newsSnapshotCodec } from "../../state/db/codecs";
 import {
   clearArticleRows,
   clearHistory as clearHistoryRows,
@@ -152,7 +156,7 @@ const store = createSqliteStore<NewsDocument>({
           : {},
     };
   },
-  codec: newsCodec,
+  codec: newsSnapshotCodec,
 });
 
 function nowSeconds(): number {

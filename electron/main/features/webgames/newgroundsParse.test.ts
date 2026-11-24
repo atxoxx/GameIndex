@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { cheerioSync } from "../../lib/lazyDeps";
 import { parseNewgroundsCards, playUrlFromPage } from "./newgroundsParse";
+
+// The production parser intentionally loads Cheerio on first use. Warm it during
+// test collection so the suite's parallel transform load cannot consume this
+// pure parser test's 5 s execution budget.
+cheerioSync();
 
 const GRID = `
 <div class="portalsubmission-cell" data-hub-id="1062195">

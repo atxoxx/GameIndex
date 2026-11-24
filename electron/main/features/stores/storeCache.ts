@@ -2,17 +2,22 @@
  * Store catalogue cache.
  *
  * The Rust build split the renderer's `<app_data>/store_cache.json` blob into
- * `store_cache` / `store_detail` tables. This wave keeps the JSON document
- * (the renderer still round-trips the whole blob through
- * `save_store_cache` / `load_store_cache`) and implements the catalogue
- * commands on top of it, so the Store page browses and searches offline from
- * whatever was cached last time.
+ * `store_cache` / `store_detail` tables. The renderer's full-blob load/save
+ * commands remain the import/replacement path, while catalogue and detail
+ * fetches upsert only the key they just refreshed. The Store page browses and
+ * searches offline from whatever was cached last time.
  *
  * Nothing here fabricates catalogue data: a category with no cached snapshot
  * returns `[]`, and a detail with no cached entry returns `null` — the same
  * empty states the renderer already renders.
  */
 import { storeCacheCodec } from "../../state/db/codecs";
+import {
+  deleteStoreCacheEntries,
+  patchStoreCacheEntries,
+  upsertStoreCacheCategory,
+  upsertStoreCacheDetail,
+} from "../../state/db/storeCache";
 import { createSqliteStore } from "../../state/sqliteStore";
 import { fetchIgdbGameBySlug, fetchIgdbStoreGames, fetchRandomIgdbStoreGames } from "../metadata/igdb";
 import type { GameMetadataResult, StoreGameSummary } from "../../../../src/types/game";
@@ -42,17 +47,36 @@ function emptyCache(): StoreCacheDocument {
 const MAX_CATEGORY_KEYS = 120;
 const MAX_DETAIL_KEYS = 600;
 
-function pruneKeys<T>(map: Record<string, CacheEntry<T>>, max: number): void {
+function pruneKeys<T>(map: Record<string, CacheEntry<T>>, max: number): string[] {
   const keys = Object.keys(map);
-  if (keys.length <= max) return;
+  if (keys.length <= max) return [];
   keys.sort((a, b) => map[a].fetchedAt - map[b].fetchedAt);
-  for (const key of keys.slice(0, keys.length - max)) delete map[key];
+  const evicted = keys.slice(0, keys.length - max);
+  for (const key of evicted) delete map[key];
+  return evicted;
 }
 
 function pruneDocument(doc: StoreCacheDocument): StoreCacheDocument {
   pruneKeys(doc.categories, MAX_CATEGORY_KEYS);
   pruneKeys(doc.detailCache, MAX_DETAIL_KEYS);
   return doc;
+}
+
+/** Build a bounded copy plus the exact keys that must be removed from SQLite. */
+function boundedDocument(doc: StoreCacheDocument): {
+  document: StoreCacheDocument;
+  categories: string[];
+  details: string[];
+} {
+  const categories = { ...doc.categories };
+  const detailCache = { ...doc.detailCache };
+  const evictedCategories = pruneKeys(categories, MAX_CATEGORY_KEYS);
+  const evictedDetails = pruneKeys(detailCache, MAX_DETAIL_KEYS);
+  return {
+    document: { categories, detailCache },
+    categories: evictedCategories,
+    details: evictedDetails,
+  };
 }
 
 const cacheStore = createSqliteStore<StoreCacheDocument>({
@@ -92,7 +116,18 @@ const cacheStore = createSqliteStore<StoreCacheDocument>({
 /** Raw JSON string the renderer hydrates from (`load_store_cache`). */
 export function loadStoreCacheRaw(): string {
   try {
-    return JSON.stringify(pruneDocument(cacheStore.read()));
+    const bounded = boundedDocument(cacheStore.read());
+    if (bounded.categories.length > 0 || bounded.details.length > 0) {
+      // Read-time pruning is only safe if the same evicted keys leave SQLite.
+      // Persist first, then update the warm cache; a failed delete must not make
+      // later targeted writes forget about rows that still exist on disk.
+      deleteStoreCacheEntries({
+        categories: bounded.categories,
+        details: bounded.details,
+      });
+      cacheStore.mutateCache(() => bounded.document);
+    }
+    return JSON.stringify(bounded.document);
   } catch (error) {
     console.error("[store-cache] could not serialise cache:", error);
     return JSON.stringify(emptyCache());
@@ -151,6 +186,139 @@ export function saveStoreCacheRaw(data: string): void {
   }
 
   cacheStore.write(pruneDocument({ categories, detailCache }));
+}
+
+export interface StoreCacheEntryPatch<T> {
+  data: T;
+  /** Defaults to one `Date.now()` value for the whole patch, like full save. */
+  fetchedAt?: number;
+}
+
+export interface StoreCachePatch {
+  /** Keys are persisted verbatim (renderer category keys and backend keys coexist). */
+  categories?: Record<string, StoreCacheEntryPatch<StoreGameSummary[]>>;
+  /** Detail keys are renderer/backend slugs and are also persisted verbatim. */
+  detailCache?: Record<string, StoreCacheEntryPatch<GameMetadataResult>>;
+  evictions?: {
+    categories?: readonly string[];
+    details?: readonly string[];
+  };
+}
+
+export interface StoreCachePatchResult {
+  categories: number;
+  details: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function optionalPatchMap(value: unknown, label: string): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (!isRecord(value)) {
+    throw new Error(`save_store_cache_patch expected \`${label}\` to be an object.`);
+  }
+  return value;
+}
+
+function evictionKeys(value: unknown, label: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error(`save_store_cache_patch expected \`${label}\` to be an array of keys.`);
+  }
+  return value.map((key) => {
+    if (typeof key !== "string" || key.length === 0) {
+      throw new Error(`save_store_cache_patch ${label} must contain non-empty string keys.`);
+    }
+    return key;
+  });
+}
+
+function uniqueKeys(keys: readonly string[]): string[] {
+  return [...new Set(keys)];
+}
+
+/**
+ * Renderer-facing targeted write. Validate the complete patch first, then
+ * upsert only the supplied keys and apply explicit/automatic evictions in the
+ * repository's single transaction. The full-blob save above remains unchanged
+ * for import and replacement.
+ */
+export function saveStoreCachePatch(patch: unknown): StoreCachePatchResult {
+  if (!isRecord(patch)) {
+    throw new Error("save_store_cache_patch expected an object.");
+  }
+  const rawCategories = optionalPatchMap(patch.categories, "categories");
+  const rawDetails = optionalPatchMap(patch.detailCache, "detailCache");
+  const rawEvictions = patch.evictions === undefined ? {} : patch.evictions;
+  if (!isRecord(rawEvictions)) {
+    throw new Error("save_store_cache_patch expected `evictions` to be an object.");
+  }
+  const explicitCategories = evictionKeys(rawEvictions.categories, "evictions.categories");
+  const explicitDetails = evictionKeys(rawEvictions.details, "evictions.details");
+  const now = Date.now();
+
+  const categories: Record<string, CacheEntry<StoreGameSummary[]>> = {};
+  for (const [key, value] of Object.entries(rawCategories)) {
+    if (!key) throw new Error("save_store_cache_patch category keys must be non-empty.");
+    if (!isRecord(value) || !Array.isArray(value.data)) {
+      throw new Error(`save_store_cache_patch category "${key}" needs a \`data\` array.`);
+    }
+    categories[key] = {
+      // Match the full-save validator: malformed rows never poison the grid.
+      data: value.data.filter(
+        (row): row is StoreGameSummary => !!row && typeof row.slug === "string",
+      ),
+      fetchedAt: Number(value.fetchedAt) || now,
+    };
+  }
+
+  const detailCache: Record<string, CacheEntry<GameMetadataResult>> = {};
+  for (const [key, value] of Object.entries(rawDetails)) {
+    if (!key) throw new Error("save_store_cache_patch detail keys must be non-empty.");
+    if (!isRecord(value) || !isRecord(value.data)) {
+      throw new Error(`save_store_cache_patch detail "${key}" needs a \`data\` object.`);
+    }
+    detailCache[key] = {
+      data: value.data as unknown as GameMetadataResult,
+      fetchedAt: Number(value.fetchedAt) || now,
+    };
+  }
+
+  if (
+    Object.keys(categories).length === 0 &&
+    Object.keys(detailCache).length === 0 &&
+    explicitCategories.length === 0 &&
+    explicitDetails.length === 0
+  ) {
+    return { categories: 0, details: 0 };
+  }
+
+  const current = cacheStore.read();
+  const nextCategories = { ...current.categories, ...categories };
+  const nextDetails = { ...current.detailCache, ...detailCache };
+  const suppliedCategories = new Set(Object.keys(categories));
+  const suppliedDetails = new Set(Object.keys(detailCache));
+
+  // An explicit eviction never removes a key supplied by this same patch,
+  // matching the existing single-row repository helpers.
+  const evictedCategories = explicitCategories.filter((key) => !suppliedCategories.has(key));
+  const evictedDetails = explicitDetails.filter((key) => !suppliedDetails.has(key));
+  for (const key of evictedCategories) delete nextCategories[key];
+  for (const key of evictedDetails) delete nextDetails[key];
+
+  const bounded = boundedDocument({ categories: nextCategories, detailCache: nextDetails });
+  const result = patchStoreCacheEntries({
+    categories,
+    details: detailCache,
+    evictions: {
+      categories: uniqueKeys([...evictedCategories, ...bounded.categories]),
+      details: uniqueKeys([...evictedDetails, ...bounded.details]),
+    },
+  });
+  cacheStore.mutateCache(() => bounded.document);
+  return result;
 }
 
 function allCachedSummaries(): StoreGameSummary[] {
@@ -292,12 +460,39 @@ function catalogueKey(
   ].join("|");
 }
 
+function evictedKeys<T>(before: Record<string, T>, after: Record<string, T>): string[] {
+  return Object.keys(before).filter((key) => !Object.prototype.hasOwnProperty.call(after, key));
+}
+
+function persistCategory(key: string, entry: CacheEntry<StoreGameSummary[]>): void {
+  const current = cacheStore.read();
+  const categories = { ...current.categories, [key]: entry };
+  pruneKeys(categories, MAX_CATEGORY_KEYS);
+  const evicted = evictedKeys(current.categories, categories);
+  upsertStoreCacheCategory(key, entry, evicted);
+  cacheStore.mutateCache((doc) => {
+    const next = { ...doc.categories, [key]: entry };
+    for (const oldKey of evicted) delete next[oldKey];
+    return { ...doc, categories: next };
+  });
+}
+
+function persistDetail(slug: string, entry: CacheEntry<GameMetadataResult>): void {
+  const current = cacheStore.read();
+  const detailCache = { ...current.detailCache, [slug]: entry };
+  pruneKeys(detailCache, MAX_DETAIL_KEYS);
+  const evicted = evictedKeys(current.detailCache, detailCache);
+  upsertStoreCacheDetail(slug, entry, evicted);
+  cacheStore.mutateCache((doc) => {
+    const next = { ...doc.detailCache, [slug]: entry };
+    for (const oldKey of evicted) delete next[oldKey];
+    return { ...doc, detailCache: next };
+  });
+}
+
 function storeCacheWrite(key: string, rows: StoreGameSummary[]): void {
   try {
-    cacheStore.update((doc) => {
-      doc.categories[key] = { data: rows, fetchedAt: Date.now() };
-      return pruneDocument(doc);
-    });
+    persistCategory(key, { data: rows, fetchedAt: Date.now() });
   } catch (error) {
     console.warn("[store] could not persist the catalogue cache:", error);
   }
@@ -469,10 +664,7 @@ export async function getStoreGameDetail(
     const fetched = await fetchIgdbGameBySlug(slug);
     if (!fetched) return cached?.data ?? null;
     const data = fetched as unknown as GameMetadataResult;
-    cacheStore.update((doc) => {
-      doc.detailCache[slug] = { data, fetchedAt: Date.now() };
-      return pruneDocument(doc);
-    });
+    persistDetail(slug, { data, fetchedAt: Date.now() });
     return data;
   } catch (error) {
     console.warn(

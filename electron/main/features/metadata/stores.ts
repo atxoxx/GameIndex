@@ -13,7 +13,9 @@
  */
 import { loadSourceCacheRaw, saveSourceCacheRaw } from "../stores/sources";
 import { loadStoreCacheRaw, saveStoreCacheRaw } from "../stores/storeCache";
-import { httpText } from "../../lib/http";
+import { httpText, ResponseTooLargeError } from "../../lib/http";
+
+const MAX_FEED_BYTES = 10 * 1024 * 1024;
 
 /** `fetch_url` — plain text fetch for RSS/Atom readers. */
 export async function fetchUrlText(url: string): Promise<string> {
@@ -21,18 +23,23 @@ export async function fetchUrlText(url: string): Promise<string> {
   if (!/^https?:\/\//i.test(target)) {
     throw new Error("Only http(s) feed URLs can be fetched.");
   }
-  const response = await httpText(target, {
-    headers: {
-      Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html, */*",
-    },
-    timeoutMs: 15_000,
-    retries: 1,
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${target}`);
-  if (response.text.length > 10 * 1024 * 1024) {
-    throw new Error("Feed is larger than the 10 MB limit.");
+  try {
+    const response = await httpText(target, {
+      headers: {
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html, */*",
+      },
+      timeoutMs: 15_000,
+      retries: 1,
+      maxBytes: MAX_FEED_BYTES,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status} for ${target}`);
+    return response.text;
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) {
+      throw new Error("Feed is larger than the 10 MB limit.");
+    }
+    throw error;
   }
-  return response.text;
 }
 
 /** `save_store_cache` — delegate validation + persistence to the cache owner. */

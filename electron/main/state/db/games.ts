@@ -22,10 +22,12 @@ import {
   GAME_SUMMARY_SELECT_COLUMNS,
   decodeGame,
   encodeGame,
+  encodeGamePatch,
   extraJsonOf,
   mergeGameRecords,
   toSummaryGame,
 } from "./gameRows";
+import { asNumber, asOptionalText, asText } from "./rowDecode";
 import { openDb, prepare, type SqlRow } from "./sqlite";
 
 const WRITE_COLUMNS = ["position", ...GAME_COLUMN_NAMES, "extra_json"];
@@ -41,6 +43,98 @@ const UPSERT_SQL = `INSERT INTO games (${WRITE_COLUMNS.join(", ")})
 const SELECT_ALL = `SELECT ${GAME_SELECT_COLUMNS}, extra_json, position FROM games`;
 const SELECT_SUMMARY = `SELECT ${GAME_SUMMARY_SELECT_COLUMNS}, extra_json, position FROM games`;
 const SELECT_ONE = `${SELECT_ALL} WHERE id = ?`;
+
+/** The complete set of library fields inspected by the store-install watcher. */
+const STORE_WATCHER_SELECT_COLUMNS = [
+  "id",
+  "name",
+  "installed",
+  "steam_app_id",
+  "epic_namespace",
+  "epic_catalog_item_id",
+].join(", ");
+
+export interface StoreWatcherGameRow {
+  id: string;
+  name: string;
+  installed: boolean;
+  steamAppId?: number;
+  epicNamespace?: string;
+  epicCatalogItemId?: string;
+}
+
+export interface GamePatch {
+  id: string;
+  patch: Record<string, unknown>;
+}
+
+interface PreparedGamePatch {
+  assignments: string[];
+  params: unknown[];
+  extraJson?: string | null;
+}
+
+function parseExtraJson(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== "string" || raw.length === 0) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    /* A corrupt passthrough is dropped by the full codec too. */
+  }
+  return null;
+}
+
+/**
+ * Build one UPDATE from the supplied keys. The caller reads only `extra_json`
+ * alongside the write; heavy columns are never selected, decoded or re-encoded.
+ */
+function prepareGamePatch(
+  patch: Record<string, unknown>,
+  extraRaw: unknown,
+): PreparedGamePatch | null {
+  const entries = Object.entries(patch).filter(([, value]) => value !== undefined);
+  if (entries.length === 0) return null;
+
+  const source = Object.fromEntries(entries);
+  const encoded = encodeGamePatch(source);
+  const columnsByField = new Map(encoded.fields.map((column) => [column.field, column]));
+  const assignments: string[] = [];
+  const params: unknown[] = [];
+  let extra = parseExtraJson(extraRaw);
+  let extraChanged = false;
+
+  for (const [key, value] of entries) {
+    const column = columnsByField.get(key);
+    if (column) {
+      assignments.push(column.column);
+      params.push(encoded.values[column.column]);
+      // A valid column value must remove an older passthrough override (most
+      // importantly an explicit null); an unrepresentable value moves there.
+      if (Object.prototype.hasOwnProperty.call(encoded.extra, key)) {
+        extra ??= {};
+        extra[key] = encoded.extra[key];
+        extraChanged = true;
+      } else if (extra && Object.prototype.hasOwnProperty.call(extra, key)) {
+        delete extra[key];
+        extraChanged = true;
+      }
+      continue;
+    }
+
+    extra ??= {};
+    extra[key] = value;
+    extraChanged = true;
+  }
+
+  const prepared: PreparedGamePatch = { assignments, params };
+  if (extraChanged) {
+    prepared.extraJson = extra && Object.keys(extra).length > 0 ? JSON.stringify(extra) : null;
+  }
+  return prepared;
+}
 
 function bindRow(game: Game, position: number): unknown[] {
   const encoded = encodeGame(game);
@@ -76,6 +170,35 @@ export function listGameSummaries(): Game[] {
     `${SELECT_SUMMARY} ORDER BY position ASC, rowid ASC`,
   ).all() as SqlRow[];
   return rows.map((row) => toSummaryGame(decodeGame(row, true)));
+}
+
+/** Narrow library projection for the store transfer/install watcher. */
+export function listStoreWatcherGameRows(): StoreWatcherGameRow[] {
+  const rows = prepare(
+    "games",
+    `SELECT ${STORE_WATCHER_SELECT_COLUMNS} FROM games ORDER BY position ASC, rowid ASC`,
+  ).all() as SqlRow[];
+  return rows.map((row) => {
+    const game: StoreWatcherGameRow = {
+      id: asText(row.id),
+      name: asText(row.name),
+      // Match decodeGame's strict boolean normalization rather than treating
+      // every non-zero SQLite value as installed.
+      installed:
+        row.installed === true ||
+        row.installed === 1 ||
+        row.installed === 1n ||
+        row.installed === "1",
+    };
+    if (row.steam_app_id !== null && row.steam_app_id !== undefined) {
+      game.steamAppId = asNumber(row.steam_app_id, Number(row.steam_app_id));
+    }
+    const epicNamespace = asOptionalText(row.epic_namespace);
+    const epicCatalogItemId = asOptionalText(row.epic_catalog_item_id);
+    if (epicNamespace !== undefined) game.epicNamespace = epicNamespace;
+    if (epicCatalogItemId !== undefined) game.epicCatalogItemId = epicCatalogItemId;
+    return game;
+  });
 }
 
 export function getGameRow(id: string): Game | null {
@@ -179,19 +302,38 @@ export function insertMissingGames(games: Game[]): number {
 
 /** Sparse merge for one row. Absent keys keep their stored value. */
 export function patchGameRow(id: string, patch: Record<string, unknown>): boolean {
+  return patchGameRows([{ id, patch }]) > 0;
+}
+
+/**
+ * Apply sparse patches in one transaction. A failure in any row rolls the whole
+ * batch back, and each UPDATE names only the columns supplied by that patch.
+ */
+export function patchGameRows(patches: readonly GamePatch[]): number {
+  if (patches.length === 0) return 0;
   const db = openDb("games");
-  const run = db.transaction(() => {
-    const stored = prepare("games", SELECT_ONE).get(id) as SqlRow | undefined;
-    if (!stored) return false;
-    const next = { ...decodeGame(stored) } as Record<string, unknown>;
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === undefined) continue;
-      next[key] = value;
+  return db.transaction(() => {
+    const readExtra = prepare("games", "SELECT extra_json FROM games WHERE id = ?");
+    let written = 0;
+    for (const { id, patch } of patches) {
+      if (!id || !patch || typeof patch !== "object" || Array.isArray(patch)) continue;
+      const stored = readExtra.get(id) as { extra_json?: unknown } | undefined;
+      if (!stored) continue;
+      const prepared = prepareGamePatch(patch, stored.extra_json);
+      if (!prepared) continue;
+      if (prepared.extraJson !== undefined) {
+        prepared.assignments.push("extra_json");
+        prepared.params.push(prepared.extraJson);
+      }
+      if (prepared.assignments.length === 0) continue;
+      const result = prepare(
+        "games",
+        `UPDATE games SET ${prepared.assignments.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`,
+      ).run(...prepared.params, id);
+      written += result.changes;
     }
-    prepare("games", UPSERT_SQL).run(...bindRow(next as unknown as Game, positionOf(stored)));
-    return true;
-  });
-  return run();
+    return written;
+  })();
 }
 
 export function deleteGameRows(ids: string[]): number {

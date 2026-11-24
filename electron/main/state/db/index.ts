@@ -73,6 +73,22 @@ export {
 export type { SqlRow, SqliteDatabase, SqliteStatement } from "./sqlite";
 
 export {
+  deleteAchievementCachePayload,
+  getAchievementCachePayload,
+  replaceAchievementCachePayloads,
+  upsertAchievementCachePayloads,
+} from "./achievements";
+export type { AchievementCacheWrite } from "./achievements";
+
+export {
+  deleteStoreCacheEntries,
+  replaceStoreCacheEntries,
+  upsertStoreCacheCategory,
+  upsertStoreCacheDetail,
+} from "./storeCache";
+export type { StoreCacheEntryWrite, StoreCacheEvictions, StoreCacheReplacement } from "./storeCache";
+
+export {
   DB_FILES,
   MIGRATIONS,
   latestVersion,
@@ -86,6 +102,7 @@ export {
   GAME_COLUMNS,
   decodeGame,
   encodeGame,
+  encodeGamePatch,
   mergeGameRecords,
   toSummaryGame,
 } from "./gameRows";
@@ -98,11 +115,14 @@ export {
   listGameIds,
   listGameRows,
   listGameSummaries,
+  listStoreWatcherGameRows,
   patchGameRow,
+  patchGameRows,
   replaceLibraryRows,
   setGameLastPlayed,
   upsertGameRows,
 } from "./games";
+export type { GamePatch, StoreWatcherGameRow } from "./games";
 
 export {
   appendSessionSample,
@@ -193,6 +213,7 @@ export {
   mergePluginConfigValues,
   modsCodec,
   newsCodec,
+  newsSnapshotCodec,
   pluginsCodec,
   readPluginConfigValues,
   sourcesCodec,

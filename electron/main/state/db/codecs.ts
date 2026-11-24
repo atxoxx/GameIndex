@@ -12,6 +12,7 @@
  * not appear here (see the mapping table in `STORAGE.md`).
  */
 import type { SqliteDocumentCodec } from "../sqliteStore";
+import { replaceAchievementCachePayloads } from "./achievements";
 import {
   readDocumentJson,
   writeDocumentJson,
@@ -19,6 +20,7 @@ import {
 import { openDb, prepare, withTransaction } from "./sqlite";
 import type { DbDomain } from "./schema";
 import { syncReadLinks } from "./news";
+import { replaceStoreCacheEntries } from "./storeCache";
 import {
   asFlag as flag,
   asJson as jsonValue,
@@ -56,26 +58,7 @@ export const achievementsCacheCodec: SqliteDocumentCodec = {
   },
   save(_name, value) {
     const games = (value as { games?: Record<string, unknown> }).games ?? {};
-    const db = openDb("achievements");
-    withTransaction(db, () => {
-      prepare("achievements", "DELETE FROM achievements_cache").run();
-      const insert = prepare(
-        "achievements",
-        `INSERT INTO achievements_cache(game_id, steam_app_id, payload_json, last_synced, source, provider_id)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      );
-      for (const [gameId, raw] of Object.entries(games)) {
-        const data = (raw ?? {}) as Row;
-        insert.run(
-          gameId,
-          Math.trunc(num(data.steamAppId)),
-          JSON.stringify(raw),
-          typeof data.lastSynced === "number" ? Math.trunc(data.lastSynced) : null,
-          text(data.source, "steam"),
-          optionalText(data.providerId) ?? null,
-        );
-      }
-    });
+    replaceAchievementCachePayloads(games);
   },
 };
 
@@ -145,82 +128,87 @@ export const achievementLinksCodec: SqliteDocumentCodec = {
  * bookmarks, history, prefs and feed edits go through the targeted writers in
  * `state/db/news.ts`, and only an ingest rewrites `news_articles`.
  */
-export const newsCodec: SqliteDocumentCodec = {
-  load() {
-    const feeds = all(
-      "news",
-      "SELECT * FROM news_feeds ORDER BY position, rowid",
-    ).map((row) => ({
-      url: text(row.url),
-      name: text(row.name),
-      category: text(row.category, "general"),
-      region: optionalText(row.region) ?? null,
-      isDefault: flag(row.is_default),
-      enabled: flag(row.enabled, true),
-    }));
+function loadNewsDocument(includeContent: boolean) {
+  const feeds = all(
+    "news",
+    "SELECT * FROM news_feeds ORDER BY position, rowid",
+  ).map((row) => ({
+    url: text(row.url),
+    name: text(row.name),
+    category: text(row.category, "general"),
+    region: optionalText(row.region) ?? null,
+    isDefault: flag(row.is_default),
+    enabled: flag(row.enabled, true),
+  }));
 
-    const articles = all(
-      "news",
-      "SELECT * FROM news_articles ORDER BY rowid",
-    ).map((row) => {
-      const article: Row = {
-        link: text(row.link),
-        title: text(row.title),
-        description: text(row.description),
-        content: text(row.content),
-        pubDate: text(row.pub_date),
-        sourceName: text(row.source_name),
-        sourceUrl: text(row.source_url),
-        imageUrl: optionalText(row.image_url) ?? null,
-        firstSeen: num(row.first_seen),
-        fetchedAt: num(row.fetched_at),
-      };
-      return article;
-    });
-
-    const read = all("news", "SELECT link FROM news_read ORDER BY rowid").map((row) =>
-      text(row.link),
-    );
-
-    const saved = all("news", "SELECT * FROM news_saved ORDER BY rowid").map((row) => ({
+  const articles = all(
+    "news",
+    `SELECT link, title, description, ${includeContent ? "content, " : ""}pub_date,
+            source_name, source_url, image_url, first_seen, fetched_at
+     FROM news_articles ORDER BY rowid`,
+  ).map((row) => {
+    const article: Row = {
       link: text(row.link),
       title: text(row.title),
       description: text(row.description),
+      content: includeContent ? text(row.content) : "",
+      pubDate: text(row.pub_date),
       sourceName: text(row.source_name),
       sourceUrl: text(row.source_url),
-      pubDate: text(row.pub_date),
       imageUrl: optionalText(row.image_url) ?? null,
-      savedAt: num(row.saved_at),
-    }));
-
-    const history = all("news", "SELECT * FROM news_history ORDER BY rowid").map((row) => ({
-      link: text(row.link),
-      title: text(row.title),
-      description: text(row.description),
-      sourceName: text(row.source_name),
-      sourceUrl: text(row.source_url),
-      pubDate: text(row.pub_date),
-      imageUrl: optionalText(row.image_url) ?? null,
-      readAt: num(row.read_at),
-    }));
-
-    const prefs: Record<string, string> = {};
-    for (const row of all("news", "SELECT key, value FROM news_prefs")) {
-      prefs[text(row.key)] = text(row.value);
-    }
-
-    const marker = meta<{ updatedAt?: string }>("news", "news-meta");
-    return {
-      version: 1,
-      updatedAt: marker?.updatedAt ?? new Date().toISOString(),
-      feeds,
-      articles,
-      read,
-      saved,
-      history,
-      prefs,
+      firstSeen: num(row.first_seen),
+      fetchedAt: num(row.fetched_at),
     };
-  },
+    return article;
+  });
+
+  const read = all("news", "SELECT link FROM news_read ORDER BY rowid").map((row) =>
+    text(row.link),
+  );
+
+  const saved = all("news", "SELECT * FROM news_saved ORDER BY rowid").map((row) => ({
+    link: text(row.link),
+    title: text(row.title),
+    description: text(row.description),
+    sourceName: text(row.source_name),
+    sourceUrl: text(row.source_url),
+    pubDate: text(row.pub_date),
+    imageUrl: optionalText(row.image_url) ?? null,
+    savedAt: num(row.saved_at),
+  }));
+
+  const history = all("news", "SELECT * FROM news_history ORDER BY rowid").map((row) => ({
+    link: text(row.link),
+    title: text(row.title),
+    description: text(row.description),
+    sourceName: text(row.source_name),
+    sourceUrl: text(row.source_url),
+    pubDate: text(row.pub_date),
+    imageUrl: optionalText(row.image_url) ?? null,
+    readAt: num(row.read_at),
+  }));
+
+  const prefs: Record<string, string> = {};
+  for (const row of all("news", "SELECT key, value FROM news_prefs")) {
+    prefs[text(row.key)] = text(row.value);
+  }
+
+  const marker = meta<{ updatedAt?: string }>("news", "news-meta");
+  return {
+    version: 1,
+    updatedAt: marker?.updatedAt ?? new Date().toISOString(),
+    feeds,
+    articles,
+    read,
+    saved,
+    history,
+    prefs,
+  };
+}
+
+/** Full snapshot codec for import/export; article bodies are selected here. */
+export const newsCodec: SqliteDocumentCodec = {
+  load: () => loadNewsDocument(true),
   save(_name, value) {
     const doc = value as Row & {
       feeds?: Row[];
@@ -329,6 +317,16 @@ export const newsCodec: SqliteDocumentCodec = {
     });
     writeDocumentJson("news", "news-meta", { updatedAt: doc.updatedAt });
   },
+};
+
+/**
+ * Hydration codec for `news_snapshot`: the article query projects metadata only
+ * and never selects `content`. Saving still delegates to the full snapshot
+ * codec, so import/replacement keeps its existing body-preserving behavior.
+ */
+export const newsSnapshotCodec: SqliteDocumentCodec = {
+  load: () => loadNewsDocument(false),
+  save: (name, value) => newsCodec.save(name, value),
 };
 
 // ── plugins.db ──────────────────────────────────────────────────────────────
@@ -1023,29 +1021,7 @@ export const storeCacheCodec: SqliteDocumentCodec = {
       categories?: Record<string, { data?: unknown; fetchedAt?: number }>;
       detailCache?: Record<string, { data?: unknown; fetchedAt?: number }>;
     };
-    const db = openDb("store_cache");
-    withTransaction(db, () => {
-      prepare("store_cache", "DELETE FROM store_cache").run();
-      prepare("store_cache", "DELETE FROM store_detail").run();
-
-      const categoryInsert = prepare(
-        "store_cache",
-        `INSERT INTO store_cache(category, page, payload_json, fetched_at) VALUES (?, 0, ?, ?)`,
-      );
-      for (const [key, entry] of Object.entries(doc.categories ?? {})) {
-        if (!entry || entry.data === undefined) continue;
-        categoryInsert.run(key, JSON.stringify(entry.data), Math.trunc(num(entry.fetchedAt)));
-      }
-
-      const detailInsert = prepare(
-        "store_cache",
-        "INSERT INTO store_detail(slug, payload_json, fetched_at) VALUES (?, ?, ?)",
-      );
-      for (const [slug, entry] of Object.entries(doc.detailCache ?? {})) {
-        if (!entry || entry.data === undefined) continue;
-        detailInsert.run(slug, JSON.stringify(entry.data), Math.trunc(num(entry.fetchedAt)));
-      }
-    });
+    replaceStoreCacheEntries(doc);
   },
 };
 

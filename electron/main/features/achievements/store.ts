@@ -27,6 +27,12 @@ import type {
   GameAchievementData,
 } from "../../../../src/types/game";
 import { achievementLinksCodec, achievementsCacheCodec } from "../../state/db/codecs";
+import {
+  deleteAchievementCachePayload,
+  getAchievementCachePayload,
+  upsertAchievementCachePayloads,
+  type AchievementCacheWrite,
+} from "../../state/db/achievements";
 import { createSqliteStore } from "../../state/sqliteStore";
 import { apiNameKey, clampPercent, normalizeLastSynced, nowSeconds } from "./util";
 
@@ -204,44 +210,84 @@ function mergePayload(
   return withCounts({ ...incoming, source });
 }
 
+export interface AchievementGameUpsert {
+  gameId: string;
+  payload: GameAchievementData;
+  options?: UpsertOptions;
+}
+
+function upsertGamesWithCount(
+  entries: readonly AchievementGameUpsert[],
+): { results: Record<string, GameAchievementData>; written: number } {
+  const results = new Map<string, GameAchievementData>();
+  const writes = new Map<string, AchievementCacheWrite>();
+
+  for (const entry of entries) {
+    const { gameId, payload } = entry;
+    const options = entry.options ?? {};
+    const existing =
+      results.get(gameId) ?? normalizeGameData(getAchievementCachePayload(gameId));
+    const source = options.source ?? payload.source ?? existing?.source ?? "steam";
+    const steamAppId =
+      options.steamAppId !== undefined ? options.steamAppId : payload.steamAppId;
+    const providerId =
+      options.providerId !== undefined ? options.providerId : payload.providerId ?? null;
+    const lastSyncedValue =
+      options.lastSynced !== undefined ? options.lastSynced : payload.lastSynced ?? 0;
+    const lastSynced = normalizeLastSynced(lastSyncedValue);
+
+    const incoming = withCounts({
+      ...payload,
+      achievements: payload.achievements.map((achievement) => ({ ...achievement })),
+      steamAppId: Math.max(0, Math.trunc(steamAppId || 0)),
+      source,
+      providerId: providerId ?? undefined,
+      lastSynced: lastSynced > 0 ? lastSynced : payload.lastSynced,
+    });
+
+    const merged = mergePayload(existing ?? null, incoming, source);
+    if (!merged) {
+      if (existing) results.set(gameId, existing);
+      continue;
+    }
+    results.set(gameId, merged);
+    writes.set(gameId, { gameId, data: merged as unknown as Record<string, unknown> });
+  }
+
+  let written = 0;
+  if (writes.size > 0) {
+    written = upsertAchievementCachePayloads([...writes.values()]);
+    cacheStore.mutateCache((doc) => {
+      doc.version = 1;
+      for (const [gameId, data] of results) doc.games[gameId] = data;
+      return doc;
+    });
+  }
+  return { results: Object.fromEntries(results), written };
+}
+
+/**
+ * Persist a provider batch with one transaction. Merge rules are evaluated
+ * against the targeted stored rows, then only changed game rows are written.
+ */
+export function upsertGames(
+  entries: readonly AchievementGameUpsert[],
+): Record<string, GameAchievementData> {
+  return upsertGamesWithCount(entries).results;
+}
+
 /** Persist one game's payload, applying the shared write rules. */
 export function upsertGame(
   gameId: string,
   payload: GameAchievementData,
   options: UpsertOptions = {},
 ): GameAchievementData {
-  const existing = getCachedGame(gameId);
-  const source = options.source ?? payload.source ?? existing?.source ?? "steam";
-  const steamAppId =
-    options.steamAppId !== undefined ? options.steamAppId : payload.steamAppId;
-  const providerId =
-    options.providerId !== undefined ? options.providerId : payload.providerId ?? null;
-  const lastSyncedValue =
-    options.lastSynced !== undefined ? options.lastSynced : payload.lastSynced ?? 0;
-  const lastSynced = normalizeLastSynced(lastSyncedValue);
-
-  const incoming = withCounts({
-    ...payload,
-    achievements: payload.achievements.map((achievement) => ({ ...achievement })),
-    steamAppId: Math.max(0, Math.trunc(steamAppId || 0)),
-    source,
-    providerId: providerId ?? undefined,
-    lastSynced: lastSynced > 0 ? lastSynced : payload.lastSynced,
-  });
-
-  const merged = mergePayload(existing, incoming, source);
-  if (!merged) return existing as GameAchievementData;
-
-  cacheStore.update((doc) => {
-    doc.version = 1;
-    doc.games[gameId] = merged;
-    return doc;
-  });
-  return merged;
+  const result = upsertGames([{ gameId, payload, options }])[gameId];
+  if (!result) throw new Error(`Could not persist achievements for "${gameId}".`);
+  return result;
 }
 
-/** `save_achievement`: the renderer ships the payload as a JSON string. */
-export function saveGamePayload(gameId: string, json: string): void {
+function parseGamePayload(gameId: string, json: string): GameAchievementData {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -254,6 +300,12 @@ export function saveGamePayload(gameId: string, json: string): void {
   }
   const data = normalizeGameData(parsed);
   if (!data) throw new Error(`The achievement payload for "${gameId}" is not an object.`);
+  return data;
+}
+
+/** `save_achievement`: the renderer ships the payload as a JSON string. */
+export function saveGamePayload(gameId: string, json: string): void {
+  const data = parseGamePayload(gameId, json);
   upsertGame(gameId, data, {
     source: data.source ?? "steam",
     providerId: data.providerId ?? null,
@@ -262,10 +314,39 @@ export function saveGamePayload(gameId: string, json: string): void {
   });
 }
 
+export interface AchievementGamePayload {
+  gameId: string;
+  /** The same JSON string accepted by `save_achievement`. */
+  data: string;
+}
+
 /**
- * `save_achievements_cache`: the whole `{ games: { … } }` blob.
- * An empty map clears the cache — the frontend's `clearCache()` ships exactly
- * `{"games":{}}`, and a no-op there would resurrect every deleted row.
+ * Validate every renderer payload before touching SQLite, then merge and write
+ * the whole batch through the row repository's single transaction.
+ */
+export function saveGamePayloads(entries: readonly AchievementGamePayload[]): number {
+  const updates: AchievementGameUpsert[] = entries.map(({ gameId, data }) => {
+    const id = gameId.trim();
+    if (!id) throw new Error("Achievement batch entries need a non-empty `gameId`.");
+    const payload = parseGamePayload(id, data);
+    return {
+      gameId: id,
+      payload,
+      options: {
+        source: payload.source ?? "steam",
+        providerId: payload.providerId ?? null,
+        steamAppId: payload.steamAppId,
+        lastSynced: payload.lastSynced ?? 0,
+      },
+    };
+  });
+  return upsertGamesWithCount(updates).written;
+}
+
+/**
+ * `save_achievements_cache`: replace the whole `{ games: { … } }` blob.
+ * Every valid payload is authoritative, including non-empty maps: games absent
+ * from the payload are removed. The frontend's `clearCache()` ships `{"games":{}}`.
  */
 export function replaceCacheFromPayload(json: string): void {
   let parsed: unknown;
@@ -282,23 +363,14 @@ export function replaceCacheFromPayload(json: string): void {
   if (!games || typeof games !== "object" || Array.isArray(games)) {
     throw new Error('The achievements cache payload needs a "games" object.');
   }
-  const entries = Object.entries(games as Record<string, unknown>);
-  if (entries.length === 0) {
-    clearCache();
-    return;
-  }
 
-  cacheStore.update((doc) => {
-    doc.version = 1;
-    for (const [gameId, value] of entries) {
-      const incoming = normalizeGameData(value);
-      if (!incoming) continue;
-      const source = incoming.source ?? "steam";
-      const merged = mergePayload(doc.games[gameId] ?? null, incoming, source);
-      if (merged) doc.games[gameId] = merged;
-    }
-    return doc;
-  });
+  const replacement: Record<string, GameAchievementData> = {};
+  for (const [gameId, value] of Object.entries(games as Record<string, unknown>)) {
+    const incoming = normalizeGameData(value);
+    if (incoming) replacement[gameId] = incoming;
+  }
+  // The codec's full save replaces every row in one repository transaction.
+  cacheStore.write({ version: 1, games: replacement });
 }
 
 /** `load_achievements_cache`: the same shape the renderer expects. */
@@ -310,11 +382,10 @@ export function cachePayload(): { games: Record<string, GameAchievementData> } {
 }
 
 export function deleteCachedGame(gameId: string): void {
-  const doc = cacheStore.read();
-  if (!(gameId in doc.games)) return;
-  cacheStore.update((current) => {
-    delete current.games[gameId];
-    return current;
+  if (deleteAchievementCachePayload(gameId) === 0) return;
+  cacheStore.mutateCache((doc) => {
+    delete doc.games[gameId];
+    return doc;
   });
 }
 
