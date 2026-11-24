@@ -18,6 +18,8 @@
 [data-platform="linux"] .modal-backdrop,
 [data-platform="linux"] .command-palette-backdrop,
 [data-platform="linux"] .command-palette-panel,
+[data-platform="linux"] .cp-backdrop,
+[data-platform="linux"] .cp-panel,
 [data-platform="linux"] .glass,
 [data-platform="linux"] .glass-card {
   backdrop-filter: none;

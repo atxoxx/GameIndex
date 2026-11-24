@@ -21,6 +21,8 @@ export interface UseCommandPaletteKeyboardParams {
   inputRef: React.RefObject<HTMLInputElement | null>;
   /** Runs the row's primary action and records the query. */
   onExecute: (index: number) => void;
+  /** False after a hover selection: do not scroll the list under the pointer. */
+  scrollOnSelectRef: React.MutableRefObject<boolean>;
 }
 
 export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParams) {
@@ -40,6 +42,7 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     listRef,
     inputRef,
     onExecute,
+    scrollOnSelectRef,
   } = params;
 
   // Keep the selected index within bounds.
@@ -47,15 +50,22 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     setSelectedIndex((prev) => (items.length === 0 ? 0 : Math.min(prev, items.length - 1)));
   }, [items.length, setSelectedIndex]);
 
-  // Keep the active row visible while walking the list.
+  // Keep the active row visible while walking the list. Hover selections skip
+  // this: scrolling a row into view under the pointer makes the list jump.
   useEffect(() => {
+    if (!scrollOnSelectRef.current) {
+      scrollOnSelectRef.current = true;
+      return;
+    }
     const list = listRef.current;
     if (!list) return;
     const activeEl = list.querySelector<HTMLElement>(".cp-row.is-selected");
     activeEl?.scrollIntoView({ block: "nearest" });
-  }, [selectedIndex, listRef]);
+  }, [selectedIndex, listRef, scrollOnSelectRef]);
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
+    // Any keyboard navigation re-enables scrolling, including after a hover.
+    scrollOnSelectRef.current = true;
     const currentItem = items[selectedIndex];
 
     if (e.key === "ArrowDown") {

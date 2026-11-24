@@ -19,7 +19,7 @@
   background: color-mix(in srgb, var(--color-scrim) 92%, transparent);
   backdrop-filter: blur(14px) saturate(1.08);
   -webkit-backdrop-filter: blur(14px) saturate(1.08);
-  animation: cp-fade-in var(--duration-fast) var(--ease-enter) both;
+  animation: cp-fade-in var(--duration-fast) var(--ease-enter) backwards;
 }
 
 .cp-panel {
@@ -38,10 +38,8 @@
   box-shadow:
     var(--elevation-5),
     0 32px 72px -36px color-mix(in srgb, var(--color-scrim-strong) 90%, transparent);
-  animation: cp-panel-in var(--duration-normal) var(--ease-enter) both;
+  animation: cp-panel-in var(--duration-normal) var(--ease-enter) backwards;
   transition:
-    width var(--duration-normal) var(--ease-standard),
-    max-width var(--duration-normal) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard);
 }
 
@@ -338,7 +336,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--elevation-4);
-  animation: cp-menu-in var(--duration-fast) var(--ease-enter) both;
+  animation: cp-menu-in var(--duration-fast) var(--ease-enter) backwards;
 }
 
 @keyframes cp-menu-in {
@@ -468,6 +466,12 @@
   outline: none;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
+  /* Result rows are capped, so containment keeps a keystroke's relayout
+     inside the list instead of reflowing the panel and its shadow. */
+  contain: layout paint;
+  /* A scrollbar appearing on the Nth result must not re-ellipsize every
+     row on that same keystroke. */
+  scrollbar-gutter: stable;
 }
 
 .cp-list::-webkit-scrollbar {
@@ -493,6 +497,7 @@
 
 .cp-group-block {
   display: block;
+  contain: layout paint;
 }
 
 .cp-group {
@@ -1203,7 +1208,7 @@
   background: color-mix(in srgb, var(--color-scrim-strong) 88%, transparent);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  animation: cp-fade-in var(--duration-fast) var(--ease-enter) both;
+  animation: cp-fade-in var(--duration-fast) var(--ease-enter) backwards;
 }
 
 .cmd-drawer-panel {
@@ -1216,7 +1221,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--elevation-5);
-  animation: cp-panel-in var(--duration-normal) var(--ease-enter) both;
+  animation: cp-panel-in var(--duration-normal) var(--ease-enter) backwards;
 }
 
 .cmd-drawer-header {
@@ -1441,7 +1446,7 @@
   background: color-mix(in srgb, var(--color-scrim-strong) 88%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: cp-fade-in var(--duration-fast) var(--ease-enter) both;
+  animation: cp-fade-in var(--duration-fast) var(--ease-enter) backwards;
 }
 
 .cmd-cheatsheet-panel {
@@ -1454,7 +1459,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--elevation-5);
-  animation: cp-panel-in var(--duration-normal) var(--ease-enter) both;
+  animation: cp-panel-in var(--duration-normal) var(--ease-enter) backwards;
 }
 
 .cmd-cheatsheet-header {

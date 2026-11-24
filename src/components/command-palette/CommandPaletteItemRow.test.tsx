@@ -19,11 +19,12 @@ function renderRow(overrides: Partial<React.ComponentProps<typeof CommandPalette
   return render(
     <CommandPaletteItemRow
       item={item()}
+      index={0}
       isSelected={false}
       cleanQuery=""
       optionId="opt-1"
-      onSelect={() => {}}
-      onMouseEnter={() => {}}
+      onActivate={() => {}}
+      onHover={() => {}}
       {...overrides}
     />,
   );
@@ -66,11 +67,12 @@ describe("CommandPaletteItemRow", () => {
     rerender(
       <CommandPaletteItemRow
         item={item({ quickActions })}
+        index={0}
         isSelected
         cleanQuery=""
         optionId="opt-1"
-        onSelect={() => {}}
-        onMouseEnter={() => {}}
+        onActivate={() => {}}
+        onHover={() => {}}
       />,
     );
 

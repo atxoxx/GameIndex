@@ -175,6 +175,44 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     [wishlistItems]
   );
 
+  // Shared inputs for the result list and the scope counters: both used to
+  // filter the library independently on every keystroke.
+  const runningGameId = runningGame?.id;
+  const candidateGames = useMemo(
+    () => games.filter((g) => g.id !== runningGameId),
+    [games, runningGameId]
+  );
+  const filteredGames = useMemo(
+    () =>
+      applyGameFilters(candidateGames, parsedFilters, {
+        isGameUntracked,
+        runningGameIds,
+        wishlistNames,
+      }),
+    [candidateGames, parsedFilters, isGameUntracked, runningGameIds, wishlistNames]
+  );
+  const moddedGames = useMemo(
+    () =>
+      filteredGames.filter(
+        (g) => g.mo2LaunchEnabled || !!g.mo2Profile || !!g.mo2InstancePath
+      ),
+    [filteredGames]
+  );
+
+  // One ranking pass feeds both the visible rows and the scope counters.
+  // Previously each ran its own full-library scoring pass per keystroke.
+  const rankedGames = useMemo(
+    () => rankGames(filteredGames, q, isBlank, parsedFilters.sort),
+    [filteredGames, q, isBlank, parsedFilters.sort]
+  );
+  const rankedModdedGames = useMemo(
+    () => rankGames(moddedGames, q, isBlank, parsedFilters.sort),
+    [moddedGames, q, isBlank, parsedFilters.sort]
+  );
+
+  const recentItems = useMemo(() => getRecentItems(), [recentVersion]);
+  const recentQueries = useMemo(() => getRecentQueries(), [recentVersion]);
+
   const pins = useMemo(() => getPinnedItems(), [pinVersion]);
   const pinnedIds = useMemo(() => new Set(pins.map((pin) => pin.id)), [pins]);
 
@@ -634,8 +672,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       });
     }
 
-    const recentItems = sortRecentItems(getRecentItems());
-    const recentQueries = getRecentQueries();
+    const sortedRecentItems = sortRecentItems(recentItems);
 
     // 0e. Pinned rows that match the active query lead their categories, while
     // the calculator and a running game keep the very top slots.
@@ -716,7 +753,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
 
       suggestedGames.forEach((game) => push(makeRecentGameItem(game)));
 
-      const frequentCommands = recentItems
+      const frequentCommands = sortedRecentItems
         .filter((recent) => recent.category !== "games")
         .map((recent) => {
           const nav = navRoutes.find((route) => route.id === `nav-${recent.id}`);
@@ -737,7 +774,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
 
     // 2. Recent commands.
     if (scope === "recent" || (isBlank && scope === "all")) {
-      let recents = recentItems;
+      let recents = sortedRecentItems;
       if (!isBlank) {
         recents = recents.filter((rec) => scoreMatch(q, rec.title) > 0);
       }
@@ -807,21 +844,11 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     // 3. Library games / modded games.
     if (scope === "all" || scope === "games" || scope === "mods") {
       if (!(isBlank && scope === "all")) {
-        let candidateGames = games.filter((g) => g.id !== runningGame?.id);
-        if (scope === "mods") {
-          candidateGames = candidateGames.filter(
-            (g) => g.mo2LaunchEnabled || !!g.mo2Profile || !!g.mo2InstancePath
-          );
-        }
-        const filteredGames = applyGameFilters(candidateGames, parsedFilters, {
-          isGameUntracked,
-          runningGameIds,
-          wishlistNames,
-        });
+        const scopedGames = scope === "mods" ? rankedModdedGames : rankedGames;
         const focused = scope === "games" || scope === "mods";
         const limit = isBlank ? (focused ? 40 : 0) : focused ? 50 : ALL_LIMITS.games;
 
-        rankGames(filteredGames, q, isBlank, parsedFilters.sort)
+        scopedGames
           .slice(0, limit)
           .forEach((game) => push(makeGameItem(game, {
             category: scope === "mods" ? "mods" : "games",
@@ -1106,6 +1133,10 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     isGameUntracked,
     runningGameIds,
     wishlistNames,
+    rankedGames,
+    rankedModdedGames,
+    recentItems,
+    recentQueries,
     q,
     wishlistItems,
     igdbResults,
@@ -1144,41 +1175,29 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
   );
 
   // Scope counters are computed independently of the active scope so the scope
-  // bar can advertise how many results each category would yield.
-  const scopeCounts = useMemo<Record<PaletteCategory, number>>(() => {
+  // bar can advertise how many results each category would yield. The
+  // download counter is merged in separately (below) so a progress tick does
+  // not re-run any of this.
+  const baseScopeCounts = useMemo<Record<PaletteCategory, number>>(() => {
     const actionItems = systemActions.filter((a) => a.category === "actions");
     const themeItems = systemActions.filter((a) => a.category === "themes");
-    const allRecents = getRecentItems();
 
-    const filteredGames = applyGameFilters(
-      games.filter((g) => g.id !== runningGame?.id),
-      parsedFilters,
-      { isGameUntracked, runningGameIds, wishlistNames }
-    );
-    // Sorting does not change the count: when the query is blank the count is
-    // just the filtered length, and otherwise only score>0 matters. Skipping
-    // rankGames here avoids sorting the whole library on every palette open.
-    const gameMatches = isBlank
-      ? filteredGames.length
-      : rankGames(filteredGames, q, false, parsedFilters.sort).length;
+    // Counting reuses the ranking pass: `rankGames` keeps only matches, so
+    // its length is the scope count.
+    const gameMatches = rankedGames.length;
+    const modMatches = rankedModdedGames.length;
 
     const counts: Record<PaletteCategory, number> = {
       all: 0,
       recent:
         (isBlank
-          ? allRecents.length
-          : allRecents.filter((r) => scoreMatch(q, r.title) > 0).length) +
+          ? recentItems.length
+          : recentItems.filter((r) => scoreMatch(q, r.title) > 0).length) +
         (isBlank
-          ? getRecentQueries().length
-          : getRecentQueries().filter((query) => scoreMatch(q, query) > 0).length),
+          ? recentQueries.length
+          : recentQueries.filter((query) => scoreMatch(q, query) > 0).length),
       games: (runningGame ? 1 : 0) + gameMatches,
-      mods: countMatches(
-        games.filter((g) => g.mo2LaunchEnabled || !!g.mo2Profile || !!g.mo2InstancePath),
-        q,
-        isBlank,
-        (g) => g.name,
-        (g) => [g.mo2Profile, g.platform]
-      ),
+      mods: modMatches,
       wishlist: countMatches(wishlistItems, q, isBlank, (w) => w.name, (w) => [
         w.genres?.join(" "),
         w.summary || undefined,
@@ -1194,7 +1213,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       themes: isBlank
         ? themeItems.length
         : countMatches(themeItems, q, false, (th) => th.title, (th) => [th.subtitle, th.badge]),
-      downloads: downloadsMatchCount,
+      downloads: 0,
       store: igdbResults.length,
       docs: isBlank
         ? docsItems.length
@@ -1223,7 +1242,6 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       counts.actions +
       counts.navigation +
       counts.themes +
-      counts.downloads +
       counts.store +
       counts.docs +
       counts.settings;
@@ -1234,24 +1252,30 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     lowerRaw,
     isBlank,
     scope,
-    parsedFilters,
     calcResult,
     randomGame,
     runningGame,
-    runningGameIds,
-    games,
+    rankedGames,
+    rankedModdedGames,
     systemActions,
     navRoutes,
-    downloadsMatchCount,
     igdbResults,
+    recentItems,
+    recentQueries,
     wishlistItems,
-    wishlistNames,
-    isGameUntracked,
-    recentVersion,
     docsEntries,
     docsItems,
     settingsEntries,
   ]);
+
+  const scopeCounts = useMemo<Record<PaletteCategory, number>>(
+    () => ({
+      ...baseScopeCounts,
+      downloads: downloadsMatchCount,
+      all: baseScopeCounts.all + downloadsMatchCount,
+    }),
+    [baseScopeCounts, downloadsMatchCount]
+  );
 
   return { items: mergedItems, scopeCounts, pinnedItems, togglePin };
 }

@@ -1,14 +1,16 @@
-import { useMemo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import type { PaletteItem } from "./commandPaletteTypes";
 import { getMatchRanges } from "./commandPaletteUtils";
 
 interface CommandPaletteItemRowProps {
   item: PaletteItem;
+  /** Position in the visible list; passed back to the stable callbacks. */
+  index: number;
   isSelected: boolean;
   cleanQuery: string;
   optionId?: string;
-  onSelect: () => void;
-  onMouseEnter: () => void;
+  onActivate: (index: number) => void;
+  onHover: (index: number) => void;
 }
 
 /** Highlights matched query tokens without re-splitting the whole string. */
@@ -51,13 +53,14 @@ function HighlightedText({
 
 const MAX_QUICK_ACTIONS = 5;
 
-export default function CommandPaletteItemRow({
+function CommandPaletteItemRow({
   item,
+  index,
   isSelected,
   cleanQuery,
   optionId,
-  onSelect,
-  onMouseEnter,
+  onActivate,
+  onHover,
 }: CommandPaletteItemRowProps) {
   const quickActions = (item.quickActions ?? []).slice(0, MAX_QUICK_ACTIONS);
 
@@ -67,12 +70,18 @@ export default function CommandPaletteItemRow({
       role="option"
       aria-selected={isSelected}
       className={`cp-row${isSelected ? " is-selected" : ""}${item.pinned ? " is-pinned" : ""}`}
-      onClick={onSelect}
-      onMouseEnter={onMouseEnter}
+      onClick={() => onActivate(index)}
+      onMouseEnter={() => onHover(index)}
     >
       <span className="cp-row-media" aria-hidden="true">
         {item.thumb ? (
-          <img src={item.thumb} alt="" className="cp-row-thumb" loading="lazy" />
+          <img
+            src={item.thumb}
+            alt=""
+            className="cp-row-thumb"
+            loading="lazy"
+            decoding="async"
+          />
         ) : item.swatchColors ? (
           <span
             className="cp-row-swatch"
@@ -141,3 +150,10 @@ export default function CommandPaletteItemRow({
     </div>
   );
 }
+
+/**
+ * Rows re-render on selection changes twice per row move (old + new) instead
+ * of for the whole list: `onActivate`/`onHover` are stable and take the index,
+ * so only `isSelected`, the item and the highlight query invalidate a row.
+ */
+export default memo(CommandPaletteItemRow);

@@ -121,7 +121,7 @@ export default function CommandPalettePreview({
           <div className="cp-preview-head">
             <div className="cp-preview-art">
               {hero ? (
-                <img src={hero} alt="" loading="lazy" />
+                <img src={hero} alt="" loading="lazy" decoding="async" />
               ) : (
                 <span className="cp-preview-art-fallback">
                   <Play size={22} />
@@ -247,7 +247,7 @@ export default function CommandPalettePreview({
           <div className="cp-preview-head">
             <div className="cp-preview-art">
               {store.coverUrl ? (
-                <img src={store.coverUrl} alt="" loading="lazy" />
+                <img src={store.coverUrl} alt="" loading="lazy" decoding="async" />
               ) : (
                 <span className="cp-preview-art-fallback">
                   <Sparkles size={22} />

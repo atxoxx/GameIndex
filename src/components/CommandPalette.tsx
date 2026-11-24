@@ -1,4 +1,15 @@
-import { lazy, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -119,6 +130,21 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const sidebarCtx = useContext(SidebarCollapseContext);
   const achievementsCtx = useAchievements();
 
+  // Stable identities: these are props of the item hook, so a fresh closure
+  // here made every arrow key / hover re-rank the whole library.
+  const wishlistItems = useMemo(
+    () => wishlistCtx?.wishlist ?? [],
+    [wishlistCtx?.wishlist]
+  );
+  const isWishlisted = useCallback(
+    (slug: string) => wishlistCtx?.isWishlisted(slug) ?? false,
+    [wishlistCtx?.isWishlisted]
+  );
+  const toggleWishlist = useCallback(
+    (game: StoreGameSummary) => wishlistCtx?.toggle(game),
+    [wishlistCtx?.toggle]
+  );
+
   const [rawQuery, setRawQuery] = useState("");
   const [scope, setScope] = useState<PaletteCategory>("all");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -151,6 +177,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  /** Hover selections must not scroll the list under the pointer. */
+  const scrollSelectionIntoViewRef = useRef(true);
   const inputId = useId();
   const listId = useId();
 
@@ -171,30 +199,20 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [games.length, randomGameKey]);
 
-  // Reset transient state on open.
-  useEffect(() => {
-    if (isOpen) {
-      setRawQuery("");
-      setScope("all");
-      setSelectedIndex(0);
-      setIgdbResults([]);
-      setIsSearchingIgdb(false);
-      setDownloadTarget(null);
-      setActionDrawerOpen(false);
-      setCheatSheetOpen(false);
-      setPeekOpen(false);
-      playTabSound();
-      const timer = setTimeout(() => inputRef.current?.focus(), 40);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen]);
+  // The palette is mounted fresh on every open, so its initial state is
+  // already the reset state. Focus before the first paint — a 40 ms timer
+  // dropped the first keystrokes of anyone who typed right after the shortcut.
+  useLayoutEffect(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
-  // Warm the download modal's chunk as soon as the palette is open: a download
-  // action picked from here should not pay a second chunk wait. The helper
-  // dedupes, so repeated opens cost nothing.
+  // Sound and the download chunk are warm-up work: run them after the first
+  // paint so they never compete with the palette's opening frame.
   useEffect(() => {
-    if (isOpen) preloadDownloadModal();
-  }, [isOpen]);
+    playTabSound();
+    const timer = window.setTimeout(preloadDownloadModal, 400);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Escape backs out one layer: sub-modals, then a peeked preview, then the
   // palette. On wide screens the preview is part of the frame, so Escape closes
@@ -338,27 +356,34 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     () => buildSettingsEntries(t, showFullLinuxUi),
     [t, showFullLinuxUi]
   );
+  const pins = useMemo(() => getPinnedItems(), [pinVersion]);
   const docsEnabled = useMemo(
     () =>
       scope === "docs" ||
       (scope === "all" && cleanQuery.trim().length >= 3) ||
-      getPinnedItems().some((pin) => pin.id.startsWith("doc-")),
-    [scope, cleanQuery, pinVersion]
+      pins.some((pin) => pin.id.startsWith("doc-")),
+    [scope, cleanQuery, pins]
   );
   const docsEntries = useDocsPaletteEntries(t, language, docsEnabled);
   const libraryStats = useMemo(() => calculateLibraryStats(games), [games]);
 
   // Scoring every game/setting/doc on each keystroke made the palette feel
-  // sticky on large libraries. The input stays urgent; the ranked list catches
-  // up in a deferred render.
-  const deferredCleanQuery = useDeferredValue(cleanQuery);
+  // sticky on large libraries. Defer the whole query snapshot (not just the
+  // string) so the urgent render keeps its previous inputs and does not
+  // re-rank a second time while the user is still typing.
+  const querySnapshot = useMemo(
+    () => ({ rawQuery, cleanQuery, parsedFilters }),
+    [rawQuery, cleanQuery, parsedFilters]
+  );
+  const deferredQuery = useDeferredValue(querySnapshot);
+  const deferredCalcResult = useDeferredValue(calcResult);
 
   const { items, scopeCounts } = useCommandPaletteItems({
-    rawQuery,
-    cleanQuery: deferredCleanQuery,
+    rawQuery: deferredQuery.rawQuery,
+    cleanQuery: deferredQuery.cleanQuery,
     scope,
-    parsedFilters,
-    calcResult,
+    parsedFilters: deferredQuery.parsedFilters,
+    calcResult: deferredCalcResult,
     randomGame,
     setRandomGameKey,
     libraryStats,
@@ -371,9 +396,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     docsEntries,
     downloads: liveDownloads,
     igdbResults,
-    wishlistItems: wishlistCtx?.wishlist || [],
-    isWishlisted: (slug) => wishlistCtx?.isWishlisted(slug) ?? false,
-    toggleWishlist: (game) => wishlistCtx?.toggle(game),
+    wishlistItems,
+    isWishlisted,
+    toggleWishlist,
     achievementsCache: achievementsCtx?.summaries,
     t,
     onClose,
@@ -393,14 +418,32 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     setPinVersion,
   });
 
-  const executeItem = (index: number) => {
-    const item = items[index];
-    if (!item) return;
-    if (cleanQuery.trim().length >= 2 && !item.recentQuery) {
-      saveRecentQuery(cleanQuery);
-    }
-    item.onSelect();
-  };
+  const executeItem = useCallback(
+    (index: number) => {
+      const item = items[index];
+      if (!item) return;
+      if (cleanQuery.trim().length >= 2 && !item.recentQuery) {
+        saveRecentQuery(cleanQuery);
+      }
+      item.onSelect();
+    },
+    [items, cleanQuery]
+  );
+
+  const handleRowActivate = useCallback(
+    (index: number) => {
+      setSelectedIndex(index);
+      executeItem(index);
+    },
+    [executeItem]
+  );
+
+  const handleRowHover = useCallback((index: number) => {
+    // Pointer movement selects the row under the cursor but must not scroll
+    // the list, otherwise it jumps away from the pointer.
+    scrollSelectionIntoViewRef.current = false;
+    setSelectedIndex(index);
+  }, []);
 
   // One count per rendered section; the list is capped by the item hook, so
   // this stays a cheap single pass.
@@ -430,11 +473,16 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     listRef,
     inputRef,
     onExecute: executeItem,
+    scrollOnSelectRef: scrollSelectionIntoViewRef,
   });
+
+  const currentSelectedItem = items[selectedIndex] || null;
+  // The preview is a large image + metadata panel; let it trail a fast
+  // selection walk instead of decoding a new hero on every arrow press.
+  const previewItem = useDeferredValue(currentSelectedItem);
 
   if (!isOpen) return null;
 
-  const currentSelectedItem = items[selectedIndex] || null;
   const activeDescendantId = currentSelectedItem ? `${listId}-opt-${selectedIndex}` : undefined;
   const showPreview = !isCompact && (isWide || peekOpen);
   const canPeek = !isCompact && !isWide;
@@ -601,14 +649,12 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
                       <CommandPaletteItemRow
                         item={item}
+                        index={index}
                         isSelected={isSelected}
-                        cleanQuery={cleanQuery}
+                        cleanQuery={deferredQuery.cleanQuery}
                         optionId={`${listId}-opt-${index}`}
-                        onSelect={() => {
-                          setSelectedIndex(index);
-                          executeItem(index);
-                        }}
-                        onMouseEnter={() => setSelectedIndex(index)}
+                        onActivate={handleRowActivate}
+                        onHover={handleRowHover}
                       />
                     </div>
                   );
@@ -626,11 +672,11 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
           {showPreview && (
             <CommandPalettePreview
-              item={currentSelectedItem}
+              item={previewItem}
               t={t}
               locale={language}
-              isWishlisted={(slug) => wishlistCtx?.isWishlisted(slug) ?? false}
-              toggleWishlist={(game) => wishlistCtx?.toggle(game)}
+              isWishlisted={isWishlisted}
+              toggleWishlist={toggleWishlist}
               onOpenDownloadModal={(target) => setDownloadTarget(target)}
               onOpenActionDrawer={() => setActionDrawerOpen(true)}
               onClose={onClose}
@@ -658,8 +704,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           const g = games.find((x) => x.id === id);
           if (g) updateGame(g.id, { favorite: !g.favorite });
         }}
-        isWishlisted={(slug) => wishlistCtx?.isWishlisted(slug) ?? false}
-        toggleWishlist={(game) => wishlistCtx?.toggle(game)}
+        isWishlisted={isWishlisted}
+        toggleWishlist={toggleWishlist}
         onOpenDownloadModal={(target) => setDownloadTarget(target)}
       />
 
