@@ -88,4 +88,64 @@ describe("useGameMaps", () => {
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(result.current.sources).toHaveLength(2);
   });
+
+  it("keeps a completed lookup when disabled and does not refetch on revisit", async () => {
+    invokeMock.mockResolvedValue(sources);
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useGameMaps("Elden Ring", { enabled }),
+      { initialProps: { enabled: true } },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    rerender({ enabled: false });
+    expect(result.current.status).toBe("ready");
+    expect(result.current.sources).toHaveLength(2);
+
+    rerender({ enabled: true });
+    expect(result.current.status).toBe("ready");
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not expose a previous game's completed lookup while disabled", async () => {
+    invokeMock.mockResolvedValue(sources);
+
+    const { result, rerender } = renderHook(
+      ({ name, enabled }: { name: string; enabled: boolean }) =>
+        useGameMaps(name, { enabled }),
+      { initialProps: { name: "Elden Ring", enabled: true } },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    rerender({ name: "Another Game", enabled: false });
+    expect(result.current.status).toBe("loading");
+    expect(result.current.sources).toEqual([]);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the completed result when a name changes A → B → A mid-request", async () => {
+    let resolveSecond!: (value: MapSourceResult[]) => void;
+    invokeMock
+      .mockResolvedValueOnce(sources)
+      .mockImplementationOnce(
+        () => new Promise<MapSourceResult[]>((resolve) => (resolveSecond = resolve)),
+      );
+
+    const { result, rerender } = renderHook(
+      ({ name }: { name: string }) => useGameMaps(name),
+      { initialProps: { name: "Elden Ring" } },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    rerender({ name: "Another Game" });
+    expect(result.current.status).toBe("loading");
+
+    rerender({ name: "Elden Ring" });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.sources).toEqual(sources);
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+
+    // The cancelled B response must not overwrite A.
+    resolveSecond([{ ...sources[0], id: "wrong", label: "Wrong" }]);
+  });
 });

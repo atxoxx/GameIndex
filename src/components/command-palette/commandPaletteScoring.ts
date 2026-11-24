@@ -1,11 +1,34 @@
 import type { Game } from "../../types/game";
 import type { ParsedQueryFilters } from "./commandPaletteTypes";
-import { scoreMatch } from "./commandPaletteUtils";
+import { foldSearchText } from "../../utils/search";
+import { scoreFoldedMatch, scoreMatch, type FoldedLibrarySearchFields } from "./commandPaletteUtils";
 
 export interface GameFilterContext {
   isGameUntracked: (id: string) => boolean;
   runningGameIds: string[];
   wishlistNames: Set<string>;
+}
+
+const librarySearchFields = new WeakMap<Game, FoldedLibrarySearchFields>();
+
+/** Fold immutable library search metadata once per game object. */
+export function getLibraryGameSearchFields(game: Game): FoldedLibrarySearchFields {
+  const cached = librarySearchFields.get(game);
+  if (cached) return cached;
+  const fields: FoldedLibrarySearchFields = {
+    target: foldSearchText(game.name),
+    extraTerms: [
+      game.developer,
+      game.publisher,
+      game.platform,
+      ...(game.genres ?? []),
+      ...(game.themes ?? []),
+    ]
+      .map((value) => foldSearchText(value))
+      .filter(Boolean),
+  };
+  librarySearchFields.set(game, fields);
+  return fields;
 }
 
 /** Applies every structured power-filter token to a library slice. */
@@ -135,16 +158,11 @@ export function rankGames(
     return sorted;
   }
 
+  const queryFolded = foldSearchText(query);
   const scored = sorted
     .map((g) => ({
       game: g,
-      score: scoreMatch(query, g.name, [
-        g.developer,
-        g.publisher,
-        g.platform,
-        ...(g.genres || []),
-        ...(g.themes || []),
-      ]),
+      score: scoreFoldedMatch(queryFolded, getLibraryGameSearchFields(g)),
     }))
     .filter((item) => item.score > 0);
 

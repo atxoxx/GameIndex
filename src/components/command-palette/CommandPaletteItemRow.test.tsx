@@ -82,6 +82,17 @@ describe("CommandPaletteItemRow", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the bounded thumbnail variant for command-row artwork", () => {
+    const { container } = renderRow({
+      item: item({ thumb: "asset://localhost/artwork/game-1/cover.png" }),
+    });
+
+    expect(container.querySelector(".cp-row-thumb")).toHaveAttribute(
+      "src",
+      "giasset://local/artwork/game-1/cover_thumb.png"
+    );
+  });
+
   it("highlights the matched query", () => {
     const { container } = renderRow({ cleanQuery: "elden" });
     expect(container.querySelector("mark.cp-match")?.textContent).toBe("Elden");

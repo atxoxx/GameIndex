@@ -12,7 +12,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
 import { Loader2, Search } from "lucide-react";
 import AsyncSurface from "./AsyncSurface";
 import { useGames } from "../context/GameContext";
@@ -63,6 +62,7 @@ import CommandPaletteActionDrawer from "./command-palette/CommandPaletteActionDr
 import CommandPaletteCheatSheet from "./command-palette/CommandPaletteCheatSheet";
 import { useCommandPaletteItems } from "./command-palette/useCommandPaletteItems";
 import { useCommandPaletteKeyboard } from "./command-palette/useCommandPaletteKeyboard";
+import { useCommandPaletteStoreSearch } from "./command-palette/useCommandPaletteStoreSearch";
 import "../styles/command-palette.css";
 
 interface CommandPaletteProps {
@@ -161,8 +161,6 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const [igdbResults, setIgdbResults] = useState<StoreGameSummary[]>([]);
-  const [isSearchingIgdb, setIsSearchingIgdb] = useState(false);
   const [downloadTarget, setDownloadTarget] = useState<{
     name: string;
     id?: string;
@@ -237,6 +235,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const parsedFilters = useMemo(() => parseQueryFilters(rawQuery), [rawQuery]);
   const cleanQuery = parsedFilters.cleanQuery;
   const calcResult = useMemo(() => evaluateExpression(cleanQuery), [cleanQuery]);
+  const { results: igdbResults, loading: isSearchingIgdb } = useCommandPaletteStoreSearch(
+    cleanQuery,
+    scope === "all" || scope === "store"
+  );
 
   const handleQueryChange = (val: string) => {
     const prefixScope = SCOPE_PREFIXES[val.charAt(0)];
@@ -247,40 +249,6 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     setRawQuery(val);
     setSelectedIndex(0);
   };
-
-  // Debounced IGDB catalog search (All + Store keep their live remote results).
-  useEffect(() => {
-    const q = cleanQuery;
-    if (q.length < 2 || (scope !== "all" && scope !== "store")) {
-      setIgdbResults([]);
-      setIsSearchingIgdb(false);
-      return;
-    }
-
-    let cancelled = false;
-    setIsSearchingIgdb(true);
-    const timer = setTimeout(() => {
-      invoke<StoreGameSummary[]>("search_store_games", {
-        query: q,
-        offset: 0,
-        limit: 12,
-      })
-        .then((res) => {
-          if (!cancelled) setIgdbResults(Array.isArray(res) ? res : []);
-        })
-        .catch(() => {
-          if (!cancelled) setIgdbResults([]);
-        })
-        .finally(() => {
-          if (!cancelled) setIsSearchingIgdb(false);
-        });
-    }, 280);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [cleanQuery, scope]);
 
   const systemActions = useMemo(() => {
     return createSystemActions({

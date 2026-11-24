@@ -2,11 +2,10 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStoreCache } from "./useStoreCache";
 import {
-  getCachedSearch,
-  setCachedSearch,
-  dedupedSearchFetch,
-  buildSearchCacheKey,
   buildFiltersKey,
+  buildSearchCacheKey,
+  fetchSharedStoreSearch,
+  getCachedSearchPage,
 } from "./useStoreCache";
 import type { StoreGameSummary, StoreSort } from "../types/game";
 import type { StoreCategory } from "../types/game";
@@ -156,53 +155,41 @@ export function useStoreGames() {
           sort: sortRef.current,
         };
         if (query) {
-          // ── Search with in-memory cache (10 min TTL) ────────────────
+          // ── Search with query-level cache shared by every Store surface ──
           const filtersKey = buildFiltersKey(f);
-          const sortVal = sortRef.current;
-          const cacheKey = buildSearchCacheKey(query, STORE_PAGE_SIZE, filtersKey, sortVal, offset);
-          const dedupKey = `q:${query.trim().toLowerCase()}|f:${filtersKey}|s:${sortVal}`;
+          const cacheKey = buildSearchCacheKey(query, STORE_PAGE_SIZE, filtersKey, null, offset);
 
-          // Serve from cache on initial page (offset 0) if fresh
+          // A complete short page is also a valid cache hit; an incomplete
+          // larger request waits for/refetches the full shared page.
           if (offset === 0) {
-            const cached = getCachedSearch(cacheKey) ?? getCachedSearch(dedupKey);
+            const cached = getCachedSearchPage(cacheKey, STORE_PAGE_SIZE);
             if (cached) {
               if (reqId !== requestIdRef.current || !mountedRef.current) return;
-              const currentGames = gamesRef.current;
               const newList = append
-                ? mergeStoreGamePages(currentGames, cached)
+                ? mergeStoreGamePages(gamesRef.current, cached)
                 : cached;
               setGames(newList);
               gamesRef.current = newList;
-              // Advance by the rows the server returned, not the merged
-              // length: overlapping pages must still make progress.
-              offsetRef.current = append
-                ? offsetRef.current + cached.length
-                : cached.length;
+              offsetRef.current = append ? offsetRef.current + cached.length : cached.length;
               setHasMore(cached.length >= STORE_PAGE_SIZE);
               if (mountedRef.current && reqId === requestIdRef.current) setLoading(false);
               return;
             }
           }
 
-          const fetcher = () =>
-            invoke<StoreGameSummary[]>("search_store_games", {
-              query,
-              offset,
-              limit: STORE_PAGE_SIZE,
-              ...filterArgs,
-            });
-
-          // Dedup concurrent identical queries (grid + suggestions share this)
-          results = await dedupedSearchFetch(cacheKey, fetcher);
-
-          // Populate caches for reuse by suggestions (derived limit 5)
-          if (offset === 0) {
-            setCachedSearch(cacheKey, results);
-            setCachedSearch(dedupKey, results);
-            // Also prime a query-only entry for suggestion derivation when unfiltered
-            const qOnly = `q:${query.trim().toLowerCase()}`;
-            if (!getCachedSearch(qOnly)) setCachedSearch(qOnly, results);
-          }
+          results = await fetchSharedStoreSearch({
+            query,
+            limit: STORE_PAGE_SIZE,
+            offset,
+            filtersKey,
+            fetcher: (requestLimit) =>
+              invoke<StoreGameSummary[]>("search_store_games", {
+                query,
+                offset,
+                limit: requestLimit,
+                ...filterArgs,
+              }),
+          });
         } else {
           // Category browsing — pass full filter context.
           results = await invoke<StoreGameSummary[]>("fetch_store_games", {
@@ -334,25 +321,18 @@ export function useStoreGames() {
     (next: StoreSort) => {
       sortRef.current = next;
       setSortState(next);
-      // Re-query the current context with the new ordering. This also covers
-      // live searches: IGDB honours an explicit sort clause for search
-      // queries, so re-fetching keeps every page (not just the loaded slice)
-      // in the chosen order. The catalogue additionally re-sorts loaded
-      // results client-side as a fast visual update.
+      // IGDB rejects sort clauses on search and returns relevance order. The
+      // catalogue already re-sorts loaded results locally, so changing sort
+      // must neither split the shared remote cache nor discard loaded pages.
+      if (isSearching && searchQuery.trim()) return;
+
       requestIdRef.current += 1;
       const reqId = requestIdRef.current;
       offsetRef.current = 0;
       setHasMore(true);
       setError(null);
-      if (isSearching && searchQuery.trim()) {
-        // Keep the current results mounted: the catalogue re-sorts them
-        // client-side immediately, then the authoritative server-ordered
-        // page replaces them without a blank flash.
-        performFetch(reqId, null, searchQuery, 0, false);
-      } else {
-        setGames([]);
-        performFetch(reqId, activeCategoryRef.current, "", 0, false);
-      }
+      setGames([]);
+      performFetch(reqId, activeCategoryRef.current, "", 0, false);
     },
     [performFetch, isSearching, searchQuery]
   );
@@ -374,7 +354,7 @@ export function useStoreGames() {
 
   // ── Infinite scroll: load next page ────────────────────────────────────
   const loadMore = useCallback(() => {
-    if (loading || !hasMore || pendingFetchesRef.current > 0) return;
+    if (loading || !hasMore || pendingFetchesRef.current > 0 || debounceRef.current) return;
 
     const reqId = ++requestIdRef.current;
     const currentCategory = isSearching ? null : activeCategoryRef.current;

@@ -47,6 +47,37 @@ describe("StoreQuickPicks", () => {
 
     expect(await findByText("store.quickPicks.title")).toBeInTheDocument();
     expect(await findAllByTestId("quick-pick-card")).toHaveLength(2);
+    expect(invokeMock).toHaveBeenCalledWith("fetch_spotlight_games", {
+      category: "hot",
+      limit: 15,
+    });
+  });
+
+  it("shares the pending hero-sized hot request and slices Quick Picks locally", async () => {
+    let resolveRequest: (rows: StoreGameSummary[]) => void = () => {};
+    invokeMock.mockReturnValue(
+      new Promise<StoreGameSummary[]>((resolve) => {
+        resolveRequest = resolve;
+      })
+    );
+    const StoreQuickPicks = await loadComponent();
+    const { fetchHotSpotlightGames } = await import("./storeSpotlight");
+    const { findAllByTestId } = render(
+      <StoreQuickPicks onPickGame={() => {}} onDismiss={() => {}} />
+    );
+    const heroRequest = fetchHotSpotlightGames(15);
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    const rows = Array.from({ length: 15 }, (_, index) => ({
+      id: index + 1,
+      slug: `game-${index + 1}`,
+      name: `Game ${index + 1}`,
+    })) as unknown as StoreGameSummary[];
+    resolveRequest(rows);
+
+    await expect(heroRequest).resolves.toHaveLength(15);
+    expect(await findAllByTestId("quick-pick-card")).toHaveLength(10);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
   });
 
   it("renders nothing when the spotlight request fails", async () => {

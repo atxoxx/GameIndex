@@ -325,18 +325,15 @@ function wordBoundaryIndex(foldedTarget: string, foldedQuery: string): number {
  * 860/840/780 · value-equivalent 700 · multi-token 600+ · substring 500 ·
  * fuzzy subsequence 380–160 · typo 280 · extra metadata 200/140.
  */
-export function scoreSearchMatch(
-  query: string,
-  target: string,
-  extraTerms: Array<string | undefined> = []
+export function scoreFoldedSearchMatch(
+  q: string,
+  t: string,
+  extraTerms: string[] = []
 ): number {
-  const q = foldSearchText(query);
   if (!q) return 0;
-  const t = foldSearchText(target);
   if (!t) {
     for (const term of extraTerms) {
-      const folded = foldSearchText(term);
-      if (folded && folded.includes(q)) return 140;
+      if (term && term.includes(q)) return 140;
     }
     return -1;
   }
@@ -387,8 +384,7 @@ export function scoreSearchMatch(
         continue;
       }
       const fromExtra = extraTerms.some((term) => {
-        const folded = foldSearchText(term);
-        return folded && folded.split(" ").some((w) => searchTokenMatches(token, w));
+        return term && term.split(" ").some((w) => searchTokenMatches(token, w));
       });
       if (fromExtra) {
         tokenScore += 30;
@@ -430,13 +426,27 @@ export function scoreSearchMatch(
   }
 
   for (const term of extraTerms) {
-    const folded = foldSearchText(term);
-    if (!folded) continue;
-    if (folded.startsWith(q)) return 200;
-    if (folded.includes(q)) return 140;
+    if (!term) continue;
+    if (term.startsWith(q)) return 200;
+    if (term.includes(q)) return 140;
   }
 
   return -1;
+}
+
+/** Fold inputs once, then apply the shared relevance bands. */
+export function scoreSearchMatch(
+  query: string,
+  target: string,
+  extraTerms: Array<string | undefined> = []
+): number {
+  const q = foldSearchText(query);
+  if (!q) return 0;
+  return scoreFoldedSearchMatch(
+    q,
+    foldSearchText(target),
+    extraTerms.map((term) => foldSearchText(term)).filter(Boolean)
+  );
 }
 
 export interface HighlightRange {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Sparkles, X } from "lucide-react";
 import type { StoreGameSummary } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import StoreQuickPickCard from "./StoreQuickPickCard";
+import { fetchHotSpotlightGames } from "./storeSpotlight";
 
 interface StoreQuickPicksProps {
   onPickGame: (game: StoreGameSummary) => void;
@@ -11,10 +11,6 @@ interface StoreQuickPicksProps {
 }
 
 const QUICK_PICK_LIMIT = 10;
-
-// The storefront's front page data is fetched once per session; re-entering
-// the catalogue reuses the same slice instead of re-hitting IGDB.
-let quickPickCache: StoreGameSummary[] | null = null;
 
 /**
  * One curated shelf between the spotlight and the catalogue. It is only
@@ -26,23 +22,17 @@ export default function StoreQuickPicks({
   onDismiss,
 }: StoreQuickPicksProps) {
   const { t } = useLanguage();
-  const [games, setGames] = useState<StoreGameSummary[]>(quickPickCache ?? []);
+  const [games, setGames] = useState<StoreGameSummary[]>([]);
   const trackRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (quickPickCache && quickPickCache.length > 0) return;
     let cancelled = false;
 
     const load = async () => {
       try {
-        const results = await invoke<StoreGameSummary[]>("fetch_spotlight_games", {
-          category: "hot",
-          limit: QUICK_PICK_LIMIT,
-        });
+        const results = await fetchHotSpotlightGames();
         if (cancelled) return;
-        const list = (results ?? []).slice(0, QUICK_PICK_LIMIT);
-        if (list.length > 0) quickPickCache = list;
-        setGames(list);
+        setGames(results.slice(0, QUICK_PICK_LIMIT));
       } catch {
         // Discovery is additive: a failed fetch simply removes the shelf.
         if (!cancelled) setGames([]);

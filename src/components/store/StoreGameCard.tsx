@@ -19,6 +19,7 @@ import { ArtworkImage } from "../ui/ArtworkImage";
 import StoreHighlightText from "./StoreHighlightText";
 import { isStoreScrolling } from "./storeCardHover";
 import { preloadStoreDetail } from "../../utils/routePreload";
+import "../../styles/crackwatch.css";
 
 interface StoreGameCardProps {
   game: StoreGameSummary;

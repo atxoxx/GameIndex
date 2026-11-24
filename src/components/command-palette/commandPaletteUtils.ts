@@ -11,6 +11,7 @@ import type {
 import type { Game } from "../../types/game";
 import {
   foldSearchText,
+  scoreFoldedSearchMatch,
   scoreSearchMatch,
   getSearchMatchRanges,
   levenshteinDistance,
@@ -119,6 +120,13 @@ const COMMON_ACRONYMS: Record<string, string[]> = {
   tlou2: ["the last of us part ii", "the last of us part 2"],
   aw2: ["alan wake 2", "alan wake ii"],
 };
+
+const FOLDED_COMMON_ACRONYMS: Record<string, string[]> = Object.fromEntries(
+  Object.entries(COMMON_ACRONYMS).map(([alias, phrases]) => [
+    alias,
+    phrases.map((phrase) => foldSearchText(phrase)).filter(Boolean),
+  ])
+);
 
 /**
  * Parses structured power filters from the raw search string.
@@ -281,14 +289,32 @@ export function scoreMatch(
   const q = foldSearchText(query);
   if (!q) return base;
 
-  const aliases = COMMON_ACRONYMS[q];
+  const aliases = FOLDED_COMMON_ACRONYMS[q];
   if (aliases) {
     const foldedTarget = foldSearchText(target);
     for (const phrase of aliases) {
-      const foldedPhrase = foldSearchText(phrase);
-      if (foldedPhrase && foldedTarget.includes(foldedPhrase)) {
+      if (phrase && foldedTarget.includes(phrase)) {
         return Math.max(base, 920);
       }
+    }
+  }
+  return base;
+}
+
+export interface FoldedLibrarySearchFields {
+  target: string;
+  extraTerms: string[];
+}
+
+/** Score a library row without re-folding its immutable metadata each query. */
+export function scoreFoldedMatch(queryFolded: string, fields: FoldedLibrarySearchFields): number {
+  const base = scoreFoldedSearchMatch(queryFolded, fields.target, fields.extraTerms);
+  if (!queryFolded) return base;
+
+  const aliases = FOLDED_COMMON_ACRONYMS[queryFolded];
+  if (aliases) {
+    for (const phrase of aliases) {
+      if (phrase && fields.target.includes(phrase)) return Math.max(base, 920);
     }
   }
   return base;

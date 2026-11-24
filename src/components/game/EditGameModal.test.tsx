@@ -12,7 +12,7 @@ vi.mock("../../context/LanguageContext", async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { EditGameModal } from "./EditGameModal";
 import type { Game } from "../../types/game";
@@ -28,7 +28,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: openMock,
 }));
 
-const gameState = vi.hoisted(() => ({ detailLoaded: true }));
+const { gameState, loadGameDetailMock, isGameDetailLoadedMock } = vi.hoisted(() => ({
+  gameState: { detailLoaded: true },
+  loadGameDetailMock: vi.fn(),
+  isGameDetailLoadedMock: vi.fn(() => true),
+}));
 const settingsState = vi.hoisted(() => ({
   showFullLinuxUi: true,
   isWindowsHost: false,
@@ -39,8 +43,8 @@ vi.mock("../../context/GameContext", () => ({
   useGames: () => ({
     updateGame: updateGameMock,
     getGame: () => undefined,
-    loadGameDetail: vi.fn().mockResolvedValue(null),
-    isGameDetailLoaded: () => gameState.detailLoaded,
+    loadGameDetail: loadGameDetailMock,
+    isGameDetailLoaded: isGameDetailLoadedMock,
     isGameUntracked: () => false,
     toggleGameTracking: vi.fn(),
   }),
@@ -99,6 +103,10 @@ function slot(id: string): HTMLElement {
 
 beforeEach(() => {
   gameState.detailLoaded = true;
+  isGameDetailLoadedMock.mockReset();
+  isGameDetailLoadedMock.mockImplementation(() => gameState.detailLoaded);
+  loadGameDetailMock.mockReset();
+  loadGameDetailMock.mockResolvedValue(null);
   settingsState.showFullLinuxUi = true;
   settingsState.isWindowsHost = false;
   settingsState.isLinuxHost = true;
@@ -124,6 +132,38 @@ describe("editor shell", () => {
     expect(screen.getByRole("button", { name: "Launch" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Proton / Wine" })).toBeTruthy();
     expect(screen.getByLabelText("Name")).toHaveValue("Test Game");
+  });
+
+  it("keeps the editor closed after detail failure and retries with the full record", async () => {
+    gameState.detailLoaded = false;
+    loadGameDetailMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(
+        makeGame({
+          name: "Full Game",
+          screenshots: ["https://example.test/full.png"],
+          compatibility: { enabled: false },
+        }),
+      );
+    render(
+      <EditGameModal
+        game={makeGame()}
+        initialTab="compatibility"
+        onClose={() => {}}
+      />,
+    );
+
+    expect(await screen.findByText("Failed to load game details.")).toBeTruthy();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save Changes" })).toBeNull();
+    expect(loadGameDetailMock).toHaveBeenCalledWith("game-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(await screen.findByRole("heading", { name: "Edit Full Game" })).toBeTruthy();
+    expect(
+      await screen.findByRole("switch", { name: /Wine \/ Proton Compatibility Layer/ }),
+    ).not.toBeChecked();
+    expect(loadGameDetailMock).toHaveBeenCalledTimes(2);
   });
 
   it("keeps Save disabled until something changes", () => {
@@ -243,12 +283,20 @@ describe("editor shell", () => {
 
   it("shows a skeleton while the full game record loads", async () => {
     gameState.detailLoaded = false;
+    let resolveDetail!: (game: Game) => void;
+    loadGameDetailMock.mockReturnValueOnce(
+      new Promise<Game>((resolve) => {
+        resolveDetail = resolve;
+      }),
+    );
     render(<EditGameModal game={makeGame()} onClose={() => {}} />);
 
     expect(screen.getByRole("dialog")).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.getByLabelText("Name")).toBeInTheDocument(),
-    );
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    await act(async () => {
+      resolveDetail(makeGame());
+    });
+    expect(await screen.findByLabelText("Name")).toBeInTheDocument();
   });
 });
 

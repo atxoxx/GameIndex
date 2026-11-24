@@ -12,11 +12,13 @@ vi.mock("./useStoreCache", () => ({
     setCategoryCache: vi.fn(),
   }),
   getCachedSearch: () => null,
+  getCachedSearchPage: () => null,
   setCachedSearch: vi.fn(),
-  dedupedSearchFetch: (_key: string, fetcher: () => Promise<StoreGameSummary[]>) =>
-    fetcher(),
+  fetchSharedStoreSearch: (_request: {
+    fetcher: (limit: number) => Promise<StoreGameSummary[]>;
+  }) => _request.fetcher(20),
   buildSearchCacheKey: () => "search-key",
-  buildFiltersKey: () => "{}",
+  buildFiltersKey: () => "",
 }));
 
 import { invoke } from "@tauri-apps/api/core";
@@ -89,6 +91,50 @@ describe("useStoreGames pagination", () => {
     });
     const ids = result.current.games.map((g) => g.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("does not refetch or split the remote search cache when sort changes", async () => {
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "fetch_store_games") return Promise.resolve(games(3, 100));
+      return Promise.resolve(games(20, 0));
+    });
+
+    const { result } = renderHook(() => useStoreGames());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setSearchQueryImmediate("elden ring"));
+    await waitFor(() => expect(result.current.games).toHaveLength(20));
+
+    act(() => result.current.setSort("rating"));
+
+    expect(result.current.sort).toBe("rating");
+    expect(searchCalls()).toHaveLength(1);
+    expect(result.current.games).toHaveLength(20);
+  });
+
+  it("discards a stale response after a newer query commits", async () => {
+    let releaseOld: (rows: StoreGameSummary[]) => void = () => {};
+    mockedInvoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === "fetch_store_games") return Promise.resolve(games(3, 100));
+      const { query } = args as { query: string };
+      if (query === "old") {
+        return new Promise<StoreGameSummary[]>((resolve) => {
+          releaseOld = resolve;
+        });
+      }
+      return Promise.resolve(games(20, 200));
+    });
+
+    const { result } = renderHook(() => useStoreGames());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setSearchQueryImmediate("old"));
+    act(() => result.current.setSearchQueryImmediate("new"));
+    await waitFor(() => expect(result.current.games[0]?.id).toBe(200));
+
+    await act(async () => {
+      releaseOld(games(20, 0));
+    });
+
+    expect(result.current.games[0]?.id).toBe(200);
   });
 
   it("refuses to load more while the fresh search page is in flight", async () => {

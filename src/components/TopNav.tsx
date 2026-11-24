@@ -183,9 +183,11 @@ export default function TopNav() {
     };
   }, [moreOpen]);
 
-  // Global Ctrl+K / Cmd+K hotkey
+  // TopNav is the single global Ctrl+K / Cmd+K owner. Capture phase makes it
+  // deterministic even when Store/Settings register bubble handlers later.
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         // Start the chunk load now so it overlaps the state update; opening
@@ -194,8 +196,8 @@ export default function TopNav() {
         setPaletteOpen((prev) => !prev);
       }
     };
-    window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+    window.addEventListener("keydown", handleGlobalKeyDown, true);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown, true);
   }, []);
 
   // Let other surfaces (e.g. the app context menu) open the palette.

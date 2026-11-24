@@ -8,7 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { useGames, useGameById, NO_IGDB_MATCH_SOURCE } from "../context/GameContext";
+import {
+  useGames,
+  useGameById,
+  useGameActions,
+  NO_IGDB_MATCH_SOURCE,
+} from "../context/GameContext";
 import { metadataUrlDisagreesWithName } from "../context/game/useEnrich";
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -23,7 +28,7 @@ import {
   isDetailTopBarKeyAvailable,
   type DetailTopBarKey,
 } from "../context/interfaceLayout";
-import { useActivity } from "../context/ActivityContext";
+import { useActivitySessions } from "../context/ActivityContext";
 import { EDIT_GAME_TABS, type EditGameTab } from "../components/game/editGameTabs";import PageWidget from "../components/PageWidget";
 import { useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
 import {
@@ -36,40 +41,40 @@ import { type Game, gameDisplayName } from "../types/game";
 import CrackWatchCard from "../components/CrackWatchCard";
 import ProtonDBCard from "../components/ProtonDBCard";
 import GameRelationsCard from "../components/GameRelationsCard";
-import {
-  GameHero,
-  GameTabs,
-  GameQuickActions,
-  GameMediaSpotlight,
-  GameQuickStatsBar,
-  GameActivityPulseCard,
-  GameValueCard,
-  ImageLightbox,
-  InfoKpiCard,
-  RatingsKpiCard,
-  SpecsCard,
-  TimeToBeatCard,
-  ReleasesCard,
-  LanguagesSection,
-  AboutSection,
-  StorylineSection,
-  SystemRequirementsCard,
-  DetailSectionsHiddenNote,
-  WineLogsModal,
-  SteamFeaturesCard,
-  GameDlcCard,
-  GameSaveBackupCard,
-  GameFamilyShareBanner,
-  DetailRail,
-  GAME_RAIL_GROUPS,
-} from "../components/game";
+import DeferredMount from "../components/game/DeferredMount";
+import GameHero from "../components/game/GameHero";
+import GameTabs from "../components/game/GameTabs";
+import GameQuickActions from "../components/game/GameQuickActions";
+import GameMediaSpotlight from "../components/game/GameMediaSpotlight";
+import GameQuickStatsBar from "../components/game/GameQuickStatsBar";
+import GameActivityPulseCard from "../components/game/GameActivityPulseCard";
+import GameValueCard from "../components/game/GameValueCard";
+import ImageLightbox from "../components/game/ImageLightbox";
+import InfoKpiCard from "../components/game/InfoKpiCard";
+import RatingsKpiCard from "../components/game/RatingsKpiCard";
+import SpecsCard from "../components/game/SpecsCard";
+import TimeToBeatCard from "../components/game/TimeToBeatCard";
+import ReleasesCard from "../components/game/ReleasesCard";
+import LanguagesSection from "../components/game/LanguagesSection";
+import AboutSection from "../components/game/AboutSection";
+import StorylineSection from "../components/game/StorylineSection";
+import SystemRequirementsCard from "../components/game/SystemRequirementsCard";
+import DetailSectionsHiddenNote from "../components/game/DetailSectionsHiddenNote";
+import { WineLogsModal } from "../components/game/wineLogs/WineLogsModal";
+import SteamFeaturesCard from "../components/game/SteamFeaturesCard";
+import GameDlcCard from "../components/game/GameDlcCard";
+import GameSaveBackupCard from "../components/game/GameSaveBackupCard";
+import GameFamilyShareBanner from "../components/game/GameFamilyShareBanner";
+import DetailRail from "../components/game/DetailRail";
+import { GAME_RAIL_GROUPS } from "../components/game/detailRailGroups";
 import { readPersistedLookupFound } from "../components/game/mapLookupStorage";
 import { GameTabSkeleton } from "../components/game/tabs";
 import { useGameNotes } from "../hooks/useGameNotes";
 import { useGameMaps } from "../hooks/useGameMaps";
+import "../styles/game-page.css";
 import "../styles/game-tabs.css";
 
-import { useAchievements } from "../context/AchievementContext";
+import { useAchievementOverview } from "../context/AchievementContext";
 import { useSaves } from "../context/SavesContext";
 import { Button, ConfirmModal } from "../components/ui";
 import AsyncSurface from "../components/AsyncSurface";
@@ -181,12 +186,34 @@ function GameNotFound() {
   );
 }
 
+/**
+ * Compatibility bridge for the detail-cache loader. Phase 2 kept
+ * `loadGameDetail` on the wide compatibility context because it also owns LRU
+ * residency and in-flight coalescing. Isolating that one subscription here
+ * lets the detail tree use only narrow game/action/activity/achievement slices.
+ */
+function GameDetailLoader({ gameId }: { gameId: string }) {
+  const { loadGameDetail } = useGames();
+
+  useEffect(() => {
+    void loadGameDetail(gameId);
+  }, [gameId, loadGameDetail]);
+
+  return null;
+}
+
 function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?: boolean }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
   const { t } = useLanguage();
-  const { launchGame, enrichGameMetadata, fetchGameHltb, removeGame, updateGame, loadGameDetail } = useGames();
+  const {
+    launchGame,
+    enrichGameMetadata,
+    fetchGameHltb,
+    removeGame,
+    updateGame,
+  } = useGameActions();
   const { unit: sizeUnit } = useSizeUnit();
   const { appId: heroSteamAppId } = useSteamAppId(game);
   const { isSimpleUi, showDeckVerified, showFullLinuxUi } = useSettings();
@@ -200,7 +227,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     setMapHasResult(readPersistedLookupFound(game.id));
   }, [game.id]);
   const { order: topBarOrder, hidden: topBarHidden } = useDetailTopBarLayout("game");
-  const { getAchievementSummary } = useAchievements();
+  const { getAchievementSummary } = useAchievementOverview();
   const {
     notes: gameNotes,
     loading: notesLoading,
@@ -216,12 +243,6 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   // predate the multi-source cache.
   const achievementTotal =
     getAchievementSummary(game.id)?.total ?? game.steamAchievements?.length ?? null;
-
-  // The library holds lightweight summaries; fetch the full record (hero
-  // media, screenshots, reviews, releases, similar games) for this page.
-  useEffect(() => {
-    void loadGameDetail(game.id);
-  }, [game.id, loadGameDetail]);
 
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   // Which edit-modal section to open, or null while the modal is closed.
@@ -380,7 +401,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     navigate("/library");
   };
 
-  const { getGameSessions } = useActivity();
+  const { getGameSessions } = useActivitySessions();
   const gameSessions = useMemo(() => getGameSessions(game.id), [getGameSessions, game.id]);
   const sessionCount = gameSessions.length;
 
@@ -690,11 +711,13 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
               <PageWidget page="game" widget="gameMedia">
                 <div className="ui-item-gameMedia">
-                  <GameMediaSpotlight
-                    game={game}
-                    onOpenLightbox={handleOpenScreenshot}
-                    steamAppId={heroSteamAppId}
-                  />
+                  <DeferredMount>
+                    <GameMediaSpotlight
+                      game={game}
+                      onOpenLightbox={handleOpenScreenshot}
+                      steamAppId={heroSteamAppId}
+                    />
+                  </DeferredMount>
                 </div>
               </PageWidget>
 
@@ -708,15 +731,17 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               <PageWidget page="game" widget="gameRelations">
                 <div className="ui-complete-only ui-item-gameRelations">
                   {detailSectionVisible.gameRelations && (
-                    <GameRelationsCard
-                      mode="library"
-                      currentGame={game}
-                      currentGameId={game.id}
-                      igdbId={game.igdbId ?? null}
-                      similarGames={game.similarGames}
-                      collectionId={game.collectionId}
-                      collectionName={game.collection}
-                    />
+                    <DeferredMount>
+                      <GameRelationsCard
+                        mode="library"
+                        currentGame={game}
+                        currentGameId={game.id}
+                        igdbId={game.igdbId ?? null}
+                        similarGames={game.similarGames}
+                        collectionId={game.collectionId}
+                        collectionName={game.collection}
+                      />
+                    </DeferredMount>
                   )}
                 </div>
               </PageWidget>
@@ -725,7 +750,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               {detailSectionVisible.systemRequirements && (
                 <PageWidget page="game" widget="gameSysReq">
                   <div className="ui-item-gameSysReq">
-                    <SystemRequirementsCard steamAppId={game.steamAppId ?? null} />
+                    <DeferredMount>
+                      <SystemRequirementsCard steamAppId={game.steamAppId ?? null} />
+                    </DeferredMount>
                   </div>
                 </PageWidget>
               )}
@@ -745,39 +772,55 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                     ) : null;
                   case "gameSaveBackup":
                     return (
-                      <GameSaveBackupCard
-                        gameId={game.id}
-                        gameName={gameDisplayName(game)}
-                        onManage={() => handleTabChange("saves")}
-                      />
+                      <DeferredMount>
+                        <GameSaveBackupCard
+                          gameId={game.id}
+                          gameName={gameDisplayName(game)}
+                          onManage={() => handleTabChange("saves")}
+                        />
+                      </DeferredMount>
                     );
                   case "gameInfoKpi":
                     return (
-                      <InfoKpiCard
-                        game={game}
-                        sizeUnit={sizeUnit}
-                        onEditSize={() => setEditTab("details")}
-                      />
+                      <DeferredMount>
+                        <InfoKpiCard
+                          game={game}
+                          sizeUnit={sizeUnit}
+                          onEditSize={() => setEditTab("details")}
+                        />
+                      </DeferredMount>
                     );
                   case "gameDlcCard":
                     return detailSectionVisible.dlc && heroSteamAppId ? (
-                      <GameDlcCard
-                        game={game}
-                        storeAppId={heroSteamAppId}
-                        onViewAllDlcs={() => handleTabChange("dlc")}
-                      />
+                      <DeferredMount>
+                        <GameDlcCard
+                          game={game}
+                          storeAppId={heroSteamAppId}
+                          onViewAllDlcs={() => handleTabChange("dlc")}
+                        />
+                      </DeferredMount>
                     ) : null;
                   case "gameValue":
-                    return <GameValueCard game={game} onSetCost={openCostEditor} />;
+                    return (
+                      <DeferredMount>
+                        <GameValueCard game={game} onSetCost={openCostEditor} />
+                      </DeferredMount>
+                    );
                   case "gameSteamFeatures":
                     return detailSectionVisible.steamFeatures ? (
-                      <SteamFeaturesCard
-                        steamAppId={game.steamAppId ?? heroSteamAppId}
-                        gameName={gameDisplayName(game)}
-                      />
+                      <DeferredMount>
+                        <SteamFeaturesCard
+                          steamAppId={game.steamAppId ?? heroSteamAppId}
+                          gameName={gameDisplayName(game)}
+                        />
+                      </DeferredMount>
                     ) : null;
                   case "gameRatings":
-                    return <RatingsKpiCard game={game} />;
+                    return (
+                      <DeferredMount>
+                        <RatingsKpiCard game={game} />
+                      </DeferredMount>
+                    );
                   case "gameTimeToBeat":
                     return detailSectionVisible.timeToBeat ? (
                       <TimeToBeatCard
@@ -787,10 +830,16 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                     ) : null;
                   case "gameProtonDb":
                     return showDeckVerified && detailSectionVisible.protonDb ? (
-                      <ProtonDBCard steamAppId={game.steamAppId} />
+                      <DeferredMount>
+                        <ProtonDBCard steamAppId={game.steamAppId} />
+                      </DeferredMount>
                     ) : null;
                   case "gameCrackwatch":
-                    return <CrackWatchCard gameName={game.name} appId={game.steamAppId} />;
+                    return (
+                      <DeferredMount>
+                        <CrackWatchCard gameName={game.name} appId={game.steamAppId} />
+                      </DeferredMount>
+                    );
                   default:
                     return null;
                 }
@@ -950,7 +999,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
 export default function GamePage({ hideBackLink = false }: { hideBackLink?: boolean }) {
   const { gameId } = useParams<{ gameId: string }>();
-  const { setSelectedGameId } = useGames();
+  const { setSelectedGameId } = useGameActions();
 
   useEffect(() => {
     if (!gameId) return;
@@ -971,5 +1020,10 @@ export default function GamePage({ hideBackLink = false }: { hideBackLink?: bool
     return <GameNotFound />;
   }
 
-  return <GameDetail key={game.id} game={game} hideBackLink={hideBackLink} />;
+  return (
+    <>
+      <GameDetailLoader gameId={game.id} />
+      <GameDetail key={game.id} game={game} hideBackLink={hideBackLink} />
+    </>
+  );
 }

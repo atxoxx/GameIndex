@@ -24,8 +24,7 @@ import type {
   StoreSort,
   ViewDensity,
 } from "../types/game";
-import { tokenizeSearchQuery } from "../components/store/storeSearchQuery";
-import { foldSearchText, searchTokenMatches } from "../utils/search";
+import { useDeferredStoreLocalSearch } from "./useDeferredStoreLocalSearch";
 import {
   parseStoreSearchQuery,
   getStoreSearchQueryFromSearchParams,
@@ -42,124 +41,6 @@ import {
 } from "../components/store/storeCompare";
 
 const MAX_AUTO_EMPTY_FETCHES = 3;
-
-// ─── Tokenized + expanded fields helpers ───────────────────────────────────
-
-/** Every searchable field of a store game, folded to the shared canonical form. */
-function getStoreGameSearchFields(g: StoreGameSummary): string[] {
-  const fields: string[] = [];
-  const add = (value: unknown) => {
-    if (value == null) return;
-    const folded = foldSearchText(String(value));
-    if (folded) fields.push(folded);
-  };
-  add(g.name);
-  add(g.summary);
-  for (const x of g.genres ?? []) add(x);
-  for (const x of g.platforms ?? []) add(x);
-  const anyG = g as unknown as Record<string, unknown>;
-  for (const key of ["themes", "gameModes", "alternativeNames", "tags"]) {
-    const value = anyG[key];
-    if (Array.isArray(value)) for (const x of value) add(x);
-  }
-  add(anyG["collection"]);
-  add(anyG["franchise"]);
-  return fields;
-}
-
-/** True when a folded token hits a folded field (word-equivalent or substring). */
-function foldedFieldHasToken(field: string, token: string): boolean {
-  if (field.includes(token)) return true;
-  return field.split(" ").some((word) => searchTokenMatches(token, word));
-}
-
-/** True when every query token matches somewhere across the fields (AND). */
-function allTokensInFields(tokens: string[], fields: string[]): boolean {
-  if (tokens.length === 0) return false;
-  return tokens.every((token) => fields.some((field) => foldedFieldHasToken(field, token)));
-}
-
-/** Fuzzy title match: every query token matches some word of the title. */
-function titleTokenMatch(nameFolded: string, tokens: string[]): boolean {
-  if (!nameFolded || tokens.length === 0) return false;
-  const words = nameFolded.split(" ").filter(Boolean);
-  if (words.length === 0) return false;
-  return tokens.every((token) => words.some((word) => searchTokenMatches(token, word)));
-}
-
-/**
- * Tier score for a store game given the folded query + folded tokens.
- * 0 exact title → 1 prefix → 2 substring → 3 genre → 4 platform → 5 summary/expanded → 6 fuzzy
- */
-function getStoreRelevanceScore(g: StoreGameSummary, qFolded: string, tokens: string[]): number {
-  const nameFolded = foldSearchText(g.name || "");
-  if (qFolded && nameFolded === qFolded) return 0;
-  if (qFolded && nameFolded.startsWith(qFolded)) return 1;
-  if (qFolded && nameFolded.includes(qFolded)) return 2;
-
-  const genreFields = (g.genres ?? []).map(foldSearchText).filter(Boolean);
-  if (allTokensInFields(tokens, genreFields)) return 3;
-
-  const platformFields = (g.platforms ?? []).map(foldSearchText).filter(Boolean);
-  if (allTokensInFields(tokens, platformFields)) return 4;
-
-  const anyG = g as unknown as Record<string, unknown>;
-  const expanded: string[] = [];
-  const addExpanded = (value: unknown) => {
-    if (value == null) return;
-    const folded = foldSearchText(String(value));
-    if (folded) expanded.push(folded);
-  };
-  addExpanded(g.summary);
-  for (const key of ["themes", "gameModes", "alternativeNames", "tags"]) {
-    const value = anyG[key];
-    if (Array.isArray(value)) for (const x of value) addExpanded(x);
-  }
-  addExpanded(anyG["collection"]);
-  addExpanded(anyG["franchise"]);
-  if (allTokensInFields(tokens, expanded)) return 5;
-
-  if (titleTokenMatch(nameFolded, tokens)) return 6;
-
-  // Cross-field fallback: every token still appears somewhere → expanded tier
-  // so tokenized AND filtering still returns the game.
-  if (allTokensInFields(tokens, getStoreGameSearchFields(g))) return 5;
-
-  return 999; // unreachable for the filtered set
-}
-
-// Re-export for testing / external use
-export { tokenizeSearchQuery };
-
-/**
- * Local relevance search over an in-memory game list. Tokenized AND across
- * expanded fields (name, genres, platforms, summary, themes, gameModes,
- * alternativeNames, collection, franchise, tags). Returns matches sorted by
- * relevance tier (0 exact→1 prefix→2 substring→3 genre→4 platform→5 summary→6 fuzzy).
- */
-export function localSearchGames(
-  games: StoreGameSummary[],
-  query: string
-): StoreGameSummary[] {
-  const tokens = tokenizeSearchQuery(query);
-  const qFolded = foldSearchText(query);
-  if (!qFolded || tokens.length === 0) return [];
-  const scored: { game: StoreGameSummary; score: number; idx: number }[] = [];
-  for (let idx = 0; idx < games.length; idx++) {
-    const g = games[idx];
-    const allFields = getStoreGameSearchFields(g);
-    const everyTokenMatches = allTokensInFields(tokens, allFields);
-    const fuzzyOk = !everyTokenMatches && titleTokenMatch(foldSearchText(g.name || ""), tokens);
-    if (!everyTokenMatches && !fuzzyOk) continue;
-    const score = getStoreRelevanceScore(g, qFolded, tokens);
-    if (score === 999) continue;
-    scored.push({ game: g, score, idx });
-  }
-  scored.sort(
-    (a, b) => a.score - b.score || (a.game.name || "").localeCompare(b.game.name || "") || a.idx - b.idx
-  );
-  return scored.map((s) => s.game);
-}
 
 /**
  * Combine server-side IGDB name matches with local genre/platform matches,
@@ -489,15 +370,19 @@ export function useStoreCatalogue(): StoreCatalogue {
     if (!isSearching) lastBrowseGamesRef.current = games;
   }, [isSearching, games]);
 
+  // Keep the controlled input urgent while the expensive local relevance pass
+  // trails behind it. Remote requests still use the raw query and their
+  // existing debounce/request-id guards in `useStoreGames`.
+  const localSearchResults = useDeferredStoreLocalSearch(
+    lastBrowseGamesRef.current,
+    searchQuery,
+    isSearching
+  );
+
   const searchMergedGames = useMemo(() => {
-    if (!isSearching) return games;
-    const q = searchQuery.trim();
-    if (!q) return games;
-    return mergeSearchResults(
-      games,
-      localSearchGames(lastBrowseGamesRef.current, q)
-    );
-  }, [isSearching, games, searchQuery]);
+    if (!isSearching || localSearchResults.length === 0) return games;
+    return mergeSearchResults(games, localSearchResults);
+  }, [isSearching, games, localSearchResults]);
 
   const [showHidden, setShowHidden] = useState(false);
   const [bulkMode, setBulkMode] = useState(false);
@@ -636,7 +521,6 @@ export function useStoreCatalogue(): StoreCatalogue {
     pluginFilteredGames,
     isSearching,
     sort,
-    searchQuery,
     showHidden,
     hiddenGames.hiddenSet,
     hiddenGames.count,

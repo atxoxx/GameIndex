@@ -5,6 +5,7 @@ import StoreHighlightText from "./StoreHighlightText";
 import { publishSearchQuery, tokenizeSearchQuery, classifyStoreSuggestion } from "./storeSearchQuery";
 import { foldSearchText } from "../../utils/search";
 import { STORE_POPULAR_SEARCHES, type StoreGameSummary } from "../../types/game";
+import { handleStorePaletteShortcut } from "./storePaletteShortcut";
 
 interface StoreSearchBarProps {
   value: string;
@@ -79,21 +80,15 @@ export default function StoreSearchBar({
     };
   }, [focused]);
 
-  // Global hotkeys: Ctrl+K/Cmd+K focuses bar, Escape closes.
+  // TopNav owns the global shortcut; this is only a guarded local fallback.
   useEffect(() => {
     const onGlobal = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        // Don't hijack when palette is open? palette handles its own toggle.
-        // If bar is visible, focus it.
-        if (!visible) return;
-        // Avoid double-handling when typing inside palette/input — still focus bar if not already focused
-        const active = document.activeElement as HTMLElement | null;
-        const isPaletteInput = active?.classList.contains("store-search-palette-input");
-        if (isPaletteInput) return;
-        e.preventDefault();
+      if (e.defaultPrevented) return;
+      if (!visible) return;
+      handleStorePaletteShortcut(e, () => {
         inputRef.current?.focus();
         setFocused(true);
-      }
+      });
       if (e.key === "Escape" && focused) {
         setFocused(false);
         inputRef.current?.blur();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MapSourceResult } from "../types/game";
 
@@ -38,19 +38,42 @@ export function useGameMaps(
     status: "loading",
     sources: [],
   });
+  const completedNameRef = useRef("");
+  const completedSourcesRef = useRef<MapSourceResult[]>([]);
 
   const name = gameName?.trim() ?? "";
 
   useEffect(() => {
     if (!name) {
+      completedNameRef.current = "";
+      completedSourcesRef.current = [];
       setLookup({ status: "ready", sources: [] });
       return;
     }
 
+    const restoreCompleted = () => {
+      setLookup((previous) =>
+        previous.status === "ready"
+          ? previous
+          : { status: "ready", sources: completedSourcesRef.current },
+      );
+    };
+
     // Not needed yet: stay in the unresolved state so the tab badge keeps its
-    // "unknown" rendering instead of reporting a false negative.
+    // "unknown" rendering instead of reporting a false negative. If this name
+    // was already resolved, keep that result when the consumer navigates away
+    // instead of refetching the provider catalogues on every tab revisit.
     if (!enabled) {
-      setLookup({ status: "loading", sources: [] });
+      if (completedNameRef.current === name) restoreCompleted();
+      else setLookup({ status: "loading", sources: [] });
+      return;
+    }
+
+    // A → B → A can return while B is still in flight. The cleanup cancelled
+    // B's response, so republish A's completed result instead of leaving the
+    // lookup stuck on B's loading state.
+    if (completedNameRef.current === name) {
+      restoreCompleted();
       return;
     }
 
@@ -60,10 +83,15 @@ export function useGameMaps(
     invoke<MapSourceResult[]>("fetch_game_maps", { gameName: name })
       .then((result) => {
         if (cancelled) return;
-        setLookup({ status: "ready", sources: result ?? [] });
+        completedNameRef.current = name;
+        completedSourcesRef.current = result ?? [];
+        setLookup({ status: "ready", sources: completedSourcesRef.current });
       })
       .catch(() => {
-        if (!cancelled) setLookup({ status: "ready", sources: [] });
+        if (cancelled) return;
+        completedNameRef.current = name;
+        completedSourcesRef.current = [];
+        setLookup({ status: "ready", sources: [] });
       });
 
     return () => {

@@ -39,7 +39,7 @@ export default function StoreToolbar({ catalogue: c }: StoreToolbarProps) {
             flushSearch={c.flushSearch}
             setSearchQueryImmediate={c.setSearchQueryImmediate}
           />
-          {/* Command palette (Ctrl+K / Cmd+K) */}
+          {/* Store-local palette fallback; TopNav owns the global shortcut. */}
           <StoreSearchPalette catalogue={c} />
         </div>
 

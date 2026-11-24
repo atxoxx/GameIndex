@@ -1,6 +1,7 @@
 import { memo, useMemo, type ReactNode } from "react";
 import type { PaletteItem } from "./commandPaletteTypes";
 import { getMatchRanges } from "./commandPaletteUtils";
+import { thumbVariantUrl } from "../../utils/artworkUrl";
 
 interface CommandPaletteItemRowProps {
   item: PaletteItem;
@@ -63,6 +64,7 @@ function CommandPaletteItemRow({
   onHover,
 }: CommandPaletteItemRowProps) {
   const quickActions = (item.quickActions ?? []).slice(0, MAX_QUICK_ACTIONS);
+  const thumb = useMemo(() => thumbVariantUrl(item.thumb) ?? item.thumb, [item.thumb]);
 
   return (
     <div
@@ -74,9 +76,9 @@ function CommandPaletteItemRow({
       onMouseEnter={() => onHover(index)}
     >
       <span className="cp-row-media" aria-hidden="true">
-        {item.thumb ? (
+        {thumb ? (
           <img
-            src={item.thumb}
+            src={thumb}
             alt=""
             className="cp-row-thumb"
             loading="lazy"

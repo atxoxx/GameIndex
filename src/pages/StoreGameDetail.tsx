@@ -1,7 +1,7 @@
-import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { lazy, useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { useGames } from "../context/GameContext";
+import { useGameById, useGameActions, useLibraryTitleIndex } from "../context/GameContext";
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import type { GameMetadataResult, IgdbReview, Game, StoreGameSummary } from "../types/game";
@@ -11,17 +11,15 @@ import { useSettings, useLayoutSettings, useDetailTabOrder, useDetailTopBarLayou
 import { isDetailTopBarKeyAvailable } from "../context/interfaceLayout";
 import { useSizeUnit } from "../hooks/useSizeUnit";
 import { setActiveGameArtwork } from "../utils/activeGameArtwork";
+import { normalizeTitle } from "../utils/gameTitle";
 import PageWidget from "../components/PageWidget";
 import { Button } from "../components/ui";
-import WebLinksTab from "../components/WebLinksTab";
-import ReviewsTab from "../components/ReviewsTab";
-import AchievementsTab from "../components/AchievementsTab";
+import AsyncSurface from "../components/AsyncSurface";
 import CrackWatchCard from "../components/CrackWatchCard";
-import GameNewsTab from "../components/game/GameNewsTab";
-import MapTab from "../components/game/MapTab";
-import { readPersistedLookupFound } from "../components/game/mapLookupStorage";
 import ProtonDBCard from "../components/ProtonDBCard";
 import GameRelationsCard from "../components/GameRelationsCard";
+import DeferredMount from "../components/game/DeferredMount";
+import { readPersistedLookupFound } from "../components/game/mapLookupStorage";
 import StoreGameLoadingSkeleton from "../components/store/StoreGameLoadingSkeleton";
 import StoreActionBar from "../components/store/StoreActionBar";
 import StorePurchasePanel from "../components/store/StorePurchasePanel";
@@ -37,36 +35,39 @@ import {
   IconMap,
   IconExternalLink,
 } from "../components/game/icons";
-import {
-  GameHero,
-  GameTabs,
-  GameQuickActions,
-  GameMediaSpotlight,
-  GameQuickStatsBar,
-  ImageLightbox,
-  InfoKpiCard,
-  RatingsKpiCard,
-  SpecsCard,
-  TimeToBeatCard,
-  ReleasesCard,
-  LanguagesSection,
-  AboutSection,
-  StorylineSection,
-  SystemRequirementsCard,
-  DetailSectionsHiddenNote,
-  SteamFeaturesCard,
-  GameDlcCard,
-  GameDlcTab,
-  DetailRail,
-  STORE_RAIL_GROUPS,
-} from "../components/game";
+import GameHero from "../components/game/GameHero";
+import GameTabs from "../components/game/GameTabs";
+import GameQuickActions from "../components/game/GameQuickActions";
+import GameMediaSpotlight from "../components/game/GameMediaSpotlight";
+import GameQuickStatsBar from "../components/game/GameQuickStatsBar";
+import ImageLightbox from "../components/game/ImageLightbox";
+import InfoKpiCard from "../components/game/InfoKpiCard";
+import RatingsKpiCard from "../components/game/RatingsKpiCard";
+import SpecsCard from "../components/game/SpecsCard";
+import TimeToBeatCard from "../components/game/TimeToBeatCard";
+import ReleasesCard from "../components/game/ReleasesCard";
+import LanguagesSection from "../components/game/LanguagesSection";
+import AboutSection from "../components/game/AboutSection";
+import StorylineSection from "../components/game/StorylineSection";
+import SystemRequirementsCard from "../components/game/SystemRequirementsCard";
+import DetailSectionsHiddenNote from "../components/game/DetailSectionsHiddenNote";
+import SteamFeaturesCard from "../components/game/SteamFeaturesCard";
+import GameDlcCard from "../components/game/GameDlcCard";
+import DetailRail from "../components/game/DetailRail";
+import { STORE_RAIL_GROUPS } from "../components/game/detailRailGroups";
+import { GameTabSkeleton } from "../components/game/tabs";
+import "../styles/game-page.css";
 import "../styles/page-store.css";
-import "../styles/achievements.css";
-import "../styles/reviews.css";
-import "../styles/game-news.css";
-import "../styles/mapgenie.css";
-import "../styles/weblinks.css";
 import "../styles/game-tabs.css";
+
+// Each heavy tab owns its CSS import. Keeping these imports dynamic prevents
+// the store detail route from pulling six tab graphs into the initial chunk.
+const ReviewsTab = lazy(() => import("../components/reviews/ReviewsTab"));
+const AchievementsTab = lazy(() => import("../components/AchievementsTab"));
+const WebLinksTab = lazy(() => import("../components/weblinks/WebLinksTab"));
+const GameNewsTab = lazy(() => import("../components/game/GameNewsTab"));
+const MapTab = lazy(() => import("../components/game/MapTab"));
+const GameDlcTab = lazy(() => import("../components/game/dlc/DlcTab"));
 
 /* ------------------------------------------------------------------ */
 /*  Error and Not Found States                                         */
@@ -135,7 +136,8 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
   const { gameSlug } = useParams<{ gameSlug: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { games, addStoreGame } = useGames();
+  const { addStoreGame } = useGameActions();
+  const { byTitle: libraryGamesByTitle } = useLibraryTitleIndex();
   const { setStoreGameName, setStoreGameArt } = usePresence();
   const { isWishlisted, toggle: toggleWishlist } = useWishlistContext();
   const { showToast } = useToast();
@@ -156,6 +158,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
   const [adding, setAdding] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [matchedLibraryGameId, setMatchedLibraryGameId] = useState<string | null>(null);
 
   // The docked action bar duplicates the hero's action cluster, so it only
   // appears once that cluster has scrolled out of view.
@@ -176,20 +179,6 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
 
   const mountedRef = useRef(true);
   const enrichedSlugRef = useRef<string | null>(null);
-
-  // Map provider lookup — resolved before the loading/error early returns so
-  // hook order stays stable. Title is empty until the detail fetch lands,
-  // which simply keeps the Map tab hidden until then.
-  const mapLookup = useGameMaps(data?.title);
-  const [mapHasResult, setMapHasResult] = useState<boolean | null>(() =>
-    readPersistedLookupFound(gameSlug)
-  );
-  const mapAvailable = mapHasResult ?? mapLookup.sources.length > 0;
-  const mapStatusKnown = mapLookup.status !== "loading" || mapHasResult !== null;
-
-  useEffect(() => {
-    setMapHasResult(readPersistedLookupFound(gameSlug));
-  }, [gameSlug, data?.title]);
 
   // Extract Steam app id from websites
   const steamAppId = useMemo(() => {
@@ -218,6 +207,40 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
     },
     [isSimpleUi, detailSectionVisible, steamAppId],
   );
+
+  const effectiveTab: StoreTab =
+    activeTab !== "overview" && !isTabVisible(activeTab) ? "overview" : activeTab;
+
+  const [visitedTabs, setVisitedTabs] = useState<Set<StoreTab>>(
+    () => new Set([effectiveTab]),
+  );
+  const visitedSlugRef = useRef(gameSlug);
+  useEffect(() => {
+    if (visitedSlugRef.current === gameSlug) return;
+    visitedSlugRef.current = gameSlug;
+    setVisitedTabs(new Set([effectiveTab]));
+  }, [effectiveTab, gameSlug]);
+  useEffect(() => {
+    setVisitedTabs((previous) => {
+      if (previous.has(effectiveTab)) return previous;
+      const next = new Set(previous);
+      next.add(effectiveTab);
+      return next;
+    });
+  }, [effectiveTab]);
+
+  // Provider catalogues are expensive and only the Map tab consumes them.
+  // The persisted result still paints the tab badge before activation.
+  const mapLookup = useGameMaps(data?.title, { enabled: effectiveTab === "map" });
+  const [mapHasResult, setMapHasResult] = useState<boolean | null>(() =>
+    readPersistedLookupFound(gameSlug)
+  );
+  const mapAvailable = mapHasResult ?? mapLookup.sources.length > 0;
+  const mapStatusKnown = mapLookup.status !== "loading" || mapHasResult !== null;
+
+  useEffect(() => {
+    setMapHasResult(readPersistedLookupFound(gameSlug));
+  }, [gameSlug]);
 
   const handleTabChange = useCallback(
     (newTab: StoreTab) => {
@@ -312,6 +335,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
 
   useEffect(() => {
     setData(null);
+    setMatchedLibraryGameId(null);
     fetchData();
   }, [fetchData]);
 
@@ -351,6 +375,10 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
     if (enrichedSlugRef.current === gameSlug) return;
     const title = data.title;
     if (!title) return;
+    // `get_store_game_detail` is the authoritative IGDB detail lookup. A
+    // second name search only adds latency and can replace its canonical title
+    // with a worse match. Keep the fallback for non-IGDB cached payloads.
+    if (data.sourceName.toLowerCase() === "igdb") return;
     enrichedSlugRef.current = gameSlug;
     let cancelled = false;
     invoke<GameMetadataResult[]>("search_game_metadata", {
@@ -380,12 +408,19 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
     };
   }, []);
 
-  // Check if game is already in library
-  const existingInLibrary = useMemo(() => {
-    if (!data) return null;
-    const norm = data.title.toLowerCase().trim();
-    return games.find((g) => g.name.toLowerCase().trim() === norm) ?? null;
-  }, [data, games]);
+  // Check if game is already in library through the stable normalized-title
+  // index, then subscribe to that one row for live metadata. An id returned by
+  // "Add to Library" takes precedence until the next slug change.
+  const indexedLibraryGameId = useMemo(
+    () =>
+      data?.title
+        ? libraryGamesByTitle.get(normalizeTitle(data.title))?.id ?? null
+        : null,
+    [data?.title, libraryGamesByTitle],
+  );
+  const existingInLibrary = useGameById(
+    matchedLibraryGameId ?? indexedLibraryGameId ?? "",
+  );
 
   // Effective game for tabs
   const effectiveGame = useMemo(() => {
@@ -441,7 +476,8 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
     if (!data || adding) return;
     setAdding(true);
     try {
-      await addStoreGame(data);
+      const id = await addStoreGame(data);
+      setMatchedLibraryGameId(id);
     } catch (err) {
       showToast(t("storeDetail.addFailed", { error: err }), "error");
     } finally {
@@ -513,9 +549,6 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
     heroPlatforms.join(" · "),
     data.sourceName,
   ].filter((value): value is string => Boolean(value && String(value).trim()));
-
-  const effectiveTab: StoreTab =
-    activeTab !== "overview" && !isTabVisible(activeTab) ? "overview" : activeTab;
 
   return (
     <div className="game-page game-page--immersive game-page--store-detail">
@@ -627,9 +660,10 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
         </div>
       </PageWidget>
 
-      {/* Tab Panels */}
-      {effectiveTab === "overview" && (
-        <>
+      {/* Activated panels stay mounted so scroll, focus and fetched results
+          survive tab switches. Inactive panels never mount or issue requests. */}
+      {visitedTabs.has("overview") && (
+        <div hidden={effectiveTab !== "overview"}>
           {/* Overview Quick Stats Command Bar */}
           <PageWidget page="storeGame" widget="gameQuickStats">
             <div className="ui-item-gameQuickStats">
@@ -675,11 +709,13 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
 
               <PageWidget page="storeGame" widget="gameMedia">
                 <div className="ui-item-gameMedia">
-                  <GameMediaSpotlight
-                    game={mockGame}
-                    onOpenLightbox={handleOpenScreenshot}
-                    steamAppId={steamAppId}
-                  />
+                  <DeferredMount>
+                    <GameMediaSpotlight
+                      game={mockGame}
+                      onOpenLightbox={handleOpenScreenshot}
+                      steamAppId={steamAppId}
+                    />
+                  </DeferredMount>
                 </div>
               </PageWidget>
 
@@ -692,14 +728,16 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
               <PageWidget page="storeGame" widget="gameRelations">
                 <div className="ui-complete-only ui-item-gameRelations">
                   {detailSectionVisible.gameRelations && (
-                    <GameRelationsCard
-                      mode="store"
-                      currentGame={data}
-                      igdbId={data.igdbId ?? null}
-                      similarGames={data.similarGames}
-                      collectionId={data.collectionId}
-                      collectionName={data.collection}
-                    />
+                    <DeferredMount>
+                      <GameRelationsCard
+                        mode="store"
+                        currentGame={data}
+                        igdbId={data.igdbId ?? null}
+                        similarGames={data.similarGames}
+                        collectionId={data.collectionId}
+                        collectionName={data.collection}
+                      />
+                    </DeferredMount>
                   )}
                 </div>
               </PageWidget>
@@ -707,7 +745,9 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
               {detailSectionVisible.systemRequirements && (
                 <PageWidget page="storeGame" widget="gameSysReq">
                   <div className="ui-item-gameSysReq">
-                    <SystemRequirementsCard steamAppId={steamAppId ?? null} />
+                    <DeferredMount>
+                      <SystemRequirementsCard steamAppId={steamAppId ?? null} />
+                    </DeferredMount>
                   </div>
                 </PageWidget>
               )}
@@ -738,25 +778,37 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
                 renderWidget={(widget) => {
                   switch (widget) {
                     case "gameInfoKpi":
-                      return <InfoKpiCard game={mockGame} sizeUnit={sizeUnit} hideStatus />;
+                      return (
+                        <DeferredMount>
+                          <InfoKpiCard game={mockGame} sizeUnit={sizeUnit} hideStatus />
+                        </DeferredMount>
+                      );
                     case "gameRatings":
-                      return <RatingsKpiCard game={mockGame} />;
+                      return (
+                        <DeferredMount>
+                          <RatingsKpiCard game={mockGame} />
+                        </DeferredMount>
+                      );
                     case "gameTimeToBeat":
                       return detailSectionVisible.timeToBeat ? (
                         <TimeToBeatCard game={mockGame} />
                       ) : null;
                     case "gameDlcCard":
                       return detailSectionVisible.dlc && steamAppId ? (
-                        <GameDlcCard
-                          game={effectiveGame}
-                          storeAppId={steamAppId}
-                          gameName={data.title}
-                          onViewAllDlcs={() => handleTabChange("dlc")}
-                        />
+                        <DeferredMount>
+                          <GameDlcCard
+                            game={effectiveGame}
+                            storeAppId={steamAppId}
+                            gameName={data.title}
+                            onViewAllDlcs={() => handleTabChange("dlc")}
+                          />
+                        </DeferredMount>
                       ) : null;
                     case "gameSteamFeatures":
                       return detailSectionVisible.steamFeatures ? (
-                        <SteamFeaturesCard steamAppId={steamAppId} gameName={data.title} />
+                        <DeferredMount>
+                          <SteamFeaturesCard steamAppId={steamAppId} gameName={data.title} />
+                        </DeferredMount>
                       ) : null;
                     case "gameReleases":
                       return detailSectionVisible.releases ? (
@@ -766,10 +818,16 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
                       return <LanguagesSection game={mockGame} />;
                     case "gameProtonDb":
                       return showDeckVerified && detailSectionVisible.protonDb ? (
-                        <ProtonDBCard steamAppId={steamAppId} />
+                        <DeferredMount>
+                          <ProtonDBCard steamAppId={steamAppId} />
+                        </DeferredMount>
                       ) : null;
                     case "gameCrackwatch":
-                      return <CrackWatchCard gameName={data.title} appId={steamAppId} />;
+                      return (
+                        <DeferredMount>
+                          <CrackWatchCard gameName={data.title} appId={steamAppId} />
+                        </DeferredMount>
+                      );
                     case "gameSpecsCard":
                       return <SpecsCard game={mockGame} />;
                     default:
@@ -779,42 +837,93 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
               />
             </aside>
           </div>
-        </>
+        </div>
       )}
 
-      {effectiveTab === "reviews" && (
-        <ReviewsTab game={mockGame} onReviewsFetched={handleReviewsFetched} />
+      {visitedTabs.has("reviews") && (
+        <div hidden={effectiveTab !== "reviews"}>
+          <AsyncSurface
+            active={effectiveTab === "reviews"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={4} height={190} />}
+          >
+            <ReviewsTab game={mockGame} onReviewsFetched={handleReviewsFetched} />
+          </AsyncSurface>
+        </div>
       )}
 
-      {effectiveTab === "achievements" && effectiveGame && (
-        <AchievementsTab game={effectiveGame} />
+      {visitedTabs.has("achievements") && effectiveGame && (
+        <div hidden={effectiveTab !== "achievements"}>
+          <AsyncSurface
+            active={effectiveTab === "achievements"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={4} height={190} />}
+          >
+            <AchievementsTab game={effectiveGame} />
+          </AsyncSurface>
+        </div>
       )}
 
-      {effectiveTab === "weblinks" && (
-        <WebLinksTab game={mockGame} visible={!lightboxOpen} />
+      {visitedTabs.has("weblinks") && (
+        <div hidden={effectiveTab !== "weblinks"}>
+          <AsyncSurface
+            active={effectiveTab === "weblinks"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={4} height={180} />}
+          >
+            <WebLinksTab
+              game={mockGame}
+              visible={effectiveTab === "weblinks" && !lightboxOpen}
+            />
+          </AsyncSurface>
+        </div>
       )}
 
-      {effectiveTab === "news" && (
-        <GameNewsTab game={mockGame} />
+      {visitedTabs.has("news") && (
+        <div hidden={effectiveTab !== "news"}>
+          <AsyncSurface
+            active={effectiveTab === "news"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={4} height={190} />}
+          >
+            <GameNewsTab game={mockGame} />
+          </AsyncSurface>
+        </div>
       )}
 
-      {effectiveTab === "dlc" && (
-        <GameDlcTab
-          game={effectiveGame}
-          storeAppId={steamAppId}
-          gameName={data.title}
-        />
+      {visitedTabs.has("dlc") && (
+        <div hidden={effectiveTab !== "dlc"}>
+          <AsyncSurface
+            active={effectiveTab === "dlc"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={6} height={210} />}
+          >
+            <GameDlcTab
+              game={effectiveGame}
+              storeAppId={steamAppId}
+              gameName={data.title}
+            />
+          </AsyncSurface>
+        </div>
       )}
 
-      {effectiveTab === "map" && (
-        <MapTab
-          sources={mapLookup.sources}
-          loading={mapLookup.status === "loading"}
-          gameName={data?.title}
-          searchKey={gameSlug}
-          onResultChange={setMapHasResult}
-          visible={!lightboxOpen}
-        />
+      {visitedTabs.has("map") && (
+        <div hidden={effectiveTab !== "map"}>
+          <AsyncSurface
+            active={effectiveTab === "map"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={3} height={220} />}
+          >
+            <MapTab
+              sources={mapLookup.sources}
+              loading={mapLookup.status === "loading"}
+              gameName={data.title}
+              searchKey={gameSlug}
+              onResultChange={setMapHasResult}
+              visible={effectiveTab === "map" && !lightboxOpen}
+            />
+          </AsyncSurface>
+        </div>
       )}
 
       {/* Unified Image Lightbox */}

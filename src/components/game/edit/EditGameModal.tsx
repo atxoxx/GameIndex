@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useGames } from "../../../context/GameContext";
 import { useSettings } from "../../../context/SettingsContext";
 import { useLanguage } from "../../../context/LanguageContext";
-import { ConfirmModal } from "../../ui";
+import { Button, ConfirmModal } from "../../ui";
 import type { Game } from "../../../types/game";
 import type { EditGameTab } from "../editGameTabs";
 import { MediaFetchBrowser } from "../MediaFetchBrowser";
@@ -68,27 +68,116 @@ function focusFieldById(fieldId?: string) {
  */
 export function EditGameModal(props: EditGameModalProps) {
   const { loadGameDetail, isGameDetailLoaded } = useGames();
-  const [ready, setReady] = useState(() => isGameDetailLoaded(props.game.id));
+  const [loadedDetail, setLoadedDetail] = useState<{ id: string; game: Game } | null>(() =>
+    isGameDetailLoaded(props.game.id) ? { id: props.game.id, game: props.game } : null,
+  );
+  const [failedDetailId, setFailedDetailId] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    if (isGameDetailLoaded(props.game.id)) {
-      setReady(true);
+    const id = props.game.id;
+    if (isGameDetailLoaded(id)) {
+      setLoadedDetail({ id, game: props.game });
+      setFailedDetailId(null);
       return;
     }
-    setReady(false);
-    void loadGameDetail(props.game.id).finally(() => {
-      if (!cancelled) setReady(true);
-    });
+    setLoadedDetail(null);
+    setFailedDetailId(null);
+    void loadGameDetail(id)
+      .then((full) => {
+        if (cancelled) return;
+        if (full) setLoadedDetail({ id, game: full });
+        else setFailedDetailId(id);
+      })
+      .catch(() => {
+        if (!cancelled) setFailedDetailId(id);
+      });
     return () => {
       cancelled = true;
     };
-  }, [props.game.id, loadGameDetail, isGameDetailLoaded]);
+  }, [props.game.id, loadGameDetail, isGameDetailLoaded, loadAttempt]);
 
-  if (!ready) {
+  const readyGame = loadedDetail?.id === props.game.id ? loadedDetail.game : null;
+  if (failedDetailId === props.game.id) {
+    return (
+      <EditGameLoadError
+        game={props.game}
+        onClose={props.onClose}
+        onRetry={() => {
+          setFailedDetailId(null);
+          setLoadAttempt((attempt) => attempt + 1);
+        }}
+      />
+    );
+  }
+  if (!readyGame) {
     return <EditGameLoading game={props.game} onClose={props.onClose} />;
   }
-  return <EditGameEditor {...props} />;
+  return <EditGameEditor {...props} game={readyGame} />;
+}
+
+function EditGameLoadError({
+  game,
+  onClose,
+  onRetry,
+}: {
+  game: Game;
+  onClose: () => void;
+  onRetry: () => void;
+}) {
+  const { t } = useLanguage();
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="modal-backdrop edit-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="modal edit-modal-shell"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="edit-load-error-title"
+      >
+        <header className="edit-header modal-header">
+          <div className="edit-identity-text">
+            <h1 id="edit-load-error-title" className="edit-identity-title">
+              {t("store.failedToLoad")}
+            </h1>
+            <span className="edit-identity-sub">{game.name}</span>
+          </div>
+          <div className="edit-header-actions">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              {t("common.close")}
+            </Button>
+          </div>
+        </header>
+        <div className="edit-content">
+          <div className="edit-content-inner">
+            <p>{t("deals.errorPlaytesterDetail")}</p>
+            <Button variant="primary" onClick={onRetry}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 function EditGameEditor({ game, onClose, initialTab, focusField }: EditGameModalProps) {

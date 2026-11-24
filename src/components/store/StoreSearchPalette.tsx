@@ -7,6 +7,7 @@ import { tokenizeSearchQuery, classifyStoreSuggestion } from "./storeSearchQuery
 import { foldSearchText } from "../../utils/search";
 import { STORE_POPULAR_SEARCHES, type StoreGameSummary } from "../../types/game";
 import type { StoreCatalogue } from "../../hooks/useStoreCatalogue";
+import { handleStorePaletteShortcut } from "./storePaletteShortcut";
 
 interface StoreSearchPaletteProps {
   catalogue: StoreCatalogue;
@@ -57,20 +58,18 @@ export default function StoreSearchPalette({ catalogue }: StoreSearchPaletteProp
   const showEmptyState = trimmed.length < 2;
   const showSuggestions = trimmed.length >= 2 && flatGrouped.length > 0;
 
-  // Global hotkey Ctrl+K / Cmd+K
+  // TopNav owns the global shortcut; this is only a guarded local fallback.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setOpen((prev) => {
-          const next = !prev;
-          if (next) {
-            setQuery(catalogue.searchQuery);
-            setSelectedIndex(-1);
-          }
-          return next;
-        });
-      } else if (e.key === "Escape" && open) {
+      if (e.defaultPrevented) return;
+      handleStorePaletteShortcut(e, () => {
+        setOpen((prev) => !prev);
+        if (!open) {
+          setQuery(catalogue.searchQuery);
+          setSelectedIndex(-1);
+        }
+      });
+      if (e.key === "Escape" && open) {
         setOpen(false);
       }
     };
