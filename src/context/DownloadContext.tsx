@@ -41,6 +41,7 @@ import {
 import { useToast } from "./ToastContext";
 import { useLanguage } from "./LanguageContext";
 import { createCommitCoalescer } from "../utils/coalesce";
+import { afterShellRevealed } from "../utils/reveal";
 import {
   DEFAULT_DOWNLOAD_SETTINGS,
   DEFAULT_SCHEDULER_CONFIG,
@@ -289,6 +290,17 @@ const ActiveDownloadCountContext =
   globalActiveCountObj.__gamelib_active_download_count_context__ ??
   (globalActiveCountObj.__gamelib_active_download_count_context__ = createContext<number>(0));
 
+// Discord presence only needs the rows that can produce a "downloading"
+// activity. Keeping them out of both the full live list and completed/history
+// updates means presence does not re-render for work it can never broadcast.
+const globalPresenceDownloadsObj = globalThis as unknown as {
+  __gamelib_presence_downloads_context__?: React.Context<TorrentDownload[]>;
+};
+const PresenceDownloadsContext =
+  globalPresenceDownloadsObj.__gamelib_presence_downloads_context__ ??
+  (globalPresenceDownloadsObj.__gamelib_presence_downloads_context__ =
+    createContext<TorrentDownload[]>([]));
+
 // ── Split surfaces ─────────────────────────────────────────────────────
 //
 // A progress tick changes the live list, and a React context commit re-renders
@@ -421,6 +433,24 @@ function sortDownloads(a: TorrentDownload, b: TorrentDownload): number {
   if (aActive && !bActive) return -1;
   if (!aActive && bActive) return 1;
   return b.addedAt - a.addedAt;
+}
+
+/** Keep in sync with the presence builder's advertised download kinds. */
+const PRESENCE_DOWNLOAD_STATUS_KINDS = new Set([
+  "downloading",
+  "fetchingMetadata",
+  "queued",
+]);
+
+function sameDownloadRows(
+  left: readonly TorrentDownload[],
+  right: readonly TorrentDownload[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
 }
 
 /**
@@ -746,6 +776,31 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   // then bail out of re-renders during active transfers).
   const prevRowsRef = useRef<Map<string, ProgressRow>>(new Map());
 
+  // Hydration is scheduled after shell reveal/idle, while the progress
+  // subscription above stays live immediately. A real event makes the later
+  // one-shot queue snapshot redundant (and potentially older), so remember
+  // whether one has arrived.
+  const progressSeenRef = useRef(false);
+  // User edits made while the deferred settings/key reads are in flight must
+  // win over an older snapshot response. Track each settings group separately
+  // so editing one preference does not discard the main process's authoritative
+  // values for all the others.
+  type HydratedSetting =
+    | "speedLimits"
+    | "seedAfterComplete"
+    | "seedLimits"
+    | "transportUtp"
+    | "schedulerConfig"
+    | "downloadSettings"
+    | "debridProvider";
+  const editedSettingsRef = useRef(new Set<HydratedSetting>());
+  const debridKeyRevisionRef = useRef(0);
+  // StrictMode runs effect setup/cleanup/setup on the same provider instance.
+  // Share one hydration promise across those setups so keychain decrypt and
+  // the startup snapshots are constructed once, not once per effect pass.
+  const hydrationPromiseRef = useRef<Promise<void> | null>(null);
+  const hydratedMountedRef = useRef(false);
+
   /**
    * Compare an incoming list against the last-seen statuses and fire
    * a completion notification for each download that just finished.
@@ -799,7 +854,10 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   const notifyCompletionsRef = useRef(notifyCompletions);
   notifyCompletionsRef.current = notifyCompletions;
 
-  // ── Initial load + event subscription ──────────────────────────────
+  // ── Progress subscription (boot-critical) ──────────────────────────
+  // Subscribe immediately so downloads that finish while the shell is still
+  // hidden are not missed. Settings/keychain/queue/history hydration is a
+  // separate deferred effect below.
   useEffect(() => {
     let unlisten: UnlistenFn | null = null;
     let cancelled = false;
@@ -816,80 +874,17 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       { deferWhileHidden: true },
     );
 
-    (async () => {
+    void (async () => {
       try {
-        // ── PULL every engine-affecting setting from the single authoritative
-        // owner (the main process / SQLite). ─────────────────────────────────
-        // Previously this provider PUSHED speed limits, seeding and debrid
-        // config from localStorage while PULLING scheduler/settings/transport
-        // from main, so "which side wins" varied per setting and a stale
-        // localStorage mirror could overwrite durable values. Now startup has
-        // ONE direction of sync: main → renderer, via a single snapshot read.
-        // Changes only ever travel back through the `download_set_*` commands.
-        // localStorage is refreshed here purely as a NON-AUTHORITATIVE cache
-        // for the first paint; it is never read back as the source of truth.
-        try {
-          const remote = await invoke<DownloadSettingsSnapshot>("download_get_all_settings");
-          if (remote && typeof remote === "object") {
-            // Speed limits (main stores `null` for "unlimited").
-            const limits = speedLimitsFromSnapshot(remote);
-            setSpeedLimitsState(limits);
-            localStorage.setItem("gamelib-dl-limit-download-enabled", String(limits.downloadEnabled));
-            localStorage.setItem("gamelib-dl-limit-download-value", String(limits.downloadValue));
-            localStorage.setItem("gamelib-dl-limit-upload-enabled", String(limits.uploadEnabled));
-            localStorage.setItem("gamelib-dl-limit-upload-value", String(limits.uploadValue));
-            localStorage.setItem("gamelib-dl-limit-disable-upload", String(limits.disableUpload));
-
-            // Seeding (after-complete flag + global ratio/time caps).
-            const seedAfter = Boolean(remote.seedAfterComplete);
-            setSeedAfterComplete(seedAfter);
-            localStorage.setItem("gamelib-seed-after-complete", String(seedAfter));
-            const caps = {
-              ratio: remote.seedRatioLimit ?? 0,
-              minutes: remote.seedTimeLimitMinutes ?? 0,
-            };
-            setSeedLimitsState(caps);
-            localStorage.setItem("gamelib-seed-ratio-limit", String(caps.ratio));
-            localStorage.setItem("gamelib-seed-time-limit", String(caps.minutes));
-
-            // Transport preference.
-            const utp = Boolean(remote.transportUtp);
-            setTransportUtpState(utp);
-            localStorage.setItem("gamelib-transport-utp", String(utp));
-
-            // Scheduler configuration.
-            const scheduler = { ...DEFAULT_SCHEDULER_CONFIG, ...(remote.scheduler ?? {}) };
-            setSchedulerConfigState(scheduler);
-            localStorage.setItem("gamelib-download-scheduler", JSON.stringify(scheduler));
-
-            // Core download settings (multi-connection, segments, post actions).
-            const settings = { ...DEFAULT_DOWNLOAD_SETTINGS, ...(remote.settings ?? {}) };
-            setDownloadSettingsState(settings);
-            localStorage.setItem("gamelib-download-settings", JSON.stringify(settings));
-
-            // Debrid provider. The key itself is pulled below by
-            // `hydrateDebridKey`, which also migrates the legacy plaintext copy.
-            const prov = remote.debridProvider || "none";
-            setDebridProviderState(prov);
-            localStorage.setItem("gamelib-debrid-provider", prov);
-          }
-        } catch (e) {
-          console.debug("[DownloadContext] download settings snapshot unavailable:", e);
-        }
-
-        // 1. Subscribe to the background-polling event FIRST so we
-        //    don't miss the first emission if the engine is already
-        //    running. (In practice, the engine isn't init'd until
-        //    lib.rs's `setup` closure finishes, which happens before
-        //    any routes mount — but this ordering is still safer.)
         const unlistenFn = await listen<DownloadProgressEvent>("download-progress", (event) => {
-          if (!Array.isArray(event.payload)) return;
+          if (cancelled || !Array.isArray(event.payload)) return;
           // Sanitise at the boundary before the payload reaches any derived
           // state. A payload that contains entries but none of them usable is
           // treated as malformed (ignored) rather than as an empty queue, so a
           // bad tick can't wipe out a valid list.
           const usable = event.payload.filter(hasUsableStatus);
           if (event.payload.length > 0 && usable.length === 0) return;
+          progressSeenRef.current = true;
           // Summary-only ticks omit `files` to avoid shipping the whole file
           // list twice a second; merge with the last row per id so consumers
           // always see a complete row (and keep the previous array identity).
@@ -914,57 +909,15 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           // state commit is coalesced/deferred.
           progressCommits.push(snapshot);
           setLoading(false);
-
         });
         if (cancelled) {
           unlistenFn();
           return;
         }
         unlisten = unlistenFn;
-
-        // Resolve the debrid API key: OS/keychain first, falling back to — and
-        // migrating away from — the legacy plaintext localStorage copy. The
-        // main process already owns the provider + key at boot (its manager
-        // initialises them from `state.ts`), so nothing is pushed here.
-        //
-        // Runs after the progress subscription (not before it): the keychain
-        // decrypt is the slowest step of this boot sequence, and no download
-        // surface can be interacted with before the first frame anyway.
-        try {
-          const key = await hydrateDebridKey(invoke);
-          if (!cancelled) setDebridApiKeyState(key);
-        } catch (e) {
-          console.error("Failed to resolve initial debrid key:", e);
-        }
-
-        // 2. Kick off a one-shot snapshot. If the engine is still
-        //    initialising, the Rust command will return "engine not
-        //    initialized" (handled below) and we'll just show the
-        //    empty state until the first event lands.
-        try {
-          const initial = await invoke<TorrentDownload[]>("torrent_get_all");
-          if (!cancelled && Array.isArray(initial)) {
-            const smoothed = smoothSnapshot(initial, speedStateRef, prevRowsRef);
-            notifyCompletionsRef.current(smoothed);
-            setDownloads(smoothed);
-          }
-        } catch (err) {
-          // Common during the very first second of app boot before
-          // the engine init task has run. Not an error worth
-          // surfacing.
-          console.debug("[DownloadContext] initial get_all skipped:", err);
-        } finally {
-          if (!cancelled) setLoading(false);
-        }
-
-        // 3. Load the persistent download history so the stats modal
-        //    counts completed/removed downloads even after they leave
-        //    the active list. Best-effort — the backend creates the
-        //    table lazily, so this can no-op on very first boot.
-        await refreshHistory();
       } catch (err) {
-        // The `listen` call itself failed (shouldn't happen). Log
-        // and continue so the rest of the app still works.
+        // The `listen` call itself failed (shouldn't happen). Log and continue
+        // so the deferred hydration still has a chance to populate the queue.
         console.error("[DownloadContext] listen failed:", err);
         if (!cancelled) setLoading(false);
       }
@@ -1193,6 +1146,158 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Row actions must not capture progress state (or even a particular callback
+  // instance). Ref-forwarding keeps pause/resume/remove/retry identities stable
+  // for memoized completed and paused rows as the live list changes.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const refreshHistoryRef = useRef(refreshHistory);
+  refreshHistoryRef.current = refreshHistory;
+
+  // One-shot startup hydration, constructed once per provider instance. The
+  // scheduler below may register twice under StrictMode; both passes attach to
+  // this same promise instead of repeating the keychain decrypt or snapshots.
+  const startHydration = useCallback((): Promise<void> => {
+    if (hydrationPromiseRef.current) return hydrationPromiseRef.current;
+
+    const promise = (async () => {
+      // Capture before the first await: a key edited while the settings
+      // snapshot is pending must invalidate the older keychain response too.
+      const keyRevision = debridKeyRevisionRef.current;
+      // ── PULL every engine-affecting setting from the single authoritative
+      // owner (the main process / SQLite). ─────────────────────────────────
+      // localStorage is only a non-authoritative first-paint cache. Changes
+      // travel back through `download_set_*`; startup syncs main → renderer.
+      try {
+        const remote = await invoke<DownloadSettingsSnapshot>("download_get_all_settings");
+        if (hydratedMountedRef.current && remote && typeof remote === "object") {
+          const applySetting = (key: HydratedSetting, apply: () => void) => {
+            if (!editedSettingsRef.current.has(key)) apply();
+          };
+
+          // Speed limits (main stores `null` for "unlimited").
+          applySetting("speedLimits", () => {
+            const limits = speedLimitsFromSnapshot(remote);
+            setSpeedLimitsState(limits);
+            localStorage.setItem("gamelib-dl-limit-download-enabled", String(limits.downloadEnabled));
+            localStorage.setItem("gamelib-dl-limit-download-value", String(limits.downloadValue));
+            localStorage.setItem("gamelib-dl-limit-upload-enabled", String(limits.uploadEnabled));
+            localStorage.setItem("gamelib-dl-limit-upload-value", String(limits.uploadValue));
+            localStorage.setItem("gamelib-dl-limit-disable-upload", String(limits.disableUpload));
+          });
+
+          // Seeding (after-complete flag + global ratio/time caps).
+          applySetting("seedAfterComplete", () => {
+            const seedAfter = Boolean(remote.seedAfterComplete);
+            setSeedAfterComplete(seedAfter);
+            localStorage.setItem("gamelib-seed-after-complete", String(seedAfter));
+          });
+          applySetting("seedLimits", () => {
+            const caps = {
+              ratio: remote.seedRatioLimit ?? 0,
+              minutes: remote.seedTimeLimitMinutes ?? 0,
+            };
+            setSeedLimitsState(caps);
+            localStorage.setItem("gamelib-seed-ratio-limit", String(caps.ratio));
+            localStorage.setItem("gamelib-seed-time-limit", String(caps.minutes));
+          });
+
+          // Transport preference.
+          applySetting("transportUtp", () => {
+            const utp = Boolean(remote.transportUtp);
+            setTransportUtpState(utp);
+            localStorage.setItem("gamelib-transport-utp", String(utp));
+          });
+
+          // Scheduler configuration.
+          applySetting("schedulerConfig", () => {
+            const scheduler = { ...DEFAULT_SCHEDULER_CONFIG, ...(remote.scheduler ?? {}) };
+            setSchedulerConfigState(scheduler);
+            localStorage.setItem("gamelib-download-scheduler", JSON.stringify(scheduler));
+          });
+
+          // Core download settings (multi-connection, segments, post actions).
+          applySetting("downloadSettings", () => {
+            const settings = { ...DEFAULT_DOWNLOAD_SETTINGS, ...(remote.settings ?? {}) };
+            setDownloadSettingsState(settings);
+            localStorage.setItem("gamelib-download-settings", JSON.stringify(settings));
+          });
+
+          // Debrid provider. The key itself is resolved below by
+          // `hydrateDebridKey`, which also migrates the legacy plaintext copy.
+          applySetting("debridProvider", () => {
+            const prov = remote.debridProvider || "none";
+            setDebridProviderState(prov);
+            localStorage.setItem("gamelib-debrid-provider", prov);
+          });
+        }
+      } catch (e) {
+        console.debug("[DownloadContext] download settings snapshot unavailable:", e);
+      }
+
+      // Resolve the debrid API key: OS/keychain first, falling back to — and
+      // migrating away from — the legacy plaintext localStorage copy. Nothing
+      // is pushed to main here; its manager remains the engine-side owner.
+      try {
+        const key = await hydrateDebridKey(invoke);
+        if (
+          hydratedMountedRef.current &&
+          debridKeyRevisionRef.current === keyRevision
+        ) {
+          setDebridApiKeyState(key);
+        }
+      } catch (e) {
+        console.error("Failed to resolve initial debrid key:", e);
+      }
+
+      // A live progress event is newer than any one-shot snapshot. If one has
+      // already arrived, skip the read entirely; if one arrives while the read
+      // is in flight, discard the older response.
+      if (!progressSeenRef.current) {
+        try {
+          const initial = await invoke<TorrentDownload[]>("torrent_get_all");
+          if (
+            hydratedMountedRef.current &&
+            !progressSeenRef.current &&
+            Array.isArray(initial)
+          ) {
+            const smoothed = smoothSnapshot(initial, speedStateRef, prevRowsRef);
+            notifyCompletionsRef.current(smoothed);
+            setDownloads(smoothed);
+          }
+        } catch (err) {
+          // Common during the very first second of app boot before the engine
+          // init task has run. The progress stream remains the fallback.
+          console.debug("[DownloadContext] initial get_all skipped:", err);
+        } finally {
+          if (hydratedMountedRef.current) setLoading(false);
+        }
+      }
+
+      // Load persistent history so completed/removed downloads still count
+      // after they leave the active list. Best-effort on a fresh profile.
+      if (hydratedMountedRef.current) await refreshHistory();
+    })();
+
+    hydrationPromiseRef.current = promise;
+    return promise;
+  }, [refreshHistory]);
+
+  // ── Deferred startup hydration ──────────────────────────────────────
+  useEffect(() => {
+    hydratedMountedRef.current = true;
+    let cancelReveal: (() => void) | void;
+
+    cancelReveal = afterShellRevealed(() => {
+      if (hydratedMountedRef.current) void startHydration();
+    });
+
+    return () => {
+      hydratedMountedRef.current = false;
+      if (typeof cancelReveal === "function") cancelReveal();
+    };
+  }, [startHydration]);
+
   const pauseDownload = useCallback(
     async (id: string) => {
       // Optimistic flip so the pause button becomes a resume button
@@ -1207,11 +1312,11 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       try {
         await invoke("torrent_pause", { id });
       } catch (err) {
-        void refresh();
+        void refreshRef.current();
         throw err;
       }
     },
-    [refresh],
+    [],
   );
 
   const resumeDownload = useCallback(
@@ -1224,11 +1329,11 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       try {
         await invoke("torrent_resume", { id });
       } catch (err) {
-        void refresh();
+        void refreshRef.current();
         throw err;
       }
     },
-    [refresh],
+    [],
   );
 
   const pauseAll = useCallback(async (): Promise<number> => {
@@ -1248,13 +1353,13 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
         await invoke("torrent_remove", { id, deleteFiles });
         // The backend now records the removal in `download_history`;
         // reload so the stats modal reflects it right away.
-        await refreshHistory();
+        await refreshHistoryRef.current();
       } catch (err) {
-        void refresh();
+        void refreshRef.current();
         throw err;
       }
     },
-    [refresh, refreshHistory],
+    [],
   );
 
   const selectSavePath = useCallback(async (): Promise<string | null> => {
@@ -1267,6 +1372,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   // These are never read back as the source of truth — startup always PULLs
   // from main via `download_get_all_settings`.
   const setSpeedLimits = useCallback(async (next: DownloadSpeedLimits) => {
+    editedSettingsRef.current.add("speedLimits");
     setSpeedLimitsState(next);
     localStorage.setItem("gamelib-dl-limit-download-enabled", String(next.downloadEnabled));
     localStorage.setItem("gamelib-dl-limit-download-value", String(next.downloadValue));
@@ -1313,6 +1419,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDebridProvider = useCallback((next: string) => {
+    editedSettingsRef.current.add("debridProvider");
     setDebridProviderState(next);
     localStorage.setItem("gamelib-debrid-provider", next);
     void invoke("download_set_debrid_config", {
@@ -1324,6 +1431,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDebridApiKey = useCallback((next: string) => {
+    debridKeyRevisionRef.current += 1;
     setDebridApiKeyState(next);
     void (async () => {
       // Durable copy goes to the OS keychain; the plaintext localStorage flag
@@ -1375,6 +1483,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSeedConfig = useCallback(async (enabled: boolean) => {
+    editedSettingsRef.current.add("seedAfterComplete");
     localStorage.setItem("gamelib-seed-after-complete", String(enabled));
     setSeedAfterComplete(enabled);
     await invoke("download_set_seed_config", { seedAfterComplete: enabled });
@@ -1389,12 +1498,14 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTransportUtp = useCallback(async (next: boolean) => {
+    editedSettingsRef.current.add("transportUtp");
     localStorage.setItem("gamelib-transport-utp", String(next));
     setTransportUtpState(next);
     await invoke("download_set_transport", { utp: next });
   }, []);
 
   const setSchedulerConfig = useCallback(async (next: SchedulerConfig) => {
+    editedSettingsRef.current.add("schedulerConfig");
     setSchedulerConfigState(next);
     localStorage.setItem("gamelib-download-scheduler", JSON.stringify(next));
     await invoke("scheduler_set_config", { config: next });
@@ -1417,18 +1528,18 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       try {
         await invoke("download_retry", { id });
       } catch (err) {
-        void refresh();
+        void refreshRef.current();
         throw err;
       }
     },
-    [refresh],
+    [],
   );
 
   const retryAllFailed = useCallback(async (): Promise<number> => {
     const count = await invoke<number>("download_retry_all");
-    await refresh();
+    await refreshRef.current();
     return count;
-  }, [refresh]);
+  }, []);
 
   const setPriority = useCallback(async (id: string, priority: number) => {
     setDownloads((prev) =>
@@ -1438,6 +1549,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSeedLimits = useCallback(async (next: DownloadSeedLimits) => {
+    editedSettingsRef.current.add("seedLimits");
     setSeedLimitsState(next);
     localStorage.setItem("gamelib-seed-ratio-limit", String(next.ratio));
     localStorage.setItem("gamelib-seed-time-limit", String(next.minutes));
@@ -1452,6 +1564,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDownloadSettings = useCallback(async (next: DownloadSettings) => {
+    editedSettingsRef.current.add("downloadSettings");
     setDownloadSettingsState(next);
     localStorage.setItem("gamelib-download-settings", JSON.stringify(next));
     try {
@@ -1478,6 +1591,19 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     [sorted],
   );
   const activeCount = activeDownloads.length;
+
+  const presenceCandidates = useMemo(
+    () =>
+      sorted.filter((download) =>
+        PRESENCE_DOWNLOAD_STATUS_KINDS.has(download.status.kind),
+      ),
+    [sorted],
+  );
+  const presenceDownloadsRef = useRef<TorrentDownload[]>(presenceCandidates);
+  if (!sameDownloadRows(presenceDownloadsRef.current, presenceCandidates)) {
+    presenceDownloadsRef.current = presenceCandidates;
+  }
+  const presenceDownloads = presenceDownloadsRef.current;
 
   const liveValue = useMemo<DownloadLiveValue>(
     () => ({
@@ -1610,7 +1736,9 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
         <DownloadSettingsContext.Provider value={settingsValue}>
           <DownloadActionsContext.Provider value={actionsValue}>
             <ActiveDownloadCountContext.Provider value={activeCount}>
-              {children}
+              <PresenceDownloadsContext.Provider value={presenceDownloads}>
+                {children}
+              </PresenceDownloadsContext.Provider>
             </ActiveDownloadCountContext.Provider>
           </DownloadActionsContext.Provider>
         </DownloadSettingsContext.Provider>
@@ -1677,6 +1805,15 @@ export function useDownloadLive(): DownloadLiveValue {
     throw new Error("useDownloadLive must be used within a DownloadProvider");
   }
   return ctx;
+}
+
+/**
+ * Presence-only download slice. Re-renders for advertised work (downloading,
+ * fetching metadata, queued) but not for completed items or history changes.
+ * Returns an empty list outside a provider so presence remains inert in tests.
+ */
+export function usePresenceDownloads(): TorrentDownload[] {
+  return useContext(PresenceDownloadsContext);
 }
 
 // Re-export the status helpers so existing call sites can pull

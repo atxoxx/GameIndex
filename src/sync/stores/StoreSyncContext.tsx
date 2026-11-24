@@ -10,9 +10,12 @@
 // It intentionally renders children only — the three hooks are headless.
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
 
@@ -24,6 +27,7 @@ import { useGogIntegration } from "../../pages/settings/useGogIntegration";
 import { useSteamIntegration } from "../../pages/settings/useSteamIntegration";
 import { pushNotification } from "../../state/notificationStore";
 import { startTask, type TaskHandle } from "../../state/taskStore";
+import { afterShellRevealed } from "../../utils/reveal";
 import type {
   StoreSyncProgress,
   StoredStoreSyncStatus,
@@ -36,6 +40,9 @@ export interface StoreSyncContextValue {
 }
 
 const StoreSyncContext = createContext<StoreSyncContextValue | null>(null);
+// Kept separate so first demand can activate the integrations without adding
+// an implementation detail to the public useStoreSync() value.
+const StoreSyncActivationContext = createContext<(() => void) | null>(null);
 
 interface StoreSyncTaskOptions {
   /** Human store name, interpolated into `tasks.storeSync`. */
@@ -167,9 +174,17 @@ function useStoreSyncTask({
  * providers (see AppProviders).
  */
 export function StoreSyncProvider({ children }: { children: ReactNode }) {
-  const steam = useSteamIntegration();
-  const epic = useEpicIntegration();
-  const gog = useGogIntegration();
+  const [active, setActive] = useState(false);
+  const activate = useCallback(() => setActive(true), []);
+
+  // Providers stay mounted in their existing position, but keychain probes,
+  // status hydration and launch/interval syncs remain inert until the shell is
+  // revealed. A consumer (Settings/setup) can activate them sooner.
+  useEffect(() => afterShellRevealed(activate), [activate]);
+
+  const steam = useSteamIntegration(active);
+  const epic = useEpicIntegration(active);
+  const gog = useGogIntegration(active);
   const { syncIntervalMinutes } = useSettings();
   // Narrow flag instead of the whole library: `useGames()` re-renders this
   // provider on every enrichment patch / size probe, which rebuilt the shared
@@ -220,6 +235,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
   // that would compare against an empty `games` list and fail to patch the
   // playtime/install state of entries that are about to load.
   useEffect(() => {
+    if (!active) return;
     if (launchSyncHandled.current) return;
     if (!steam.steamAuthReady || !steam.steamAuth.isAuthenticated) return;
     if (!gamesHydrated) return;
@@ -229,7 +245,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
     if (!current.steamSettings.autoSyncOnLaunch) return;
     if (current.isSyncing) return;
     void current.handleSyncNow();
-  }, [steam.steamAuthReady, steam.steamAuth.isAuthenticated, gamesHydrated]);
+  }, [active, steam.steamAuthReady, steam.steamAuth.isAuthenticated, gamesHydrated]);
 
   // Background interval from Settings → Data sync. One pass walks
   // Steam → Epic → GOG sequentially, so two stores never fetch at once; the
@@ -238,7 +254,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
   // already syncing manually. Passes are silent: a background refresh must not
   // toast on every tick (the persisted banner still records the outcome).
   useEffect(() => {
-    if (syncIntervalMinutes <= 0) return;
+    if (!active || syncIntervalMinutes <= 0) return;
 
     let stopped = false;
 
@@ -289,11 +305,18 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [syncIntervalMinutes]);
+  }, [active, syncIntervalMinutes]);
+
+  const value = useMemo<StoreSyncContextValue>(
+    () => ({ steam, epic, gog }),
+    [steam, epic, gog],
+  );
 
   return (
-    <StoreSyncContext.Provider value={{ steam, epic, gog }}>
-      {children}
+    <StoreSyncContext.Provider value={value}>
+      <StoreSyncActivationContext.Provider value={activate}>
+        {children}
+      </StoreSyncActivationContext.Provider>
     </StoreSyncContext.Provider>
   );
 }
@@ -304,5 +327,9 @@ export function useStoreSync(): StoreSyncContextValue {
   if (!value) {
     throw new Error("useStoreSync must be used within StoreSyncProvider");
   }
+  const activate = useContext(StoreSyncActivationContext);
+  useEffect(() => {
+    activate?.();
+  }, [activate]);
   return value;
 }

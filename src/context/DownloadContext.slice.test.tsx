@@ -6,6 +6,7 @@ import {
   DownloadProvider,
   useDownloadActions,
   useDownloadLive,
+  usePresenceDownloads,
   type DownloadLiveValue,
 } from "./DownloadContext";
 import type { TorrentDownload } from "../types/download";
@@ -106,6 +107,8 @@ describe("DownloadContext split surfaces", () => {
     await waitFor(() => expect(actionRenders).toBeGreaterThan(0));
     await waitFor(() => expect(listeners.get("download-progress")).toBeDefined());
     const rendersBeforeTick = actionRenders;
+    const removeBefore = actions.result.current.removeDownload;
+    const pauseBefore = actions.result.current.pauseDownload;
 
     emitProgress([makeDownload({ downloaded: 500, progress: 0.5, downloadSpeed: 100 })]);
 
@@ -115,6 +118,8 @@ describe("DownloadContext split surfaces", () => {
     // The actions object is identity-stable, so the progress commit never
     // touches this consumer (previously it re-rendered on every tick).
     expect(actionRenders).toBe(rendersBeforeTick);
+    expect(actions.result.current.removeDownload).toBe(removeBefore);
+    expect(actions.result.current.pauseDownload).toBe(pauseBefore);
     expect(typeof actions.result.current.pauseDownload).toBe("function");
   });
 
@@ -136,5 +141,31 @@ describe("DownloadContext split surfaces", () => {
     ]);
     await waitFor(() => expect(live.result.current.completedDownloads).toHaveLength(1));
     expect(live.result.current.activeCount).toBe(0);
+  });
+
+  it("keeps presence downloads narrow and ignores completed-only updates", async () => {
+    let renders = 0;
+    const presence = renderHook(
+      () => {
+        renders += 1;
+        return usePresenceDownloads();
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(listeners.get("download-progress")).toBeDefined());
+    const rendersWithoutWork = renders;
+
+    emitProgress([
+      makeDownload({ id: "done", status: { kind: "completed" }, progress: 1 }),
+      makeDownload({ id: "error", status: { kind: "error", message: "nope" } }),
+    ]);
+    await Promise.resolve();
+    expect(presence.result.current).toEqual([]);
+
+    emitProgress([makeDownload({ id: "active", progress: 0.3 })]);
+    await waitFor(() =>
+      expect(presence.result.current.map((download) => download.id)).toEqual(["active"]),
+    );
+    expect(renders).toBeGreaterThan(rendersWithoutWork);
   });
 });

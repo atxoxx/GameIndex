@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import {
   DownloadProvider,
   useActiveDownloadCount,
@@ -14,8 +14,9 @@ import {
 } from "./DownloadContext";
 import type { DownloadHistory, TorrentDownload } from "../types/download";
 
-const { invokeMock, listenMock, listeners, showToastMock, tMock } = vi.hoisted(() => {
+const { invokeMock, listenMock, listeners, showToastMock, tMock, revealTasks, afterShellRevealedMock } = vi.hoisted(() => {
   const listeners = new Map<string, (event: { payload: unknown }) => void>();
+  const revealTasks: Array<() => void> = [];
   return {
     invokeMock: vi.fn(),
     listenMock: vi.fn(
@@ -29,6 +30,14 @@ const { invokeMock, listenMock, listeners, showToastMock, tMock } = vi.hoisted((
     tMock: vi.fn((key: string, vars?: Record<string, unknown>) =>
       vars ? `${key}:${JSON.stringify(vars)}` : key,
     ),
+    revealTasks,
+    afterShellRevealedMock: vi.fn((task: () => void) => {
+      revealTasks.push(task);
+      return () => {
+        const index = revealTasks.indexOf(task);
+        if (index >= 0) revealTasks.splice(index, 1);
+      };
+    }),
   };
 });
 
@@ -38,6 +47,7 @@ vi.mock("./ToastContext", () => ({
   useToast: () => ({ showToast: showToastMock }),
 }));
 vi.mock("./LanguageContext", () => ({ useLanguage: () => ({ t: tMock }) }));
+vi.mock("../utils/reveal", () => ({ afterShellRevealed: afterShellRevealedMock }));
 
 const consoleSpies: Array<{ mockRestore: () => void }> = [];
 
@@ -105,6 +115,22 @@ function emitProgress(payload: unknown) {
   });
 }
 
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => hidden,
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 const wrapper = ({ children }: { children: ReactNode }) => (
   <DownloadProvider>{children}</DownloadProvider>
 );
@@ -115,8 +141,15 @@ function renderDownloadsHook() {
 
 beforeEach(() => {
   localStorage.clear();
+  listeners.clear();
   invokeMock.mockReset();
   listenMock.mockClear();
+  revealTasks.length = 0;
+  afterShellRevealedMock.mockReset();
+  afterShellRevealedMock.mockImplementation((task: () => void) => {
+    task();
+    return () => {};
+  });
   showToastMock.mockReset();
   tMock.mockClear();
   consoleSpies.push(vi.spyOn(console, "error").mockImplementation(() => {}));
@@ -126,6 +159,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setHidden(false);
   consoleSpies.splice(0).forEach((spy) => spy.mockRestore());
 });
 
@@ -691,6 +725,218 @@ describe("DownloadProvider queue state", () => {
       makeDownload({ id: "d1", status: { kind: "completed" }, addedAt: 2 }),
     ]);
     expect(showToastMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DownloadProvider deferred hydration", () => {
+  it("subscribes immediately but hydrates settings, key, queue and history once under StrictMode", async () => {
+    afterShellRevealedMock.mockImplementation((task: () => void) => {
+      revealTasks.push(task);
+      return () => {
+        const index = revealTasks.indexOf(task);
+        if (index >= 0) revealTasks.splice(index, 1);
+      };
+    });
+    installInvoke({
+      download_get_all_settings: () => ({
+        settings: {},
+        scheduler: {},
+        seedAfterComplete: true,
+        seedRatioLimit: 2,
+        seedTimeLimitMinutes: 30,
+        speedLimits: { downloadKbps: 100, uploadKbps: null, disableUpload: false },
+        transportUtp: true,
+        debridProvider: "none",
+      }),
+      download_get_debrid_key: () => null,
+      torrent_get_all: () => [makeDownload({ id: "done", status: { kind: "completed" } })],
+      download_history_get: () => [makeHistory()],
+    });
+    const strictWrapper = ({ children }: { children: ReactNode }) => (
+      <StrictMode>
+        <DownloadProvider>{children}</DownloadProvider>
+      </StrictMode>
+    );
+
+    const { result } = renderHook(() => useDownloads(), { wrapper: strictWrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(listeners.get("download-progress")).toBeDefined();
+    expect(revealTasks).toHaveLength(1);
+    for (const command of [
+      "download_get_all_settings",
+      "download_get_debrid_key",
+      "torrent_get_all",
+      "download_history_get",
+    ]) {
+      expect(invokeMock.mock.calls.filter(([cmd]) => cmd === command)).toHaveLength(0);
+    }
+
+    act(() => {
+      revealTasks[0]();
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    for (const command of [
+      "download_get_all_settings",
+      "download_get_debrid_key",
+      "torrent_get_all",
+      "download_history_get",
+    ]) {
+      expect(invokeMock.mock.calls.filter(([cmd]) => cmd === command)).toHaveLength(1);
+    }
+    expect(result.current.downloads.map((download) => download.id)).toEqual(["done"]);
+    expect(result.current.history).toHaveLength(1);
+    expect(result.current.seedAfterComplete).toBe(true);
+    expect(result.current.seedLimits).toEqual({ ratio: 2, minutes: 30 });
+    expect(result.current.speedLimits.downloadValue).toBe(100);
+    expect(result.current.transportUtp).toBe(true);
+    expect(showToastMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps progress and completion notifications live before deferred hydration", async () => {
+    afterShellRevealedMock.mockImplementation((task: () => void) => {
+      revealTasks.push(task);
+      return () => {};
+    });
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(listeners.get("download-progress")).toBeDefined());
+
+    emitProgress([makeDownload({ id: "d1", status: { kind: "downloading" } })]);
+    await waitFor(() => expect(result.current.downloads).toHaveLength(1));
+    emitProgress([makeDownload({ id: "d1", status: { kind: "completed" }, addedAt: 2 })]);
+    await waitFor(() =>
+      expect(result.current.downloads[0].status.kind).toBe("completed"),
+    );
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === "torrent_get_all")).toBe(false);
+
+    act(() => {
+      revealTasks[0]();
+    });
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_history_get")).toBe(true),
+    );
+    // The live event is newer than the deferred one-shot queue read.
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === "torrent_get_all")).toBe(false);
+    expect(result.current.downloads[0].status.kind).toBe("completed");
+  });
+
+  it("coalesces hidden-window progress while keeping completion toasts immediate", async () => {
+    setHidden(true);
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    emitProgress([makeDownload({ id: "d1", status: { kind: "downloading" } })]);
+    emitProgress([makeDownload({ id: "d1", status: { kind: "completed" }, addedAt: 2 })]);
+    expect(result.current.downloads).toHaveLength(0);
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+
+    setHidden(false);
+    await waitFor(() =>
+      expect(result.current.downloads[0].status.kind).toBe("completed"),
+    );
+    expect(result.current.downloads).toHaveLength(1);
+  });
+
+  it("does not let an older settings response overwrite a user edit", async () => {
+    afterShellRevealedMock.mockImplementation((task: () => void) => {
+      revealTasks.push(task);
+      return () => {};
+    });
+    const remote = deferred<Record<string, unknown>>();
+    localStorage.setItem("gamelib-dl-limit-download-value", "999");
+    installInvoke({
+      download_get_all_settings: () => remote.promise,
+      download_set_seed_config: () => undefined,
+    });
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(listeners.get("download-progress")).toBeDefined());
+
+    act(() => {
+      revealTasks[0]();
+    });
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_get_all_settings")).toBe(true),
+    );
+    await act(async () => {
+      await result.current.setSeedConfig(true);
+    });
+    await act(async () => {
+      remote.resolve({
+        settings: {},
+        scheduler: {},
+        seedAfterComplete: false,
+        seedRatioLimit: 0,
+        seedTimeLimitMinutes: 0,
+        speedLimits: { downloadKbps: 100, uploadKbps: null, disableUpload: false },
+        transportUtp: true,
+        debridProvider: "none",
+      });
+      await remote.promise;
+    });
+
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_history_get")).toBe(true),
+    );
+    expect(result.current.seedAfterComplete).toBe(true);
+    expect(result.current.speedLimits.downloadValue).toBe(100);
+    expect(result.current.transportUtp).toBe(true);
+  });
+
+  it("invalidates a stale keychain response when the key is edited during the settings await", async () => {
+    afterShellRevealedMock.mockImplementation((task: () => void) => {
+      revealTasks.push(task);
+      return () => {};
+    });
+    const settings = deferred<Record<string, unknown>>();
+    let keyReads = 0;
+    installInvoke({
+      download_get_all_settings: () => settings.promise,
+      download_set_debrid_key: () => undefined,
+      // First read verifies the user's new key; the later startup read returns
+      // the older keychain value that must not overwrite that edit.
+      download_get_debrid_key: () => (++keyReads === 1 ? "new-key" : "stale-key"),
+      download_set_debrid_config: () => undefined,
+    });
+    const { result } = renderDownloadsHook();
+    await waitFor(() => expect(listeners.get("download-progress")).toBeDefined());
+
+    act(() => {
+      revealTasks[0]();
+    });
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_get_all_settings")).toBe(true),
+    );
+    act(() => {
+      result.current.setDebridApiKey("new-key");
+    });
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_set_debrid_config")).toBe(true),
+    );
+    expect(result.current.debridApiKey).toBe("new-key");
+
+    await act(async () => {
+      settings.resolve({
+        settings: {},
+        scheduler: {},
+        seedAfterComplete: false,
+        seedRatioLimit: 0,
+        seedTimeLimitMinutes: 0,
+        speedLimits: { downloadKbps: null, uploadKbps: null, disableUpload: false },
+        transportUtp: false,
+        debridProvider: "none",
+      });
+      await settings.promise;
+    });
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_history_get")).toBe(true),
+    );
+
+    expect(keyReads).toBe(2);
+    expect(result.current.debridApiKey).toBe("new-key");
   });
 });
 

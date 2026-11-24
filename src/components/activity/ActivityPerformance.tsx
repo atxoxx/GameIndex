@@ -91,6 +91,14 @@ export function ActivityPerformance({
     [filteredSessions],
   );
 
+  const resolutionBreakdown = useMemo(() => {
+    return buildResolutionBreakdown(filteredSessions);
+  }, [filteredSessions]);
+
+  const sessionsWithTelemetry = useMemo(() => {
+    return filteredSessions.filter((s) => s.metrics && s.metrics.avgFps > 0);
+  }, [filteredSessions]);
+
   if (!hasTelemetry || gameAverages.length === 0) {
     return (
       <SectionPanel
@@ -116,14 +124,6 @@ export function ActivityPerformance({
       </SectionPanel>
     );
   }
-
-  const resolutionBreakdown = useMemo(() => {
-    return buildResolutionBreakdown(filteredSessions);
-  }, [filteredSessions]);
-
-  const sessionsWithTelemetry = useMemo(() => {
-    return filteredSessions.filter((s) => s.metrics && s.metrics.avgFps > 0);
-  }, [filteredSessions]);
 
   return (
     <div className="performance-insights">

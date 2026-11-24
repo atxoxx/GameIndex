@@ -30,6 +30,7 @@ import { useEnrich } from "./game/useEnrich";
 import { useStoreInstallEvents } from "./game/useStoreInstallEvents";
 import { deduplicateAndMergeTags } from "../utils/genreTags";
 import { normalizeGameArtworkUrls } from "../utils/artworkUrl";
+import { normalizeTitle } from "../utils/gameTitle";
 
 interface GameContextType {
   games: Game[];
@@ -40,6 +41,8 @@ interface GameContextType {
   setSelectedGameId: (id: string | null) => void;
   addGame: (game: Game) => void;
   addGames: (games: Game[]) => void;
+  /** Upsert many full records in one library update, preserving absent rows. */
+  mergeGames: (incoming: Game[]) => void;
   removeGame: (id: string) => void;
   /** Bulk-remove every game matching `predicate` (e.g. all games from a
    *  given integration). Used by the Settings integrations panel to wipe
@@ -48,6 +51,8 @@ interface GameContextType {
   updateGame: (id: string, updates: Partial<Game>) => void;
   /** Coalesced bulk patch: one library map for the whole selection. */
   updateGames: (ids: Iterable<string>, updates: Partial<Game>) => void;
+  /** Apply per-row partial patches in one library map without promoting detail. */
+  patchGames: (patches: Array<{ id: string; patch: Partial<Game> }>) => void;
   getGame: (id: string) => Game | undefined;
   /**
    * Fetch and merge the full game record (screenshots, videos, reviews,
@@ -103,6 +108,30 @@ interface GameByIdValue {
   getGameSnapshot: (id: string) => Game | undefined;
 }
 
+/** Count-only library snapshot for badges, navigation labels, and summaries. */
+export interface LibraryCounts {
+  total: number;
+  installed: number;
+}
+
+interface LibraryCountsValue {
+  subscribe: (cb: () => void) => () => void;
+  getSnapshot: () => LibraryCounts;
+}
+
+/** Title/id identity snapshot. Values are refreshed only when ids, names or
+ *  display names change; consumers needing live metadata should subscribe to
+ *  the game itself. Treat the maps as read-only lookup tables. */
+export interface LibraryTitleIndex {
+  byTitle: ReadonlyMap<string, Game>;
+  byId: ReadonlyMap<string, Game>;
+}
+
+interface LibraryTitleIndexValue {
+  subscribe: (cb: () => void) => () => void;
+  getSnapshot: () => LibraryTitleIndex;
+}
+
 // Narrow subscription surface for the live session-timer map. The watcher's
 // `game-progress` heartbeat refreshes this every HEARTBEAT_INTERVAL (30 s)
 // while a game runs; keeping it OUT of the main context value means those
@@ -150,10 +179,14 @@ export interface GameCardActions {
 export interface GameActions {
   addGame: (game: Game) => void;
   addGames: (games: Game[]) => void;
+  /** Upsert many full records in one library update, preserving absent rows. */
+  mergeGames: (incoming: Game[]) => void;
   removeGame: (id: string) => void;
   removeGames: (predicate: (game: Game) => boolean) => void;
   updateGame: (id: string, updates: Partial<Game>) => void;
   updateGames: (ids: Iterable<string>, updates: Partial<Game>) => void;
+  /** Apply per-row partial patches in one library map without promoting detail. */
+  patchGames: (patches: Array<{ id: string; patch: Partial<Game> }>) => void;
   getGame: (id: string) => Game | undefined;
   setSelectedGameId: (id: string | null) => void;
   launchGame: (game: Game, exeOverride?: GameExecutable) => Promise<void>;
@@ -171,6 +204,8 @@ export interface GameActions {
   enqueueEnrichBatch: (games: { id: string; name: string; steamAppId?: number }[]) => void;
   fetchGameHltb: (gameId: string, gameName: string) => Promise<void>;
   toggleGameTracking: (gameId: string, forceUntracked?: boolean) => void;
+  /** Read the latest library snapshot without subscribing to game updates. */
+  getGames: () => Game[];
 }
 
 // Shared empty snapshot so consumers outside the provider (or before the
@@ -178,9 +213,26 @@ export interface GameActions {
 // bails out of re-renders when the snapshot reference is unchanged.
 const EMPTY_LIVE_ELAPSED: Record<string, number> = {};
 const EMPTY_GAME_IDS: string[] = [];
+const EMPTY_LIBRARY_COUNTS: LibraryCounts = { total: 0, installed: 0 };
+const EMPTY_LIBRARY_TITLE_INDEX: LibraryTitleIndex = {
+  byTitle: new Map(),
+  byId: new Map(),
+};
 
 const GameContext = createPersistentContext<GameContextType | null>("__gamelib_game_context__", null);
 const GameByIdContext = createPersistentContext<GameByIdValue | null>("__gamelib_game_by_id_context__", null);
+const LibraryCountsContext = createPersistentContext<LibraryCountsValue | null>(
+  "__gamelib_library_counts_context__",
+  null,
+);
+const LibraryTitleIndexContext = createPersistentContext<LibraryTitleIndexValue | null>(
+  "__gamelib_library_title_index_context__",
+  null,
+);
+const SelectedGameIdContext = createPersistentContext<{ selectedGameId: string | null } | null>(
+  "__gamelib_selected_game_id_context__",
+  null,
+);
 const LiveElapsedContext = createPersistentContext<LiveElapsedValue | null>("__gamelib_live_elapsed_context__", null);
 const GameCardActionsContext = createPersistentContext<GameCardActions | null>("__gamelib_game_card_actions_context__", null);
 const GameActionsContext = createPersistentContext<GameActions | null>("__gamelib_game_actions_context__", null);
@@ -201,17 +253,49 @@ function generateId(): string {
  * in-memory library doesn't pin every game's screenshots/trailers/reviews for
  * the whole session.
  */
+const DETAIL_GAME_FIELDS = [
+  "screenshots",
+  "videos",
+  "similarGames",
+  "releases",
+  "igdbReviews",
+  "languageSupports",
+  "steamAchievements",
+] as const;
+
 function stripHeavyGameFields(game: Game): Game {
-  return {
-    ...game,
-    screenshots: undefined,
-    videos: undefined,
-    similarGames: undefined,
-    releases: undefined,
-    igdbReviews: undefined,
-    languageSupports: undefined,
-    steamAchievements: undefined,
-  };
+  const next = { ...game };
+  for (const field of DETAIL_GAME_FIELDS) next[field] = undefined;
+  return next;
+}
+
+/**
+ * Rebase a full detail response over the row that is current when the request
+ * settles. Summary/evicted rows carry `undefined` heavy placeholders; those
+ * accept the fetched arrays. A field changed locally while the request was in
+ * flight — including an explicit clear — wins over the older detail response.
+ */
+function rebaseGameDetail(
+  base: Game | undefined,
+  latest: Game | undefined,
+  detail: Game,
+): Game {
+  if (!latest) return detail;
+  const merged: Record<string, unknown> = { ...detail };
+  for (const [key, value] of Object.entries(latest as unknown as Record<string, unknown>)) {
+    merged[key] = value;
+  }
+  if (base) {
+    for (const key of Object.keys(base as unknown as Record<string, unknown>)) {
+      if (!Object.prototype.hasOwnProperty.call(latest, key)) delete merged[key];
+    }
+  }
+  for (const field of DETAIL_GAME_FIELDS) {
+    if (base?.[field] === undefined && latest[field] === undefined) {
+      merged[field] = detail[field];
+    }
+  }
+  return merged as unknown as Game;
 }
 
 /**
@@ -264,6 +348,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // merge-safe `patch_game` so a light mutation can't clear heavy columns.
   const detailLoadedIdsRef = useRef<Map<string, true>>(new Map());
 
+  // Several detail surfaces can ask for the same game in one render (tabs,
+  // hero accents, relations). Keep one request per id so they share the IPC
+  // payload and cache work. Entries are removed on both success and failure;
+  // a failed request must remain retryable.
+  const detailRequestsRef = useRef<Map<string, Promise<Game | null>>>(new Map());
+
   // The game page currently on screen. Eviction must never strip the record
   // the user is looking at: doing so removes its screenshots/videos from the
   // live object and the media section unmounts seconds after opening (the
@@ -276,14 +366,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // exceeds the cap the least-recently-used record has its heavy arrays
   // dropped from `games`; `patch_game` ignores heavy keys, so the DB row is
   // preserved and a revisit refetches it.
-  const evictDetailOverflow = useCallback(
-    (keepId?: string) => {
+  const findDetailEvictions = useCallback(
+    (keepId?: string): Set<string> => {
       const map = detailLoadedIdsRef.current;
-      if (map.size <= DETAIL_CACHE_MAX) return;
+      if (map.size <= DETAIL_CACHE_MAX) return new Set();
       const pinned = new Set(
         [keepId, selectedGameIdRef.current].filter((id): id is string => !!id)
       );
-      const evicted: string[] = [];
+      const evicted = new Set<string>();
       while (map.size > DETAIL_CACHE_MAX) {
         let oldest: string | undefined;
         for (const id of map.keys()) {
@@ -294,15 +384,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
         }
         if (oldest === undefined) break;
         map.delete(oldest);
-        evicted.push(oldest);
+        evicted.add(oldest);
       }
-      if (evicted.length === 0) return;
-      const evictedSet = new Set(evicted);
+      return evicted;
+    },
+    [],
+  );
+
+  const evictDetailOverflow = useCallback(
+    (keepId?: string) => {
+      const evicted = findDetailEvictions(keepId);
+      if (evicted.size === 0) return;
       setGames((prev) =>
-        prev.map((g) => (evictedSet.has(g.id) ? stripHeavyGameFields(g) : g))
+        prev.map((g) => (evicted.has(g.id) ? stripHeavyGameFields(g) : g))
       );
     },
-    [setGames]
+    [findDetailEvictions, setGames]
   );
 
   const markDetailLoaded = useCallback(
@@ -329,22 +426,43 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [evictDetailOverflow]
   );
 
-  const loadGameDetail = useCallback(async (id: string): Promise<Game | null> => {
+  const loadGameDetail = useCallback((id: string): Promise<Game | null> => {
     if (detailLoadedIdsRef.current.has(id)) {
       markDetailLoaded(id);
-      return gamesRef.current.find((g) => g.id === id) ?? null;
+      return Promise.resolve(gamesRef.current.find((g) => g.id === id) ?? null);
     }
-    try {
-      const full = await invoke<Game | null>("get_game_detail", { id });
-      if (!full) return null;
-      const normalized = normalizeGameArtworkUrls(full);
-      markDetailLoaded(id);
-      setGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...normalized } : g)));
-      return normalized;
-    } catch (err) {
-      console.warn(`[GameContext] Failed to load detail for ${id}:`, err);
-      return null;
-    }
+
+    const inFlight = detailRequestsRef.current.get(id);
+    if (inFlight) return inFlight;
+
+    const baseRow = gamesRef.current.find((game) => game.id === id);
+    const request: Promise<Game | null> = Promise.resolve()
+      .then(() => invoke<Game | null>("get_game_detail", { id }))
+      .then((full) => {
+        if (!full) return null;
+        const normalized = normalizeGameArtworkUrls(full);
+        const latestRow = gamesRef.current.find((game) => game.id === id);
+        const merged = rebaseGameDetail(baseRow, latestRow, normalized);
+        markDetailLoaded(id);
+        setGames((prev) =>
+          prev.map((game) =>
+            game.id === id ? rebaseGameDetail(baseRow, game, normalized) : game,
+          ),
+        );
+        return merged;
+      })
+      .catch((err) => {
+        console.warn(`[GameContext] Failed to load detail for ${id}:`, err);
+        return null;
+      })
+      .finally(() => {
+        // Identity guard keeps an older request from deleting a newer retry.
+        if (detailRequestsRef.current.get(id) === request) {
+          detailRequestsRef.current.delete(id);
+        }
+      });
+    detailRequestsRef.current.set(id, request);
+    return request;
   }, [markDetailLoaded]);
 
   const isGameDetailLoaded = useCallback(
@@ -362,17 +480,33 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const gameMapRef = useRef(new Map<string, Game>());
   const prevGameMapRef = useRef(new Map<string, Game>());
   const gameSubsRef = useRef(new Map<string, Set<() => void>>());
+  const libraryCountsRef = useRef<LibraryCounts>(EMPTY_LIBRARY_COUNTS);
+  const libraryCountSubsRef = useRef(new Set<() => void>());
+  const libraryTitleIndexRef = useRef<LibraryTitleIndex>(EMPTY_LIBRARY_TITLE_INDEX);
+  const libraryTitleIndexSubsRef = useRef(new Set<() => void>());
 
   useEffect(() => {
     const next = new Map<string, Game>();
-    for (const g of games) next.set(g.id, g);
+    let installed = 0;
+    for (const g of games) {
+      next.set(g.id, g);
+      if (g.installed) installed += 1;
+    }
     const prev = prevGameMapRef.current;
     const changed = new Set<string>();
+    let titleIndexChanged = next.size !== prev.size;
     for (const [id, g] of next) {
-      if (prev.get(id) !== g) changed.add(id);
+      const previous = prev.get(id);
+      if (previous !== g) changed.add(id);
+      if (previous?.name !== g.name || previous?.displayName !== g.displayName) {
+        titleIndexChanged = true;
+      }
     }
     for (const id of prev.keys()) {
-      if (!next.has(id)) changed.add(id);
+      if (!next.has(id)) {
+        changed.add(id);
+        titleIndexChanged = true;
+      }
     }
     gameMapRef.current = next;
     prevGameMapRef.current = next;
@@ -384,6 +518,25 @@ export function GameProvider({ children }: { children: ReactNode }) {
           for (const cb of set) cb();
         }
       }
+    }
+
+    const previousCounts = libraryCountsRef.current;
+    if (
+      previousCounts.total !== next.size ||
+      previousCounts.installed !== installed
+    ) {
+      libraryCountsRef.current = { total: next.size, installed };
+      for (const cb of libraryCountSubsRef.current) cb();
+    }
+
+    if (titleIndexChanged) {
+      const byTitle = new Map<string, Game>();
+      for (const game of next.values()) {
+        const key = normalizeTitle(game.name);
+        if (key) byTitle.set(key, game);
+      }
+      libraryTitleIndexRef.current = { byTitle, byId: next };
+      for (const cb of libraryTitleIndexSubsRef.current) cb();
     }
   }, [games]);
 
@@ -406,6 +559,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
       getGameSnapshot: (id: string) => gameMapRef.current.get(id),
     }),
     [subscribeToGame]
+  );
+
+  const subscribeLibraryCounts = useCallback((cb: () => void) => {
+    libraryCountSubsRef.current.add(cb);
+    return () => {
+      libraryCountSubsRef.current.delete(cb);
+    };
+  }, []);
+
+  const libraryCountsValue = useMemo<LibraryCountsValue>(
+    () => ({
+      subscribe: subscribeLibraryCounts,
+      getSnapshot: () => libraryCountsRef.current,
+    }),
+    [subscribeLibraryCounts],
+  );
+
+  const subscribeLibraryTitleIndex = useCallback((cb: () => void) => {
+    libraryTitleIndexSubsRef.current.add(cb);
+    return () => {
+      libraryTitleIndexSubsRef.current.delete(cb);
+    };
+  }, []);
+
+  const libraryTitleIndexValue = useMemo<LibraryTitleIndexValue>(
+    () => ({
+      subscribe: subscribeLibraryTitleIndex,
+      getSnapshot: () => libraryTitleIndexRef.current,
+    }),
+    [subscribeLibraryTitleIndex],
   );
 
   // ── Watcher process index ──────────────────────────────────────
@@ -543,10 +726,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     untrackedGameIdsRef,
     isDetailLoaded: isGameDetailLoaded,
     onLoaded: () => setGamesHydrated(true),
-    consumeExplicitRemovals: () => {
-      const ids = explicitRemovalsRef.current;
-      explicitRemovalsRef.current = new Set();
-      return ids;
+    peekExplicitRemovals: () => explicitRemovalsRef.current,
+    acknowledgeExplicitRemovals: (ids) => {
+      for (const id of ids) explicitRemovalsRef.current.delete(id);
     },
   });
 
@@ -575,6 +757,34 @@ export function GameProvider({ children }: { children: ReactNode }) {
       scheduleWatcherIndexRebuild();
     },
     [scheduleWatcherIndexRebuild]
+  );
+
+  const patchGames = useCallback(
+    (patches: Array<{ id: string; patch: Partial<Game> }>) => {
+      if (patches.length === 0) return;
+      const patchesById = new Map<string, Partial<Game>>();
+      for (const { id, patch } of patches) {
+        const existing = patchesById.get(id);
+        if (existing) Object.assign(existing, patch);
+        else patchesById.set(id, { ...patch });
+      }
+
+      setGames((prev) =>
+        prev.map((game) => {
+          const patch = patchesById.get(game.id);
+          if (!patch) return game;
+          const current = game as unknown as Record<string, unknown>;
+          const changed = Object.entries(patch).some(
+            ([key, value]) => !Object.is(current[key], value),
+          );
+          return changed ? { ...game, ...patch } : game;
+        }),
+      );
+      // Partial patches may change watcher-relevant scalars (path, platform,
+      // Steam id), but they never promote a summary row to full detail.
+      scheduleWatcherIndexRebuild();
+    },
+    [scheduleWatcherIndexRebuild],
   );
 
   // ── Enrich: IGDB metadata + reviews + image batch + background queue ──
@@ -661,6 +871,48 @@ export function GameProvider({ children }: { children: ReactNode }) {
     );
   }, [scheduleWatcherIndexRebuild, enqueueEnrichBatch, markManyDetailLoaded]);
 
+  const mergeGames = useCallback((incoming: Game[]) => {
+    if (incoming.length === 0) return;
+    const incomingById = new Map(incoming.map((game) => [game.id, game]));
+
+    // Incoming records are full detail. Refresh their LRU positions first, then
+    // compute evictions without touching state so the upsert and strip happen
+    // in one array map rather than one provider update per ROM.
+    const detailMap = detailLoadedIdsRef.current;
+    for (const id of incomingById.keys()) {
+      detailMap.delete(id);
+      detailMap.set(id, true);
+    }
+    const evicted = findDetailEvictions();
+
+    setGames((prev) => {
+      const remaining = new Map(incomingById);
+      let changed = false;
+      const next = prev.map((existing) => {
+        const replacement = remaining.get(existing.id);
+        if (replacement) {
+          remaining.delete(existing.id);
+          const merged = evicted.has(existing.id)
+            ? stripHeavyGameFields(replacement)
+            : replacement;
+          if (merged !== existing) changed = true;
+          return merged;
+        }
+        if (evicted.has(existing.id)) {
+          changed = true;
+          return stripHeavyGameFields(existing);
+        }
+        return existing;
+      });
+      for (const game of remaining.values()) {
+        changed = true;
+        next.push(evicted.has(game.id) ? stripHeavyGameFields(game) : game);
+      }
+      return changed ? next : prev;
+    });
+    scheduleWatcherIndexRebuild();
+  }, [findDetailEvictions, scheduleWatcherIndexRebuild, setGames]);
+
   const removeGame = useCallback(
     (id: string) => {
       detailLoadedIdsRef.current.delete(id);
@@ -734,6 +986,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (id: string) => games.find((g) => g.id === id),
     [games]
   );
+
+  const getGames = useCallback(() => gamesRef.current, []);
 
   const addStoreGame = useCallback(async (metadata: GameMetadataResult): Promise<string> => {
     // Duplicate check — normalized name comparison
@@ -982,11 +1236,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
   gameActionsRef.current = {
     addGame,
     addGames,
+    mergeGames,
     removeGame,
     removeGames,
     updateGame,
     updateGames,
+    patchGames,
     getGame,
+    getGames,
     setSelectedGameId,
     launchGame,
     forceCloseGame,
@@ -1004,11 +1261,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
     () => ({
       addGame: (game) => gameActionsRef.current!.addGame(game),
       addGames: (games) => gameActionsRef.current!.addGames(games),
+      mergeGames: (incoming) => gameActionsRef.current!.mergeGames(incoming),
       removeGame: (id) => gameActionsRef.current!.removeGame(id),
       removeGames: (predicate) => gameActionsRef.current!.removeGames(predicate),
       updateGame: (id, updates) => gameActionsRef.current!.updateGame(id, updates),
       updateGames: (ids, updates) => gameActionsRef.current!.updateGames(ids, updates),
+      patchGames: (patches) => gameActionsRef.current!.patchGames(patches),
       getGame: (id) => gameActionsRef.current!.getGame(id),
+      getGames: () => gameActionsRef.current!.getGames(),
       setSelectedGameId: (id) => gameActionsRef.current!.setSelectedGameId(id),
       launchGame: (game, exeOverride) =>
         gameActionsRef.current!.launchGame(game, exeOverride),
@@ -1037,10 +1297,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setSelectedGameId,
     addGame,
     addGames,
+    mergeGames,
     removeGame,
     removeGames,
     updateGame,
     updateGames,
+    patchGames,
     getGame,
     loadGameDetail,
     isGameDetailLoaded,
@@ -1063,10 +1325,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     selectedGameId,
     addGame,
     addGames,
+    mergeGames,
     removeGame,
     removeGames,
     updateGame,
     updateGames,
+    patchGames,
     getGame,
     loadGameDetail,
     isGameDetailLoaded,
@@ -1085,21 +1349,34 @@ export function GameProvider({ children }: { children: ReactNode }) {
     sessions.toggleGameTracking,
   ]);
 
+  // Selection changes invalidate only this small value. Sidebar navigation can
+  // observe the active id without subscribing to the library or action slices.
+  const selectedGameIdValue = useMemo(
+    () => ({ selectedGameId }),
+    [selectedGameId],
+  );
+
   return (
     <GameContext.Provider value={contextValue}>
       <GamesHydratedContext.Provider value={gamesHydrated}>
         <GameByIdContext.Provider value={gameByIdValue}>
-          <GameCardActionsContext.Provider value={gameCardActions}>
-            <GameActionsContext.Provider value={gameActions}>
-              <LiveElapsedContext.Provider value={liveElapsedValue}>
-                <RunningIdsContext.Provider value={runningIdsValue}>
-                  <ClosingIdsContext.Provider value={closingIdsValue}>
-                    {children}
-                  </ClosingIdsContext.Provider>
-                </RunningIdsContext.Provider>
-              </LiveElapsedContext.Provider>
-            </GameActionsContext.Provider>
-          </GameCardActionsContext.Provider>
+          <LibraryTitleIndexContext.Provider value={libraryTitleIndexValue}>
+            <LibraryCountsContext.Provider value={libraryCountsValue}>
+              <SelectedGameIdContext.Provider value={selectedGameIdValue}>
+                <GameCardActionsContext.Provider value={gameCardActions}>
+                  <GameActionsContext.Provider value={gameActions}>
+                    <LiveElapsedContext.Provider value={liveElapsedValue}>
+                      <RunningIdsContext.Provider value={runningIdsValue}>
+                        <ClosingIdsContext.Provider value={closingIdsValue}>
+                          {children}
+                        </ClosingIdsContext.Provider>
+                      </RunningIdsContext.Provider>
+                    </LiveElapsedContext.Provider>
+                  </GameActionsContext.Provider>
+                </GameCardActionsContext.Provider>
+              </SelectedGameIdContext.Provider>
+            </LibraryCountsContext.Provider>
+          </LibraryTitleIndexContext.Provider>
         </GameByIdContext.Provider>
       </GamesHydratedContext.Provider>
     </GameContext.Provider>
@@ -1116,6 +1393,41 @@ export function useGames(): GameContextType {
 
 export function useOptionalGames(): GameContextType | null {
   return useContext(GameContext);
+}
+
+/** Narrow selector for the active library selection. Unrelated game patches
+ *  keep the selected-id context value stable, so Sidebar navigation does not
+ *  subscribe to (or re-render for) the full library/action context. */
+export function useSelectedGameId(): string | null {
+  const ctx = useContext(SelectedGameIdContext);
+  if (!ctx) {
+    throw new Error("useSelectedGameId must be used within a GameProvider");
+  }
+  return ctx.selectedGameId;
+}
+
+/** Narrow count snapshot. Artwork, metadata, and playtime patches keep the
+ *  same snapshot identity and do not notify count-only consumers. */
+export function useLibraryCounts(): LibraryCounts {
+  const value = useContext(LibraryCountsContext);
+  if (!value) {
+    throw new Error("useLibraryCounts must be used within a GameProvider");
+  }
+  const subscribe = useCallback((cb: () => void) => value.subscribe(cb), [value]);
+  const getSnapshot = useCallback(() => value.getSnapshot(), [value]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_LIBRARY_COUNTS);
+}
+
+/** Narrow title/id lookup snapshot. It republishes only when the library's
+ *  ids or names change, using the shared deals/library title normalization. */
+export function useLibraryTitleIndex(): LibraryTitleIndex {
+  const value = useContext(LibraryTitleIndexContext);
+  if (!value) {
+    throw new Error("useLibraryTitleIndex must be used within a GameProvider");
+  }
+  const subscribe = useCallback((cb: () => void) => value.subscribe(cb), [value]);
+  const getSnapshot = useCallback(() => value.getSnapshot(), [value]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_LIBRARY_TITLE_INDEX);
 }
 
 /** Narrow selector: returns the list of running game ids without subscribing to full games array changes. */

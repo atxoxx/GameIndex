@@ -16,7 +16,7 @@
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useBigScreen } from "../context/BigScreenContext";
-import { useBigScreenPrefs } from "../context/BigScreenPrefsContext";
+import { useBigScreenPrefsSnapshot } from "../context/BigScreenPrefsContext";
 import { setHandheldDetected, useHandheldMode } from "../hooks/useHandheldMode";
 import { isPresetId, type BigScreenPresetId } from "../bigscreen/presets";
 
@@ -81,7 +81,7 @@ function clearPrevPreset(): void {
 export default function HandheldModeBridge() {
   const { enabled, detected } = useHandheldMode();
   const { isBigScreen, setBigScreen } = useBigScreen();
-  const { prefs, ready, setPreset } = useBigScreenPrefs();
+  const { prefs, ready, setPreset } = useBigScreenPrefsSnapshot();
 
   // Ask the main process once. On SteamOS and known Windows handhelds this
   // replaces the (often generic) Chromium user agent with the DMI/model
@@ -113,8 +113,8 @@ export default function HandheldModeBridge() {
   }, [enabled]);
 
   // Wait for the durable preset before deciding what "previous" means: the
-  // provider paints its default synchronously and replaces it after loading,
-  // so switching early would save the wrong layout.
+  // provider paints the synchronous mirror first and replaces it after the
+  // deferred durable read, so switching early could save the wrong layout.
   const previousEnabled = useRef<boolean | null>(null);
   useEffect(() => {
     if (!ready) return;

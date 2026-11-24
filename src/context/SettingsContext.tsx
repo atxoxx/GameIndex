@@ -35,7 +35,7 @@ import { listen } from "@tauri-apps/api/event";
 import { applyAccentFamily } from "../utils/color";
 import { clampDeadzone } from "../hooks/gamepad/gamepadUtils";
 import { updateSoundConfig } from "../utils/soundEffects";
-import { deferToIdle } from "../utils/idle";
+import { afterShellRevealed } from "../utils/reveal";
 import { SPLASH_ENABLED_KEY } from "./SplashContext";
 import {
   DETAIL_TABS,
@@ -627,11 +627,56 @@ const DEFAULT_CARD_DISPLAY_SETTINGS: CardDisplaySettings = {
   badgeCompare: true,
 };
 
+/** Media/webview preferences consumed by cards, heroes and preview panes. */
+export interface MediaViewSettings {
+  animatedMediaEnabled: boolean;
+  setAnimatedMediaEnabled: (next: boolean) => void;
+  webviewContentFilter: boolean;
+  setWebviewContentFilter: (next: boolean) => void;
+}
+
+const DEFAULT_MEDIA_VIEW_SETTINGS: MediaViewSettings = {
+  animatedMediaEnabled: true,
+  setAnimatedMediaEnabled: () => {},
+  webviewContentFilter: true,
+  setWebviewContentFilter: () => {},
+};
+
+/** Discord Rich Presence options, split from the wide settings object. */
+export type DiscordPresenceSettings = Pick<
+  SettingsContextValue,
+  | "discordRichPresence"
+  | "discordShowBrowsing"
+  | "discordShowDownloads"
+  | "discordShowArt"
+  | "discordShowPlaytime"
+  | "discordShowWebsiteButton"
+  | "discordShowStoreButton"
+  | "discordShowAchievements"
+  | "discordShowExtraDetails"
+  | "discordStatusDisplay"
+>;
+
+const DEFAULT_DISCORD_PRESENCE_SETTINGS: DiscordPresenceSettings = {
+  discordRichPresence: false,
+  discordShowBrowsing: true,
+  discordShowDownloads: true,
+  discordShowArt: true,
+  discordShowPlaytime: true,
+  discordShowWebsiteButton: true,
+  discordShowStoreButton: true,
+  discordShowAchievements: true,
+  discordShowExtraDetails: true,
+  discordStatusDisplay: "details",
+};
+
 // Persist the React context instance across Vite HMR module re-evaluations so
 // lazy-loaded page chunks never lose their Provider instance.
 const globalSettingsObj = globalThis as unknown as {
   __gamelib_settings_context__?: React.Context<SettingsContextValue | null>;
   __gamelib_card_display_settings_context__?: React.Context<CardDisplaySettings>;
+  __gamelib_media_view_settings_context__?: React.Context<MediaViewSettings>;
+  __gamelib_discord_presence_settings_context__?: React.Context<DiscordPresenceSettings>;
   __gamelib_layout_settings_context__?: React.Context<LayoutSettingsContextValue | null>;
 };
 const SettingsContext =
@@ -642,6 +687,16 @@ const CardDisplaySettingsContext =
   globalSettingsObj.__gamelib_card_display_settings_context__ ??
   (globalSettingsObj.__gamelib_card_display_settings_context__ =
     createContext<CardDisplaySettings>(DEFAULT_CARD_DISPLAY_SETTINGS));
+
+const MediaViewSettingsContext =
+  globalSettingsObj.__gamelib_media_view_settings_context__ ??
+  (globalSettingsObj.__gamelib_media_view_settings_context__ =
+    createContext<MediaViewSettings>(DEFAULT_MEDIA_VIEW_SETTINGS));
+
+const DiscordPresenceSettingsContext =
+  globalSettingsObj.__gamelib_discord_presence_settings_context__ ??
+  (globalSettingsObj.__gamelib_discord_presence_settings_context__ =
+    createContext<DiscordPresenceSettings>(DEFAULT_DISCORD_PRESENCE_SETTINGS));
 
 // Layout Studio surface, split from `SettingsContextValue`. Its maps and
 // orders change in bursts while drag-and-drop is active, which would
@@ -1005,8 +1060,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [accentColor, setAccentColorState] = useState<string | null>(() =>
     lsGet(LS_ACCENT_COLOR),
   );
+  const accentColorRef = useRef(accentColor);
+  accentColorRef.current = accentColor;
+  const accentMirrorCancelRef = useRef<(() => void) | null>(null);
+  const accentMirrorUserChangeRef = useRef(false);
 
   const setAccentColor = useCallback((next: string | null) => {
+    accentMirrorUserChangeRef.current = true;
     setAccentColorState(next);
     if (next === null) {
       try {
@@ -1040,20 +1100,33 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   // (get_accent_color / set_accent_color) so the native splash
   // window can apply it on next launch.
   //
-  // Only the initial mirror is deferred (durable boot-path write whose only
-  // consumer is the next launch). Later runs are user changes and must land
+  // Only the initial mirror waits for reveal (its consumer is the next
+  // launch). User changes cancel any pending initial write and land
   // immediately, so quitting right after picking an accent cannot lose it.
-  const accentMirrorDeferredRef = useRef(false);
   useEffect(() => {
-    const write = () =>
-      invoke("set_accent_color", { accent: accentColor ?? "" }).catch(() => {
+    const cancel = afterShellRevealed(() => {
+      accentMirrorCancelRef.current = null;
+      invoke("set_accent_color", { accent: accentColorRef.current ?? "" }).catch(() => {
         /* non-fatal */
       });
-    if (!accentMirrorDeferredRef.current) {
-      accentMirrorDeferredRef.current = true;
-      return deferToIdle(write, 2500);
-    }
-    write();
+    }, 2500);
+    accentMirrorCancelRef.current = cancel;
+    return () => {
+      cancel();
+      if (accentMirrorCancelRef.current === cancel) {
+        accentMirrorCancelRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!accentMirrorUserChangeRef.current) return;
+    accentMirrorUserChangeRef.current = false;
+    accentMirrorCancelRef.current?.();
+    accentMirrorCancelRef.current = null;
+    invoke("set_accent_color", { accent: accentColor ?? "" }).catch(() => {
+      /* non-fatal */
+    });
   }, [accentColor]);
 
   const [autoGameAccent, setAutoGameAccentState] = useState<boolean>(() =>
@@ -1082,6 +1155,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const onStorage = (event: StorageEvent) => {
       if (event.key === LS_ACCENT_COLOR) {
         const next = event.newValue;
+        accentMirrorUserChangeRef.current = true;
         setAccentColorState(next);
         if (typeof document !== "undefined") {
           applyAccentFamily(document.documentElement, next);
@@ -1251,13 +1325,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     lsSet(LS_DISCORD_SHOW_EXTRA_DETAILS, String(next));
   }, []);
 
-  // Apply the persisted Discord Rich Presence choice on mount so the
-  // backend connection thread starts (or stays off) without requiring a
-  // manual toggle after every launch. Deferred to the first idle slice so the
-  // boot frames are free for the library read; presence only describes what
-  // the user is doing once the shell is up.
+  // Apply the persisted Discord Rich Presence choice after the shell is
+  // revealed so the backend connection thread does not compete with the boot
+  // library read. Presence only describes what the user is doing once the
+  // shell is up; user-triggered toggles still write immediately.
   useEffect(() => {
-    return deferToIdle(() => {
+    return afterShellRevealed(() => {
       invoke("set_discord_presence_enabled", {
         enabled: lsGet(LS_DISCORD_PRESENCE) === "true",
       }).catch((err) =>
@@ -2211,12 +2284,53 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const mediaViewSettings = useMemo<MediaViewSettings>(
+    () => ({
+      animatedMediaEnabled,
+      setAnimatedMediaEnabled,
+      webviewContentFilter,
+      setWebviewContentFilter,
+    }),
+    [animatedMediaEnabled, setAnimatedMediaEnabled, webviewContentFilter, setWebviewContentFilter],
+  );
+
+  const discordPresenceSettings = useMemo<DiscordPresenceSettings>(
+    () => ({
+      discordRichPresence,
+      discordShowBrowsing,
+      discordShowDownloads,
+      discordShowArt,
+      discordShowPlaytime,
+      discordShowWebsiteButton,
+      discordShowStoreButton,
+      discordShowAchievements,
+      discordShowExtraDetails,
+      discordStatusDisplay,
+    }),
+    [
+      discordRichPresence,
+      discordShowBrowsing,
+      discordShowDownloads,
+      discordShowArt,
+      discordShowPlaytime,
+      discordShowWebsiteButton,
+      discordShowStoreButton,
+      discordShowAchievements,
+      discordShowExtraDetails,
+      discordStatusDisplay,
+    ],
+  );
+
   return (
     <SettingsContext.Provider value={value}>
       <CardDisplaySettingsContext.Provider value={cardDisplaySettings}>
-        <LayoutSettingsContext.Provider value={layoutValue}>
-          {children}
-        </LayoutSettingsContext.Provider>
+        <MediaViewSettingsContext.Provider value={mediaViewSettings}>
+          <DiscordPresenceSettingsContext.Provider value={discordPresenceSettings}>
+            <LayoutSettingsContext.Provider value={layoutValue}>
+              {children}
+            </LayoutSettingsContext.Provider>
+          </DiscordPresenceSettingsContext.Provider>
+        </MediaViewSettingsContext.Provider>
       </CardDisplaySettingsContext.Provider>
     </SettingsContext.Provider>
   );
@@ -2253,6 +2367,11 @@ export function useCardDisplaySettings(): CardDisplaySettings {
   return useContext(CardDisplaySettingsContext);
 }
 
+/** Narrow media/webview surface; defaults remain enabled without a provider. */
+export function useMediaViewSettings(): MediaViewSettings {
+  return useContext(MediaViewSettingsContext);
+}
+
 /**
  * Whether animated media (animated WebP/APNG covers, animated hero art
  * and trailer autoplay) is enabled. Null-safe: outside a
@@ -2260,8 +2379,15 @@ export function useCardDisplaySettings(): CardDisplaySettings {
  * allowed, matching the shipped default.
  */
 export function useAnimatedMediaEnabled(): boolean {
-  const ctx = useContext(SettingsContext);
-  return ctx ? ctx.animatedMediaEnabled : true;
+  return useMediaViewSettings().animatedMediaEnabled;
+}
+
+/**
+ * Narrow Discord presence options. Defaults match the shipped choices outside
+ * a SettingsProvider so presence builders remain deterministic in tests.
+ */
+export function useDiscordSettings(): DiscordPresenceSettings {
+  return useContext(DiscordPresenceSettingsContext);
 }
 
 /**
@@ -2270,8 +2396,7 @@ export function useAnimatedMediaEnabled(): boolean {
  * renders) the filter is considered enabled, matching the shipped default.
  */
 export function useWebviewContentFilterEnabled(): boolean {
-  const ctx = useContext(SettingsContext);
-  return ctx ? ctx.webviewContentFilter : true;
+  return useMediaViewSettings().webviewContentFilter;
 }
 
 // ── Visibility helpers (Settings → Interface / Layout Studio) ───────────────

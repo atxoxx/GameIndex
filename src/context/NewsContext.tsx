@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLanguage } from "./LanguageContext";
-import { useGames } from "./GameContext";
+import { useLibraryTitleIndex } from "./GameContext";
 import { useWishlistedSlugs } from "./WishlistContext";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { deferToIdle } from "../utils/idle";
@@ -245,7 +245,10 @@ async function migrateLegacyState(): Promise<void> {
 
 export function NewsProvider({ children }: { children: ReactNode }) {
   const { language } = useLanguage();
-  const { games } = useGames();
+  // Stable title identity published by GameProvider. It changes only when a
+  // library id/name changes, so news matching no longer reruns for every
+  // metadata patch just because `games` got a fresh array.
+  const libraryTitleIndex = useLibraryTitleIndex();
   // Read-only view from the single WishlistProvider instance. Do NOT call the
   // stateful useWishlistState() hook here — it would own a second copy of
   // wishlist_cache.json and race the provider's debounced saves.
@@ -296,7 +299,7 @@ export function NewsProvider({ children }: { children: ReactNode }) {
   // on the urgent path used to stall the library grid while metadata streamed in.
   // Defer the library side so the scan happens at low priority, and skip it
   // entirely until a news surface exists (nothing else reads the map).
-  const deferredGamesForNews = useDeferredValue(games);
+  const deferredLibraryTitleIndex = useDeferredValue(libraryTitleIndex);
   const relatedGames = useMemo(() => {
     if (demand === 0 || articles.length === 0) return EMPTY_RELATED_GAMES;
     const titles: { name: string; lower: string }[] = [];
@@ -308,7 +311,7 @@ export function NewsProvider({ children }: { children: ReactNode }) {
       seen.add(lower);
       titles.push({ name, lower });
     };
-    for (const game of deferredGamesForNews) push(game.name);
+    for (const game of deferredLibraryTitleIndex.byTitle.values()) push(game.name);
     for (const entry of wishlist) push(entry.name);
     if (titles.length === 0) return EMPTY_RELATED_GAMES;
 
@@ -319,7 +322,7 @@ export function NewsProvider({ children }: { children: ReactNode }) {
       if (match) map.set(article.link, match.name);
     }
     return map;
-  }, [demand, articles, deferredGamesForNews, wishlist]);
+  }, [demand, articles, deferredLibraryTitleIndex, wishlist]);
 
   // Marking a story read flip-flops a Set; clustering is O(articles) tokenising
   // and re-runs the whole grouping. Defer it so a click paints its read state on

@@ -2,9 +2,9 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { HashRouter } from "react-router-dom";
 
 import { ThemeProvider } from "./context/ThemeContext";
-import { LanguageProvider } from "./context/LanguageContext";
+import { LanguageProvider, useLanguage } from "./context/LanguageContext";
 import { ToastProvider } from "./context/ToastContext";
-import { UpdateProvider } from "./context/UpdateContext";
+import { UpdateProvider, useUpdate } from "./context/UpdateContext";
 import { SplashProvider, useSplash } from "./context/SplashContext";
 import { GameProvider } from "./context/GameContext";
 import { ActivityProvider } from "./context/ActivityContext";
@@ -22,7 +22,7 @@ import { SessionNotesProvider } from "./context/SessionNotesContext";
 import { BigScreenProvider } from "./context/BigScreenContext";
 import { BigScreenPrefsProvider } from "./context/BigScreenPrefsContext";
 import { PresenceProvider } from "./context/PresenceContext";
-import { SetupWizardProvider } from "./context/SetupWizardContext";
+import { SetupWizardProvider, useSetupWizard } from "./context/SetupWizardContext";
 import { ServiceHealthProvider } from "./context/ServiceHealthContext";
 import { FriendsSyncProvider } from "./sync/friends/FriendsSyncProvider";
 import { StoreSyncProvider } from "./sync/stores/StoreSyncContext";
@@ -39,8 +39,8 @@ import { useTrayNavigation } from "./hooks/useTrayNavigation";
 import { useTrayStrings } from "./hooks/useTrayStrings";
 
 // First-run-only and update-only surfaces. Lazy so the setup wizard's
-// onboarding steps stay out of the boot bundle; each renders nothing until
-// its own trigger fires.
+// onboarding steps stay out of the boot bundle; each is mounted only while
+// its trigger makes it visible.
 const SetupWizard = lazy(() => import("./components/setup/SetupWizard"));
 const UpdateModal = lazy(() =>
   import("./components/ui/UpdateModal").then((m) => ({ default: m.UpdateModal })),
@@ -177,22 +177,46 @@ function ShellBridges() {
   );
 }
 
-/** Innermost layer: the shell, its bridges and the first-run modals. */
+/** Outermost shell wrapper: owns setup state before any consumer reads it. */
 export function ShellProviders({ children }: { children: ReactNode }) {
   return (
     <SetupWizardProvider>
-      <ServiceHealthProvider>
-        <ThemeAccentSync />
-        <ShellBridges />
-        {children}
-        <Suspense fallback={null}>
-          <SetupWizard />
-          <UpdateModal />
-        </Suspense>
-        <UpdateNotification />
-      </ServiceHealthProvider>
+      <ShellProvidersInner>{children}</ShellProvidersInner>
     </SetupWizardProvider>
   );
+}
+
+/** Inner shell consumer: safe to read SetupWizardContext. */
+function ShellProvidersInner({ children }: { children: ReactNode }) {
+  const { isOpen: setupOpen } = useSetupWizard();
+  const { showModal, status } = useUpdate();
+  const updateVisible =
+    showModal && status !== "idle" && status !== "up-to-date";
+
+  return (
+    <ServiceHealthProvider>
+      <ThemeAccentSync />
+      <ShellBridges />
+      {children}
+      {setupOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <SetupWizard />
+        </Suspense>
+      )}
+      {updateVisible && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <UpdateModal />
+        </Suspense>
+      )}
+      <UpdateNotification />
+    </ServiceHealthProvider>
+  );
+}
+
+/** Non-visual status while a modal chunk is fetched; avoids a blank Suspense fallback. */
+function ModalLoadingFallback() {
+  const { t } = useLanguage();
+  return <span role="status" aria-live="polite" aria-label={t("common.loading")} />;
 }
 
 /** One wrapper for the whole app. `children` is the shell itself. */

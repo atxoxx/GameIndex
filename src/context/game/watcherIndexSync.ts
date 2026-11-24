@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../../types/game";
-import { toWatcherRefs } from "./useWatcherIndex";
+import { toWatcherRefs, type WatcherGameRef } from "./watcherRefs";
 
 /** Fingerprint of the last ref set successfully handed to the Rust
  *  watcher index; `null` until the first push. */
@@ -11,7 +11,7 @@ let lastSentFingerprint: string | null = null;
  * Any change here — a new exe path, Steam app id, platform — must trigger
  * a rebuild; name/artwork/metadata changes must not.
  */
-export function watcherFingerprint(refs: ReturnType<typeof toWatcherRefs>): string {
+export function watcherFingerprint(refs: readonly WatcherGameRef[]): string {
   return refs
     .map((r) =>
       [

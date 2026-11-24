@@ -1086,17 +1086,39 @@
 
         /* ── Dynamic Particle Canvas ── */
         var canvas = document.getElementById("particles-canvas");
+        var animationFrameId = null;
+        var isReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var drawParticles = null;
+        var accentObserver = null;
         if (canvas) {
           var ctx = canvas.getContext("2d");
           var particles = [];
           var particleCount = 32;
-          var animationFrameId = null;
-          var isReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          var LINK_DISTANCE = 46;
+          var LINK_DISTANCE_SQ = LINK_DISTANCE * LINK_DISTANCE;
           // A per-particle `shadowBlur` is the most expensive canvas operation
           // in this loop and is invisible on a sub-3px dot, so it is skipped
           // where the compositor is software (WebKitGTK on Linux).
           var softParticles =
             document.documentElement.dataset.platform !== "linux";
+
+          // Theme hydration can finish after the first particle frame. Cache
+          // the computed accent and refresh only when the root theme/style
+          // actually changes, instead of forcing layout/style resolution for
+          // every animation frame.
+          var accentColor = "#635bff";
+          function cacheAccentColor() {
+            var computed = window.getComputedStyle(document.documentElement)
+              .getPropertyValue("--accent")
+              .trim();
+            if (computed) accentColor = computed;
+          }
+          cacheAccentColor();
+          accentObserver = new MutationObserver(cacheAccentColor);
+          accentObserver.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ["style", "data-theme"]
+          });
 
           function resizeCanvas() {
             var dpr = window.devicePixelRatio || 1;
@@ -1124,20 +1146,16 @@
             }
           }
 
-          function drawParticles() {
+          function renderParticles(frameScale) {
             var width = canvas.offsetWidth || 520;
             var height = canvas.offsetHeight || 360;
             ctx.clearRect(0, 0, width, height);
 
-            var accentColor = getComputedStyle(document.documentElement)
-              .getPropertyValue("--accent")
-              .trim() || "#635bff";
-
             for (var i = 0; i < particles.length; i++) {
               var p = particles[i];
-              p.x += p.vx;
-              p.y += p.vy;
-              p.pulsePhase += p.pulseSpeed;
+              p.x += p.vx * frameScale;
+              p.y += p.vy * frameScale;
+              p.pulsePhase += p.pulseSpeed * frameScale;
               p.alpha = p.baseAlpha + Math.sin(p.pulsePhase) * 0.12;
 
               if (p.y < -5) {
@@ -1154,33 +1172,30 @@
               ctx.shadowBlur = softParticles ? 6 : 0;
               ctx.fill();
 
-              // Subtle connecting lines between close particles
+              // Subtle connecting lines between close particles. Compare
+              // squared distances first; only linked pairs need a square root
+              // for their opacity falloff.
               for (var j = i + 1; j < particles.length; j++) {
                 var p2 = particles[j];
                 var dx = p.x - p2.x;
                 var dy = p.y - p2.y;
-                var dist = Math.sqrt(dx * dx + dy * dy);
-                if (dist < 46) {
+                var distSq = dx * dx + dy * dy;
+                if (distSq < LINK_DISTANCE_SQ) {
+                  var dist = Math.sqrt(distSq);
                   ctx.beginPath();
                   ctx.moveTo(p.x, p.y);
                   ctx.lineTo(p2.x, p2.y);
-                  ctx.strokeStyle = "rgba(255, 255, 255, " + (0.07 * (1 - dist / 46)) + ")";
+                  ctx.strokeStyle = "rgba(255, 255, 255, " + (0.07 * (1 - dist / LINK_DISTANCE)) + ")";
                   ctx.shadowBlur = 0;
                   ctx.stroke();
                 }
               }
             }
-
-            if (!isReducedMotion) {
-              animationFrameId = requestAnimationFrame(drawParticles);
-            }
           }
+          drawParticles = renderParticles;
 
           resizeCanvas();
           initParticles();
-          if (!isReducedMotion) {
-            animationFrameId = requestAnimationFrame(drawParticles);
-          }
           window.addEventListener("resize", function () {
             resizeCanvas();
           });
@@ -1215,9 +1230,11 @@
           }
         }
 
-        // Fluid physics progress loop
-        function progressLoop() {
-          currentPct += (targetPct - currentPct) * 0.085;
+        // Fluid physics progress loop. `frameScale` keeps the easing rate
+        // time-based after the shared animation loop drops to ~30 FPS.
+        function progressLoop(frameScale) {
+          var easing = 1 - Math.pow(1 - 0.085, frameScale);
+          currentPct += (targetPct - currentPct) * easing;
           if (Math.abs(targetPct - currentPct) < 0.2) {
             currentPct = targetPct;
           }
@@ -1241,12 +1258,63 @@
             updateStep(4);
           }
 
-          if (currentPct < 100 || targetPct < 100) {
-            requestAnimationFrame(progressLoop);
+          return currentPct < 100 || targetPct < 100;
+        }
+
+        // One capped loop drives both canvas particles and progress. Hidden
+        // windows cancel their pending frame entirely and resume from the
+        // latest state on visibility instead of burning a 60 Hz callback.
+        var FRAME_INTERVAL_MS = 1000 / 30;
+        var REFERENCE_FRAME_MS = 1000 / 60;
+        var lastAnimationFrame = null;
+        var progressComplete = false;
+        var particleAnimationActive = Boolean(canvas) && !isReducedMotion;
+
+        function animationLoop(timestamp) {
+          animationFrameId = null;
+          if (document.hidden) return;
+
+          if (lastAnimationFrame === null ||
+              timestamp - lastAnimationFrame >= FRAME_INTERVAL_MS) {
+            var frameScale = lastAnimationFrame === null
+              ? 1
+              : Math.min(4, (timestamp - lastAnimationFrame) / REFERENCE_FRAME_MS);
+            lastAnimationFrame = timestamp;
+
+            if (particleAnimationActive && drawParticles) {
+              drawParticles(frameScale);
+            }
+            progressComplete = !progressLoop(frameScale);
+          }
+
+          if (!document.hidden && (particleAnimationActive || !progressComplete)) {
+            animationFrameId = requestAnimationFrame(animationLoop);
           }
         }
 
-        requestAnimationFrame(progressLoop);
+        function startAnimation() {
+          if (animationFrameId !== null || document.hidden) return;
+          if (progressComplete && !particleAnimationActive) return;
+          lastAnimationFrame = null;
+          animationFrameId = requestAnimationFrame(animationLoop);
+        }
+
+        function stopAnimation() {
+          if (animationFrameId === null) return;
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) stopAnimation();
+          else startAnimation();
+        });
+        window.addEventListener("pagehide", function () {
+          stopAnimation();
+          if (accentObserver) accentObserver.disconnect();
+        });
+        window.addEventListener("pageshow", startAnimation);
+        startAnimation();
 
         // Sequence of realistic initialization progress
         setTimeout(function () { targetPct = 28; }, 60);

@@ -32,7 +32,10 @@ const { setPref, ingest, snapshot } = vi.hoisted(() => {
 vi.mock("./LanguageContext", () => ({
   useLanguage: () => ({ language: "en", t: (key: string) => key }),
 }));
-vi.mock("./GameContext", () => ({ useGames: () => ({ games: [] }) }));
+vi.mock("./GameContext", () => ({
+  useGames: () => ({ games: [] }),
+  useLibraryTitleIndex: () => ({ byTitle: new Map(), byId: new Map() }),
+}));
 vi.mock("../hooks/useWishlist", () => ({ useWishlist: () => ({ wishlist: [] }) }));
 vi.mock("../utils/news/storage", () => ({
   newsStorage: {

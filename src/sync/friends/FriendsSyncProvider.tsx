@@ -15,8 +15,10 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,7 +26,7 @@ import {
 } from "react";
 
 import { useGames } from "../../context/GameContext";
-import { deferToIdle } from "../../utils/idle";
+import { afterShellRevealed } from "../../utils/reveal";
 import { createCommitCoalescer, type CommitCoalescer } from "../../utils/coalesce";
 import type {
   ChatEnvelopeDraft,
@@ -37,6 +39,8 @@ import { isSameFriendsSyncStatus } from "./statusEqual";
 
 export type FriendsSyncContextValue = {
   status: FriendsSyncStatus;
+  /** Idempotently request background sync boot before the reveal fallback. */
+  activate: () => void;
   syncNow: () => void;
   requestPublish: () => void;
   sendChat: (peer: string, envelope: ChatEnvelopeDraft) => void;
@@ -89,6 +93,8 @@ let warnedMissingProvider = false;
 export function FriendsSyncProvider({ children }: { children: ReactNode }) {
   const { games } = useGames();
   const engineRef = useRef<FriendsSyncEngine | null>(null);
+  const activateRef = useRef<() => void>(() => {});
+  const activate = useCallback(() => activateRef.current(), []);
   const [status, setStatus] = useState<FriendsSyncStatus>(IDLE_STATUS);
 
   // The library -> shared-stat mapping is O(library) and the library changes
@@ -104,11 +110,12 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
     sharedGamesRef.current = sharedGames;
   }, [sharedGames]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
-    let cancelIdle: (() => void) | null = null;
+    let cancelReveal: (() => void) | null = null;
     let commitStatus: CommitCoalescer<FriendsSyncStatus> | null = null;
+    let bootPromise: Promise<void> | null = null;
 
     const boot = async () => {
       const [engine, storage] = await Promise.all([
@@ -151,21 +158,31 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
       engine.start();
     };
 
-    // Defer the whole boot (three dynamic chunks, the nostr-tools stack, a
-    // keychain read and the relay sockets) to the first idle slice. Nothing
-    // the shell paints needs it: the friends surfaces read the inert context
-    // until the engine reports its first status, and the demand-triggered
-    // pages load their own chunk. `deferToIdle` returns a cancel so a window
-    // that closes mid-boot never starts relays.
-    cancelIdle = deferToIdle(() => {
-      void boot().catch(() => {
+    // Scheduled reveal and consumer demand share one boot promise. The engine
+    // module promise is shared too, so StrictMode remounts and concurrent
+    // activations cannot construct or subscribe duplicate engines.
+    const requestBoot = () => {
+      if (bootPromise) return bootPromise;
+      bootPromise = boot().catch(() => {
         /* a failed chunk load must not break the app shell */
       });
-    }, 2500);
+      return bootPromise;
+    };
+    activateRef.current = requestBoot;
+
+    // Defer the whole boot (three dynamic chunks, the nostr-tools stack, a
+    // keychain read and the relay sockets) until the shell has handed off from
+    // the native splash and an idle slice is available. Nothing the shell
+    // paints needs it: the friends surfaces read the inert context until the
+    // engine reports its first status, and the demand-triggered pages load
+    // their own chunk. The scheduler also supplies a bounded fallback and a
+    // cancel so a window that closes mid-boot never starts relays.
+    cancelReveal = afterShellRevealed(requestBoot);
 
     return () => {
       cancelled = true;
-      cancelIdle?.();
+      activateRef.current = () => {};
+      cancelReveal?.();
       unsubscribe?.();
       commitStatus?.cancel();
       const engine = engineRef.current;
@@ -193,6 +210,7 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
   const value = useMemo<FriendsSyncContextValue>(
     () => ({
       status,
+      activate,
       syncNow: () => {
         void engineRef.current?.syncNow();
       },
@@ -206,7 +224,7 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
       removePeer: (pubkey) => engineRef.current?.removePeer(pubkey),
       refresh: () => engineRef.current?.refresh(),
     }),
-    [status]
+    [status, activate]
   );
 
   return (
@@ -223,6 +241,10 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
  */
 export function useFriendsSync(): FriendsSyncContextValue {
   const value = useContext(FriendsSyncContext);
+  const activate = value?.activate;
+  useEffect(() => {
+    activate?.();
+  }, [activate]);
   if (!value) {
     if (!warnedMissingProvider) {
       warnedMissingProvider = true;
@@ -237,6 +259,7 @@ export function useFriendsSync(): FriendsSyncContextValue {
 
 const inertValue: FriendsSyncContextValue = {
   status: IDLE_STATUS,
+  activate: () => {},
   syncNow: () => {},
   requestPublish: () => {},
   sendChat: () => {},

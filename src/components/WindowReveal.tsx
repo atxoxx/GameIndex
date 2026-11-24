@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useGamesHydrated } from "../context/GameContext";
 import { logBootReady } from "../utils/bootPerf";
+import { markShellRevealed } from "../utils/reveal";
 
 /**
  * Renderless gate that reveals the main window once the library has
@@ -27,9 +28,16 @@ export default function WindowReveal() {
       // Boot-timing marks are diagnostic-only; a missing mark (or an
       // exotic `performance` implementation) must never stall the reveal.
     }
-    invoke("close_splashscreen").catch(() => {
-      // No Tauri shell (plain `npm run dev`) — nothing to reveal.
-    });
+    void (async () => {
+      try {
+        await invoke("close_splashscreen");
+      } catch {
+        // No Tauri shell (plain `npm run dev`) — nothing to reveal, but the
+        // request has settled and deferred boot work may proceed.
+      } finally {
+        markShellRevealed();
+      }
+    })();
   }, []);
 
   // Reveal once the library data is ready, after the hydrated tree has had a

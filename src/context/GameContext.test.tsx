@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import type { ReactNode } from "react";
 
 vi.mock("./LanguageContext", async () => {
   const { translate } = await import("../i18n");
@@ -14,7 +15,8 @@ vi.mock("./LanguageContext", async () => {
 
 import { render, screen, fireEvent, act, cleanup, renderHook } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
-import { GameProvider, useGameActions, useGames, type GameActions } from "./GameContext";
+import { GameProvider, useGameActions, useGames, useLibraryCounts, useLibraryTitleIndex, useSelectedGameId, type GameActions } from "./GameContext";
+import { normalizeTitle } from "../utils/gameTitle";
 import { useEnrich, enrichAttemptsThisSession } from "./game/useEnrich";
 import type { Game, GameMetadataResult } from "../types/game";
 
@@ -27,6 +29,13 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(() => Promise.resolve(() => {})),
   emit: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock("../utils/reveal", () => ({
+  afterShellRevealed: (task: () => void) => {
+    task();
+    return () => {};
+  },
 }));
 
 const { showToastMock, splashMock } = vi.hoisted(() => ({
@@ -180,6 +189,22 @@ function ActionsProbe({ stats }: { stats: ActionsProbeStats }) {
     <button onClick={() => actions.updateGame("game-a", { description: "Patched A" })}>
       patch-a
     </button>
+  );
+}
+
+function SelectedGameProbe({ stats }: { stats: { renders: number } }) {
+  const selectedGameId = useSelectedGameId();
+  stats.renders += 1;
+  return <span data-testid="selected-id">{selectedGameId ?? "none"}</span>;
+}
+
+function SelectionControls() {
+  const { setSelectedGameId } = useGameActions();
+  return (
+    <>
+      <button onClick={() => setSelectedGameId("game-b")}>select-b</button>
+      <button onClick={() => setSelectedGameId(null)}>select-none</button>
+    </>
   );
 }
 
@@ -508,6 +533,8 @@ describe("useGameActions stability", () => {
 
     const initialActions = stats.latest;
     expect(initialActions).not.toBeNull();
+    const getGamesAction = initialActions!.getGames;
+    expect(getGamesAction().find((game) => game.id === "game-a")?.description).toBe("Original A");
     const rendersAfterMount = stats.renders;
 
     fireEvent.click(screen.getByText("patch-a"));
@@ -518,6 +545,359 @@ describe("useGameActions stability", () => {
     // …while the action-only consumer neither re-rendered nor got a new value.
     expect(stats.renders).toBe(rendersAfterMount);
     expect(stats.latest).toBe(initialActions);
+    expect(stats.latest!.getGames).toBe(getGamesAction);
+    expect(getGamesAction().find((game) => game.id === "game-a")?.description).toBe("Patched A");
+  });
+
+  it("does not re-render a selected-id-only consumer for unrelated library patches", async () => {
+    loadedGames = [
+      makeGame({ id: "game-a", name: "Alpha", description: "Original A" }),
+      makeGame({ id: "game-b", name: "Beta" }),
+    ];
+    const selectedStats = { renders: 0 };
+
+    render(
+      <GameProvider>
+        <SelectedGameProbe stats={selectedStats} />
+        <SelectionControls />
+        <ActionsProbe stats={{ renders: 0, latest: null }} />
+      </GameProvider>,
+    );
+    await flush();
+    expect(screen.getByTestId("selected-id")).toHaveTextContent("none");
+    const rendersAfterMount = selectedStats.renders;
+
+    fireEvent.click(screen.getByText("patch-a"));
+    await flush();
+    expect(selectedStats.renders).toBe(rendersAfterMount);
+
+    fireEvent.click(screen.getByText("select-b"));
+    await flush();
+    expect(screen.getByTestId("selected-id")).toHaveTextContent("game-b");
+    expect(selectedStats.renders).toBe(rendersAfterMount + 1);
+
+    fireEvent.click(screen.getByText("select-none"));
+    await flush();
+    expect(screen.getByTestId("selected-id")).toHaveTextContent("none");
+    expect(selectedStats.renders).toBe(rendersAfterMount + 2);
+  });
+
+  it("does not rerender a counts-only consumer for unrelated library patches", async () => {
+    loadedGames = [
+      makeGame({ id: "game-a", name: "Alpha", installed: true }),
+      makeGame({ id: "game-b", name: "Beta", installed: false }),
+    ];
+    const renders = { n: 0 };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GameProvider>{children}</GameProvider>
+    );
+    const { result } = renderHook(
+      () => {
+        renders.n += 1;
+        const actions = useGameActions();
+        return { counts: useLibraryCounts(), actions };
+      },
+      { wrapper },
+    );
+    await flush();
+    expect(result.current.counts).toEqual({ total: 2, installed: 1 });
+    const snapshot = result.current.counts;
+    const rendersAfterHydration = renders.n;
+
+    act(() => {
+      result.current.actions.patchGames([
+        {
+          id: "game-a",
+          patch: {
+            coverArtUrl: "https://example.test/new-cover.png",
+            description: "Metadata only",
+            playTime: "3h",
+          },
+        },
+      ]);
+    });
+    await flush(1);
+    expect(result.current.counts).toBe(snapshot);
+    expect(renders.n).toBe(rendersAfterHydration);
+
+    act(() => {
+      result.current.actions.patchGames([{ id: "game-b", patch: { installed: true } }]);
+    });
+    await flush(1);
+    expect(result.current.counts).toEqual({ total: 2, installed: 2 });
+    expect(result.current.counts).not.toBe(snapshot);
+    expect(renders.n).toBe(rendersAfterHydration + 1);
+
+    act(() => {
+      result.current.actions.mergeGames([
+        makeGame({ id: "game-c", name: "Gamma", installed: false }),
+      ]);
+    });
+    await flush(1);
+    expect(result.current.counts).toEqual({ total: 3, installed: 2 });
+    expect(renders.n).toBe(rendersAfterHydration + 2);
+  });
+
+  it("keeps the title index stable across unrelated patches and refreshes on name changes", async () => {
+    loadedGames = [
+      makeGame({ id: "game-a", name: "Alpha", installed: true }),
+      makeGame({ id: "game-b", name: "Pokémon™", installed: false }),
+    ];
+    const renders = { n: 0 };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GameProvider>{children}</GameProvider>
+    );
+    const { result } = renderHook(
+      () => {
+        renders.n += 1;
+        const actions = useGameActions();
+        return { index: useLibraryTitleIndex(), actions };
+      },
+      { wrapper },
+    );
+    await flush();
+    expect(result.current.index.byId.get("game-a")?.name).toBe("Alpha");
+    expect(result.current.index.byTitle.get(normalizeTitle("pokemon"))?.id).toBe("game-b");
+    const snapshot = result.current.index;
+    const rendersAfterHydration = renders.n;
+
+    act(() => {
+      result.current.actions.patchGames([
+        {
+          id: "game-a",
+          patch: {
+            coverArtUrl: "https://example.test/new-cover.png",
+            description: "Metadata only",
+            playTime: "3h",
+          },
+        },
+      ]);
+    });
+    await flush(1);
+    expect(result.current.index).toBe(snapshot);
+    expect(renders.n).toBe(rendersAfterHydration);
+
+    act(() => {
+      result.current.actions.patchGames([
+        { id: "game-a", patch: { name: "Alpha Deluxe" } },
+      ]);
+    });
+    await flush(1);
+    expect(result.current.index).not.toBe(snapshot);
+    expect(result.current.index.byId.get("game-a")?.name).toBe("Alpha Deluxe");
+    expect(result.current.index.byTitle.get(normalizeTitle("alpha deluxe"))?.id).toBe("game-a");
+    expect(result.current.index.byTitle.get(normalizeTitle("alpha"))).toBeUndefined();
+    expect(renders.n).toBe(rendersAfterHydration + 1);
+
+    act(() => {
+      result.current.actions.patchGames([
+        { id: "game-a", patch: { displayName: "Alpha Deluxe Remastered" } },
+      ]);
+    });
+    await flush(1);
+    expect(result.current.index.byId.get("game-a")?.displayName).toBe(
+      "Alpha Deluxe Remastered",
+    );
+    expect(renders.n).toBe(rendersAfterHydration + 2);
+  });
+});
+
+describe("GameProvider mergeGames", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <GameProvider>{children}</GameProvider>
+  );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    localStorage.setItem(SPLASH_KEY, "false");
+    loadedGames = [];
+    metadataResults = [];
+    metadataError = null;
+    launchHandler = () => Promise.resolve("session-1");
+    showToastMock.mockReset();
+    enrichAttemptsThisSession.clear();
+    mockedInvoke.mockReset();
+    installInvokeMock();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("upserts a batch in one map while preserving untouched row identities", async () => {
+    const a = makeGame({ id: "game-a", name: "Alpha" });
+    const b = makeGame({ id: "game-b", name: "Beta" });
+    const c = makeGame({ id: "game-c", name: "Gamma" });
+    loadedGames = [a, b, c];
+    const incomingA = makeGame({
+      id: "game-a",
+      name: "Alpha updated",
+      screenshots: ["https://example.test/a.png"],
+    });
+    const incomingD = makeGame({
+      id: "game-d",
+      name: "Delta",
+      screenshots: ["https://example.test/d.png"],
+    });
+
+    const { result } = renderHook(
+      () => ({ games: useGames(), actions: useGameActions() }),
+      { wrapper },
+    );
+    await flush();
+    const mergeAction = result.current.actions.mergeGames;
+    const wideMerge = result.current.games.mergeGames;
+
+    act(() => {
+      result.current.actions.mergeGames([incomingA, incomingD]);
+    });
+
+    expect(result.current.games.games.map((game) => game.id)).toEqual([
+      "game-a",
+      "game-b",
+      "game-c",
+      "game-d",
+    ]);
+    expect(result.current.games.games[0]).toBe(incomingA);
+    expect(result.current.games.games[1]).toBe(b);
+    expect(result.current.games.games[2]).toBe(c);
+    expect(result.current.games.games[3]).toBe(incomingD);
+    expect(result.current.games.isGameDetailLoaded("game-a")).toBe(true);
+    expect(result.current.games.isGameDetailLoaded("game-d")).toBe(true);
+    expect(result.current.actions.mergeGames).toBe(mergeAction);
+    expect(result.current.games.mergeGames).toBe(wideMerge);
+  });
+
+  it("marks the incoming batch detail-loaded before one pinned eviction pass", async () => {
+    const ids = ["game-a", ...Array.from({ length: 17 }, (_, index) => `game-${index + 1}`)];
+    loadedGames = ids.map((id) => makeGame({ id, name: id }));
+    const incoming = ids.map((id) =>
+      makeGame({ id, name: id, screenshots: [`https://example.test/${id}.png`] }),
+    );
+
+    const { result } = renderHook(
+      () => ({ games: useGames(), actions: useGameActions() }),
+      { wrapper },
+    );
+    await flush();
+    act(() => {
+      result.current.games.setSelectedGameId("game-a");
+    });
+    await flush();
+    act(() => {
+      result.current.actions.mergeGames(incoming);
+    });
+
+    const byId = new Map(result.current.games.games.map((game) => [game.id, game]));
+    expect(byId.get("game-a")?.screenshots).toEqual(["https://example.test/game-a.png"]);
+    expect(byId.get("game-1")?.screenshots).toBeUndefined();
+    expect(byId.get("game-2")?.screenshots).toBeUndefined();
+    expect(byId.get("game-3")?.screenshots).toEqual(["https://example.test/game-3.png"]);
+    expect(result.current.games.isGameDetailLoaded("game-a")).toBe(true);
+    expect(result.current.games.isGameDetailLoaded("game-1")).toBe(false);
+    expect(result.current.games.isGameDetailLoaded("game-3")).toBe(true);
+  });
+});
+
+describe("GameProvider patchGames", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <GameProvider>{children}</GameProvider>
+  );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    localStorage.setItem(SPLASH_KEY, "false");
+    loadedGames = [];
+    metadataResults = [];
+    metadataError = null;
+    launchHandler = () => Promise.resolve("session-1");
+    showToastMock.mockReset();
+    enrichAttemptsThisSession.clear();
+    mockedInvoke.mockReset();
+    installInvokeMock();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("applies per-row patches in one map and preserves unchanged identities", async () => {
+    const a = makeGame({ id: "game-a", name: "Alpha" });
+    const b = makeGame({ id: "game-b", name: "Beta", description: "Unchanged" });
+    const c = makeGame({ id: "game-c", name: "Gamma" });
+    loadedGames = [a, b, c];
+
+    const { result } = renderHook(
+      () => ({ games: useGames(), actions: useGameActions() }),
+      { wrapper },
+    );
+    await flush();
+    const patchAction = result.current.actions.patchGames;
+    const widePatch = result.current.games.patchGames;
+    mockedInvoke.mockClear();
+
+    act(() => {
+      result.current.actions.patchGames([
+        { id: "game-a", patch: { name: "Alpha updated" } },
+        { id: "game-a", patch: { description: "Combined duplicate patch" } },
+        { id: "game-b", patch: { description: "Unchanged" } },
+        { id: "game-c", patch: { favorite: true } },
+        { id: "missing", patch: { installed: false } },
+      ]);
+    });
+
+    const [nextA, nextB, nextC] = result.current.games.games;
+    expect(result.current.games.games).toHaveLength(3);
+    expect(nextA).not.toBe(a);
+    expect(nextA).toMatchObject({
+      name: "Alpha updated",
+      description: "Combined duplicate patch",
+    });
+    expect(nextB).toBe(b);
+    expect(nextC).not.toBe(c);
+    expect(nextC.favorite).toBe(true);
+    expect(result.current.actions.patchGames).toBe(patchAction);
+    expect(result.current.games.patchGames).toBe(widePatch);
+
+    await flush(500);
+    expect(
+      mockedInvoke.mock.calls.filter(([command]) => command === "rebuild_watcher_index"),
+    ).toHaveLength(1);
+  });
+
+  it("does not promote partially patched summary rows to detail-loaded", async () => {
+    const a = makeGame({ id: "game-a", name: "Alpha" });
+    const b = makeGame({ id: "game-b", name: "Beta" });
+    loadedGames = [a, b];
+
+    const { result } = renderHook(
+      () => ({ games: useGames(), actions: useGameActions() }),
+      { wrapper },
+    );
+    await flush();
+    await act(async () => {
+      await result.current.games.loadGameDetail("game-a");
+    });
+    expect(result.current.games.isGameDetailLoaded("game-a")).toBe(true);
+    expect(result.current.games.isGameDetailLoaded("game-b")).toBe(false);
+
+    act(() => {
+      result.current.actions.patchGames([
+        { id: "game-a", patch: { description: "Edited full row" } },
+        { id: "game-b", patch: { favorite: true, screenshots: ["partial-only"] } },
+      ]);
+    });
+
+    expect(result.current.games.isGameDetailLoaded("game-a")).toBe(true);
+    expect(result.current.games.isGameDetailLoaded("game-b")).toBe(false);
+    expect(result.current.games.games.find((game) => game.id === "game-b")).toMatchObject({
+      favorite: true,
+      screenshots: ["partial-only"],
+    });
   });
 });
 
@@ -580,5 +960,224 @@ describe("detail cache residency", () => {
     // 18 detail loads against a 16-entry cache: the selected game must not be
     // the one evicted, or its media section would vanish while it is open.
     expect(screen.getByTestId("detail-shot")).toHaveTextContent("shot-game-a.png");
+  });
+});
+
+describe("GameProvider detail requests", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <GameProvider>{children}</GameProvider>
+  );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    localStorage.setItem(SPLASH_KEY, "false");
+    loadedGames = [];
+    metadataResults = [];
+    metadataError = null;
+    launchHandler = () => Promise.resolve("session-1");
+    showToastMock.mockReset();
+    enrichAttemptsThisSession.clear();
+    mockedInvoke.mockReset();
+    installInvokeMock();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("coalesces concurrent detail requests and normalizes the shared result", async () => {
+    loadedGames = [makeGame()];
+    let resolveDetail!: (game: Game | null) => void;
+    const detail = new Promise<Game | null>((resolve) => {
+      resolveDetail = resolve;
+    });
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "load_games_summary") return Promise.resolve(loadedGames);
+      if (command === "get_game_detail") return detail;
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => useGames(), { wrapper });
+    await flush();
+
+    let first!: Promise<Game | null>;
+    let second!: Promise<Game | null>;
+    await act(async () => {
+      first = result.current.loadGameDetail("game-a");
+      second = result.current.loadGameDetail("game-a");
+      await Promise.resolve();
+    });
+
+    expect(second).toBe(first);
+    expect(mockedInvoke.mock.calls.filter(([command]) => command === "get_game_detail")).toHaveLength(1);
+
+    const full = makeGame({
+      coverArtUrl: "http://asset.localhost/cover.png",
+      screenshots: ["https://example.test/full.png"],
+    });
+    await act(async () => {
+      resolveDetail(full);
+      expect(await first).toEqual({
+        ...full,
+        coverArtUrl: "giasset://local/cover.png",
+      });
+    });
+
+    expect(result.current.isGameDetailLoaded("game-a")).toBe(true);
+    expect(result.current.games[0].screenshots).toEqual(["https://example.test/full.png"]);
+    expect(result.current.games[0].coverArtUrl).toBe("giasset://local/cover.png");
+  });
+
+  const inFlightMutations: Array<{
+    label: string;
+    patch: Partial<Game>;
+    verify: (game: Game) => void;
+  }> = [
+    {
+      label: "scalar edits",
+      patch: { name: "Renamed locally", favorite: true },
+      verify: (game) => {
+        expect(game.name).toBe("Renamed locally");
+        expect(game.favorite).toBe(true);
+      },
+    },
+    {
+      label: "scalar clears",
+      patch: { description: undefined },
+      verify: (game) => {
+        expect(game.description).toBeUndefined();
+      },
+    },
+    {
+      label: "session updates",
+      patch: { lastPlayed: 1_800_000_000_000, playTime: "2h" },
+      verify: (game) => {
+        expect(game.lastPlayed).toBe(1_800_000_000_000);
+        expect(game.playTime).toBe("2h");
+      },
+    },
+  ];
+
+  it.each(inFlightMutations)("rebases detail over $label made while loading", async ({ patch, verify }) => {
+    loadedGames = [makeGame({ description: "Original description" })];
+    let resolveDetail!: (game: Game | null) => void;
+    const detail = new Promise<Game | null>((resolve) => {
+      resolveDetail = resolve;
+    });
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "load_games_summary") return Promise.resolve(loadedGames);
+      if (command === "get_game_detail") return detail;
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => useGames(), { wrapper });
+    await flush();
+
+    let request!: Promise<Game | null>;
+    await act(async () => {
+      request = result.current.loadGameDetail("game-a");
+      await Promise.resolve();
+    });
+    act(() => {
+      result.current.updateGame("game-a", patch);
+    });
+    await flush();
+
+    const full = makeGame({
+      name: "Older detail name",
+      description: "Older detail description",
+      screenshots: ["https://example.test/rebased.png"],
+      compatibility: { enabled: true },
+    });
+    let merged: Game | null = null;
+    await act(async () => {
+      resolveDetail(full);
+      merged = await request;
+    });
+
+    expect(merged).not.toBeNull();
+    verify(merged!);
+    expect(merged!.screenshots).toEqual(["https://example.test/rebased.png"]);
+    expect(merged!.compatibility).toEqual({ enabled: true });
+    verify(result.current.games[0]);
+    expect(result.current.games[0].screenshots).toEqual(["https://example.test/rebased.png"]);
+  });
+
+  it("clears a failed request so the next caller retries", async () => {
+    loadedGames = [makeGame()];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let attempts = 0;
+    const full = makeGame({ screenshots: ["https://example.test/retry.png"] });
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "load_games_summary") return Promise.resolve(loadedGames);
+      if (command === "get_game_detail") {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new Error("detail unavailable"))
+          : Promise.resolve(full);
+      }
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => useGames(), { wrapper });
+    await flush();
+
+    await act(async () => {
+      expect(await result.current.loadGameDetail("game-a")).toBeNull();
+    });
+    expect(result.current.isGameDetailLoaded("game-a")).toBe(false);
+
+    await act(async () => {
+      expect(await result.current.loadGameDetail("game-a")).toEqual(full);
+    });
+    expect(attempts).toBe(2);
+    expect(result.current.isGameDetailLoaded("game-a")).toBe(true);
+    warn.mockRestore();
+  });
+
+  it("preserves null results without marking the game detail-loaded", async () => {
+    loadedGames = [makeGame()];
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "load_games_summary") return Promise.resolve(loadedGames);
+      if (command === "get_game_detail") return Promise.resolve(null);
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => useGames(), { wrapper });
+    await flush();
+
+    await act(async () => {
+      expect(await result.current.loadGameDetail("game-a")).toBeNull();
+      expect(await result.current.loadGameDetail("game-a")).toBeNull();
+    });
+
+    expect(mockedInvoke.mock.calls.filter(([command]) => command === "get_game_detail")).toHaveLength(2);
+    expect(result.current.isGameDetailLoaded("game-a")).toBe(false);
+  });
+
+  it("refreshes LRU recency when a resident detail is touched", async () => {
+    const ids = ["game-a", ...Array.from({ length: 17 }, (_, index) => `game-${index + 1}`)];
+    loadedGames = ids.map((id) => makeGame({ id, name: id }));
+
+    const { result } = renderHook(() => useGames(), { wrapper });
+    await flush();
+
+    for (const id of ids.slice(0, 17)) {
+      await act(async () => {
+        await result.current.loadGameDetail(id);
+      });
+    }
+    // Touch the oldest resident entry, then force one more eviction.
+    await act(async () => {
+      await result.current.loadGameDetail("game-a");
+      await result.current.loadGameDetail(ids[17]);
+    });
+
+    expect(result.current.games.find((game) => game.id === "game-a")?.screenshots).toEqual([
+      "https://example.test/shot-game-a.png",
+    ]);
+    expect(result.current.games.find((game) => game.id === "game-1")?.screenshots).toBeUndefined();
   });
 });

@@ -15,9 +15,10 @@ import {
 } from "../hooks/useHandheldMode";
 import HandheldModeBridge, { PREV_PRESET_KEY } from "./HandheldModeBridge";
 
-const { invokeMock, setBigScreenMock } = vi.hoisted(() => ({
+const { invokeMock, setBigScreenMock, revealTasks } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   setBigScreenMock: vi.fn(),
+  revealTasks: new Set<() => void>(),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -36,6 +37,12 @@ vi.mock("../context/BigScreenContext", () => ({
     requestExit: vi.fn(),
     cancelExit: vi.fn(),
   }),
+}));
+vi.mock("../utils/reveal", () => ({
+  afterShellRevealed: (task: () => void) => {
+    revealTasks.add(task);
+    return () => revealTasks.delete(task);
+  },
 }));
 
 interface ProbeInfo {
@@ -89,6 +96,14 @@ async function ready() {
   );
 }
 
+function revealShell() {
+  const tasks = [...revealTasks];
+  revealTasks.clear();
+  act(() => {
+    for (const task of tasks) task();
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
   try {
@@ -98,6 +113,7 @@ beforeEach(() => {
   }
   invokeMock.mockReset();
   setBigScreenMock.mockReset();
+  revealTasks.clear();
   setHandheldDetected(false);
   setHandheldPref("off");
   document.documentElement.removeAttribute("data-handheld");
@@ -123,6 +139,33 @@ describe("HandheldModeBridge detection", () => {
     expect(document.documentElement.getAttribute("data-handheld-mode")).toBe(
       "on",
     );
+  });
+
+  it("does not read durable Big Screen preferences before shell reveal", async () => {
+    localStorage.setItem(
+      "gamelib.bigscreen.prefs",
+      JSON.stringify({ preset: "steam", navVisibility: "always" }),
+    );
+    installInvoke({ isHandheld: false });
+
+    render(
+      <BigScreenPrefsProvider>
+        <HandheldModeBridge />
+      </BigScreenPrefsProvider>,
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("get_handheld_info"),
+    );
+    expect(document.documentElement).toHaveAttribute("data-bs-preset", "steam");
+    expect(invokeMock).not.toHaveBeenCalledWith("bigscreen_prefs_get");
+
+    revealShell();
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("bigscreen_prefs_get"),
+    );
+    expect(document.documentElement).toHaveAttribute("data-bs-preset", "steam");
   });
 
   it("keeps the user-agent fallback when the probe is unavailable", async () => {

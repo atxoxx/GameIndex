@@ -57,6 +57,7 @@ export interface WishlistStatusValue {
 const globalWishlistObj = globalThis as unknown as {
   __gamelib_wishlist_context__?: React.Context<WishlistContextValue | null>;
   __gamelib_wishlist_status_context__?: React.Context<WishlistStatusValue | null>;
+  __gamelib_wishlist_count_context__?: React.Context<number>;
 };
 const WishlistContext =
   globalWishlistObj.__gamelib_wishlist_context__ ??
@@ -65,6 +66,10 @@ const WishlistContext =
 const WishlistStatusContext =
   globalWishlistObj.__gamelib_wishlist_status_context__ ??
   (globalWishlistObj.__gamelib_wishlist_status_context__ = createContext<WishlistStatusValue | null>(null));
+
+const WishlistCountContext =
+  globalWishlistObj.__gamelib_wishlist_count_context__ ??
+  (globalWishlistObj.__gamelib_wishlist_count_context__ = createContext<number>(0));
 
 /**
  * The underlying Context object. Exported so deeply-nested consumers
@@ -150,7 +155,9 @@ export function WishlistProvider({
   return (
     <WishlistContext.Provider value={value}>
       <WishlistStatusContext.Provider value={statusValue}>
-        {children}
+        <WishlistCountContext.Provider value={value.count}>
+          {children}
+        </WishlistCountContext.Provider>
       </WishlistStatusContext.Provider>
     </WishlistContext.Provider>
   );
@@ -162,6 +169,11 @@ export function useWishlistContext(): WishlistContextValue {
     throw new Error("useWishlistContext must be used within a WishlistProvider");
   }
   return ctx;
+}
+
+/** Count-only wishlist subscription for badges and Discord presence. */
+export function useWishlistCount(): number {
+  return useContext(WishlistCountContext);
 }
 
 /** Stable empty view returned to consumers mounted outside a provider. */

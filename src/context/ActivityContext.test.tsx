@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, act, cleanup } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
-import { ActivityProvider, useActivity } from "./ActivityContext";
+import { ActivityProvider, useActivity, useActivityStats } from "./ActivityContext";
 import type { Game } from "../types/game";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -10,13 +10,22 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: vi.fn(() => Promise.resolve()),
 }));
 
-const { gamesHolder } = vi.hoisted(() => ({
+const { gamesHolder, revealTasks, afterShellRevealedMock } = vi.hoisted(() => ({
   gamesHolder: { current: [] as import("../types/game").Game[] },
+  revealTasks: [] as Array<() => void>,
+  afterShellRevealedMock: vi.fn((task: () => void) => {
+    revealTasks.push(task);
+    return () => {
+      const index = revealTasks.indexOf(task);
+      if (index >= 0) revealTasks.splice(index, 1);
+    };
+  }),
 }));
 
 vi.mock("./GameContext", () => ({
   useGames: () => ({ games: gamesHolder.current }),
 }));
+vi.mock("../utils/reveal", () => ({ afterShellRevealed: afterShellRevealedMock }));
 
 const mockedInvoke = vi.mocked(invoke);
 
@@ -103,10 +112,22 @@ function installInvokeMock() {
 const activityRef: { current: ReturnType<typeof useActivity> | null } = {
   current: null,
 };
+const statsContextRef: { current: ReturnType<typeof useActivityStats> | null } = {
+  current: null,
+};
 
 function Probe() {
   activityRef.current = useActivity();
+  statsContextRef.current = useActivityStats();
   return <span data-testid="sessions">{activityRef.current.sessions.length}</span>;
+}
+
+async function revealBootTasks() {
+  await act(async () => {
+    for (const task of revealTasks.splice(0)) task();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 }
 
 async function renderActivity() {
@@ -115,9 +136,7 @@ async function renderActivity() {
       <Probe />
     </ActivityProvider>,
   );
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1000);
-  });
+  await revealBootTasks();
 }
 
 async function flush() {
@@ -129,22 +148,44 @@ async function flush() {
 
 describe("ActivityProvider aggregation", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
-    // Force `deferToIdle` down its setTimeout path so advancing the fake
-    // clock hydrates sessions deterministically.
-    (window as unknown as { requestIdleCallback?: unknown }).requestIdleCallback =
-      undefined;
     localStorage.clear();
+    revealTasks.length = 0;
+    afterShellRevealedMock.mockClear();
     sessionRecords = [];
     gamesHolder.current = [];
     activityRef.current = null;
+    statsContextRef.current = null;
     mockedInvoke.mockReset();
     installInvokeMock();
   });
 
   afterEach(() => {
     cleanup();
-    vi.useRealTimers();
+  });
+
+  it("holds session and GPU/RAM boot IPC behind shell reveal", async () => {
+    gamesHolder.current = [makeGame("g1", "Alpha", "Steam", ["Action"])];
+    sessionRecords = [makeRec(1, "g1", "Alpha", 60)];
+
+    render(
+      <ActivityProvider>
+        <Probe />
+      </ActivityProvider>,
+    );
+
+    expect(afterShellRevealedMock).toHaveBeenCalledTimes(2);
+    expect(afterShellRevealedMock).toHaveBeenNthCalledWith(1, expect.any(Function), 2500);
+    expect(afterShellRevealedMock).toHaveBeenNthCalledWith(2, expect.any(Function), 2500);
+    for (const command of ["get_sessions", "detect_gpus", "get_system_ram_gb"]) {
+      expect(mockedInvoke.mock.calls.some(([name]) => name === command)).toBe(false);
+    }
+
+    await revealBootTasks();
+
+    expect(mockedInvoke.mock.calls.some(([name]) => name === "get_sessions")).toBe(true);
+    expect(mockedInvoke.mock.calls.some(([name]) => name === "detect_gpus")).toBe(true);
+    expect(mockedInvoke.mock.calls.some(([name]) => name === "get_system_ram_gb")).toBe(true);
+    expect(activityRef.current?.sessions).toHaveLength(1);
   });
 
   it("computes totals, per-game playtime and most-played ordering", async () => {
@@ -428,6 +469,65 @@ describe("ActivityProvider aggregation", () => {
       minutes: 70,
       sessions: 1,
     });
+  });
+
+  it("preserves stats identity and callbacks across unrelated game metadata patches", async () => {
+    gamesHolder.current = [
+      makeGame("g1", "Alpha", "Steam", ["Action", "RPG"]),
+      makeGame("g2", "Beta", "GOG", ["Action"]),
+    ];
+    sessionRecords = [
+      makeRec(1, "g1", "Alpha", 60),
+      makeRec(2, "g2", "Beta", 20),
+    ];
+
+    const view = render(
+      <ActivityProvider>
+        <Probe />
+      </ActivityProvider>,
+    );
+    await revealBootTasks();
+
+    const statsSurface = statsContextRef.current!;
+    const getAllStats = statsSurface.getAllStats;
+    const getGameStats = statsSurface.getGameStats;
+    const allStats = getAllStats();
+    const gameStats = getGameStats("g1");
+
+    gamesHolder.current = gamesHolder.current.map((game) => ({
+      ...game,
+      coverArtUrl: "data:image/webp;base64,new-cover",
+      logoUrl: "data:image/webp;base64,new-logo",
+      description: "Fresh metadata that statistics do not consume",
+      genres: [...(game.genres ?? [])],
+    }));
+    view.rerender(
+      <ActivityProvider>
+        <Probe />
+      </ActivityProvider>,
+    );
+
+    expect(statsContextRef.current).toBe(statsSurface);
+    expect(statsContextRef.current!.getAllStats).toBe(getAllStats);
+    expect(statsContextRef.current!.getGameStats).toBe(getGameStats);
+    expect(statsContextRef.current!.getAllStats()).toBe(allStats);
+    expect(statsContextRef.current!.getGameStats("g1")).toBe(gameStats);
+
+    gamesHolder.current = gamesHolder.current.map((game) =>
+      game.id === "g1" ? { ...game, genres: ["Puzzle"] } : game,
+    );
+    view.rerender(
+      <ActivityProvider>
+        <Probe />
+      </ActivityProvider>,
+    );
+
+    expect(statsContextRef.current).not.toBe(statsSurface);
+    expect(statsContextRef.current!.getAllStats()).not.toBe(allStats);
+    expect(statsContextRef.current!.getAllStats().genreBreakdown).toEqual([
+      { genre: "Puzzle", minutes: 60 },
+      { genre: "Action", minutes: 20 },
+    ]);
   });
 
   it("re-derives getGameSessions/getGameStats after sessions change", async () => {

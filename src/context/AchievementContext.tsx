@@ -34,7 +34,7 @@ import type {
   BatchSyncResult,
 } from "../types/game";
 import type { SteamSession } from "../types/steam";
-import { deferToIdle } from "../utils/idle";
+import { afterShellRevealed } from "../utils/reveal";
 import { putAchievementDetail } from "./achievementDetailCache";
 
 // ── Settings persistence ────────────────────────────────────────────────
@@ -79,7 +79,7 @@ function saveSettings(s: AchievementSettings) {
 
 // ── Context type ────────────────────────────────────────────────────────
 
-interface AchievementContextType {
+export interface AchievementOverviewContextValue {
   /**
    * Backend-computed cross-game overview: compact per-game summaries plus
    * the bounded showcase lists (recent/rarest unlocks, perfect/
@@ -102,6 +102,11 @@ interface AchievementContextType {
   nearCompletion: AchievementCompletionEntry[];
   /** Synchronous summary lookup for a single game (null when uncached). */
   getAchievementSummary: (gameId: string) => AchievementSummary | null;
+  /** Re-fetch the cross-game overview (after syncs, clears, etc.). */
+  refreshOverview: () => Promise<void>;
+}
+
+export interface AchievementDetailsContextValue {
   /**
    * Full achievement payload for a single game, or `null` until it has
    * been loaded via `loadGameAchievements`. Only the detail surfaces that
@@ -110,8 +115,22 @@ interface AchievementContextType {
   getGameAchievements: (gameId: string) => GameAchievementData | null;
   /** Lazily fetch + cache one game's full achievement payload. */
   loadGameAchievements: (gameId: string) => Promise<GameAchievementData | null>;
-  /** Re-fetch the cross-game overview (after syncs, clears, etc.). */
-  refreshOverview: () => Promise<void>;
+  /** Per-game source identities (`achievement_links` table), keyed by game ID. */
+  links: Record<string, AchievementLink[]>;
+}
+
+export interface AchievementSyncContextValue {
+  /** Whether a sync operation is in progress. */
+  isSyncing: boolean;
+  /** Progress of a bulk sync operation. */
+  syncProgress: { current: number; total: number } | null;
+  /** Achievement settings. */
+  settings: AchievementSettings;
+  /** Update achievement settings. */
+  updateSettings: (updates: Partial<AchievementSettings>) => void;
+}
+
+export interface AchievementActionsContextValue {
   /** Fetch achievements for a single game from Steam and update the cache. */
   syncGameAchievements: (gameId: string, steamAppId: number) => Promise<void>;
   /**
@@ -123,20 +142,10 @@ interface AchievementContextType {
   syncLocalAchievements: (gameId: string, steamAppId?: number) => Promise<void>;
   /** Bulk-sync achievements for all Steam games in the library. */
   syncAllAchievements: (games: Game[]) => Promise<number>;
-  /** Whether a sync operation is in progress. */
-  isSyncing: boolean;
-  /** Progress of a bulk sync operation. */
-  syncProgress: { current: number; total: number } | null;
-  /** Achievement settings. */
-  settings: AchievementSettings;
-  /** Update achievement settings. */
-  updateSettings: (updates: Partial<AchievementSettings>) => void;
   /** Clear the entire achievements cache. */
   clearCache: () => Promise<void>;
   /** Reload the cross-game overview and drop cached per-game details. */
   reloadCache: () => Promise<void>;
-  /** Per-game source identities (`achievement_links` table), keyed by game ID. */
-  links: Record<string, AchievementLink[]>;
   /** Re-fetch the achievement-links map after any link-mutating call. */
   refreshLinks: () => Promise<void>;
   /** Sync a game's achievements from RetroAchievements and update the cache. */
@@ -182,12 +191,38 @@ interface AchievementContextType {
   ) => Promise<RaSearchResult[]>;
 }
 
+export interface AchievementContextType
+  extends AchievementOverviewContextValue,
+    AchievementDetailsContextValue,
+    AchievementSyncContextValue,
+    AchievementActionsContextValue {}
+
+interface AchievementCacheEntry {
+  gameId: string;
+  data: GameAchievementData;
+}
+
 const EMPTY_SUMMARIES: Record<string, AchievementSummary> = {};
 const EMPTY_MONTHLY: AchievementMonthlyPoint[] = [];
 const EMPTY_UNLOCKS: AchievementUnlockRecord[] = [];
 const EMPTY_COMPLETIONS: AchievementCompletionEntry[] = [];
 
-const AchievementContext = createPersistentContext<AchievementContextType | null>("__gamelib_achievement_context__", null);
+const AchievementOverviewContext = createPersistentContext<AchievementOverviewContextValue | null>(
+  "__gamelib_achievement_overview_context__",
+  null,
+);
+const AchievementDetailsContext = createPersistentContext<AchievementDetailsContextValue | null>(
+  "__gamelib_achievement_details_context__",
+  null,
+);
+const AchievementSyncContext = createPersistentContext<AchievementSyncContextValue | null>(
+  "__gamelib_achievement_sync_context__",
+  null,
+);
+const AchievementActionsContext = createPersistentContext<AchievementActionsContextValue | null>(
+  "__gamelib_achievement_actions_context__",
+  null,
+);
 
 // ── Provider ────────────────────────────────────────────────────────────
 
@@ -234,11 +269,12 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Load the cross-game overview on mount. Deferred to idle: even the
-  // compact overview parses every cached payload server-side, and doing
-  // it inline would compete with `load_games` for the boot path.
+  // Load the cross-game overview only after the shell is revealed. Even the
+  // compact overview parses every cached payload server-side, so running it
+  // during boot would compete with the library read the reveal waits on.
+  // `afterShellRevealed` retains the idle timeout fallback and cancellation.
   useEffect(() => {
-    deferToIdle(() => {
+    return afterShellRevealed(() => {
       void refreshOverview();
     }, 2500);
   }, [refreshOverview]);
@@ -283,12 +319,21 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  /** Persist one game's payload and mirror it into the in-memory detail map. */
-  const persistGame = useCallback((gameId: string, data: GameAchievementData) => {
+  const cacheGames = useCallback((entries: AchievementCacheEntry[]) => {
+    if (entries.length === 0) return;
     // Bounded: a whole-library sync must not pin every game's payload in
     // memory. The backend holds the durable copy.
-    detailsRef.current = putAchievementDetail(detailsRef.current, gameId, data);
-    setDetails(detailsRef.current);
+    let next = detailsRef.current;
+    for (const { gameId, data } of entries) {
+      next = putAchievementDetail(next, gameId, data);
+    }
+    detailsRef.current = next;
+    setDetails(next);
+  }, []);
+
+  /** Persist one game's payload and mirror it into the in-memory detail map. */
+  const persistGame = useCallback((gameId: string, data: GameAchievementData) => {
+    cacheGames([{ gameId, data }]);
     const snapshot = JSON.stringify(data);
     saveChainRef.current = saveChainRef.current.then(async () => {
       try {
@@ -298,7 +343,25 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
       }
     });
     return saveChainRef.current;
-  }, []);
+  }, [cacheGames]);
+
+  /** Commit a bounded group of payloads atomically, in save-chain order. */
+  const persistGames = useCallback((entries: AchievementCacheEntry[]) => {
+    if (entries.length === 0) return Promise.resolve();
+    cacheGames(entries);
+    const payloads = entries.map(({ gameId, data }) => ({
+      gameId,
+      data: JSON.stringify(data),
+    }));
+    saveChainRef.current = saveChainRef.current.then(async () => {
+      try {
+        await invoke<number>("save_achievements_batch", { entries: payloads });
+      } catch (err) {
+        console.warn("[AchievementContext] Failed to save achievement batch:", err);
+      }
+    });
+    return saveChainRef.current;
+  }, [cacheGames]);
 
   const clearCache = useCallback(async () => {
     detailsRef.current = {};
@@ -370,9 +433,9 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     [getSteamSession, persistGame, refreshOverview]
   );
 
-  // How often the bulk loop flushes to disk. Per-game writes are cheap,
-  // but refreshing the whole overview after every game would re-parse the
-  // entire cache N times; refresh once per batch instead.
+  // How often the bulk loop flushes to disk. Each flush is one transactional
+  // batch command, and the overview refreshes once per batch rather than
+  // re-parsing the entire cache after every game.
   const SAVE_EVERY_N_GAMES = 10;
 
   const syncAllAchievements = useCallback(
@@ -393,6 +456,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
 
       try {
         let current = 0;
+        let pending: AchievementCacheEntry[] = [];
 
         for (const game of steamGames) {
           try {
@@ -402,9 +466,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
               apiToken: session.apiKey,
             });
             data.lastSynced = Date.now();
-            // Per-game state update keeps any per-game sync that lands
-            // mid-run from being clobbered by a stale snapshot.
-            await persistGame(game.id, data);
+            pending.push({ gameId: game.id, data });
             syncedCount += 1;
           } catch (err) {
             console.warn(
@@ -415,9 +477,11 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
           current++;
           setSyncProgress({ current, total: steamGames.length });
 
-          // Refresh the cross-game overview incrementally so an app
-          // reload mid-sync still sees everything synced so far.
+          // Commit successful payloads in bounded atomic batches so an app
+          // reload mid-sync still sees everything flushed so far.
           if (current % SAVE_EVERY_N_GAMES === 0) {
+            await persistGames(pending);
+            pending = [];
             await refreshOverview();
           }
 
@@ -428,6 +492,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
           }
         }
 
+        await persistGames(pending);
         // Final refresh — always reflects the tail of the loop.
         await refreshOverview();
       } finally {
@@ -444,7 +509,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
       }
       return syncedCount;
     },
-    [getSteamSession, persistGame, refreshOverview, reloadCache]
+    [getSteamSession, persistGames, refreshOverview, reloadCache]
   );
 
   const { showToast } = useToast();
@@ -478,6 +543,16 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     [persistGame, refreshOverview]
   );
 
+  const applySyncedBatch = useCallback(
+    async (entries: AchievementCacheEntry[]): Promise<void> => {
+      if (entries.length === 0) return;
+      for (const { data } of entries) data.lastSynced = Date.now();
+      await persistGames(entries);
+      await refreshOverview();
+    },
+    [persistGames, refreshOverview]
+  );
+
   // ── Achievement links ─────────────────────────────────────────────────
 
   const loadLinks = useCallback(async () => {
@@ -500,13 +575,13 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     await loadLinks();
   }, [loadLinks]);
 
-  // Load the achievement-links map from disk after the shell has settled:
+  // Load the achievement-links map from disk after the shell is revealed:
   // consumers (e.g. per-game source pickers) can read links as soon as they
-  // exist, and the read is only needed by detail surfaces. Deferring it keeps
-  // its IPC behind the library read the splash reveal waits on; the map is
-  // empty until then, exactly as it was before the first response arrived.
+  // exist, and the read is only needed by detail surfaces. Keeping its IPC
+  // behind reveal prevents it from competing with the boot library read; the
+  // map is empty until then, exactly as it was before the first response.
   useEffect(() => {
-    return deferToIdle(() => {
+    return afterShellRevealed(() => {
       void loadLinks();
     }, 2500);
   }, [loadLinks]);
@@ -639,15 +714,17 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
       const results: BatchSyncResult[] = await invoke("gog_fetch_achievements", {
         games: targets,
       });
+      const successes: AchievementCacheEntry[] = [];
       for (const result of results) {
         // A success row carries data; a soft note or hard error doesn't.
         if (result.data) {
-          await applySynced(result.gameId, result.data);
+          successes.push({ gameId: result.gameId, data: result.data });
         }
       }
+      await applySyncedBatch(successes);
       return results;
     },
-    [applySynced]
+    [applySyncedBatch]
   );
 
   const syncEpicAchievements = useCallback(
@@ -656,14 +733,16 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
         "epic_fetch_achievements",
         { games: targets }
       );
+      const successes: AchievementCacheEntry[] = [];
       for (const result of results) {
         if (result.data) {
-          await applySynced(result.gameId, result.data);
+          successes.push({ gameId: result.gameId, data: result.data });
         }
       }
+      await applySyncedBatch(successes);
       return results;
     },
-    [applySynced]
+    [applySyncedBatch]
   );
 
   const updateSettings = useCallback(
@@ -779,11 +858,11 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
   }, [reloadCache, showToast, t]);
 
   // Push the persisted local-achievement toggle to the backend watcher after
-  // the shell is up so the two stay in sync across restarts. Deferred: it is a
-  // durable write, and the watcher has no session to attribute before the
-  // window is even visible.
+  // the shell is revealed so the two stay in sync across restarts. It is a
+  // durable boot-only write; user-triggered setting updates still invoke the
+  // backend immediately from `updateSettings`.
   useEffect(() => {
-    return deferToIdle(() => {
+    return afterShellRevealed(() => {
       invoke("set_local_achievements_enabled", {
         enabled: settingsRef.current.localAchievementsEnabled,
       }).catch(() => {});
@@ -800,7 +879,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
   const perfectGames = overview?.perfectGames ?? EMPTY_COMPLETIONS;
   const nearCompletion = overview?.nearCompletion ?? EMPTY_COMPLETIONS;
 
-  const contextValue = useMemo(() => ({
+  const overviewValue = useMemo<AchievementOverviewContextValue>(() => ({
     overview,
     summaries,
     stats,
@@ -810,19 +889,39 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     perfectGames,
     nearCompletion,
     getAchievementSummary,
+    refreshOverview,
+  }), [
+    overview,
+    summaries,
+    stats,
+    monthly,
+    recentUnlocks,
+    rarestUnlocks,
+    perfectGames,
+    nearCompletion,
+    getAchievementSummary,
+    refreshOverview,
+  ]);
+
+  const detailsValue = useMemo<AchievementDetailsContextValue>(() => ({
     getGameAchievements,
     loadGameAchievements,
-    refreshOverview,
-    syncGameAchievements,
-    syncLocalAchievements,
-    syncAllAchievements,
+    links,
+  }), [getGameAchievements, loadGameAchievements, links]);
+
+  const syncValue = useMemo<AchievementSyncContextValue>(() => ({
     isSyncing,
     syncProgress,
     settings,
     updateSettings,
+  }), [isSyncing, syncProgress, settings, updateSettings]);
+
+  const actionsValue = useMemo<AchievementActionsContextValue>(() => ({
+    syncGameAchievements,
+    syncLocalAchievements,
+    syncAllAchievements,
     clearCache,
     reloadCache,
-    links,
     refreshLinks,
     syncRetroAchievements,
     syncManualAchievements,
@@ -839,28 +938,11 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     getRetroConsoles,
     searchRetroGames,
   }), [
-    overview,
-    summaries,
-    stats,
-    monthly,
-    recentUnlocks,
-    rarestUnlocks,
-    perfectGames,
-    nearCompletion,
-    getAchievementSummary,
-    getGameAchievements,
-    loadGameAchievements,
-    refreshOverview,
     syncGameAchievements,
     syncLocalAchievements,
     syncAllAchievements,
-    isSyncing,
-    syncProgress,
-    settings,
-    updateSettings,
     clearCache,
     reloadCache,
-    links,
     refreshLinks,
     syncRetroAchievements,
     syncManualAchievements,
@@ -879,17 +961,62 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
   ]);
 
   return (
-    <AchievementContext.Provider value={contextValue}>
-      {children}
-    </AchievementContext.Provider>
+    <AchievementOverviewContext.Provider value={overviewValue}>
+      <AchievementDetailsContext.Provider value={detailsValue}>
+        <AchievementSyncContext.Provider value={syncValue}>
+          <AchievementActionsContext.Provider value={actionsValue}>
+            {children}
+          </AchievementActionsContext.Provider>
+        </AchievementSyncContext.Provider>
+      </AchievementDetailsContext.Provider>
+    </AchievementOverviewContext.Provider>
   );
 }
 
-/** Hook to access the achievements context. */
-export function useAchievements() {
-  const ctx = useContext(AchievementContext);
-  if (!ctx) {
+/** Compatibility wrapper over all four narrow achievement surfaces. */
+export function useAchievements(): AchievementContextType {
+  const overview = useContext(AchievementOverviewContext);
+  const details = useContext(AchievementDetailsContext);
+  const sync = useContext(AchievementSyncContext);
+  const actions = useContext(AchievementActionsContext);
+  if (!overview || !details || !sync || !actions) {
     throw new Error("useAchievements must be used within AchievementProvider");
+  }
+  return { ...overview, ...details, ...sync, ...actions };
+}
+
+/** Compact cross-game overview and showcase lists. */
+export function useAchievementOverview(): AchievementOverviewContextValue {
+  const ctx = useContext(AchievementOverviewContext);
+  if (!ctx) {
+    throw new Error("useAchievementOverview must be used within AchievementProvider");
+  }
+  return ctx;
+}
+
+/** Lazily-loaded full payloads and per-game source links. */
+export function useAchievementDetails(): AchievementDetailsContextValue {
+  const ctx = useContext(AchievementDetailsContext);
+  if (!ctx) {
+    throw new Error("useAchievementDetails must be used within AchievementProvider");
+  }
+  return ctx;
+}
+
+/** Bulk-sync progress and achievement preferences. */
+export function useAchievementSync(): AchievementSyncContextValue {
+  const ctx = useContext(AchievementSyncContext);
+  if (!ctx) {
+    throw new Error("useAchievementSync must be used within AchievementProvider");
+  }
+  return ctx;
+}
+
+/** Stable achievement mutation and provider actions. */
+export function useAchievementActions(): AchievementActionsContextValue {
+  const ctx = useContext(AchievementActionsContext);
+  if (!ctx) {
+    throw new Error("useAchievementActions must be used within AchievementProvider");
   }
   return ctx;
 }

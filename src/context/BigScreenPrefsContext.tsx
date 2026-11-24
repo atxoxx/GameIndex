@@ -8,9 +8,11 @@
 // geometry tokens as the shell.
 
 import {
+  createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,6 +22,7 @@ import { createPersistentContext } from "./createPersistentContext";
 import {
   DEFAULT_PREFS,
   loadPrefs,
+  readCachedPrefs,
   sanitizePrefs,
   savePrefs,
   type BigScreenPrefs,
@@ -31,6 +34,8 @@ import {
   type BigScreenPresetId,
   type NavVisibility,
 } from "../bigscreen/presets";
+import { afterShellRevealed } from "../utils/reveal";
+import { useBigScreen } from "./BigScreenContext";
 
 export interface BigScreenPrefsContextValue {
   prefs: BigScreenPrefs;
@@ -46,26 +51,68 @@ const BigScreenPrefsContext = createPersistentContext<BigScreenPrefsContextValue
   "__gamelib_bigscreen_prefs_context__",
   null,
 );
+const BigScreenPrefsActivationContext = createContext<(() => void) | null>(null);
 
 export function BigScreenPrefsProvider({ children }: { children: ReactNode }) {
-  const [prefs, setPrefs] = useState<BigScreenPrefs>(DEFAULT_PREFS);
+  const { isBigScreen } = useBigScreen();
+  const [prefs, setPrefs] = useState<BigScreenPrefs>(
+    () => readCachedPrefs() ?? { ...DEFAULT_PREFS },
+  );
   const [ready, setReady] = useState(false);
   const alive = useRef(true);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const mutationVersionRef = useRef(0);
+  const hydrationStartedRef = useRef(false);
+  const cancelRevealRef = useRef<(() => void) | null>(null);
+
+  const activate = useCallback(() => {
+    if (hydrationStartedRef.current) return;
+    hydrationStartedRef.current = true;
+    cancelRevealRef.current?.();
+    cancelRevealRef.current = null;
+    const version = mutationVersionRef.current;
+
+    void loadPrefs()
+      .then((loaded) => {
+        if (!alive.current) return;
+        if (mutationVersionRef.current !== version) {
+          // loadPrefs may have mirrored its stale result. Restore the latest
+          // local choice without replacing the visible provider state.
+          void savePrefs(prefsRef.current);
+          return;
+        }
+        prefsRef.current = loaded;
+        setPrefs(loaded);
+      })
+      .catch(() => {
+        // `loadPrefs` normally falls back internally. Keep the provider
+        // usable even if a future implementation rejects before that.
+      })
+      .finally(() => {
+        if (alive.current) setReady(true);
+      });
+  }, []);
 
   useEffect(() => {
     alive.current = true;
-    void loadPrefs().then((loaded) => {
-      if (!alive.current) return;
-      setPrefs(loaded);
-      setReady(true);
-    });
+    // Big Screen is visible at boot when restored from preferences, and any
+    // preference consumer can demand the durable copy immediately. Desktop
+    // shells without a consumer retain the reveal/idle boundary.
+    if (isBigScreen) activate();
+    else if (!hydrationStartedRef.current) {
+      cancelRevealRef.current = afterShellRevealed(activate);
+    }
     return () => {
       alive.current = false;
+      cancelRevealRef.current?.();
+      cancelRevealRef.current = null;
     };
-  }, []);
+  }, [activate, isBigScreen]);
 
-  // Mirror onto <html> for portaled overlays and preset-scoped tokens.
-  useEffect(() => {
+  // Mirror onto <html> before paint so the synchronous cached preset drives
+  // the first frame rather than flashing the shipped default.
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-bs-preset", prefs.preset);
     root.setAttribute("data-bs-nav", prefs.navVisibility);
@@ -77,6 +124,8 @@ export function BigScreenPrefsProvider({ children }: { children: ReactNode }) {
 
   const commit = useCallback((next: BigScreenPrefs) => {
     const clean = sanitizePrefs(next);
+    mutationVersionRef.current += 1;
+    prefsRef.current = clean;
     setPrefs(clean);
     void savePrefs(clean);
   }, []);
@@ -84,36 +133,26 @@ export function BigScreenPrefsProvider({ children }: { children: ReactNode }) {
   const setPreset = useCallback(
     (preset: BigScreenPresetId) => {
       const next = coercePreset(preset);
-      setPrefs((current) => {
-        const value: BigScreenPrefs = {
-          preset: next,
-          // Switching layout adopts the new preset's intent unless the
-          // user has explicitly overridden nav visibility. We can't tell
-          // the two apart, so keep the current visibility when the user
-          // has already changed it away from the old preset default.
-          navVisibility:
-            current.navVisibility === getPreset(current.preset).navVisibility
-              ? getPreset(next).navVisibility
-              : current.navVisibility,
-        };
-        void savePrefs(value);
-        return value;
+      const current = prefsRef.current;
+      commit({
+        preset: next,
+        // Switching layout adopts the new preset's intent unless the
+        // user has explicitly overridden nav visibility. We can't tell
+        // the two apart, so keep the current visibility when the user
+        // has already changed it away from the old preset default.
+        navVisibility:
+          current.navVisibility === getPreset(current.preset).navVisibility
+            ? getPreset(next).navVisibility
+            : current.navVisibility,
       });
     },
-    [],
+    [commit],
   );
 
   const setNavVisibility = useCallback((visibility: NavVisibility) => {
     if (!isNavVisibility(visibility)) return;
-    setPrefs((current) => {
-      const value: BigScreenPrefs = {
-        ...current,
-        navVisibility: visibility,
-      };
-      void savePrefs(value);
-      return value;
-    });
-  }, []);
+    commit({ ...prefsRef.current, navVisibility: visibility });
+  }, [commit]);
 
   const resetPrefs = useCallback(() => commit(DEFAULT_PREFS), [commit]);
 
@@ -124,18 +163,37 @@ export function BigScreenPrefsProvider({ children }: { children: ReactNode }) {
 
   return (
     <BigScreenPrefsContext.Provider value={value}>
-      {children}
+      <BigScreenPrefsActivationContext.Provider value={activate}>
+        {children}
+      </BigScreenPrefsActivationContext.Provider>
     </BigScreenPrefsContext.Provider>
   );
 }
 
-export function useBigScreenPrefs(): BigScreenPrefsContextValue {
+function useRequiredBigScreenPrefs(): BigScreenPrefsContextValue {
   const ctx = useContext(BigScreenPrefsContext);
   if (!ctx) {
     throw new Error(
       "useBigScreenPrefs must be used inside <BigScreenPrefsProvider>",
     );
   }
+  return ctx;
+}
+
+/**
+ * Cache-only snapshot for boot-owned consumers. Reads the synchronous mirror
+ * (and later provider updates) without demanding durable hydration.
+ */
+export function useBigScreenPrefsSnapshot(): BigScreenPrefsContextValue {
+  return useRequiredBigScreenPrefs();
+}
+
+export function useBigScreenPrefs(): BigScreenPrefsContextValue {
+  const ctx = useRequiredBigScreenPrefs();
+  const activate = useContext(BigScreenPrefsActivationContext);
+  useEffect(() => {
+    activate?.();
+  }, [activate]);
   return ctx;
 }
 

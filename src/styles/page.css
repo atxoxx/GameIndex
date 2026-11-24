@@ -37,6 +37,28 @@
   animation: routeEnter var(--duration-route, 140ms) var(--ease-out, ease-out) backwards;
 }
 
+/* Shared adapters for responsive virtual grids/lists. Each row is a normal
+   CSS grid; the outer collection is block/flow so spacers and probes never
+   become grid items. */
+.virtual-grid-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.virtual-grid-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.virtual-grid-cell > * {
+  width: 100%;
+}
+
 @keyframes routeEnter {
   from {
     opacity: 0;

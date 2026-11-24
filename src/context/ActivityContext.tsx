@@ -11,7 +11,7 @@ import { createPersistentContext } from "./createPersistentContext";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "./GameContext";
-import { deferToIdle } from "../utils/idle";
+import { afterShellRevealed } from "../utils/reveal";
 import { mapDbSessionsCached, type DbSessionRecord } from "./activitySessions";
 import {
   type GameSession,
@@ -29,8 +29,25 @@ interface GameExitEvent {
   metrics?: SessionMetrics;
 }
 
-interface ActivityContextType {
+interface StatisticsGame {
+  id: string;
+  name: string;
+  platform: string;
+  genres: string[];
+}
+
+export interface ActivitySessionsContextValue {
   sessions: GameSession[];
+  getGameSessions: (gameId: string) => GameSession[];
+  /** Ensure per-sample telemetry is loaded into `sessions[].metrics.samples`
+   *  for the given session ids, fetching only the ids not yet hydrated and
+   *  coalescing concurrent requests. The boot-time `get_sessions` list ships
+   *  compact summaries (no `samples`) to keep the resident history small, so
+   *  components call this when they actually render a measured curve. */
+  ensureSamplesFor: (sessionIds: string[]) => Promise<void>;
+}
+
+export interface ActivityHardwareContextValue {
   selectedGpu: GpuInfo | null;
   availableGpus: GpuInfo[];
   /** Total system RAM in GB, queried from the backend on mount. Used to
@@ -40,9 +57,14 @@ interface ActivityContextType {
   totalRamGb: number;
   setSelectedGpu: (gpu: GpuInfo | null) => void;
   refreshGpus: () => Promise<void>;
-  getGameSessions: (gameId: string) => GameSession[];
+}
+
+export interface ActivityStatsContextValue {
   getAllStats: () => ActivityStats;
   getGameStats: (gameId: string) => ActivityStats;
+}
+
+export interface ActivityActionsContextValue {
   recordSession: () => void;
   deleteSession: (sessionId: string) => void;
   /** Remove every session recorded for a game (the dashboard sidebar
@@ -54,18 +76,73 @@ interface ActivityContextType {
     newGameId: string,
     newGameName: string
   ) => Promise<number>;
-  /** Ensure per-sample telemetry is loaded into `sessions[].metrics.samples`
-   *  for the given session ids, fetching only the ids not yet hydrated and
-   *  coalescing concurrent requests. The boot-time `get_sessions` list ships
-   *  compact summaries (no `samples`) to keep the resident history small, so
-   *  components call this when they actually render a measured curve. */
-  ensureSamplesFor: (sessionIds: string[]) => Promise<void>;
 }
 
-const ActivityContext = createPersistentContext<ActivityContextType | null>("__gamelib_activity_context__", null);
+export interface ActivityContextType
+  extends ActivitySessionsContextValue,
+    ActivityHardwareContextValue,
+    ActivityStatsContextValue,
+    ActivityActionsContextValue {}
+
+const ActivitySessionsContext = createPersistentContext<ActivitySessionsContextValue | null>(
+  "__gamelib_activity_sessions_context__",
+  null,
+);
+const ActivityHardwareContext = createPersistentContext<ActivityHardwareContextValue | null>(
+  "__gamelib_activity_hardware_context__",
+  null,
+);
+const ActivityStatsContext = createPersistentContext<ActivityStatsContextValue | null>(
+  "__gamelib_activity_stats_context__",
+  null,
+);
+const ActivityActionsContext = createPersistentContext<ActivityActionsContextValue | null>(
+  "__gamelib_activity_actions_context__",
+  null,
+);
 
 /** Stable empty list for games with no recorded sessions. */
 const EMPTY_SESSIONS: GameSession[] = [];
+
+/** Keep the stats inputs referentially stable across artwork/metadata patches. */
+function useStatisticsGames(games: Game[]): StatisticsGame[] {
+  const stableRef = useRef<{ source: Game[]; value: StatisticsGame[] } | null>(null);
+  if (!stableRef.current || stableRef.current.source !== games) {
+    const projected = games.map((game) => ({
+      id: game.id,
+      name: game.name,
+      platform: game.platform,
+      genres: [...(game.genres ?? [])],
+    }));
+    const current = stableRef.current;
+    const previous = current && sameStatisticsGames(current.value, projected)
+      ? current.value
+      : projected;
+    stableRef.current = { source: games, value: previous };
+  }
+  return stableRef.current.value;
+}
+
+function sameStatisticsGames(
+  previous: StatisticsGame[] | null,
+  next: StatisticsGame[],
+): boolean {
+  if (!previous || previous.length !== next.length) return false;
+  for (let i = 0; i < next.length; i++) {
+    const before = previous[i];
+    const after = next[i];
+    if (
+      before.id !== after.id ||
+      before.name !== after.name ||
+      before.platform !== after.platform ||
+      before.genres.length !== after.genres.length ||
+      before.genres.some((genre, index) => genre !== after.genres[index])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 
 // Import one legacy GameSession (from the old sessions.json / localStorage
@@ -120,6 +197,7 @@ function readCachedSelectedGpu(): GpuInfo | null {
 
 export function ActivityProvider({ children }: { children: ReactNode }) {
   const { games } = useGames();
+  const statisticsGames = useStatisticsGames(games);
   const [sessions, setSessions] = useState<GameSession[]>([]);
   const [availableGpus, setAvailableGpus] = useState<GpuInfo[]>([]);
   const [selectedGpu, setSelectedGpu] = useState<GpuInfo | null>(readCachedSelectedGpu);
@@ -135,14 +213,11 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const hydratedSamplesRef = useRef<Set<string>>(new Set());
   const pendingSamplesRef = useRef<Set<string>>(new Set());
 
-  // Initialize sessions from SQLite and detect GPUs after the first idle
-  // slice instead of synchronously on mount. Nothing on the default landing
-  // route (library) reads this state — sessions feed the Activity page and
-  // Home widgets, GPUs/RAM feed the Activity + Hardware surfaces — so
-  // kicking off a potentially large sessions payload parse and a slow WMI
-  // GPU probe during the boot critical path only delays the splash reveal
-  // and first paint. The idle callback (bounded ~2.5s) still hydrates
-  // before the user can realistically reach any consumer.
+  // Initialize sessions from SQLite and detect GPUs in an idle slice after
+  // the shell is revealed, rather than synchronously on mount. Nothing on the
+  // default landing route (library) reads this state, so a large sessions
+  // payload parse or slow WMI probe must not delay splash reveal/first paint.
+  // `afterShellRevealed` keeps a bounded fallback when reveal never arrives.
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
@@ -203,7 +278,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         }
       }
     };
-    deferToIdle(() => {
+    const cancelSessionsReveal = afterShellRevealed(() => {
       void loadSessions();
     }, 2500);
 
@@ -254,9 +329,16 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         console.error("Failed to query total RAM from backend", e);
       }
     };
-    deferToIdle(() => {
+    const cancelGpusReveal = afterShellRevealed(() => {
       void loadGpus();
     }, 2500);
+
+    return () => {
+      cancelSessionsReveal();
+      cancelGpusReveal();
+      // Allow StrictMode's setup/cleanup/setup cycle to schedule again.
+      initializedRef.current = false;
+    };
   }, []);
 
   // Sync selectedGpu to ref
@@ -337,8 +419,8 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   // eliminates the race condition where events were lost in the gap between
   // unsubscribe and re-subscribe — critical for Steam games whose watcher
   // thread runs for the entire play session (potentially hours).
-  const gamesRef = useRef<Game[]>(games);
-  useEffect(() => { gamesRef.current = games; }, [games]);
+  const gamesRef = useRef<StatisticsGame[]>(statisticsGames);
+  useEffect(() => { gamesRef.current = statisticsGames; }, [statisticsGames]);
 
   const recordSessionRef = useRef(recordSession);
   useEffect(() => { recordSessionRef.current = recordSession; }, [recordSession]);
@@ -462,19 +544,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Aggregate stats are recomputed only when the inputs actually change, and
-  // at most once per (sessions, games) pair. `computeStats` walks the history
-  // several times (top games, daily/weekly buckets, genres, platforms), and
-  // consumers call these during render — sometimes more than once per commit
-  // (e.g. the activity dashboard plus the scope ribbons).
-  //
-  // The cache is keyed on a generation object that holds the *current*
-  // identities only. Storing the sessions/games arrays inside each cache
-  // entry used to pin the previous history array after every reload (which
-  // carries the full metrics payload) for as long as any entry survived.
+  // The generation only changes when session history or the fields used by
+  // `computeStats` change. Artwork and other metadata patches produce a new
+  // `games` array but reuse the projection above, preserving both callback
+  // identity and cached ActivityStats values.
   const statsGeneration = useMemo(
-    () => ({ sessions, games }),
-    [sessions, games]
+    () => ({ sessions, games: statisticsGames }),
+    [sessions, statisticsGames]
   );
   const allStatsCacheRef = useRef<{
     generation: typeof statsGeneration;
@@ -485,10 +561,10 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     if (cached && cached.generation === statsGeneration) {
       return cached.stats;
     }
-    const stats = computeStats(sessions, games);
+    const stats = computeStats(sessions, statisticsGames);
     allStatsCacheRef.current = { generation: statsGeneration, stats };
     return stats;
-  }, [sessions, games, statsGeneration]);
+  }, [sessions, statisticsGames, statsGeneration]);
 
   // Per-game stats cache. Each entry is keyed by the same generation, so a
   // re-render of several campaign rails over the same game reuses one result
@@ -508,7 +584,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       }
       const stats = computeStats(
         sessionsByGame.get(gameId) ?? EMPTY_SESSIONS,
-        games
+        statisticsGames
       );
       // Re-insert for LRU order, then evict the oldest beyond the cap. The
       // eviction is unconditional so the map cannot drift past the bound.
@@ -521,75 +597,119 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       }
       return stats;
     },
-    [sessionsByGame, games, statsGeneration]
+    [sessionsByGame, statisticsGames, statsGeneration]
   );
 
   // Release cached stats — and the generation object they point at, which
-  // references the history array — as soon as the history or library identity
-  // changes. Without this, the last cache entry would keep the previous
-  // (multi-MB) session history alive even after `reloadSessions` replaced it.
+  // references the history array — as soon as the history or the statistics
+  // projection changes. Without this, the last cache entry would keep the
+  // previous (multi-MB) session history alive after `reloadSessions` replaced it.
   useEffect(() => {
     allStatsCacheRef.current = null;
     gameStatsCacheRef.current.clear();
-  }, [sessions, games]);
+  }, [sessions, statisticsGames]);
 
-  const contextValue = useMemo(() => ({
+  const sessionsValue = useMemo<ActivitySessionsContextValue>(() => ({
     sessions,
+    getGameSessions,
+    ensureSamplesFor,
+  }), [sessions, getGameSessions, ensureSamplesFor]);
+
+  const hardwareValue = useMemo<ActivityHardwareContextValue>(() => ({
     selectedGpu,
     availableGpus,
     totalRamGb,
     setSelectedGpu: handleSetSelectedGpu,
     refreshGpus,
-    getGameSessions,
+  }), [selectedGpu, availableGpus, totalRamGb, handleSetSelectedGpu, refreshGpus]);
+
+  const statsValue = useMemo<ActivityStatsContextValue>(() => ({
     getAllStats,
     getGameStats,
+  }), [getAllStats, getGameStats]);
+
+  const actionsValue = useMemo<ActivityActionsContextValue>(() => ({
     recordSession,
     deleteSession,
     deleteSessionsForGame,
     relinkSessionsForGame,
-    ensureSamplesFor,
-  }), [
-    sessions,
-    selectedGpu,
-    availableGpus,
-    totalRamGb,
-    handleSetSelectedGpu,
-    refreshGpus,
-    getGameSessions,
-    getAllStats,
-    getGameStats,
-    recordSession,
-    deleteSession,
-    deleteSessionsForGame,
-    relinkSessionsForGame,
-    ensureSamplesFor,
-  ]);
+  }), [recordSession, deleteSession, deleteSessionsForGame, relinkSessionsForGame]);
 
   return (
-    <ActivityContext.Provider value={contextValue}>
-      {children}
-    </ActivityContext.Provider>
+    <ActivitySessionsContext.Provider value={sessionsValue}>
+      <ActivityHardwareContext.Provider value={hardwareValue}>
+        <ActivityStatsContext.Provider value={statsValue}>
+          <ActivityActionsContext.Provider value={actionsValue}>
+            {children}
+          </ActivityActionsContext.Provider>
+        </ActivityStatsContext.Provider>
+      </ActivityHardwareContext.Provider>
+    </ActivitySessionsContext.Provider>
   );
 }
 
 export function useActivity(): ActivityContextType {
-  const ctx = useContext(ActivityContext);
-  if (!ctx) {
+  const sessions = useContext(ActivitySessionsContext);
+  const hardware = useContext(ActivityHardwareContext);
+  const stats = useContext(ActivityStatsContext);
+  const actions = useContext(ActivityActionsContext);
+  if (!sessions || !hardware || !stats || !actions) {
     throw new Error("useActivity must be used within an ActivityProvider");
   }
-  return ctx;
+  return { ...sessions, ...hardware, ...stats, ...actions };
 }
 
 /** Non-throwing variant of `useActivity` for surfaces that can render
  *  outside the provider (auxiliary windows, isolated unit tests). Callers
  *  get `null` instead of an exception and fall back to their own data. */
 export function useOptionalActivity(): ActivityContextType | null {
-  return useContext(ActivityContext);
+  const sessions = useContext(ActivitySessionsContext);
+  const hardware = useContext(ActivityHardwareContext);
+  const stats = useContext(ActivityStatsContext);
+  const actions = useContext(ActivityActionsContext);
+  if (!sessions || !hardware || !stats || !actions) return null;
+  return { ...sessions, ...hardware, ...stats, ...actions };
+}
+
+/** Session history and lazy per-sample hydration. */
+export function useActivitySessions(): ActivitySessionsContextValue {
+  const ctx = useContext(ActivitySessionsContext);
+  if (!ctx) {
+    throw new Error("useActivitySessions must be used within an ActivityProvider");
+  }
+  return ctx;
+}
+
+/** GPU selection/detection and total system RAM. */
+export function useActivityHardware(): ActivityHardwareContextValue {
+  const ctx = useContext(ActivityHardwareContext);
+  if (!ctx) {
+    throw new Error("useActivityHardware must be used within an ActivityProvider");
+  }
+  return ctx;
+}
+
+/** Stable aggregate and per-game statistics accessors. */
+export function useActivityStats(): ActivityStatsContextValue {
+  const ctx = useContext(ActivityStatsContext);
+  if (!ctx) {
+    throw new Error("useActivityStats must be used within an ActivityProvider");
+  }
+  return ctx;
+}
+
+/** Session mutations, separated from frequently-changing history state. */
+export function useActivityActions(): ActivityActionsContextValue {
+  const ctx = useContext(ActivityActionsContext);
+  if (!ctx) {
+    throw new Error("useActivityActions must be used within an ActivityProvider");
+  }
+  return ctx;
 }
 
 // ─── Stats computation helper ────────────────────────────────────────────────
 
-function computeStats(sessions: GameSession[], games: Game[]): ActivityStats {
+function computeStats(sessions: GameSession[], games: StatisticsGame[]): ActivityStats {
   if (sessions.length === 0) {
     return {
       totalSessions: 0,

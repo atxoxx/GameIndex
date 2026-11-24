@@ -53,6 +53,12 @@ export const DEFAULT_SIDEBAR_WIDTH = 280;
 export const MIN_SIDEBAR_WIDTH = 220;
 export const MAX_SIDEBAR_WIDTH = 520;
 
+/** Clamp a drag width to both the sidebar bounds and the main pane's minimum. */
+export function clampSidebarWidthForViewport(width: number, viewportWidth: number): number {
+  const maxAllowed = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, viewportWidth - 640));
+  return Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxAllowed, Math.round(width)));
+}
+
 export interface SidebarCollapseContextValue {
   /** True when the sidebar is collapsed to a narrow icon-only rail. */
   isIconRail: boolean;
@@ -160,6 +166,10 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
 
   const userPrefRef = useRef(userPref);
   userPrefRef.current = userPref;
+  const sidebarWidthRef = useRef(sidebarWidth);
+  sidebarWidthRef.current = sidebarWidth;
+  const hasCustomWidthRef = useRef(hasCustomWidth);
+  hasCustomWidthRef.current = hasCustomWidth;
 
   // Track the narrow breakpoint live so resizing the window down forces the
   // icon rail and widening restores the user's explicit preference.
@@ -194,20 +204,15 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
   // Sync width CSS variable to document root so CSS layout tracks the custom
   // width — clamped so the main column always keeps a usable minimum.
   useEffect(() => {
-    if (typeof document === "undefined") return;
+    if (typeof document === "undefined" || isResizing) return;
     const root = document.documentElement;
     if (!hasCustomWidth) {
       root.style.removeProperty("--sidebar-width");
       return;
     }
-    const maxAllowed = Math.max(MIN_SIDEBAR_WIDTH, viewportWidth - 640);
-    const effective = Math.min(sidebarWidth, maxAllowed);
+    const effective = clampSidebarWidthForViewport(sidebarWidth, viewportWidth);
     root.style.setProperty("--sidebar-width", `${effective}px`);
-  }, [sidebarWidth, hasCustomWidth, viewportWidth]);
-
-  useEffect(() => {
-    if (hasCustomWidth) writePersistedWidth(sidebarWidth);
-  }, [sidebarWidth, hasCustomWidth]);
+  }, [sidebarWidth, hasCustomWidth, viewportWidth, isResizing]);
 
   const setUserPrefPersistent = useCallback((next: boolean) => {
     writePersisted(next);
@@ -222,13 +227,17 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
       }
       if (e.key === LS_SIDEBAR_WIDTH_KEY) {
         if (e.newValue === null) {
+          hasCustomWidthRef.current = false;
           setHasCustomWidth(false);
+          sidebarWidthRef.current = DEFAULT_SIDEBAR_WIDTH;
           setSidebarWidthState(DEFAULT_SIDEBAR_WIDTH);
           return;
         }
         const val = parseInt(e.newValue, 10);
         if (Number.isFinite(val) && val >= MIN_SIDEBAR_WIDTH && val <= MAX_SIDEBAR_WIDTH) {
+          hasCustomWidthRef.current = true;
           setHasCustomWidth(true);
+          sidebarWidthRef.current = val;
           setSidebarWidthState(val);
         }
       }
@@ -248,12 +257,18 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
 
   const setSidebarWidth = useCallback((next: number) => {
     const clamped = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, Math.round(next)));
+    if (clamped === sidebarWidthRef.current && hasCustomWidthRef.current) return;
+    sidebarWidthRef.current = clamped;
+    hasCustomWidthRef.current = true;
     setHasCustomWidth(true);
     setSidebarWidthState(clamped);
+    writePersistedWidth(clamped);
   }, []);
 
   const resetSidebarWidth = useCallback(() => {
     clearPersistedWidth();
+    hasCustomWidthRef.current = false;
+    sidebarWidthRef.current = DEFAULT_SIDEBAR_WIDTH;
     setHasCustomWidth(false);
     setSidebarWidthState(DEFAULT_SIDEBAR_WIDTH);
   }, []);
