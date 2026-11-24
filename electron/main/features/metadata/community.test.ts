@@ -64,6 +64,56 @@ describe("MMO Stats provider", () => {
     expect(
       parseMmoStatsCsv("day,daily_players_mid,daily_players_min,daily_players_max,confidence"),
     ).toBeNull();
+    expect(mmoStatsSlug("Minecraft")).toBe("minecraft");
+    expect(mmoStatsSlug("Roblox")).toBe("roblox");
+  });
+
+  it("looks up an abstaining page and reports no estimate, never zero", async () => {
+    httpText.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: "day,daily_players_mid,daily_players_min,daily_players_max,confidence",
+    });
+
+    await expect(getMmoEstimate("Minecraft")).resolves.toBeNull();
+    expect(httpText).toHaveBeenCalledWith(
+      "https://mmostats.com/game/minecraft/data.csv",
+      expect.objectContaining({ headers: { accept: "text/csv" } }),
+    );
+  });
+
+  it("finds a title through the sitemap index when it is not curated", async () => {
+    httpText.mockImplementation((url: string) => {
+      if (url.includes("sitemap/games.xml")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text:
+            "<url><loc>https://mmostats.com/game/aion-2</loc></url>" +
+            "<url><loc>https://mmostats.com/game/aion</loc></url>",
+        });
+      }
+      if (url.includes("/game/aion-2/data.csv")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: [
+            "day,daily_players_mid,daily_players_min,daily_players_max,confidence",
+            "2026-11-23,1300000,810000,1900000,MEDIUM",
+          ].join("\n"),
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, text: "" });
+    });
+
+    const estimate = await getMmoEstimate("Aion 2");
+    expect(estimate).toMatchObject({
+      slug: "aion-2",
+      players: 1_300_000,
+      low: 810_000,
+      high: 1_900_000,
+      confidence: "MEDIUM",
+    });
   });
 
   it("surfaces the range, confidence and source for a live row", async () => {

@@ -253,4 +253,64 @@ describe("PlayerCountBadge / PlayerCountModal", () => {
       expect.anything()
     );
   });
+
+  it("explains the MMO Stats abstention instead of hiding the card", async () => {    invoke.mockImplementation((command: string) => {
+      if (command === "get_twitch_viewers") {
+        return Promise.resolve({
+          gameId: "27471",
+          gameName: "Minecraft",
+          viewers: 21_300,
+          streams: 1_469,
+          exact: false,
+          asOf: Date.now(),
+          directoryUrl: "https://www.twitch.tv/directory/category/minecraft",
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    render(<PlayerCountBadge igdbId={1234} gameName="Minecraft" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /community stats/i })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Twitch viewers")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(
+        "MMO Stats has no reliable estimate for this game."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("offers Community for a game that has only a title", async () => {
+    invoke.mockResolvedValue(null);
+
+    render(<PlayerCountBadge gameName="World of Warcraft" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /community stats/i })
+    );
+
+    await screen.findByRole("dialog");
+    expect(invoke).toHaveBeenCalledWith("get_twitch_viewers", {
+      igdbId: null,
+      gameName: "World of Warcraft",
+    });
+    expect(invoke).toHaveBeenCalledWith("get_mmo_estimate", {
+      gameName: "World of Warcraft",
+    });
+  });
+
+  it("falls back to the Community trigger when Steam has no reading", async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === "get_steam_player_count") return Promise.resolve(null);
+      return Promise.resolve(null);
+    });
+
+    render(<PlayerCountBadge appId={999} gameName="World of Warcraft" />);
+    expect(
+      await screen.findByRole("button", { name: /community stats/i })
+    ).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("get_steam_player_count", { appId: 999 });
+  });
 });

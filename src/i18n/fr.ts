@@ -6122,7 +6122,7 @@ export const fr: TranslationDict = {
   "community.tab": "Communauté",
   "community.title": "Statistiques communautaires",
   "community.subtitle": "Spectateurs Twitch et estimations journalières modélisées — pas des joueurs en direct",
-  "community.intro": "Signaux d'audience pour les jeux sans compteur Steam. Twitch montre l'attention en direct ; le chiffre MMO Stats est une estimation journalière modélisée, jamais des joueurs simultanés.",
+  "community.intro": "Twitch montre l'attention en direct ; le chiffre MMO Stats est une estimation journalière modélisée, jamais des joueurs simultanés.",
   "community.live": "En direct",
   "community.twitchTitle": "Spectateurs Twitch",
   "community.twitchChannels": "{count} chaînes en direct",

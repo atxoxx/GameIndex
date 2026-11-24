@@ -85,6 +85,8 @@ const MMO_SLUGS: Record<string, string> = {
   warframe: "warframe",
   "new world": "new-world-aeternum",
   "new world aeternum": "new-world-aeternum",
+  minecraft: "minecraft",
+  roblox: "roblox",
   tibia: "tibia",
 };
 
@@ -104,6 +106,76 @@ export function normalizeGameTitle(value: string): string {
 export function mmoStatsSlug(gameName: string): string | null {
   return MMO_SLUGS[normalizeGameTitle(gameName)] ?? null;
 }
+
+let slugIndexMemo: Map<string, string> | null = null;
+
+/**
+ * Full slug index built from MMO Stats' sitemap.
+ *
+ * The curated table above covers aliases ("OSRS", "wow") but would otherwise
+ * miss every new or minor title — Aion 2 has a page and a real estimate, yet
+ * no hand-written entry. The sitemap lists all ~5k slugs, so normalizing the
+ * slug back into a title gives a safe exact-match lookup. Colliding
+ * normalizations are dropped rather than guessed. Cached for a day; a failed
+ * fetch simply falls back to the curated table.
+ */
+async function loadMmoSlugIndex(): Promise<Map<string, string>> {
+  if (slugIndexMemo) return slugIndexMemo;
+  const cached = cacheGet<Record<string, string>>("mmostats", "slug-index", TTL.mmoSlugIndex);
+  if (cached) {
+    slugIndexMemo = new Map(Object.entries(cached));
+    return slugIndexMemo;
+  }
+
+  const response = await httpText(MMO_SITEMAP, {
+    timeoutMs: 20_000,
+    retries: 1,
+    maxBytes: 4 * 1024 * 1024,
+  });
+  if (!response.ok) {
+    throw new Error(`MMO Stats sitemap returned HTTP ${response.status}`);
+  }
+
+  const byTitle = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const match of response.text.matchAll(
+    /<loc>\s*https:\/\/mmostats\.com\/game\/([^<\s]+)\s*<\/loc>/g,
+  )) {
+    let slug: string;
+    try {
+      slug = decodeURIComponent(match[1]);
+    } catch {
+      continue;
+    }
+    const key = normalizeGameTitle(slug.replace(/-/g, " "));
+    if (!key) continue;
+    if (byTitle.has(key)) ambiguous.add(key);
+    else byTitle.set(key, slug);
+  }
+  for (const key of ambiguous) byTitle.delete(key);
+
+  cacheSet("mmostats", "slug-index", Object.fromEntries(byTitle));
+  slugIndexMemo = byTitle;
+  return byTitle;
+}
+
+/** Curated alias first, then the sitemap index, then nothing. */
+export async function resolveMmoStatsSlug(gameName: string): Promise<string | null> {
+  const normalized = normalizeGameTitle(gameName);
+  if (!normalized) return null;
+  const curated = MMO_SLUGS[normalized];
+  if (curated) return curated;
+  try {
+    return (await loadMmoSlugIndex()).get(normalized) ?? null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[community] MMO Stats slug index unavailable: ${message}`);
+    return null;
+  }
+}
+
+/** MMO Stats exposes every game slug through its sitemap. */
+const MMO_SITEMAP = `${MMO_STATS_BASE}/sitemap/games.xml`;
 
 interface MmoCsvRow {
   day: string;
@@ -167,7 +239,7 @@ function ageInDays(isoDay: string, now = Date.now()): number {
  * no page, abstains, or the last row is older than its 30-day expiry.
  */
 export async function getMmoEstimate(gameName: string): Promise<MmoPlayerEstimate | null> {
-  const slug = mmoStatsSlug(gameName);
+  const slug = await resolveMmoStatsSlug(gameName);
   if (!slug) return null;
 
   const cached = cacheGet<MmoPlayerEstimate | null>("mmostats", slug, TTL.mmoEstimate);

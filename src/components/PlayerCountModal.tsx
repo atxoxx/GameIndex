@@ -106,6 +106,8 @@ export interface PlayerCountModalProps {
   /** Count captured by the badge at click time, so the header never
    *  renders an empty frame before the shared store settles. */
   currentCount?: number;
+  /** Tab to open on. Defaults to Overview for Steam games, Community otherwise. */
+  initialTab?: TabId;
   onClose: () => void;
 }
 
@@ -315,7 +317,7 @@ function ActivitySection({
 function CommunitySection({ stats }: { stats: CommunityStatsResult }) {
   const { t, language } = useLanguage();
   const { twitch, mmo, isLoading, twitchError, mmoError } = stats;
-  const hasAny = twitch !== null || mmo !== null;
+  const showSkeleton = isLoading && twitch === null && mmo === null;
   const twitchUrl = twitch?.directoryUrl ?? "https://www.twitch.tv/directory";
   const mmoAsOf = mmo
     ? formatPlayerSampleTime(Date.parse(`${mmo.asOf}T12:00:00Z`), language, {
@@ -339,7 +341,7 @@ function CommunitySection({ stats }: { stats: CommunityStatsResult }) {
     >
       <p className="pc-community__intro">{t("community.intro")}</p>
 
-      {isLoading && !hasAny ? <Skeleton shape="rect" height="132px" /> : null}
+      {showSkeleton ? <Skeleton shape="rect" height="132px" /> : null}
 
       {twitch ? (
         <section className="pc-card">
@@ -389,6 +391,21 @@ function CommunitySection({ stats }: { stats: CommunityStatsResult }) {
             {t("community.twitchOpen")}
             <ChevronRight size={13} aria-hidden="true" />
           </a>
+        </section>
+      ) : !isLoading ? (
+        <section className="pc-card pc-card--empty">
+          <header className="pc-card__head">
+            <span className="pc-card__title">
+              <Eye size={13} aria-hidden="true" />
+              {t("community.twitchTitle")}
+            </span>
+          </header>
+          <p className="pc-muted-line">
+            {twitchError ? t("community.twitchError") : t("community.twitchEmpty")}
+          </p>
+          {!twitchError ? (
+            <p className="pc-card__note">{t("community.twitchNote")}</p>
+          ) : null}
         </section>
       ) : null}
 
@@ -442,17 +459,19 @@ function CommunitySection({ stats }: { stats: CommunityStatsResult }) {
             <ChevronRight size={13} aria-hidden="true" />
           </a>
         </section>
-      ) : null}
-
-      {!isLoading && !hasAny ? (
-        <div className="pc-community__empty">
-          <p className="pc-muted-line">
-            {twitchError ? t("community.twitchError") : t("community.twitchEmpty")}
-          </p>
+      ) : !isLoading ? (
+        <section className="pc-card pc-card--empty">
+          <header className="pc-card__head">
+            <span className="pc-card__title">
+              <Users size={13} aria-hidden="true" />
+              {t("community.mmoTitle")}
+            </span>
+          </header>
           <p className="pc-muted-line">
             {mmoError ? t("community.mmoError") : t("community.mmoEmpty")}
           </p>
-        </div>
+          <p className="pc-card__note">{t("community.mmoNote")}</p>
+        </section>
       ) : null}
     </div>
   );
@@ -463,6 +482,7 @@ export default function PlayerCountModal({
   igdbId,
   gameName,
   currentCount = 0,
+  initialTab,
   onClose,
 }: PlayerCountModalProps) {
   const { t, language } = useLanguage();
@@ -477,7 +497,9 @@ export default function PlayerCountModal({
   const spark = useSteamPlayerHistory(appId, 7);
   const { refresh: refreshSpark } = spark;
   const community = useCommunityStats({ igdbId, gameName, enabled: true });
-  const [tab, setTab] = useState<TabId>(appId ? "overview" : "community");
+  const [tab, setTab] = useState<TabId>(
+    initialTab ?? (appId ? "overview" : "community")
+  );
   const [activityRange, setActivityRange] = useState<PlayerHistoryRange>(7);
   const activity = useSteamPlayerHistory(
     appId,

@@ -6127,7 +6127,7 @@ export const ru: TranslationDict = {
   "community.tab": "Сообщество",
   "community.title": "Статистика сообщества",
   "community.subtitle": "Зрители Twitch и смоделированные оценки за день — не данные об игроках онлайн",
-  "community.intro": "Сигналы аудитории для игр без счётчика Steam. Twitch показывает текущее внимание; значение MMO Stats — смоделированная оценка за день, а не число игроков одновременно.",
+  "community.intro": "Twitch показывает текущее внимание; значение MMO Stats — смоделированная оценка за день, а не число игроков одновременно.",
   "community.live": "В эфире",
   "community.twitchTitle": "Зрители Twitch",
   "community.twitchChannels": "{count} активных каналов",

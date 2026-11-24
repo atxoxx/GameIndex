@@ -628,4 +628,6 @@ export const TTL = {
   mmoEstimate: 6 * 60 * 60_000,
   /** Retry window after a transient MMO Stats failure (not an abstention). */
   mmoEstimateMiss: 30 * 60_000,
+  /** MMO Stats slug index parsed from its sitemap. */
+  mmoSlugIndex: 24 * 60 * 60_000,
 } as const;

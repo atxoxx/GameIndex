@@ -4,7 +4,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { ChevronRight, Eye } from "lucide-react";
-import useSteamPlayerCount from "../hooks/useSteamPlayerCount";
+import { useSteamPlayerCountInfo } from "../hooks/useSteamPlayerCount";
 import PlayerCountModal from "./PlayerCountModal";
 import { useLanguage } from "../context/LanguageContext";
 import { formatCompactPlayerCount } from "../utils/playerCount";
@@ -12,31 +12,37 @@ import { formatCompactPlayerCount } from "../utils/playerCount";
 /**
  * PlayerCountBadge
  * ────────────────
- * "X playing" pill showing the live Steam concurrent-player count
- * (`get_steam_player_count`). One component for every surface — the Game
- * hero, Store hero, Home spotlight, Library rail and Activity sessions all
- * share this trigger and the same `PlayerCountModal`.
+ * The player-count trigger for the Game hero, Store hero, Home spotlight,
+ * Library rail and Activity sessions. All surfaces share this pill and the
+ * same `PlayerCountModal`.
+ *
+ * Two readings
+ * ────────────
+ *  - Steam count available → "X playing", exactly as before.
+ *  - No Steam count (Battle.net/Epic/standalone title, a launcher game with
+ *    no appid, or Steam simply has no reading) → a compact "Community" pill
+ *    that opens the same modal on its Community tab. It never shows a number:
+ *    Twitch viewers and MMO Stats estimates are labelled as such there.
+ *
+ * A title alone is enough for the Community pill because both providers
+ * resolve by name, so a game with no `igdbId` still gets its stats.
  *
  * Interaction
  * ───────────
- *  - Click, Enter or Space opens the floating modal with Overview /
- *    Activity tabs (`aria-haspopup="dialog"`).
- *  - `interactive={false}` renders a static reading for Big Picture, where
- *    pointer overlays are not part of the controller flow.
- *  - The count polls every 60s and refetches on window focus via the shared
- *    `useSteamPlayerCount` store, so every badge for an appid stays in sync.
- *  - Renders nothing when the appid is missing, Steam reports zero players,
- *    or the fetch fails — a "0 playing" pill is noise.
+ *  - Click, Enter or Space opens the floating modal (`aria-haspopup="dialog"`).
+ *  - `interactive={false}` renders only a static Steam reading for Big
+ *    Picture; community stats stay out of the controller flow.
+ *  - The Steam count polls every 60s and refetches on focus via the shared
+ *    store. While the first read is in flight nothing renders, so the pill
+ *    never flickers between "Community" and a count.
  */
 
 export interface PlayerCountBadgeProps {
-  /** Steam appid. When undefined the badge is hidden unless `igdbId` is set. */
+  /** Steam appid. Absent for launcher-only games (Battle.net, Epic, …). */
   appId?: number;
   /**
-   * IGDB id for games Steam cannot describe (Battle.net, Epic, standalone).
-   * A game without an appid gets a compact "Community" trigger that opens the
-   * same modal on its Community tab — viewers and estimates only, never a
-   * player count, because no trustworthy live number exists for these titles.
+   * IGDB id — resolves the exact Twitch category. Optional: without it the
+   * providers fall back to the game title.
    */
   igdbId?: number;
   /** Extra className merged onto the root pill element for per-surface
@@ -55,18 +61,41 @@ export default function PlayerCountBadge({
   gameName,
   interactive = true,
 }: PlayerCountBadgeProps) {
-  const count = useSteamPlayerCount(appId);
+  const info = useSteamPlayerCountInfo(appId);
+  const count = info.count;
   const { t, language } = useLanguage();
   const [open, setOpen] = useState(false);
 
-  if (!appId) {
-    if (!igdbId || !interactive) return null;
-    const toggleCommunity = (
-      event: ReactMouseEvent | ReactKeyboardEvent
-    ) => {
-      event.stopPropagation();
-      setOpen((current) => !current);
-    };
+  const title = gameName?.trim() ?? "";
+  const hasSteamReading = appId != null && count != null && count > 0;
+  // A community trigger needs a search term and must not flash while the
+  // first Steam read is still in flight (`updatedAt` stays null until then).
+  const canOfferCommunity =
+    interactive &&
+    (Boolean(title) || igdbId != null) &&
+    (appId == null || info.updatedAt !== null);
+
+  if (!hasSteamReading && !canOfferCommunity) return null;
+
+  const toggle = (event?: ReactMouseEvent | ReactKeyboardEvent) => {
+    event?.stopPropagation();
+    setOpen((current) => !current);
+  };
+
+  const formatted = count != null ? count.toLocaleString(language) : "";
+  const modal =
+    interactive && open ? (
+      <PlayerCountModal
+        appId={appId}
+        igdbId={igdbId}
+        gameName={gameName}
+        currentCount={count ?? 0}
+        initialTab={hasSteamReading ? "overview" : "community"}
+        onClose={() => setOpen(false)}
+      />
+    ) : null;
+
+  if (!hasSteamReading) {
     return (
       <>
         <div
@@ -84,11 +113,11 @@ export default function PlayerCountBadge({
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-label={t("community.triggerTitle")}
-          onClick={toggleCommunity}
+          onClick={toggle}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
-              toggleCommunity(event);
+              toggle(event);
             }
           }}
         >
@@ -100,22 +129,10 @@ export default function PlayerCountBadge({
             aria-hidden="true"
           />
         </div>
-
-        {open && (
-          <PlayerCountModal
-            igdbId={igdbId}
-            gameName={gameName}
-            onClose={() => setOpen(false)}
-          />
-        )}
+        {modal}
       </>
     );
   }
-
-  if (count === null || count <= 0) return null;
-
-  const formatted = count.toLocaleString(language);
-  const toggle = () => setOpen((current) => !current);
 
   return (
     <>
@@ -147,21 +164,13 @@ export default function PlayerCountBadge({
         }
         aria-haspopup={interactive ? "dialog" : undefined}
         aria-expanded={interactive ? open : undefined}
-        onClick={
-          interactive
-            ? (event) => {
-                event.stopPropagation();
-                toggle();
-              }
-            : undefined
-        }
+        onClick={interactive ? toggle : undefined}
         onKeyDown={
           interactive
             ? (event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  event.stopPropagation();
-                  toggle();
+                  toggle(event);
                 }
               }
             : undefined
@@ -174,7 +183,7 @@ export default function PlayerCountBadge({
           aria-live="polite"
           aria-atomic="true"
         >
-          {formatCompactPlayerCount(count)}
+          {formatCompactPlayerCount(count ?? 0)}
           <span className="steam-player-count-suffix">
             {" "}
             {t("steamPlayer.playingSuffix")}
@@ -189,15 +198,7 @@ export default function PlayerCountBadge({
         )}
       </div>
 
-      {interactive && open && (
-        <PlayerCountModal
-          appId={appId}
-          igdbId={igdbId}
-          gameName={gameName}
-          currentCount={count}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      {modal}
     </>
   );
 }

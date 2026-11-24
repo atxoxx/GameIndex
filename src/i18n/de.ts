@@ -6127,7 +6127,7 @@ export const de: TranslationDict = {
   "community.tab": "Community",
   "community.title": "Community-Statistiken",
   "community.subtitle": "Twitch-Zuschauer und modellierte Tageswerte – keine Live-Spielerzahlen",
-  "community.intro": "Publikumssignale für Spiele ohne Steam-Zähler. Twitch zeigt aktuelle Aufmerksamkeit; der MMO-Stats-Wert ist eine modellierte Tagesschätzung, nie eine Zahl gleichzeitiger Spieler.",
+  "community.intro": "Twitch zeigt aktuelle Aufmerksamkeit; der MMO-Stats-Wert ist eine modellierte Tagesschätzung, nie eine Zahl gleichzeitiger Spieler.",
   "community.live": "Live",
   "community.twitchTitle": "Twitch-Zuschauer",
   "community.twitchChannels": "{count} aktive Kanäle",

@@ -202,6 +202,8 @@ export default function GameHero({
     [steamAppIdProp, game]
   );
   const rating = ratingProp ?? (game?.igdbRating || game?.criticRating) ?? null;
+  /** Read once: the aliased `isGame` check narrows `game` inside JSX. */
+  const heroIgdbId = game?.igdbId ?? null;
 
   const [coverErrored, setCoverErrored] = useState(false);
   /** The cover URL failed but SteamGridDB art may still stand in. */
@@ -578,13 +580,13 @@ export default function GameHero({
           onClick={canInteract ? () => onTabChange!("reviews") : undefined}
         />
       )}
-      {(steamAppId != null || game?.igdbId != null) && (
+      {(isGame || steamAppId != null || heroIgdbId != null) && (
         <HeroStat
           icon={<IconUsers size={13} />}
           value={
             <PlayerCountBadge
               appId={steamAppId ?? undefined}
-              igdbId={game?.igdbId ?? undefined}
+              igdbId={heroIgdbId ?? undefined}
               gameName={game ? gameDisplayName(game) : undefined}
             />
           }

@@ -6136,7 +6136,7 @@ export const en: TranslationDict = {
   "community.tab": "Community",
   "community.title": "Community stats",
   "community.subtitle": "Twitch viewers and modelled daily-player estimates — not live player counts",
-  "community.intro": "Audience signals for games without a Steam count. Twitch shows live attention; the MMO Stats figure is a modelled daily estimate, never a concurrent-player number.",
+  "community.intro": "Twitch shows live attention; the MMO Stats figure is a modelled daily estimate, never a concurrent-player number.",
   "community.live": "Live",
   "community.twitchTitle": "Twitch viewers",
   "community.twitchChannels": "{count} live channels",

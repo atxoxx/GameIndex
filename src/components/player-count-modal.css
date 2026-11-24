@@ -650,6 +650,14 @@
     0 0 10px color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
+.pc-card--empty {
+  background: color-mix(in srgb, var(--color-bg-tertiary) 55%, transparent);
+}
+
+.pc-card--empty .pc-card__title {
+  color: var(--color-text-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pc-live-dot {
     animation: none;

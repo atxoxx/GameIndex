@@ -6127,7 +6127,7 @@ export const zhCN: TranslationDict = {
   "community.tab": "社区",
   "community.title": "社区数据",
   "community.subtitle": "Twitch 观众数与建模的每日玩家估计，并非实时玩家数",
-  "community.intro": "为没有 Steam 计数的游戏提供受众信号。Twitch 显示当前关注度；MMO Stats 的数值是建模的每日估计，绝不是同时在线玩家数。",
+  "community.intro": "Twitch 显示当前关注度；MMO Stats 的数值是建模的每日估计，绝不是同时在线玩家数。",
   "community.live": "直播中",
   "community.twitchTitle": "Twitch 观众",
   "community.twitchChannels": "{count} 个直播频道",
