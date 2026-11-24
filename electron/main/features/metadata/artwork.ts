@@ -14,8 +14,18 @@ import { pathToFileURL } from "node:url";
 
 import { userDataPath } from "../../lib/paths";
 import { httpBuffer } from "../../lib/http";
+import { yieldToEventLoop } from "../../lib/concurrency";
+import { runImageDecode } from "../media/imageDecodeQueue";
 import { getGame, patchGameRecord } from "../../state/libraryStore";
 import { percentDecodeArtworkUrl } from "../media/artworkScan";
+import {
+  artworkThumbExtension,
+  artworkThumbFileName,
+  artworkThumbMetaFileName,
+  artworkThumbPrefix,
+  isGeneratedArtworkFile,
+} from "../media/artworkFiles";
+import { copyFileAtomic, writeFileAtomic } from "../media/atomicFile";
 import type {
   DeleteGameArtworkResult,
   GameArtworkFile,
@@ -25,6 +35,13 @@ import type {
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** Slots the renderer may store a picked file into. */
+const VALID_ARTWORK_SLOTS = new Set(["icon", "cover", "hero", "banner", "logo"]);
+
+// Artwork and capture derivatives share one bounded native-image queue (see
+// `features/media/imageDecodeQueue.ts`); GIF/WebP/APNG artwork is copied rather
+// than decoded so it keeps animating.
 
 export function artworkRoot(): string {
   return userDataPath("artwork");
@@ -62,9 +79,62 @@ function thumbSpec(slot: string): ThumbSpec | null {
   return null;
 }
 
-function thumbRelativePath(gameId: string, slot: string): string | null {
-  if (!thumbSpec(slot)) return null;
-  return `artwork/${safeArtworkComponent(gameId)}/${safeArtworkComponent(slot)}_thumb.webp`;
+function thumbDirectory(gameId: string): string {
+  return path.join(app.getPath("userData"), "artwork", safeArtworkComponent(gameId));
+}
+
+interface ThumbMeta {
+  sourceSize: number;
+  sourceMtimeMs: number;
+  file: string;
+}
+
+async function readThumbMeta(file: string): Promise<ThumbMeta | null> {
+  try {
+    const parsed = JSON.parse(await fsp.readFile(file, "utf8")) as Partial<ThumbMeta>;
+    if (
+      typeof parsed.sourceSize !== "number" ||
+      typeof parsed.sourceMtimeMs !== "number" ||
+      typeof parsed.file !== "string"
+    ) {
+      return null;
+    }
+    return {
+      sourceSize: parsed.sourceSize,
+      sourceMtimeMs: parsed.sourceMtimeMs,
+      file: parsed.file,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fileExists(file: string): Promise<boolean> {
+  try {
+    return (await fsp.stat(file)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Remove every generated sibling of `slot` except the file just written. */
+async function removeStaleThumbSiblings(
+  directory: string,
+  safeSlot: string,
+  keepName: string,
+): Promise<void> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(directory, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const prefix = artworkThumbPrefix(safeSlot);
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.name === keepName) continue;
+    if (!entry.name.startsWith(prefix)) continue;
+    await fsp.rm(path.join(directory, entry.name), { force: true }).catch(() => undefined);
+  }
 }
 
 /** Read the first bytes of a file without loading the whole image. */
@@ -106,64 +176,87 @@ export function isAnimatedImageFile(file: string): boolean {
 }
 
 /**
- * Downscale one image into the `_thumb.webp` sibling the renderer requests.
+ * Build the derivative for one artwork file.
  *
- * Electron's `nativeImage` can resize but cannot encode WebP, so the bytes
- * are PNG in a `.webp` container name. Chromium sniffs the image payload and
- * renders it; if anything refuses it the card falls back to the full-size
- * artwork, which is the same fallback used when no thumbnail exists.
+ * The extension always describes the bytes: GIF/WebP sources are copied
+ * verbatim (so they stay animated and stay real GIF/WebP), APNGs are copied
+ * as `.png`, and every other static source is downscaled and encoded as PNG.
  *
- * Animated sources are copied verbatim instead of downscaled: a static
- * thumbnail would replace the animation the user picked. The copy also
- * replaces a still thumbnail written by an earlier build, so existing
- * animated covers start playing again on the next start-up backfill.
+ * A small sidecar records the source size/mtime the derivative was built
+ * from. A source rewrite invalidates the derivative even when the file name
+ * did not change; the previous sibling (including a legacy `_thumb.webp`) is
+ * removed once the replacement is in place.
  */
-function writeThumbnail(absoluteArtwork: string, gameId: string, slot: string): boolean {
+async function generateThumbnail(
+  absoluteArtwork: string,
+  gameId: string,
+  slot: string,
+): Promise<boolean> {
   const spec = thumbSpec(slot);
-  const relative = thumbRelativePath(gameId, slot);
-  if (!spec || !relative) return false;
-  const destination = path.join(app.getPath("userData"), relative);
+  if (!spec) return false;
 
-  if (isAnimatedImageFile(absoluteArtwork)) {
-    try {
-      if (
-        fs.existsSync(destination) &&
-        fs.statSync(destination).size === fs.statSync(absoluteArtwork).size
-      ) {
-        return false;
-      }
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      const temp = `${destination}.${process.pid}.tmp`;
-      fs.copyFileSync(absoluteArtwork, temp);
-      fs.renameSync(temp, destination);
-      return true;
-    } catch (error) {
-      console.warn(`[metadata] animated thumbnail failed for ${gameId}/${slot}:`, error);
-      return false;
-    }
+  const safeSlot = safeArtworkComponent(slot);
+  const directory = thumbDirectory(gameId);
+  const sourceExt = path.extname(absoluteArtwork);
+  const derivativeExt = artworkThumbExtension(sourceExt);
+  const fileName = artworkThumbFileName(safeSlot, sourceExt);
+  // Unsupported formats (ICO/AVIF, …) deliberately get no derivative; the
+  // renderer URL helper returns null for the same set.
+  if (!derivativeExt || !fileName) return false;
+  const destination = path.join(directory, fileName);
+  const metaPath = path.join(directory, artworkThumbMetaFileName(safeSlot));
+
+  let sourceStat: fs.Stats;
+  try {
+    sourceStat = await fsp.stat(absoluteArtwork);
+  } catch {
+    return false;
+  }
+  if (!sourceStat.isFile()) return false;
+  const sourceMtimeMs = Math.trunc(sourceStat.mtimeMs);
+
+  const meta = await readThumbMeta(metaPath);
+  if (
+    meta &&
+    meta.file === fileName &&
+    meta.sourceSize === sourceStat.size &&
+    meta.sourceMtimeMs === sourceMtimeMs &&
+    (await fileExists(destination))
+  ) {
+    return false;
   }
 
-  if (fs.existsSync(destination)) return false;
+  const copyVerbatim =
+    derivativeExt === "gif" || derivativeExt === "webp" || isAnimatedImageFile(absoluteArtwork);
+
   try {
-    const image = nativeImage.createFromPath(absoluteArtwork);
-    if (image.isEmpty()) return false;
-    const size = image.getSize();
-    if (size.width <= 0 || size.height <= 0) return false;
-    const scale = Math.min(1, spec.width / size.width, spec.height / size.height);
-    const resized =
-      scale < 1
-        ? image.resize({
-            width: Math.max(1, Math.round(size.width * scale)),
-            height: Math.max(1, Math.round(size.height * scale)),
-            quality: "good",
-          })
-        : image;
-    const bytes = resized.toPNG();
-    if (!bytes.length) return false;
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    const temp = `${destination}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, bytes);
-    fs.renameSync(temp, destination);
+    if (copyVerbatim) {
+      // Real GIF/WebP/APNG bytes, under the matching extension.
+      await copyFileAtomic(absoluteArtwork, destination);
+    } else {
+      const image = nativeImage.createFromPath(absoluteArtwork);
+      if (image.isEmpty()) return false;
+      const size = image.getSize();
+      if (size.width <= 0 || size.height <= 0) return false;
+      const scale = Math.min(1, spec.width / size.width, spec.height / size.height);
+      const resized =
+        scale < 1
+          ? image.resize({
+              width: Math.max(1, Math.round(size.width * scale)),
+              height: Math.max(1, Math.round(size.height * scale)),
+              quality: "good",
+            })
+          : image;
+      const bytes = resized.toPNG();
+      if (!bytes.length) return false;
+      await writeFileAtomic(destination, bytes);
+    }
+
+    await removeStaleThumbSiblings(directory, safeSlot, fileName);
+    await writeFileAtomic(
+      metaPath,
+      JSON.stringify({ sourceSize: sourceStat.size, sourceMtimeMs, file: fileName }),
+    );
     return true;
   } catch (error) {
     console.warn(`[metadata] thumbnail failed for ${gameId}/${slot}:`, error);
@@ -171,21 +264,32 @@ function writeThumbnail(absoluteArtwork: string, gameId: string, slot: string): 
   }
 }
 
-function writeBytes(destination: string, bytes: Buffer): void {
-  fs.mkdirSync(path.dirname(destination), { recursive: true });
-  const temp = `${destination}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, bytes);
-  fs.renameSync(temp, destination);
+/**
+ * Queue thumbnail generation for one artwork file. Callers get `true` when a
+ * derivative was (re)written and `false` when it was already current or could
+ * not be produced; a failed derivative never rejects the artwork write.
+ */
+export function ensureArtworkThumbnail(
+  absoluteArtwork: string,
+  gameId: string,
+  slot: string,
+): Promise<boolean> {
+  return runImageDecode(() => generateThumbnail(absoluteArtwork, gameId, slot));
 }
 
-/** Store downloaded bytes at the canonical slot path and return the relative path. */
-function storeBytes(gameId: string, slot: string, bytes: Buffer, extension: string): string {
+/** Store bytes at the canonical slot path and return the relative path. */
+async function storeBytes(
+  gameId: string,
+  slot: string,
+  bytes: Buffer,
+  extension: string,
+): Promise<string> {
   const safeGame = safeArtworkComponent(gameId);
   const safeSlot = safeArtworkComponent(slot);
   const relative = `artwork/${safeGame}/${safeSlot}.${extension}`;
   const absolute = path.join(app.getPath("userData"), relative);
-  writeBytes(absolute, bytes);
-  writeThumbnail(absolute, gameId, slot);
+  await writeFileAtomic(absolute, bytes);
+  await ensureArtworkThumbnail(absolute, gameId, slot);
   return relative;
 }
 
@@ -226,18 +330,38 @@ export async function downloadArtwork(
   }
 }
 
-/** `store_artwork_file` - copy a user-picked local image into the store. */
-export function storeArtworkFile(
+const STORED_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "ico", "jfif", "avif"]);
+
+function storedExtensionFor(filePath: string): string {
+  const extension = path.extname(filePath).replace(/^\./, "").toLowerCase();
+  if (!STORED_IMAGE_EXTENSIONS.has(extension)) return "jpg";
+  return extension === "jpeg" ? "jpg" : extension;
+}
+
+/**
+ * `store_artwork_file` - copy a user-picked local image into the store.
+ *
+ * The file is read and written asynchronously inside a bounded write queue
+ * (see `commands/metadata.ts`); the only synchronous step left is the
+ * one-image decode in the shared derivative queue. The 32 MiB cap matches
+ * `download_artwork`.
+ */
+export async function storeArtworkFile(
   gameId: string,
   slot: string,
   filePath: string,
-): string | null {
+): Promise<string | null> {
+  if (!gameId || !slot || !filePath) return null;
+  if (!VALID_ARTWORK_SLOTS.has(slot)) {
+    throw new Error(
+      `Unknown artwork slot "${slot}" — expected one of ${[...VALID_ARTWORK_SLOTS].join(", ")}.`,
+    );
+  }
   try {
-    const stats = fs.statSync(filePath);
+    const stats = await fsp.stat(filePath);
     if (!stats.isFile() || stats.size > MAX_IMAGE_BYTES) return null;
-    const bytes = fs.readFileSync(filePath);
-    const extension = path.extname(filePath).replace(/^\./, "").toLowerCase() || "jpg";
-    return storeBytes(gameId, slot, bytes, extension === "jpeg" ? "jpg" : extension);
+    const bytes = await fsp.readFile(filePath);
+    return await storeBytes(gameId, slot, bytes, storedExtensionFor(filePath));
   } catch {
     return null;
   }
@@ -348,8 +472,9 @@ function resolveArtworkFileKey(
 /**
  * Every artwork file currently stored for one game.
  *
- * Generated `_thumb.webp` siblings are hidden by default: they are a cache, not
- * a user choice, and deleting the full-size file removes its thumbnail with it.
+ * Generated derivatives (`_thumb.<ext>`) and their metadata sidecars are hidden
+ * by default: they are a cache, not a user choice, and deleting the full-size
+ * file removes them with it.
  */
 export async function listGameArtwork(gameId: string): Promise<GameArtworkFile[]> {
   const safeGame = safeArtworkComponent(gameId);
@@ -361,7 +486,7 @@ export async function listGameArtwork(gameId: string): Promise<GameArtworkFile[]
     const entries = await fsp.readdir(gameDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (!entry.isFile() || !ARTWORK_IMAGE_EXT.test(entry.name)) continue;
-      if (/_thumb\.webp$/i.test(entry.name)) continue;
+      if (isGeneratedArtworkFile(entry.name)) continue;
       const absolute = path.join(gameDir, entry.name);
       let stat: fs.Stats;
       try {
@@ -393,7 +518,8 @@ export async function listGameArtwork(gameId: string): Promise<GameArtworkFile[]
  *
  * The relative path is anchored to this game's artwork folder, so a stale
  * renderer list cannot remove another game's file. Deleting a full-size image
- * also removes its generated `_thumb.webp` sibling.
+ * also removes every generated sibling (current `_thumb.<ext>`, its metadata
+ * sidecar, and a legacy `_thumb.webp`).
  */
 export async function deleteGameArtwork(
   gameId: string,
@@ -446,10 +572,18 @@ export async function deleteGameArtwork(
     }
   };
   await remove(absolute);
-  if (!/_thumb\.webp$/i.test(fileName)) {
-    await remove(
-      path.join(path.dirname(absolute), `${fileName.replace(/\.[^.]+$/, "")}_thumb.webp`),
-    );
+
+  // Remove the derivative for the file's stem, including legacy naming and
+  // the metadata sidecar. A generated file itself has no source, so only
+  // explicit user files trigger sibling cleanup.
+  if (!isGeneratedArtworkFile(fileName)) {
+    const directory = path.dirname(absolute);
+    const prefix = artworkThumbPrefix(fileName.replace(/\.[^.]+$/, ""));
+    const entries = await fsp.readdir(directory, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.startsWith(prefix)) continue;
+      await remove(path.join(directory, entry.name));
+    }
   }
 
   return { deleted, freedBytes, clearedSlots: [...cleared] };
@@ -478,15 +612,12 @@ export async function ensureArtworkThumbnails(): Promise<number> {
       if (!file.isFile()) continue;
       const match = file.name.match(/^(cover|banner|hero)\.([a-z0-9]+)$/i);
       if (!match) continue;
-      if (writeThumbnail(path.join(gameDir, file.name), game.name, match[1].toLowerCase())) {
+      if (await ensureArtworkThumbnail(path.join(gameDir, file.name), game.name, match[1].toLowerCase())) {
         written += 1;
       }
-      // `nativeImage` decoding/encoding is synchronous and a large cover can
-      // take a visible beat. Yield after *every* file (not every eighth) so
-      // the main process keeps answering IPC and painting while a fresh
-      // library backfills; the total work is unchanged, but it is sliced into
-      // single-image tasks instead of bursts of eight.
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Thumbnail work is serialised on the shared image-decode queue; yielding
+      // between files additionally lets IPC, timers and painting run.
+      await yieldToEventLoop();
     }
   }
   return written;

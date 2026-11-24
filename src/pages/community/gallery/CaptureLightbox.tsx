@@ -40,7 +40,7 @@ function LightboxMedia({ media }: { media: MediaFile }) {
   return isVideo ? (
     <video
       key={media.path}
-      src={src}
+      src={src ?? undefined}
       controls
       autoPlay
       className="gallery-lightbox__video"
@@ -49,7 +49,7 @@ function LightboxMedia({ media }: { media: MediaFile }) {
   ) : (
     <img
       key={media.path}
-      src={src}
+      src={src ?? undefined}
       alt=""
       className="gallery-lightbox__image"
       decoding="async"
@@ -67,7 +67,11 @@ function CarouselThumb({
   active: boolean;
   onClick: () => void;
 }) {
-  const { src, failed, handleError } = useMediaFallbackSrc(media.path);
+  // The filmstrip only needs a small tile; the active stage above keeps the
+  // original resolution.
+  const { src, failed, handleError } = useMediaFallbackSrc(media.path, {
+    thumbnail: true,
+  });
   const isVideo = isVideoPath(media.path);
   const name = fileName(media.path);
 
@@ -82,7 +86,7 @@ function CarouselThumb({
       {!failed ? (
         isVideo ? (
           <video
-            src={src}
+            src={src ?? undefined}
             muted
             preload="metadata"
             onError={handleError}
@@ -94,7 +98,13 @@ function CarouselThumb({
             }}
           />
         ) : (
-          <img src={src} alt="" loading="lazy" decoding="async" onError={handleError} />
+          <img
+            src={src ?? undefined}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={handleError}
+          />
         )
       ) : (
         <span className="gallery-lightbox__thumb-fallback">▶</span>

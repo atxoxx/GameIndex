@@ -13,6 +13,11 @@ import path from "node:path";
 
 import { userDataPath } from "../../lib/paths";
 import { listGames } from "../../state/libraryStore";
+import {
+  artworkThumbPrefix,
+  generatedArtworkSourceStem,
+  isGeneratedArtworkFile,
+} from "./artworkFiles";
 import type { Game } from "../../../../src/types/game";
 
 const ARTWORK_DIR = "artwork";
@@ -123,12 +128,29 @@ export async function scanArtwork(
       continue;
     }
     const dirKnown = referenced.has(dir.name.toLowerCase());
+    // Source stems present in this game folder. A generated sibling whose
+    // source is still here is a live cache entry; once the source disappears
+    // the derivative is orphan waste and must be reclaimable.
+    const sourceStems = new Set(
+      files
+        .filter((entry) => entry.isFile() && !isGeneratedArtworkFile(entry.name))
+        .map((entry) => entry.name.replace(/\.[^.]+$/, "").toLowerCase()),
+    );
+
     for (const file of files) {
       visited += 1;
       if (visited % 200 === 0) await new Promise((resolve) => setImmediate(resolve));
       if (!file.isFile()) continue;
+
+      const generatedStem = isGeneratedArtworkFile(file.name)
+        ? generatedArtworkSourceStem(file.name)
+        : null;
+      if (generatedStem && sourceStems.has(generatedStem.toLowerCase())) continue;
+
       const relativePath = `${ARTWORK_DIR}/${dir.name}/${file.name}`;
-      if (isArtworkReferenced(relativePath, referenced)) continue;
+      // Generated files are never referenced by a game column; only user files
+      // participate in the reference check.
+      if (!generatedStem && isArtworkReferenced(relativePath, referenced)) continue;
       const full = path.join(dirPath, file.name);
       let sizeBytes = 0;
       let modifiedAt: number | undefined;
@@ -143,7 +165,7 @@ export async function scanArtwork(
       out.push({
         relativePath,
         gameId: dir.name,
-        slot: dot > 0 ? file.name.slice(0, dot) : file.name,
+        slot: generatedStem ?? (dot > 0 ? file.name.slice(0, dot) : file.name),
         sizeBytes,
         reason: dirKnown ? "unreferencedSlot" : "unreferencedGame",
         modifiedAt,
@@ -196,6 +218,26 @@ export async function deleteOrphanedArtwork(relativePaths: string[]): Promise<nu
       if (!stat.isFile()) continue;
       await fsp.unlink(full);
       freed += stat.size;
+      // Remove the generated siblings of a deleted source. Generated files
+      // themselves are filtered out of the scan, so this is where they go.
+      const fileName = path.basename(full);
+      if (!isGeneratedArtworkFile(fileName)) {
+        const directory = path.dirname(full);
+        const prefix = artworkThumbPrefix(fileName.replace(/\.[^.]+$/, ""));
+        const entries = await fsp.readdir(directory, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries) {
+          if (!entry.isFile() || !entry.name.startsWith(prefix)) continue;
+          const sibling = path.join(directory, entry.name);
+          try {
+            const siblingStat = await fsp.stat(sibling);
+            if (!siblingStat.isFile()) continue;
+            await fsp.unlink(sibling);
+            freed += siblingStat.size;
+          } catch {
+            /* already gone or locked */
+          }
+        }
+      }
       await pruneEmptyFolder(path.dirname(full), rootResolved);
     } catch {
       /* file already gone or locked — report only what was actually freed */

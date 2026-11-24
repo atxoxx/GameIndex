@@ -116,19 +116,58 @@ describe("safeArtworkUrl", () => {
 });
 
 describe("thumbVariantUrl", () => {
-  it("rewrites a local grid cover to its _thumb.webp sibling", () => {
+  it("rewrites a local grid cover to its honest PNG derivative", () => {
     expect(thumbVariantUrl("asset://localhost/artwork/g1/cover.png")).toBe(
-      "giasset://local/artwork/g1/cover_thumb.webp"
+      "giasset://local/artwork/g1/cover_thumb.png"
     );
     expect(thumbVariantUrl("http://asset.localhost/artwork/g1/banner.jpg")).toBe(
-      "giasset://local/artwork/g1/banner_thumb.webp"
+      "giasset://local/artwork/g1/banner_thumb.png"
+    );
+    expect(thumbVariantUrl("giasset://local/artwork/g1/hero.jpeg")).toBe(
+      "giasset://local/artwork/g1/hero_thumb.png"
+    );
+  });
+
+  it("keeps the source format for GIF/WebP derivatives, which are real bytes", () => {
+    expect(thumbVariantUrl("giasset://local/artwork/g1/cover.gif")).toBe(
+      "giasset://local/artwork/g1/cover_thumb.gif"
+    );
+    expect(thumbVariantUrl("giasset://local/artwork/g1/hero.webp")).toBe(
+      "giasset://local/artwork/g1/hero_thumb.webp"
     );
   });
 
   it("handles percent-encoded Windows separators from convertFileSrc", () => {
     const url = "asset://localhost/" + encodeURIComponent("C:\\app\\artwork\\g1\\cover.jpg");
     expect(thumbVariantUrl(url)).toBe(
-      "giasset://local/" + encodeURIComponent("C:\\app\\artwork\\g1\\") + "cover_thumb.webp"
+      "giasset://local/" + encodeURIComponent("C:\\app\\artwork\\g1\\") + "cover_thumb.png"
+    );
+    // Encoded separators are matched case-insensitively and after the last one.
+    const lower = "giasset://local/" + encodeURIComponent("C:\\app\\artwork\\g1\\cover.jpg").replace(/%5C/g, "%5c");
+    expect(thumbVariantUrl(lower)).toBe(
+      "giasset://local/" + encodeURIComponent("C:\\app\\artwork\\g1\\").replace(/%5C/g, "%5c") + "cover_thumb.png"
+    );
+  });
+
+  it("parses only the pathname and preserves cache-busting query/hash", () => {
+    expect(
+      thumbVariantUrl("giasset://local/artwork/g1/cover.png?t=1700000000")
+    ).toBe("giasset://local/artwork/g1/cover_thumb.png?t=1700000000");
+    expect(thumbVariantUrl("giasset://local/artwork/g1/cover.png#frag")).toBe(
+      "giasset://local/artwork/g1/cover_thumb.png#frag"
+    );
+    expect(
+      thumbVariantUrl("giasset://local/artwork/g1/cover.png?v=2#card")
+    ).toBe("giasset://local/artwork/g1/cover_thumb.png?v=2#card");
+    // A separator inside the query string must not be mistaken for the
+    // artwork path's last separator.
+    expect(
+      thumbVariantUrl("giasset://local/artwork/g1/cover.png?next=/other/file.jpg")
+    ).toBe("giasset://local/artwork/g1/cover_thumb.png?next=/other/file.jpg");
+    // Encoded Windows separators plus a query string.
+    const encoded = "giasset://local/" + encodeURIComponent("C:\\app\\artwork\\g1\\cover.png");
+    expect(thumbVariantUrl(`${encoded}?t=42`)).toBe(
+      "giasset://local/" + encodeURIComponent("C:\\app\\artwork\\g1\\") + "cover_thumb.png?t=42"
     );
   });
 
@@ -147,13 +186,26 @@ describe("thumbVariantUrl", () => {
     ).toBe(
       "https://cdn.akamai.steamstatic.com/steam/apps/1245620/library_600x900.jpg"
     );
+    expect(
+      thumbVariantUrl(
+        "https://cdn.akamai.steamstatic.com/steam/apps/1245620/library_600x900_2x.jpg?t=1#p"
+      )
+    ).toBe(
+      "https://cdn.akamai.steamstatic.com/steam/apps/1245620/library_600x900.jpg?t=1#p"
+    );
   });
 
   it("returns null for remote, non-grid, or empty URLs", () => {
     expect(thumbVariantUrl("https://cdn.example.com/cover.jpg")).toBeNull();
     expect(thumbVariantUrl("asset://localhost/artwork/g1/logo.png")).toBeNull();
+    expect(thumbVariantUrl("asset://localhost/artwork/g1/cover_thumb.webp")).toBeNull();
     expect(thumbVariantUrl(undefined)).toBeNull();
     expect(thumbVariantUrl(null)).toBeNull();
+  });
+
+  it("does not request a derivative for formats nativeImage cannot decode", () => {
+    expect(thumbVariantUrl("asset://localhost/artwork/g1/cover.ico")).toBeNull();
+    expect(thumbVariantUrl("asset://localhost/artwork/g1/cover.avif")).toBeNull();
   });
 });
 

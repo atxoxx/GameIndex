@@ -1,4 +1,10 @@
-import { loadCustomFolders, loadScreenshotCache } from "../statsStorage";
+import {
+  loadCustomFolders,
+  loadRecentCaptures,
+  loadScreenshotCache,
+  saveRecentCaptures,
+  selectRecentCaptures,
+} from "../statsStorage";
 import type { MediaFile } from "../statsTypes";
 
 export const VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "mkv"];
@@ -45,15 +51,17 @@ export function formatCaptureDate(modifiedAt: number, locale?: string): string {
 
 /**
  * Newest captures known from the last scan, across every detected folder.
- * Used by the Overview digest, which must stay cheap — it reads the cache
- * instead of walking the filesystem again.
+ * Overview reads the persisted eight-item projection. Profiles from before
+ * that projection pay for one full-cache migration, then stay lightweight.
  */
 export function readRecentCaptures(limit: number): MediaFile[] {
+  const cached = loadRecentCaptures();
+  if (cached) return cached.slice(0, Math.max(0, limit));
+
   const all: MediaFile[] = [];
   for (const group of loadScreenshotCache()) all.push(...group.screenshots);
   for (const folder of loadCustomFolders()) all.push(...folder.media);
-  return all
-    .slice()
-    .sort((a, b) => b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path))
-    .slice(0, limit);
+  const recent = selectRecentCaptures(all);
+  saveRecentCaptures(recent);
+  return recent.slice(0, Math.max(0, limit));
 }

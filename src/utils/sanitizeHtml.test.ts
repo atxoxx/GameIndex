@@ -47,6 +47,19 @@ describe("sanitizeRichHtml", () => {
     expect(sanitizeRichHtml("<img />")).toBe("");
   });
 
+  it("adds trusted lazy loading and async decoding to every rich-text image", () => {
+    const clean = sanitizeRichHtml(
+      '<p><img src="https://cdn.example.com/a.png" alt="shot" loading="eager" decoding="sync"></p>',
+    );
+    expect(clean).toBe(
+      '<p><img src="https://cdn.example.com/a.png" alt="shot" loading="lazy" decoding="async"></p>',
+    );
+    // Caller-supplied loading/decoding values are stripped and replaced, so a
+    // feed cannot force eager decoding of every inline screenshot.
+    expect(clean).not.toContain('loading="eager"');
+    expect(clean).not.toContain('decoding="sync"');
+  });
+
   it("never throws on malformed input and escapes stray angle brackets", () => {
     expect(() => sanitizeRichHtml("<p><b>unclosed <a href='x'>")).not.toThrow();
     expect(() => sanitizeRichHtml("<<<>>>")).not.toThrow();

@@ -150,6 +150,8 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
           persistImageSlot(key, assetUrl);
           setArtworkFilesVersion((value) => value + 1);
           artworkSavedToast(key);
+        } else {
+          showToast(t("editExtras.failedToLoadImage"), "error");
         }
       }
     } catch (err) {

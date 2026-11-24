@@ -203,7 +203,17 @@ function HomeHeroBase({ games, onOpenGame }: HomeHeroProps) {
   }, [activeGame?.id, steamAppId]);
 
   const animatedMediaEnabled = useAnimatedMediaEnabled();
-  usePrefetchImage(animatedMediaEnabled ? sgdb?.heroAnimatedUrl : null);
+  const reduceMotion = useMemo(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    []
+  );
+  // Only warm an animated hero that can actually play, and only while the
+  // spotlight is on screen. The prefetch hook releases queued work on cleanup.
+  usePrefetchImage(
+    animatedMediaEnabled && !reduceMotion && heroInView ? sgdb?.heroAnimatedUrl : null
+  );
 
   // An animated WebP hero decodes frames for as long as it is mounted, so the
   // user's "animated media" setting (and reduced motion) must win.

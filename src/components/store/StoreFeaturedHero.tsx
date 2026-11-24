@@ -21,6 +21,7 @@ import {
 import { resolveSteamAppId } from "../../hooks/useGameCardArt";
 import { formatDate, formatNumber } from "../../utils/localeFormat";
 import { useStoreCardHover, isStoreScrolling } from "./storeCardHover";
+import { fetchHotSpotlightGames } from "./storeSpotlight";
 import { Button } from "../ui/Button";
 import { SubTabs } from "../ui/SubTabs";
 
@@ -134,6 +135,7 @@ export default function StoreFeaturedHero({
     }
 
     const currentReq = ++reqRef.current;
+    let cancelled = false;
     setLoading(true);
 
     const loadCategoryGames = async () => {
@@ -141,10 +143,13 @@ export default function StoreFeaturedHero({
         let results: StoreGameSummary[] = [];
 
         try {
-          results = await invoke<StoreGameSummary[]>("fetch_spotlight_games", {
-            category: tab,
-            limit: HERO_LIMIT,
-          });
+          results =
+            tab === "hot"
+              ? await fetchHotSpotlightGames(HERO_LIMIT)
+              : await invoke<StoreGameSummary[]>("fetch_spotlight_games", {
+                  category: tab,
+                  limit: HERO_LIMIT,
+                });
         } catch (fetchErr) {
           console.warn("fetch_spotlight_games failed, attempting fallback:", fetchErr);
         }
@@ -174,7 +179,7 @@ export default function StoreFeaturedHero({
           });
         }
 
-        if (currentReq === reqRef.current) {
+        if (!cancelled && currentReq === reqRef.current) {
           cacheRef.current[tab] = results;
           setGames(results || []);
           setCurrentIndex(0);
@@ -188,7 +193,7 @@ export default function StoreFeaturedHero({
             offset: 0,
             limit: HERO_LIMIT,
           });
-          if (currentReq === reqRef.current) {
+          if (!cancelled && currentReq === reqRef.current) {
             cacheRef.current[tab] = fallback;
             setGames(fallback || []);
             setCurrentIndex(0);
@@ -198,13 +203,17 @@ export default function StoreFeaturedHero({
         } catch {
           // Both failed
         }
-        if (currentReq === reqRef.current) {
+        if (!cancelled && currentReq === reqRef.current) {
           setLoading(false);
         }
       }
     };
 
     loadCategoryGames();
+    return () => {
+      cancelled = true;
+      reqRef.current += 1;
+    };
   }, [tab]);
 
   const handleNext = useCallback(() => {
@@ -421,9 +430,11 @@ export default function StoreFeaturedHero({
   const steamAppIdNum = steamAppId ? parseInt(steamAppId, 10) : null;
   const sgdb = useSteamGridArt(steamAppIdNum);
   // Animated hero/grid WebPs decode a frame forever while mounted; only warm
-  // them when the user has animated media enabled.
-  usePrefetchImage(animatedMediaEnabled ? sgdb?.gridAnimatedUrl : null);
-  usePrefetchImage(animatedMediaEnabled ? sgdb?.heroAnimatedUrl : null);
+  // them when the user has animated media enabled, motion is allowed, and the
+  // spotlight is on screen.
+  const warmAnimated = animatedMediaEnabled && !reduceMotion && isInView;
+  usePrefetchImage(warmAnimated ? sgdb?.gridAnimatedUrl : null);
+  usePrefetchImage(warmAnimated ? sgdb?.heroAnimatedUrl : null);
   const steamCdnHero = steamAppId
     ? `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamAppId}/library_hero.jpg`
     : null;

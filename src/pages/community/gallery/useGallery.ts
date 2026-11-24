@@ -7,9 +7,11 @@ import {
   loadFavorites,
   loadManualFolder,
   loadScreenshotCache,
+  saveCaptureCounts,
   saveCustomFolders,
   saveFavorites,
   saveManualFolder,
+  saveRecentCaptures,
   saveScreenshotCache,
 } from "../statsStorage";
 import { rangeCutoffMs } from "../statsCalculations";
@@ -73,10 +75,18 @@ export function useGallery(
     gamesRef.current = games;
   }, [games]);
 
-  const [groups, setGroups] = useState<ScreenshotGroup[]>([]);
-  const [customFolders, setCustomFolders] = useState<CustomFolder[]>([]);
+  // Gallery is the only surface that parses the full media caches. Hydrate
+  // synchronously so cached albums are present on its very first paint.
+  const [groups, setGroups] = useState<ScreenshotGroup[]>(() =>
+    loadScreenshotCache().filter((group) => !group.key.startsWith("manual-"))
+  );
+  const [customFolders, setCustomFolders] = useState<CustomFolder[]>(() =>
+    loadCustomFolders()
+  );
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
-  const [isDetecting, setIsDetecting] = useState(false);
+  const [isDetecting, setIsDetecting] = useState(
+    () => Date.now() - lastDetectAt >= DETECT_COOLDOWN_MS
+  );
   const [isScanning, setIsScanning] = useState(false);
   const [isAddFolderOpen, setIsAddFolderOpen] = useState(false);
 
@@ -156,13 +166,20 @@ export function useGallery(
     [showToast, t]
   );
 
-  // Re-hydrate from the cache, migrate the legacy single folder, then refresh
-  // in the background without blocking the first paint.
+  // Migrate the legacy single folder, persist lightweight counts for the
+  // profile badge, then refresh saved folders without blocking first paint.
   useEffect(() => {
-    const cached = loadScreenshotCache().filter((group) => !group.key.startsWith("manual-"));
-    if (cached.length > 0) setGroups(cached);
+    let cancelled = false;
+    saveCaptureCounts({
+      screenshots: groups.reduce((sum, group) => sum + group.screenshots.length, 0),
+      customFolders: customFolders.reduce((sum, folder) => sum + folder.media.length, 0),
+    });
+    saveRecentCaptures([
+      ...groups.flatMap((group) => group.screenshots),
+      ...customFolders.flatMap((folder) => folder.media),
+    ]);
 
-    const savedCustom = loadCustomFolders();
+    const savedCustom = customFolders;
     const legacyFolder = loadManualFolder();
     if (savedCustom.length === 0 && legacyFolder) {
       const migrated: CustomFolder = {
@@ -176,6 +193,7 @@ export function useGallery(
       saveManualFolder(null);
       invoke<MediaFile[]>("list_media_files", { folderPath: legacyFolder })
         .then((media) => {
+          if (cancelled) return;
           setCustomFolders((previous) => {
             const next = previous.map((folder) =>
               folder.id === migrated.id ? { ...folder, media } : folder
@@ -186,7 +204,6 @@ export function useGallery(
         })
         .catch(() => {});
     } else if (savedCustom.length > 0) {
-      setCustomFolders(savedCustom);
       // Refresh saved folders in the background: captures may be new and
       // older cache entries carry no timestamp until rescanned.
       void Promise.all(
@@ -196,7 +213,7 @@ export function useGallery(
           )
         )
       ).then((results) => {
-        if (results.every((media) => media === null)) return;
+        if (cancelled || results.every((media) => media === null)) return;
         setCustomFolders((previous) => {
           const next = previous.map((folder) => {
             const index = savedCustom.findIndex((entry) => entry.id === folder.id);
@@ -209,6 +226,9 @@ export function useGallery(
       });
     }
 
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -211,13 +211,18 @@ export interface ResolvedCaptureFile {
   absolutePath: string;
   extension: string;
   sizeBytes: number;
+  /** Source mtime in milliseconds, used to key read-only cache derivatives. */
+  modifiedAtMs: number;
 }
 
 /**
- * Resolve a file the Gallery asked to delete. Rejects directories, unknown
- * extensions and paths outside every scanned/configured capture root.
+ * Shared validation for a file inside a known/configured capture root.
+ *
+ * Read-only consumers (thumbnail derivatives) and destructive consumers
+ * (`delete_media_file`) use the same root/realpath/extension checks; only the
+ * destructive caller is allowed to request video extensions and proceed.
  */
-export function resolveCaptureFile(filePath: string): ResolvedCaptureFile {
+function resolveKnownMediaFile(filePath: string, includeVideo: boolean): ResolvedCaptureFile {
   const raw = filePath?.trim();
   if (!raw) throw new Error("A capture file path is required.");
   if (raw.includes("\0")) throw new Error("Invalid capture path.");
@@ -234,14 +239,38 @@ export function resolveCaptureFile(filePath: string): ResolvedCaptureFile {
   }
   if (!stat.isFile()) throw new Error("That path is not a file.");
   const extension = path.extname(absolute).replace(/^\./, "").toLowerCase();
-  if (!isCaptureExtension(extension, true)) {
-    throw new Error("Not a capture file — only images and clips can be deleted.");
+  if (!isCaptureExtension(extension, includeVideo)) {
+    throw new Error(
+      includeVideo
+        ? "Not a capture file — only images and clips can be deleted."
+        : "Not a capture image.",
+    );
   }
   const roots = knownMediaRoots();
   if (!roots.some((root) => isInsideRoot(absolute, root))) {
     throw new Error(
-      "Refusing to delete a file outside the configured capture folders — rescan the folder first.",
+      includeVideo
+        ? "Refusing to delete a file outside the configured capture folders — rescan the folder first."
+        : "Refusing to read a file outside the configured capture folders — rescan the folder first.",
     );
   }
-  return { absolutePath: absolute, extension, sizeBytes: stat.size };
+  return { absolutePath: absolute, extension, sizeBytes: stat.size, modifiedAtMs: stat.mtimeMs };
+}
+
+/** Resolve a file the Gallery asked to delete (images and video clips). */
+export function resolveCaptureFile(filePath: string): ResolvedCaptureFile {
+  return resolveKnownMediaFile(filePath, true);
+}
+
+/**
+ * Resolve a read-only image capture for a cache derivative. Returns `null`
+ * instead of throwing so the renderer simply keeps the original fallback for
+ * unknown, outside-root, missing or video paths.
+ */
+export function resolveThumbnailSource(filePath: string): ResolvedCaptureFile | null {
+  try {
+    return resolveKnownMediaFile(filePath, false);
+  } catch {
+    return null;
+  }
 }

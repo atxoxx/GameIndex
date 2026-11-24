@@ -26,6 +26,7 @@ import {
   resolveCaptureFile,
   type MediaFileRef,
 } from "./paths";
+import { removeCaptureThumbnails } from "./captureThumbs";
 
 const MAX_LISTED_FILES = 20_000;
 const MAX_STEAM_APP_FOLDERS = 5_000;
@@ -97,7 +98,7 @@ export async function listMediaFiles(folderPath: string): Promise<MediaFileRef[]
 }
 
 /** `delete_media_file` — permanently remove one scanned capture. */
-export function deleteMediaFile(filePath: string): null {
+export async function deleteMediaFile(filePath: string): Promise<null> {
   const file = resolveCaptureFile(filePath);
   try {
     fs.rmSync(file.absolutePath, { force: true });
@@ -105,6 +106,9 @@ export function deleteMediaFile(filePath: string): null {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Failed to delete capture — ${message}`);
   }
+  // The derivative is only a cache, but removing it immediately keeps a
+  // deleted capture from occupying the cache budget until the next prune.
+  await removeCaptureThumbnails(file.absolutePath);
   return null;
 }
 

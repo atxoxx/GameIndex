@@ -44,6 +44,8 @@ export function SteamGridDbProvider({ children }: { children: ReactNode }) {
 
 const prefetchCache = new Set<string>();
 const prefetchQueue: string[] = [];
+/** URLs currently wanted by at least one mounted surface. */
+const prefetchWanted = new Map<string, number>();
 let prefetchActive = 0;
 const MAX_CONCURRENT_PREFETCH = 1;
 const MAX_PREFETCH_CACHE = 12;
@@ -55,6 +57,9 @@ const MAX_PREFETCH_QUEUE = 16;
 function processPrefetchQueue() {
   while (prefetchActive < MAX_CONCURRENT_PREFETCH && prefetchQueue.length > 0) {
     const url = prefetchQueue.shift()!;
+    // The surface that requested this may have navigated/changed slide while
+    // the idle callback was pending; drop work nobody wants any more.
+    if (!prefetchWanted.has(url)) continue;
     if (prefetchCache.has(url)) continue;
     prefetchCache.add(url);
     prefetchActive++;
@@ -62,7 +67,8 @@ function processPrefetchQueue() {
     img.decoding = "async";
     img.src = url;
     const finish = (success: boolean) => {
-      if (!success) prefetchCache.delete(url);
+      // A URL released while loading should be re-fetchable if it comes back.
+      if (!success || !prefetchWanted.has(url)) prefetchCache.delete(url);
       img.onload = null;
       img.onerror = null;
       prefetchActive--;
@@ -94,14 +100,63 @@ function schedulePrefetch(url: string) {
   }
 }
 
+/** Reference-counted: a URL stays queued only while some surface wants it. */
+function retainPrefetch(url: string): void {
+  const count = prefetchWanted.get(url) ?? 0;
+  prefetchWanted.set(url, count + 1);
+  if (count === 0) schedulePrefetch(url);
+}
+
+function releasePrefetch(url: string): void {
+  const count = prefetchWanted.get(url) ?? 0;
+  if (count <= 1) {
+    prefetchWanted.delete(url);
+    // Not started yet: cancel the queued work outright. An already-running
+    // single image is left to settle (its slot is bounded), and its cache
+    // entry is dropped when it finishes so it can be requested again. A
+    // completed load keeps its cache entry, so rotating back still paints
+    // without a re-download.
+    const index = prefetchQueue.indexOf(url);
+    if (index >= 0) {
+      prefetchQueue.splice(index, 1);
+      prefetchCache.delete(url);
+    }
+    return;
+  }
+  prefetchWanted.set(url, count - 1);
+}
+
 /**
  * Warm a small number of animated assets during idle time. The animated image
  * is still mounted by the card only while hovered, keeping decoded frame
- * buffers out of memory for the rest of the grid.
+ * buffers out of memory for the rest of the grid. Changing/unmounting the
+ * consumer releases the URL, which cancels queued work that has not started.
  */
 export function usePrefetchImage(url: string | null | undefined): void {
   useEffect(() => {
     if (!url) return;
-    schedulePrefetch(url);
+    retainPrefetch(url);
+    return () => releasePrefetch(url);
   }, [url]);
+}
+
+/** Test-only snapshot of the module-level prefetch state. */
+export function __prefetchStateForTests(): {
+  queue: string[];
+  cache: string[];
+  wanted: string[];
+} {
+  return {
+    queue: [...prefetchQueue],
+    cache: [...prefetchCache],
+    wanted: [...prefetchWanted.keys()],
+  };
+}
+
+/** Test-only reset so a queued URL cannot leak between tests. */
+export function __resetPrefetchForTests(): void {
+  prefetchCache.clear();
+  prefetchQueue.length = 0;
+  prefetchWanted.clear();
+  prefetchActive = 0;
 }

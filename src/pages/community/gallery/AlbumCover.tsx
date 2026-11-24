@@ -17,7 +17,9 @@ interface AlbumCoverProps {
 
 /** Capture-image or paused-video-frame fallback for albums without artwork. */
 function CaptureCover({ media, isCustom }: { media: MediaFile; isCustom: boolean }) {
-  const { src, failed, handleError } = useMediaFallbackSrc(media.path);
+  const { src, failed, handleError } = useMediaFallbackSrc(media.path, {
+    thumbnail: true,
+  });
   const video = isVideoPath(media.path);
 
   if (failed) {
@@ -30,7 +32,7 @@ function CaptureCover({ media, isCustom }: { media: MediaFile; isCustom: boolean
 
   return video ? (
     <video
-      src={src}
+      src={src ?? undefined}
       muted
       playsInline
       preload="metadata"
@@ -42,7 +44,7 @@ function CaptureCover({ media, isCustom }: { media: MediaFile; isCustom: boolean
       }}
     />
   ) : (
-    <img src={src} alt="" loading="lazy" decoding="async" onError={handleError} />
+    <img src={src ?? undefined} alt="" loading="lazy" decoding="async" onError={handleError} />
   );
 }
 

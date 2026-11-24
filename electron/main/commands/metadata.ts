@@ -133,11 +133,16 @@ export const metadataCommands: Record<string, CommandHandler> = {
         str(args, "url") ?? "",
       ),
     ),
+  // The only registration for this command (the stores workstream no longer
+  // registers its older synchronous copy). Reads snake_case too because the
+  // previous handler accepted both spellings.
   store_artwork_file: (args) =>
-    storeArtworkFile(
-      str(args, "gameId") ?? "",
-      str(args, "slot") ?? "",
-      str(args, "filePath") ?? "",
+    artworkWriteQueue.run(() =>
+      storeArtworkFile(
+        str(args, "gameId") ?? str(args, "game_id") ?? "",
+        str(args, "slot") ?? "",
+        str(args, "filePath") ?? str(args, "file_path") ?? "",
+      ),
     ),
 
   // ── Deals / prices / Game Pass ─────────────────────────────────────

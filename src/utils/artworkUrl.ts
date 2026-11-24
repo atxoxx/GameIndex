@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { type Game, resolveSteamAppId } from "../types/game";
+import { artworkThumbExtension, supportsArtworkDerivative } from "./artworkDerivatives";
 
 /**
  * True iff a stored artwork URL can actually be rendered by the webview:
@@ -117,48 +118,71 @@ export function safeArtworkUrl(u: string | undefined | null): string | null {
 const THUMB_BASENAME = /^(cover|banner|hero)\.([a-z0-9]+)$/i;
 
 /**
- * Rewrite a disk-backed grid artwork URL to its downscaled `_thumb.webp`
- * sibling (e.g. `.../cover.jpg` → `.../cover_thumb.webp`), the variant the
- * backend writes alongside the full-resolution file, or a `library_600x900_2x`
- * Steam CDN poster to its 1x sibling — a 1200×1800 bitmap decoded into a
- * ~200px grid card is exactly the image-cache waste WebKitGTK is worst at.
- * Returns null when no smaller variant exists.
+ * Split a cache-busting query/hash off a URL so only its pathname is parsed.
+ * Encoded `?`/`#` inside a Windows path are `%3F`/`%23`, so they never match.
+ */
+function splitUrlSuffix(url: string): { pathname: string; suffix: string } {
+  let cut = url.length;
+  const query = url.indexOf("?");
+  if (query >= 0) cut = Math.min(cut, query);
+  const hash = url.indexOf("#");
+  if (hash >= 0) cut = Math.min(cut, hash);
+  return { pathname: url.slice(0, cut), suffix: url.slice(cut) };
+}
+
+/**
+ * Rewrite a disk-backed grid artwork URL to its downscaled derivative sibling
+ * (e.g. `.../cover.jpg` → `.../cover_thumb.png`), the variant the backend
+ * writes alongside the full-resolution file, or a `library_600x900_2x` Steam
+ * CDN poster to its 1x sibling — a 1200×1800 bitmap decoded into a ~200px grid
+ * card is exactly the image-cache waste WebKitGTK is worst at.
+ *
+ * Only the pathname is inspected, so query/hash cache-busters are preserved
+ * (`cover.jpg?t=42` → `cover_thumb.png?t=42`). Returns null when no smaller
+ * variant exists.
  */
 export function thumbVariantUrl(url: string | undefined | null): string | null {
   if (!url || typeof url !== "string") return null;
   const normalized = normalizeAssetScheme(url);
-  const steamThumb = /^https:\/\/[^/]*steamstatic\.com\/steam\/apps\/(\d+)\/library_600x900_2x\.jpg$/i.exec(
-    normalized
-  );
+  const { pathname, suffix } = splitUrlSuffix(normalized);
+
+  const steamThumb =
+    /^https:\/\/[^/]*steamstatic\.com\/steam\/apps\/(\d+)\/library_600x900_2x\.jpg$/i.exec(
+      pathname
+    );
   if (steamThumb) {
-    return `https://cdn.akamai.steamstatic.com/steam/apps/${steamThumb[1]}/library_600x900.jpg`;
+    return `https://cdn.akamai.steamstatic.com/steam/apps/${steamThumb[1]}/library_600x900.jpg${suffix}`;
   }
+
   const isLocalAsset =
-    normalized.startsWith("giasset:") ||
-    normalized.startsWith("asset:") ||
-    normalized.startsWith("asset.localhost/") ||
-    normalized.startsWith("http://asset.localhost/") ||
-    normalized.startsWith("https://asset.localhost/") ||
-    /^[a-zA-Z]:[\\/]/.test(normalized) ||
-    normalized.startsWith("/");
+    pathname.startsWith("giasset:") ||
+    pathname.startsWith("asset:") ||
+    pathname.startsWith("asset.localhost/") ||
+    pathname.startsWith("http://asset.localhost/") ||
+    pathname.startsWith("https://asset.localhost/") ||
+    /^[a-zA-Z]:[\\/]/.test(pathname) ||
+    pathname.startsWith("/");
   if (!isLocalAsset) return null;
-  url = normalized;
+
   // `convertFileSrc` percent-encodes the whole path on Windows, so a separator
-  // can be `/`, `\`, `%2F` (1 char) or `%5C` (3 chars). Track where the last
-  // one actually ends so the basename is sliced at the right offset.
-  const separators: ReadonlyArray<readonly [number, number]> = [
-    [url.lastIndexOf("/"), 1],
-    [url.lastIndexOf("\\"), 1],
-    [url.lastIndexOf("%5C"), 3],
-    [url.lastIndexOf("%2F"), 3],
-  ];
+  // can be `/`, `\`, `%2F` (1 char) or `%5C` (3 chars, any case). Track where
+  // the last one actually ends so the basename is sliced at the right offset.
+  const separator = /[/\\]|%(?:5c|2f)/gi;
   let sepEnd = 0;
-  for (const [start, len] of separators) {
-    if (start >= 0 && start + len > sepEnd) sepEnd = start + len;
+  let match: RegExpExecArray | null;
+  while ((match = separator.exec(pathname)) !== null) {
+    sepEnd = match.index + match[0].length;
   }
-  const base = url.slice(sepEnd);
+
+  const base = pathname.slice(sepEnd);
   if (!THUMB_BASENAME.test(base)) return null;
-  return `${url.slice(0, sepEnd)}${base.replace(/\.[a-z0-9]+$/i, "_thumb.webp")}`;
+  const sourceExtension = /\.[a-z0-9]+$/i.exec(base)?.[0].slice(1) ?? "";
+  // Shared with the backend: ICO/AVIF produce no derivative on either side.
+  if (!supportsArtworkDerivative(sourceExtension)) return null;
+  const derivativeExtension = artworkThumbExtension(sourceExtension);
+  if (!derivativeExtension) return null;
+  const derivative = base.replace(/\.[a-z0-9]+$/i, `_thumb.${derivativeExtension}`);
+  return `${pathname.slice(0, sepEnd)}${derivative}${suffix}`;
 }
 
 /**

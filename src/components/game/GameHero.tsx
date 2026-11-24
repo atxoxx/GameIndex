@@ -236,8 +236,6 @@ export default function GameHero({
   const sgdbHeroAnimated = sgdb?.heroAnimatedUrl ?? null;
   const sgdbHeroStatic = sgdb?.heroUrl ?? null;
   const sgdbGridUrl = sgdb?.gridUrl && !sgdbPosterFailed ? sgdb.gridUrl : null;
-  // Warm the animated hero so the backdrop plays without a network hitch.
-  usePrefetchImage(sgdbHeroAnimated ?? sgdbHeroStatic);
 
   useEffect(() => {
     setLogoErrored(false);
@@ -293,6 +291,13 @@ export default function GameHero({
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
+
+  // Warm the animated hero only while motion is allowed and the hero is
+  // actually on screen. `usePrefetchImage` releases the queued URL when this
+  // resolves to null, so navigating away cancels work that has not started.
+  usePrefetchImage(
+    animatedMediaEnabled && !reduceMotion && isInView ? sgdbHeroAnimated : null,
+  );
 
   const navigate = useNavigate();
   const { showToast } = useToast();

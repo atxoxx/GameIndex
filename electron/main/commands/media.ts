@@ -15,6 +15,7 @@ import {
   deleteOrphanedArtwork,
   scanOrphanedArtwork,
 } from "../features/media/artworkScan";
+import { captureThumbnailPath } from "../features/media/captureThumbs";
 
 function text(args: Record<string, unknown>, key: string, fallback = ""): string {
   const value = args[key];
@@ -25,6 +26,10 @@ export const mediaCommands: Record<string, CommandHandler> = {
   list_media_files: (args) => listMediaFiles(text(args, "folderPath")),
 
   delete_media_file: (args) => deleteMediaFile(text(args, "path")),
+
+  /** Small cached derivative for a Gallery tile; `null` keeps the original. */
+  media_thumbnail_path: (args) =>
+    captureThumbnailPath(text(args, "filePath") || text(args, "file_path")),
 
   detect_steam_screenshot_folders: () => detectSteamScreenshotFolders(),
 

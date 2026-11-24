@@ -31,7 +31,11 @@ export function MediaThumb({
   gameName,
 }: MediaThumbProps) {
   const { t } = useLanguage();
-  const { src, failed, handleError } = useMediaFallbackSrc(media.path);
+  // Walls and the Overview strip are small tiles: ask for the bounded cached
+  // derivative, falling back to the capture itself if one cannot be built.
+  const { src, failed, handleError } = useMediaFallbackSrc(media.path, {
+    thumbnail: true,
+  });
   const isVideo = isVideoPath(media.path);
 
   return (
@@ -51,7 +55,7 @@ export function MediaThumb({
       {!failed ? (
         isVideo ? (
           <video
-            src={src}
+            src={src ?? undefined}
             muted
             preload="metadata"
             onError={handleError}
@@ -63,7 +67,13 @@ export function MediaThumb({
             }}
           />
         ) : (
-          <img src={src} alt="" loading="lazy" decoding="async" onError={handleError} />
+          <img
+            src={src ?? undefined}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={handleError}
+          />
         )
       ) : (
         <span className="gallery-thumb__fallback">

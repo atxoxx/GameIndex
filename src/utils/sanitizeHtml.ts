@@ -204,7 +204,13 @@ function sanitizeTagToken(token: string): string {
   if (!ALLOWED_TAGS.has(tag)) return "";
 
   const attrs = sanitizeAttrs(opening[2]);
-  if (tag === "img" && !/\bsrc="/.test(attrs)) return "";
+  if (tag === "img") {
+    if (!/\bsrc="/.test(attrs)) return "";
+    // Rich-text bodies can contain dozens of remote images. Lazy loading and
+    // async decoding keep them off the critical path; these are trusted
+    // attributes added here, not caller-supplied ones.
+    return `<img${attrs} loading="lazy" decoding="async">`;
+  }
   if (tag === "a") return `<a${attrs} rel="noopener noreferrer">`;
   return `<${tag}${attrs}>`;
 }
