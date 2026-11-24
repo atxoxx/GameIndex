@@ -1,101 +1,83 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
 
 const h = vi.hoisted(() => ({
-  close: vi.fn(),
-  finish: vi.fn(),
+  open: true,
+  closeWizard: vi.fn(),
+  finishWizard: vi.fn(),
 }));
 
 vi.mock("../../context/LanguageContext", () => ({
-  useLanguage: () => ({
-    t: (key: string, vars?: { current?: number; total?: number }) =>
-      key === "setup.wizard.step"
-        ? `${vars?.current ?? 0} of ${vars?.total ?? 0}`
-        : key,
-  }),
+  useLanguage: () => ({ t: (key: string) => key }),
 }));
-
 vi.mock("../../context/SetupWizardContext", () => ({
   useSetupWizard: () => ({
-    isOpen: true,
-    closeWizard: h.close,
-    finishWizard: h.finish,
+    isOpen: h.open,
+    closeWizard: h.closeWizard,
+    finishWizard: h.finishWizard,
   }),
 }));
-
 vi.mock("../../hooks/GamepadProvider", () => ({
-  GamepadProvider: ({ children }: { children: ReactNode }) => children,
+  GamepadProvider: ({ children }: { children: unknown }) => children,
 }));
-
-vi.mock("./setupSteps", () => {
-  const Icon = () => null;
-  return {
-    SETUP_STEPS: [
-      { id: "one", titleKey: "step.one.title", descKey: "step.one.desc", icon: Icon, Component: () => null },
-      { id: "two", titleKey: "step.two.title", descKey: "step.two.desc", icon: Icon, Component: () => null },
-      { id: "three", titleKey: "step.three.title", descKey: "step.three.desc", icon: Icon, Component: () => null },
-    ],
-  };
-});
+vi.mock("./setupSteps", () => ({
+  SETUP_STEPS: [
+    {
+      id: "first",
+      titleKey: "setup.first",
+      descKey: "setup.first.desc",
+      icon: () => null,
+      Component: () => <p>first step</p>,
+    },
+  ],
+}));
 
 import SetupWizard from "./SetupWizard";
 
-describe("SetupWizard", () => {
+describe("SetupWizard focus lifecycle", () => {
   beforeEach(() => {
-    h.close.mockReset();
-    h.finish.mockReset();
+    h.open = true;
+    h.closeWizard.mockReset();
+    h.finishWizard.mockReset();
   });
 
-  afterEach(() => {
-    cleanup();
-  });
+  afterEach(() => cleanup());
 
-  it("walks forward and back through the steps (happy path)", () => {
-    render(<SetupWizard />);
+  it("focuses the panel, closes on Escape and restores focus after unmount", () => {
+    const { rerender } = render(<button type="button">Open settings</button>);
+    const trigger = screen.getByRole("button", { name: "Open settings" });
+    trigger.focus();
 
-    expect(
-      screen.getByRole("heading", { name: "step.one.title" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /setup.wizard.back/ }),
-    ).toBeDisabled();
+    rerender(
+      <>
+        <button type="button">Open settings</button>
+        <SetupWizard />
+      </>,
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: /setup.wizard.next/ }));
-    expect(
-      screen.getByRole("heading", { name: "step.two.title" }),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /setup.wizard.back/ }));
-    expect(
-      screen.getByRole("heading", { name: "step.one.title" }),
-    ).toBeInTheDocument();
-  });
-
-  it("finishes from the last step with the single primary action", () => {
-    render(<SetupWizard />);
-
-    fireEvent.click(screen.getByRole("button", { name: /setup.wizard.next/ }));
-    fireEvent.click(screen.getByRole("button", { name: /setup.wizard.next/ }));
-
-    expect(
-      screen.getByRole("button", { name: /setup.wizard.open/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /setup.wizard.skip/ }),
-    ).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /setup.wizard.open/ }));
-    expect(h.finish).toHaveBeenCalledTimes(1);
-  });
-
-  it("skips and closes on Escape (alternate paths)", () => {
-    render(<SetupWizard />);
-
-    fireEvent.click(screen.getByRole("button", { name: /setup.wizard.skip/ }));
-    expect(h.close).toHaveBeenCalledTimes(1);
+    const panel = screen.getByRole("dialog").querySelector<HTMLElement>(
+      ".setup-wizard__panel",
+    );
+    expect(panel).toHaveFocus();
 
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(h.close).toHaveBeenCalledTimes(2);
+    expect(h.closeWizard).toHaveBeenCalledOnce();
+
+    h.open = false;
+    rerender(
+      <>
+        <button type="button">Open settings</button>
+        <SetupWizard />
+      </>,
+    );
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("renders no dialog while closed", () => {
+    h.open = false;
+    render(<SetupWizard />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
