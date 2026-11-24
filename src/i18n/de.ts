@@ -4277,6 +4277,7 @@ export const de: TranslationDict = {
   "mods.mo2.invalidInstance": "Dieser Ordner ist keine Mod Organizer 2-Instanz.",
   "mods.mo2.instanceAdded": "MO2-Instanz \"{name}\" verknüpft.",
   "mods.mo2.instanceMissing": "Für dieses Spiel ist keine Mod Organizer 2-Instanz ausgewählt. Öffnen Sie Mods und suchen Sie Ihren MO2-Ordner.",
+  "mods.mo2.configUnavailable": "Die Starteinstellungen für Mod Organizer 2 konnten nicht geladen werden. Versuchen Sie es erneut.",
   "mods.mo2.detectionFailed": "Mod Organizer 2-Instanzen konnten nicht gelesen werden: {error}",
   "mods.mo2.retryDetect": "Erkennung wiederholen",
   "mods.mo2.switchedInstance": "Zu MO2-Instanz \"{name}\" gewechselt.",

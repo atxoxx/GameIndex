@@ -32,7 +32,7 @@ import { PresenceProvider } from "../context/PresenceContext";
 import { AdaptiveThemeSync } from "./AdaptiveThemeSync";
 import { GameAccentSync } from "./GameAccentSync";
 import GameDetailTitleBar from "./game/GameDetailTitleBar";
-import ResizeHandles from "./ResizeHandles";
+import ResizeHandlesGate from "./ResizeHandlesGate";
 import { GamepadProvider } from "../hooks/GamepadProvider";
 import LaunchSplashBridge from "./LaunchSplashBridge";
 import { Skeleton } from "./ui/Skeleton";
@@ -167,7 +167,7 @@ export default function GameDetailWindow() {
                                                   <AdaptiveThemeSync />
                                                   <div className="game-detail-window">
                                                     <GameDetailTitleBar />
-                                                    <ResizeHandles />
+                                                    <ResizeHandlesGate />
                                                     <main className="game-detail-window__body">
                                                       <DetailNavigator />
                                                       <AsyncSurface timeoutMs={10_000} fallback={<DetailWindowSkeleton />}>

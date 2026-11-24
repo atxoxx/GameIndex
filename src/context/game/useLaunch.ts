@@ -4,8 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Game, GameExecutable } from "../../types/game";
 import { gameDisplayName, resolveSteamAppId } from "../../types/game";
 import type { Mo2Instance } from "../../types/mo2";
-import { getGameMo2Config } from "../../utils/mo2Storage";
-import { resolveMo2Selection } from "../../utils/mo2Selection";
+import type { GameMo2Config } from "../../utils/mo2Storage";
 import type { RomLaunchPlan } from "../../types/emulator";
 import { isSplashEnabled } from "../SplashContext";
 import type { SplashContextType } from "../SplashContext";
@@ -35,6 +34,70 @@ interface GameStartedEvent {
  *  appear at all (e.g. the user cancelled a launcher dialog). */
 const SPLASH_STARTED_FALLBACK_MS = 20000;
 
+/**
+ * Launch-only MO2 helpers.
+ *
+ * `useLaunch` sits in the eager GameContext graph, so a static import put the
+ * storage and selection helpers (and their persisted-JSON dependency) in the
+ * startup bundle even though most games never use Mod Organizer 2. They are
+ * loaded on demand on the first MO2-capable launch and cached for the rest of
+ * the session.
+ *
+ * The promise is intentionally cached as a module value: concurrent launches
+ * share one chunk fetch, and a failed load clears the cache so the next
+ * attempt can retry. A missing optional chunk must never break a normal
+ * launch (it degrades to "no saved override"), but an explicit MO2 request
+ * fails with a clear message instead of the misleading instance-missing path.
+ */
+interface Mo2LaunchDependencies {
+  getGameMo2Config: (gameId: string) => GameMo2Config | null;
+  resolveMo2Selection: typeof import("../../utils/mo2Selection").resolveMo2Selection;
+}
+
+/** Must match `STORAGE_PREFIX` in utils/mo2Storage.ts. */
+const MO2_CONFIG_KEY_PREFIX = "gamelib_mo2_launch_";
+
+let mo2LaunchDependenciesPromise: Promise<Mo2LaunchDependencies> | null = null;
+
+/**
+ * Whether this game can possibly use MO2 without loading the helper chunk:
+ * an explicit flag or an existing saved config entry. Most launches have
+ * neither, so they stay fully synchronous (and never fetch the chunk).
+ */
+function hasMo2LaunchCandidate(game: Game): boolean {
+  if (game.mo2LaunchEnabled === false) return false;
+  if (game.mo2LaunchEnabled === true) return true;
+  try {
+    return (
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem(`${MO2_CONFIG_KEY_PREFIX}${game.id}`) !== null
+    );
+  } catch {
+    return false;
+  }
+}
+
+function loadMo2LaunchDependencies(): Promise<Mo2LaunchDependencies> {
+  if (!mo2LaunchDependenciesPromise) {
+    const promise = Promise.all([
+      import("../../utils/mo2Storage"),
+      import("../../utils/mo2Selection"),
+    ]).then(([storage, selection]) => ({
+      getGameMo2Config: storage.getGameMo2Config,
+      resolveMo2Selection: selection.resolveMo2Selection,
+    }));
+    // Drop a failed load so a later launch can retry; the rejection still
+    // reaches the caller through `promise`.
+    promise.catch(() => {
+      if (mo2LaunchDependenciesPromise === promise) {
+        mo2LaunchDependenciesPromise = null;
+      }
+    });
+    mo2LaunchDependenciesPromise = promise;
+  }
+  return mo2LaunchDependenciesPromise;
+}
+
 export function useLaunch(options: {
   setGames: React.Dispatch<React.SetStateAction<Game[]>>;
   runningGameIds: string[];
@@ -53,6 +116,10 @@ export function useLaunch(options: {
   // Stable self-reference so the splash's Retry action can re-invoke the
   // latest `launchGame` (defined below) for the same game after a failure.
   const launchGameRef = useRef<(game: Game, exeOverride?: GameExecutable) => void>(() => {});
+  // The public launch wrapper awaits the lazy MO2 helper chunk before it
+  // appends to `runningGameIds`. This set closes the double-click window that
+  // await would otherwise open, so one game still starts exactly once.
+  const launchInFlightRef = useRef<Set<string>>(new Set());
 
   /** Flip a still-"launching" splash to "started" once the watcher confirms
    *  the game process is up. Ignored for passively-detected games whose
@@ -124,7 +191,7 @@ export function useLaunch(options: {
     }
   }, [showToast, t]);
 
-  const launchGame = useCallback(async (game: Game, exeOverride?: GameExecutable) => {
+  const launchGameInternal = useCallback(async (game: Game, exeOverride?: GameExecutable) => {
     if (runningGameIds.includes(game.id)) {
       showToast(t("gameContext.alreadyRunning", { name: game.name }), "info");
       return;
@@ -164,9 +231,32 @@ export function useLaunch(options: {
       }
     }
 
-    // Resolve MO2 launch settings
-    const mo2Config = getGameMo2Config(game.id);
+    // Resolve MO2 launch settings. Both helpers are launch-only; a failed
+    // chunk load degrades to "no saved override" and the launch continues.
+    let mo2Deps: Mo2LaunchDependencies | null = null;
+    let mo2Config: GameMo2Config | null = null;
+    let mo2DepsFailed = false;
+    if (hasMo2LaunchCandidate(game)) {
+      try {
+        mo2Deps = await loadMo2LaunchDependencies();
+        mo2Config = mo2Deps.getGameMo2Config(game.id);
+      } catch (e) {
+        mo2DepsFailed = true;
+        console.warn(
+          "MO2 launch helpers could not be loaded; continuing without a saved MO2 override:",
+          e,
+        );
+      }
+    }
     const isMo2Enabled = game.mo2LaunchEnabled ?? mo2Config?.enabled ?? false;
+    // An explicit "launch through MO2" request cannot be honoured without the
+    // helpers. Abort before the splash/running state with a clear message -
+    // falling through would report a missing instance even though we never
+    // read the (possibly valid) saved selection.
+    if (isMo2Enabled && mo2DepsFailed) {
+      showToast(t("mods.mo2.configUnavailable"), "error");
+      return;
+    }
     const mo2Profile = game.mo2Profile || mo2Config?.profile;
     const mo2Executable = game.mo2Executable || mo2Config?.executable;
     const gameForSplash: Game = isMo2Enabled
@@ -230,7 +320,7 @@ export function useLaunch(options: {
           }
         }
 
-        const selection = resolveMo2Selection(list, {
+        const selection = mo2Deps?.resolveMo2Selection(list, {
           instancePath: preferredInstancePath,
           profile: mo2Profile,
           executable: mo2Executable,
@@ -380,6 +470,22 @@ export function useLaunch(options: {
       showToast(t("gameContext.launchFailed", { error: String(err) }), "error");
     }
   }, [runningGameIds, showToast, splash, t, setGames, setRunningGameIds, armSplashFallback]);
+
+  const launchGame = useCallback(
+    async (game: Game, exeOverride?: GameExecutable) => {
+      // One launch per game at a time. The MO2 helper chunk is awaited inside
+      // `launchGameInternal` before the running list updates, so this guard
+      // preserves the old "one click, one spawn" behavior.
+      if (launchInFlightRef.current.has(game.id)) return;
+      launchInFlightRef.current.add(game.id);
+      try {
+        await launchGameInternal(game, exeOverride);
+      } finally {
+        launchInFlightRef.current.delete(game.id);
+      }
+    },
+    [launchGameInternal],
+  );
   launchGameRef.current = launchGame;
 
   return {

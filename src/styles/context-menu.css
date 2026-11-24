@@ -1,0 +1,293 @@
+/* Context menus - shared by the app-level and per-game menus that the
+   eager shell mounts (AppContextMenu, Sidebar's GameContextMenu). Kept out
+   of game-page.css so the detail route chunk does not own shell chrome. */
+
+/* Context Menu */
+.context-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  min-width: 190px;
+  animation: importMenuIn 120ms ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.context-menu-header {
+  padding: var(--space-md) var(--space-md) var(--space-xs) var(--space-md);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: var(--space-xs);
+}
+
+.context-menu-separator {
+  height: 1px;
+  background: var(--color-border);
+  margin: var(--space-xs) 0;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-sm) var(--space-md);
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition: color var(--transition-fast),
+    background var(--transition-fast);
+  text-align: left;
+}
+
+.context-menu-item:hover {
+  background: var(--color-bg-hover);
+}
+
+.context-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.context-menu-item.play-action {
+  color: var(--color-accent);
+}
+
+.context-menu-item.play-action:hover {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.context-menu-item.remove-action {
+  color: var(--color-danger);
+}
+
+.context-menu-item.remove-action:hover {
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+}
+
+.context-menu-item svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* ── Generic context menu (ui/ContextMenu) ─────────────────────────── */
+.ctx-menu {
+  min-width: 220px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2xs);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface-raised) 96%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--shadow-lg), 0 0 0 1px var(--color-border-light);
+  animation: gameMenuIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.game-context-menu {
+  min-width: 236px;
+}
+
+.app-context-menu {
+  min-width: 232px;
+}
+
+.ctx-menu__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-2xs);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ctx-menu__header .context-menu-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-badge {
+  flex-shrink: 0;
+  padding: var(--space-3xs) var(--space-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+}
+
+.game-context-menu .context-menu-title {
+  font-size: var(--text-xs);
+  color: var(--color-text-primary);
+  min-width: 0;
+}
+
+.game-context-menu__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+
+.game-context-menu__platform {
+  padding: var(--space-3xs) var(--space-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+}
+
+.game-context-menu__running {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--color-success);
+}
+
+.game-context-menu__running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 22%, transparent);
+  animation: gameMenuPulse 1.6s ease-in-out infinite;
+}
+
+.ctx-menu .context-menu-item {
+  border-radius: var(--radius-md);
+  margin: var(--space-4xs) 0;
+}
+
+.ctx-menu .context-menu-item.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ctx-menu .context-menu-item.is-active:not(.play-action):not(.remove-action) {
+  background: var(--color-bg-hover);
+}
+
+.ctx-menu .context-menu-item.play-action {
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+
+.ctx-menu .context-menu-item.play-action:hover,
+.ctx-menu .context-menu-item.play-action.is-active {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+.ctx-menu .context-menu-item.remove-action:hover,
+.ctx-menu .context-menu-item.remove-action.is-active {
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+}
+
+.ctx-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--color-text-secondary);
+}
+
+.ctx-menu .context-menu-item.play-action .ctx-icon,
+.ctx-menu .context-menu-item.remove-action .ctx-icon,
+.ctx-menu .context-menu-item.is-active .ctx-icon {
+  color: inherit;
+}
+
+.ctx-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-chevron {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  width: 13px;
+  height: 13px;
+}
+
+.ctx-submenu {
+  min-width: 208px;
+}
+
+.ctx-submenu__item {
+  border-radius: var(--radius-md);
+  margin: var(--space-4xs) 0;
+}
+
+.ctx-submenu__item.is-active {
+  background: var(--color-bg-hover);
+}
+
+.ctx-submenu__item.is-selected {
+  color: var(--color-accent);
+}
+
+.ctx-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin: 0 var(--space-2xs);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+}
+
+.ctx-check {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+}
+
+@keyframes gameMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gameMenuPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CrackWatchStatus } from "../types/game";
 import { useLanguage } from "../context/LanguageContext";
+import "../styles/crackwatch.css";
 
 /** Skeleton shimmer used while the status is loading. */
 function Skeleton({ height = 16, width = "100%" }: { height?: number; width?: number | string }) {

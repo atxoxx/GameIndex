@@ -5,7 +5,7 @@ import TopNav from "./components/TopNav";
 import Sidebar from "./components/Sidebar";
 import AppHealthBanner from "./components/AppHealthBanner";
 import MainContent from "./components/MainContent";
-import ResizeHandles from "./components/ResizeHandles";
+import ResizeHandlesGate from "./components/ResizeHandlesGate";
 // BigScreenLayout is huge (controller shell + search overlay + virtual
 // cursor) and only ever mounted when the user is actually in Big Screen
 // mode, so it is lazy-loaded to keep it — and its transitive deps — out of
@@ -159,7 +159,7 @@ function AppShell() {
   return (
     <GamepadProvider enabled={isBigScreen && runningGameIds.length === 0}>
       <PageLayoutBridge />
-      <ResizeHandles />
+      <ResizeHandlesGate />
       {!isBigScreen && <AppContextMenu />}
       <HandheldModeBridge />
       <WatchdogHealBridge />

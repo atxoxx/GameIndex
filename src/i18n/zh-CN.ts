@@ -4277,6 +4277,7 @@ export const zhCN: TranslationDict = {
   "mods.mo2.invalidInstance": "该文件夹不是 Mod Organizer 2 实例。",
   "mods.mo2.instanceAdded": "已关联 MO2 实例「{name}」",
   "mods.mo2.instanceMissing": "此游戏尚未选择 Mod Organizer 2 实例。请打开模组页面并定位 MO2 文件夹。",
+  "mods.mo2.configUnavailable": "无法加载 Mod Organizer 2 启动设置。请重试。",
   "mods.mo2.detectionFailed": "无法读取 Mod Organizer 2 实例：{error}",
   "mods.mo2.retryDetect": "重试检测",
   "mods.mo2.switchedInstance": "已切换至 MO2 实例「{name}」",

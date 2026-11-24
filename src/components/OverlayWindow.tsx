@@ -11,7 +11,7 @@ import { DownloadProvider } from "../context/DownloadContext";
 import { SettingsProvider } from "../context/SettingsContext";
 import { OverlayProvider } from "../context/OverlayContext";
 import OverlayPage from "../pages/OverlayPage";
-import ResizeHandles from "./ResizeHandles";
+import ResizeHandlesGate from "./ResizeHandlesGate";
 import { OverlayGameAccentSync } from "./OverlayGameAccentSync";
 import { OverlayAdaptiveTheme } from "./OverlayAdaptiveTheme";
 // Only the styles the overlay actually needs — the full App.css barrel
@@ -55,7 +55,7 @@ export default function OverlayWindow() {
                         <OverlayAdaptiveTheme />
                         <OverlayProvider>
                           <OverlayPage />
-                          <ResizeHandles />
+                          <ResizeHandlesGate />
                         </OverlayProvider>
                       </SettingsProvider>
                     </DownloadProvider>

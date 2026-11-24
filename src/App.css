@@ -7,10 +7,12 @@
 @import "./styles/sidebar.css";
 @import "./styles/shelves.css";
 @import "./styles/game-cards.css";
-@import "./styles/game-page.css";
+/* Context-menu chrome is mounted by the eager shell (AppContextMenu + the
+   sidebar's GameContextMenu), so it stays here. The rest of the old
+   game-page.css loads with the detail routes that render it. */
+@import "./styles/context-menu.css";
 @import "./styles/toasts.css";
 @import "./styles/modals.css";
-@import "./styles/crackwatch.css";
 @import "./styles/status-badges.css";
 @import "./styles/platform-linux.css";
 @import "./styles/perf.css";

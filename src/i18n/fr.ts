@@ -4272,6 +4272,7 @@ export const fr: TranslationDict = {
   "mods.mo2.invalidInstance": "Ce dossier n'est pas une instance de Mod Organizer 2.",
   "mods.mo2.instanceAdded": "Instance MO2 \"{name}\" liée.",
   "mods.mo2.instanceMissing": "Aucune instance de Mod Organizer 2 n'est sélectionnée pour ce jeu. Ouvrez Mods et localisez votre dossier MO2.",
+  "mods.mo2.configUnavailable": "Les paramètres de lancement de Mod Organizer 2 n'ont pas pu être chargés. Réessayez.",
   "mods.mo2.detectionFailed": "Impossible de lire les instances de Mod Organizer 2 : {error}",
   "mods.mo2.retryDetect": "Relancer la détection",
   "mods.mo2.switchedInstance": "Basculé vers l'instance MO2 \"{name}\".",

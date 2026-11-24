@@ -4277,6 +4277,7 @@ export const ru: TranslationDict = {
   "mods.mo2.invalidInstance": "Эта папка не является инстансом Mod Organizer 2.",
   "mods.mo2.instanceAdded": "Инстанс MO2 \"{name}\" привязан.",
   "mods.mo2.instanceMissing": "Для этой игры не выбран инстанс Mod Organizer 2. Откройте раздел модов и укажите папку MO2.",
+  "mods.mo2.configUnavailable": "Не удалось загрузить параметры запуска Mod Organizer 2. Попробуйте снова.",
   "mods.mo2.detectionFailed": "Не удалось прочитать инстансы Mod Organizer 2: {error}",
   "mods.mo2.retryDetect": "Повторить поиск",
   "mods.mo2.switchedInstance": "Переключено на инстанс MO2 \"{name}\".",

@@ -4,6 +4,7 @@ import type { ProtonDBStatus, ProtonDBTier } from "../types/game";
 import { useLanguage } from "../context/LanguageContext";
 import { useSettings } from "../context/SettingsContext";
 import { formatNumber } from "../utils/localeFormat";
+import "../styles/crackwatch.css";
 
 interface ProtonDBCardProps {
   /** Steam appid, e.g. 730 for CS2. When undefined the card is hidden. */

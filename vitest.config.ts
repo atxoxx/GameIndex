@@ -15,6 +15,8 @@ export default defineConfig({
     include: [
       "src/**/*.{test,spec}.{ts,tsx}",
       "electron/**/*.test.ts",
+      // Plain Node tooling (e.g. the bundle gate) has no TS build step.
+      "scripts/**/*.test.mjs",
     ],
     setupFiles: ["src/test/setup.ts"],
   },

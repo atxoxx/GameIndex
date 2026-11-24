@@ -4277,6 +4277,7 @@ export const es: TranslationDict = {
   "mods.mo2.invalidInstance": "Esa carpeta no es una instancia de Mod Organizer 2.",
   "mods.mo2.instanceAdded": "Instancia de MO2 \"{name}\" vinculada.",
   "mods.mo2.instanceMissing": "No hay ninguna instancia de Mod Organizer 2 seleccionada para este juego. Abre Mods y localiza tu carpeta MO2.",
+  "mods.mo2.configUnavailable": "No se pudo cargar la configuración de inicio de Mod Organizer 2. Inténtalo de nuevo.",
   "mods.mo2.detectionFailed": "No se pudieron leer las instancias de Mod Organizer 2: {error}",
   "mods.mo2.retryDetect": "Reintentar detección",
   "mods.mo2.switchedInstance": "Cambiado a la instancia de MO2 \"{name}\".",

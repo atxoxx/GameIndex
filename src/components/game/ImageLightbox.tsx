@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react
 import { createPortal } from "react-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
+import "./ImageLightbox.css";
 
 export interface ImageLightboxProps {
   images: string[];
