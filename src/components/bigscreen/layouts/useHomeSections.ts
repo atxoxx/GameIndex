@@ -52,51 +52,91 @@ export function playtimeMinutes(game: Game): number {
   return (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0);
 }
 
+/**
+ * Keep the highest-scoring `limit` items without sorting the whole array.
+ *
+ * The result preserves the source order among equal scores, matching a stable
+ * descending sort followed by `slice(0, limit)`.
+ */
+export function topKBy<T>(
+  items: readonly T[],
+  limit: number,
+  score: (item: T) => number,
+): T[] {
+  const size = Math.max(0, Math.floor(limit));
+  if (size === 0) return [];
+  const top: T[] = [];
+  for (const item of items) {
+    const value = score(item);
+    if (top.length < size) {
+      let index = top.length;
+      while (index > 0 && score(top[index - 1]) < value) index -= 1;
+      top.splice(index, 0, item);
+      continue;
+    }
+    if (!(value > score(top[top.length - 1]))) continue;
+    let index = size - 1;
+    while (index > 0 && score(top[index - 1]) < value) index -= 1;
+    top.splice(index, 0, item);
+    top.pop();
+  }
+  return top;
+}
+
+/** Build every home shelf in one pass over the library. */
+export function buildHomeSections(games: Game[]): HomeSections {
+  const playable: Array<{ game: Game; minutes: number }> = [];
+  let installedCount = 0;
+  let favoritesCount = 0;
+  for (const game of games) {
+    if (game.installed) installedCount += 1;
+    if (game.favorite) favoritesCount += 1;
+    playable.push({ game, minutes: playtimeMinutes(game) });
+  }
+
+  const continuePlaying = topKBy(
+    games.filter((game) => (game.lastPlayed ?? 0) > 0),
+    12,
+    (game) => game.lastPlayed ?? 0,
+  );
+  const recentlyAdded = topKBy(games, 16, (game) => game.addedAt ?? 0);
+  const favorites = topKBy(
+    games.filter((game) => game.favorite),
+    16,
+    (game) => game.lastPlayed ?? 0,
+  );
+  const installed = topKBy(
+    games.filter((game) => game.installed),
+    16,
+    (game) => game.lastPlayed ?? 0,
+  );
+  const mostPlayed = topKBy(
+    playable.filter((entry) => entry.minutes > 0),
+    16,
+    (entry) => entry.minutes,
+  ).map((entry) => entry.game);
+
+  const pool = uniqueById([
+    ...continuePlaying,
+    ...installed,
+    ...recentlyAdded,
+    ...games,
+  ]);
+
+  return {
+    all: games,
+    continuePlaying,
+    recentlyAdded,
+    favorites,
+    installed,
+    mostPlayed,
+    pool,
+    installedCount,
+    favoritesCount,
+  };
+}
+
 export function useHomeSections(): HomeSections {
   const { games } = useGames();
-
-  return useMemo(() => {
-    const played = [...games]
-      .filter((game) => (game.lastPlayed ?? 0) > 0)
-      .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0));
-
-    const recentlyAdded = [...games]
-      .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0))
-      .slice(0, 16);
-
-    const favorites = [...games]
-      .filter((game) => game.favorite)
-      .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-      .slice(0, 16);
-
-    const installed = [...games]
-      .filter((game) => game.installed)
-      .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-      .slice(0, 16);
-
-    const mostPlayed = [...games]
-      .filter((game) => playtimeMinutes(game) > 0)
-      .sort((a, b) => playtimeMinutes(b) - playtimeMinutes(a))
-      .slice(0, 16);
-
-    const continuePlaying = played.slice(0, 12);
-    const pool = uniqueById([
-      ...continuePlaying,
-      ...installed,
-      ...recentlyAdded,
-      ...games,
-    ]);
-
-    return {
-      all: games,
-      continuePlaying,
-      recentlyAdded,
-      favorites,
-      installed,
-      mostPlayed,
-      pool,
-      installedCount: games.filter((game) => game.installed).length,
-      favoritesCount: games.filter((game) => game.favorite).length,
-    };
-  }, [games]);
+  return useMemo(() => buildHomeSections(games), [games]);
 }

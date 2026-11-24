@@ -25,14 +25,26 @@ import type { DealItem, GamePassGame, Giveaway } from "../../types/deals";
 interface SectionState<T> {
   items: T[];
   error: string | null;
+  loading: boolean;
 }
 
 export default function BigScreenDeals() {
   const { t, language } = useLanguage();
-  const [gamepass, setGamepass] = useState<SectionState<GamePassGame>>({ items: [], error: null });
-  const [deals, setDeals] = useState<SectionState<DealItem>>({ items: [], error: null });
-  const [giveaways, setGiveaways] = useState<SectionState<Giveaway>>({ items: [], error: null });
-  const [loading, setLoading] = useState(true);
+  const [gamepass, setGamepass] = useState<SectionState<GamePassGame>>({
+    items: [],
+    error: null,
+    loading: true,
+  });
+  const [deals, setDeals] = useState<SectionState<DealItem>>({
+    items: [],
+    error: null,
+    loading: true,
+  });
+  const [giveaways, setGiveaways] = useState<SectionState<Giveaway>>({
+    items: [],
+    error: null,
+    loading: true,
+  });
 
   const [selectedGamepass, setSelectedGamepass] = useState<GamePassGame | null>(null);
   const [selectedDeal, setSelectedDeal] = useState<DealItem | null>(null);
@@ -41,68 +53,68 @@ export default function BigScreenDeals() {
   // Discover area route: controller Back is owned by the shell resolver,
   // which returns to the hub at this level.
 
-  const loadAll = useCallback(() => {
-    setLoading(true);
-    const gamepassLoader = async () => {
-      try {
-        const res = await invoke<GamePassGame[]>("fetch_gamepass_catalog", {
-          filters: { region: "US", categories: null, platform: null },
-        });
-        const items = res ?? [];
-        setGamepass({ items, error: null });
-        setSelectedGamepass((prev) => prev ?? items[0] ?? null);
-      } catch (e) {
-        console.error("Failed to fetch GamePass catalog:", e);
-        setGamepass({ items: [], error: t("bigscreen.deals.loadGamepassError") });
-      }
-    };
-    const dealsLoader = async () => {
-      try {
-        const res = await invoke<DealItem[]>("fetch_isthereanydeal_deals", {
-          filters: { platform: null, minDiscount: 25, store: null },
-        });
-        const items = res ?? [];
-        setDeals({ items, error: null });
-        setSelectedDeal((prev) => prev ?? items[0] ?? null);
-      } catch (e) {
-        console.error("Failed to fetch ITAD deals:", e);
-        setDeals({ items: [], error: t("bigscreen.deals.loadDealsError") });
-      }
-    };
-    const giveawaysLoader = async () => {
-      try {
-        const res = await invoke<Giveaway[]>("fetch_giveaways");
-        const items = res ?? [];
-        setGiveaways({ items, error: null });
-        setSelectedGiveaway((prev) => prev ?? items[0] ?? null);
-      } catch (e) {
-        console.error("Failed to fetch giveaways:", e);
-        setGiveaways({ items: [], error: t("bigscreen.deals.loadGiveawaysError") });
-      }
-    };
-    return Promise.allSettled([gamepassLoader(), dealsLoader(), giveawaysLoader()]);
+  const loadGamepass = useCallback(async () => {
+    setGamepass((current) => ({ ...current, loading: true }));
+    try {
+      const res = await invoke<GamePassGame[]>("fetch_gamepass_catalog", {
+        filters: { region: "US", categories: null, platform: null },
+      });
+      const items = res ?? [];
+      setGamepass({ items, error: null, loading: false });
+      setSelectedGamepass((prev) => prev ?? items[0] ?? null);
+    } catch (e) {
+      console.error("Failed to fetch GamePass catalog:", e);
+      setGamepass({
+        items: [],
+        error: t("bigscreen.deals.loadGamepassError"),
+        loading: false,
+      });
+    }
   }, [t]);
 
-  // All three sections live on the page, so fire every fetch on mount in
-  // parallel. The single loading flag only clears once all of them settle.
-  useEffect(() => {
-    let active = true;
-    loadAll().then(() => {
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [loadAll]);
+  const loadDeals = useCallback(async () => {
+    setDeals((current) => ({ ...current, loading: true }));
+    try {
+      const res = await invoke<DealItem[]>("fetch_isthereanydeal_deals", {
+        filters: { platform: null, minDiscount: 25, store: null },
+      });
+      const items = res ?? [];
+      setDeals({ items, error: null, loading: false });
+      setSelectedDeal((prev) => prev ?? items[0] ?? null);
+    } catch (e) {
+      console.error("Failed to fetch ITAD deals:", e);
+      setDeals({
+        items: [],
+        error: t("bigscreen.deals.loadDealsError"),
+        loading: false,
+      });
+    }
+  }, [t]);
 
-  const retry = useCallback(async () => {
-    setLoading(true);
-    // A single-section retry reuses the batch loader; the other two
-    // lists refresh alongside it, which keeps state transitions and
-    // the loading flag simple.
-    await loadAll();
-    setLoading(false);
-  }, [loadAll]);
+  const loadGiveaways = useCallback(async () => {
+    setGiveaways((current) => ({ ...current, loading: true }));
+    try {
+      const res = await invoke<Giveaway[]>("fetch_giveaways");
+      const items = res ?? [];
+      setGiveaways({ items, error: null, loading: false });
+      setSelectedGiveaway((prev) => prev ?? items[0] ?? null);
+    } catch (e) {
+      console.error("Failed to fetch giveaways:", e);
+      setGiveaways({
+        items: [],
+        error: t("bigscreen.deals.loadGiveawaysError"),
+        loading: false,
+      });
+    }
+  }, [t]);
+
+  // Each section settles independently; one slow or failed feed cannot hold
+  // the other rails behind a page-level spinner.
+  useEffect(() => {
+    void loadGamepass();
+    void loadDeals();
+    void loadGiveaways();
+  }, [loadDeals, loadGamepass, loadGiveaways]);
 
   return (
     <div className="bs-discover-page">
@@ -169,55 +181,54 @@ export default function BigScreenDeals() {
               </section>
             ) : null}
 
-            {/* One page-level loading surface: the three feeds settle
-                together, so three stacked spinners would only add noise. */}
-            {loading ? (
-              <BigScreenLoadingState message={t("bigscreen.deals.loadingDeals")} />
-            ) : (
-              <>
-                <DealsRail
-                  railId="deals-gamepass"
-                  title={t("bigscreen.deals.gamepassTitles")}
-                  error={gamepass.error}
-                  empty={gamepass.items.length === 0}
-                  emptyMessage={t("bigscreen.deals.noGamepass")}
-                  onRetry={retry}
-                  items={gamepass.items}
-                  renderItem={(game) => (
-                    <GamePassCard game={game} onSelect={() => setSelectedGamepass(game)} />
-                  )}
-                  itemKey={(game) => game.id}
-                />
+            {/* Each rail owns its own loading/error/empty surface. */}
+            <DealsRail
+              railId="deals-gamepass"
+              title={t("bigscreen.deals.gamepassTitles")}
+              loading={gamepass.loading}
+              loadingMessage={t("bigscreen.deals.loadingDeals")}
+              error={gamepass.error}
+              empty={gamepass.items.length === 0}
+              emptyMessage={t("bigscreen.deals.noGamepass")}
+              onRetry={() => void loadGamepass()}
+              items={gamepass.items}
+              renderItem={(game) => (
+                <GamePassCard game={game} onSelect={() => setSelectedGamepass(game)} />
+              )}
+              itemKey={(game) => game.id}
+            />
 
-                <DealsRail
-                  railId="deals-discounts"
-                  title={t("bigscreen.deals.topDiscounts")}
-                  error={deals.error}
-                  empty={deals.items.length === 0}
-                  emptyMessage={t("bigscreen.deals.noDeals")}
-                  onRetry={retry}
-                  items={deals.items}
-                  renderItem={(deal) => (
-                    <DealCard item={deal} onSelect={() => setSelectedDeal(deal)} />
-                  )}
-                  itemKey={(deal) => deal.id}
-                />
+            <DealsRail
+              railId="deals-discounts"
+              title={t("bigscreen.deals.topDiscounts")}
+              loading={deals.loading}
+              loadingMessage={t("bigscreen.deals.loadingDeals")}
+              error={deals.error}
+              empty={deals.items.length === 0}
+              emptyMessage={t("bigscreen.deals.noDeals")}
+              onRetry={() => void loadDeals()}
+              items={deals.items}
+              renderItem={(deal) => (
+                <DealCard item={deal} onSelect={() => setSelectedDeal(deal)} />
+              )}
+              itemKey={(deal) => deal.id}
+            />
 
-                <DealsRail
-                  railId="deals-giveaways"
-                  title={t("bigscreen.deals.freeGamesTitle")}
-                  error={giveaways.error}
-                  empty={giveaways.items.length === 0}
-                  emptyMessage={t("bigscreen.deals.noGiveaways")}
-                  onRetry={retry}
-                  items={giveaways.items}
-                  renderItem={(giveaway) => (
-                    <GiveawayCard item={giveaway} onSelect={() => setSelectedGiveaway(giveaway)} />
-                  )}
-                  itemKey={(giveaway) => giveaway.id}
-                />
-              </>
-            )}
+            <DealsRail
+              railId="deals-giveaways"
+              title={t("bigscreen.deals.freeGamesTitle")}
+              loading={giveaways.loading}
+              loadingMessage={t("bigscreen.deals.loadingDeals")}
+              error={giveaways.error}
+              empty={giveaways.items.length === 0}
+              emptyMessage={t("bigscreen.deals.noGiveaways")}
+              onRetry={() => void loadGiveaways()}
+              items={giveaways.items}
+              renderItem={(giveaway) => (
+                <GiveawayCard item={giveaway} onSelect={() => setSelectedGiveaway(giveaway)} />
+              )}
+              itemKey={(giveaway) => giveaway.id}
+            />
           </div>
         </div>
       </div>
@@ -228,6 +239,8 @@ export default function BigScreenDeals() {
 interface DealsRailProps<T> {
   railId: string;
   title: string;
+  loading: boolean;
+  loadingMessage: string;
   error: string | null;
   empty: boolean;
   emptyMessage: string;
@@ -242,6 +255,8 @@ interface DealsRailProps<T> {
 function DealsRail<T>({
   railId,
   title,
+  loading,
+  loadingMessage,
   error,
   empty,
   emptyMessage,
@@ -250,6 +265,9 @@ function DealsRail<T>({
   renderItem,
   itemKey,
 }: DealsRailProps<T>) {
+  if (loading) {
+    return <BigScreenLoadingState message={loadingMessage} />;
+  }
   if (error) {
     return <BigScreenErrorState message={error} onRetry={onRetry} />;
   }

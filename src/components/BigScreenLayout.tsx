@@ -77,6 +77,20 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return !!target.closest("input, textarea, select, [contenteditable]");
 }
 
+/**
+ * Ask a keyed list to restore a remembered item. Collections call
+ * `preventDefault()` when they own the key; that also covers a list whose data
+ * is still loading, because it holds the request until the item mounts.
+ */
+function dispatchFocusKey(key: string): boolean {
+  const event = new CustomEvent("bigscreen:focus-key", {
+    detail: key,
+    cancelable: true,
+  });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 export default function BigScreenLayout() {
   const gamepad = useGamepad();
   const location = useLocation();
@@ -305,6 +319,7 @@ export default function BigScreenLayout() {
 
       const remembered = recallFocus(location.pathname);
       if (remembered) {
+        if (dispatchFocusKey(remembered)) return;
         if (remembered.startsWith("game:")) {
           window.dispatchEvent(
             new CustomEvent("bigscreen:focus-game", {
@@ -357,6 +372,7 @@ export default function BigScreenLayout() {
       };
 
       const remembered = recallFocus(location.pathname);
+      if (remembered && dispatchFocusKey(remembered)) return;
       if (remembered?.startsWith("game:")) {
         window.dispatchEvent(
           new CustomEvent("bigscreen:focus-game", {

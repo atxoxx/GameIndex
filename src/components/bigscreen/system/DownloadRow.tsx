@@ -7,11 +7,15 @@ import type { TorrentDownload } from "../../../context/DownloadContext";
 
 export default function DownloadRow({
   dl,
+  focusKey,
+  virtualKey,
   onPause,
   onResume,
   onCancel,
 }: {
   dl: TorrentDownload;
+  focusKey?: string;
+  virtualKey?: string;
   onPause: () => void;
   onResume: () => void;
   onCancel: () => void;
@@ -31,6 +35,11 @@ export default function DownloadRow({
       ? t("bigscreen.system.statusSeeding")
       : t(`download.status.${dl.status.kind}`);
 
+  const primaryFocusAttrs = {
+    "data-focus-key": focusKey,
+    "data-virtual-key": virtualKey,
+  };
+
   return (
     <div className="system-download-row">
       <div className="dl-row-header">
@@ -45,11 +54,21 @@ export default function DownloadRow({
       </div>
       <div className="dl-actions-row">
         {isDownloading ? (
-          <button type="button" className="dl-action-btn dl-btn-pause" {...pauseProps}>
+          <button
+            type="button"
+            className="dl-action-btn dl-btn-pause"
+            {...pauseProps}
+            {...primaryFocusAttrs}
+          >
             {t("bigscreen.system.pause")}
           </button>
         ) : (
-          <button type="button" className="dl-action-btn dl-btn-play" {...resumeProps}>
+          <button
+            type="button"
+            className="dl-action-btn dl-btn-play"
+            {...resumeProps}
+            {...primaryFocusAttrs}
+          >
             {t("bigscreen.system.resume")}
           </button>
         )}

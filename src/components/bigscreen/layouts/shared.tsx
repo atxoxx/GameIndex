@@ -37,6 +37,8 @@ export interface GameTileProps {
   minimal?: boolean;
   /** Index inside its grid, used for a staggered entrance. */
   index?: number;
+  /** Optional item key consumed by the keyed virtual collection. */
+  virtualKey?: string;
   /**
    * Press-and-hold (touch) action, usually the game action sheet. When
    * omitted the tile only reacts to click / controller activation.
@@ -56,6 +58,7 @@ export function GameTile({
   autoFocus = false,
   minimal = false,
   index = 0,
+  virtualKey,
   onLongPress,
 }: GameTileProps) {
   const runningIds = useRunningIds();
@@ -98,6 +101,7 @@ export function GameTile({
       data-running={isRunning ? "true" : undefined}
       data-active={isActive ? "true" : undefined}
       data-game-id={game.id}
+      data-virtual-key={virtualKey}
       data-bs-autofocus={autoFocus ? "true" : undefined}
       style={index ? { ["--bst-index" as string]: index } : undefined}
       {...focusable}

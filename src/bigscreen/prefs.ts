@@ -46,7 +46,8 @@ export function sanitizePrefs(raw: unknown): BigScreenPrefs {
   };
 }
 
-function readLocal(): BigScreenPrefs | null {
+/** Read the synchronous localStorage mirror, if present and valid. */
+export function readCachedPrefs(): BigScreenPrefs | null {
   if (typeof localStorage === "undefined") return null;
   try {
     const raw = localStorage.getItem(PREFS_LS_KEY);
@@ -78,7 +79,7 @@ function tauriAvailable(): boolean {
  * localStorage covers the first frame, a wiped DB and browser dev.
  */
 export async function loadPrefs(): Promise<BigScreenPrefs> {
-  const cached = readLocal();
+  const cached = readCachedPrefs();
   if (!tauriAvailable()) return cached ?? { ...DEFAULT_PREFS };
 
   try {

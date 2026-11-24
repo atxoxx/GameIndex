@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { emit, listen } from "@tauri-apps/api/event";
-import { useGames } from "../context/GameContext";
+import {
+  useGameById,
+  useLibraryCounts,
+  useRunningIds,
+} from "../context/GameContext";
 import { usePresence } from "../context/PresenceContext";
 import { useLanguage } from "../context/LanguageContext";
-import { useSettings } from "../context/SettingsContext";
-import { useDownloads } from "../context/DownloadContext";
-import { useWishlistContext } from "../context/WishlistContext";
-import { useAchievements } from "../context/AchievementContext";
+import { useDiscordSettings } from "../context/SettingsContext";
+import { usePresenceDownloads } from "../context/DownloadContext";
+import { useWishlistCount } from "../context/WishlistContext";
+import { useAchievementOverview } from "../context/AchievementContext";
 import { useBigScreen } from "../context/BigScreenContext";
 import { buildPlayingPresence } from "../context/game/discordPlayingPresence";
 import {
@@ -54,13 +58,14 @@ const UNLOCK_FLASH_MS = 25_000;
  */
 export function useDiscordPresence() {
   const { pathname } = useLocation();
-  const { games, runningGameIds } = useGames();
+  const { total: gameCount, installed: installedCount } = useLibraryCounts();
+  const runningGameIds = useRunningIds();
   const { storePlatforms, modsGameName, storeGameName, storeGameArt, activity } = usePresence();
   const { isBigScreen } = useBigScreen();
-  const { getAchievementSummary } = useAchievements();
+  const { getAchievementSummary } = useAchievementOverview();
   const { t } = useLanguage();
-  const { activeDownloads } = useDownloads();
-  const { count: wishlistCount } = useWishlistContext();
+  const activeDownloads = usePresenceDownloads();
+  const wishlistCount = useWishlistCount();
   const {
     discordRichPresence,
     discordShowBrowsing,
@@ -72,7 +77,21 @@ export function useDiscordPresence() {
     discordShowAchievements,
     discordShowExtraDetails,
     discordStatusDisplay,
-  } = useSettings();
+  } = useDiscordSettings();
+
+  // The playing card can change independently of the library. Subscribe only
+  // to the running title (or the open library route), never the full games
+  // array, so unrelated artwork/metadata/session patches do not rebuild a
+  // payload.
+  const activeRunningId =
+    runningGameIds.length > 0
+      ? runningGameIds[runningGameIds.length - 1]
+      : null;
+  const routeGameId =
+    pathname.startsWith("/library/") && pathname.split("/")[2]
+      ? pathname.split("/")[2]
+      : null;
+  const currentGame = useGameById(activeRunningId ?? routeGameId ?? "");
 
   // Payload signature of the last event we emitted, so identical states
   // (e.g. re-renders on unrelated context changes) don't spam the IPC.
@@ -176,7 +195,7 @@ export function useDiscordPresence() {
     if (runningGameIds.length > 0) {
       wasPlaying.current = true;
       const activeId = runningGameIds[runningGameIds.length - 1];
-      const game = games.find((g) => g.id === activeId);
+      const game = currentGame;
       const summary = getAchievementSummary(activeId);
       const flash =
         unlockFlash && unlockFlash.gameId === activeId && now < unlockFlash.until
@@ -268,9 +287,10 @@ export function useDiscordPresence() {
     const hint = browsingHint(
       {
         pathname,
-        games,
+        gameCount,
         wishlistCount,
-        installedCount: games.filter((g) => g.installed).length,
+        installedCount,
+        currentGame,
         storePlatforms,
         modsGameName,
         storeGameName,
@@ -295,9 +315,11 @@ export function useDiscordPresence() {
   }, [
     discordRichPresence,
     pathname,
-    runningGameIds.join(","),
-    games,
-    storePlatforms.join(","),
+    runningGameIds,
+    gameCount,
+    installedCount,
+    currentGame,
+    storePlatforms,
     modsGameName,
     storeGameName,
     storeGameArt,

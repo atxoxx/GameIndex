@@ -8,7 +8,7 @@
 
 import { useCallback } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { useGames } from "../../context/GameContext";
+import { useGameById } from "../../context/GameContext";
 import { useActivePreset } from "../../context/BigScreenPrefsContext";
 import { usePublishGameArtwork } from "../../utils/activeGameArtwork";
 import { bigScreenParentOf } from "../../bigscreen/sections";
@@ -24,9 +24,8 @@ export default function BigScreenGamePage() {
   const { gameId } = useParams<{ gameId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { getGame } = useGames();
   const { id: layout } = useActivePreset();
-  const game = gameId ? getGame(gameId) : undefined;
+  const game = useGameById(gameId ?? "");
 
   usePublishGameArtwork(game?.coverArtUrl ?? game?.bannerUrl);
 

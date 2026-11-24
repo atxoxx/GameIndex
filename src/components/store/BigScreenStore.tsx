@@ -33,6 +33,8 @@ import BigScreenPill from "../bigscreen/BigScreenPill";
 import BigScreenSelectionPreview from "../bigscreen/selection/BigScreenSelectionPreview";
 import { useFocusedGame } from "../bigscreen/selection/useFocusedGame";
 import { extractYear } from "../bigscreen/bigscreenFormat";
+import { useVirtualGrid } from "../bigscreen/useVirtualGrid";
+import { useKeyedCollectionFocus } from "../bigscreen/useKeyedCollectionFocus";
 import type { StoreGameSummary } from "../../types/game";
 import "../../styles/wishlist.css";
 
@@ -69,8 +71,11 @@ export default function BigScreenStore() {
   const [comingSoon, setComingSoon] = useState<StoreGameSummary[]>([]);
   const [loadingTrending, setLoadingTrending] = useState(true);
 
-  // Fetch Trending categories
+  // Fetch Trending categories only for the Store view. The Wishlist shares
+  // this component but has its own local data and must not generate store
+  // traffic merely by being the active route.
   useEffect(() => {
+    if (view !== "trending") return;
     let active = true;
     const fetchTrending = async () => {
       setLoadingTrending(true);
@@ -105,7 +110,7 @@ export default function BigScreenStore() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [view]);
 
   const storePool = useMemo(
     () => dedupeById([trending, popular, top, comingSoon]),
@@ -341,11 +346,7 @@ export default function BigScreenStore() {
                       single horizontal track and would stop row-wrapping in
                       this grid. Focus memory is already per card through
                       `data-focus-key`, so the grid needs no scope. */}
-                  <div className="store-wishlist-grid">
-                    {wishlist.map((item) => (
-                      <BigScreenWishlistCard key={item.slug} item={item} />
-                    ))}
-                  </div>
+                  <BigScreenWishlistGrid items={wishlist} />
                 </>
               )}
             </div>
@@ -429,6 +430,67 @@ export default function BigScreenStore() {
   );
 }
 
+const WISHLIST_VIRTUAL_THRESHOLD = 36;
+const wishlistItemKey = (item: StoreGameSummary) => item.slug;
+
+function BigScreenWishlistGrid({ items }: { items: StoreGameSummary[] }) {
+  const location = useLocation();
+  const virtual = useVirtualGrid({
+    items,
+    getItemKey: wishlistItemKey,
+    itemThreshold: WISHLIST_VIRTUAL_THRESHOLD,
+    estimateRowHeight: 430,
+    fallbackColumns: 5,
+    overscan: 1,
+  });
+
+  const itemsKey = useMemo(
+    () => items.map((item) => item.slug).join("|"),
+    [items],
+  );
+  const resolveFocusKey = useCallback(
+    (focusKey: string) => {
+      const prefix = "store:wishlist:";
+      if (!focusKey.startsWith(prefix)) return null;
+      const slug = focusKey.slice(prefix.length);
+      return slug || null;
+    },
+    [items],
+  );
+
+  useKeyedCollectionFocus({
+    pathname: location.pathname,
+    resolveFocusKey,
+    scrollToKey: virtual.scrollToKey,
+    itemsKey,
+  });
+
+  return (
+    <div
+      ref={virtual.containerRef}
+      className="store-wishlist-grid"
+      style={{ display: "block" }}
+      data-virtual-collection="wishlist"
+    >
+      {virtual.active ? <div style={{ height: virtual.topSpacer }} /> : null}
+      {virtual.visibleRows.map((row) => (
+        <div
+          key={row.key}
+          ref={virtual.registerItem(row.key)}
+          className="store-wishlist-grid"
+          data-virtual-grid-row
+          style={{ marginBottom: "var(--bs-card-gap)" }}
+        >
+          {row.items.map((item) => (
+            <BigScreenWishlistCard key={item.slug} item={item} />
+          ))}
+        </div>
+      ))}
+      {virtual.active ? <div style={{ height: virtual.bottomSpacer }} /> : null}
+    </div>
+  );
+}
+
 function BigScreenWishlistCard({ item }: { item: StoreGameSummary }) {
   const navigate = useNavigate();
   const focusProps = useFocusable(() => navigate(`/store/${item.slug}`));
@@ -441,6 +503,7 @@ function BigScreenWishlistCard({ item }: { item: StoreGameSummary }) {
       aria-label={item.name}
       data-game-id={String(item.id)}
       data-focus-key={`store:wishlist:${item.slug}`}
+      data-virtual-key={item.slug}
     >
       <div className="bigscreen-game-card-cover">
         {item.coverUrl ? (

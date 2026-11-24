@@ -4,8 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import type { ReactNode } from "react";
 import type { Game, GameMetadataResult } from "../../types/game";
-import { useGames } from "../../context/GameContext";
+import {
+  useGameActions,
+  useGameById,
+  useLibraryTitleIndex,
+} from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
+import { normalizeTitle } from "../../utils/gameTitle";
 import { useStoreCache } from "../../hooks/useStoreCache";
 import { setActiveGameArtwork } from "../../utils/activeGameArtwork";
 import { useFocusable } from "../../hooks/useFocusable";
@@ -31,6 +36,9 @@ import GameRelationsCard from "../GameRelationsCard";
 import ReviewsTab from "../ReviewsTab";
 import AchievementsTab from "../AchievementsTab";
 import WebLinksTab from "../WebLinksTab";
+// Big Screen renders the same shared detail sections as the desktop detail
+// routes, so it owns the detail-page section styles too.
+import "../../styles/game-page.css";
 import "../../styles/achievements.css";
 import "../../styles/reviews.css";
 import "../../styles/weblinks.css";
@@ -70,7 +78,8 @@ export default function BigScreenStoreGamePage() {
   const location = useLocation();
   const { t } = useLanguage();
   const { gameSlug } = useParams<{ gameSlug: string }>();
-  const { games, addStoreGame } = useGames();
+  const { addStoreGame } = useGameActions();
+  const { byTitle } = useLibraryTitleIndex();
   const { showToast } = useToast();
   const { getDetailCache, setDetailCache } = useStoreCache();
 
@@ -224,12 +233,14 @@ export default function BigScreenStoreGamePage() {
     [mockGame],
   );
 
-  // Check if already in library (name match against the library rows)
-  const existingInLibrary = useMemo(() => {
+  // Check if already in library through the narrow title index, then keep
+  // the matched row live through its per-game subscription.
+  const matchedLibraryGame = useMemo(() => {
     if (!data) return null;
-    const norm = data.title.toLowerCase().trim();
-    return games.find((g) => g.name.toLowerCase().trim() === norm) ?? null;
-  }, [data, games]);
+    return byTitle.get(normalizeTitle(data.title)) ?? null;
+  }, [data, byTitle]);
+  const liveLibraryGame = useGameById(matchedLibraryGame?.id ?? "");
+  const existingInLibrary = liveLibraryGame ?? matchedLibraryGame;
 
   // Effective game instance for tabs
   const effectiveGame = useMemo(() => {

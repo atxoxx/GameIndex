@@ -134,9 +134,12 @@ export interface BrowsingHint {
 /** Everything the browsing builder needs, gathered by the hook. */
 export interface BrowsingContext {
   pathname: string;
-  games: Game[];
+  /** Whole-library count; no library array subscription is needed. */
+  gameCount: number;
   wishlistCount: number;
   installedCount: number;
+  /** The game on a `/library/:id` route, when one is resolved. */
+  currentGame?: Game;
   storePlatforms: string[];
   modsGameName: string | null;
   /** Real title of the store detail page, when available. */
@@ -214,9 +217,9 @@ export function browsingHint(ctx: BrowsingContext, t: TranslateFn): BrowsingHint
   if (pathname === "/" || pathname === "/home") {
     return {
       details:
-        ctx.games.length > 0
+        ctx.gameCount > 0
           ? t("discordPresence.browsingAppCount", {
-              count: ctx.games.length.toLocaleString(),
+              count: ctx.gameCount.toLocaleString(),
             })
           : t("discordPresence.browsingApp"),
     };
@@ -226,17 +229,17 @@ export function browsingHint(ctx: BrowsingContext, t: TranslateFn): BrowsingHint
       details:
         ctx.installedCount > 0
           ? t("discordPresence.browsingLibraryInstalled", {
-              count: ctx.games.length.toLocaleString(),
+              count: ctx.gameCount.toLocaleString(),
               installed: ctx.installedCount.toLocaleString(),
             })
           : t("discordPresence.browsingLibrary", {
-              count: ctx.games.length.toLocaleString(),
+              count: ctx.gameCount.toLocaleString(),
             }),
     };
   }
   if (pathname.startsWith("/library/")) {
     // HashRouter pathname has no hash prefix; segment [2] is the game id.
-    const game = ctx.games.find((g) => g.id === pathname.split("/")[2]);
+    const game = ctx.currentGame;
     const website = discordWebsiteUrl(game);
     return {
       details: t("discordPresence.browsingGamePage", { game: game?.name ?? "" }),

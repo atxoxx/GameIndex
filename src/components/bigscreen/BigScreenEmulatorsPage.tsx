@@ -15,13 +15,15 @@
 //   • `useGames()` for per-emulator ROM counts and the ROM list
 // The desktop page is untouched.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useLocation } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { useGames } from "../../context/GameContext";
+import { useGameActions, useGames, useRunningIds } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useFocusable } from "../../hooks/useFocusable";
 import { useGamepad } from "../../hooks/GamepadProvider";
+import { useVirtualCollection } from "../../hooks/useVirtualCollection";
 import {
   KNOWN_EMULATORS,
   accentForPlatform,
@@ -33,6 +35,7 @@ import type { Game } from "../../types/game";
 import { resolvePublicAssetUrl } from "../../utils/publicAsset";
 import BigScreenBackHeader from "./BigScreenBackHeader";
 import BigScreenModal from "./BigScreenModal";
+import { useKeyedCollectionFocus } from "./useKeyedCollectionFocus";
 
 interface EmuRow {
   id: string;
@@ -49,6 +52,8 @@ interface EmuRow {
   emulator?: Emulator;
   gameCount: number;
 }
+
+const ROMS_VIRTUAL_THRESHOLD = 40;
 
 export default function BigScreenEmulatorsPage() {
   const { t } = useLanguage();
@@ -186,8 +191,11 @@ function EmulatorRomsView({
   onBack: () => void;
 }) {
   const { t } = useLanguage();
+  const location = useLocation();
   const { showToast } = useToast();
-  const { games, launchGame, runningGameIds, removeGames } = useGames();
+  const { games } = useGames();
+  const { launchGame, removeGames } = useGameActions();
+  const runningGameIds = useRunningIds();
   const { registerBackHandler } = useGamepad();
 
   const [actionRom, setActionRom] = useState<Game | null>(null);
@@ -209,6 +217,41 @@ function EmulatorRomsView({
         .sort((a, b) => a.name.localeCompare(b.name)),
     [games, emu.id],
   );
+
+  const virtual = useVirtualCollection({
+    items: roms,
+    getItemKey: (rom) => rom.id,
+    estimateHeight: 80,
+    threshold: ROMS_VIRTUAL_THRESHOLD,
+    overscan: 1,
+    resetKey: emu.id,
+  });
+  const itemsKey = useMemo(
+    () => roms.map((rom) => rom.id).join("|"),
+    [roms],
+  );
+  const resolveFocusKey = useCallback(
+    (focusKey: string) => {
+      const prefix = "rom:";
+      if (!focusKey.startsWith(prefix)) return null;
+      const rest = focusKey.slice(prefix.length);
+      const at = rest.lastIndexOf("@");
+      const id = at < 0 ? rest : rest.slice(0, at);
+      const targetEmulator = at < 0 ? null : rest.slice(at + 1);
+      if (targetEmulator && targetEmulator !== emu.id) return null;
+      return id || null;
+    },
+    [emu.id, roms],
+  );
+
+  useKeyedCollectionFocus({
+    pathname: location.pathname,
+    resolveFocusKey,
+    scrollToKey: virtual.scrollToKey,
+    itemsKey,
+  });
+
+  const lastId = roms[roms.length - 1]?.id;
 
   const handleOpenLocation = useCallback(
     async (rom: Game) => {
@@ -260,18 +303,33 @@ function EmulatorRomsView({
             <p>{t("bigscreen.emulators.noRoms")}</p>
           </div>
         ) : (
-          <div className="bigscreen-overlay-options-list">
-            {roms.map((g) => {
+          <div
+            ref={virtual.containerRef}
+            className="bigscreen-overlay-options-list"
+            style={{ gap: 0 }}
+            data-virtual-collection="roms"
+          >
+            {virtual.active ? <div style={{ height: virtual.topSpacer }} /> : null}
+            {virtual.visibleItems.map((g) => {
               const running = runningGameIds.includes(g.id);
               return (
                 <RomRow
                   key={g.id}
                   rom={g}
                   running={running}
+                  itemRef={virtual.registerItem(g.id)}
+                  focusKey={`rom:${g.id}@${emu.id}`}
+                  virtualKey={g.id}
+                  style={
+                    g.id === lastId
+                      ? undefined
+                      : { marginBottom: "0.25rem" }
+                  }
                   onActivate={() => setActionRom(g)}
                 />
               );
             })}
+            {virtual.active ? <div style={{ height: virtual.bottomSpacer }} /> : null}
           </div>
         )}
       </div>
@@ -368,7 +426,12 @@ function EmulatorTile({
   const focusProps = useFocusable(onSelect);
 
   return (
-    <button type="button" className="bigscreen-game-card bigscreen-game-card--button" {...focusProps}>
+    <button
+      type="button"
+      className="bigscreen-game-card bigscreen-game-card--button"
+      {...focusProps}
+      data-focus-key={`emulator:${row.id}`}
+    >
       <div className="bigscreen-game-card-cover">
         <div className="bigscreen-game-card-cover-logo">
           {row.logo ? (
@@ -419,20 +482,39 @@ function EmulatorTile({
 function RomRow({
   rom,
   running,
+  itemRef,
+  focusKey,
+  virtualKey,
+  style,
   onActivate,
 }: {
   rom: Game;
   running: boolean;
+  itemRef: (element: HTMLElement | null) => void;
+  focusKey: string;
+  virtualKey: string;
+  style?: CSSProperties;
   onActivate: () => void;
 }) {
   const { t } = useLanguage();
-  const focusProps = useFocusable(onActivate);
+  const { ref: focusRef, ...focusProps } = useFocusable(onActivate);
+  const setItemRef = useCallback(
+    (element: HTMLElement | null) => {
+      focusRef(element);
+      itemRef(element);
+    },
+    [focusRef, itemRef],
+  );
 
   return (
     <button
+      ref={setItemRef}
       type="button"
       className="bigscreen-overlay-drawer-option bigscreen-option-row"
       {...focusProps}
+      data-focus-key={focusKey}
+      data-virtual-key={virtualKey}
+      style={style}
     >
       <span className="bigscreen-option-row-main">
         <span className="bigscreen-option-row-title">{rom.name}</span>

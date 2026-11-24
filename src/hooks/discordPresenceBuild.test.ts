@@ -56,7 +56,7 @@ function makeDownload(overrides: Partial<TorrentDownload> = {}): TorrentDownload
 function makeCtx(overrides: Partial<BrowsingContext> = {}): BrowsingContext {
   return {
     pathname: "/home",
-    games: [],
+    gameCount: 0,
     wishlistCount: 0,
     installedCount: 0,
     storePlatforms: [],
@@ -73,7 +73,7 @@ describe("browsingHint", () => {
     const hint = browsingHint(
       makeCtx({
         pathname: "/library",
-        games: [makeGame(), makeGame({ id: "b" })],
+        gameCount: 2,
         installedCount: 1,
       }),
       t,
@@ -83,7 +83,7 @@ describe("browsingHint", () => {
 
   it("falls back to the plain library line when nothing is installed", () => {
     const hint = browsingHint(
-      makeCtx({ pathname: "/library", games: [makeGame()], installedCount: 0 }),
+      makeCtx({ pathname: "/library", gameCount: 1, installedCount: 0 }),
       t,
     );
     expect(hint.details).toBe("discordPresence.browsingLibrary(count=1)");
@@ -96,7 +96,10 @@ describe("browsingHint", () => {
       coverSourceUrl: "https://cdn.example/hk.jpg",
       websites: ["https://hollowknight.com"],
     });
-    const hint = browsingHint(makeCtx({ pathname: "/library/hk", games: [game] }), t);
+    const hint = browsingHint(
+      makeCtx({ pathname: "/library/hk", currentGame: game, gameCount: 1 }),
+      t,
+    );
     expect(hint.details).toBe("discordPresence.browsingGamePage(game=Hollow Knight)");
     expect(hint.largeImage).toBe("https://cdn.example/hk.jpg");
     expect(hint.detailsUrl).toBe("https://hollowknight.com");
@@ -145,7 +148,7 @@ describe("browsingHint", () => {
   });
 
   it("shows a library count on the home route", () => {
-    expect(browsingHint(makeCtx({ pathname: "/home", games: [makeGame()] }), t).details).toBe(
+    expect(browsingHint(makeCtx({ pathname: "/home", gameCount: 1 }), t).details).toBe(
       "discordPresence.browsingAppCount(count=1)",
     );
   });

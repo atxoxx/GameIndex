@@ -6,6 +6,7 @@
 // footer while only the copy scrolls.
 
 import { useState, useMemo, useCallback, useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useNewsDemand } from "../../context/NewsContext";
 import { formatArticleDate } from "../../utils/news/feed";
@@ -15,14 +16,21 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import BigScreenPill from "./BigScreenPill";
 import DiscoverTabs from "./DiscoverTabs";
 import { NewsRichText } from "../news/NewsRichText";
+import { useVirtualGrid } from "./useVirtualGrid";
+import { useKeyedCollectionFocus } from "./useKeyedCollectionFocus";
 import {
   BigScreenEmptyState,
   BigScreenErrorState,
   BigScreenLoadingState,
 } from "./BigScreenState";
 
+const NEWS_VIRTUAL_THRESHOLD = 48;
+const newsItemKey = (article: NewsArticle, index: number) =>
+  `news:${index}:${article.link}`;
+
 export default function BigScreenNews() {
   const { t } = useLanguage();
+  const location = useLocation();
   const {
     articles: allArticles,
     loading,
@@ -49,6 +57,39 @@ export default function BigScreenNews() {
 
   const allSources = useMemo(() => ["All Sources", ...sourceNames], [sourceNames]);
   const hasFatalError = error !== null && articles.length === 0;
+
+  const virtual = useVirtualGrid({
+    items: articles,
+    getItemKey: newsItemKey,
+    itemThreshold: NEWS_VIRTUAL_THRESHOLD,
+    estimateRowHeight: 320,
+    fallbackColumns: 4,
+    overscan: 1,
+    resetKey: activeSource ?? "all",
+  });
+  const itemsKey = useMemo(
+    () => articles.map((article) => article.link).join("|"),
+    [articles],
+  );
+  const resolveFocusKey = useCallback(
+    (focusKey: string) => {
+      const prefix = "news:article:";
+      if (!focusKey.startsWith(prefix)) return null;
+      const link = focusKey.slice(prefix.length);
+      const index = articles.findIndex((article) => article.link === link);
+      // Hold a claim while the feed is still loading; the itemsKey retry
+      // resolves the real item key once the article arrives.
+      return index < 0 ? focusKey : newsItemKey(articles[index], index);
+    },
+    [articles],
+  );
+
+  useKeyedCollectionFocus({
+    pathname: location.pathname,
+    resolveFocusKey,
+    scrollToKey: virtual.scrollToKey,
+    itemsKey,
+  });
 
   return (
     <div className="bs-discover-page">
@@ -95,25 +136,46 @@ export default function BigScreenNews() {
           ) : articles.length === 0 ? (
             <BigScreenEmptyState message={t("bigscreen.news.noArticles")} />
           ) : (
-            <div className="bigscreen-news-grid">
-              {articles.map((article, index) => (
-                <NewsArticleCard
-                  key={`${article.link}-${index}`}
-                  article={article}
-                  onSelect={() => {
-                    setSelectedArticle(article);
-                    if (!article.content) {
-                      void loadArticle(article.link).then((full) => {
-                        if (full) {
-                          setSelectedArticle((prev) =>
-                            prev && prev.link === full.link ? full : prev,
-                          );
-                        }
-                      });
-                    }
-                  }}
-                />
+            <div
+              ref={virtual.containerRef}
+              className="bigscreen-news-grid"
+              style={{ display: "block" }}
+              data-virtual-collection="news"
+            >
+              {virtual.active ? <div style={{ height: virtual.topSpacer }} /> : null}
+              {virtual.visibleRows.map((row) => (
+                <div
+                  key={row.key}
+                  ref={virtual.registerItem(row.key)}
+                  className="bigscreen-news-grid"
+                  data-virtual-grid-row
+                  style={{ marginBottom: "var(--bs-card-gap)" }}
+                >
+                  {row.items.map((article) => {
+                    const index = articles.indexOf(article);
+                    return (
+                      <NewsArticleCard
+                        key={`${article.link}-${index}`}
+                        article={article}
+                        virtualKey={newsItemKey(article, index)}
+                        onSelect={() => {
+                          setSelectedArticle(article);
+                          if (!article.content) {
+                            void loadArticle(article.link).then((full) => {
+                              if (full) {
+                                setSelectedArticle((prev) =>
+                                  prev && prev.link === full.link ? full : prev,
+                                );
+                              }
+                            });
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               ))}
+              {virtual.active ? <div style={{ height: virtual.bottomSpacer }} /> : null}
             </div>
           )}
         </div>
@@ -181,9 +243,11 @@ function SourceChip({
 
 function NewsArticleCard({
   article,
+  virtualKey,
   onSelect,
 }: {
   article: NewsArticle;
+  virtualKey: string;
   onSelect: () => void;
 }) {
   const { language } = useLanguage();
@@ -195,6 +259,7 @@ function NewsArticleCard({
       {...focusProps}
       role="button"
       data-focus-key={`news:article:${article.link}`}
+      data-virtual-key={virtualKey}
     >
       <div className="bigscreen-news-card-cover">
         {article.imageUrl ? (

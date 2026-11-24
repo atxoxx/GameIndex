@@ -28,10 +28,10 @@ import {
   formatPlayTime,
   gameDisplayName,
 } from "../../../../types/game";
-import { NO_IGDB_MATCH_SOURCE, useGames } from "../../../../context/GameContext";
+import { NO_IGDB_MATCH_SOURCE, useGameActions, useGames, useRunningIds } from "../../../../context/GameContext";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { useToast } from "../../../../context/ToastContext";
-import { useActivity } from "../../../../context/ActivityContext";
+import { useActivitySessions } from "../../../../context/ActivityContext";
 import { useSteamAppId } from "../../../../hooks/useSteamAppId";
 import { useGameBackdropArt } from "../../../../hooks/useGameBackdropArt";
 import { useGamepad } from "../../../../hooks/GamepadProvider";
@@ -64,6 +64,10 @@ import PlayerCountBadge from "../../../PlayerCountBadge";
 import { StatBand, StatCell } from "../../../activity";
 import { formatSessionClockRange, formatSessionDay } from "../../../../utils/activity/sessionTime";
 import { openUrl } from "@tauri-apps/plugin-opener";
+// Shared section bodies below (about/specs/releases/languages/relations/…)
+// use the detail-page section styles; load them with this lazy detail surface
+// instead of keeping game-page.css in the startup graph.
+import "../../../../styles/game-page.css";
 import "../../../../styles/activity.css";
 import "../../../../styles/achievements.css";
 import "../../../../styles/reviews.css";
@@ -111,8 +115,12 @@ export function useDetailController(game: Game, fallbackPath: string) {
   const location = useLocation();
   const { t } = useLanguage();
   const gamepad = useGamepad();
-  const { runningGameIds, launchGame, forceCloseGame, loadGameDetail, enrichGameMetadata, updateGame } =
-    useGames();
+  const runningGameIds = useRunningIds();
+  const { launchGame, forceCloseGame, enrichGameMetadata, updateGame } =
+    useGameActions();
+  // Detail loading has no narrow action surface yet; keep this single method
+  // call rather than subscribing to the rest of the wide context below.
+  const { loadGameDetail } = useGames();
   const { showToast } = useToast();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -677,7 +685,7 @@ export function SpecsBody({ game }: { game: Game }) {  return (
 
 export function ActivityBody({ game }: { game: Game }) {
   const { t, language } = useLanguage();
-  const { getGameSessions } = useActivity();
+  const { getGameSessions } = useActivitySessions();
   const sessions = useMemo(
     () =>
       [...getGameSessions(game.id)].sort(
