@@ -25,7 +25,7 @@ import {
 import { useLanguage } from "../context/LanguageContext";
 import { useSettings } from "../context/SettingsContext";
 import { useToast } from "../context/ToastContext";
-import { useGames } from "../context/GameContext";
+import { useGames, useGameActions } from "../context/GameContext";
 import { useContextMenu } from "../hooks/useContextMenu";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import ContextMenu, { type ContextMenuItem } from "../components/ui/ContextMenu";
@@ -53,6 +53,10 @@ import EmulatorRomBrowser from "../components/emulators/EmulatorRomBrowser";
 import EmulatorRomInspector from "../components/emulators/EmulatorRomInspector";
 import EmulatorFirmwareTab from "../components/emulators/EmulatorFirmwareTab";
 import EmulatorHealthTab from "../components/emulators/EmulatorHealthTab";
+import {
+  buildRomSizePatches,
+  mergeScannedRomRows,
+} from "../components/emulators/romBatchUpdates";
 // The full emulator editor (paths, BIOS, launch rules) and the downloader
 // only mount from their explicit actions.
 const EmulatorEditorModal = lazy(() => import("./EmulatorEditorModal"));
@@ -82,7 +86,15 @@ export default function EmulatorsPage() {
   const { t } = useLanguage();
   const { hostPlatform } = useSettings();
   const { showToast } = useToast();
-  const { games, addGame, updateGame, removeGames, launchGame, runningGameIds } = useGames();
+  const { games, runningGameIds } = useGames();
+  const {
+    addGame,
+    updateGame,
+    removeGames,
+    launchGame,
+    mergeGames,
+    patchGames,
+  } = useGameActions();
   const navigate = useNavigate();
   const { emulatorId } = useParams<{ emulatorId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -270,13 +282,9 @@ export default function EmulatorsPage() {
 
   const mergeScanned = useCallback(
     (scanned: Game[]) => {
-      for (const g of scanned) {
-        const existing = games.find((x) => x.id === g.id);
-        if (existing) updateGame(g.id, g);
-        else addGame(g);
-      }
+      mergeGames(mergeScannedRomRows(games, scanned));
     },
-    [games, addGame, updateGame]
+    [games, mergeGames]
   );
 
   // Retry handlers live on the task rows; refs keep them stable without
@@ -673,7 +681,7 @@ export default function EmulatorsPage() {
       setRecalcId(emuId);
       try {
         const updated = await invoke<Game[]>("recalc_rom_sizes", { emulatorId: emuId });
-        for (const g of updated) updateGame(g.id, g);
+        patchGames(buildRomSizePatches(games, updated));
         showToast(t("emulators.games.recalcDone", { count: updated.length }), "success");
       } catch (err) {
         showToast(String(err), "error");
@@ -681,7 +689,7 @@ export default function EmulatorsPage() {
         setRecalcId(null);
       }
     },
-    [updateGame, showToast, t]
+    [games, patchGames, showToast, t]
   );
 
   const openRename = useCallback((g: Game) => {

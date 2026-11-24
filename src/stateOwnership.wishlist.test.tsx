@@ -30,7 +30,10 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("./context/LanguageContext", () => ({
   useLanguage: () => ({ language: "en", t: (key: string) => key }),
 }));
-vi.mock("./context/GameContext", () => ({ useGames: () => ({ games: [] }) }));
+vi.mock("./context/GameContext", () => ({
+  useGames: () => ({ games: [] }),
+  useLibraryTitleIndex: () => ({ byTitle: new Map(), byId: new Map() }),
+}));
 vi.mock("./utils/news/storage", () => ({
   newsStorage: {
     snapshot: vi.fn(async () => ({

@@ -111,11 +111,15 @@ vi.mock("../context/ToastContext", () => ({
 vi.mock("../context/GameContext", () => ({
   useGames: () => ({
     games: roms,
+    runningGameIds: [],
+  }),
+  useGameActions: () => ({
     addGame: vi.fn(),
     updateGame: vi.fn(),
     removeGames: vi.fn(),
     launchGame: vi.fn(),
-    runningGameIds: [],
+    mergeGames: vi.fn(),
+    patchGames: vi.fn(),
   }),
 }));
 vi.mock("../components/PageWidget", () => ({

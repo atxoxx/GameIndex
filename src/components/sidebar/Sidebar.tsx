@@ -1,8 +1,13 @@
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useGames } from "../../context/GameContext";
+import {
+  useGameActions,
+  useGames,
+  useRunningIds,
+  useSelectedGameId,
+} from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLibraryFilters } from "../../hooks/useLibraryFilters";
 import { useOsFileDrop } from "../../hooks/useOsFileDrop";
@@ -27,7 +32,10 @@ import {
 } from "../../types/game";
 import type { ExeInfo } from "../ImportModal";
 import AsyncSurface from "../AsyncSurface";
-import { SidebarHoverPreview } from "../SidebarHoverPreview";
+import {
+  SidebarHoverPreview,
+  buildSidebarAnchorSelector,
+} from "../SidebarHoverPreview";
 // Import, folder-scan and filter dialogs are heavy and only ever mounted on
 // demand, so their chunks are fetched the first time one is opened instead
 // of being parsed on every launch with the sidebar.
@@ -42,6 +50,7 @@ import SidebarImportDropdown from "./SidebarImportDropdown";
 import SidebarActiveFilters from "./SidebarActiveFilters";
 import SidebarSectionHeader from "./SidebarSectionHeader";
 import SidebarGameItem from "./SidebarGameItem";
+import SidebarGameRows from "./SidebarGameRows";
 import GameContextMenu from "../game/GameContextMenu";
 import SidebarBulkActionBar from "./SidebarBulkActionBar";
 import SidebarEmptyState from "./SidebarEmptyState";
@@ -60,7 +69,6 @@ import {
   saveSidebarGroupBy,
   loadSidebarSortDirection,
   saveSidebarSortDirection,
-  buildSidebarAnchorSelector,
   computeSidebarStats,
   groupGames,
 } from "./utils";
@@ -71,6 +79,20 @@ import type {
   SidebarSortDirection,
   SidebarViewOptions,
 } from "./types";
+
+interface SidebarRowDescriptor {
+  key: string;
+  game: Game;
+  sectionKey: string;
+  sectionIndex: number;
+}
+
+interface SidebarRevealRequest {
+  gameId: string;
+  behavior: ScrollBehavior;
+  align: "center" | "nearest";
+  nonce: number;
+}
 
 /**
  * Sidebar
@@ -89,16 +111,20 @@ import type {
 export default function Sidebar() {
   const navigate = useNavigate();
   const { t } = useLanguage();
+  // The list still needs the library projection for filtering/grouping. All
+  // action, selection and running-state reads use their narrow surfaces so
+  // those updates do not subscribe the sidebar to the wide context value.
+  const { games } = useGames();
+  const selectedGameId = useSelectedGameId();
+  const runningGameIds = useRunningIds();
   const {
-    games,
-    selectedGameId,
     setSelectedGameId,
     removeGame,
-    runningGameIds,
+    removeGames,
+    patchGames,
     launchGame,
     importLocalGames,
-    updateGame,
-  } = useGames();
+  } = useGameActions();
   const { showToast } = useToast();
 
   // Full filter system for the sidebar game list
@@ -226,6 +252,12 @@ export default function Sidebar() {
   const [randomPickedGameId, setRandomPickedGameId] = useState<string | null>(null);
 
   const filterBtnRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
+  const pendingFocusKeyRef = useRef<string | null>(null);
+  const lastFocusedRowKeyRef = useRef<string | null>(null);
+  const previousListLayoutKeyRef = useRef<string | null>(null);
+  const [revealRequest, setRevealRequest] = useState<SidebarRevealRequest | null>(null);
 
   // The import, filter and scan dialogs are lazy chunks. Their triggers live in
   // memoized children (and the import menus portal into <body>), so this rail
@@ -248,7 +280,7 @@ export default function Sidebar() {
 
   // ── Multi-select state ───────────────────────────────────────────
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(new Set());
-  const [lastClickedId, setLastClickedId] = useState<string | null>(null);
+  const [lastClickedRowKey, setLastClickedRowKey] = useState<string | null>(null);
 
   const existingPathsSet = useMemo(
     () => new Set(games.map((g) => (g.path || "").toLowerCase())),
@@ -295,23 +327,19 @@ export default function Sidebar() {
     (enabled && activeShelfId !== null);
 
   // ── Hover preview ────────────────────────────────────────────────
-  const [hoveredGameId, setHoveredGameId] = useState<string | null>(null);
-  const hoveredGame = useMemo(
-    () => (hoveredGameId ? (games.find((g) => g.id === hoveredGameId) ?? null) : null),
-    [hoveredGameId, games]
-  );
+  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
 
   const hoverPreviewAnchor = useMemo(
-    () => buildSidebarAnchorSelector(hoveredGameId),
-    [hoveredGameId]
+    () => buildSidebarAnchorSelector(hoveredRowKey),
+    [hoveredRowKey]
   );
 
-  const handlePointerEnter = useCallback((g: Game) => {
-    setHoveredGameId(g.id);
+  const handlePointerEnter = useCallback((_game: Game, rowKey: string) => {
+    setHoveredRowKey(rowKey);
   }, []);
 
-  const handlePointerLeave = useCallback((g: Game) => {
-    setHoveredGameId((id) => (id === g.id ? null : id));
+  const handlePointerLeave = useCallback((_game: Game, rowKey: string) => {
+    setHoveredRowKey((current) => (current === rowKey ? null : current));
   }, []);
 
   // ── Derived lists for rendering ──────────────────────────────────
@@ -349,6 +377,77 @@ export default function Sidebar() {
     if (groupBy === "none") return [];
     return groupGames(filteredNonPinned, groupBy, t);
   }, [filteredNonPinned, groupBy, t]);
+
+  // Logical row order spans every section but contains game rows only. Window
+  // ranges are section-local; keyboard navigation and selection use this order
+  // so headers, spacers and unmounted rows never become sibling-based targets.
+  const logicalRows = useMemo<SidebarRowDescriptor[]>(() => {
+    const rows: SidebarRowDescriptor[] = [];
+    const appendSection = (games: Game[], sectionKey: string) => {
+      games.forEach((game, sectionIndex) => {
+        rows.push({ key: `${sectionKey}:${game.id}`, game, sectionKey, sectionIndex });
+      });
+    };
+
+    if (groupBy === "none") {
+      if (!collapsedSections.pinned) appendSection(pinnedGames, "pinned");
+      if (!collapsedSections.recent) appendSection(recentlyPlayedGames, "recent");
+      appendSection(mainListGames, "main");
+    } else {
+      for (const group of dynamicGroups) {
+        if (!collapsedSections[group.key]) {
+          appendSection(group.games, `group:${group.key}`);
+        }
+      }
+    }
+    return rows;
+  }, [
+    groupBy,
+    collapsedSections,
+    pinnedGames,
+    recentlyPlayedGames,
+    mainListGames,
+    dynamicGroups,
+  ]);
+
+  const rowByKey = useMemo(
+    () => new Map(logicalRows.map((row) => [row.key, row])),
+    [logicalRows]
+  );
+  const rowByKeyRef = useRef(rowByKey);
+  rowByKeyRef.current = rowByKey;
+  // Only a user-driven filter/group/collapse change can remount the focused
+  // row. Ordinary library patches also rebuild `logicalRows`, but must never
+  // pull focus or scroll back into the sidebar.
+  const listLayoutKey = useMemo(
+    () =>
+      JSON.stringify({
+        groupBy,
+        collapsedSections,
+        filters: filterState,
+        shelf: activeShelfId,
+      }),
+    [groupBy, collapsedSections, filterState, activeShelfId]
+  );
+  const rowIndexByKey = useMemo(
+    () => new Map(logicalRows.map((row, index) => [row.key, index])),
+    [logicalRows]
+  );
+  const firstRowKeyByGameId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of logicalRows) {
+      if (!map.has(row.game.id)) map.set(row.game.id, row.key);
+    }
+    return map;
+  }, [logicalRows]);
+  const hoveredGame = useMemo(
+    () => (hoveredRowKey ? rowByKey.get(hoveredRowKey)?.game ?? null : null),
+    [hoveredRowKey, rowByKey]
+  );
+
+  useEffect(() => {
+    if (hoveredRowKey && !rowByKey.has(hoveredRowKey)) setHoveredRowKey(null);
+  }, [hoveredRowKey, rowByKey]);
 
   // Expand / Collapse All Groups
   const handleExpandAllGroups = useCallback(() => {
@@ -392,6 +491,140 @@ export default function Sidebar() {
     !isIconRail &&
     availableLetters.length > 3;
 
+  const handleFocusTargetMounted = useCallback((rowKey: string, element: HTMLElement) => {
+    if (pendingFocusKeyRef.current !== rowKey || !element.isConnected) return;
+    pendingFocusKeyRef.current = null;
+    setPendingFocusKey(null);
+    lastFocusedRowKeyRef.current = rowKey;
+    element.focus({ preventScroll: true });
+  }, []);
+
+  const revealRow = useCallback(
+    (
+      row: SidebarRowDescriptor,
+      behavior: ScrollBehavior,
+      align: "center" | "nearest",
+      restoreFocus: boolean,
+    ): boolean => {
+      const list = listRef.current;
+      if (!list) return false;
+      const mounted = Array.from(
+        list.querySelectorAll<HTMLElement>("[data-sidebar-row-key]"),
+      ).find((element) => element.dataset.sidebarRowKey === row.key);
+
+      if (mounted) {
+        const listRect = list.getBoundingClientRect();
+        const rowRect = mounted.getBoundingClientRect();
+        const rowTop =
+          list.scrollTop + rowRect.top - listRect.top + list.clientTop;
+        let targetTop = list.scrollTop;
+        if (align === "center") {
+          targetTop = rowTop - list.clientHeight / 2 + rowRect.height / 2;
+        } else if (rowTop < list.scrollTop) {
+          targetTop = rowTop;
+        } else if (rowTop + rowRect.height > list.scrollTop + list.clientHeight) {
+          targetTop = rowTop + rowRect.height - list.clientHeight;
+        }
+        if (targetTop !== list.scrollTop) {
+          list.scrollTo({ top: Math.max(0, targetTop), behavior });
+        }
+        if (restoreFocus) handleFocusTargetMounted(row.key, mounted);
+        return true;
+      }
+
+      // The target is outside its section's mounted window. Measure a painted
+      // row in that same section and jump the shared scroll owner to the
+      // logical row index; the section's window sensor mounts it next frame.
+      const rowsElement = Array.from(
+        list.querySelectorAll<HTMLElement>("[data-sidebar-rows-key]"),
+      ).find((element) => element.dataset.sidebarRowsKey === row.sectionKey);
+      const sample = rowsElement?.querySelector<HTMLElement>("[data-sidebar-row-key]");
+      if (!rowsElement || !sample) return false;
+      const sampleRect = sample.getBoundingClientRect();
+      const rowHeight = sampleRect.height;
+      const marginBottom = Number.parseFloat(getComputedStyle(sample).marginBottom) || 0;
+      const stride = rowHeight + marginBottom;
+      if (stride <= 0) return false;
+
+      const listRect = list.getBoundingClientRect();
+      const rowsRect = rowsElement.getBoundingClientRect();
+      const rowTop =
+        list.scrollTop +
+        rowsRect.top -
+        listRect.top +
+        list.clientTop +
+        row.sectionIndex * stride;
+      const targetTop =
+        align === "center"
+          ? rowTop - list.clientHeight / 2 + rowHeight / 2
+          : rowTop + rowHeight > list.scrollTop + list.clientHeight
+            ? rowTop + rowHeight - list.clientHeight
+            : rowTop;
+      list.scrollTo({ top: Math.max(0, targetTop), behavior });
+      return true;
+    },
+    [handleFocusTargetMounted],
+  );
+
+  const requestGameReveal = useCallback(
+    (
+      gameId: string,
+      behavior: ScrollBehavior = "smooth",
+      align: "center" | "nearest" = "center",
+    ) => {
+      setRevealRequest((prev) => ({ gameId, behavior, align, nonce: (prev?.nonce ?? 0) + 1 }));
+    },
+    [],
+  );
+
+  // Auto-scroll selected row into view, including rows outside the mounted
+  // section window. Selection changes are the only trigger; ordinary library
+  // patches must not yank the viewport back while the user is scrolling. This
+  // runs before an explicit reveal request so a random roll's centered jump
+  // wins over the generic nearest-edge selection scroll in the same render.
+  useLayoutEffect(() => {
+    if (!selectedGameId) return;
+    if (!processedFilteredGames.some((game) => game.id === selectedGameId)) return;
+    requestGameReveal(selectedGameId, "smooth", "nearest");
+  }, [selectedGameId]);
+
+  useLayoutEffect(() => {
+    if (!revealRequest) return;
+    const rowKey = firstRowKeyByGameId.get(revealRequest.gameId);
+    const row = rowKey ? rowByKey.get(rowKey) : undefined;
+    if (!row) return;
+    if (revealRow(row, revealRequest.behavior, revealRequest.align, false)) {
+      setRevealRequest(null);
+    }
+  }, [revealRequest, firstRowKeyByGameId, rowByKey, revealRow]);
+
+  const focusLogicalRow = useCallback(
+    (row: SidebarRowDescriptor) => {
+      pendingFocusKeyRef.current = row.key;
+      setPendingFocusKey(row.key);
+      revealRow(row, "smooth", "nearest", true);
+    },
+    [revealRow],
+  );
+  const focusLogicalRowRef = useRef(focusLogicalRow);
+  focusLogicalRowRef.current = focusLogicalRow;
+
+  // If a filter/group/collapse change removes the focused row, restore that
+  // logical row when it still exists. Do not react to ordinary library
+  // patches: a background enrichment while focus rests on the page must not
+  // steal focus or smooth-scroll the sidebar back to its last row.
+  useLayoutEffect(() => {
+    const previous = previousListLayoutKeyRef.current;
+    previousListLayoutKeyRef.current = listLayoutKey;
+    if (previous === null || previous === listLayoutKey) return;
+    if (pendingFocusKeyRef.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const focusedKey = lastFocusedRowKeyRef.current;
+    const row = focusedKey ? rowByKeyRef.current.get(focusedKey) : undefined;
+    if (row) focusLogicalRowRef.current(row);
+  }, [listLayoutKey]);
+
   const handleSelectLetter = useCallback(
     (letter: string) => {
       const target = processedFilteredGames.find((g) => {
@@ -412,40 +645,36 @@ export default function Sidebar() {
             return next;
           });
         }
-      } else if (pinnedIds.has(target.id) && collapsedSections.pinned) {
-        setCollapsedSections((prev) => {
-          const next = { ...prev, pinned: false };
-          saveCollapsedSections(next);
-          return next;
-        });
+      } else {
+        if (pinnedIds.has(target.id) && collapsedSections.pinned) {
+          setCollapsedSections((prev) => {
+            const next = { ...prev, pinned: false };
+            saveCollapsedSections(next);
+            return next;
+          });
+        } else if (
+          recentlyPlayedGames.some((game) => game.id === target.id) &&
+          collapsedSections.recent
+        ) {
+          setCollapsedSections((prev) => {
+            const next = { ...prev, recent: false };
+            saveCollapsedSections(next);
+            return next;
+          });
+        }
       }
 
-      requestAnimationFrame(() => {
-        try {
-          const el = document.querySelector<HTMLElement>(
-            `[data-sidebar-game-id="${CSS.escape(target.id)}"]`
-          );
-          if (!el) return;
-          const listEl = el.closest<HTMLElement>(".sidebar-list");
-          if (listEl) {
-            const listRect = listEl.getBoundingClientRect();
-            const elRect = el.getBoundingClientRect();
-            const offset =
-              elRect.top -
-              listRect.top +
-              listEl.scrollTop -
-              listRect.height / 2 +
-              elRect.height / 2;
-            listEl.scrollTo({ top: Math.max(0, offset), behavior: "smooth" });
-          } else {
-            el.scrollIntoView({ block: "center", behavior: "smooth" });
-          }
-        } catch {
-          /* ignore scroll errors */
-        }
-      });
+      requestGameReveal(target.id, "smooth", "center");
     },
-    [processedFilteredGames, groupBy, dynamicGroups, collapsedSections, pinnedIds]
+    [
+      processedFilteredGames,
+      groupBy,
+      dynamicGroups,
+      collapsedSections,
+      pinnedIds,
+      recentlyPlayedGames,
+      requestGameReveal,
+    ]
   );
 
   // ── Random Game Roll ("Surprise Me") ──────────────────────────────
@@ -471,22 +700,26 @@ export default function Sidebar() {
           return next;
         });
       }
-    } else if (pinnedIds.has(chosen.id) && collapsedSections.pinned) {
-      setCollapsedSections((prev) => {
-        const next = { ...prev, pinned: false };
-        saveCollapsedSections(next);
-        return next;
-      });
+    } else {
+      if (pinnedIds.has(chosen.id) && collapsedSections.pinned) {
+        setCollapsedSections((prev) => {
+          const next = { ...prev, pinned: false };
+          saveCollapsedSections(next);
+          return next;
+        });
+      } else if (
+        recentlyPlayedGames.some((game) => game.id === chosen.id) &&
+        collapsedSections.recent
+      ) {
+        setCollapsedSections((prev) => {
+          const next = { ...prev, recent: false };
+          saveCollapsedSections(next);
+          return next;
+        });
+      }
     }
 
-    try {
-      const el = document.querySelector<HTMLElement>(
-        `[data-sidebar-game-id="${CSS.escape(chosen.id)}"]`
-      );
-      el?.scrollIntoView({ block: "center", behavior: "smooth" });
-    } catch {
-      /* ignore scroll error */
-    }
+    requestGameReveal(chosen.id, "smooth", "center");
 
     showToast(t("sidebar.randomGameRolled", { name: gameDisplayName(chosen) }), "success");
 
@@ -502,8 +735,10 @@ export default function Sidebar() {
     dynamicGroups,
     collapsedSections,
     pinnedIds,
+    recentlyPlayedGames,
     showToast,
     t,
+    requestGameReveal,
   ]);
 
   // ── Overall Library Stats ─────────────────────────────────────────
@@ -512,21 +747,12 @@ export default function Sidebar() {
     [games, pinnedIds]
   );
 
-  // Auto-scroll selected row into view
-  useEffect(() => {
-    if (!selectedGameId) return;
-    const handle = setTimeout(() => {
-      try {
-        const el = document.querySelector<HTMLElement>(
-          `[data-sidebar-game-id="${CSS.escape(selectedGameId)}"]`
-        );
-        el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      } catch {
-        /* skip */
-      }
-    }, 0);
-    return () => clearTimeout(handle);
-  }, [selectedGameId]);
+  useLayoutEffect(() => {
+    if (pendingFocusKey && !rowByKey.has(pendingFocusKey)) {
+      pendingFocusKeyRef.current = null;
+      setPendingFocusKey(null);
+    }
+  }, [pendingFocusKey, rowByKey]);
 
   // Dismiss dropdowns / menus on outside click
   useEffect(() => {
@@ -697,26 +923,23 @@ export default function Sidebar() {
   }, []);
 
   // ── Row click & multi-select logic ───────────────────────────────
-  const combinedVisibleGames = useMemo<Game[]>(() => {
-    if (groupBy !== "none") {
-      return dynamicGroups.flatMap((g) => g.games);
-    }
-    return [...pinnedGames, ...recentlyPlayedGames, ...mainListGames];
-  }, [groupBy, dynamicGroups, pinnedGames, recentlyPlayedGames, mainListGames]);
+  const visibleGameIds = useMemo(
+    () => new Set(logicalRows.map((row) => row.game.id)),
+    [logicalRows]
+  );
 
   const handleRowClick = useCallback(
-    (game: Game, e: React.MouseEvent | React.KeyboardEvent) => {
-      if (e.shiftKey && lastClickedId) {
+    (row: SidebarRowDescriptor, e: React.MouseEvent | React.KeyboardEvent) => {
+      if (e.shiftKey && lastClickedRowKey) {
         e.preventDefault();
         e.stopPropagation();
-        const ids = combinedVisibleGames.map((g) => g.id);
-        const fromIdx = ids.indexOf(lastClickedId);
-        const toIdx = ids.indexOf(game.id);
-        if (fromIdx >= 0 && toIdx >= 0) {
+        const fromIdx = rowIndexByKey.get(lastClickedRowKey);
+        const toIdx = rowIndexByKey.get(row.key);
+        if (fromIdx !== undefined && toIdx !== undefined) {
           const [lo, hi] = fromIdx < toIdx ? [fromIdx, toIdx] : [toIdx, fromIdx];
           setBulkSelectedIds((prev) => {
             const next = new Set(prev);
-            for (let i = lo; i <= hi; i++) next.add(ids[i]);
+            for (let i = lo; i <= hi; i++) next.add(logicalRows[i].game.id);
             return next;
           });
         }
@@ -725,86 +948,95 @@ export default function Sidebar() {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         e.stopPropagation();
-        setLastClickedId(game.id);
+        setLastClickedRowKey(row.key);
         setBulkSelectedIds((prev) => {
           const next = new Set(prev);
-          if (next.has(game.id)) next.delete(game.id);
-          else next.add(game.id);
+          if (next.has(row.game.id)) next.delete(row.game.id);
+          else next.add(row.game.id);
           return next;
         });
         return;
       }
-      setLastClickedId(game.id);
+      setLastClickedRowKey(row.key);
       if (bulkSelectedIds.size > 0) setBulkSelectedIds(new Set());
-      setSelectedGameId(game.id);
-      navigate(`/library/${game.id}`);
+      setSelectedGameId(row.game.id);
+      navigate(`/library/${row.game.id}`);
     },
-    [lastClickedId, combinedVisibleGames, bulkSelectedIds, setSelectedGameId, navigate]
+    [
+      lastClickedRowKey,
+      rowIndexByKey,
+      logicalRows,
+      bulkSelectedIds,
+      setSelectedGameId,
+      navigate,
+    ]
   );
-
-  const gameById = useMemo(() => {
-    const map = new Map<string, Game>();
-    for (const g of games) map.set(g.id, g);
-    return map;
-  }, [games]);
 
   const handleListClick = useCallback(
     (e: React.MouseEvent) => {
-      const target = e.target as HTMLElement;
-      const rowEl = target.closest<HTMLElement>("[data-sidebar-game-id]");
-      if (!rowEl) return;
-      const id = rowEl.dataset.sidebarGameId;
-      const game = id ? gameById.get(id) : undefined;
-      if (!game) return;
-      handleRowClick(game, e);
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const rowEl = target.closest<HTMLElement>("[data-sidebar-row-key]");
+      const row = rowEl?.dataset.sidebarRowKey
+        ? rowByKey.get(rowEl.dataset.sidebarRowKey)
+        : undefined;
+      if (row) handleRowClick(row, e);
     },
-    [handleRowClick, gameById]
+    [handleRowClick, rowByKey]
   );
 
   const handleListContextMenu = useCallback(
     (e: React.MouseEvent) => {
-      const target = e.target as HTMLElement;
-      const rowEl = target.closest<HTMLElement>("[data-sidebar-game-id]");
-      if (!rowEl) return;
-      const id = rowEl.dataset.sidebarGameId;
-      const game = id ? gameById.get(id) : undefined;
-      if (!game) return;
-      handleGameContextMenu(e, game);
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const rowEl = target.closest<HTMLElement>("[data-sidebar-row-key]");
+      const row = rowEl?.dataset.sidebarRowKey
+        ? rowByKey.get(rowEl.dataset.sidebarRowKey)
+        : undefined;
+      if (row) handleGameContextMenu(e, row.game);
     },
-    [handleGameContextMenu, gameById]
+    [handleGameContextMenu, rowByKey]
   );
 
-  const launchGameRef = useRef(launchGame);
-  useEffect(() => {
-    launchGameRef.current = launchGame;
-  }, [launchGame]);
+  const handleQuickPlay = useCallback(
+    (game: Game) => {
+      void launchGame(game);
+    },
+    [launchGame]
+  );
 
-  const handleQuickPlay = useCallback((game: Game) => {
-    launchGameRef.current(game);
+  const handleListFocusCapture = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    const rowKey = target.closest<HTMLElement>("[data-sidebar-row-key]")?.dataset.sidebarRowKey;
+    if (rowKey) lastFocusedRowKeyRef.current = rowKey;
   }, []);
 
-  // Keyboard navigation
+  // Keyboard navigation uses the complete logical row order. A target beyond
+  // the current window is scrolled into range and focused after it mounts.
   const handleListKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target || !target.hasAttribute("data-sidebar-game-id")) return;
-
-      const id = target.dataset.sidebarGameId;
-      const game = id ? gameById.get(id) : undefined;
-      if (!game) return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      const rowEl = target.closest<HTMLElement>("[data-sidebar-row-key]");
+      if (!rowEl || rowEl !== target) return;
+      const rowKey = rowEl.dataset.sidebarRowKey;
+      const row = rowKey ? rowByKey.get(rowKey) : undefined;
+      if (!row) return;
 
       if (e.key === "Enter") {
         e.preventDefault();
-        handleRowClick(game, e);
+        handleRowClick(row, e);
         return;
       }
 
       if (e.key === " ") {
         e.preventDefault();
+        setLastClickedRowKey(row.key);
         setBulkSelectedIds((prev) => {
           const next = new Set(prev);
-          if (next.has(game.id)) next.delete(game.id);
-          else next.add(game.id);
+          if (next.has(row.game.id)) next.delete(row.game.id);
+          else next.add(row.game.id);
           return next;
         });
         return;
@@ -812,31 +1044,26 @@ export default function Sidebar() {
 
       if (e.key.toLowerCase() === "f") {
         e.preventDefault();
-        togglePin(game);
+        togglePin(row.game);
         return;
       }
 
       if (e.key.toLowerCase() === "p") {
         e.preventDefault();
-        handleQuickPlay(game);
+        handleQuickPlay(row.game);
         return;
       }
 
-      if (e.key === "ArrowDown") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        const next = target.nextElementSibling as HTMLElement | null;
-        if (next && next.hasAttribute("data-sidebar-game-id")) {
-          next.focus();
-        }
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        const prev = target.previousElementSibling as HTMLElement | null;
-        if (prev && prev.hasAttribute("data-sidebar-game-id")) {
-          prev.focus();
-        }
+        const index = rowIndexByKey.get(row.key);
+        if (index === undefined) return;
+        const nextIndex = index + (e.key === "ArrowDown" ? 1 : -1);
+        const next = logicalRows[nextIndex];
+        if (next) focusLogicalRow(next);
       }
     },
-    [handleRowClick, gameById, togglePin, handleQuickPlay]
+    [handleRowClick, rowByKey, togglePin, handleQuickPlay, rowIndexByKey, logicalRows, focusLogicalRow]
   );
 
   // ── Bulk actions ─────────────────────────────────────────────────
@@ -863,19 +1090,22 @@ export default function Sidebar() {
   const bulkRemove = useCallback(() => {
     const count = bulkSelectedIds.size;
     if (count === 0) return;
-    bulkSelectedIds.forEach((id) => removeGame(id));
+    const selected = new Set(bulkSelectedIds);
+    removeGames((game) => selected.has(game.id));
     setBulkSelectedIds(new Set());
     showToast(
       t("sidebar.removedCount", { count, plural: count !== 1 ? "s" : "" }),
       "info"
     );
-  }, [bulkSelectedIds, removeGame, showToast, t]);
+  }, [bulkSelectedIds, removeGames, showToast, t]);
 
   const bulkSetPlayStatus = useCallback(
     (status: PlayStatus) => {
       const count = bulkSelectedIds.size;
       if (count === 0) return;
-      bulkSelectedIds.forEach((id) => updateGame(id, { playStatus: status }));
+      patchGames(
+        Array.from(bulkSelectedIds, (id) => ({ id, patch: { playStatus: status } }))
+      );
       setBulkSelectedIds(new Set());
       const meta = PLAY_STATUS_DETAILS[status];
       showToast(
@@ -887,16 +1117,51 @@ export default function Sidebar() {
         "success"
       );
     },
-    [bulkSelectedIds, updateGame, showToast, t]
+    [bulkSelectedIds, patchGames, showToast, t]
   );
 
   const handleSelectAllVisible = useCallback(() => {
-    if (bulkSelectedIds.size === combinedVisibleGames.length) {
+    if (bulkSelectedIds.size === visibleGameIds.size) {
       setBulkSelectedIds(new Set());
     } else {
-      setBulkSelectedIds(new Set(combinedVisibleGames.map((g) => g.id)));
+      setBulkSelectedIds(new Set(visibleGameIds));
     }
-  }, [bulkSelectedIds.size, combinedVisibleGames]);
+  }, [bulkSelectedIds.size, visibleGameIds]);
+
+  const renderSidebarGame = useCallback(
+    (game: Game, rowKey: string) => (
+      <SidebarGameItem
+        key={rowKey}
+        game={game}
+        rowKey={rowKey}
+        isSelected={selectedGameId === game.id}
+        isRunning={runningGameIdSet.has(game.id)}
+        isPinned={pinnedIds.has(game.id)}
+        bulkSelected={bulkSelectedIds.has(game.id)}
+        isRandomHighlight={randomPickedGameId === game.id}
+        density={viewOptions.density}
+        viewOptions={viewOptions}
+        searchQuery={filterState.search}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        onQuickPlay={handleQuickPlay}
+        onTogglePin={togglePin}
+      />
+    ),
+    [
+      selectedGameId,
+      runningGameIdSet,
+      pinnedIds,
+      bulkSelectedIds,
+      randomPickedGameId,
+      viewOptions,
+      filterState.search,
+      handlePointerEnter,
+      handlePointerLeave,
+      handleQuickPlay,
+      togglePin,
+    ]
+  );
 
   return (
     <aside
@@ -967,12 +1232,14 @@ export default function Sidebar() {
       {gameListVisible && (
         <div className="sidebar-list-region">
           <div
+            ref={listRef}
             className={
               "sidebar-list" + (showAlphabetRail ? " sidebar-list--with-rail" : "")
             }
             onClick={handleListClick}
             onContextMenu={handleListContextMenu}
             onKeyDown={handleListKeyDown}
+            onFocusCapture={handleListFocusCapture}
             role="listbox"
             aria-label={t("bigscreen.friends.games")}
           >
@@ -997,25 +1264,10 @@ export default function Sidebar() {
                   }
                 />
                 {!collapsedSections.pinned && (
-                  <div className="sidebar-pinned-list">
-                    {pinnedGames.map((game) => (
-                      <SidebarGameItem
-                        key={`pinned-${game.id}`}
-                        game={game}
-                        isSelected={selectedGameId === game.id}
-                        isRunning={runningGameIdSet.has(game.id)}
-                        isPinned={true}
-                        bulkSelected={bulkSelectedIds.has(game.id)}
-                        isRandomHighlight={randomPickedGameId === game.id}
-                        density={viewOptions.density}
-                        viewOptions={viewOptions}
-                        searchQuery={filterState.search}
-                        onPointerEnter={handlePointerEnter}
-                        onPointerLeave={handlePointerLeave}
-                        onQuickPlay={handleQuickPlay}
-                        onTogglePin={togglePin}
-                      />
-                    ))}
+                  <div className="sidebar-pinned-list" data-sidebar-rows-key="pinned">
+                    {pinnedGames.map((game) =>
+                      renderSidebarGame(game, `pinned:${game.id}`)
+                    )}
                   </div>
                 )}
                 <hr className="sidebar-divider sidebar-divider--thin" />
@@ -1048,25 +1300,10 @@ export default function Sidebar() {
                   }
                 />
                 {!collapsedSections.recent && (
-                  <div className="sidebar-recent-list">
-                    {recentlyPlayedGames.map((game) => (
-                      <SidebarGameItem
-                        key={`recent-${game.id}`}
-                        game={game}
-                        isSelected={selectedGameId === game.id}
-                        isRunning={runningGameIdSet.has(game.id)}
-                        isPinned={pinnedIds.has(game.id)}
-                        bulkSelected={bulkSelectedIds.has(game.id)}
-                        isRandomHighlight={randomPickedGameId === game.id}
-                        density={viewOptions.density}
-                        viewOptions={viewOptions}
-                        searchQuery={filterState.search}
-                        onPointerEnter={handlePointerEnter}
-                        onPointerLeave={handlePointerLeave}
-                        onQuickPlay={handleQuickPlay}
-                        onTogglePin={togglePin}
-                      />
-                    ))}
+                  <div className="sidebar-recent-list" data-sidebar-rows-key="recent">
+                    {recentlyPlayedGames.map((game) =>
+                      renderSidebarGame(game, `recent:${game.id}`)
+                    )}
                   </div>
                 )}
                 <hr className="sidebar-divider sidebar-divider--thin" />
@@ -1079,7 +1316,7 @@ export default function Sidebar() {
                 {dynamicGroups.map((group) => {
                   const isCollapsed = !!collapsedSections[group.key];
                   return (
-                    <div key={group.key} className="sidebar-group-section">
+                    <div key={group.key} className="sidebar-group-section" data-sidebar-group-key={group.key}>
                       <SidebarSectionHeader
                         title={group.title}
                         count={group.count}
@@ -1089,26 +1326,16 @@ export default function Sidebar() {
                         badgeColor={group.badgeColor}
                       />
                       {!isCollapsed && (
-                        <div className="sidebar-group-list">
-                          {group.games.map((game) => (
-                            <SidebarGameItem
-                              key={`${group.key}-${game.id}`}
-                              game={game}
-                              isSelected={selectedGameId === game.id}
-                              isRunning={runningGameIdSet.has(game.id)}
-                              isPinned={pinnedIds.has(game.id)}
-                              bulkSelected={bulkSelectedIds.has(game.id)}
-                              isRandomHighlight={randomPickedGameId === game.id}
-                              density={viewOptions.density}
-                              viewOptions={viewOptions}
-                              searchQuery={filterState.search}
-                              onPointerEnter={handlePointerEnter}
-                              onPointerLeave={handlePointerLeave}
-                              onQuickPlay={handleQuickPlay}
-                              onTogglePin={togglePin}
-                            />
-                          ))}
-                        </div>
+                        <SidebarGameRows
+                          games={group.games}
+                          rowKeyPrefix={`group:${group.key}`}
+                          className="sidebar-group-list"
+                          density={viewOptions.density}
+                          layoutKey={isIconRail ? "rail" : "full"}
+                          renderRow={renderSidebarGame}
+                          focusTargetKey={pendingFocusKey}
+                          onFocusTargetMounted={handleFocusTargetMounted}
+                        />
                       )}
                     </div>
                   );
@@ -1161,24 +1388,16 @@ export default function Sidebar() {
                     />
                   ) : null
                 ) : (
-                  mainListGames.map((game) => (
-                    <SidebarGameItem
-                      key={game.id}
-                      game={game}
-                      isSelected={selectedGameId === game.id}
-                      isRunning={runningGameIdSet.has(game.id)}
-                      isPinned={pinnedIds.has(game.id)}
-                      bulkSelected={bulkSelectedIds.has(game.id)}
-                      isRandomHighlight={randomPickedGameId === game.id}
-                      density={viewOptions.density}
-                      viewOptions={viewOptions}
-                      searchQuery={filterState.search}
-                      onPointerEnter={handlePointerEnter}
-                      onPointerLeave={handlePointerLeave}
-                      onQuickPlay={handleQuickPlay}
-                      onTogglePin={togglePin}
-                    />
-                  ))
+                  <SidebarGameRows
+                    games={mainListGames}
+                    rowKeyPrefix="main"
+                    className="sidebar-main-list"
+                    density={viewOptions.density}
+                    layoutKey={isIconRail ? "rail" : "full"}
+                    renderRow={renderSidebarGame}
+                    focusTargetKey={pendingFocusKey}
+                    onFocusTargetMounted={handleFocusTargetMounted}
+                  />
                 )}
               </>
             )}
@@ -1187,12 +1406,12 @@ export default function Sidebar() {
             {bulkSelectedIds.size > 0 && (
               <SidebarBulkActionBar
                 count={bulkSelectedIds.size}
-                totalVisible={combinedVisibleGames.length}
+                totalVisible={visibleGameIds.size}
                 allPinned={
                   pinnedIds.size > 0 &&
                   Array.from(bulkSelectedIds).every((id) => pinnedIds.has(id))
                 }
-                allSelected={bulkSelectedIds.size === combinedVisibleGames.length}
+                allSelected={bulkSelectedIds.size === visibleGameIds.size}
                 onSelectAll={handleSelectAllVisible}
                 onPin={bulkPin}
                 onUnpin={bulkUnpin}
@@ -1339,7 +1558,7 @@ export default function Sidebar() {
       <SidebarHoverPreview
         game={hoveredGame}
         anchorSelector={hoverPreviewAnchor}
-        active={hoveredGameId !== null}
+        active={hoveredRowKey !== null}
       />
     </aside>
   );

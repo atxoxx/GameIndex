@@ -14,7 +14,6 @@ import {
   DEFAULT_GIVEAWAY_FILTERS,
   DEFAULT_GP_FILTERS,
   DEFAULT_PLAYTESTER_FILTERS,
-  ENDING_SOON_MS,
   PLAYTESTER_PAGE_SIZE,
   SUB_TABS,
   buildDealsPayload,
@@ -28,14 +27,17 @@ import {
   type SubTab,
 } from "./dealsConstants";
 import {
-  endingSoonGiveaways,
   filterDealGroups,
   filterGamePassGames,
   filterGiveaways,
   filterPlaytesterGames,
-  wishlistGroups,
   type DealFilterContext,
 } from "./dealsFilters";
+import {
+  buildGiveawayRails,
+  buildStaticDealRails,
+  giveawayFilterClock,
+} from "./dealsRails";
 import { useItchFeed } from "./useItchFeed";
 import { useWebGameFeed } from "./useWebGameFeed";
 import { useAllWebGames } from "./useAllWebGames";
@@ -135,12 +137,14 @@ function useSourceFeed<T>(
         setState({ data, loading: false, error: null, key });
       } catch (err) {
         if (request !== requestRef.current) return;
-        setState({
-          data: null,
+        // A failed refresh keeps the settled page on screen. Only a failure
+        // with no cached rows becomes the full error state.
+        setState((prev) => ({
+          data: prev.data,
           loading: false,
           error: errorMessage(err, fallbackRef.current),
-          key: null,
-        });
+          key,
+        }));
       }
     })();
   }, [enabled, key, state.key]);
@@ -556,9 +560,10 @@ export function useDealsPageController() {
     [gamepass.data, gpFilters, filterContext],
   );
 
+  const giveawayClock = giveawayFilterClock(giveawayFilters.activeOnly, now);
   const filteredGiveaways = useMemo(
-    () => filterGiveaways(giveaways.data ?? [], giveawayFilters, now),
-    [giveaways.data, giveawayFilters, now],
+    () => filterGiveaways(giveaways.data ?? [], giveawayFilters, giveawayClock),
+    [giveaways.data, giveawayFilters, giveawayClock],
   );
 
   const filteredPlaytester = useMemo(
@@ -584,38 +589,22 @@ export function useDealsPageController() {
   }, [all.games, all.filters.favouritesOnly, favouriteWebGames]);
 
   // ── Overview rails ──────────────────────────────────────────────────────
+  // Static rails do not depend on the countdown clock. Keeping them separate
+  // means a 30 s giveaway tick cannot re-sort every deals/Game Pass rail.
   const rails = useMemo(
-    () => ({
-      bestDiscounts: [...dealGroups].sort((a, b) => b.maxDiscount - a.maxDiscount),
-      freeNow: [...(giveaways.data ?? [])]
-        .filter((giveaway) => {
-          if (!giveaway.expiry) return true;
-          const end = new Date(giveaway.expiry).getTime();
-          return !Number.isFinite(end) || end > now;
-        })
-        .sort((a, b) => {
-          const ta = a.expiry ? new Date(a.expiry).getTime() : Infinity;
-          const tb = b.expiry ? new Date(b.expiry).getTime() : Infinity;
-          return ta - tb;
-        }),
-      endingSoon: endingSoonGiveaways(giveaways.data ?? [], now, ENDING_SOON_MS),
-      newOnGamePass: [...(gamepass.data ?? [])].sort((a, b) => {
-        const da = a.releaseDate ? new Date(a.releaseDate).getTime() : 0;
-        const db = b.releaseDate ? new Date(b.releaseDate).getTime() : 0;
-        return db - da;
+    () =>
+      buildStaticDealRails({
+        dealGroups,
+        gamepass: gamepass.data ?? [],
+        playtests: playtesterGames,
+        isWishlisted,
       }),
-      playtests: playtesterGames
-        .filter((game) => game.status.toLowerCase() === "active")
-        .sort((a, b) => {
-          const da = a.dateAdded ? new Date(a.dateAdded).getTime() : 0;
-          const db = b.dateAdded ? new Date(b.dateAdded).getTime() : 0;
-          return db - da;
-        }),
-      wishlistOnSale: wishlistGroups(dealGroups, (slug) =>
-        isWishlisted(slug),
-      ),
-    }),
-    [dealGroups, gamepass.data, giveaways.data, isWishlisted, now, playtesterGames],
+    [dealGroups, gamepass.data, isWishlisted, playtesterGames],
+  );
+
+  const giveawayRails = useMemo(
+    () => buildGiveawayRails(giveaways.data ?? [], now),
+    [giveaways.data, now],
   );
 
   const reloadSource = useCallback(
@@ -758,6 +747,7 @@ export function useDealsPageController() {
       },
     },
     rails,
+    giveawayRails,
     reloadSource,
     reloadAll,
     reloadWebPortal,

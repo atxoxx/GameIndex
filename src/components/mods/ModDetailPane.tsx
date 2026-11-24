@@ -8,6 +8,7 @@ import { ENGINE_LABELS, type GameMod, type ModConflict, type ModEngine } from ".
 import ModConflictVisualizer from "./ModConflictVisualizer";
 import ModFileInspector from "./ModFileInspector";
 import { sourceLabel } from "./discover/format";
+import { buildModOrderIndex, modOrderPosition } from "./modOrder";
 
 function formatModSize(bytes?: number): string {
   if (bytes == null || bytes <= 0) return "—";
@@ -87,6 +88,8 @@ export default function ModDetailPane({
     return `https://www.nexusmods.com/${domain}/mods/${selected.nexusModId}`;
   }, [selected, nexusDomain]);
 
+  const orderByModId = useMemo(() => buildModOrderIndex(mods), [mods]);
+
   if (!selected) {
     return (
       <div className="mods-detail-pane">
@@ -134,7 +137,10 @@ export default function ModDetailPane({
     { label: t("mods.author"), value: selected.author ?? "—" },
     { label: t("mods.engine"), value: engineLabel },
     { label: t("mods.kind"), value: selected.kind },
-    { label: t("mods.order"), value: `#${mods.indexOf(selected) + 1}` },
+    {
+      label: t("mods.order"),
+      value: `#${modOrderPosition(orderByModId, selected.id) ?? "—"}`,
+    },
     { label: t("mods.size"), value: formatModSize(selected.sizeBytes) },
     { label: t("mods.files"), value: selected.fileCount ?? "—" },
   ];

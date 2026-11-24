@@ -42,6 +42,7 @@ export default function GiveawaysPanel({
       total={total}
       density={density}
       items={giveaways}
+      getItemKey={(giveaway) => giveaway.id}
       renderItem={(giveaway, index) => (
         <GiveawayCard
           key={giveaway.id}

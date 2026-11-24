@@ -110,6 +110,18 @@ export default function NewsOverview({
 
   const latest = useMemo(() => clusters.slice(0, RAIL_LIMIT), [clusters]);
 
+  const followed = useMemo(
+    () =>
+      followedTopics.size === 0
+        ? []
+        : clusters
+            .filter((cluster) =>
+              cluster.topics.some((topic) => followedTopics.has(topic)),
+            )
+            .slice(0, RAIL_LIMIT),
+    [clusters, followedTopics],
+  );
+
   const railProps = {
     density,
     savedLinks,
@@ -232,13 +244,11 @@ export default function NewsOverview({
         {...railProps}
       />
 
-      {followedTopics.size > 0 && (
+      {followed.length > 0 && (
         <NewsRail
           title={t("news.railFollowed")}
           icon={<Sparkles size={15} />}
-          clusters={clusters
-            .filter((cluster) => cluster.topics.some((topic) => followedTopics.has(topic)))
-            .slice(0, RAIL_LIMIT)}
+          clusters={followed}
           {...railProps}
         />
       )}

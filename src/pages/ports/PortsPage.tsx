@@ -395,7 +395,16 @@ export default function PortsPage() {
     runsOn: runsOnFilter,
   } = filters;
 
+  const hasProjectFilters =
+    searchQuery.trim().length > 0 ||
+    platformFilter !== "all" ||
+    statusFilter !== "all" ||
+    originFilter !== "all" ||
+    sourceFilter !== "all" ||
+    runsOnFilter !== "all";
+
   const filtered = useMemo(() => {
+    if (!hasProjectFilters) return projects;
     const query = searchQuery.trim().toLowerCase();
     return projects.filter((project) => {
       if (platformFilter !== "all" && project.platform !== platformFilter) return false;
@@ -419,6 +428,7 @@ export default function PortsPage() {
     });
   }, [
     projects,
+    hasProjectFilters,
     searchIndex,
     searchQuery,
     platformFilter,
@@ -432,7 +442,12 @@ export default function PortsPage() {
 
   // Favourites apply after grouping: a group's key is what the star stores, so
   // toggling the filter only trims the list and never rebuilds the catalog.
-  const groupedFiltered = useMemo(() => groupPorts(filtered), [filtered]);
+  // With no project filter active, reuse the unfiltered groups instead of
+  // running the grouping pass a second time over the same rows.
+  const groupedFiltered = useMemo(
+    () => (hasProjectFilters ? groupPorts(filtered) : allGroups),
+    [hasProjectFilters, filtered, allGroups],
+  );
   const filteredGroups = useMemo(
     () =>
       filters.favourites

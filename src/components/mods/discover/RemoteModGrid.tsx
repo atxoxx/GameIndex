@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, PackageSearch, SearchX, ServerCrash } from "lucide-react";
 import { Button, Skeleton } from "../../ui";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -6,6 +6,7 @@ import type { RemoteModSummary } from "../../../types/mods";
 import RemoteModCard from "./RemoteModCard";
 import RemoteModRow from "./RemoteModRow";
 import RemoteModCompactRow from "./RemoteModCompactRow";
+import { useRemoteModPagination } from "./useRemoteModPagination";
 import "./mods-discover.css";
 
 export type DiscoverView = "grid" | "list" | "compact";
@@ -55,58 +56,54 @@ export default function RemoteModGrid({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
-  const canObserve =
-    typeof window !== "undefined" && "IntersectionObserver" in window;
-
-  // Auto-page when sentinel enters view
-  useEffect(() => {
-    if (!hasMore || !canObserve) return;
-    const el = sentinelRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) onLoadMore();
-      },
-      { rootMargin: "600px 0px" },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasMore, canObserve, onLoadMore, loading, loadingMore, results.length]);
-
-  // Scroll listener for back-to-top and scroll paging fallback. The app shell
-  // scrolls inside `.app-main`, so listen on the document in the capture phase
-  // and read the real scroll container instead of `window`.
+  // The app shell scrolls inside `.app-main`; fall back to the window.
   const scrollerRef = useRef<HTMLElement | null>(null);
-  const getScroller = () => {
+  const getScroller = useCallback(() => {
     const cached = scrollerRef.current;
     if (cached?.isConnected) return cached;
     const found = containerRef.current?.closest<HTMLElement>(".app-main") ?? null;
     scrollerRef.current = found;
     return found;
-  };
+  }, []);
 
+  const requestLoadMore = useRemoteModPagination({
+    sentinelRef,
+    enabled: hasMore && !loading && !loadingMore && !error && results.length > 0,
+    loading,
+    loadingMore,
+    onLoadMore,
+    resetKey: `${view}:${results.length}`,
+  });
+
+  // Back-to-top only. Pagination has one owner above, so a scroll never starts
+  // two requests through different code paths.
   useEffect(() => {
+    let frame = 0;
+    let shown = false;
     const handleScroll = () => {
-      const scroller = getScroller();
-      const top = scroller
-        ? scroller.scrollTop
-        : window.scrollY || document.documentElement.scrollTop;
-      setShowBackToTop(top > 400);
-
-      if (hasMore) {
-        const el = sentinelRef.current;
-        if (el && el.getBoundingClientRect().top <= window.innerHeight + 600) {
-          onLoadMore();
-        }
-      }
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const scroller = getScroller();
+        const top = scroller
+          ? scroller.scrollTop
+          : window.scrollY || document.documentElement.scrollTop;
+        const next = top > 400;
+        if (next === shown) return;
+        shown = next;
+        setShowBackToTop(next);
+      });
     };
 
     document.addEventListener("scroll", handleScroll, {
       passive: true,
       capture: true,
     });
-    return () => document.removeEventListener("scroll", handleScroll, true);
-  }, [hasMore, onLoadMore]);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      document.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [getScroller]);
 
   const scrollToTop = () => {
     const scroller = getScroller();
@@ -265,7 +262,7 @@ export default function RemoteModGrid({
 
       {hasMore && !loadingMore && (
         <div className="mods-discover-load-more-row">
-          <Button variant="ghost" size="sm" onClick={onLoadMore}>
+          <Button variant="ghost" size="sm" onClick={requestLoadMore}>
             {t("mods.discover.loadMore")}
           </Button>
         </div>

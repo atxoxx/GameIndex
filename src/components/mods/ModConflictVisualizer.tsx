@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { GameMod, ModConflict } from "../../types/mods";
+import { buildModOrderIndex } from "./modOrder";
 
 interface ModConflictVisualizerProps {
   selectedMod: GameMod;
@@ -13,8 +15,9 @@ export default function ModConflictVisualizer({
   mods,
 }: ModConflictVisualizerProps) {
   const { t } = useLanguage();
-  const modMap = new Map(mods.map((m) => [m.id, m]));
-  const currentOrder = mods.indexOf(selectedMod);
+  const modMap = useMemo(() => new Map(mods.map((m) => [m.id, m])), [mods]);
+  const orderByModId = useMemo(() => buildModOrderIndex(mods), [mods]);
+  const currentOrder = orderByModId.get(selectedMod.id) ?? -1;
 
   if (conflicts.length === 0) {
     return <p className="mods-nexus-hint">{t("mods.noConflicts")}</p>;
@@ -40,15 +43,15 @@ export default function ModConflictVisualizer({
               .filter((m): m is GameMod => m !== undefined);
 
             const highestOrderMod = conflictingMods.reduce((highest, curr) => {
-              const order = mods.indexOf(curr);
-              const highestIdx = mods.indexOf(highest);
+              const order = orderByModId.get(curr.id) ?? -1;
+              const highestIdx = orderByModId.get(highest.id) ?? -1;
               return order > highestIdx ? curr : highest;
             }, selectedMod);
 
             const isWinner = c.winnerModId
               ? c.winnerModId === selectedMod.id
               : highestOrderMod.id === selectedMod.id;
-            const highestOrder = mods.indexOf(highestOrderMod) + 1;
+            const highestOrder = (orderByModId.get(highestOrderMod.id) ?? -1) + 1;
 
             return (
               <li key={c.relativePath} className="mods-conflict-item">
@@ -74,7 +77,7 @@ export default function ModConflictVisualizer({
                   {conflictingMods
                     .filter((m) => m.id !== selectedMod.id)
                     .map((m) => {
-                      const order = mods.indexOf(m) + 1;
+                      const order = (orderByModId.get(m.id) ?? -1) + 1;
                       return (
                         <span key={m.id} className="mods-conflict-mod-chip">
                           #{order} {m.name}

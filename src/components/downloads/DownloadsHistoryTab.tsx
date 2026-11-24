@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Copy,
@@ -11,10 +11,11 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadLive } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
+import { useVirtualCollection } from "../../hooks/useVirtualCollection";
 import { copyTextToClipboard } from "../../utils/clipboard";
 import {
   formatBytesShort,
@@ -48,9 +49,11 @@ export default function DownloadsHistoryTab() {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { unit } = useSizeUnit();
-  const { history, refreshHistory, loading } = useDownloads();
+  const { history, loading } = useDownloadLive();
+  const { refreshHistory } = useDownloadActions();
 
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -71,7 +74,7 @@ export default function DownloadsHistoryTab() {
   }, [history]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return history
       .filter((row) => {
         if (filter !== "all" && row.status.kind !== filter) return false;
@@ -86,11 +89,11 @@ export default function DownloadsHistoryTab() {
         (a, b) =>
           (b.completedAt ?? b.addedAt) - (a.completedAt ?? a.addedAt),
       );
-  }, [history, query, filter]);
+  }, [history, deferredQuery, filter]);
 
   const groups = useMemo(() => {
     const today = new Date();
-    const buckets = new Map<string, { label: string; rows: DownloadHistory[] }>();
+    const buckets = new Map<string, { key: string; label: string; rows: DownloadHistory[] }>();
 
     for (const row of filtered) {
       const date = new Date((row.completedAt ?? row.addedAt) * 1000);
@@ -109,11 +112,48 @@ export default function DownloadsHistoryTab() {
 
       const bucket = buckets.get(key);
       if (bucket) bucket.rows.push(row);
-      else buckets.set(key, { label, rows: [row] });
+      else buckets.set(key, { key, label, rows: [row] });
     }
 
     return [...buckets.values()];
   }, [filtered, language, t]);
+
+  type TimelineItem =
+    | { kind: "group"; key: string; label: string; count: number }
+    | { kind: "row"; key: string; row: DownloadHistory; first: boolean; last: boolean };
+
+  const timeline = useMemo<TimelineItem[]>(() => {
+    const items: TimelineItem[] = [];
+    for (const group of groups) {
+      items.push({
+        kind: "group",
+        key: `group:${group.key}`,
+        label: group.label,
+        count: group.rows.length,
+      });
+      group.rows.forEach((row, index) => {
+        items.push({
+          kind: "row",
+          key: `history:${row.id}`,
+          row,
+          first: index === 0,
+          last: index === group.rows.length - 1,
+        });
+      });
+    }
+    return items;
+  }, [groups]);
+
+  const virtual = useVirtualCollection({
+    items: timeline,
+    getItemKey: (item) => item.key,
+    estimateHeight: (item) => (item.kind === "group" ? 34 : 68),
+    threshold: 40,
+    overscan: 4,
+    resetKey: `${filter}:${deferredQuery}`,
+    containerKey: "downloads:history",
+  });
+  const visibleTimeline = virtual.active ? virtual.visibleItems : timeline;
 
   const handleClear = async () => {
     setClearing(true);
@@ -218,88 +258,113 @@ export default function DownloadsHistoryTab() {
           <p className="dl-list-empty-hint">{t("downloads.noCompletedHint")}</p>
         </div>
       ) : (
-        groups.map((group) => (
-          <div className="dsh-group" key={group.label + group.rows[0]?.id}>
-            <div className="dsh-group-head">
-              <span className="dsh-group-label">{group.label}</span>
-              <span className="dsh-group-count">{group.rows.length}</span>
-              <span className="dsh-group-line" aria-hidden="true" />
-            </div>
+        <div className="dsh-timeline" ref={virtual.containerRef}>
+          {virtual.active && virtual.topSpacer > 0 && (
+            <div
+              className="dl-virtual-spacer"
+              aria-hidden="true"
+              style={{ height: virtual.topSpacer }}
+            />
+          )}
+          {visibleTimeline.map((item) => {
+            if (item.kind === "group") {
+              return (
+                <div className="dsh-group-head dsh-group-head--timeline" key={item.key}>
+                  <span className="dsh-group-label">{item.label}</span>
+                  <span className="dsh-group-count">{item.count}</span>
+                  <span className="dsh-group-line" aria-hidden="true" />
+                </div>
+              );
+            }
 
-            <div className="dsh-list">
-              {group.rows.map((row) => {
-                const timestamp = (row.completedAt ?? row.addedAt) * 1000;
-                return (
-                  <div className="dsh-row" key={row.id}>
-                    <span className={`dsh-tile dsh-tile--${row.kind}`} aria-hidden="true">
-                      {row.kind === "torrent" ? (
-                        <Magnet size={14} />
-                      ) : row.kind === "debrid" ? (
-                        <Zap size={14} />
-                      ) : (
-                        <Globe size={14} />
-                      )}
+            const row = item.row;
+            const timestamp = (row.completedAt ?? row.addedAt) * 1000;
+            return (
+              <div
+                className={[
+                  "dsh-row",
+                  "dsh-row--timeline",
+                  item.first ? "is-first" : "",
+                  item.last ? "is-last" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                key={item.key}
+                ref={virtual.active ? virtual.registerItem(item.key) : undefined}
+                data-virtual-key={virtual.active ? item.key : undefined}
+              >
+                <span className={`dsh-tile dsh-tile--${row.kind}`} aria-hidden="true">
+                  {row.kind === "torrent" ? (
+                    <Magnet size={14} />
+                  ) : row.kind === "debrid" ? (
+                    <Zap size={14} />
+                  ) : (
+                    <Globe size={14} />
+                  )}
+                </span>
+
+                <div className="dsh-main">
+                  <div className="dsh-head">
+                    <span className="dsh-name" title={row.name}>
+                      {row.name}
                     </span>
-
-                    <div className="dsh-main">
-                      <div className="dsh-head">
-                        <span className="dsh-name" title={row.name}>
-                          {row.name}
-                        </span>
-                        <span
-                          className={`dsh-status dsh-status--${getStatusClassSuffix(row.status)}`}
-                        >
-                          {getStatusLabel(row.status, t)}
-                        </span>
-                        <span className="dsh-source">{row.sourceName}</span>
-                      </div>
-
-                      <div className="dsh-meta">
-                        <span className="dsh-path" title={row.savePath}>
-                          <HardDrive size={11} aria-hidden="true" />
-                          {row.savePath}
-                        </span>
-                        <span className="dsh-size">
-                          {formatBytesShort(row.downloaded, unit)}
-                          {row.totalSize
-                            ? ` / ${formatBytesShort(row.totalSize, unit)}`
-                            : ""}
-                        </span>
-                        <span className="dsh-time">
-                          {new Date(timestamp).toLocaleTimeString(language, {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="dsh-actions">
-                      <button
-                        type="button"
-                        className="dsh-icon"
-                        onClick={() => void openFolder(row.savePath)}
-                        title={t("downloadRow.openFolder")}
-                        aria-label={t("downloadRow.openFolder")}
-                      >
-                        <FolderOpen size={14} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className="dsh-icon"
-                        onClick={() => void copyPath(row.savePath)}
-                        title={t("downloads.copyPath")}
-                        aria-label={t("downloads.copyPath")}
-                      >
-                        <Copy size={14} aria-hidden="true" />
-                      </button>
-                    </div>
+                    <span
+                      className={`dsh-status dsh-status--${getStatusClassSuffix(row.status)}`}
+                    >
+                      {getStatusLabel(row.status, t)}
+                    </span>
+                    <span className="dsh-source">{row.sourceName}</span>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        ))
+
+                  <div className="dsh-meta">
+                    <span className="dsh-path" title={row.savePath}>
+                      <HardDrive size={11} aria-hidden="true" />
+                      {row.savePath}
+                    </span>
+                    <span className="dsh-size">
+                      {formatBytesShort(row.downloaded, unit)}
+                      {row.totalSize ? ` / ${formatBytesShort(row.totalSize, unit)}` : ""}
+                    </span>
+                    <span className="dsh-time">
+                      {new Date(timestamp).toLocaleTimeString(language, {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="dsh-actions">
+                  <button
+                    type="button"
+                    className="dsh-icon"
+                    onClick={() => void openFolder(row.savePath)}
+                    title={t("downloadRow.openFolder")}
+                    aria-label={t("downloadRow.openFolder")}
+                  >
+                    <FolderOpen size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-icon"
+                    onClick={() => void copyPath(row.savePath)}
+                    title={t("downloads.copyPath")}
+                    aria-label={t("downloads.copyPath")}
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {virtual.active && virtual.bottomSpacer > 0 && (
+            <div
+              className="dl-virtual-spacer"
+              aria-hidden="true"
+              style={{ height: virtual.bottomSpacer }}
+            />
+          )}
+        </div>
       )}
 
       <ConfirmModal

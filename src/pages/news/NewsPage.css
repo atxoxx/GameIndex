@@ -1123,6 +1123,33 @@
   gap: var(--space-2xs);
 }
 
+.news-grid-virtual {
+  position: relative;
+  display: block;
+}
+
+.news-grid-virtual > .news-grid + .news-grid {
+  margin-top: var(--space-md);
+}
+
+.news-grid-virtual > .news-grid.density-cinematic + .news-grid.density-cinematic {
+  margin-top: var(--space-lg);
+}
+
+.news-grid-virtual > .news-grid.density-compact + .news-grid.density-compact {
+  margin-top: var(--space-sm);
+}
+
+.news-grid-virtual > .news-grid.density-list + .news-grid.density-list {
+  margin-top: var(--space-2xs);
+}
+
+.news-grid-virtual .news-grid {
+  min-width: 0;
+}
+
+/* ── Grid footer ──────────────────────────────────────────────────────── */
+
 .news-grid__footer {
   display: flex;
   align-items: center;

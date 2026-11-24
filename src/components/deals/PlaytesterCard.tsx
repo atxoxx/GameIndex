@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Copy, ExternalLink, Eye, Heart } from "lucide-react";
 import type { PlaytesterGame } from "../../types/deals";
 import type { ViewDensity } from "../../types/game";
@@ -22,7 +22,7 @@ interface PlaytesterCardProps {
 }
 
 /** A demo / beta / playtest listing. Availability is the headline status. */
-export default function PlaytesterCard({
+function PlaytesterCard({
   game,
   density,
   index,
@@ -174,3 +174,5 @@ export default function PlaytesterCard({
     />
   );
 }
+
+export default memo(PlaytesterCard);

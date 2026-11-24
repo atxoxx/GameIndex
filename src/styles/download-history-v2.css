@@ -239,6 +239,45 @@
   background: var(--dsh-hairline);
 }
 
+/* Virtual timeline keeps the same log rhythm while mounting only its window. */
+.dsh-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.dsh-group-head--timeline {
+  padding: var(--space-2xs) var(--space-sm) 0;
+}
+
+.dsh-row--timeline {
+  padding-inline: var(--space-md);
+  background: var(--panel-tint);
+  border-radius: 0;
+}
+
+.dsh-row--timeline.is-first {
+  border-top-left-radius: var(--radius-2xl);
+  border-top-right-radius: var(--radius-2xl);
+}
+
+.dsh-row--timeline.is-last {
+  border-bottom-left-radius: var(--radius-2xl);
+  border-bottom-right-radius: var(--radius-2xl);
+}
+
+.dsh-row--timeline.is-last {
+  padding-bottom: var(--space-sm);
+}
+
+.dsh-row--timeline:not(.is-first) {
+  border-top: 1px solid var(--dsh-hairline);
+}
+
+.dsh-timeline .dl-virtual-spacer {
+  flex: 0 0 auto;
+}
+
 /* ── Rows ──────────────────────────────────────────────────────────────── */
 
 .dsh-list {

@@ -1,5 +1,13 @@
-import { lazy, useMemo, useState, useEffect, useCallback } from "react";
-import { useDownloads } from "../context/DownloadContext";
+import {
+  lazy,
+  useMemo,
+  useState,
+  useEffect,
+  useCallback,
+  useDeferredValue,
+  useRef,
+} from "react";
+import { useDownloadActions, useDownloadLive, useDownloadSettings } from "../context/DownloadContext";
 import { useToast } from "../context/ToastContext";
 import { useSizeUnit } from "../hooks/useSizeUnit";
 import { usePersistedState } from "../hooks/usePersistedState";
@@ -20,12 +28,17 @@ import DownloadsToolbar from "../components/downloads/DownloadsToolbar";
 import DownloadsFilterBar, { type DownloadViewMode } from "../components/downloads/DownloadsFilterBar";
 import DownloadRow from "../components/downloads/DownloadRow";
 import { DownloadGridCard } from "../components/downloads/DownloadGridCard";
+import TorrentDetailModal from "../components/downloads/TorrentDetailModal";
+import type { DownloadMenuState } from "../components/downloads/downloadMenuState";
+import ContextMenu from "../components/ui/ContextMenu";
 import DownloadsTabs, { type DownloadsTabKey } from "../components/downloads/DownloadsTabs";
 import DownloadsHistoryTab from "../components/downloads/DownloadsHistoryTab";
 import StoreInstallsSection from "../components/downloads/StoreInstallsSection";
 import PageWidget from "../components/PageWidget";
 import { Button, ConfirmModal, PageHeader } from "../components/ui";
 import { useLanguage } from "../context/LanguageContext";
+import { useVirtualCollection } from "../hooks/useVirtualCollection";
+import { useWindowedRows } from "../hooks/useWindowedRows";
 import { useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
 import {
   preloadAddDownloadModal,
@@ -54,22 +67,18 @@ import "../styles/download.css";
 
 export default function DownloadsPage() {
   const { t } = useLanguage();
-  const {
-    downloads,
-    activeDownloads,
-    history,
-    refreshHistory,
-    pauseDownload,
-    resumeDownload,
-    removeDownload,
-    loading,
-    schedulerConfig,
-  } = useDownloads();
+  const { downloads, activeDownloads, history, loading } = useDownloadLive();
+  const { refreshHistory, pauseDownload, resumeDownload, removeDownload } =
+    useDownloadActions();
+  const { schedulerConfig } = useDownloadSettings();
   const { showToast } = useToast();
   const { unit } = useSizeUnit();
 
   // ── Search / filter / sort / view mode state ─────────────────────
   const [query, setQuery] = useState("");
+  // Typing stays immediate; the potentially large filter/sort pass follows at
+  // a lower priority and never blocks the keystroke itself.
+  const deferredQuery = useDeferredValue(query);
   const [statusFilter, setStatusFilter] = useState<DownloadStatusFilter>("all");
   const [sort, setSort] = useState<DownloadSort>("added-desc");
   const [viewMode, setViewMode] = usePersistedState<DownloadViewMode>(
@@ -85,6 +94,15 @@ export default function DownloadsPage() {
 
   // ── Multi-select state ───────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  // Menus and the torrent detail modal outlive the virtual row that opened
+  // them, so scrolling a row away cannot discard its open surface.
+  const [downloadMenu, setDownloadMenu] = useState<DownloadMenuState | null>(null);
+  const [detailDownloadId, setDetailDownloadId] = useState<string | null>(null);
+
+  const downloadsRef = useRef(downloads);
+  downloadsRef.current = downloads;
 
   // ── Statistics modal state ───────────────────────────────────────
   const [statsModalOpen, setStatsModalOpen] = useState(false);
@@ -136,9 +154,58 @@ export default function DownloadsPage() {
   // Unified filtered downloads list
   const filteredDownloads = useMemo(() => {
     return downloads
-      .filter((d) => matchesSearchQuery(d, query) && matchesStatusFilter(d, statusFilter))
+      .filter(
+        (d) => matchesSearchQuery(d, deferredQuery) && matchesStatusFilter(d, statusFilter),
+      )
       .sort(comparator);
-  }, [downloads, query, statusFilter, comparator]);
+  }, [downloads, deferredQuery, statusFilter, comparator]);
+
+  const getDownloadKey = useCallback((download: TorrentDownload) => download.id, []);
+  const queueVirtual = useVirtualCollection({
+    items: filteredDownloads,
+    getItemKey: getDownloadKey,
+    estimateHeight: viewMode === "compact" ? 44 : 76,
+    threshold: 40,
+    overscan: 4,
+    resetKey: `${viewMode}:${statusFilter}:${deferredQuery}`,
+    containerKey: `downloads:${viewMode}`,
+  });
+
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gridWindow = useWindowedRows<HTMLDivElement>({
+    containerRef: gridRef,
+    itemCount: filteredDownloads.length,
+    threshold: 40,
+    overscan: 2,
+    containerKey: `downloads-grid:${viewMode}`,
+    resetKey: `${viewMode}:${statusFilter}:${deferredQuery}`,
+    measure: (element) => {
+      const card = element.querySelector<HTMLElement>(".dl-card");
+      if (!card) return;
+      const rowHeight = card.getBoundingClientRect().height;
+      if (rowHeight <= 0) return;
+      const style = getComputedStyle(element);
+      const gap =
+        Number.parseFloat(style.columnGap) ||
+        Number.parseFloat(style.gap) ||
+        0;
+      const cardWidth = card.getBoundingClientRect().width;
+      const cols =
+        cardWidth > 0
+          ? Math.max(1, Math.round((element.clientWidth + gap) / (cardWidth + gap)))
+          : 1;
+      return { rowHeight, gap, cols };
+    },
+  });
+  const gridCols = Math.max(1, gridWindow.geometry.cols);
+  const gridFirst = gridWindow.active ? gridWindow.firstRow * gridCols : 0;
+  const gridLast = gridWindow.active
+    ? Math.min(filteredDownloads.length, (gridWindow.lastRow + 1) * gridCols)
+    : filteredDownloads.length;
+  const gridTopSpace = gridWindow.active ? gridWindow.firstRow * gridWindow.rowStride : 0;
+  const gridBottomSpace = gridWindow.active
+    ? Math.max(0, (gridWindow.rowCount - gridWindow.lastRow - 1) * gridWindow.rowStride)
+    : 0;
 
   const scheduledCount = useMemo(
     () => downloads.filter((d) => d.status.kind === "queued" || d.status.kind === "paused").length,
@@ -218,7 +285,7 @@ export default function DownloadsPage() {
   }, [resumeDownload, showToast, t]);
 
   const handleRemove = useCallback(async (id: string) => {
-    const target = downloads.find((d) => d.id === id);
+    const target = downloadsRef.current.find((d) => d.id === id);
     if (target && isActiveStatus(target.status)) {
       setRemovingContext(target);
       return;
@@ -234,7 +301,7 @@ export default function DownloadsPage() {
     } catch (err) {
       showToast(t("downloads.removeFailed", { error: String(err) }), "error");
     }
-  }, [downloads, removeDownload, showToast, t]);
+  }, [removeDownload, showToast, t]);
 
   const confirmRemoveActive = async () => {
     if (!removingContext) return;
@@ -258,6 +325,26 @@ export default function DownloadsPage() {
 
   const handleDeleteFiles = useCallback((download: TorrentDownload) => {
     setDeletingContext(download);
+  }, []);
+
+  const handleToggleExpanded = useCallback((id: string) => {
+    setExpandedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleMenuOpen = useCallback((state: DownloadMenuState) => {
+    setDownloadMenu(state);
+  }, []);
+
+  const closeDownloadMenu = useCallback(() => setDownloadMenu(null), []);
+
+  const handleShowDetails = useCallback((download: TorrentDownload) => {
+    setDownloadMenu(null);
+    setDetailDownloadId(download.id);
   }, []);
 
   const confirmDelete = async () => {
@@ -335,6 +422,14 @@ export default function DownloadsPage() {
       return acc + (d ? d.downloaded : 0);
     }, 0);
   }, [selectedIds, downloads]);
+
+  const detailDownload = useMemo(
+    () =>
+      detailDownloadId
+        ? downloads.find((download) => download.id === detailDownloadId) ?? null
+        : null,
+    [detailDownloadId, downloads],
+  );
 
   return (
     <div className="dl-page page dlp">
@@ -509,8 +604,15 @@ export default function DownloadsPage() {
             </Button>
           </div>
         ) : viewMode === "grid" ? (
-          <div className="dl-grid-view">
-            {filteredDownloads.map((d) => (
+          <div className="dl-grid-view" ref={gridRef}>
+            {gridWindow.active && gridTopSpace > 0 && (
+              <div
+                className="dl-grid-spacer"
+                aria-hidden="true"
+                style={{ height: gridTopSpace }}
+              />
+            )}
+            {filteredDownloads.slice(gridFirst, gridLast).map((d) => (
               <DownloadGridCard
                 key={d.id}
                 download={d}
@@ -520,24 +622,54 @@ export default function DownloadsPage() {
                 onResume={handleResume}
                 onRemove={handleRemove}
                 onDeleteFiles={handleDeleteFiles}
+                onMenuOpen={handleMenuOpen}
               />
             ))}
+            {gridWindow.active && gridBottomSpace > 0 && (
+              <div
+                className="dl-grid-spacer"
+                aria-hidden="true"
+                style={{ height: gridBottomSpace }}
+              />
+            )}
           </div>
         ) : (
-          <div className={`dl-list${viewMode === "compact" ? " dl-list--compact" : ""}`}>
-            {filteredDownloads.map((d) => (
+          <div
+            className={`dl-list${viewMode === "compact" ? " dl-list--compact" : ""}`}
+            ref={queueVirtual.containerRef}
+          >
+            {queueVirtual.active && queueVirtual.topSpacer > 0 && (
+              <div
+                className="dl-virtual-spacer"
+                aria-hidden="true"
+                style={{ height: queueVirtual.topSpacer }}
+              />
+            )}
+            {(queueVirtual.active ? queueVirtual.visibleItems : filteredDownloads).map((d) => (
               <DownloadRow
                 key={d.id}
                 download={d}
                 compact={viewMode === "compact"}
                 selected={selectedIds.has(d.id)}
+                expanded={expandedIds.has(d.id)}
                 onToggleSelect={toggleSelect}
+                onToggleExpanded={handleToggleExpanded}
                 onPause={handlePause}
                 onResume={handleResume}
                 onRemove={handleRemove}
                 onDeleteFiles={handleDeleteFiles}
+                onMenuOpen={handleMenuOpen}
+                onShowDetails={handleShowDetails}
+                itemRef={queueVirtual.active ? queueVirtual.registerItem(d.id) : undefined}
               />
             ))}
+            {queueVirtual.active && queueVirtual.bottomSpacer > 0 && (
+              <div
+                className="dl-virtual-spacer"
+                aria-hidden="true"
+                style={{ height: queueVirtual.bottomSpacer }}
+              />
+            )}
           </div>
         )}
       </section>
@@ -636,6 +768,31 @@ export default function DownloadsPage() {
           if (!removingBusy) setRemovingContext(null);
         }}
       />
+
+      {downloadMenu && (
+        <ContextMenu
+          x={downloadMenu.x}
+          y={downloadMenu.y}
+          items={downloadMenu.items}
+          onClose={closeDownloadMenu}
+          ariaLabel={downloadMenu.displayName}
+          header={
+            <>
+              <span className="context-menu-title" title={downloadMenu.displayName}>
+                {downloadMenu.displayName}
+              </span>
+              <span className="ctx-badge">{downloadMenu.statusLabel}</span>
+            </>
+          }
+        />
+      )}
+
+      {detailDownload && detailDownload.kind === "torrent" && (
+        <TorrentDetailModal
+          download={detailDownload}
+          onClose={() => setDetailDownloadId(null)}
+        />
+      )}
 
       {/* Download Statistics & Diagnostics Modal */}
       {statsModalOpen && (

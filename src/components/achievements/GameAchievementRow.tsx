@@ -8,6 +8,8 @@ import {
   RARITY_COLORS,
 } from "../../types/game";
 import AchievementSourceBadge from "./AchievementSourceBadge";
+import { ArtworkImage } from "../ui/ArtworkImage";
+import { thumbVariantUrl } from "../../utils/artworkUrl";
 import { formatDate } from "../../utils/localeFormat";
 
 interface GameAchievementRowProps {
@@ -21,6 +23,7 @@ interface GameAchievementRowProps {
   source: AchievementSource;
   rarity: Record<AchievementRarity, number>;
   onClick: () => void;
+  virtualKey?: string;
 }
 
 const RARITY_TIERS: readonly AchievementRarity[] = [
@@ -41,6 +44,7 @@ function GameAchievementRowBase({
   source,
   rarity,
   onClick,
+  virtualKey,
 }: GameAchievementRowProps) {
   const { t, language } = useLanguage();
   const isPerfect = pct === 100 && total > 0;
@@ -59,6 +63,7 @@ function GameAchievementRowBase({
       className={`achievements-game-row ${isPerfect ? "is-perfect" : ""}`}
       data-game-detail-route={`/library/${game.id}`}
       data-game-detail-title={name}
+      data-virtual-key={virtualKey}
       role="button"
       tabIndex={0}
       aria-label={name}
@@ -67,7 +72,10 @@ function GameAchievementRowBase({
     >
       <div className="achievements-game-cover">
         {game.coverArtUrl ? (
-          <img src={game.coverArtUrl} alt={name} loading="lazy" decoding="async" />
+          <ArtworkImage
+            src={thumbVariantUrl(game.coverArtUrl) ?? game.coverArtUrl}
+            alt={name}
+          />
         ) : (
           <div className="achievements-game-cover-placeholder">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="20" height="20">
@@ -156,7 +164,8 @@ const GameAchievementRow = memo(GameAchievementRowBase, (prev, next) => {
     prev.pointsTotal === next.pointsTotal &&
     prev.lastSynced === next.lastSynced &&
     prev.source === next.source &&
-    prev.rarity === next.rarity
+    prev.rarity === next.rarity &&
+    prev.virtualKey === next.virtualKey
   );
 });
 

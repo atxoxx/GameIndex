@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type Ref } from "react";
 import type { TorrentDownload } from "../../types/download";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
@@ -7,9 +7,8 @@ import { useGameActions } from "../../context/GameContext";
 import { useDownloadActions } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { useContextMenu } from "../../hooks/useContextMenu";
-import ContextMenu from "../ui/ContextMenu";
 import { useDownloadMenuItems } from "./downloadMenu";
+import type { DownloadMenuState } from "./downloadMenuState";
 import {
   formatBytesPerSecond,
   formatBytesShort,
@@ -39,6 +38,8 @@ interface DownloadGridCardProps {
   onResume: (id: string) => void;
   onRemove: (id: string) => void;
   onDeleteFiles: (download: TorrentDownload) => void;
+  onMenuOpen?: (state: DownloadMenuState) => void;
+  itemRef?: Ref<HTMLDivElement>;
 }
 
 export const DownloadGridCard = React.memo(
@@ -50,6 +51,8 @@ export const DownloadGridCard = React.memo(
     onResume,
     onRemove,
     onDeleteFiles,
+    onMenuOpen,
+    itemRef,
   }: DownloadGridCardProps) => {
     const { unit: sizeUnit } = useSizeUnit();
     const { unit: speedUnit } = useSpeedUnit();
@@ -61,7 +64,6 @@ export const DownloadGridCard = React.memo(
     // Resolve artwork from library or automated metadata search
     const { matchedGame, coverArtUrl: artworkUrl } = useDownloadCoverArt(download);
 
-    const downloadMenu = useContextMenu();
     const downloadMenuItems = useDownloadMenuItems(download, {
       matchedGame,
       onPause,
@@ -145,9 +147,20 @@ export const DownloadGridCard = React.memo(
       };
     }
 
+    const openMenuAt = (x: number, y: number) => {
+      onMenuOpen?.({
+        download,
+        x,
+        y,
+        items: downloadMenuItems,
+        displayName,
+        statusLabel: getStatusLabel(status, t),
+      });
+    };
+
     const openMenuFromButton = (e: React.MouseEvent<HTMLButtonElement>) => {
       const rect = e.currentTarget.getBoundingClientRect();
-      downloadMenu.openAt(rect.right - 6, rect.bottom + 4);
+      openMenuAt(rect.right - 6, rect.bottom + 4);
     };
 
     return (
@@ -155,7 +168,12 @@ export const DownloadGridCard = React.memo(
         className={`dl-card dlc-card${selected ? " dl-card--selected" : ""}${
           isError ? " dl-card--error" : ""
         }${isCompleted ? " dl-card--completed" : ""}`}
-        onContextMenu={(e) => downloadMenu.open(e)}
+        ref={itemRef}
+        data-download-id={download.id}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenuAt(e.clientX, e.clientY);
+        }}
       >
         {/* Artwork Media Header */}
         <div className="dl-card-media">
@@ -300,23 +318,6 @@ export const DownloadGridCard = React.memo(
           </div>
         </div>
 
-        {downloadMenu.state && (
-          <ContextMenu
-            x={downloadMenu.state.x}
-            y={downloadMenu.state.y}
-            items={downloadMenuItems}
-            onClose={downloadMenu.close}
-            ariaLabel={displayName}
-            header={
-              <>
-                <span className="context-menu-title" title={displayName}>
-                  {displayName}
-                </span>
-                <span className="ctx-badge">{getStatusLabel(download.status, t)}</span>
-              </>
-            }
-          />
-        )}
       </div>
     );
   },

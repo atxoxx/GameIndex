@@ -1095,8 +1095,9 @@
 /* Achievement grid + cards */
 
 .achievements-grid {
+  --achievement-grid-min: 310px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--achievement-grid-min), 1fr));
   column-gap: var(--space-lg);
   row-gap: var(--space-xl);
 }
@@ -2747,4 +2748,66 @@
   .ach-rarity-panel__toggle svg {
     transition: none;
   }
+}
+
+/* ── Shared achievement virtual-grid/list adapters ─────────────────────── */
+
+.ach-virtual-grid,
+.ach-journey-timeline-wrap,
+.wishlist-virtual-grid,
+.emu-virtual-rom-grid {
+  position: relative;
+}
+
+.ach-virtual-grid {
+  display: block;
+}
+
+.ach-virtual-grid-row {
+  display: grid;
+  min-width: 0;
+}
+
+.ach-virtual-grid-row + .ach-virtual-grid-row {
+  margin-top: var(--space-lg);
+}
+
+.ach-virtual-grid[data-virtualized="true"] .ach-game-card,
+.ach-virtual-grid[data-virtualized="true"] .achievement-card {
+  content-visibility: visible;
+}
+
+.ach-virtual-list-item {
+  padding-bottom: 0;
+}
+
+.ach-compact-list[data-virtualized="true"] .ach-virtual-list-item,
+.achievements-games-list[data-virtualized="true"] .ach-virtual-list-item {
+  padding-bottom: var(--space-sm);
+}
+
+.ach-compact-list[data-virtualized="true"],
+.achievements-games-list[data-virtualized="true"] {
+  display: block;
+}
+
+.ach-compact-list[data-virtualized="true"] .ach-compact-row,
+.achievements-games-list[data-virtualized="true"] .achievements-game-row {
+  content-visibility: visible;
+}
+
+.ach-journey-timeline-wrap[data-virtualized="true"] {
+  display: block;
+}
+
+.ach-virtual-journey-group {
+  margin-bottom: var(--space-md);
+}
+
+.ach-virtual-journey-group.is-group-end {
+  margin-bottom: var(--space-2xl);
+}
+
+.ach-virtual-journey-group > .ach-journey-group {
+  gap: var(--space-md);
 }

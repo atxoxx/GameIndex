@@ -536,6 +536,35 @@
   text-underline-offset: 2px;
 }
 
+.deals-results__refresh,
+.deals-results__stale {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+
+.deals-results__stale {
+  color: var(--color-warning);
+}
+
+.deals-results__spinner {
+  width: 11px;
+  height: 11px;
+  border: 2px solid color-mix(in srgb, var(--color-text-primary) 20%, transparent);
+  border-top-color: var(--color-accent);
+  border-radius: var(--radius-full);
+  animation: deals-results-spin 0.8s linear infinite;
+}
+
+@keyframes deals-results-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ── Grid ──────────────────────────────────────────────────────────────── */
 .deals-grid {
   display: grid;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { Bookmark, Clock, Search, Rss, SlidersHorizontal } from "lucide-react";
 import type {
   NewsCardItem,
@@ -7,6 +7,11 @@ import type {
 } from "../../types/news";
 import type { ViewDensity } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
+import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
+import {
+  VirtualGridRows,
+  useVirtualGridColumns,
+} from "../ui/VirtualGridRows";
 import NewsArticleCard, { NewsArticleCardSkeleton } from "./NewsArticleCard";
 import NewsEmptyState, { NewsErrorState } from "./NewsEmptyState";
 
@@ -35,6 +40,22 @@ interface NewsArticleGridProps {
 }
 
 const SKELETON_COUNT = 8;
+/** Only long loaded lists pay the virtual-window bookkeeping. */
+const VIRTUAL_THRESHOLD = 120;
+
+const CARD_ESTIMATE: Record<ViewDensity, number> = {
+  cinematic: 420,
+  cozy: 360,
+  compact: 300,
+  list: 132,
+};
+
+const GRID_MIN_WIDTH: Record<ViewDensity, number> = {
+  cinematic: 340,
+  cozy: 270,
+  compact: 330,
+  list: 1_200,
+};
 
 /**
  * NewsArticleGrid — the result surface for Feed, Saved and History.
@@ -67,21 +88,27 @@ export default function NewsArticleGrid({
   onGoToFeed,
 }: NewsArticleGridProps) {
   const { t } = useLanguage();
-  const sentinelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!hasMore) return;
-    const node = sentinelRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
-      },
-      { rootMargin: "600px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, onLoadMore]);
+  const getItemKey = useCallback((item: NewsCardItem) => item.key, []);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const virtualize = items.length > VIRTUAL_THRESHOLD;
+  const columns = useVirtualGridColumns(gridRef, 3, virtualize);
+  const sentinelRef = useInfiniteScroll(onLoadMore, {
+    enabled: hasMore,
+    rootMargin: "600px 0px",
+    resetKey: `${tab}:${items.length}:${total}`,
+  });
+  const renderCard = (item: NewsCardItem) => (
+    <NewsArticleCard
+      item={item}
+      density={density}
+      saved={savedLinks.has(item.article.link)}
+      relatedGameName={relatedGames.get(item.article.link) ?? null}
+      onOpen={onOpen}
+      onToggleSave={onToggleSave}
+      onToggleRead={onToggleRead}
+      onSelectTopic={onSelectTopic}
+    />
+  );
 
   if (loading && items.length === 0) {
     return (
@@ -165,21 +192,40 @@ export default function NewsArticleGrid({
 
   return (
     <>
-      <div className={`news-grid density-${density}`}>
-        {items.map((item) => (
-          <NewsArticleCard
-            key={item.key}
-            item={item}
-            density={density}
-            saved={savedLinks.has(item.article.link)}
-            relatedGameName={relatedGames.get(item.article.link) ?? null}
-            onOpen={onOpen}
-            onToggleSave={onToggleSave}
-            onToggleRead={onToggleRead}
-            onSelectTopic={onSelectTopic}
-          />
-        ))}
-      </div>
+      {virtualize ? (
+        <VirtualGridRows
+          items={items}
+          columns={columns}
+          getItemKey={getItemKey}
+          itemThreshold={VIRTUAL_THRESHOLD}
+          className={`news-grid-virtual density-${density}`}
+          rowClassName={`news-grid density-${density}`}
+          minWidthVar="--news-grid-min"
+          fallbackMinWidth={GRID_MIN_WIDTH[density]}
+          estimateHeight={CARD_ESTIMATE[density]}
+          overscan={3}
+          resetKey={`${tab}:${density}`}
+          containerKey="news-article-grid"
+          containerRef={gridRef}
+          renderItem={renderCard}
+        />
+      ) : (
+        <div className={`news-grid density-${density}`}>
+          {items.map((item) => (
+            <NewsArticleCard
+              key={item.key}
+              item={item}
+              density={density}
+              saved={savedLinks.has(item.article.link)}
+              relatedGameName={relatedGames.get(item.article.link) ?? null}
+              onOpen={onOpen}
+              onToggleSave={onToggleSave}
+              onToggleRead={onToggleRead}
+              onSelectTopic={onSelectTopic}
+            />
+          ))}
+        </div>
+      )}
 
       <div className="news-grid__footer">
         <span className="news-grid__count">

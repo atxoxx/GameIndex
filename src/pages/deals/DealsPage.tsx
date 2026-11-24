@@ -137,6 +137,7 @@ export default function DealsPage() {
     setFilters,
     feeds,
     rails,
+    giveawayRails,
     webSource,
     setWebSource,
   } = controller;
@@ -536,6 +537,7 @@ export default function DealsPage() {
           {activeTab === "overview" && (
             <OverviewTab
               rails={rails}
+              giveawayRails={giveawayRails}
               totals={{
                 deals: feeds.deals.groups.length,
                 giveaways: feeds.giveaways.total,

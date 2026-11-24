@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useGames } from "../context/GameContext";
+import { useGameById, useLibraryTitleIndex } from "../context/GameContext";
 import { thumbVariantUrl } from "../utils/artworkUrl";
+import { normalizeTitle as normalizeLibraryTitle } from "../utils/gameTitle";
 import type { Game, GameMetadataResult } from "../types/game";
 import type { TorrentDownload } from "../types/download";
 
@@ -84,12 +85,30 @@ export function cleanGameTitle(rawName: string): string {
   return cleaned || rawName;
 }
 
-/**
- * Normalizes title for alphanumeric comparison (ignoring case, punctuation, spaces).
- * e.g. "S.T.A.L.K.E.R. 2" -> "stalker2"
- */
-export function normalizeTitle(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]/g, "");
+interface CompactTitleIndex {
+  byCompact: Map<string, Game>;
+  keys: string[];
+}
+
+// The shared title index only changes when ids/names change. Build the compact
+// punctuation-free lookup once per index identity, not once per download row.
+const compactTitleIndexCache = new WeakMap<ReadonlyMap<string, Game>, CompactTitleIndex>();
+
+function compactIndexFor(byTitle: ReadonlyMap<string, Game>): CompactTitleIndex {
+  const cached = compactTitleIndexCache.get(byTitle);
+  if (cached) return cached;
+
+  const byCompact = new Map<string, Game>();
+  const keys: string[] = [];
+  for (const [title, game] of byTitle) {
+    const compact = title.replace(/[^a-z0-9]/g, "");
+    if (!compact || byCompact.has(compact)) continue;
+    byCompact.set(compact, game);
+    keys.push(compact);
+  }
+  const index = { byCompact, keys };
+  compactTitleIndexCache.set(byTitle, index);
+  return index;
 }
 
 /**
@@ -142,28 +161,46 @@ export function useDownloadCoverArt(download: TorrentDownload): {
   coverArtUrl: string | null;
   loading: boolean;
 } {
-  const { games } = useGames();
+  const titleIndex = useLibraryTitleIndex();
   const cleanedName = useMemo(() => cleanGameTitle(download.name), [download.name]);
-  const normCleaned = useMemo(() => normalizeTitle(cleanedName), [cleanedName]);
+  const normalizedLibraryTitle = useMemo(
+    () => normalizeLibraryTitle(cleanedName),
+    [cleanedName],
+  );
+  const normCleaned = useMemo(
+    () => normalizedLibraryTitle.replace(/[^a-z0-9]/g, ""),
+    [normalizedLibraryTitle],
+  );
 
-  // 1 & 2: Local library matching
-  const matchedGame = useMemo(() => {
-    if (download.gameId) {
-      const byId = games.find((g) => g.id === download.gameId);
-      if (byId) return byId;
+  // Resolve only an id from the shared index; the narrow per-game subscription
+  // below supplies the live record (artwork/installed can change without the
+  // title index republishing).
+  const matchedId = useMemo(() => {
+    if (download.gameId && titleIndex.byId.has(download.gameId)) {
+      return download.gameId;
     }
-
     if (!normCleaned) return null;
 
-    // Direct / Substring normalized match against library games
-    return (
-      games.find((g) => {
-        const normG = normalizeTitle(g.name);
-        if (!normG) return false;
-        return normCleaned.includes(normG) || normG.includes(normCleaned);
-      }) || null
-    );
-  }, [games, download.gameId, normCleaned]);
+    const exact = titleIndex.byTitle.get(normalizedLibraryTitle);
+    if (exact) return exact.id;
+
+    const compact = compactIndexFor(titleIndex.byTitle);
+    const compactExact = compact.byCompact.get(normCleaned);
+    if (compactExact) return compactExact.id;
+
+    // Substring fallback uses the cached compact keys: no per-row pass over
+    // the library and no re-normalization of every library title.
+    for (const key of compact.keys) {
+      if (normCleaned.includes(key) || key.includes(normCleaned)) {
+        return compact.byCompact.get(key)?.id ?? null;
+      }
+    }
+    return null;
+  }, [download.gameId, normCleaned, normalizedLibraryTitle, titleIndex]);
+
+  // Hooks cannot be conditional; an empty id simply has no subscribers.
+  const liveMatchedGame = useGameById(matchedId ?? "");
+  const matchedGame = matchedId ? liveMatchedGame ?? null : null;
 
   const localArtwork = matchedGame?.coverArtUrl || matchedGame?.coverSourceUrl || matchedGame?.iconUrl || null;
   const [remoteArtwork, setRemoteArtwork] = useState<string | null>(() => {

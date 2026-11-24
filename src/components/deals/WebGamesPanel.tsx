@@ -242,6 +242,7 @@ export default function WebGamesPanel({
           total={total}
           density={density}
           items={games}
+          getItemKey={(game) => `${game.source}:${game.id}`}
           renderItem={(game, index) => (
             <WebGameCard
               key={`${game.source}-${game.id}`}

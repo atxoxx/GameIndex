@@ -1,4 +1,13 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import {
@@ -17,6 +26,7 @@ import {
 } from "lucide-react";
 import StoreGameCard from "../components/store/StoreGameCard";
 import { useWishlistContext } from "../context/WishlistContext";
+import { useVirtualCollection } from "../hooks/useVirtualCollection";
 import { DensityContext } from "../context/DensityContext";
 import { requestShareToFriends } from "./friendSuggestionSignal";
 import type { StoreGameSummary, WishlistEntry } from "../types/game";
@@ -81,10 +91,54 @@ function parseStoredFilters(raw: unknown): PersistedFilters {
   };
 }
 
-function isReleased(entry: WishlistEntry): boolean {
+function isReleased(entry: WishlistEntry, now = Date.now()): boolean {
   if (!entry.firstReleaseDate) return false;
   const t = new Date(entry.firstReleaseDate).getTime();
-  return Number.isFinite(t) && t <= Date.now();
+  return Number.isFinite(t) && t <= now;
+}
+
+interface WishlistGridRow {
+  key: string;
+  entries: WishlistEntry[];
+}
+
+function makeWishlistRows(entries: WishlistEntry[], columns: number): WishlistGridRow[] {
+  const size = Math.max(1, columns);
+  const rows: WishlistGridRow[] = [];
+  for (let start = 0; start < entries.length; start += size) {
+    const rowEntries = entries.slice(start, start + size);
+    rows.push({ key: rowEntries[0].slug, entries: rowEntries });
+  }
+  return rows;
+}
+
+function useWishlistGridColumns(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  density: string,
+  itemCount: number,
+): number {
+  const fallback = density === "list" ? 1 : density === "compact" ? 5 : 4;
+  const [columns, setColumns] = useState(fallback);
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      if (width <= 0) return;
+      const probe = element.querySelector<HTMLElement>("[data-wishlist-grid-probe]");
+      const minWidth = probe?.getBoundingClientRect().width || 0;
+      if (minWidth <= 0) return;
+      const row = element.querySelector<HTMLElement>("[data-wishlist-grid-row]");
+      const gap = Number.parseFloat(getComputedStyle(row ?? element).columnGap) || 0;
+      setColumns(Math.max(1, Math.floor((width + gap) / (minWidth + gap))));
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [containerRef, density, itemCount]);
+  return columns;
 }
 
 /**
@@ -107,6 +161,9 @@ export default function WishlistPage() {
   // Cards follow the Store density from context; the grid has to follow too,
   // or a list row is squeezed into a cover-sized column.
   const density = useContext(DensityContext)?.density ?? "cozy";
+  const [now, setNow] = useState(() => Date.now());
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
 
   // ── Filter / sort state (persisted to localStorage) ──────────────────
   const [filters, setFilters] = useState<PersistedFilters>(() => {
@@ -118,6 +175,13 @@ export default function WishlistPage() {
     }
     return DEFAULT_FILTERS;
   });
+  const deferredSearch = useDeferredValue(filters.search);
+
+  const hasUpcomingRelease = useMemo(
+    () => wishlist.some((entry) => !isReleased(entry, now)),
+    [wishlist, now]
+  );
+  useVisibleInterval(() => setNow(Date.now()), 60_000, hasUpcomingRelease);
 
   useEffect(() => {
     try {
@@ -197,7 +261,7 @@ export default function WishlistPage() {
 
   // ── Filter + sort the list ───────────────────────────────────────────
   const visible = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const genreFilterSet =
       filters.genres.length > 0
         ? new Set(filters.genres.map((g) => g.toLowerCase()))
@@ -219,8 +283,8 @@ export default function WishlistPage() {
           return false;
         }
       }
-      if (filters.group === "released" && !isReleased(e)) return false;
-      if (filters.group === "coming_soon" && isReleased(e)) return false;
+      if (filters.group === "released" && !isReleased(e, now)) return false;
+      if (filters.group === "coming_soon" && isReleased(e, now)) return false;
       return true;
     });
 
@@ -251,11 +315,87 @@ export default function WishlistPage() {
         break;
     }
     return list;
-  }, [wishlist, filters]);
+  }, [
+    wishlist,
+    filters.genres,
+    filters.platforms,
+    filters.sort,
+    filters.group,
+    deferredSearch,
+    now,
+  ]);
+
+  const editingEntry = useMemo(
+    () => (editingSlug ? wishlist.find((entry) => entry.slug === editingSlug) : undefined),
+    [wishlist, editingSlug]
+  );
+
+  // Keep a visible editor in place; if filtering removes it, pin it first so
+  // the active note editor cannot unmount and discard its draft/focus.
+  const gridEntries = useMemo(() => {
+    if (!editingEntry) return visible;
+    if (visible.some((entry) => entry.slug === editingEntry.slug)) return visible;
+    return [editingEntry, ...visible];
+  }, [visible, editingEntry]);
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const gridColumns = useWishlistGridColumns(gridRef, density, gridEntries.length);
+  const gridRows = useMemo(
+    () => makeWishlistRows(gridEntries, gridColumns),
+    [gridEntries, gridColumns]
+  );
+  const gridCollection = useVirtualCollection({
+    items: gridRows,
+    getItemKey: (row) => row.key,
+    estimateHeight: density === "list" ? 220 : density === "compact" ? 250 : 360,
+    threshold: Math.max(1, Math.floor(60 / Math.max(1, gridColumns))),
+    overscan: 2,
+    resetKey: `${deferredSearch}:${filters.genres.join("|")}:${filters.platforms.join("|")}:${filters.sort}:${filters.group}:${density}`,
+    containerKey: `wishlist-grid-${density}`,
+  });
+  const setGridRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      gridCollection.containerRef.current = element;
+      gridRef.current = element;
+    },
+    [gridCollection.containerRef],
+  );
+
+  const beginEditNote = useCallback((entry: WishlistEntry) => {
+    setEditingSlug(entry.slug);
+    setNoteDraft(entry.note ?? "");
+  }, []);
+
+  const cancelEditNote = useCallback(() => {
+    setEditingSlug(null);
+    setNoteDraft("");
+  }, []);
+
+  const saveEditNote = useCallback(() => {
+    if (!editingSlug) return;
+    setNote(editingSlug, noteDraft);
+    setEditingSlug(null);
+    setNoteDraft("");
+  }, [editingSlug, noteDraft, setNote]);
+
+  useEffect(() => {
+    if (editingSlug && !wishlist.some((entry) => entry.slug === editingSlug)) {
+      setEditingSlug(null);
+      setNoteDraft("");
+    }
+  }, [wishlist, editingSlug]);
+
+  const handleToggleWishlist = useCallback(
+    (entry: WishlistEntry) => {
+      if (editingSlug === entry.slug) cancelEditNote();
+      toggle(entry);
+    },
+    [editingSlug, cancelEditNote, toggle]
+  );
 
   const releasedCount = useMemo(
-    () => wishlist.filter((e) => isReleased(e)).length,
-    [wishlist]
+    () => wishlist.filter((e) => isReleased(e, now)).length,
+    [wishlist, now]
   );
 
   const noteCount = useMemo(
@@ -549,7 +689,7 @@ export default function WishlistPage() {
           </PageWidget>
 
           {/* ── Grid ──────────────────────────────────────────────── */}
-          {visible.length === 0 ? (
+          {gridEntries.length === 0 ? (
             <Panel className="wl-empty wl-empty--compact" role="status" aria-live="polite">
               <strong>{t("wishlist.noMatches")}</strong>
               <p>{t("wishlist.noMatchesHint")}</p>
@@ -559,16 +699,47 @@ export default function WishlistPage() {
             </Panel>
           ) : (
             <PageWidget page="wishlist" widget="wishlistGrid">
-              <div className={`wishlist-page-grid wishlist-page-grid--${density} ui-item-wishlistGrid`}>
-                {visible.map((entry) => (
-                  <WishlistCard
-                    key={entry.slug}
-                    entry={entry}
-                    onOpen={() => handleCardClick(entry)}
-                    onToggle={() => toggle(entry)}
-                    onNoteChange={(note) => setNote(entry.slug, note)}
-                  />
+              <div
+                ref={setGridRef}
+                className={`wishlist-page-grid wishlist-page-grid--${density} wishlist-virtual-grid ui-item-wishlistGrid`}
+                data-virtualized={gridCollection.active ? "true" : "false"}
+              >
+                <div
+                  data-wishlist-grid-probe
+                  aria-hidden="true"
+                  className="virtual-grid-probe"
+                  style={{ width: "var(--wishlist-grid-min, 220px)" }}
+                />
+                {gridCollection.topSpacer > 0 && (
+                  <div aria-hidden="true" style={{ height: gridCollection.topSpacer }} />
+                )}
+                {gridCollection.visibleItems.map((row) => (
+                  <div
+                    key={row.key}
+                    ref={gridCollection.registerItem(row.key)}
+                    className={`wishlist-page-grid wishlist-page-grid--${density} wishlist-page-grid-row`}
+                    data-wishlist-grid-row
+                  >
+                    {row.entries.map((entry) => (
+                      <WishlistCard
+                        key={entry.slug}
+                        entry={entry}
+                        now={now}
+                        editing={editingSlug === entry.slug}
+                        draft={editingSlug === entry.slug ? noteDraft : entry.note ?? ""}
+                        onOpen={() => handleCardClick(entry)}
+                        onToggle={() => handleToggleWishlist(entry)}
+                        onBeginEdit={() => beginEditNote(entry)}
+                        onDraftChange={setNoteDraft}
+                        onSaveNote={saveEditNote}
+                        onCancelEdit={cancelEditNote}
+                      />
+                    ))}
+                  </div>
                 ))}
+                {gridCollection.bottomSpacer > 0 && (
+                  <div aria-hidden="true" style={{ height: gridCollection.bottomSpacer }} />
+                )}
               </div>
             </PageWidget>
           )}
@@ -598,14 +769,26 @@ export default function WishlistPage() {
  */
 function WishlistCard({
   entry,
+  now,
+  editing,
+  draft,
   onOpen,
   onToggle,
-  onNoteChange,
+  onBeginEdit,
+  onDraftChange,
+  onSaveNote,
+  onCancelEdit,
 }: {
   entry: WishlistEntry;
+  now: number;
+  editing: boolean;
+  draft: string;
   onOpen: () => void;
   onToggle: () => void;
-  onNoteChange: (note: string) => void;
+  onBeginEdit: () => void;
+  onDraftChange: (draft: string) => void;
+  onSaveNote: () => void;
+  onCancelEdit: () => void;
 }) {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
@@ -618,20 +801,7 @@ function WishlistCard({
     });
     navigate("/friends");
   };
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(entry.note ?? "");
   const [expanded, setExpanded] = useState(false);
-
-  // Keep the draft in sync if the entry note changes externally.
-  useEffect(() => {
-    if (!editing) setDraft(entry.note ?? "");
-  }, [entry.note, editing]);
-
-  const saveNote = useCallback(() => {
-    onNoteChange(draft);
-    setEditing(false);
-    setExpanded(false);
-  }, [draft, onNoteChange]);
 
   const addedLabel = useMemo(() => {
     const d = new Date(entry.addedAt);
@@ -648,7 +818,7 @@ function WishlistCard({
     if (!entry.firstReleaseDate) return null;
     const date = new Date(entry.firstReleaseDate);
     if (!Number.isFinite(date.getTime())) return null;
-    const released = date.getTime() <= Date.now();
+    const released = date.getTime() <= now;
     return {
       date,
       released,
@@ -658,12 +828,7 @@ function WishlistCard({
         day: "numeric",
       }),
     };
-  }, [entry.firstReleaseDate, language]);
-
-  // Tick every minute so the countdown stays fresh without thrashing. The
-  // day/hour label coarsens, so a minute is plenty; paused while hidden.
-  const [now, setNow] = useState(() => Date.now());
-  useVisibleInterval(() => setNow(Date.now()), 60_000, !release?.released);
+  }, [entry.firstReleaseDate, language, now]);
 
   const countdown = useMemo(() => {
     if (!release || release.released) return null;
@@ -686,7 +851,7 @@ function WishlistCard({
     return t("wishlist.countdownMinutes", { minutes: formatNumber(minutes, language) });
   }, [release, now, language, t]);
 
-  const showFullNote = expanded || draft.length <= 120;
+  const showFullNote = expanded || (entry.note ?? "").length <= 120;
 
   return (
     <div className="wishlist-card-wrap wishlist-card-wrap--brand">
@@ -746,14 +911,13 @@ function WishlistCard({
             <textarea
               value={draft}
               placeholder={t("wishlist.notePlaceholder")}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => onDraftChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
-                  setDraft(entry.note ?? "");
-                  setEditing(false);
+                  onCancelEdit();
                 }
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                  saveNote();
+                  onSaveNote();
                 }
               }}
               autoFocus
@@ -764,17 +928,14 @@ function WishlistCard({
               <button
                 type="button"
                 className="wishlist-note-cancel"
-                onClick={() => {
-                  setDraft(entry.note ?? "");
-                  setEditing(false);
-                }}
+                onClick={onCancelEdit}
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="button"
                 className="wishlist-note-save"
-                onClick={saveNote}
+                onClick={onSaveNote}
               >
                 {t("wishlist.saveNote")}
               </button>
@@ -795,10 +956,7 @@ function WishlistCard({
             <button
               type="button"
               className="wishlist-note-edit"
-              onClick={() => {
-                setDraft(entry.note ?? "");
-                setEditing(true);
-              }}
+              onClick={onBeginEdit}
               aria-label={t("wishlist.editNoteLabel", { name: entry.name })}
               title={t("wishlist.editNote")}
             >
@@ -809,7 +967,7 @@ function WishlistCard({
           <button
             type="button"
             className="wishlist-note-add"
-            onClick={() => setEditing(true)}
+            onClick={onBeginEdit}
           >
             <Plus size={14} aria-hidden="true" />
             {t("wishlist.addNote")}

@@ -31,8 +31,8 @@ import ModDetailPane from "./ModDetailPane";
 import ModPresetsModal, { type ModPreset } from "./ModPresetsModal";
 import ModExportModal from "./ModExportModal";
 import ModInstallModal from "./ModInstallModal";
-import Mo2Manager from "./Mo2Manager";
-import { useMo2 } from "../../hooks/useMo2";
+import { Mo2ManagerWithController } from "./Mo2Manager";
+import { useDemandMo2 } from "./useDemandMo2";
 import "../../styles/page-mods.css";
 
 interface ModManagerProps {
@@ -75,11 +75,15 @@ export default function ModManager({
     setCustomRoot,
   } = useGameMods(game);
 
-  const mo2 = useMo2(game);
   const [managerMode, setManagerMode] = usePersistedState<"standard" | "mo2">(
     "gamelib.mods.manager_mode_v1",
     "standard",
     ["standard", "mo2"],
+  );
+  const mo2Configured = Boolean(game.mo2InstancePath || game.mo2LaunchEnabled);
+  const mo2 = useDemandMo2(
+    game,
+    mo2Configured || (!hideMo2Switcher && managerMode === "mo2"),
   );
 
   const [search, setSearch] = useState("");
@@ -768,7 +772,12 @@ export default function ModManager({
   }, [showModeSwitcher, managerMode, setManagerMode]);
 
   return (
-    <div className="mods-manager" ref={rootRef}>
+    <div
+      className="mods-manager"
+      ref={rootRef}
+      onPointerDownCapture={mo2.request}
+      onFocusCapture={mo2.request}
+    >
       {showModeSwitcher && (
         <div className="mods-manager__mode" role="tablist" aria-label={t("mods.nativeManager")}>
           <button
@@ -801,7 +810,11 @@ export default function ModManager({
       )}
 
       {effectiveMode === "mo2" ? (
-        <Mo2Manager game={game} onOpenPresets={() => setShowPresetsModal(true)} />
+        <Mo2ManagerWithController
+          game={game}
+          controller={mo2}
+          onOpenPresets={() => setShowPresetsModal(true)}
+        />
       ) : (
         <>
           <ModCommandBar
@@ -939,6 +952,7 @@ export default function ModManager({
                   setSelectedEngine(null);
                 }}
                 onModContextMenu={(e, mod) => modMenu.open(e, mod)}
+                resetKey={`${filterTab}\u0000${selectedEngine ?? ""}\u0000${search}\u0000${modSort}`}
               />
 
               <div

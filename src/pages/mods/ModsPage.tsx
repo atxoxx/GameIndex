@@ -2,7 +2,7 @@
 // the right, with a quiet stat band that doubles as navigation. The selected
 // game and workspace tab live in the URL so a view can be shared or refreshed.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "../../context/GameContext";
@@ -164,9 +164,12 @@ export default function ModsPage() {
   );
 
   // Every tab keeps the rail; only search expands the candidate pool when the
-  // query is non-empty, so the default list stays "games we can mod".
+  // query is non-empty, so the default list stays "games we can mod". The
+  // input paints immediately and the filtered/sorted rail lags behind while a
+  // long library is typed into.
+  const deferredSearch = useDeferredValue(search);
   const ordered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     let list = q ? games : candidates;
 
     if (railFilter === "modded") {
@@ -208,7 +211,7 @@ export default function ModsPage() {
       if (ai !== bi) return ai ? -1 : 1;
       return gameDisplayName(a).localeCompare(gameDisplayName(b));
     });
-  }, [candidates, games, overview, search, railFilter, railSort]);
+  }, [candidates, games, overview, deferredSearch, railFilter, railSort]);
 
   useEffect(() => {
     setModsGameName(selectedGame ? gameDisplayName(selectedGame) : null);

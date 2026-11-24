@@ -272,10 +272,19 @@ html[data-game-accent] .sidebar {
 }
 
 .sidebar-pinned-list,
-.sidebar-recent-list {
+.sidebar-recent-list,
+.sidebar-main-list,
+.sidebar-group-list {
   display: flex;
   flex-direction: column;
   gap: 0;
+}
+
+/* Section-local virtual windows reserve omitted rows without creating another
+ * scroll owner. Heights are measured from painted rows plus their real margin. */
+.sidebar-row-spacer {
+  flex: 0 0 auto;
+  pointer-events: none;
 }
 
 /* Count pill in section headers — accent-tinted, tabular, matching the
@@ -353,10 +362,6 @@ html[data-game-accent] .sidebar {
    * ensures the row paints edge-to-edge of its container. */
   width: 100%;
   box-sizing: border-box;
-  /* Large libraries render every row. Offscreen rows skip layout/paint; the
-     intrinsic size keeps the scrollbar stable until they are measured. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 44px;
 }
 
 .sidebar-game-item:hover {
@@ -778,16 +783,12 @@ html[data-game-accent] .sidebar {
  *
  * The rail declares its own art size through `--sidebar-rail-art` so
  * the title column, the platform badge pinned to the art's bottom
- * edge, the intrinsic row height and the 4K override all stay in
- * sync from one value. SidebarGameItem prefers the square `iconUrl`
- * and falls back to the high-res `coverArtUrl`; CSS keeps the box
- * square so both crop cleanly via `object-fit: cover`. */
+ * edge and the 4K override all stay in sync from one value.
+ * SidebarGameItem prefers the square `iconUrl` and falls back to the
+ * high-res `coverArtUrl`; CSS keeps the box square so both crop
+ * cleanly via `object-fit: cover`. */
 .app-sidebar.sidebar-icon-rail {
   --sidebar-rail-art: 64px;
-  /* Content-box remainder of the card: gap + two title lines. Kept
-   * separate from the cover so `contain-intrinsic-size` (which
-   * measures the content box) can reconstruct the real row height. */
-  --sidebar-rail-row-extra: 30.4px;
 }
 
 /* Drop the list's side gutters so the row can spend the full rail
@@ -925,11 +926,9 @@ html[data-game-accent] .sidebar {
 /* Force the cover <img> to render inside the .sidebar-game-icon
  * with explicit dimensions + display:block. Without `display:
  * block` the inline-image baseline adds ~4px of phantom line
- * height below the cover; without explicit `min-*` sizes a
- * CSS race during the first paint after `content-visibility:
- * auto` revealed the row can leave the <img> collapsed to 0×0
- * and the user sees nothing in the rail box. The `object-fit:
- * cover` on the base `.sidebar-game-icon img` rule (line ~1002)
+ * height below the cover; explicit `min-*` sizes also prevent a
+ * late stylesheet/layout pass from leaving the image collapsed.
+ * The `object-fit: cover` on the base `.sidebar-game-icon img` rule
  * handles aspect-ratio cropping — we only restate the explicit
  * dimensions for rail-mode with `!important` to win over any
  * platform-default `<img>` width. */
@@ -992,19 +991,6 @@ html[data-game-accent] .sidebar {
 
 .app-sidebar.sidebar-icon-rail .sidebar-divider {
   margin: var(--space-xs) var(--space-xs);
-}
-
-/* Rail rows are taller than the base 52px estimate, so
- * `content-visibility: auto` would reserve too little per row and
- * the rail's scrollbar would drift as rows enter the visible
- * viewport. `contain-intrinsic-size` measures the CONTENT box
- * (padding is added on top), so the estimate here tracks only the
- * cover + gap + two title lines — the padding comes from the card
- * rule above. */
-.app-sidebar.sidebar-icon-rail .sidebar-game-item {
-  contain-intrinsic-size: calc(
-    var(--sidebar-rail-art) + var(--sidebar-rail-row-extra)
-  );
 }
 
 /* PinnedGames section header (above the pinned rows). Renders as
@@ -1279,8 +1265,8 @@ html[data-game-accent] .sidebar {
  * positioned at the right edge exactly where the status dot sits.
  * The dot fades out on hover (rules below) so the button swaps in at
  * the same X coordinate with ZERO layout shift — the button is
- * `position: absolute`, so it never contributes to the row's box,
- * and the 52px (64px rail) `contain-intrinsic-size` contract holds.
+ * `position: absolute`, so it never contributes to the row's box.
+ * The row's measured height remains stable on hover.
  *
  * `visibility: hidden` (not just opacity 0) in the resting state so
  * the hidden button can never intercept a click that should fall
@@ -1738,24 +1724,6 @@ html[data-game-accent] .sidebar {
   color: var(--color-text-primary);
   background: var(--color-bg-hover);
   border-color: var(--color-border-light);
-}
-
-/* Performance: defer off-screen sidebar rows using
- * `content-visibility: auto` so the browser skips paint /
- * layout work for items that haven't scrolled into view. The
- * `contain-intrinsic-size` reserves ~52px of vertical space so
- * the persistent scrollbar height tracks roughly with row count
- * rather than the visible subset. Respects
- * `prefers-reduced-motion` indirectly because content-visibility
- * is a layout optimization — there is no animation, only a
- * paint skip. */
-.sidebar-game-item {
-  content-visibility: auto;
-  /* 50px ≈ 6px top pad + 36px cover + 6px bottom pad + 2px border;
-   * the estimated intrinsic-size MUST be close to the actual row
-   * height, otherwise the scrollbar jerks as rows
-   * enter/leave the visible viewport. */
-  contain-intrinsic-size: 50px;
 }
 
 /* Import Button & Menu */
@@ -2965,7 +2933,6 @@ html[data-sidebar-position="right"] .sidebar-resize-handle {
 
   .app-sidebar.sidebar-icon-rail {
     --sidebar-rail-art: 76px;
-    --sidebar-rail-row-extra: 34px;
   }
 
   .sidebar-icon-rail-item {

@@ -11,7 +11,8 @@ let history: DownloadHistory[] = [];
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 vi.mock("../../context/DownloadContext", () => ({
-  useDownloads: () => ({ history, refreshHistory: vi.fn(), loading: false }),
+  useDownloadLive: () => ({ history, loading: false }),
+  useDownloadActions: () => ({ refreshHistory: vi.fn() }),
 }));
 
 vi.mock("../../context/ToastContext", () => ({
@@ -102,6 +103,24 @@ describe("DownloadsHistoryTab", () => {
 
     expect(screen.getByText("Today completed")).toBeInTheDocument();
     expect(screen.queryByText("Today removed")).not.toBeInTheDocument();
+  });
+
+  it("mounts only a bounded window of a large grouped timeline", () => {
+    history = Array.from({ length: 180 }, (_, index) =>
+      makeRow({
+        id: index + 1,
+        downloadId: `dl_${index}`,
+        name: `History row ${index}`,
+        completedAt: noonToday() - index * 30,
+      }),
+    );
+
+    const { container } = render(<DownloadsHistoryTab />);
+
+    expect(screen.getByText("History row 0")).toBeInTheDocument();
+    expect(screen.queryByText("History row 179")).not.toBeInTheDocument();
+    expect(container.querySelectorAll(".dsh-row").length).toBeLessThan(60);
+    expect(container.querySelectorAll(".dl-virtual-spacer").length).toBeGreaterThan(0);
   });
 
   it("opens the destination folder and reports the failure", async () => {

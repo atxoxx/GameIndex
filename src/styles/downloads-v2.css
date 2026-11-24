@@ -658,6 +658,18 @@
   gap: 0;
 }
 
+.dlp .dl-virtual-spacer {
+  flex: 0 0 auto;
+  width: 100%;
+  pointer-events: none;
+}
+
+.dlp .dl-grid-spacer {
+  grid-column: 1 / -1;
+  width: 100%;
+  pointer-events: none;
+}
+
 /* ── Queue rows ────────────────────────────────────────────────────────── */
 
 .dlp .dlrow-wrap {

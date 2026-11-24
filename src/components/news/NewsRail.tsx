@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { NewsCardItem, NewsCluster, NewsTopicId } from "../../types/news";
 import type { ViewDensity } from "../../types/game";
@@ -44,15 +44,23 @@ export default function NewsRail({
   const { t } = useLanguage();
   const trackRef = useRef<HTMLDivElement>(null);
   const [canScroll, setCanScroll] = useState({ back: false, forward: false });
+  const canScrollRef = useRef(canScroll);
+  canScrollRef.current = canScroll;
 
   const updateScroll = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
     const max = track.scrollWidth - track.clientWidth;
-    setCanScroll({
+    const next = {
       back: track.scrollLeft > 8,
       forward: max > 8 && track.scrollLeft < max - 8,
-    });
+    };
+    const previous = canScrollRef.current;
+    // Scroll fires once per frame while a shelf glides; the arrow state rarely
+    // changes. Bail out before React sees an identical pair.
+    if (previous.back === next.back && previous.forward === next.forward) return;
+    canScrollRef.current = next;
+    setCanScroll(next);
   }, []);
 
   useEffect(() => {
@@ -63,6 +71,11 @@ export default function NewsRail({
     observer.observe(track);
     return () => observer.disconnect();
   }, [updateScroll, clusters.length]);
+
+  const items = useMemo(
+    () => clusters.map((cluster) => clusterToCardItem(cluster)),
+    [clusters],
+  );
 
   if (clusters.length === 0) return null;
 
@@ -114,22 +127,19 @@ export default function NewsRail({
       </header>
 
       <div className="news-rail__track" ref={trackRef} onScroll={updateScroll}>
-        {clusters.map((cluster) => {
-          const item = clusterToCardItem(cluster);
-          return (
-            <NewsArticleCard
-              key={cluster.id}
-              item={item}
-              density={density}
-              saved={savedLinks.has(cluster.lead.link)}
-              relatedGameName={relatedGames.get(cluster.lead.link) ?? null}
-              onOpen={onOpen}
-              onToggleSave={onToggleSave}
-              onToggleRead={onToggleRead}
-              onSelectTopic={onSelectTopic}
-            />
-          );
-        })}
+        {items.map((item, index) => (
+          <NewsArticleCard
+            key={item.key}
+            item={item}
+            density={density}
+            saved={savedLinks.has(clusters[index].lead.link)}
+            relatedGameName={relatedGames.get(clusters[index].lead.link) ?? null}
+            onOpen={onOpen}
+            onToggleSave={onToggleSave}
+            onToggleRead={onToggleRead}
+            onSelectTopic={onSelectTopic}
+          />
+        ))}
       </div>
     </section>
   );

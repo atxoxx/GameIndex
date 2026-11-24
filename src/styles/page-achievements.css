@@ -778,8 +778,9 @@
 
 /* Grid Cards Layout for Games */
 .ach-games-cards-grid {
+  --ach-game-grid-min: 260px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--ach-game-grid-min), 1fr));
   gap: var(--space-lg);
 }
 

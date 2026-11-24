@@ -1,6 +1,5 @@
-import React, { useState, useMemo, type ReactNode } from "react";
+import React, { useMemo, type ReactNode, type Ref } from "react";
 import { Info, MoreHorizontal, RotateCcw } from "lucide-react";
-import TorrentDetailModal from "./TorrentDetailModal";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useDownloadCoverArt } from "../../hooks/useDownloadCoverArt";
@@ -8,9 +7,10 @@ import { useDownloadActions } from "../../context/DownloadContext";
 import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { useContextMenu } from "../../hooks/useContextMenu";
-import ContextMenu, { type ContextMenuItem } from "../ui/ContextMenu";
+import { useVirtualCollection } from "../../hooks/useVirtualCollection";
+import type { ContextMenuItem } from "../ui/ContextMenu";
 import { useDownloadMenuItems } from "./downloadMenu";
+import type { DownloadMenuState } from "./downloadMenuState";
 import {
   PlayIcon,
   PauseIcon,
@@ -37,11 +37,16 @@ interface DownloadRowProps {
   download: TorrentDownload;
   compact?: boolean;
   selected?: boolean;
+  expanded?: boolean;
   onToggleSelect?: (id: string) => void;
+  onToggleExpanded?: (id: string) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onRemove: (id: string) => void;
   onDeleteFiles: (download: TorrentDownload) => void;
+  onMenuOpen?: (state: DownloadMenuState) => void;
+  onShowDetails?: (download: TorrentDownload) => void;
+  itemRef?: Ref<HTMLDivElement>;
 }
 
 interface PrimaryAction {
@@ -56,11 +61,16 @@ export const DownloadRow = React.memo(
     download,
     compact = false,
     selected = false,
+    expanded = false,
     onToggleSelect,
+    onToggleExpanded,
     onPause,
     onResume,
     onRemove,
     onDeleteFiles,
+    onMenuOpen,
+    onShowDetails,
+    itemRef,
   }: DownloadRowProps) => {
     const { unit: sizeUnit } = useSizeUnit();
     const { unit: speedUnit } = useSpeedUnit();
@@ -68,13 +78,10 @@ export const DownloadRow = React.memo(
     const { updateSelectedFiles, setSeeding, retryDownload } = useDownloadActions();
     const { showToast } = useToast();
     const { t } = useLanguage();
-    const [expanded, setExpanded] = useState(false);
-    const [showDetail, setShowDetail] = useState(false);
 
     // Resolve game artwork from library or automated metadata search
     const { matchedGame, coverArtUrl: artworkUrl } = useDownloadCoverArt(download);
 
-    const downloadMenu = useContextMenu();
     const downloadMenuItems = useDownloadMenuItems(download, {
       matchedGame,
       onPause,
@@ -98,12 +105,12 @@ export const DownloadRow = React.memo(
           id: "torrent-details",
           label: t("torrentDetail.open"),
           icon: <Info size={15} />,
-          onSelect: () => setShowDetail(true),
+          onSelect: () => onShowDetails?.(download),
         },
         { id: "sep-details", separator: true },
         ...downloadMenuItems,
       ];
-    }, [download.kind, downloadMenuItems, t]);
+    }, [download, download.kind, downloadMenuItems, onShowDetails, t]);
 
     const handleToggleFile = async (idx: number) => {
       if (!download.files) return;
@@ -239,14 +246,36 @@ export const DownloadRow = React.memo(
         ? formatEta(download.downloaded, download.totalSize, download.downloadSpeed, t)
         : "";
 
+    const openMenuAt = (x: number, y: number) => {
+      onMenuOpen?.({
+        download,
+        x,
+        y,
+        items: menuItems,
+        displayName,
+        statusLabel: getStatusLabel(status, t),
+      });
+    };
+
     const openMenuFromButton = (e: React.MouseEvent<HTMLButtonElement>) => {
       const rect = e.currentTarget.getBoundingClientRect();
-      downloadMenu.openAt(rect.right - 6, rect.bottom + 4);
+      openMenuAt(rect.right - 6, rect.bottom + 4);
     };
 
     return (
-      <div className="dlrow-wrap">
-        <div className={rowClass} onContextMenu={(e) => downloadMenu.open(e)}>
+      <div
+        className="dlrow-wrap"
+        ref={itemRef}
+        data-download-id={download.id}
+        data-virtual-key={download.id}
+      >
+        <div
+          className={rowClass}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openMenuAt(e.clientX, e.clientY);
+          }}
+        >
           {onToggleSelect && (
             <div className="dlrow-check" onClick={(e) => e.stopPropagation()}>
               <input
@@ -394,7 +423,7 @@ export const DownloadRow = React.memo(
               <button
                 type="button"
                 className={`dlrow-icon dlrow-disclosure${expanded ? " is-open" : ""}`}
-                onClick={() => setExpanded(!expanded)}
+                onClick={() => onToggleExpanded?.(download.id)}
                 title={expanded ? t("downloadRow.hideFiles") : t("downloadRow.showFiles")}
                 aria-label={expanded ? t("downloadRow.hideFiles") : t("downloadRow.showFiles")}
                 aria-expanded={expanded}
@@ -431,72 +460,119 @@ export const DownloadRow = React.memo(
         {/* Collapsible Files Selection Drawer */}
         {expanded && download.files && download.files.length > 0 && (
           <div className="dlrow-files">
-            <div className="dl-files-list">
-              {download.files.map((file, idx) => {
-                const isSkipped = !file.selected;
-                return (
-                  <div
-                    key={file.name || idx}
-                    className={`dl-file-item${isSkipped ? " dl-file-item--skipped" : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="dl-file-checkbox"
-                      checked={file.selected}
-                      disabled={fileSelectionLocked}
-                      onChange={() => handleToggleFile(idx)}
-                      aria-label={t("downloadRow.selectItem", { name: file.name })}
-                    />
-                    <span
-                      className={`dl-file-name${isSkipped ? " dl-file-name--skipped" : ""}`}
-                      title={file.name}
-                    >
-                      {file.name}
-                    </span>
-                    <span className="dl-file-size">{formatBytesShort(file.size, sizeUnit)}</span>
-                    <div className="dl-file-progress-bar">
-                      <div
-                        className="dl-file-progress-fill"
-                        style={{
-                          width: `${Math.max(0, Math.min(100, (file.progress ?? 0) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="dl-file-percentage">
-                      {file.progress != null ? `${Math.round(file.progress * 100)}%` : "—"}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <VirtualFileList
+              downloadId={download.id}
+              files={download.files}
+              locked={fileSelectionLocked}
+              sizeUnit={sizeUnit}
+              onToggleFile={handleToggleFile}
+              labels={{
+                select: (name) => t("downloadRow.selectItem", { name }),
+              }}
+            />
           </div>
-        )}
-
-        {downloadMenu.state && (
-          <ContextMenu
-            x={downloadMenu.state.x}
-            y={downloadMenu.state.y}
-            items={menuItems}
-            onClose={downloadMenu.close}
-            ariaLabel={displayName}
-            header={
-              <>
-                <span className="context-menu-title" title={displayName}>
-                  {displayName}
-                </span>
-                <span className="ctx-badge">{getStatusLabel(download.status, t)}</span>
-              </>
-            }
-          />
-        )}
-
-        {showDetail && download.kind === "torrent" && (
-          <TorrentDetailModal download={download} onClose={() => setShowDetail(false)} />
         )}
       </div>
     );
   },
 );
+
+interface VirtualFileListProps {
+  downloadId: string;
+  files: NonNullable<TorrentDownload["files"]>;
+  locked: boolean;
+  sizeUnit: ReturnType<typeof useSizeUnit>["unit"];
+  onToggleFile: (index: number) => void;
+  labels: { select: (name: string) => string };
+}
+
+interface IndexedFile {
+  file: NonNullable<TorrentDownload["files"]>[number];
+  index: number;
+}
+
+const FILE_VIRTUALIZE_AFTER = 30;
+const FILE_ROW_ESTIMATE = 43;
+
+function VirtualFileList({
+  downloadId,
+  files,
+  locked,
+  sizeUnit,
+  onToggleFile,
+  labels,
+}: VirtualFileListProps) {
+  const items = useMemo<IndexedFile[]>(
+    () => files.map((file, index) => ({ file, index })),
+    [files],
+  );
+  const getItemKey = React.useCallback((item: IndexedFile) => String(item.index), []);
+  const virtual = useVirtualCollection({
+    items,
+    getItemKey,
+    estimateHeight: FILE_ROW_ESTIMATE,
+    threshold: FILE_VIRTUALIZE_AFTER,
+    overscan: 4,
+    scrollOwner: "self",
+    resetKey: downloadId,
+    containerKey: `${downloadId}:files`,
+  });
+  const visible = virtual.active ? virtual.visibleItems : items;
+
+  return (
+    <div className="dl-files-list" ref={virtual.containerRef}>
+      {virtual.active && virtual.topSpacer > 0 && (
+        <div className="dl-virtual-spacer" aria-hidden="true" style={{ height: virtual.topSpacer }} />
+      )}
+      {visible.map(({ file, index }) => {
+        const isSkipped = !file.selected;
+        return (
+          <div
+            key={index}
+            className={`dl-file-item${isSkipped ? " dl-file-item--skipped" : ""}`}
+            ref={virtual.active ? virtual.registerItem(String(index)) : undefined}
+            data-file-index={index}
+            data-virtual-key={virtual.active ? String(index) : undefined}
+          >
+            <input
+              type="checkbox"
+              className="dl-file-checkbox"
+              checked={file.selected}
+              disabled={locked}
+              onChange={() => onToggleFile(index)}
+              aria-label={labels.select(file.name)}
+            />
+            <span
+              className={`dl-file-name${isSkipped ? " dl-file-name--skipped" : ""}`}
+              title={file.name}
+            >
+              {file.name}
+            </span>
+            <span className="dl-file-size">{formatBytesShort(file.size, sizeUnit)}</span>
+            <div className="dl-file-progress-bar">
+              <div
+                className="dl-file-progress-fill"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (file.progress ?? 0) * 100))}%`,
+                }}
+              />
+            </div>
+            <span className="dl-file-percentage">
+              {file.progress != null ? `${Math.round(file.progress * 100)}%` : "—"}
+            </span>
+          </div>
+        );
+      })}
+      {virtual.active && virtual.bottomSpacer > 0 && (
+        <div
+          className="dl-virtual-spacer"
+          aria-hidden="true"
+          style={{ height: virtual.bottomSpacer }}
+        />
+      )}
+    </div>
+  );
+}
 
 DownloadRow.displayName = "DownloadRow";
 

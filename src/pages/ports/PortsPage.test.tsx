@@ -4,6 +4,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { PortProject, PortsCatalog } from "../../types/port";
 import PortsPage from "./PortsPage";
 
+const groupPortsCalls = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock("./portGroups", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./portGroups")>();
+  return {
+    ...actual,
+    groupPorts: (...args: Parameters<typeof actual.groupPorts>) => {
+      groupPortsCalls.count += 1;
+      return actual.groupPorts(...args);
+    },
+  };
+});
+
 const catalog = vi.hoisted((): PortsCatalog => {
   const project = (overrides: Partial<PortProject>): PortProject => ({
     id: "id",
@@ -259,6 +272,23 @@ describe("PortsPage", () => {
     expect(
       screen.getByText("Zelda 64 Recompiled", { selector: ".ports-modal__subtitle" }),
     ).toBeInTheDocument();
+  });
+
+  it("reuses the unfiltered grouping for sort and favourite-only changes", async () => {
+    groupPortsCalls.count = 0;
+    await renderPage();
+    const initialGroupingPasses = groupPortsCalls.count;
+    expect(initialGroupingPasses).toBeGreaterThan(0);
+
+    const sort = screen
+      .getAllByRole("combobox")
+      .find((select) => (select as HTMLSelectElement).value === "name");
+    fireEvent.change(sort as HTMLSelectElement, { target: { value: "platform" } });
+    await screen.findByRole("heading", { name: "Nintendo 64" });
+    expect(groupPortsCalls.count).toBe(initialGroupingPasses);
+
+    fireEvent.click(screen.getByRole("button", { name: /ports.filter.favourites/i }));
+    await waitFor(() => expect(groupPortsCalls.count).toBe(initialGroupingPasses));
   });
 
   it("shows the stale banner with a retry action", async () => {

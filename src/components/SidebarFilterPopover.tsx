@@ -207,6 +207,7 @@ export default function SidebarFilterPopover({
     left: VIEWPORT_MARGIN,
     growFromLeft: true,
   });
+  const positionRef = useRef(position);
 
   // ── Position recalc ─────────────────────────────────────────────────
   // Recomputed on:
@@ -215,7 +216,10 @@ export default function SidebarFilterPopover({
   //   2. Window resize — flips horizontally if space runs out
   //   3. Scroll on any ancestor — keeps the card pinned to the anchor
   useLayoutEffect(() => {
+    let rafId = 0;
+
     function recompute() {
+      rafId = 0;
       const anchor = anchorRef.current;
       const popover = popoverRef.current;
       if (!anchor || !popover) return;
@@ -272,16 +276,36 @@ export default function SidebarFilterPopover({
       }
       if (top < VIEWPORT_MARGIN) top = VIEWPORT_MARGIN;
 
-      setPosition({ top, left, growFromLeft });
+      const nextPosition = { top, left, growFromLeft };
+      const previous = positionRef.current;
+      if (
+        previous.top === top &&
+        previous.left === left &&
+        previous.growFromLeft === growFromLeft
+      ) {
+        return;
+      }
+      positionRef.current = nextPosition;
+      setPosition(nextPosition);
     }
 
-    recompute();
+    function scheduleRecompute() {
+      if (rafId) return;
+      rafId = requestAnimationFrame(recompute);
+    }
 
-    window.addEventListener("resize", recompute);
-    window.addEventListener("scroll", recompute, true);
+    // Position before the first paint. Native resize/scroll bursts and popover
+    // content resizes collapse to one measurement per frame after that.
+    recompute();
+    const observer = new ResizeObserver(scheduleRecompute);
+    if (popoverRef.current) observer.observe(popoverRef.current);
+    window.addEventListener("resize", scheduleRecompute);
+    window.addEventListener("scroll", scheduleRecompute, true);
     return () => {
-      window.removeEventListener("resize", recompute);
-      window.removeEventListener("scroll", recompute, true);
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+      window.removeEventListener("resize", scheduleRecompute);
+      window.removeEventListener("scroll", scheduleRecompute, true);
     };
     // `anchorRef` is a stable ref object (its identity never changes),
     // so it's intentionally excluded from the deps array. Including

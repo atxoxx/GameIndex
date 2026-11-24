@@ -3,7 +3,7 @@
 // Selection lives in the page (the inspector is a sibling column), so this
 // component only reports which ROM the user pointed at.
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -84,6 +84,7 @@ export default function EmulatorRomBrowser({
   const { showToast } = useToast();
 
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [sortKey, setSortKey] = useState<RomSortKey>("name");
   const [sortDir, setSortDir] = useState<RomSortDir>("asc");
   const [viewMode, setViewMode] = usePersistedState<RomViewMode>(
@@ -123,12 +124,18 @@ export default function EmulatorRomBrowser({
     () =>
       filterAndSortRoms(
         games,
-        { search, favoritesOnly, region, language },
+        { search: deferredSearch, favoritesOnly, region, language },
         sortKey,
         sortDir
       ),
-    [games, search, favoritesOnly, region, language, sortKey, sortDir]
+    [games, deferredSearch, favoritesOnly, region, language, sortKey, sortDir]
   );
+
+  const originalIndexById = useMemo(
+    () => new Map(games.map((game, index) => [game.id, index])),
+    [games]
+  );
+  const viewResetKey = `${deferredSearch}:${favoritesOnly}:${region}:${language}:${sortKey}:${sortDir}:${groupMode}`;
 
   const grouped = useMemo(
     () => (groupDiscs ? groupMultiDiscRoms(filtered) : null),
@@ -433,6 +440,8 @@ export default function EmulatorRomBrowser({
           glyph={glyph}
           logo={logo}
           discCounts={grouped?.discCounts}
+          originalIndexById={originalIndexById}
+          resetKey={viewResetKey}
           onToggleSelect={toggleSelectGame}
           onLaunch={onLaunch}
           onOpenLocation={onOpenLocation}
@@ -447,6 +456,8 @@ export default function EmulatorRomBrowser({
           selectedGameIds={selectedGameIds}
           runningGameIds={runningGameIds}
           totalSizeBytes={totalBytes}
+          originalIndexById={originalIndexById}
+          resetKey={viewResetKey}
           onToggleSelect={toggleSelectGame}
           onToggleSelectAll={toggleSelectAll}
           onLaunch={onLaunch}

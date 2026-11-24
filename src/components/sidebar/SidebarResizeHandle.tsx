@@ -1,5 +1,8 @@
 import { memo, useCallback, useEffect, useRef } from "react";
-import { useSidebarCollapse } from "../../context/SidebarCollapseContext";
+import {
+  clampSidebarWidthForViewport,
+  useSidebarCollapse,
+} from "../../context/SidebarCollapseContext";
 import { useLanguage } from "../../context/LanguageContext";
 
 /**
@@ -13,11 +16,18 @@ import { useLanguage } from "../../context/LanguageContext";
  *   • Touch & mouse friendly with accessible tooltip.
  */
 function SidebarResizeHandleBase() {
-  const { isIconRail, setSidebarWidth, resetSidebarWidth, isResizing, setIsResizing } =
-    useSidebarCollapse();
+  const {
+    isIconRail,
+    sidebarWidth,
+    setSidebarWidth,
+    resetSidebarWidth,
+    isResizing,
+    setIsResizing,
+  } = useSidebarCollapse();
   const { t } = useLanguage();
   const startXRef = useRef(0);
   const startWidthRef = useRef(0);
+  const latestXRef = useRef(0);
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -26,13 +36,14 @@ function SidebarResizeHandleBase() {
       e.stopPropagation();
 
       const sidebarEl = (e.currentTarget as HTMLElement).closest(".sidebar") as HTMLElement | null;
-      const currentWidth = sidebarEl?.offsetWidth || 280;
+      const currentWidth = sidebarEl?.getBoundingClientRect().width || sidebarWidth;
 
       startXRef.current = e.clientX;
+      latestXRef.current = e.clientX;
       startWidthRef.current = currentWidth;
       setIsResizing(true);
     },
-    [isIconRail, setIsResizing]
+    [isIconRail, sidebarWidth, setIsResizing]
   );
 
   const handleDoubleClick = useCallback(
@@ -47,13 +58,37 @@ function SidebarResizeHandleBase() {
   useEffect(() => {
     if (!isResizing) return;
 
+    let frame = 0;
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+
+    const applyWidth = (clientX: number) => {
+      const width = clampSidebarWidthForViewport(
+        startWidthRef.current + clientX - startXRef.current,
+        window.innerWidth,
+      );
+      // Drag frames update layout directly. Context state (and therefore the
+      // rest of the app shell) changes only once, on mouse release.
+      document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
+      return width;
+    };
+
     function handleMouseMove(e: MouseEvent) {
-      const deltaX = e.clientX - startXRef.current;
-      const newWidth = startWidthRef.current + deltaX;
-      setSidebarWidth(newWidth);
+      latestXRef.current = e.clientX;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        applyWidth(latestXRef.current);
+      });
     }
 
     function handleMouseUp() {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      const finalWidth = applyWidth(latestXRef.current);
+      if (finalWidth !== startWidthRef.current) setSidebarWidth(finalWidth);
       setIsResizing(false);
     }
 
@@ -63,10 +98,11 @@ function SidebarResizeHandleBase() {
     document.body.style.userSelect = "none";
 
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       document.removeEventListener("mousemove", handleMouseMove);
       document.removeEventListener("mouseup", handleMouseUp);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
     };
   }, [isResizing, setSidebarWidth, setIsResizing]);
 
@@ -83,20 +119,15 @@ function SidebarResizeHandleBase() {
       aria-label={t("sidebar.resizeHandleAria")}
       tabIndex={0}
       onKeyDown={(e) => {
+        const currentWidth =
+          (e.currentTarget as HTMLElement).closest(".sidebar")?.getBoundingClientRect().width ||
+          sidebarWidth;
         if (e.key === "ArrowLeft") {
           e.preventDefault();
-          const current = parseInt(
-            getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width") || "280",
-            10
-          );
-          setSidebarWidth(current - 16);
+          setSidebarWidth(currentWidth - 16);
         } else if (e.key === "ArrowRight") {
           e.preventDefault();
-          const current = parseInt(
-            getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width") || "280",
-            10
-          );
-          setSidebarWidth(current + 16);
+          setSidebarWidth(currentWidth + 16);
         } else if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           resetSidebarWidth();

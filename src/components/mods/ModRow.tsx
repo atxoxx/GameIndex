@@ -19,6 +19,7 @@ interface ModRowProps {
   showEngine: boolean;
   dragEnabled: boolean;
   dragOver: boolean;
+  elementRef?: (element: HTMLDivElement | null) => void;
   onSelect: () => void;
   onToggleSelect: (shiftKey: boolean) => void;
   onToggleEnabled: () => void;
@@ -38,6 +39,7 @@ function ModRowBase({
   showEngine,
   dragEnabled,
   dragOver,
+  elementRef,
   onSelect,
   onToggleSelect,
   onToggleEnabled,
@@ -52,6 +54,7 @@ function ModRowBase({
 
   return (
     <div
+      ref={elementRef}
       role="option"
       aria-selected={isSelected}
       tabIndex={0}
@@ -171,6 +174,7 @@ export default memo(ModRowBase, (prev, next) => {
     prev.hasConflict === next.hasConflict &&
     prev.showEngine === next.showEngine &&
     prev.dragEnabled === next.dragEnabled &&
-    prev.dragOver === next.dragOver
+    prev.dragOver === next.dragOver &&
+    prev.elementRef === next.elementRef
   );
 });

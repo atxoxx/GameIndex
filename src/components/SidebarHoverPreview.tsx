@@ -73,11 +73,10 @@ interface SidebarHoverPreviewProps {
   game: Game | null;
   /**
    * Selector that resolves to the row the preview is anchored
-   * against. Stored on the row as `data-sidebar-game-id={game.id}`
-   * so this is just `[data-sidebar-game-id="<escaped-id>"]`.
-   * Using a selector instead of a ref means we don't have to
-   * thread refs through every row — the preview locates the
-   * anchor lazily whenever it recomputes position.
+   * against. Stored on the row as `data-sidebar-row-key={rowKey}`
+   * so this is `[data-sidebar-row-key="<escaped-key>"]`. The key is
+   * section-qualified because genre grouping can render one game in
+   * multiple groups.
    */
   anchorSelector: string | null;
   /**
@@ -155,14 +154,16 @@ export function SidebarHoverPreview({
     if (!visible || !anchorSelector) return;
 
     let rafHandle: number | undefined;
+    let mutationObserver: MutationObserver | undefined;
 
     function recompute() {
       rafHandle = undefined;
       const anchor = document.querySelector<HTMLElement>(anchorSelector!);
       if (!anchor) {
-        // Row left the DOM (filter changed, list re-rendered).
-        // Tear down so the preview doesn't float in dead space.
-        setVisible(false);
+        // A windowed row can be temporarily absent while scrolling. Keep the
+        // preview alive, but drop its stale coordinates until the row mounts
+        // again; the observer below retries as soon as the DOM changes.
+        setPos((prev) => (prev === null ? prev : null));
         return;
       }
       const rect = anchor.getBoundingClientRect();
@@ -208,7 +209,11 @@ export function SidebarHoverPreview({
         Math.max(8, targetTop),
         Math.max(8, vh - estimatedHeight - 8)
       );
-      setPos({ top, left, placement });
+      setPos((prev) =>
+        prev?.top === top && prev.left === left && prev.placement === placement
+          ? prev
+          : { top, left, placement },
+      );
     }
 
     function scheduleRecompute() {
@@ -217,6 +222,8 @@ export function SidebarHoverPreview({
     }
 
     scheduleRecompute();
+    mutationObserver = new MutationObserver(scheduleRecompute);
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", scheduleRecompute);
     window.addEventListener("scroll", scheduleRecompute, true);
     // Listen on the sidebar's scroll container so scrolling rows
@@ -226,6 +233,7 @@ export function SidebarHoverPreview({
     list?.addEventListener("scroll", scheduleRecompute);
 
     return () => {
+      mutationObserver?.disconnect();
       window.removeEventListener("resize", scheduleRecompute);
       window.removeEventListener("scroll", scheduleRecompute, true);
       list?.removeEventListener("scroll", scheduleRecompute);
@@ -458,8 +466,8 @@ const SidebarHoverPreviewCard = forwardRef<HTMLDivElement, SidebarHoverPreviewCa
  * `anchorSelector` prop without a conditional.
  */
 export function buildSidebarAnchorSelector(
-  gameId: string | null | undefined
+  rowKey: string | null | undefined
 ): string | null {
-  if (!gameId) return null;
-  return `[data-sidebar-game-id="${cssEscape(gameId)}"]`;
+  if (!rowKey) return null;
+  return `[data-sidebar-row-key="${cssEscape(rowKey)}"]`;
 }

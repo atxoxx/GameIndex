@@ -1178,8 +1178,9 @@
 /* ── ROM Cards Grid View ────────────────────────────────────────── */
 
 .emu-rom-grid {
+  --emu-rom-grid-min: 180px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--emu-rom-grid-min), 1fr));
   gap: var(--space-md);
 }
 
@@ -3713,4 +3714,51 @@
 .emu-stat {
   background: transparent;
   border: 0;
+}
+
+/* ── Virtualized ROM adapters ─────────────────────────────────────────── */
+
+.emu-virtual-rom-grid {
+  display: block;
+}
+
+.emu-rom-grid-row {
+  display: grid;
+  min-width: 0;
+}
+
+.emu-virtual-rom-grid .emu-rom-grid-row + .emu-rom-grid-row {
+  margin-top: var(--space-md);
+}
+
+.emu-virtual-rom-grid .emu-rom-card {
+  content-visibility: visible;
+}
+
+.emu-games-table-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.emu-games-table-body[data-virtualized="true"] {
+  display: block;
+}
+
+.emu-games-table-body[data-virtualized="true"] .emu-game-row {
+  content-visibility: visible;
+  margin-bottom: var(--space-2xs);
+}
+
+.emu-virtual-rom-grid {
+  position: relative;
+}
+
+.emu-virtual-rom-grid .virtual-grid-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
 }

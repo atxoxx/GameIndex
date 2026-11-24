@@ -40,6 +40,7 @@ export default function DealsPanel({
       total={total}
       density={density}
       items={groups}
+      getItemKey={(group) => group.id}
       renderItem={(group, index) => (
         <DealCard
           key={group.id}

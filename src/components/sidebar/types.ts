@@ -182,6 +182,8 @@ export interface SidebarSectionHeaderProps {
 /** Props for a single memoized row in the sidebar game list. */
 export interface SidebarGameItemProps {
   game: Game;
+  /** Stable identity for this mounted occurrence; genre grouping may repeat a game. */
+  rowKey?: string;
   isSelected: boolean;
   isRunning: boolean;
   isPinned: boolean;
@@ -190,8 +192,8 @@ export interface SidebarGameItemProps {
   density?: SidebarDensity;
   viewOptions?: SidebarViewOptions;
   searchQuery: string;
-  onPointerEnter: (game: Game) => void;
-  onPointerLeave: (game: Game) => void;
+  onPointerEnter: (game: Game, rowKey: string) => void;
+  onPointerLeave: (game: Game, rowKey: string) => void;
   onQuickPlay: (game: Game) => void;
   onTogglePin?: (game: Game) => void;
 }

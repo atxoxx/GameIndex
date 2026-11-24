@@ -1,6 +1,8 @@
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useFocusable } from "../../hooks/useFocusable";
+import { ArtworkImage } from "../ui/ArtworkImage";
+import { safeArtworkUrl } from "../../utils/artworkUrl";
 import {
   type Achievement,
   type AchievementRarity,
@@ -16,6 +18,10 @@ import {
 interface AchievementItemCardProps {
   achievement: Achievement;
   globalRevealSecret?: boolean;
+  /** Reveal state lifted by a virtualized parent so unmounting is lossless. */
+  revealed?: boolean;
+  onReveal?: () => void;
+  virtualKey?: string;
 }
 
 const TIER_ICONS: Record<AchievementRarity, string> = {
@@ -28,10 +34,21 @@ const TIER_ICONS: Record<AchievementRarity, string> = {
 function AchievementItemCard({
   achievement: a,
   globalRevealSecret = false,
+  revealed = false,
+  onReveal,
+  virtualKey,
 }: AchievementItemCardProps) {
   const { t, language } = useLanguage();
   const [localReveal, setLocalReveal] = useState(false);
-  const revealFocus = useFocusable(() => setLocalReveal(true));
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const reveal = () => {
+    setLocalReveal(true);
+    onReveal?.();
+    window.requestAnimationFrame(() => {
+      cardRef.current?.focus({ preventScroll: true });
+    });
+  };
+  const revealFocus = useFocusable(reveal);
 
   const rarity = getAchievementRarity(a.percent);
   const rarityColor = RARITY_COLORS[rarity];
@@ -39,11 +56,15 @@ function AchievementItemCard({
 
   // Check if achievement is hidden / secret
   const isHidden = !a.achieved && a.description.toLowerCase().includes("hidden");
-  const isRevealed = globalRevealSecret || localReveal || a.achieved;
+  const isRevealed = globalRevealSecret || revealed || localReveal || a.achieved;
 
   return (
     <div
+      ref={cardRef}
       className={`achievement-card ${a.achieved ? "unlocked" : "locked"} rarity-${rarity}`}
+      data-achievement-key={a.apiName}
+      data-virtual-key={virtualKey}
+      tabIndex={virtualKey ? -1 : undefined}
       style={{
         borderColor: a.achieved
           ? `color-mix(in srgb, ${rarityColor} 45%, var(--color-border))`
@@ -60,11 +81,9 @@ function AchievementItemCard({
               : undefined,
           }}
         >
-          <img
-            src={(a.achieved ? a.icon : a.iconGray) || a.icon}
+          <ArtworkImage
+            src={safeArtworkUrl((a.achieved ? a.icon : a.iconGray) || a.icon)}
             alt={a.displayName}
-            loading="lazy"
-            decoding="async"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = "none";
             }}
@@ -151,6 +170,7 @@ export default memo(
   AchievementItemCard,
   (prev, next) =>
     prev.achievement === next.achievement &&
+    (prev.revealed ?? false) === (next.revealed ?? false) &&
     ((prev.globalRevealSecret ?? false) || prev.achievement.achieved) ===
       ((next.globalRevealSecret ?? false) || next.achievement.achieved),
 );

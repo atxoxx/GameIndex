@@ -25,6 +25,8 @@ interface Mo2ManagerProps {
   onOpenPresets?: () => void;
 }
 
+export type Mo2Controller = ReturnType<typeof useMo2>;
+
 type Mo2Tab = "mods" | "plugins";
 type ModFilter = "all" | "enabled" | "disabled" | "separators";
 
@@ -142,29 +144,16 @@ const Mo2ModRow = memo(function Mo2ModRow({
   );
 });
 
-export default function Mo2Manager({ game, onLaunchSuccess, onOpenPresets }: Mo2ManagerProps) {
+function Mo2ManagerView({
+  game,
+  onLaunchSuccess,
+  onOpenPresets,
+  controller,
+}: Mo2ManagerProps & { controller: Mo2Controller }) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const { updateGame, runningGameIds } = useGames();
   const isRunning = runningGameIds.includes(game.id);
-
-  // Persist every committed instance/profile switch on the game record so the
-  // launch path resolves exactly what the picker shows.
-  const handleSelectionChange = useCallback(
-    (sel: Mo2SelectionPayload) => {
-      saveGameMo2Config(game.id, {
-        instancePath: sel.instancePath,
-        profile: sel.profile,
-        executable: sel.executable,
-      });
-      updateGame(game.id, {
-        mo2InstancePath: sel.instancePath,
-        mo2Profile: sel.profile,
-        mo2Executable: sel.executable,
-      });
-    },
-    [game.id, updateGame]
-  );
 
   const {
     instances,
@@ -185,7 +174,7 @@ export default function Mo2Manager({ game, onLaunchSuccess, onOpenPresets }: Mo2
     switchProfile,
     launchViaMo2,
     browseForMo2,
-  } = useMo2(game, { onSelectionChange: handleSelectionChange });
+  } = controller;
 
   const [activeTab, setActiveTab] = usePersistedState<Mo2Tab>(
     "gamelib.mods.mo2.tab_v1",
@@ -1026,4 +1015,44 @@ export default function Mo2Manager({ game, onLaunchSuccess, onOpenPresets }: Mo2
       )}
     </div>
   );
+}
+
+/** Standalone MO2 surface (the workspace tab). Owns its own demand. */
+export default function Mo2Manager(props: Mo2ManagerProps) {
+  const { updateGame } = useGames();
+
+  // Persist every committed instance/profile switch on the game record so the
+  // launch path resolves exactly what the picker shows.
+  const handleSelectionChange = useCallback(
+    (sel: Mo2SelectionPayload) => {
+      saveGameMo2Config(props.game.id, {
+        instancePath: sel.instancePath,
+        profile: sel.profile,
+        executable: sel.executable,
+      });
+      updateGame(props.game.id, {
+        mo2InstancePath: sel.instancePath,
+        mo2Profile: sel.profile,
+        mo2Executable: sel.executable,
+      });
+    },
+    [props.game.id, updateGame],
+  );
+
+  const controller = useMo2(props.game, {
+    onSelectionChange: handleSelectionChange,
+  });
+
+  return <Mo2ManagerView {...props} controller={controller} />;
+}
+
+/**
+ * Reuse discovery already started by ModManager. Mounting the default
+ * component here as well would scan every MO2 instance twice.
+ */
+export function Mo2ManagerWithController({
+  controller,
+  ...props
+}: Mo2ManagerProps & { controller: Mo2Controller }) {
+  return <Mo2ManagerView {...props} controller={controller} />;
 }

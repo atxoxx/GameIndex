@@ -1,7 +1,11 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useCallback, useDeferredValue, useState, useMemo, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Trophy } from "lucide-react";
-import { useAchievements } from "../context/AchievementContext";
+import {
+  useAchievementActions,
+  useAchievementDetails,
+  useAchievementSync,
+} from "../context/AchievementContext";
 import { useGameActions } from "../context/GameContext";
 import { useBigScreen } from "../context/BigScreenContext";
 import { useFocusable } from "../hooks/useFocusable";
@@ -24,11 +28,7 @@ import {
   groupAchievementsByDate,
 } from "./achievements/achievementUtils";
 import { formatDateTime } from "../utils/localeFormat";
-import AchievementItemCard from "./achievements/AchievementItemCard";
-// Owned by this lazy tab (the library-wide AchievementsPage imports it itself).
-import "../styles/achievements.css";
-import AchievementItemRow from "./achievements/AchievementItemRow";
-import AchievementTimelineGroup from "./achievements/AchievementTimelineGroup";
+import AchievementList from "./achievements/AchievementList";
 import AchievementTabHero from "./achievements/tab/AchievementTabHero";
 import AchievementTabToolbar from "./achievements/tab/AchievementTabToolbar";
 import AchievementAlmostDoneShelf from "./achievements/tab/AchievementAlmostDoneShelf";
@@ -42,6 +42,9 @@ import {
   type AchievementSort,
   type AchievementView,
 } from "./achievements/tab/achievementTabData";
+
+// Owned by this lazy tab (the library-wide AchievementsPage imports it itself).
+import "../styles/achievements.css";
 
 type SortKey = AchievementSort;
 type FilterKey = AchievementFilter;
@@ -83,6 +86,9 @@ export default function AchievementsTab({ game }: { game: Game }) {
   const {
     getGameAchievements,
     loadGameAchievements,
+    links,
+  } = useAchievementDetails();
+  const {
     syncGameAchievements,
     syncLocalAchievements,
     syncRetroAchievements,
@@ -91,9 +97,8 @@ export default function AchievementsTab({ game }: { game: Game }) {
     syncEpicAchievements,
     removeManualLink,
     getRetroSettings,
-    links,
-    isSyncing,
-  } = useAchievements();
+  } = useAchievementActions();
+  const { isSyncing } = useAchievementSync();
   const { updateGame } = useGameActions();
   const { showToast } = useToast();
 
@@ -123,8 +128,23 @@ export default function AchievementsTab({ game }: { game: Game }) {
   const setSort = (next: SortKey) => setTabState({ sort: next });
   const setViewMode = (next: ViewMode) => setTabState({ view: next });
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [showSecretAchievements, setShowSecretAchievements] = useState(false);
+  const [revealedApiNames, setRevealedApiNames] = useState<Set<string>>(() => new Set());
   const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    setRevealedApiNames(new Set());
+  }, [game.id]);
+
+  const revealAchievement = useCallback((apiName: string) => {
+    setRevealedApiNames((previous) => {
+      if (previous.has(apiName)) return previous;
+      const next = new Set(previous);
+      next.add(apiName);
+      return next;
+    });
+  }, []);
 
   // Auto-load state
   const [autoState, setAutoState] = useState<"idle" | "loading" | "noappid" | "done">("idle");
@@ -201,10 +221,10 @@ export default function AchievementsTab({ game }: { game: Game }) {
       filterAchievementsForTab(achievements, {
         filter,
         rarityFilter,
-        searchQuery,
+        searchQuery: deferredSearchQuery,
         sort,
       }),
-    [achievements, filter, rarityFilter, sort, searchQuery],
+    [achievements, filter, rarityFilter, sort, deferredSearchQuery],
   );
 
   // Chronological timeline groups for Journey view
@@ -707,44 +727,22 @@ export default function AchievementsTab({ game }: { game: Game }) {
 
       <div className={`ach-tab-body${rarityPanelOpen ? " has-rarity" : ""}`}>
         <div className="ach-tab-main">
-          {viewMode === "grid" && (
-            <div className="achievements-grid">
-              {displayAchievements.map((achievement) => (
-                <AchievementItemCard
-                  key={achievement.apiName}
-                  achievement={achievement}
-                  globalRevealSecret={showSecretAchievements}
-                />
-              ))}
-            </div>
-          )}
+          {displayAchievements.length > 0 &&
+            (viewMode !== "timeline" || timelineGroups.length > 0) && (
+              <AchievementList
+                achievements={displayAchievements}
+                timelineGroups={timelineGroups}
+                view={viewMode}
+                resetKey={`${game.id}:${filter}:${rarityFilter}:${sort}:${deferredSearchQuery}:${viewMode}`}
+                globalRevealSecret={showSecretAchievements}
+                revealedApiNames={revealedApiNames}
+                onReveal={revealAchievement}
+              />
+            )}
 
-          {viewMode === "list" && (
-            <div className="ach-compact-list">
-              {displayAchievements.map((achievement) => (
-                <AchievementItemRow
-                  key={achievement.apiName}
-                  achievement={achievement}
-                  globalRevealSecret={showSecretAchievements}
-                />
-              ))}
-            </div>
-          )}
-
-          {viewMode === "timeline" && (
-            <div className="ach-journey-timeline-wrap">
-              {timelineGroups.map((group) => (
-                <AchievementTimelineGroup
-                  key={group.dateKey}
-                  group={group}
-                  globalRevealSecret={showSecretAchievements}
-                />
-              ))}
-              {timelineGroups.length === 0 && (
-                <div className="achievements-no-results">
-                  {t("achievements.noUnlockedForTimeline")}
-                </div>
-              )}
+          {viewMode === "timeline" && timelineGroups.length === 0 && (
+            <div className="achievements-no-results">
+              {t("achievements.noUnlockedForTimeline")}
             </div>
           )}
 

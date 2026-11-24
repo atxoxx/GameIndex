@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Copy, ExternalLink, Eye, Heart } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { DealGroup } from "../../pages/deals/dealsConstants";
@@ -27,7 +27,7 @@ interface DealCardProps {
 }
 
 /** One card per game, headed by its cheapest store offer. */
-export default function DealCard({
+function DealCard({
   group,
   density,
   index,
@@ -225,3 +225,5 @@ export default function DealCard({
     />
   );
 }
+
+export default memo(DealCard);

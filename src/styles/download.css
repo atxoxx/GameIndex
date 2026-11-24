@@ -5843,6 +5843,12 @@ input[type="checkbox"].dl-file-checkbox:focus-visible {
   padding-right: var(--space-xs);
 }
 
+.dl-files-list > .dl-virtual-spacer {
+  flex: 0 0 auto;
+  width: 100%;
+  pointer-events: none;
+}
+
 .dl-files-list::-webkit-scrollbar {
   width: 6px;
 }

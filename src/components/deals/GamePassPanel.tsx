@@ -40,6 +40,7 @@ export default function GamePassPanel({
       total={total}
       density={density}
       items={games}
+      getItemKey={(game) => game.id}
       renderItem={(game, index) => (
         <GamePassCard
           key={game.id}

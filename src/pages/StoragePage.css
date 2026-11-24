@@ -1023,6 +1023,19 @@
   z-index: 5;
 }
 
+/* Virtualized table spacers are real table rows so the sticky header and
+   column layout stay native. */
+.gt-spacer td {
+  padding: 0;
+  border: 0;
+  line-height: 0;
+}
+
+.gt-row:focus-visible {
+  outline: 2px solid var(--color-accent-border);
+  outline-offset: -2px;
+}
+
 .gt-head {
   padding: var(--space-sm) var(--space-md);
   background: var(--color-bg-secondary);

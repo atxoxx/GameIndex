@@ -13,15 +13,14 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useGameCardArt } from "../../hooks/useGameCardArt";
-import { useContextMenu } from "../../hooks/useContextMenu";
-import ContextMenu from "../../components/ui/ContextMenu";
 import { Button } from "../../components/ui";
 import { formatSize, gameDisplayName, type Game } from "../../types/game";
+import type { ContextMenuItem } from "../../components/ui/ContextMenu";
 import {
   driveOf,
   formatRelativeDay,
@@ -30,6 +29,13 @@ import {
 } from "./utils";
 import { useStorageMenuItems } from "./storageMenu";
 
+export interface GameRowMenuState {
+  game: Game;
+  x: number;
+  y: number;
+  items: ContextMenuItem[];
+}
+
 export interface GameRowProps {
   game: Game;
   stale: boolean;
@@ -37,12 +43,16 @@ export interface GameRowProps {
   columns: Set<TableColumn>;
   selectMode: boolean;
   selected: boolean;
+  expanded: boolean;
+  onToggleExpanded: (id: string) => void;
   onToggleSelect: (id: string) => void;
   onSizeUpdated: () => void;
   onOpenFolder: (game: Game) => void;
   onMove: (game: Game) => void;
   onUninstall: (game: Game) => void;
   onLaunch: (game: Game) => void;
+  onMenuOpen: (state: GameRowMenuState) => void;
+  onMenuClose: () => void;
 }
 
 interface SizeDetectionResult {
@@ -65,19 +75,22 @@ function GameRowBase({
   columns,
   selectMode,
   selected,
+  expanded,
+  onToggleExpanded,
   onToggleSelect,
   onSizeUpdated,
   onOpenFolder,
   onMove,
   onUninstall,
   onLaunch,
+  onMenuOpen,
+  onMenuClose,
 }: GameRowProps) {
-  const { updateGame } = useGames();
+  const { updateGame } = useGameActions();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { t, language } = useLanguage();
   const { unit } = useSizeUnit();
-  const [expanded, setExpanded] = useState(false);
   const [detecting, setDetecting] = useState(false);
 
   const { displayUrl, handleError } = useGameCardArt({ game, isListOrSmall: true });
@@ -166,40 +179,49 @@ function GameRowBase({
     }
   }
 
-  const menu = useContextMenu();
   const menuItems = useStorageMenuItems({
     game,
     hasSize,
     hasModsFolder: hasMods,
-    onLaunch: () => onLaunch(game),
-    onOpenFolder: () => onOpenFolder(game),
+    onLaunch: () => {
+      onMenuClose();
+      onLaunch(game);
+    },
+    onOpenFolder: () => {
+      onMenuClose();
+      onOpenFolder(game);
+    },
     onDetect: () => {
-      menu.close();
+      onMenuClose();
       void detect();
     },
     onClearSize: () => {
-      menu.close();
+      onMenuClose();
       clearSize();
     },
     onCopyPath: () => {
-      menu.close();
+      onMenuClose();
       void copyPath(game.sizeRootPath || game.path);
     },
     onManageMods: () => {
-      menu.close();
+      onMenuClose();
       navigate(`/library/${game.id}`);
     },
     onMove: () => {
-      menu.close();
+      onMenuClose();
       onMove(game);
     },
     onUninstall: game.sizeRootPath || game.path
       ? () => {
-          menu.close();
+          onMenuClose();
           onUninstall(game);
         }
       : undefined,
   });
+
+  const openMenuAt = (x: number, y: number) => {
+    onMenuOpen({ game, x, y, items: menuItems });
+  };
 
   return (
     <>
@@ -212,9 +234,14 @@ function GameRowBase({
         ]
           .filter(Boolean)
           .join(" ")}
-        onClick={() => setExpanded((value) => !value)}
-        onContextMenu={(event) => menu.open(event)}
+        onClick={() => onToggleExpanded(game.id)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenuAt(event.clientX, event.clientY);
+        }}
         data-game-id={game.id}
+        data-virtual-key={game.id}
+        tabIndex={-1}
       >
         {selectMode && (
           <td className="gt-cell gt-cell--check">
@@ -307,7 +334,7 @@ function GameRowBase({
             className="gt-chevron"
             onClick={(event) => {
               event.stopPropagation();
-              setExpanded((value) => !value);
+              onToggleExpanded(game.id);
             }}
             aria-expanded={expanded}
             aria-label={t("storageRow.detailsAria", { name: displayName })}
@@ -419,23 +446,6 @@ function GameRowBase({
         </tr>
       )}
 
-      {menu.state && (
-        <ContextMenu
-          x={menu.state.x}
-          y={menu.state.y}
-          items={menuItems}
-          onClose={menu.close}
-          ariaLabel={displayName}
-          header={
-            <>
-              <span className="context-menu-title" title={displayName}>
-                {displayName}
-              </span>
-              <span className="ctx-badge">{game.platform}</span>
-            </>
-          }
-        />
-      )}
     </>
   );
 }
@@ -447,6 +457,7 @@ export const GameRow = memo(GameRowBase, (prev, next) => {
     prev.stale === next.stale &&
     prev.columns === next.columns &&
     prev.selectMode === next.selectMode &&
-    prev.selected === next.selected
+    prev.selected === next.selected &&
+    prev.expanded === next.expanded
   );
 });

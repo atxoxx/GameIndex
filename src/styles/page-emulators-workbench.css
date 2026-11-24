@@ -669,9 +669,17 @@
   height: 24px;
 }
 
+.emu-wb-browser {
+  --emu-rom-grid-min: 148px;
+}
+
 .emu-wb-browser .emu-rom-grid {
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--emu-rom-grid-min), 1fr));
   gap: var(--space-sm);
+}
+
+.emu-wb-browser .emu-virtual-rom-grid .emu-rom-grid-row + .emu-rom-grid-row {
+  margin-top: var(--space-sm);
 }
 
 .emu-wb-browser .emu-rom-card {

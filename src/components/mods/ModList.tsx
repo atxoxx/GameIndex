@@ -1,8 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
+import { useVirtualCollection } from "../../hooks/useVirtualCollection";
 import { Button } from "../ui";
 import type { GameMod, ModConflict } from "../../types/mods";
 import ModRow from "./ModRow";
+import { buildModOrderIndex } from "./modOrder";
+
+const getModKey = (mod: GameMod) => mod.id;
 
 interface ModListProps {
   mods: GameMod[];
@@ -26,6 +30,8 @@ interface ModListProps {
   onClearSelection: () => void;
   onClearFilters: () => void;
   onModContextMenu?: (e: React.MouseEvent, mod: GameMod) => void;
+  /** Filter/sort identity; a new value returns the list to its top. */
+  resetKey?: string;
 }
 
 export default function ModList({
@@ -50,6 +56,7 @@ export default function ModList({
   onClearSelection,
   onClearFilters,
   onModContextMenu,
+  resetKey,
 }: ModListProps) {
   const { t } = useLanguage();
   const dragId = useRef<string | null>(null);
@@ -81,10 +88,20 @@ export default function ModList({
   // Load-order index is a per-row number, but `mods.indexOf(mod)` inside the
   // map made a 400-mod list O(n²) on every render (drag hover, selection,
   // filter change). Build it once per `mods` reference instead.
-  const orderByModId = useMemo(
-    () => new Map(mods.map((mod, index) => [mod.id, index])),
-    [mods],
-  );
+  const orderByModId = useMemo(() => buildModOrderIndex(mods), [mods]);
+
+  // Drag reorder needs the full list mounted so a drop can target any row.
+  // Every other mode can window a long load order.
+  const virtual = useVirtualCollection({
+    items: sortedMods,
+    getItemKey: getModKey,
+    estimateHeight: 64,
+    threshold: dragEnabled ? Number.MAX_SAFE_INTEGER : 120,
+    overscan: 4,
+    scrollOwner: "self",
+    resetKey,
+  });
+  const renderedMods = virtual.active ? virtual.visibleItems : sortedMods;
 
   const handleDrop = (targetId: string) => {
     const sourceId = dragId.current;
@@ -172,8 +189,17 @@ export default function ModList({
         </div>
       )}
 
-      <div className="mods-list" role="listbox" aria-multiselectable="true" aria-label={t("mods.loadOrder")}>
-        {sortedMods.map((mod) => {
+      <div
+        ref={virtual.containerRef}
+        className="mods-list"
+        role="listbox"
+        aria-multiselectable="true"
+        aria-label={t("mods.loadOrder")}
+      >
+        {virtual.active && (
+          <div style={{ height: virtual.topSpacer }} aria-hidden="true" />
+        )}
+        {renderedMods.map((mod) => {
           const hasConflict = conflictsByMod.has(mod.id);
           const orderIndex = orderByModId.get(mod.id) ?? 0;
           const isMultiSelected = selectedIds.has(mod.id);
@@ -188,6 +214,7 @@ export default function ModList({
               showEngine={showEngine}
               dragEnabled={dragEnabled}
               dragOver={dragOverId === mod.id}
+              elementRef={virtual.active ? virtual.registerItem(mod.id) : undefined}
               onSelect={() => handlersRef.current.onSelectMod(mod.id)}
               onToggleSelect={(shift) => handlersRef.current.onToggleSelectMod(mod.id, shift)}
               onToggleEnabled={() => handlersRef.current.onToggleEnabled(mod)}
@@ -212,6 +239,9 @@ export default function ModList({
             />
           );
         })}
+        {virtual.active && (
+          <div style={{ height: virtual.bottomSpacer }} aria-hidden="true" />
+        )}
       </div>
     </div>
   );

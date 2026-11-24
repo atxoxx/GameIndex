@@ -11,6 +11,7 @@ import type { ViewDensity } from "../../types/game";
 import type { GamePassGame, Giveaway, PlaytesterGame } from "../../types/deals";
 import type { DealGroup, SubTab } from "../../pages/deals/dealsConstants";
 import { OVERVIEW_RAIL_SIZE } from "../../pages/deals/dealsConstants";
+import type { GiveawayRails, StaticDealRails } from "../../pages/deals/dealsRails";
 import { useLanguage } from "../../context/LanguageContext";
 import { StatBand, type StatBandItem } from "../ui";
 import DealCard from "./DealCard";
@@ -21,17 +22,9 @@ import PlaytesterCard from "./PlaytesterCard";
 import DealsSkeletonGrid from "./DealsSkeletonGrid";
 import { DealsErrorState } from "./DealsEmptyState";
 
-interface OverviewRails {
-  bestDiscounts: DealGroup[];
-  freeNow: Giveaway[];
-  endingSoon: Giveaway[];
-  newOnGamePass: GamePassGame[];
-  playtests: PlaytesterGame[];
-  wishlistOnSale: DealGroup[];
-}
-
 interface OverviewTabProps {
-  rails: OverviewRails;
+  rails: StaticDealRails;
+  giveawayRails: GiveawayRails;
   totals: {
     deals: number;
     giveaways: number;
@@ -70,6 +63,7 @@ interface OverviewTabProps {
  */
 export default function OverviewTab({
   rails,
+  giveawayRails,
   totals,
   loading,
   errors,
@@ -132,8 +126,8 @@ export default function OverviewTab({
   ];
 
   const bestDiscounts = rails.bestDiscounts.slice(0, OVERVIEW_RAIL_SIZE);
-  const freeNow = rails.freeNow.slice(0, OVERVIEW_RAIL_SIZE);
-  const endingSoon = rails.endingSoon.slice(0, OVERVIEW_RAIL_SIZE);
+  const freeNow = giveawayRails.freeNow.slice(0, OVERVIEW_RAIL_SIZE);
+  const endingSoon = giveawayRails.endingSoon.slice(0, OVERVIEW_RAIL_SIZE);
   const newOnGamePass = rails.newOnGamePass.slice(0, OVERVIEW_RAIL_SIZE);
   const playtests = rails.playtests.slice(0, OVERVIEW_RAIL_SIZE);
   const wishlistOnSale = rails.wishlistOnSale.slice(0, OVERVIEW_RAIL_SIZE);
@@ -181,7 +175,7 @@ export default function OverviewTab({
         <DealsRail
           title={t("deals.freeRightNow")}
           icon={<Gift size={14} />}
-          count={rails.freeNow.length}
+          count={giveawayRails.freeNow.length}
           onSeeAll={() => onSelectTab("giveaways")}
         >
           {freeNow.map((giveaway, index) => (
@@ -202,7 +196,7 @@ export default function OverviewTab({
         <DealsRail
           title={t("deals.endingSoon")}
           icon={<Clock3 size={14} />}
-          count={rails.endingSoon.length}
+          count={giveawayRails.endingSoon.length}
           onSeeAll={() => onSelectTab("giveaways")}
         >
           {endingSoon.map((giveaway, index) => (

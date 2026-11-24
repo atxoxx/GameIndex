@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Gamepad2 } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { ItchGameSummary } from "../../types/itch";
@@ -24,7 +24,7 @@ interface ItchCardProps {
  * One itch.io browse card. Opens the in-app detail modal; the external icon
  * keeps the store page one click away for purchases and comments.
  */
-export default function ItchCard({
+function ItchCard({
   game,
   density,
   index,
@@ -108,3 +108,5 @@ export default function ItchCard({
     />
   );
 }
+
+export default memo(ItchCard);

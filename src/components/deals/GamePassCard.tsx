@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Copy, ExternalLink, Eye, Heart } from "lucide-react";
 import type { GamePassGame } from "../../types/deals";
 import type { ViewDensity } from "../../types/game";
@@ -22,7 +22,7 @@ interface GamePassCardProps {
 }
 
 /** A Game Pass catalogue title: no price, but developer, platforms and genre. */
-export default function GamePassCard({
+function GamePassCard({
   game,
   density,
   index,
@@ -190,3 +190,5 @@ export default function GamePassCard({
     />
   );
 }
+
+export default memo(GamePassCard);

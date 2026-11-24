@@ -112,4 +112,32 @@ describe("DownloadRow", () => {
     fireEvent.click(screen.getByRole("button", { name: "downloadRow.retry" }));
     await waitFor(() => expect(retryDownload).toHaveBeenCalledWith("dl_1"));
   });
+
+  it("mounts a bounded window of a large expanded file list while preserving indexes", () => {
+    const files = Array.from({ length: 120 }, (_, index) => ({
+      name: `file-${index}.bin`,
+      size: 1000 + index,
+      downloaded: index,
+      progress: index / 100,
+      selected: true,
+    }));
+    const { container } = render(
+      <DownloadRow
+        download={makeDownload({ files })}
+        expanded
+        onToggleExpanded={vi.fn()}
+        onPause={onPause}
+        onResume={onResume}
+        onRemove={onRemove}
+        onDeleteFiles={onDeleteFiles}
+      />,
+    );
+
+    expect(screen.getByText("file-0.bin")).toBeInTheDocument();
+    expect(screen.queryByText("file-119.bin")).not.toBeInTheDocument();
+    const mountedFiles = container.querySelectorAll(".dl-file-item");
+    expect(mountedFiles.length).toBeGreaterThan(0);
+    expect(mountedFiles.length).toBeLessThan(60);
+    expect(mountedFiles[0]).toHaveAttribute("data-file-index", "0");
+  });
 });

@@ -48,6 +48,7 @@ export default function PlaytesterPanel({
         total={total}
         density={density}
         items={games}
+        getItemKey={(game) => game.id}
         renderItem={(game, index) => (
           <PlaytesterCard
             key={game.id}

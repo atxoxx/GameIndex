@@ -36,6 +36,7 @@ import type { SidebarGameItemProps } from "./types";
  */
 function SidebarGameItemBase({
   game,
+  rowKey,
   isSelected,
   isRunning,
   isPinned,
@@ -52,6 +53,7 @@ function SidebarGameItemBase({
   const { updateGame, enqueueEnrich } = useGameCardActions();
   const { t } = useLanguage();
   const coverRef = useRef<HTMLDivElement | null>(null);
+  const resolvedRowKey = rowKey ?? game.id;
   const displayName = gameDisplayName(game);
   const isVr = gameIsVr(game);
   const isRecomp = gameIsRecomp(game);
@@ -217,17 +219,18 @@ function SidebarGameItemBase({
       tabIndex={0}
       ref={coverRef}
       data-sidebar-game-id={game.id}
+      data-sidebar-row-key={resolvedRowKey}
       data-game-detail-route={`/library/${game.id}`}
       data-game-detail-title={displayName}
       className={rowClasses}
       onMouseEnter={() => {
         preloadGameDetail();
-        onPointerEnter(game);
+        onPointerEnter(game, resolvedRowKey);
       }}
       onFocus={() => {
         preloadGameDetail();
       }}
-      onMouseLeave={() => onPointerLeave(game)}
+      onMouseLeave={() => onPointerLeave(game, resolvedRowKey)}
       aria-selected={isSelected}
     >
       <div className="sidebar-game-icon">

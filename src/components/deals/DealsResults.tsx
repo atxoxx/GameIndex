@@ -15,6 +15,7 @@ interface DealsResultsProps<T> {
   density: ViewDensity;
   skeletonCount?: number;
   items: T[];
+  getItemKey: (item: T) => string;
   renderItem: (item: T, index: number) => ReactNode;
   emptyIcon: ReactNode;
   emptyMessage: string;
@@ -33,12 +34,12 @@ const PRELOAD_PX = 700;
  * Owns the "showing X of Y" ledger, the loading/empty/error states, the grid
  * and incremental rendering. ITAD can return hundreds of grouped games, so only
  * the first batch is mounted; a passive scroll check appends more as the
- * sentinel approaches the viewport. Rendering every card up front was the main
- * source of the page's scroll jank.
+ * sentinel approaches the viewport.
  *
- * The check reads the sentinel's rect on scroll instead of relying on
- * IntersectionObserver: the embedded WebViews throttle IO callbacks in ways
- * that left long lists stuck at the first batch.
+ * Pagination is keyed by item identity, not array identity. A countdown tick or
+ * a background refresh that returns the same rows does not collapse a grid the
+ * reader has already paged through, and a refresh keeps those rows visible with
+ * a small status indicator instead of replacing them with a skeleton.
  */
 export default function DealsResults<T>({
   loading,
@@ -49,6 +50,7 @@ export default function DealsResults<T>({
   density,
   skeletonCount = 8,
   items,
+  getItemKey,
   renderItem,
   emptyIcon,
   emptyMessage,
@@ -57,14 +59,24 @@ export default function DealsResults<T>({
 }: DealsResultsProps<T>) {
   const { t } = useLanguage();
   const filtered = total > 0 && shown === 0;
+  const hasItems = items.length > 0;
 
   const [visible, setVisible] = useState(CHUNK);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const previousKeysRef = useRef<string[] | null>(null);
 
-  // A new result set (search, filter, source refresh) starts from one batch.
+  // Keep the mounted batch when rows are appended. A genuinely different
+  // result set (new search/filter/source) starts from one batch again.
   useEffect(() => {
-    setVisible(CHUNK);
-  }, [items]);
+    const nextKeys = items.map(getItemKey);
+    const previous = previousKeysRef.current;
+    const appended =
+      previous !== null &&
+      nextKeys.length >= previous.length &&
+      previous.every((key, index) => key === nextKeys[index]);
+    previousKeysRef.current = nextKeys;
+    if (!appended) setVisible(CHUNK);
+  }, [items, getItemKey]);
 
   const hasMore = visible < items.length;
 
@@ -111,8 +123,8 @@ export default function DealsResults<T>({
   }, [hasMore, items.length, visible]);
 
   return (
-    <section className="deals-results">
-      {!loading && !error && total > 0 && (
+    <section className="deals-results" aria-busy={loading}>
+      {total > 0 && (
         <div className="deals-results__meta">
           <span>{t("deals.showingCount", { count: shown, total })}</span>
           {shown !== total && (
@@ -120,14 +132,29 @@ export default function DealsResults<T>({
               {t("deals.resetFilters")}
             </button>
           )}
+          {loading && hasItems && (
+            <span className="deals-results__refresh" role="status">
+              <span className="deals-results__spinner" aria-hidden="true" />
+              {t("common.loading")}
+            </span>
+          )}
+          {error && hasItems && (
+            <span className="deals-results__stale" role="alert" title={error}>
+              {t("webgames.cached")}
+            </span>
+          )}
         </div>
       )}
 
-      {loading && <DealsSkeletonGrid density={density} count={skeletonCount} />}
+      {loading && !hasItems && (
+        <DealsSkeletonGrid density={density} count={skeletonCount} />
+      )}
 
-      {!loading && error && <DealsErrorState message={error} onRetry={onRetry} />}
+      {!loading && error && !hasItems && (
+        <DealsErrorState message={error} onRetry={onRetry} />
+      )}
 
-      {!loading && !error && (empty || filtered) && (
+      {!hasItems && !loading && !error && (empty || filtered) && (
         <DealsEmptyState
           icon={emptyIcon}
           message={filtered ? t("deals.noMatchingDeals") : emptyMessage}
@@ -135,7 +162,7 @@ export default function DealsResults<T>({
         />
       )}
 
-      {!loading && !error && !empty && shown > 0 && (
+      {hasItems && (
         <>
           <div className={`deals-grid deals-grid--${density}`}>
             {items.slice(0, visible).map((item, index) => renderItem(item, index))}

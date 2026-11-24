@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Calendar, Gamepad2, History, Star } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { WebGameSummary } from "../../types/webgames";
@@ -31,7 +32,7 @@ interface WebGameCardProps {
  * keeps the portal page one click away and the star is a sibling of the card
  * button (never nested inside it) so the markup stays valid.
  */
-export default function WebGameCard({
+function WebGameCard({
   game,
   density,
   index,
@@ -167,3 +168,5 @@ export default function WebGameCard({
     </div>
   );
 }
+
+export default memo(WebGameCard);

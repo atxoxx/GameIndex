@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AchievementsTab from "./AchievementsTab";
 import type { Game } from "../types/game";
@@ -59,9 +59,12 @@ vi.mock("../context/ToastContext", () => ({
 }));
 
 vi.mock("../context/AchievementContext", () => ({
-  useAchievements: () => ({
+  useAchievementDetails: () => ({
     getGameAchievements,
     loadGameAchievements,
+    links: linksHolder.links,
+  }),
+  useAchievementActions: () => ({
     syncGameAchievements,
     syncLocalAchievements: vi.fn(),
     syncRetroAchievements: vi.fn(),
@@ -71,7 +74,21 @@ vi.mock("../context/AchievementContext", () => ({
     removeManualLink: vi.fn(),
     getRetroSettings: vi.fn().mockResolvedValue({ consoleMap: [] }),
     fetchManualSchema,
+  }),
+  useAchievementSync: () => ({ isSyncing: false }),
+  useAchievements: () => ({
+    getGameAchievements,
+    loadGameAchievements,
     links: linksHolder.links,
+    syncGameAchievements,
+    syncLocalAchievements: vi.fn(),
+    syncRetroAchievements: vi.fn(),
+    syncManualAchievements: vi.fn().mockResolvedValue(undefined),
+    syncGogAchievements,
+    syncEpicAchievements,
+    removeManualLink: vi.fn(),
+    getRetroSettings: vi.fn().mockResolvedValue({ consoleMap: [] }),
+    fetchManualSchema,
     isSyncing: false,
   }),
 }));
@@ -203,6 +220,48 @@ describe("AchievementsTab controller focus", () => {
     // Two separate `useFocusable` instances — sharing one ref would let a
     // single cleanup pair orphan one of these registrations.
     expect(editorEntry!.onActivate).not.toBe(unlinkEntry!.onActivate);
+  });
+
+  it("keeps a revealed secret across virtualized view remounts", async () => {
+    const achievements = Array.from({ length: 160 }, (_, index) => ({
+      apiName: `ACH_${index}`,
+      displayName: `Achievement ${index}`,
+      description: index === 0 ? "A hidden achievement" : `Description ${index}`,
+      icon: "icon.png",
+      iconGray: "icon-gray.png",
+      achieved: false,
+      unlockTime: 0,
+      percent: 10 + index,
+    }));
+    getGameAchievements.mockReturnValue({
+      ...POPULATED,
+      achievements,
+      total: achievements.length,
+      unlocked: 0,
+    });
+
+    const { container } = renderTab(game);
+
+    const firstReveal = container.querySelector<HTMLButtonElement>(
+      '[data-achievement-key="ACH_0"] .achievement-card-reveal-btn',
+    );
+    expect(firstReveal).not.toBeNull();
+    act(() => firstReveal!.click());
+    expect(
+      container.querySelector('[data-achievement-key="ACH_0"] .achievement-card-desc'),
+    ).toHaveTextContent("A hidden achievement");
+
+    fireEvent.click(screen.getByRole("button", { name: "achievementsPage.viewList" }));
+    fireEvent.click(screen.getByRole("button", { name: "achievementsPage.viewGrid" }));
+
+    expect(
+      container.querySelector(
+        '[data-achievement-key="ACH_0"] .achievement-card-reveal-btn',
+      ),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-achievement-key="ACH_0"] .achievement-card-desc'),
+    ).toHaveTextContent("A hidden achievement");
   });
 
   it("opens the manual editor from the populated hero", async () => {

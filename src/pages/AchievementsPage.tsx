@@ -1,8 +1,7 @@
 import { useState, useMemo, useDeferredValue } from "react";
-import { useNavigate } from "react-router-dom";
 import "../styles/page-achievements.css";
 import "../styles/achievements.css";
-import { useAchievements } from "../context/AchievementContext";
+import { useAchievementOverview, useAchievementActions, useAchievementDetails, useAchievementSync } from "../context/AchievementContext";
 import { useGames } from "../context/GameContext";
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -29,8 +28,7 @@ import AchievementsAlmostDoneShelf, {
 import AchievementsRecentFeed, {
   type RecentAchievementFeedItem,
 } from "../components/achievements/AchievementsRecentFeed";
-import GameAchievementCard from "../components/achievements/GameAchievementCard";
-import GameAchievementRow from "../components/achievements/GameAchievementRow";
+import AchievementGameList from "../components/achievements/AchievementGameList";
 
 type CompletionFilter = "all" | "perfect" | "in_progress" | "almost_done" | "not_started";
 type SortBy = "completion" | "gamerscore" | "name" | "total" | "recent";
@@ -52,16 +50,16 @@ export default function AchievementsPage() {
     stats: achStats,
     monthly: overviewMonthly,
     recentUnlocks,
+  } = useAchievementOverview();
+  const { links } = useAchievementDetails();
+  const {
     syncAllAchievements,
     syncRetroAchievements,
     syncManualAchievements,
-    links,
-    isSyncing,
-    syncProgress,
-  } = useAchievements();
+  } = useAchievementActions();
+  const { isSyncing, syncProgress } = useAchievementSync();
   const { showToast } = useToast();
   const { t, language } = useLanguage();
-  const navigate = useNavigate();
 
   const [completionFilter, setCompletionFilter] = useState<CompletionFilter>("all");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
@@ -574,43 +572,11 @@ export default function AchievementsPage() {
         </div>
 
         {/* Games display: Grid or List */}
-        {viewMode === "grid" ? (
-          <div className="ach-games-cards-grid">
-            {gamesWithAchievements.map((item) => (
-              <GameAchievementCard
-                key={item.game.id}
-                game={item.game}
-                total={item.total}
-                unlocked={item.unlocked}
-                pct={item.pct}
-                pointsEarned={item.pointsEarned}
-                pointsTotal={item.pointsTotal}
-                lastSynced={item.lastSynced}
-                source={item.source}
-                rarity={item.rarity}
-                onClick={() => navigate(`/library/${item.game.id}`)}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="achievements-games-list">
-            {gamesWithAchievements.map((item) => (
-              <GameAchievementRow
-                key={item.game.id}
-                game={item.game}
-                total={item.total}
-                unlocked={item.unlocked}
-                pct={item.pct}
-                pointsEarned={item.pointsEarned}
-                pointsTotal={item.pointsTotal}
-                lastSynced={item.lastSynced}
-                source={item.source}
-                rarity={item.rarity}
-                onClick={() => navigate(`/library/${item.game.id}`)}
-              />
-            ))}
-          </div>
-        )}
+        <AchievementGameList
+          items={gamesWithAchievements}
+          viewMode={viewMode}
+          resetKey={`${completionFilter}:${sourceFilter}:${sortBy}:${deferredSearchQuery}:${viewMode}`}
+        />
 
         {gamesWithAchievements.length === 0 && (
           <div className="achievements-no-results" role="status">

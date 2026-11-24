@@ -134,6 +134,7 @@ function NewsArticleCardBase({
     <article
       className={`news-card density-${density}${unread ? " is-unread" : " is-read"}`}
       data-density={density}
+      data-news-key={item.key}
       role="button"
       tabIndex={0}
       aria-label={t("news.readArticle", { title: article.title })}

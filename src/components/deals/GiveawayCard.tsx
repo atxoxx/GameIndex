@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Clock, Copy, ExternalLink, Eye, Heart } from "lucide-react";
 import type { Giveaway } from "../../types/deals";
 import type { ViewDensity } from "../../types/game";
@@ -27,7 +27,7 @@ interface GiveawayCardProps {
 }
 
 /** A free game with its claim countdown ticking against `now`. */
-export default function GiveawayCard({
+function GiveawayCard({
   giveaway,
   density,
   index,
@@ -202,3 +202,5 @@ export default function GiveawayCard({
     />
   );
 }
+
+export default memo(GiveawayCard);

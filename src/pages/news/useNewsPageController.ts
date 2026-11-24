@@ -9,10 +9,11 @@ import type {
   NewsTab,
   NewsTopicId,
 } from "../../types/news";
-import { clusterToCardItem, historyToCardItem, savedToCardItem } from "../../utils/news/cards";
-import { activeFilterCount, emptyFilterState, filterCardItems, filterClusters } from "../../utils/news/filters";
+import { clusterToCardItem } from "../../utils/news/cards";
+import { activeFilterCount, emptyFilterState, filterClusters } from "../../utils/news/filters";
 import { categoryMapFromFeeds, countTopics } from "../../utils/news/topics";
 import { clustersSince } from "../../utils/news/ranking";
+import { countCardDestination, deriveActiveNewsList } from "./newsLists";
 
 const PAGE_SIZE = 24;
 const TAB_KEY = "gamelib.news.tab_v2";
@@ -64,6 +65,7 @@ export function useNewsPageController() {
   const [selected, setSelected] = useState<NewsCardItem | null>(null);
   const [queue, setQueue] = useState<NewsCardItem[] | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const returnFocusKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -84,45 +86,46 @@ export function useNewsPageController() {
     [news.rankedClusters, news.previousVisit],
   );
 
-  const feedItems = useMemo(
-    () =>
-      filterClusters(news.rankedClusters, filters).map((cluster) => clusterToCardItem(cluster)),
+  const feedClusters = useMemo(
+    () => filterClusters(news.rankedClusters, filters),
     [news.rankedClusters, filters],
   );
 
-  const savedItems = useMemo(
-    () =>
-      filterCardItems(
-        news.saved.map((entry) => savedToCardItem(entry, news.readLinks, categoryBySource)),
-        filters,
-        { ignoreUnread: true, ignoreTime: true },
-      ),
-    [news.saved, news.readLinks, categoryBySource, filters],
+  const listInput = useMemo(
+    () => ({
+      feedClusters,
+      saved: news.saved,
+      history: news.history,
+      readLinks: news.readLinks,
+      categoryBySource,
+      filters,
+    }),
+    [
+      feedClusters,
+      news.saved,
+      news.history,
+      news.readLinks,
+      categoryBySource,
+      filters,
+    ],
   );
 
-  const historyItems = useMemo(
-    () =>
-      filterCardItems(
-        news.history.map((entry) => historyToCardItem(entry, categoryBySource)),
-        filters,
-        { ignoreUnread: true, ignoreTime: true },
-      ),
-    [news.history, categoryBySource, filters],
+  // Only the visible destination gets card rows. Overview builds neither a
+  // flat feed nor the inactive Saved/History arrays.
+  const activeItems = useMemo(
+    () => deriveActiveNewsList({ ...listInput, tab }),
+    [listInput, tab],
   );
 
   const overviewClusters = news.rankedClusters;
 
-  const activeItems = useMemo(() => {
-    if (tab === "feed") return feedItems;
-    if (tab === "saved") return savedItems;
-    if (tab === "history") return historyItems;
-    return [];
-  }, [tab, feedItems, savedItems, historyItems]);
-
   /** The briefing's reader queue: the head of the ranked feed. */
   const overviewQueue = useMemo(
-    () => overviewClusters.slice(0, 40).map((cluster) => clusterToCardItem(cluster)),
-    [overviewClusters],
+    () =>
+      tab === "overview"
+        ? overviewClusters.slice(0, 40).map((cluster) => clusterToCardItem(cluster))
+        : [],
+    [tab, overviewClusters],
   );
 
   const visibleItems = useMemo(
@@ -135,14 +138,35 @@ export function useNewsPageController() {
     [news.rankedClusters],
   );
 
+  const savedCount = useMemo(
+    () =>
+      tab === "saved"
+        ? activeItems.length
+        : countCardDestination("saved", listInput),
+    [tab, activeItems.length, listInput],
+  );
+  const historyCount = useMemo(
+    () =>
+      tab === "history"
+        ? activeItems.length
+        : countCardDestination("history", listInput),
+    [tab, activeItems.length, listInput],
+  );
+
   const counts = useMemo<Record<NewsTab, number>>(
     () => ({
       overview: newClusters.length > 0 ? newClusters.length : news.rankedClusters.length,
-      feed: feedItems.length,
-      saved: savedItems.length,
-      history: historyItems.length,
+      feed: feedClusters.length,
+      saved: savedCount,
+      history: historyCount,
     }),
-    [newClusters.length, news.rankedClusters.length, feedItems.length, savedItems.length, historyItems.length],
+    [
+      newClusters.length,
+      news.rankedClusters.length,
+      feedClusters.length,
+      savedCount,
+      historyCount,
+    ],
   );
 
   const topics = useMemo(
@@ -166,6 +190,7 @@ export function useNewsPageController() {
 
   const openItem = useCallback(
     (item: NewsCardItem, nextQueue?: NewsCardItem[] | null) => {
+      returnFocusKeyRef.current = item.key;
       news.markRead(item.article.link);
       news.addToHistory(item.article);
       setQueue(nextQueue ?? null);
@@ -188,8 +213,19 @@ export function useNewsPageController() {
   );
 
   const closePreview = useCallback(() => {
+    const returnKey = returnFocusKeyRef.current;
+    returnFocusKeyRef.current = null;
     setSelected(null);
     setQueue(null);
+    if (!returnKey) return;
+    // The virtual window may remount the card after the modal closes; wait one
+    // frame, then restore the row the reader opened.
+    window.requestAnimationFrame(() => {
+      const card = [...document.querySelectorAll<HTMLElement>("[data-news-key]")].find(
+        (element) => element.dataset.newsKey === returnKey,
+      );
+      card?.focus({ preventScroll: true });
+    });
   }, []);
 
   const toggleSave = useCallback(
@@ -279,6 +315,11 @@ export function useNewsPageController() {
     [navigationQueue, news, selectedIndex],
   );
 
+  const loadMore = useCallback(
+    () => setVisibleCount((count) => count + PAGE_SIZE),
+    [],
+  );
+
   return {
     news,
     density,
@@ -294,11 +335,10 @@ export function useNewsPageController() {
     unreadTotal,
     newClusters,
     overviewClusters,
-    feedItems,
     visibleItems,
     totalVisible: activeItems.length,
     hasMore: tab !== "overview" && visibleCount < activeItems.length,
-    loadMore: () => setVisibleCount((count) => count + PAGE_SIZE),
+    loadMore,
     selected,
     selectedArticle,
     savedSelected: selected ? news.savedLinks.has(selected.article.link) : false,

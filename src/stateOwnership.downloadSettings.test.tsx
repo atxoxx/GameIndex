@@ -16,6 +16,12 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("./context/ToastContext", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("./context/LanguageContext", () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
+vi.mock("./utils/reveal", () => ({
+  afterShellRevealed: (task: () => void) => {
+    task();
+    return () => {};
+  },
+}));
 
 const SNAPSHOT = {
   settings: {

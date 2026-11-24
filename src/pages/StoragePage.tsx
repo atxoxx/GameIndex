@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Table2,
 } from "lucide-react";
-import { useGames } from "../context/GameContext";
+import { useGameActions, useGames } from "../context/GameContext";
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import { useSizeUnit } from "../hooks/useSizeUnit";
@@ -48,6 +48,7 @@ import {
 import { useDriveUsage } from "./storage/useDriveUsage";
 import { useMountVersion } from "./storage/mounts";
 import { useStalePaths } from "./storage/useStalePaths";
+import { remeasureAndPatchGames, uninstallGameFolders } from "./storage/batch";
 import { useStorageHistory } from "./storage/useStorageHistory";
 import { useLeftoverScan } from "./storage/useLeftoverScan";
 import { StorageStatBand } from "./storage/StorageStatBand";
@@ -97,7 +98,8 @@ function writeDismissed(ids: string[]): void {
  */
 export default function StoragePage() {
   const { t } = useLanguage();
-  const { games, updateGame, removeGame, launchGame } = useGames();
+  const { games } = useGames();
+  const { getGames, patchGames, removeGames, launchGame } = useGameActions();
   const { showToast } = useToast();
   const { unit } = useSizeUnit();
 
@@ -359,114 +361,107 @@ export default function StoragePage() {
   const confirmUninstall = useCallback(async () => {
     if (!uninstallGames) return;
     setUninstalling(true);
-    const freedBytes = uninstallGames.reduce((sum, game) => sum + gameTotalBytes(game), 0);
-    let removed = 0;
-    for (const game of uninstallGames) {
-      const root = game.sizeRootPath || game.path;
-      if (!root) {
-        removeGame(game.id);
-        removed += 1;
-        continue;
+    // Resolve against the latest snapshot: a background remeasure may have
+    // replaced the row objects while the confirmation was open.
+    const latest = getGames();
+    const targets = uninstallGames
+      .map((game) => latest.find((candidate) => candidate.id === game.id) ?? game);
+
+    try {
+      const result = await uninstallGameFolders(targets, undefined, gameDisplayName);
+      for (const { game, error } of result.errors) {
+        showToast(
+          t("storage.uninstallFailed", {
+            name: gameDisplayName(game),
+            error: String(error),
+          }),
+          "error",
+        );
       }
-      try {
-        await invoke("uninstall_game", { rootPath: root });
-        removeGame(game.id);
-        removed += 1;
-      } catch (err) {
-        showToast(t("storage.uninstallFailed", { name: gameDisplayName(game), error: String(err) }), "error");
+
+      const removedIds = new Set(result.removedIds);
+      if (removedIds.size > 0) {
+        // One library update for the whole batch instead of removing rows one
+        // by one (each removal also rebuilds the watcher index).
+        removeGames((game) => removedIds.has(game.id));
+        await history.record({
+          kind: "uninstall",
+          bytes: result.freedBytes,
+          count: removedIds.size,
+          label: removedIds.size === 1 ? result.firstName : null,
+        });
       }
+      setUninstallGames(null);
+      setSelected(new Set());
+      setSelectMode(false);
+      refreshAll();
+      leftover.reset();
+      showToast(
+        t("storage.uninstalled", {
+          count: removedIds.size,
+          plural: removedIds.size === 1 ? "" : "s",
+        }),
+        "success",
+      );
+    } finally {
+      setUninstalling(false);
     }
-    if (removed > 0) {
-      await history.record({
-        kind: "uninstall",
-        bytes: freedBytes,
-        count: removed,
-        label: removed === 1 ? gameDisplayName(uninstallGames[0]) : null,
-      });
-    }
-    setUninstalling(false);
-    setUninstallGames(null);
-    setSelected(new Set());
-    setSelectMode(false);
-    refreshAll();
-    leftover.reset();
-    showToast(
-      t("storage.uninstalled", { count: removed, plural: removed === 1 ? "" : "s" }),
-      "success",
-    );
-  }, [uninstallGames, removeGame, showToast, t, refreshAll, history, leftover]);
+  }, [uninstallGames, getGames, removeGames, showToast, t, refreshAll, history, leftover]);
 
   const handleMoved = useCallback(
     (game: Game, toPath: string, newExe: string) => {
-      updateGame(game.id, {
-        path: newExe,
-        sizeRootPath: toPath,
-        sizeDetectedAt: new Date().toISOString(),
-      });
+      patchGames([
+        {
+          id: game.id,
+          patch: {
+            path: newExe,
+            sizeRootPath: toPath,
+            sizeDetectedAt: new Date().toISOString(),
+          },
+        },
+      ]);
       void refresh(game.id);
     },
-    [updateGame, refresh],
+    [patchGames, refresh],
   );
 
   const handleBatchRemeasure = useCallback(async () => {
-    const list = selectedGamesForRemeasure(installedGames, selected);
+    const list = selectedGamesForRemeasure(getGames(), selected);
     if (list.length === 0) return;
     setBatchRemeasuring(true);
-    let done = 0;
-    for (const game of list) {
-      try {
-        const result = await invoke<{ sizeBytes: number; rootPath: string }>("detect_game_size", {
-          exePath: game.path,
-          gameName: game.name,
-          rootOverride: null,
-          steamAppId: game.steamAppId ?? null,
-        });
-        updateGame(game.id, {
-          sizeBytes: result.sizeBytes,
-          sizeRootPath: result.rootPath,
-          sizeDetectedAt: new Date().toISOString(),
-        });
-        done += 1;
-      } catch (err) {
-        console.error("re-measure failed for", game.name, err);
+    try {
+      const { measured, errors } = await remeasureAndPatchGames(list, patchGames);
+      for (const { game, error } of errors) {
+        console.error("re-measure failed for", game.name, error);
       }
+      showToast(
+        t("storage.remeasured", { count: measured, plural: measured === 1 ? "" : "s" }),
+        "success",
+      );
+      refreshAll();
+    } finally {
+      setBatchRemeasuring(false);
     }
-    setBatchRemeasuring(false);
-    showToast(
-      t("storage.remeasured", { count: done, plural: done === 1 ? "" : "s" }),
-      "success",
-    );
-    refreshAll();
-  }, [installedGames, selected, updateGame, showToast, t, refreshAll]);
+  }, [getGames, selected, patchGames, showToast, t, refreshAll]);
 
   const handleDriveRemeasure = useCallback(
     async (drive: string) => {
-      const list = installedGames.filter(
-        (game) => game.sizeRootPath && driveOf(game.sizeRootPath) === drive,
+      const list = getGames().filter(
+        (game) => game.installed && game.sizeRootPath && driveOf(game.sizeRootPath) === drive,
       );
       if (list.length === 0) return;
       setBatchRemeasuring(true);
-      for (const game of list) {
-        try {
-          const result = await invoke<{ sizeBytes: number; rootPath: string }>("detect_game_size", {
-            exePath: game.path,
-            gameName: game.name,
-            rootOverride: null,
-            steamAppId: game.steamAppId ?? null,
-          });
-          updateGame(game.id, {
-            sizeBytes: result.sizeBytes,
-            sizeRootPath: result.rootPath,
-            sizeDetectedAt: new Date().toISOString(),
-          });
-        } catch (err) {
-          console.error("drive re-measure failed for", game.name, err);
+      try {
+        const { errors } = await remeasureAndPatchGames(list, patchGames);
+        for (const { game, error } of errors) {
+          console.error("drive re-measure failed for", game.name, error);
         }
+        refreshAll();
+      } finally {
+        setBatchRemeasuring(false);
       }
-      setBatchRemeasuring(false);
-      refreshAll();
     },
-    [installedGames, updateGame, refreshAll],
+    [getGames, patchGames, refreshAll],
   );
 
   const openGameInTable = useCallback((game: Game) => {
@@ -812,6 +807,9 @@ export default function StoragePage() {
 
 function selectedGamesForRemeasure(games: Game[], selected: Set<string>): Game[] {
   return games.filter(
-    (game) => selected.has(game.id) && ((game.path && game.path.trim() !== "") || game.steamAppId != null),
+    (game) =>
+      game.installed &&
+      selected.has(game.id) &&
+      ((game.path && game.path.trim() !== "") || game.steamAppId != null),
   );
 }

@@ -330,8 +330,9 @@
 /* ── Card grid ─────────────────────────────────────────────────────────── */
 
 .wishlist-page-grid {
+  --wishlist-grid-min: clamp(160px, 15vw, 220px);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(160px, 15vw, 220px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--wishlist-grid-min), 1fr));
   gap: var(--space-md);
   align-items: start;
 }
@@ -340,10 +341,12 @@
    too: compact cards cap at 150px and list rows are full-width horizontal
    rows. Mirrors `.store-game-grid` in store.css. */
 .wishlist-page-grid--compact {
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  --wishlist-grid-min: 132px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--wishlist-grid-min), 1fr));
 }
 
 .wishlist-page-grid--list {
+  --wishlist-grid-min: 100%;
   grid-template-columns: 1fr;
   gap: var(--space-xs);
 }
@@ -637,4 +640,40 @@
 
 .wl-empty--compact .ui-panel__body {
   padding: var(--space-lg);
+}
+
+/* ── Virtualized wishlist grid ─────────────────────────────────────────── */
+
+.wishlist-virtual-grid {
+  display: block;
+}
+
+.wishlist-page-grid-row {
+  display: grid;
+  min-width: 0;
+}
+
+.wishlist-page-grid-row + .wishlist-page-grid-row {
+  margin-top: var(--space-md);
+}
+
+.wishlist-page-grid--list.wishlist-page-grid-row + .wishlist-page-grid--list.wishlist-page-grid-row {
+  margin-top: var(--space-xs);
+}
+
+.wishlist-virtual-grid[data-virtualized="true"] .wishlist-card-wrap {
+  content-visibility: visible;
+}
+
+.wishlist-virtual-grid {
+  position: relative;
+}
+
+.wishlist-virtual-grid .virtual-grid-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
