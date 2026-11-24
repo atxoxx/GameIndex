@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useAchievements } from "../../context/AchievementContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
@@ -35,6 +35,10 @@ const STEAM_SYNC_INFO_KEY = "gamelib-steam-sync-info";
  * page: the keychain session probe, the API-key + SteamID64 paste-in
  * inputs, the connect / sync / disconnect handlers, the sync-to-library
  * import pipeline, and the one-shot auto-reconnect on mount.
+ *
+ * `active` defaults to true for direct Settings mounts. StoreSyncProvider
+ * passes false until shell reveal (or first consumer demand) so boot does not
+ * pay for keychain probes or secondary reads.
  */
 /**
  * Decide whether a library Steam entry should be REMOVED after a sync.
@@ -133,9 +137,9 @@ function steamLibraryPatch(
   return patch;
 }
 
-export function useSteamIntegration() {
+export function useSteamIntegration(active = true) {
   const { showToast } = useToast();
-  const { games, addGames, updateGame, removeGames, enqueueEnrichBatch } = useGames();
+  const { getGames, addGames, patchGames, removeGames, enqueueEnrichBatch } = useGameActions();
   const { syncAllAchievements, syncProgress: achievementSyncProgress } = useAchievements();
   const { t } = useLanguage();
 
@@ -154,8 +158,14 @@ export function useSteamIntegration() {
   // Settings (or restarting the app). Kept in sync with `syncResult` by
   // `handleSyncNow`.
   const [lastStatus, setLastStatus] = useState<StoredStoreSyncStatus | null>(
-    () => loadStoreSyncStatus("steam"),
+    () => (active ? loadStoreSyncStatus("steam") : null),
   );
+  const statusLoadedRef = useRef(active);
+  useEffect(() => {
+    if (!active || statusLoadedRef.current) return;
+    statusLoadedRef.current = true;
+    setLastStatus(loadStoreSyncStatus("steam"));
+  }, [active]);
   const backendProgress = useStoreSyncProgress("steam", isSyncing);
   // The achievement bulk sync runs after the library sync command returns, so
   // the backend progress stream has already stopped. Use the achievement
@@ -202,18 +212,20 @@ export function useSteamIntegration() {
 
   // Hydrate the Steam API key + SteamID64 inputs from localStorage.
   useEffect(() => {
+    if (!active) return;
     try {
       setSteamApiKey(localStorage.getItem("gamelib-steam-apikey") || "");
       setSteamId(localStorage.getItem("gamelib-steam-steamid") || "");
     } catch (e) {
       console.error("Failed to load Steam credentials from localStorage:", e);
     }
-  }, []);
+  }, [active]);
 
   // Load persisted Steam sync-behaviour toggles. Merge over the defaults so
   // settings added after a blob was written (e.g. `syncFamilySharing`) keep
   // their default instead of reading back as `undefined`.
   useEffect(() => {
+    if (!active) return;
     try {
       const saved = localStorage.getItem(STEAM_SETTINGS_KEY);
       if (saved) {
@@ -221,10 +233,11 @@ export function useSteamIntegration() {
         setSteamSettings((prev) => ({ ...prev, ...parsed }));
       }
     } catch { /* keep defaults */ }
-  }, []);
+  }, [active]);
 
   // Probe the keychain for an existing verified session.
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     (async () => {
       try {
@@ -251,20 +264,20 @@ export function useSteamIntegration() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [active]);
 
   // Auto-reconnect on mount if we have local credentials but the
   // keychain probe didn't find a verified session. Runs exactly once:
   // `steamAuthReady` only flips false→true after the initial probe.
   useEffect(() => {
-    if (!steamAuthReady) return;
+    if (!active || !steamAuthReady) return;
 
     if (steamAuth.isAuthenticated) return;
     if (!steamApiKey.trim() || !steamId.trim()) return;
 
     void handleSteamLogin({ autoSync: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steamAuthReady]);
+  }, [active, steamAuthReady]);
 
   async function handleSteamLogin(options: { autoSync?: boolean } = {}) {
     const { autoSync = true } = options;
@@ -332,6 +345,9 @@ export function useSteamIntegration() {
         const g = result.gamesSynced ?? 0;
         const p = result.playtimeUpdated ?? 0;
 
+        // Read the library at action time, not through a render subscription.
+        // This includes edits made while the backend sync was in flight.
+        const games = getGames();
         // Persist synced games to the library, skipping duplicates by Steam AppID
         const existingAppIds = new Set(
           games.map((gm) => resolveSteamAppId(gm)).filter((id): id is number => id != null),
@@ -342,6 +358,7 @@ export function useSteamIntegration() {
         // via the Steam client → the library entry gets removed below.
         const manifestSet = new Set(result.manifestAppids ?? []);
         const newGames: Game[] = [];
+        const linkedPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         const linkedIds = new Set<string>();
         const missingGenreGames: { id: string; name: string; steamAppId?: number }[] = [];
         for (const entry of result.syncedGames ?? []) {
@@ -385,14 +402,14 @@ export function useSteamIntegration() {
             const mergeSource: Game = steamSettings.syncPlaytime
               ? incoming
               : { ...incoming, playTime: "", steamPlaytime: undefined };
-            updateGame(
-              candidate.id,
-              applyLinkedStorePatch(
+            linkedPatches.push({
+              id: candidate.id,
+              patch: applyLinkedStorePatch(
                 candidate,
                 mergeStoreFields(candidate, [mergeSource]),
                 steamLibraryPatch(candidate, entry, isInstalled, steamSettings.syncPlaytime),
               ),
-            );
+            });
             if (!candidate.genres || candidate.genres.length === 0) {
               missingGenreGames.push({
                 id: candidate.id,
@@ -404,6 +421,7 @@ export function useSteamIntegration() {
           }
           newGames.push(incoming);
         }
+        if (linkedPatches.length > 0) patchGames(linkedPatches);
 
         if (steamSettings.syncAchievements) {
           // Replaces the old cache-only reload: a bulk sync now actually
@@ -426,6 +444,7 @@ export function useSteamIntegration() {
         // uninstalled via the Steam client (see
         // `shouldRemoveSteamLibraryEntry`).
         const removedAppIds: number[] = [];
+        const existingPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         for (const entry of result.syncedGames ?? []) {
           if (shouldSkipFamilySharedEntry(steamSettings.syncFamilySharing, entry.familySharedBy)) continue;
           if (!existingAppIds.has(entry.appid)) continue;
@@ -440,7 +459,9 @@ export function useSteamIntegration() {
           // game was imported with. A store reporting no playtime leaves
           // the existing value alone rather than blanking it to "0h".
           const patch = steamLibraryPatch(game, entry, isInstalled, steamSettings.syncPlaytime);
-          if (Object.keys(patch).length > 0) updateGame(game.id, patch);
+          if (Object.keys(patch).length > 0) {
+            existingPatches.push({ id: game.id, patch });
+          }
           if (!game.genres || game.genres.length === 0) {
             missingGenreGames.push({
             id: game.id,
@@ -449,6 +470,7 @@ export function useSteamIntegration() {
           });
           }
         }
+        if (existingPatches.length > 0) patchGames(existingPatches);
 
         if (missingGenreGames.length > 0) {
           enqueueEnrichBatch(missingGenreGames);

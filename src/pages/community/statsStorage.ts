@@ -12,6 +12,8 @@ import { readJson, writeJson } from "../../utils/persistedJson";
 const LS_FAVORITES = "gamelib.community.favorites";
 const LS_GOAL_MIN = "gamelib.community.monthly_goal_min";
 const LS_SCREENSHOT_CACHE = "gamelib.community.screenshot_cache";
+const LS_CAPTURE_COUNTS = "gamelib.community.capture_counts";
+const LS_RECENT_CAPTURES = "gamelib.community.recent_captures";
 const LS_MANUAL_FOLDER = "gamelib.community.manual_folder";
 const LS_CUSTOM_FOLDERS = "gamelib.community.custom_folders";
 const LS_ACTIVE_TAB = "gamelib.stats.active_tab";
@@ -52,6 +54,75 @@ function normalizeMedia(raw: unknown): MediaFile[] {
   return out;
 }
 
+// ── Lightweight capture counts ─────────────────────────────────────
+// The profile only needs the Gallery badge total. Keep that total separate
+// from the media caches so opening Overview never parses every cached path.
+interface CaptureCounts {
+  screenshots: number;
+  customFolders: number;
+}
+
+function normalizeCaptureCount(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
+function loadCaptureCounts(): CaptureCounts {
+  const stored = readJson<unknown>(LS_CAPTURE_COUNTS, {});
+  if (!stored || typeof stored !== "object") {
+    return { screenshots: 0, customFolders: 0 };
+  }
+  const candidate = stored as Partial<CaptureCounts>;
+  return {
+    screenshots: normalizeCaptureCount(candidate.screenshots),
+    customFolders: normalizeCaptureCount(candidate.customFolders),
+  };
+}
+
+export function loadCaptureCount(): number {
+  const counts = loadCaptureCounts();
+  return counts.screenshots + counts.customFolders;
+}
+
+export function saveCaptureCounts(update: Partial<CaptureCounts>): void {
+  const current = loadCaptureCounts();
+  writeJson(LS_CAPTURE_COUNTS, {
+    screenshots:
+      update.screenshots === undefined
+        ? current.screenshots
+        : normalizeCaptureCount(update.screenshots),
+    customFolders:
+      update.customFolders === undefined
+        ? current.customFolders
+        : normalizeCaptureCount(update.customFolders),
+  });
+}
+
+// ── Lightweight recent captures ────────────────────────────────────
+const RECENT_CAPTURE_LIMIT = 8;
+
+export function selectRecentCaptures(
+  captures: MediaFile[],
+  limit = RECENT_CAPTURE_LIMIT,
+): MediaFile[] {
+  return captures
+    .slice()
+    .sort((a, b) => b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path))
+    .slice(0, Math.max(0, limit));
+}
+
+export function saveRecentCaptures(captures: MediaFile[]): void {
+  writeJson(LS_RECENT_CAPTURES, selectRecentCaptures(captures));
+}
+
+/** Null means this profile predates the lightweight projection. */
+export function loadRecentCaptures(): MediaFile[] | null {
+  const stored = readJson<unknown>(LS_RECENT_CAPTURES, null);
+  if (!Array.isArray(stored)) return null;
+  return selectRecentCaptures(normalizeMedia(stored));
+}
+
 // ── Screenshot Cache ──────────────────────────────────────────────
 export function loadScreenshotCache(): ScreenshotGroup[] {
   const cached = readJson<unknown[]>(LS_SCREENSHOT_CACHE, []);
@@ -66,6 +137,12 @@ export function loadScreenshotCache(): ScreenshotGroup[] {
 
 export function saveScreenshotCache(groups: ScreenshotGroup[]): void {
   writeJson(LS_SCREENSHOT_CACHE, groups);
+  const screenshots = groups.flatMap((group) => group.screenshots);
+  saveCaptureCounts({ screenshots: screenshots.length });
+  saveRecentCaptures([
+    ...screenshots,
+    ...loadCustomFolders().flatMap((folder) => folder.media),
+  ]);
 }
 
 // ── Custom Folders ────────────────────────────────────────────────
@@ -82,6 +159,12 @@ export function loadCustomFolders(): CustomFolder[] {
 
 export function saveCustomFolders(folders: CustomFolder[]): void {
   writeJson(LS_CUSTOM_FOLDERS, folders);
+  const media = folders.flatMap((folder) => folder.media);
+  saveCaptureCounts({ customFolders: media.length });
+  saveRecentCaptures([
+    ...loadScreenshotCache().flatMap((group) => group.screenshots),
+    ...media,
+  ]);
 }
 
 // ── Manual Folder (legacy, migrated to custom folders) ─────────────

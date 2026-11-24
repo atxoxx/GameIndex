@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import type { Game } from "../../types/game";
 import type { RockstarClientInfo, RockstarSyncResult } from "../../types/rockstar";
@@ -13,9 +13,9 @@ import type { RockstarClientInfo, RockstarSyncResult } from "../../types/rocksta
  * last scan result, the in-flight flag, and a mount-time client
  * detection probe so the tile reads "detected" across restarts.
  */
-export function useRockstarIntegration() {
+export function useRockstarIntegration(active = true) {
   const { showToast } = useToast();
-  const { games, addGames, updateGame } = useGames();
+  const { addGames, updateGame, getGame } = useGameActions();
   const { t } = useLanguage();
 
   const [rockstarSyncResult, setRockstarSyncResult] = useState<RockstarSyncResult | null>(null);
@@ -29,6 +29,7 @@ export function useRockstarIntegration() {
   });
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     (async () => {
       try {
@@ -42,7 +43,7 @@ export function useRockstarIntegration() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [active]);
 
   async function handleRockstarSync() {
     setIsRockstarSyncing(true);
@@ -52,12 +53,9 @@ export function useRockstarIntegration() {
       setRockstarSyncResult(result);
       setRockstarClient({ clientInstalled: result.clientInstalled, clientPath: result.clientPath });
       if (result.success) {
-        const existingRockstarIds = new Set(
-          games.filter((gm) => gm.rockstarTitleId).map((gm) => gm.id)
-        );
         const newGames: Game[] = [];
         for (const entry of result.syncedGames ?? []) {
-          if (existingRockstarIds.has(entry.id)) continue;
+          if (getGame(entry.id)) continue;
           newGames.push({
             id: entry.id,
             name: entry.title,
@@ -88,7 +86,7 @@ export function useRockstarIntegration() {
         }
 
         for (const entry of result.syncedGames ?? []) {
-          const game = games.find((g) => g.id === entry.id);
+          const game = getGame(entry.id);
           if (!game) continue;
           const patch: Partial<Game> = {};
           if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;

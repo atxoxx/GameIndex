@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import type { Game } from "../../types/game";
 import type { HumbleAuthState, HumbleSettings, HumbleSyncResult } from "../../types/humble";
@@ -13,9 +13,9 @@ import type { HumbleAuthState, HumbleSettings, HumbleSyncResult } from "../../ty
  * disconnect handlers, the Playnite-parity import toggles, and the
  * sync-to-library import pipeline.
  */
-export function useHumbleIntegration() {
+export function useHumbleIntegration(active = true) {
   const { showToast } = useToast();
-  const { games, addGames, updateGame } = useGames();
+  const { addGames, updateGame, getGames } = useGameActions();
   const { t } = useLanguage();
 
   const [humbleAuth, setHumbleAuth] = useState<HumbleAuthState>({ isAuthenticated: false });
@@ -33,6 +33,7 @@ export function useHumbleIntegration() {
   const [isHumbleSyncing, setIsHumbleSyncing] = useState(false);
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     (async () => {
       try {
@@ -49,19 +50,19 @@ export function useHumbleIntegration() {
           }
         }
       } catch { /* not authenticated */ }
-      await loadHumbleSettings();
+      if (!cancelled) await loadHumbleSettings(() => cancelled);
     })();
 
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [active]);
 
-  async function loadHumbleSettings() {
+  async function loadHumbleSettings(isCancelled: () => boolean = () => false) {
     try {
       const s = await invoke<HumbleSettings>("humble_get_settings");
-      if (s) setHumbleSettings(s);
+      if (!isCancelled() && s) setHumbleSettings(s);
     } catch (e) {
       console.error("Failed to load Humble settings:", e);
     }
@@ -91,6 +92,7 @@ export function useHumbleIntegration() {
   }
 
   async function handleHumbleSync() {
+    const games = getGames();
     setIsHumbleSyncing(true);
     setHumbleSyncResult(null);
     try {

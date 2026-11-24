@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatPlayTime, type Game } from "../../types/game";
 import type {
@@ -76,9 +76,13 @@ export function toLibGames(
  * string games are tagged with (also used as the `{store}` label in the
  * i18n strings).
  */
-export function useBetaIntegration(key: BetaStoreKey, platform: string) {
+export function useBetaIntegration(
+  key: BetaStoreKey,
+  platform: string,
+  active = true,
+) {
   const { showToast } = useToast();
-  const { games, addGames } = useGames();
+  const { addGames, getGame } = useGameActions();
   const { t } = useLanguage();
 
   const [auth, setAuth] = useState<BetaAuthState>({ isAuthenticated: false });
@@ -92,7 +96,7 @@ export function useBetaIntegration(key: BetaStoreKey, platform: string) {
   useEffect(() => {
     // The backend only has stubs for these stores; skip the IPC round-trips
     // that would otherwise reject and log on every Settings visit.
-    if (!isBetaIntegrationAvailable(key)) return;
+    if (!active || !isBetaIntegrationAvailable(key)) return;
     let cancelled = false;
     (async () => {
       try {
@@ -124,7 +128,7 @@ export function useBetaIntegration(key: BetaStoreKey, platform: string) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [active, key, syncInfoKey]);
 
   async function handleLogin() {
     if (!isBetaIntegrationAvailable(key)) return;
@@ -165,9 +169,8 @@ export function useBetaIntegration(key: BetaStoreKey, platform: string) {
       if (result.success) {
         // Dedup on the persisted game id — survives restarts, unlike the
         // in-memory store-id fields the first-party hooks rely on.
-        const existingIds = new Set(games.map((g) => g.id));
         const newGames = toLibGames(result.syncedGames, platform).filter(
-          (g) => !existingIds.has(g.id)
+          (game) => !getGame(game.id)
         );
         if (newGames.length > 0) {
           addGames(newGames);

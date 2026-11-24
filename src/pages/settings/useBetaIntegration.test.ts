@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 
 import {
@@ -16,7 +16,7 @@ vi.mock("../../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 vi.mock("../../context/GameContext", () => ({
-  useGames: () => ({ games: [], addGames: vi.fn() }),
+  useGameActions: () => ({ addGames: vi.fn(), getGame: vi.fn() }),
 }));
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),
@@ -32,6 +32,11 @@ describe("betaCommand", () => {
 });
 
 describe("beta integration availability", () => {
+  afterEach(() => {
+    BETA_INTEGRATION_AVAILABILITY.ea = false;
+    invokeMock.mockReset();
+  });
+
   it("marks every stubbed store unavailable", () => {
     const keys: BetaStoreKey[] = ["battlenet", "ea", "xbox", "itch"];
     for (const key of keys) {
@@ -58,6 +63,38 @@ describe("beta integration availability", () => {
     expect(result.current.isLoggingIn).toBe(false);
     expect(result.current.isSyncing).toBe(false);
     expect(result.current.syncResult).toBeNull();
+  });
+
+  it("keeps an available beta store idle until Settings marks it active", async () => {
+    BETA_INTEGRATION_AVAILABILITY.ea = true;
+    invokeMock.mockImplementation((command: string) =>
+      Promise.resolve(command === "ea_get_settings" ? {} : false)
+    );
+
+    const { rerender } = renderHook(
+      ({ active }) => useBetaIntegration("ea", "EA", active),
+      { initialProps: { active: false } },
+    );
+
+    await act(async () => {});
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    rerender({ active: true });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("ea_is_authenticated")
+    );
+  });
+
+  it("probes immediately by default for direct consumers", async () => {
+    BETA_INTEGRATION_AVAILABILITY.ea = true;
+    invokeMock.mockImplementation((command: string) =>
+      Promise.resolve(command === "ea_get_settings" ? {} : false)
+    );
+
+    renderHook(() => useBetaIntegration("ea", "EA"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("ea_is_authenticated")
+    );
   });
 });
 

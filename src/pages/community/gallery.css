@@ -9,28 +9,13 @@
   min-width: 0;
 }
 
-.profile-gallery__skeleton {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: var(--space-md);
-}
-
-.profile-gallery__skeleton-tile {
-  aspect-ratio: 3 / 4;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-faint);
-  animation: profile-pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes profile-pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 0.9;
-  }
+.profile-gallery__refresh {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
 }
 
 /* ── Album grid ─────────────────────────────────────────────────────────── */

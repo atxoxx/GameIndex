@@ -81,10 +81,12 @@ function SettingsShell() {
   const [searchParams] = useSearchParams();
   const version = useAppVersion();
 
-  const integrations = useIntegrations();
   const catalog = useSettingsCatalog(t, { showFullLinuxUi });
   const validTab = isSettingsTab(tab, { showFullLinuxUi });
   const activeTab: SettingsTab = validTab ? tab : "overview";
+  const integrationsActive =
+    validTab && (activeTab === "overview" || activeTab === "integrations");
+  const integrations = useIntegrations(integrationsActive);
   const meta = catalog.meta[activeTab];
 
   // The rail warms a tab on intent, but a deep link / arrow key can reach this

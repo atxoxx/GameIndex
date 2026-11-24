@@ -1,4 +1,4 @@
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useStoreSync } from "../../sync/stores/StoreSyncContext";
@@ -17,21 +17,24 @@ import { useBetaIntegration } from "./useBetaIntegration";
  *  - `connectionStatus`: anchor-id → connected map for the sidebar dots.
  *  - `removeIntegrationGames`: one-click wipe of every game imported
  *    from a given platform (confirmation is the tab's responsibility).
+ *
+ * `active` defaults to true for direct consumers. Settings passes false on
+ * tabs that do not display integration state so their probes stay idle.
  */
-export function useIntegrations() {
+export function useIntegrations(active = true) {
   const { showToast } = useToast();
-  const { games, removeGames } = useGames();
+  const { getGames, removeGames } = useGameActions();
   const { t } = useLanguage();
 
   const { steam, epic, gog } = useStoreSync();
-  const humble = useHumbleIntegration();
-  const rockstar = useRockstarIntegration();
-  const uplay = useUplayIntegration();
+  const humble = useHumbleIntegration(active);
+  const rockstar = useRockstarIntegration(active);
+  const uplay = useUplayIntegration(active);
   // Beta stores share one hook, parameterized by key + platform label.
-  const battlenet = useBetaIntegration("battlenet", "Battle.net");
-  const ea = useBetaIntegration("ea", "EA");
-  const xbox = useBetaIntegration("xbox", "Xbox");
-  const itch = useBetaIntegration("itch", "itch.io");
+  const battlenet = useBetaIntegration("battlenet", "Battle.net", active);
+  const ea = useBetaIntegration("ea", "EA", active);
+  const xbox = useBetaIntegration("xbox", "Xbox", active);
+  const itch = useBetaIntegration("itch", "itch.io", active);
 
   // Live count of connected integrations — drives the badge on the
   // Integrations pill in the sidebar. Counts first-party stores plus the
@@ -59,7 +62,7 @@ export function useIntegrations() {
 
   /** Number of library games imported from a given store platform. */
   function platformGameCount(platform: string) {
-    return games.filter((g) => g.platform === platform).length;
+    return getGames().filter((g) => g.platform === platform).length;
   }
 
   /** Wipe every game imported from a given integration in one click. */

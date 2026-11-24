@@ -12,8 +12,7 @@ import {
 } from "./statsCalculations";
 import {
   loadActiveSubtab,
-  loadCustomFolders,
-  loadScreenshotCache,
+  loadCaptureCount,
   loadTimeframePreset,
   saveActiveSubtab,
   saveTimeframePreset,
@@ -31,13 +30,10 @@ export interface ProfileTotals {
   captureCount: number;
 }
 
-/** Captures known from the last scan — enough for the tab count without
- *  re-walking the filesystem on every visit to the profile. */
+/** Captures known from the last Gallery scan — enough for the tab count
+ *  without re-walking or normalizing the media caches on every visit. */
 function countCachedCaptures(): number {
-  let total = 0;
-  for (const group of loadScreenshotCache()) total += group.screenshots.length;
-  for (const folder of loadCustomFolders()) total += folder.media.length;
-  return total;
+  return loadCaptureCount();
 }
 
 function countPlayedGames(sessions: GameSession[]): number {

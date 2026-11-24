@@ -23,17 +23,16 @@ import {
   buildHeatmap,
   classifyGamerPersona,
   computeLibraryHealth,
-  computeMonthlyTrend,
   computePerformanceStats,
   computePersonalRecords,
   computeSessionLengthBuckets,
   computeStreaks,
   computeTimeOfDay,
-  computeWeeklyTrend,
   formatHours,
 } from "../statsCalculations";
 import { PersonaIcon } from "../statsIcons";
 import { HabitsMatrix } from "../insights/HabitsMatrix";
+import { deriveSelectedTrend, type TrendHorizon } from "../insights/trends";
 import type { Game, GameSession, TimeframePreset } from "../statsTypes";
 
 const HEALTH_COLORS = [
@@ -42,8 +41,6 @@ const HEALTH_COLORS = [
   "var(--color-success)",
   "var(--color-accent)",
 ];
-
-type TrendHorizon = "6m" | "12m" | "8w";
 
 interface InsightsTabProps {
   sessions: GameSession[];
@@ -68,33 +65,13 @@ export function InsightsTab({ sessions, allSessions, games, range, onResetRange 
     ["6m", "12m", "8w"]
   );
 
-  const monthlyTrend6 = useMemo(() => computeMonthlyTrend(sessions, 6, language), [sessions, language]);
-  const monthlyTrend12 = useMemo(() => computeMonthlyTrend(sessions, 12, language), [sessions, language]);
-  const weeklyTrend = useMemo(() => computeWeeklyTrend(sessions, 8), [sessions]);
+  const activeTrend = useMemo(
+    () => deriveSelectedTrend(sessions, horizon, language),
+    [sessions, horizon, language]
+  );
 
-  const activeTrend = useMemo(() => {
-    if (horizon === "12m") {
-      return {
-        data: monthlyTrend12.map((month) => Math.round((month.minutes / 60) * 10) / 10),
-        labels: monthlyTrend12.map((month) => month.label),
-        color: "var(--color-info)",
-      };
-    }
-    if (horizon === "8w") {
-      return {
-        data: weeklyTrend.map((week) => Math.round((week.minutes / 60) * 10) / 10),
-        labels: weeklyTrend.map((week) => week.label),
-        color: "var(--color-success)",
-      };
-    }
-    return {
-      data: monthlyTrend6.map((month) => Math.round((month.minutes / 60) * 10) / 10),
-      labels: monthlyTrend6.map((month) => month.label),
-      color: "var(--color-accent)",
-    };
-  }, [horizon, monthlyTrend6, monthlyTrend12, weeklyTrend]);
-
-  const sessionBuckets = useMemo(() => computeSessionLengthBuckets(sessions), [sessions]);  const libraryHealth = useMemo(() => computeLibraryHealth(games, sessions), [games, sessions]);
+  const sessionBuckets = useMemo(() => computeSessionLengthBuckets(sessions), [sessions]);
+  const libraryHealth = useMemo(() => computeLibraryHealth(games, sessions), [games, sessions]);
   const performance = useMemo(() => computePerformanceStats(sessions, games), [sessions, games]);
 
   const streak = useMemo(() => computeStreaks(sessions), [sessions]);

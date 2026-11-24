@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   clearStoreSyncStatus,
@@ -97,10 +97,13 @@ function gogLibraryPatch(game: Game, entry: GogSyncedGame): Partial<Game> {
  * Settings page: the auth probe, the single-phase WebView connect,
  * the sync / disconnect handlers, and the sync-to-library import
  * pipeline.
+ *
+ * `active` defaults to true for direct Settings mounts; the boot-owned
+ * provider gates the keychain probe until reveal or first demand.
  */
-export function useGogIntegration() {
+export function useGogIntegration(active = true) {
   const { showToast } = useToast();
-  const { games, addGames, updateGame, removeGames } = useGames();
+  const { getGames, addGames, patchGames, removeGames } = useGameActions();
   const { t } = useLanguage();
 
   const [gogAuth, setGogAuth] = useState<GogAuthState>({ isAuthenticated: false });
@@ -108,12 +111,19 @@ export function useGogIntegration() {
   const [isGogLoggingIn, setIsGogLoggingIn] = useState(false);
   const [isGogSyncing, setIsGogSyncing] = useState(false);
   const [lastStatus, setLastStatus] = useState<StoredStoreSyncStatus | null>(
-    () => loadStoreSyncStatus("gog"),
+    () => (active ? loadStoreSyncStatus("gog") : null),
   );
+  const statusLoadedRef = useRef(active);
+  useEffect(() => {
+    if (!active || statusLoadedRef.current) return;
+    statusLoadedRef.current = true;
+    setLastStatus(loadStoreSyncStatus("gog"));
+  }, [active]);
   const syncProgress = useStoreSyncProgress("gog", isGogSyncing);
   const syncInFlight = useRef(false);
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     (async () => {
       try {
@@ -135,7 +145,7 @@ export function useGogIntegration() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [active]);
 
   async function handleGogLogin() {
     setIsGogLoggingIn(true);
@@ -181,10 +191,12 @@ export function useGogIntegration() {
         // `errors` are non-fatal when `success` is true (pages/metadata that
         // failed); they belong in the warnings disclosure, not the error.
         warnings.push(...(result.errors ?? []));
+        const games = getGames();
         const existingGogIds = new Set(
           games.filter((gm) => gm.gogGameId).map((gm) => gm.gogGameId)
         );
         const newGames: Game[] = [];
+        const linkedPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         const linkedIds = new Set<string>();
         for (const entry of result.syncedGames ?? []) {
           if (existingGogIds.has(entry.gogGameId)) continue;
@@ -214,26 +226,31 @@ export function useGogIntegration() {
           );
           if (candidate && !linkedIds.has(candidate.id)) {
             linkedIds.add(candidate.id);
-            updateGame(
-              candidate.id,
-              applyLinkedStorePatch(
+            linkedPatches.push({
+              id: candidate.id,
+              patch: applyLinkedStorePatch(
                 candidate,
                 mergeStoreFields(candidate, [incoming]),
                 gogLibraryPatch(candidate, entry),
               ),
-            );
+            });
             continue;
           }
           newGames.push(incoming);
         }
+        if (linkedPatches.length > 0) patchGames(linkedPatches);
 
+        const existingPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         for (const entry of result.syncedGames ?? []) {
           if (!existingGogIds.has(entry.gogGameId)) continue;
           const game = games.find((g) => g.gogGameId === entry.gogGameId);
           if (!game) continue;
           const patch = gogLibraryPatch(game, entry);
-          if (Object.keys(patch).length > 0) updateGame(game.id, patch);
+          if (Object.keys(patch).length > 0) {
+            existingPatches.push({ id: game.id, patch });
+          }
         }
+        if (existingPatches.length > 0) patchGames(existingPatches);
 
         if (newGames.length > 0) {
           addedCount = newGames.length;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
-import { useGames } from "../../context/GameContext";
+import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   clearStoreSyncStatus,
@@ -100,10 +100,13 @@ function epicLibraryPatch(game: Game, entry: EpicSyncedGame): Partial<Game> {
  * page: the auth probe, the OAuth connect / sync / disconnect handlers,
  * the one-click keychain-recovery banner state, and the sync-to-library
  * import pipeline.
+ *
+ * `active` defaults to true for direct Settings mounts; the boot-owned
+ * provider gates the keychain probe until reveal or first demand.
  */
-export function useEpicIntegration() {
+export function useEpicIntegration(active = true) {
   const { showToast } = useToast();
-  const { games, addGames, updateGame, removeGames } = useGames();
+  const { getGames, addGames, patchGames, removeGames } = useGameActions();
   const { t } = useLanguage();
 
   const [epicAuth, setEpicAuth] = useState<EpicAuthState>({ isAuthenticated: false });
@@ -111,8 +114,14 @@ export function useEpicIntegration() {
   const [isEpicLoggingIn, setIsEpicLoggingIn] = useState(false);
   const [isEpicSyncing, setIsEpicSyncing] = useState(false);
   const [lastStatus, setLastStatus] = useState<StoredStoreSyncStatus | null>(
-    () => loadStoreSyncStatus("epic"),
+    () => (active ? loadStoreSyncStatus("epic") : null),
   );
+  const statusLoadedRef = useRef(active);
+  useEffect(() => {
+    if (!active || statusLoadedRef.current) return;
+    statusLoadedRef.current = true;
+    setLastStatus(loadStoreSyncStatus("epic"));
+  }, [active]);
   const syncProgress = useStoreSyncProgress("epic", isEpicSyncing);
   const syncInFlight = useRef(false);
   // Tracks a "previous session is unreachable" state where the OS keychain
@@ -126,6 +135,7 @@ export function useEpicIntegration() {
   const [isEpicRecovering, setIsEpicRecovering] = useState(false);
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     (async () => {
       try {
@@ -163,7 +173,7 @@ export function useEpicIntegration() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [active]);
 
   async function handleEpicLogin() {
     setIsEpicLoggingIn(true);
@@ -221,12 +231,14 @@ export function useEpicIntegration() {
           (g) => `${g.namespace}:${g.catalogItemId}`
         );
         invoke("set_epic_owned", { ids: ownedIds }).catch(() => undefined);
+        const games = getGames();
         const existingEpicIds = new Set(
           games
             .filter((gm) => gm.epicNamespace && gm.epicCatalogItemId)
             .map((gm) => `${gm.epicNamespace}-${gm.epicCatalogItemId}`)
         );
         const newGames: Game[] = [];
+        const linkedPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         const linkedIds = new Set<string>();
         for (const entry of result.syncedGames ?? []) {
           if (existingEpicIds.has(`${entry.namespace}-${entry.catalogItemId}`)) continue;
@@ -255,18 +267,19 @@ export function useEpicIntegration() {
           );
           if (candidate && !linkedIds.has(candidate.id)) {
             linkedIds.add(candidate.id);
-            updateGame(
-              candidate.id,
-              applyLinkedStorePatch(
+            linkedPatches.push({
+              id: candidate.id,
+              patch: applyLinkedStorePatch(
                 candidate,
                 mergeStoreFields(candidate, [incoming]),
                 epicLibraryPatch(candidate, entry),
               ),
-            );
+            });
             continue;
           }
           newGames.push(incoming);
         }
+        if (linkedPatches.length > 0) patchGames(linkedPatches);
         if (newGames.length > 0) {
           addedCount = newGames.length;
           addGames(newGames);
@@ -277,6 +290,7 @@ export function useEpicIntegration() {
           showToast(t("settings.epicSyncedAll", { imported: result.gamesImported }), "success");
         }
 
+        const existingPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         for (const entry of result.syncedGames ?? []) {
           const existingId = `${entry.namespace}-${entry.catalogItemId}`;
           if (!existingEpicIds.has(existingId)) continue;
@@ -285,8 +299,11 @@ export function useEpicIntegration() {
           );
           if (!game) continue;
           const patch = epicLibraryPatch(game, entry);
-          if (Object.keys(patch).length > 0) updateGame(game.id, patch);
+          if (Object.keys(patch).length > 0) {
+            existingPatches.push({ id: game.id, patch });
+          }
         }
+        if (existingPatches.length > 0) patchGames(existingPatches);
 
         // The account no longer lists some owned titles: remove the rows this
         // sync did not see, but only behind the completeness guards below.

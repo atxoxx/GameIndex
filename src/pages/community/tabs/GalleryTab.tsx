@@ -70,6 +70,7 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
 
   const shownCaptures = gallery.albums.reduce((sum, album) => sum + album.media.length, 0);
   const selected = gallery.selectedAlbum;
+  const isRefreshing = gallery.isDetecting || gallery.isScanning;
 
   return (
     <div className="profile-gallery">
@@ -159,15 +160,20 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
         )}
       </div>
 
-      {(gallery.isDetecting || gallery.isScanning) && (
-        <div className="profile-gallery__skeleton" role="status" aria-label={t("community.detecting")}>
-          {Array.from({ length: 8 }).map((_, index) => (
-            <span key={index} className="profile-gallery__skeleton-tile" />
-          ))}
+      {isRefreshing && (
+        <div
+          className="profile-gallery__refresh"
+          role="status"
+          aria-label={gallery.isDetecting ? t("community.detecting") : t("community.scanning")}
+        >
+          <RefreshCw size={13} className="is-spinning" aria-hidden="true" />
+          <span>
+            {gallery.isDetecting ? t("community.detecting") : t("community.scanning")}
+          </span>
         </div>
       )}
 
-      {!gallery.isDetecting && !gallery.isScanning && gallery.albums.length === 0 && (
+      {!isRefreshing && gallery.albums.length === 0 && (
         <div className="profile-empty profile-empty--page" role="status">
           {gallery.totalCaptures === 0 ? <Camera size={24} aria-hidden="true" /> : <AlertTriangle size={24} aria-hidden="true" />}
           <h3>{t("community.browseScreenshots")}</h3>
@@ -192,7 +198,7 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
         </div>
       )}
 
-      {!gallery.isDetecting && !gallery.isScanning && selected && (
+      {selected && (
         <section className="profile-album" aria-label={selected.group.gameName}>
           <div className="profile-album__head">
             <button type="button" className="profile-back" onClick={() => gallery.selectAlbum(null)}>
@@ -244,7 +250,7 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
         </section>
       )}
 
-      {!gallery.isDetecting && !gallery.isScanning && !selected && gallery.albums.length > 0 && (
+      {!selected && gallery.albums.length > 0 && (
         <section aria-label={t("profile.allAlbums")}>
           <div className="profile-section__head">
             <h2>{t("profile.albums")}</h2>

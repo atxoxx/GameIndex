@@ -124,6 +124,9 @@ export default function SettingsSidebar({
         e.preventDefault();
         searchRef.current?.focus();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        // TopNav owns the global palette shortcut and registers first. Its
+        // prevented event must not also focus the Settings rail search.
+        if (e.defaultPrevented) return;
         e.preventDefault();
         searchRef.current?.focus();
       }
