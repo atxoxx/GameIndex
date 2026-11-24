@@ -177,6 +177,7 @@ get_igdb_platforms
 get_language
 get_launch_splash_state
 get_launcher_settings
+get_mmo_estimate
 get_platform
 get_port_cover
 get_port_covers
@@ -197,6 +198,7 @@ get_store_game_detail
 get_system_info
 get_system_ram_gb
 get_theme
+get_twitch_viewers
 get_vr_mod_readme
 get_vr_mod_repo
 gog_fetch_achievements
@@ -247,6 +249,7 @@ manual_save_unlocks
 manual_search_steam
 manual_sync
 measure_path_size
+media_thumbnail_path
 mo2_create_profile
 mo2_delete_profile
 mo2_detect_instances
@@ -343,6 +346,7 @@ overlay_show
 overlay_start_live_metrics
 overlay_stop_live_metrics
 patch_game
+patch_games_batch
 plugins_check_availability
 plugins_clear_config
 plugins_config_status
@@ -401,6 +405,7 @@ rom_saves_status
 rom_scrape_metadata
 run_wine_tool
 save_achievement
+save_achievements_batch
 save_achievements_cache
 save_emulator
 save_friends_db
@@ -411,6 +416,7 @@ save_plugin_availability_cache
 save_screenshot
 save_source_cache
 save_store_cache
+save_store_cache_patch
 save_text_file
 save_wishlist
 saves_add_location

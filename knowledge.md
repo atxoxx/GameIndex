@@ -92,13 +92,15 @@ claimed, so a feature can be ported incrementally without editing the catalog.
 - The live list is `getStubbedCommandNames()`; the smoke harness prints counts
   and, with `GI_SMOKE_DUMP=1`, writes them to `%TEMP%\gameindex-stubs.txt`.
 
-Today 521 of 545 catalog names have real handlers. The 24 stubs are the
+Today 529 of 553 catalog names have real handlers. The 24 stubs are the
 Battle.net / EA / Xbox / itch auth+settings+sync families — see
 `STUBS_BY_AREA.md`. A few internal/legacy helpers are registered outside the
-catalog (`__app_version`, `__app_paths`, `__asset_probe`, `__module_probe`,
-`__telemetry_readout`, `load_games`, `save_games`, `open_path`, `open_url`, itch
-browsing helpers, `saves_cancel_operation`); they work at runtime and the
-generator reports them instead of adding them automatically.
+catalog (`__capture_capabilities`, `__store_scan_report`, `cache_webgame_cover`,
+`close_itch_player`, `fetch_itch_game_detail`, `fetch_itch_games`,
+`fetch_itch_owned_games`, `load_games`, `open_itch_player`, `open_path`,
+`open_url`, `resolve_itch_download`, `save_games`, `saves_cancel_operation`);
+they work at runtime and the generator reports them instead of adding them
+automatically.
 
 ### Boot order
 
@@ -146,6 +148,49 @@ backfill, theme/accent mirrors). Every deferred read keeps a real trigger
 (first consumer or mount), a cancel path, and a fallback so it cannot hang.
 Durable mirrors of user choices must write immediately after the change; only
 the initial boot mirror may be deferred.
+
+### Performance pass invariants
+
+These are the load-bearing rules from the 2026-11-24 structural pass:
+
+- **Library data:** `load_games_summary` is the only boot critical path.
+  `load_game_detail` is on demand, coalesced per id, and pinned in the LRU while
+  selected. Hydration and partial patches must never write absent heavy fields
+  back as clears; scalar edits use `patch_game`, row batches use
+  `patch_games_batch`, and full-record upserts stay on the import/sync paths.
+  `news_snapshot` is metadata-only; article bodies load through the reader
+  command and should not be assumed present on grid rows.
+- **Subscriptions:** prefer `useGameById`, `useSelectedGameId`,
+  `useGameActions`, `useLibraryCounts`, `useLibraryTitleIndex`, `useRunningIds`,
+  and the split Download/Activity/Achievement/Settings hooks. The wide
+  `useGames()` compatibility surface remains for genuinely library-wide work,
+  not for cards, rows, or detail rails.
+- **Lists:** large variable-height/keyed surfaces use
+  `useVirtualCollection` (or the shared `VirtualGridRows` adapter). `getItemKey`
+  and function `estimateHeight` callbacks must be referentially stable.
+  `useWindowedRows` remains only for pre-existing uniform-row grids. Converted
+  lists must preserve selection, expansion, original indexes, focus/scroll
+  restoration, and `resetKey` semantics.
+- **Detail surfaces:** heavy tabs mount on first activation and then stay alive
+  where implemented; secondary rail cards use `DeferredMount`. Store/Game detail
+  routes must not subscribe to the whole library when the title index plus a
+  per-id lookup suffices.
+- **Artwork:** `store_artwork_file` has one registrar. Derivative naming and
+  support live in `src/utils/artworkDerivatives.ts`; backend derivatives are
+  honest PNG/GIF/WebP with source size/mtime stamps. `_thumb.*` is cache, not
+  user artwork. Capture derivatives live under `cache/capture-thumbs` and only
+  accept validated capture roots. Artwork and capture decode work share one
+  bounded image queue; Windows/macOS use target-size decode before any full
+  decode.
+- **Startup composition:** non-visual providers wait for reveal/idle, with the
+  fixed 6.5 s fallback independent of the post-reveal idle timeout. Closed
+  modals are not mounted. Detail CSS loads with its route/component, the
+  Electron no-op resize handles and MO2 launch helpers are lazy, and
+  `scripts/check-bundle.mjs` enforces startup HTML, on-demand chunk existence,
+  and byte budgets.
+- **i18n:** English remains the eager fallback dictionary; only the docs packs
+  are split. Do not namespace-split English without a proven pre-render loader
+  and parity coverage.
 
 ### Freeze and hang guards
 

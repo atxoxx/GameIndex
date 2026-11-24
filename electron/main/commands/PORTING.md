@@ -1,7 +1,8 @@
 # Backend command porting notes (Electron / Node)
 
-> **Status: the port is done.** `commandCatalog.ts` lists 546 command names;
-> 522 have real handlers and 24 are still rejecting stubs. The stubs are the
+> **Status: the port is done.** `commandCatalog.ts` lists 553 command names;
+> 543 handlers are registered (including 14 outside the catalog), leaving 24
+> rejecting stubs. The stubs are the
 > Battle.net / EA / Xbox / itch.io auth + settings + sync families — the beta
 > local-library connectors. Everything else in the catalog, including game
 > launch, metadata, downloads, stores, saves, backups, capture, plugins and
@@ -60,10 +61,18 @@ that was already in `commands/index.ts` before this pass.
 | `save_games_subset` | impl | Merge by id; provided rows are shallow-merged over their stored record, other rows untouched. Returns `{ written, deleted: 0 }`. |
 | `save_game` | impl | Single-row upsert used by enrichment; merge-by-id so a summary row cannot erase heavy fields. |
 | `patch_game` | impl | Sparse merge. Ignores `screenshots`/`videos`/`similarGames`/`releases`/`igdbReviews`/`languageSupports`/`steamAchievements`, `compatibility` and `id`, mirroring `patch_game_blocking`. |
+| `patch_games_batch` | impl | Internal transactional bulk patch. Accepts `{ patches: [{ id, patch }] }`, applies the same guard as `patch_game`, and returns `{ written, deleted: 0 }`. |
 | `delete_games` | impl | Removes by id; returns `null`. |
 | `update_game_last_played` | impl | Session-end targeted `lastPlayed` stamp. |
 | `delete_rom_file` | impl | Looks up `romPath`, reports/removes the file (best effort) and deletes the row. Mirrors `emulation.rs`. |
 | `unlink_rom_file` | impl | Deletes the library row without touching the file. |
+
+### Targeted cache writes
+
+| Command | Status | Notes |
+| --- | --- | --- |
+| `save_achievements_batch` | impl | Accepts `{ entries: [{ gameId, data }] }`, where each `data` is the same JSON string as `save_achievement`. Validates every entry before writing, merges all rows in one repository transaction, and returns the numeric written count. |
+| `save_store_cache_patch` | impl | Accepts `{ categories?, detailCache?, evictions?: { categories?, details? } }`. Category keys and detail slugs are persisted verbatim; entries are `{ data, fetchedAt? }`, with one `Date.now()` fallback per patch. Upserts and evictions commit atomically; returns `{ categories, details }` written counts. Full `save_store_cache` replacement remains unchanged. |
 
 ### Sessions — `commands/sessions.ts`
 
