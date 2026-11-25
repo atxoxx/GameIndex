@@ -11,6 +11,7 @@
  *   • `overlay_detect_game` — needs the library store + process enumeration,
  *     neither of which the Electron build has yet.
  */
+import { dialog } from "electron";
 import { registerCommands, registerTypedCommand, type CommandHandler } from "../ipc";
 import {
   readCoercedString as asString,
@@ -98,6 +99,15 @@ export const overlayCommands: Record<string, CommandHandler> = {
   overlay_set_hotkey: (args) => setOverlayHotkey(asString(args.accelerator)),
   overlay_native_blur_supported: () => nativeBlurSupported(),
   overlay_capabilities: () => getOverlayCapabilities(),
+  /** Native folder picker for the screenshot/video folder settings. */
+  overlay_pick_directory: async (args) => {
+    const result = await dialog.showOpenDialog({
+      title: asString(args.title) || "Select a folder",
+      defaultPath: args.defaultPath == null ? undefined : asString(args.defaultPath),
+      properties: ["openDirectory", "createDirectory"],
+    });
+    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
+  },
   overlay_set_window_effect: (args) => {
     setOverlayWindowEffect(Boolean(args.enabled), args.color);
     return null;

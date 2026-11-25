@@ -46,6 +46,7 @@ const root = document.getElementById("root") as HTMLElement;
 const LAUNCH_SPLASH_PARAM = "launch-splash";
 const OVERLAY_PARAM = "overlay";
 const GAME_DETAIL_PARAM = "detail";
+const AUDIO_CAPTURE_PARAM = "audio-capture";
 
 async function bootstrap() {
   const windowParam = new URLSearchParams(window.location.search).get("window");
@@ -99,6 +100,24 @@ async function bootstrap() {
       <React.StrictMode>
         <BootstrapErrorBoundary>
           <GameDetailWindow />
+        </BootstrapErrorBoundary>
+      </React.StrictMode>,
+    );
+    return;
+  }
+
+  // The system-audio capture surface is a hidden window the recorder opens for
+  // one take: Chromium's loopback capture only exists in a renderer, so this
+  // page hosts `getDisplayMedia` + `MediaRecorder` and streams the encoded
+  // chunks to the main process. It paints nothing and needs no providers.
+  if (windowParam === AUDIO_CAPTURE_PARAM) {
+    const { default: AudioCaptureWindow } = await import(
+      "./components/AudioCaptureWindow"
+    );
+    ReactDOM.createRoot(root).render(
+      <React.StrictMode>
+        <BootstrapErrorBoundary>
+          <AudioCaptureWindow />
         </BootstrapErrorBoundary>
       </React.StrictMode>,
     );

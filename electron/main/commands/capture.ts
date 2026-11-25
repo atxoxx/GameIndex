@@ -20,12 +20,16 @@ import {
   captureEngineStatus,
   captureIsSupported,
   getCaptureState,
+  getClipDetails,
+  getClipThumbnail,
+  recordTestClip,
   saveReplay,
   startRecording,
   startReplay,
   stopRecording,
   stopReplay,
   toggleRecording,
+  trimClip,
 } from "../features/capture/controller";
 import {
   installFfmpeg,
@@ -146,6 +150,25 @@ export const captureCommands: Record<string, CommandHandler> = {
   capture_stop_replay: () => stopReplay(),
 
   capture_save_replay: () => saveReplay(),
+
+  /** Short take requested from Settings (never interrupts a real capture). */
+  capture_record_test_clip: (args) =>
+    recordTestClip(typeof args.seconds === "number" ? args.seconds : undefined),
+
+  /** Duration/size/dimensions for the HUD trim UI. */
+  capture_clip_info: (args) => getClipDetails(asString(args.path)),
+
+  /** Cached JPEG thumbnail as a data URL. */
+  capture_get_clip_thumbnail: (args) => getClipThumbnail(asString(args.path)),
+
+  /** Cut a saved clip; the new file is registered and emitted like a take. */
+  capture_trim_clip: (args) =>
+    trimClip({
+      path: asString(args.path),
+      startMs: Number(args.startMs),
+      endMs: Number(args.endMs),
+      reencode: args.reencode === true,
+    }),
 
   // ── Clip folder ───────────────────────────────────────────────────
   capture_get_recent_clips: () => listClipFiles(),

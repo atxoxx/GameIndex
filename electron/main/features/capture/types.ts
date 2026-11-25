@@ -47,6 +47,8 @@ export interface FfmpegInstallProgress {
   totalBytes?: number;
   percent?: number;
   url?: string;
+  /** Bytes already on disk when a previous download is resumed. */
+  resumedFrom?: number;
 }
 
 /** The full recorder status shown in Settings → Overlay  Video. */
@@ -55,6 +57,12 @@ export interface CaptureEngineStatus extends CaptureCapabilities {
   installing: boolean;
   /** Whether the current session can keep the HUD visible during a capture. */
   captureExclusion: boolean;
+  /** Chromium loopback system audio is available (Windows). */
+  systemAudio: boolean;
+  /** Video encoder the next take will use (`libx264`, `h264_nvenc`, …). */
+  hardwareEncoder: string | null;
+  /** A newer ffmpeg archive is available than the installed one. */
+  updateAvailable: boolean;
 }
 
 /** One registered clip (a recording, replay dump or imported file). */
@@ -121,6 +129,8 @@ export interface RecordingState {
   durationMs: number;
   /** Non-zero only while a pre-roll countdown is running. */
   countdownMs?: number;
+  /** Manual take is suspended (pause/resume); no frames are encoded. */
+  paused?: boolean;
   error?: string | null;
 }
 
@@ -175,6 +185,10 @@ export interface CaptureConfig {
   /** dshow microphone device name, when the mic was enabled. */
   micDevice: string | null;
   container: CaptureContainer;
+  /** Game audio is captured separately as a loopback WebM (Chromium). */
+  systemAudio?: boolean;
+  /** Chosen H.264 encoder; omitted falls back to libx264/libvpx-vp9. */
+  videoEncoder?: import("./encoders").VideoEncoder;
   folder: string;
   gameTitle: string;
 }

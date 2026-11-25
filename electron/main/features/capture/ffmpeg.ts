@@ -32,8 +32,17 @@ import { app } from "electron";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { parseAvailableEncoders } from "./encoders";
+import {
+  checkForUpdate,
+  clearDownloadMarker,
+  downloadMarkerPath,
+  downloadWithResume,
+  promoteDownload,
+  readDownloadMarker,
+  verifyZipEntries,
+  writeDownloadMarker,
+} from "./download";
 import {
   buildReplayArgs,
   buildRecordingArgs,
@@ -149,6 +158,8 @@ function formatFfmpegError(stderr: string, code: number | null): string {
 // ── Engine discovery (once, cached) ─────────────────────────────────
 let capabilities: CaptureCapabilities | null = null;
 let detection: Promise<CaptureCapabilities> | null = null;
+/** `ffmpeg -encoders` probe, cached with the engine capability. */
+let encoderCache: Set<string> | null = null;
 
 /**
  * Set by `controller.ts` so this module can read the user's configured binary
@@ -296,6 +307,181 @@ export function cachedCapabilities(): CaptureCapabilities | null {
 export function resetCapabilities(): void {
   capabilities = null;
   detection = null;
+  encoderCache = null;
+}
+
+/**
+ * Encoder names this ffmpeg build offers (NVENC/AMF/QSV/libx264…). Cached with
+ * the engine probe; `-encoders` prints to stdout and needs no GPU.
+ */
+export async function availableEncoders(caps: CaptureCapabilities): Promise<Set<string>> {
+  if (encoderCache) return encoderCache;
+  if (!caps.ffmpeg) {
+    encoderCache = new Set();
+    return encoderCache;
+  }
+  const result = await run(caps.ffmpeg, ["-hide_banner", "-encoders"], 10_000);
+  encoderCache =
+    result.code === 0
+      ? parseAvailableEncoders(`${result.stdout}\n${result.stderr}`)
+      : new Set<string>();
+  return encoderCache;
+}
+
+/** One short ffmpeg helper run (trim, thumbnail, mux, concat). */
+export async function runFfmpegHelper(
+  caps: CaptureCapabilities,
+  args: string[],
+  timeoutMs = 120_000,
+): Promise<{ ok: boolean; stderr: string }> {
+  if (!caps.ffmpeg) return { ok: false, stderr: "ffmpeg not found" };
+  const result = await run(caps.ffmpeg, args, timeoutMs);
+  return {
+    ok: result.code === 0,
+    stderr: [result.stderr, result.error].filter(Boolean).join(" ").trim(),
+  };
+}
+
+/** duration/width/height/size for a saved clip; fields are null when unknown. */
+export async function probeMediaInfo(
+  caps: CaptureCapabilities,
+  filePath: string,
+): Promise<{
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  sizeBytes: number | null;
+}> {
+  const sizeBytes = fileSizeOf(filePath);
+  if (!caps.ffprobe) return { durationMs: null, width: null, height: null, sizeBytes };
+  const result = await run(
+    caps.ffprobe,
+    [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration:stream=width,height",
+      "-of",
+      "json",
+      filePath,
+    ],
+    30_000,
+  );
+  if (result.code !== 0) return { durationMs: null, width: null, height: null, sizeBytes };
+  try {
+    const parsed = JSON.parse(result.stdout) as {
+      format?: { duration?: string };
+      streams?: Array<{ width?: number; height?: number }>;
+    };
+    const seconds = Number.parseFloat(String(parsed.format?.duration ?? ""));
+    const stream = parsed.streams?.find((entry) => Number(entry.width) > 0);
+    return {
+      durationMs: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1_000) : null,
+      width: Number(stream?.width) || null,
+      height: Number(stream?.height) || null,
+      sizeBytes,
+    };
+  } catch {
+    return { durationMs: null, width: null, height: null, sizeBytes };
+  }
+}
+
+export interface SystemAudioMuxOptions {
+  /** Seconds to skip at the start of the audio file. */
+  trimStartSec?: number;
+  /** Seconds of silence to prepend (audio started after the video). */
+  delaySec?: number;
+  /** Seconds of audio to take (the rest is dropped). */
+  durationSec?: number;
+  container: CaptureContainer;
+}
+
+/**
+ * Mux a loopback system-audio recording into an already encoded video.
+ * Video is copied (no re-encode); the audio is sliced by wall-clock offsets so
+ * an audio window recorded separately still lines up with the take.
+ */
+export async function muxSystemAudio(
+  caps: CaptureCapabilities,
+  videoPath: string,
+  audioPath: string,
+  outputPath: string,
+  options: SystemAudioMuxOptions,
+): Promise<boolean> {
+  if (!caps.ffmpeg) return false;
+  if (!fs.existsSync(audioPath) || (fileSizeOf(audioPath) ?? 0) < 512) return false;
+  const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", videoPath];
+  const trim = Math.max(0, options.trimStartSec ?? 0);
+  const delay = Math.max(0, options.delaySec ?? 0);
+  const duration = Math.max(0, options.durationSec ?? 0);
+  if (trim > 0.001) args.push("-ss", trim.toFixed(3));
+  if (duration > 0.001) args.push("-t", duration.toFixed(3));
+  if (delay > 0.001) args.push("-itsoffset", delay.toFixed(3));
+  args.push("-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy");
+  if (options.container === "webm") args.push("-c:a", "libopus", "-b:a", "160k");
+  else args.push("-c:a", "aac", "-b:a", "160k");
+  args.push("-shortest");
+  if (options.container === "mp4") args.push("-movflags", "+faststart");
+  args.push(outputPath);
+  const result = await run(caps.ffmpeg, args, 180_000);
+  return result.code === 0 && (fileSizeOf(outputPath) ?? 0) > 0;
+}
+
+/** Concatenate finished clip parts (same codecs) into one file. */
+export async function concatClipParts(
+  caps: CaptureCapabilities,
+  parts: string[],
+  outputPath: string,
+  container: CaptureContainer,
+): Promise<boolean> {
+  if (parts.length === 0) return false;
+  if (parts.length === 1) {
+    try {
+      fs.rmSync(outputPath, { force: true });
+      fs.renameSync(parts[0], outputPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (!caps.ffmpeg) return false;
+  const listPath = path.join(path.dirname(outputPath), `.concat-${Date.now()}-${process.pid}.txt`);
+  try {
+    fs.writeFileSync(
+      listPath,
+      `${parts.map((file) => `file '${file.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n")}\n`,
+      "utf8",
+    );
+    const args = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      listPath,
+      "-map",
+      "0",
+      "-c",
+      "copy",
+    ];
+    if (container === "mp4") args.push("-movflags", "+faststart");
+    args.push(outputPath);
+    const result = await run(caps.ffmpeg, args, 180_000);
+    return result.code === 0 && (fileSizeOf(outputPath) ?? 0) > 0;
+  } catch {
+    return false;
+  } finally {
+    unlinkQuietly(listPath);
+  }
+}
+
+/** File size helper for callers that only need the byte count. */
+export function fileSizeBytes(filePath: string): number | null {
+  return fileSizeOf(filePath);
 }
 
 // ── Installer ───────────────────────────────────────────────────────
@@ -323,39 +509,49 @@ function unlinkQuietly(file: string): void {
   }
 }
 
-async function downloadTo(
-  url: string,
-  target: string,
-  onProgress: (progress: FfmpegInstallProgress) => void,
-): Promise<void> {
-  const response = await fetch(url, { redirect: "follow" });
-  if (!response.ok || !response.body) {
-    throw new Error(`download failed (HTTP ${response.status})`);
+/** Where the installed archive's ETag/size/version is remembered. */
+function installMarkerPath(managedDir: string): string {
+  return path.join(managedDir, ".ffmpeg-install.json");
+}
+
+let updateCheck: { at: number; available: boolean; remoteBytes: number | null } | null = null;
+let updatePending = false;
+const UPDATE_CHECK_MS = 10 * 60_000;
+
+/**
+ * Whether the managed copy is older than the archive the installer would fetch
+ * (ETag/size comparison). Cached for ten minutes; never blocks the caller — the
+ * first call starts the probe and reports `false` until it lands, so opening
+ * Settings cannot wait on a slow mirror.
+ */
+export function ffmpegUpdateAvailable(): boolean {
+  if (process.platform !== "win32") return false;
+  const managedDir = managedFfmpegDir();
+  if (!managedDir) return false;
+  if (updateCheck && Date.now() - updateCheck.at < UPDATE_CHECK_MS) {
+    return updateCheck.available;
   }
-  const total = Number(response.headers.get("content-length")) || 0;
-  let received = 0;
-  const report = (): void => {
-    onProgress({
-      phase: "download",
-      url,
-      receivedBytes: received,
-      totalBytes: total || undefined,
-      percent: total > 0 ? Math.min(100, Math.round((received / total) * 100)) : undefined,
-    });
-  };
-  report();
-  const counter = new Transform({
-    transform(chunk: Buffer, _encoding, callback) {
-      received += chunk.length;
-      report();
-      callback(null, chunk);
-    },
-  });
-  await pipeline(
-    Readable.fromWeb(response.body as unknown as Parameters<typeof Readable.fromWeb>[0]),
-    counter,
-    fs.createWriteStream(target),
-  );
+  if (!updatePending) {
+    updatePending = true;
+    void (async () => {
+      try {
+        const caps = await detectCapabilities();
+        if (caps.source !== "managed") return;
+        const marker = readDownloadMarker(installMarkerPath(managedDir));
+        const remote = await checkForUpdate(FFMPEG_DOWNLOAD_URLS[0], marker);
+        updateCheck = {
+          at: Date.now(),
+          available: remote.updateAvailable,
+          remoteBytes: remote.remoteBytes,
+        };
+      } catch {
+        updateCheck = { at: Date.now(), available: false, remoteBytes: null };
+      } finally {
+        updatePending = false;
+      }
+    })();
+  }
+  return false;
 }
 
 function extractEngine(zipPath: string, targetDir: string): { ffmpeg: string; ffprobe: string | null } {
@@ -398,32 +594,62 @@ export async function installFfmpeg(
 
   installTask = (async () => {
     const zipPath = path.join(managedDir, ".ffmpeg-download.zip");
+    const partPath = `${zipPath}.part`;
+    const partMarker = downloadMarkerPath(partPath);
     fs.mkdirSync(managedDir, { recursive: true });
     let lastError: string = "no download source reachable";
-    try {
-      for (const url of FFMPEG_DOWNLOAD_URLS) {
-        try {
-          await downloadTo(url, zipPath, report);
-          report({ phase: "extract", url });
-          const installed = extractEngine(zipPath, managedDir);
-          report({ phase: "verify", url });
-          const version = await versionOf(installed.ffmpeg);
-          if (!version) {
-            unlinkQuietly(installed.ffmpeg);
-            if (installed.ffprobe) unlinkQuietly(installed.ffprobe);
-            throw new Error("the downloaded ffmpeg.exe could not be started");
-          }
-          resetCapabilities();
-          return await detectCapabilities();
-        } catch (error) {
-          lastError = messageOf(error);
-          unlinkQuietly(zipPath);
+    for (const url of FFMPEG_DOWNLOAD_URLS) {
+      try {
+        const marker = readDownloadMarker(partMarker);
+        const downloaded = await downloadWithResume(url, partPath, marker, (progress) =>
+          report({
+            phase: "download",
+            url,
+            receivedBytes: progress.receivedBytes,
+            totalBytes: progress.totalBytes ?? undefined,
+            percent: progress.percent ?? undefined,
+            resumedFrom: progress.resumedFrom || undefined,
+          }),
+        );
+        // A truncated or corrupt archive must not overwrite a working install.
+        const verification = verifyZipEntries(partPath, ["bin/ffmpeg.exe", "bin/ffprobe.exe"]);
+        if (!verification.ok) {
+          unlinkQuietly(partPath);
+          clearDownloadMarker(partMarker);
+          throw new Error(verification.error ?? "the downloaded archive is corrupt");
         }
+        promoteDownload(partPath, zipPath);
+        clearDownloadMarker(partMarker);
+        report({ phase: "extract", url });
+        const installed = extractEngine(zipPath, managedDir);
+        report({ phase: "verify", url });
+        const version = await versionOf(installed.ffmpeg);
+        if (!version) {
+          unlinkQuietly(installed.ffmpeg);
+          if (installed.ffprobe) unlinkQuietly(installed.ffprobe);
+          throw new Error("the downloaded ffmpeg.exe could not be started");
+        }
+        writeDownloadMarker(installMarkerPath(managedDir), {
+          url,
+          etag: downloaded.etag,
+          lastModified: downloaded.lastModified,
+          totalBytes: downloaded.totalBytes,
+          receivedBytes: downloaded.bytes,
+          version,
+          updatedAt: Date.now(),
+        });
+        unlinkQuietly(zipPath);
+        updateCheck = null;
+        resetCapabilities();
+        return await detectCapabilities();
+      } catch (error) {
+        lastError = messageOf(error);
+        unlinkQuietly(zipPath);
+        // Keep the part file for network/ABI failures so the next attempt can
+        // resume; a corrupt archive was already removed above.
       }
-      throw new Error(lastError);
-    } finally {
-      unlinkQuietly(zipPath);
     }
+    throw new Error(lastError);
   })()
     .finally(() => {
       installTask = null;

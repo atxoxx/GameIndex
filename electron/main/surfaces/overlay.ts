@@ -23,8 +23,12 @@ import os from "node:os";
 import { emit, emitTo, getWindowLabel, onEvent, setWindowLabel } from "../ipc";
 import { ensureKwinOverlayKeepAbove, reapplyKwinOverlayKeepAbove } from "../lib/kwin";
 import {
+  displayIndexContaining,
+  foregroundWindowInfo,
+  monitorRects,
   nativeStackingAvailable,
   startStackingGuard,
+  type NativeRect,
 } from "../lib/winStacking";
 import { revealMainWindow } from "./mainWindow";
 import { attachWindowEvents } from "./events";
@@ -243,6 +247,9 @@ let screenshotInFlight = false;
 let stopStackingGuard: (() => void) | null = null;
 /** One covered-HUD warning per game session; spam would train users to ignore it. */
 let stackingWarningShown = false;
+/** Last window rect seen for the running game, used to follow its monitor. */
+let sessionRect: NativeRect | null = null;
+let sessionRectAt = 0;
 
 function startStackingWatch(win: BrowserWindow): void {
   if (stopStackingGuard) return;
@@ -340,16 +347,44 @@ function overlaySize(settings: OverlaySettings, isCollapsed: boolean): [number, 
 
 /**
  * The monitor the HUD targets. There is no portable "monitor of the game
- * window" API, so this follows the cursor (usually inside a borderless game),
- * then falls back to the primary display.
+ * window" API, so this prefers the running game's window when it is (or was
+ * recently) in the foreground, then the cursor, then the primary display.
  */
 function targetWorkArea(): Rect {
   try {
-    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const display =
+      getSessionDisplay() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const area = display.workArea;
     return { x: area.x, y: area.y, width: area.width, height: area.height };
   } catch {
     return { x: 0, y: 0, width: 1920, height: 1080 };
+  }
+}
+
+/**
+ * Monitor of the running game, resolved from its own window rect (not the
+ * cursor). The native helper only reports the *foreground* window, so the last
+ * match is cached: alt-tabbing to a launcher must not teleport the HUD back to
+ * the cursor's screen for a couple of minutes.
+ */
+export function getSessionDisplay(): Electron.Display | null {
+  const pid = session?.pid ?? 0;
+  if (!pid) {
+    sessionRect = null;
+    return null;
+  }
+  const foreground = foregroundWindowInfo();
+  if (foreground && foreground.pid === pid) {
+    sessionRect = foreground.rect;
+    sessionRectAt = Date.now();
+  }
+  if (!sessionRect || Date.now() - sessionRectAt > 120_000) return null;
+  const index = displayIndexContaining(sessionRect, monitorRects());
+  if (index == null) return null;
+  try {
+    return screen.getAllDisplays()[index] ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -1398,8 +1433,10 @@ function setSession(next: OverlaySession | null): void {
   const previous = session;
   session = next;
   if (previous?.gameId !== next?.gameId || previous?.pid !== next?.pid) {
-    // A new game gets its own chance at the covered-HUD warning.
+    // A new game gets its own chance at the covered-HUD warning and monitor.
     stackingWarningShown = false;
+    sessionRect = null;
+    sessionRectAt = 0;
     // A new game invalidates the previous session's telemetry ticks.
     if (next) spawnLiveMetrics(getOverlaySettings());
     else stopLiveMetrics();
@@ -1502,11 +1539,25 @@ export function installOverlay(): void {
     // The global hotkey alone is not a reliable trigger (Wayland portal gaps,
     // compositor grabs, users who never learned the binding). When the overlay
     // is enabled, show the ticker with the game.
-    if (!getOverlaySettings().enabled) return;
+    const settings = getOverlaySettings();
+    if (!settings.enabled) return;
     const win = getOverlayWindow();
     if (!win?.isVisible()) presentOverlay(true);
+    // Optional auto-arm: keep a rolling replay buffer ready for every game.
+    if (settings.videoEnabled !== false && settings.videoReplayAutoArm) {
+      void import("../features/capture/controller")
+        .then((controller) => controller.startReplay())
+        .catch((error) => console.warn("[overlay] could not auto-arm the replay buffer:", error));
+    }
   });
-  onEvent("game-exited", onGameExited);
+  onEvent("game-exited", (payload) => {
+    onGameExited(payload);
+    // A take must not outlive the game (and an armed buffer has nothing left
+    // to buffer). This finalizes a recording instead of dropping it.
+    void import("../features/capture/controller")
+      .then((controller) => controller.stopForSessionEnd())
+      .catch((error) => console.warn("[overlay] could not stop capture on game exit:", error));
+  });
 
   // Never leave an OS-wide hotkey behind after the app exits.
   app.once("will-quit", () => {

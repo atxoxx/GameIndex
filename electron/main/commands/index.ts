@@ -42,6 +42,7 @@ import { registerEmulatorCommands } from "./emulators";
 import { registerSavesEngineCommands } from "./savesEngine";
 import { registerBackupCommands } from "./backup";
 import { registerCaptureCommands } from "./capture";
+import { captureAudioCommands } from "./captureAudio";
 import { registerMediaCommands } from "./media";
 import { registerExtrasCommands } from "./extras";
 import { registerItchCommands } from "./itch";
@@ -79,6 +80,8 @@ export function registerCommandHandlers(): void {
   registerSavesEngineCommands();
   registerBackupCommands();
   registerCaptureCommands();
+  // Loopback system-audio chunk sink (called from the hidden capture page).
+  registerCommands(captureAudioCommands, { override: true });
   registerMediaCommands();
   registerExtrasCommands();
   registerItchCommands();

@@ -70,6 +70,10 @@ export interface OverlaySettings {
   replayHotkey: string;
   /** Explicit ffmpeg.exe override picked in Settings (null = auto-discover). */
   videoFfmpegPath: string | null;
+  /** Prefer a hardware H.264 encoder (NVENC/AMF/QSV) when ffmpeg offers one. */
+  videoHardwareEncoder: boolean;
+  /** Arm the replay buffer automatically when a tracked game starts. */
+  videoReplayAutoArm: boolean;
   videoFps: number;
   videoBitrateKbps: number;
   videoResolutionScale: number;
@@ -178,6 +182,8 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
   videoFfmpegPath: null,
+  videoHardwareEncoder: true,
+  videoReplayAutoArm: false,
   videoFps: 60,
   videoBitrateKbps: 12_000,
   videoResolutionScale: 1,
@@ -267,6 +273,8 @@ export function normalizeOverlaySettings(
     typeof merged.videoFfmpegPath === "string" && merged.videoFfmpegPath.trim()
       ? merged.videoFfmpegPath.trim()
       : null;
+  merged.videoHardwareEncoder = merged.videoHardwareEncoder !== false;
+  merged.videoReplayAutoArm = merged.videoReplayAutoArm === true;
   merged.tickerWidgets = Array.isArray(merged.tickerWidgets)
     ? merged.tickerWidgets.map(String)
     : [...DEFAULT_OVERLAY_SETTINGS.tickerWidgets];

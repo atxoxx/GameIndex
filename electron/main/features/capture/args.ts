@@ -5,6 +5,7 @@
  * a capture when it is wrong — is testable without Electron, a real encoder or
  * a desktop session. Every array here is spawned with `shell: false`.
  */
+import { videoEncoderArgs, type VideoEncoder } from "./encoders";
 import fs from "node:fs";
 import path from "node:path";
 import type { CaptureConfig, CaptureContainer } from "./types";
@@ -105,38 +106,17 @@ export function buildInputArgs(config: CaptureConfig): string[] {
 }
 
 export function videoCodecArgs(config: CaptureConfig): string[] {
-  const bitrate = `${clamp(Math.round(config.bitrateKbps), 1_000, 100_000)}k`;
-  const gop = String(Math.max(2, config.fps * 2));
-  if (config.container === "webm") {
-    return [
-      "-c:v",
-      "libvpx-vp9",
-      "-deadline",
-      "realtime",
-      "-cpu-used",
-      "8",
-      "-row-mt",
-      "1",
-      "-b:v",
-      bitrate,
-      "-g",
-      gop,
-      "-pix_fmt",
-      "yuv420p",
-    ];
-  }
-  return [
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-pix_fmt",
-    "yuv420p",
-    "-b:v",
-    bitrate,
-    "-g",
-    gop,
-  ];
+  const encoder: VideoEncoder =
+    config.videoEncoder ??
+    (config.container === "webm" ? "libvpx-vp9" : "libx264");
+  return videoEncoderArgs(
+    {
+      bitrateKbps: config.bitrateKbps,
+      fps: config.fps,
+      container: config.container,
+    },
+    encoder,
+  );
 }
 
 export function audioCodecArgs(config: CaptureConfig): string[] {

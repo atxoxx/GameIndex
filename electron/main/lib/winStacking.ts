@@ -106,6 +106,7 @@ interface NativeBindings {
   isWindowVisible(hwnd: number): boolean;
   isIconic(hwnd: number): boolean;
   isCloaked(hwnd: number): boolean;
+  getWindowPid(hwnd: number): number;
 }
 
 let bindings: NativeBindings | null | undefined;
@@ -152,6 +153,10 @@ function loadNative(): NativeBindings | null {
     const GetWindow = user32.func("GetWindow", "intptr_t", ["intptr_t", "uint32_t"]);
     const IsWindowVisible = user32.func("IsWindowVisible", "bool", ["intptr_t"]);
     const IsIconic = user32.func("IsIconic", "bool", ["intptr_t"]);
+    const GetWindowThreadProcessId = user32.func("GetWindowThreadProcessId", "uint32_t", [
+      "intptr_t",
+      koffi.out(koffi.pointer("uint32_t")),
+    ]);
     const DwmGetWindowAttribute = dwmapi.func("DwmGetWindowAttribute", "int32_t", [
       "intptr_t",
       "uint32_t",
@@ -221,6 +226,15 @@ function loadNative(): NativeBindings | null {
           return hr === 0 && out[0] !== 0;
         } catch {
           return false;
+        }
+      },
+      getWindowPid: (hwnd) => {
+        try {
+          const pid = [0];
+          GetWindowThreadProcessId(hwnd, pid);
+          return pid[0] || 0;
+        } catch {
+          return 0;
         }
       },
     };
@@ -358,4 +372,50 @@ export function startStackingGuard(
 /** Whether the native guard can run in this build/platform. */
 export function nativeStackingAvailable(): boolean {
   return loadNative() !== null;
+}
+
+export interface ForegroundWindowInfo {
+  hwnd: number;
+  pid: number;
+  rect: NativeRect;
+}
+
+/**
+ * The foreground window and its owning process. Used to follow the *game's*
+ * monitor instead of the cursor (a borderless game is often not under the
+ * pointer), without enumerating every window.
+ */
+export function foregroundWindowInfo(): ForegroundWindowInfo | null {
+  const native = loadNative();
+  if (!native) return null;
+  const hwnd = native.getForegroundWindow();
+  if (!hwnd) return null;
+  const pid = native.getWindowPid(hwnd);
+  const rect = native.getWindowRect(hwnd);
+  if (!pid || !rect) return null;
+  return { hwnd, pid, rect };
+}
+
+/**
+ * Index (into `screen.getAllDisplays()` order, which is what `monitorRects()`
+ * preserves) of the monitor a rect overlaps the most. `null` when it does not
+ * overlap any monitor.
+ */
+export function displayIndexContaining(
+  rect: NativeRect,
+  monitors: MonitorRect[],
+): number | null {
+  let best: number | null = null;
+  let bestArea = 0;
+  monitors.forEach((monitor, index) => {
+    const width = Math.min(rect.right, monitor.right) - Math.max(rect.left, monitor.left);
+    const height = Math.min(rect.bottom, monitor.bottom) - Math.max(rect.top, monitor.top);
+    if (width <= 0 || height <= 0) return;
+    const area = width * height;
+    if (area > bestArea) {
+      bestArea = area;
+      best = index;
+    }
+  });
+  return best;
 }
