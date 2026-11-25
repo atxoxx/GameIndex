@@ -1,0 +1,55 @@
+/** Shared contract for the GameIndex Browser resolver chrome and capture tray. */
+export type ResolverCaptureKind = "file" | "torrent" | "magnet" | "multipart";
+export type ResolverCaptureState =
+  | "available"
+  | "staging"
+  | "completed"
+  | "failed"
+  | "importing"
+  | "imported"
+  | "dismissed";
+
+export interface ResolverCaptureView {
+  id: string;
+  groupId?: string;
+  url: string;
+  filename: string;
+  host: string;
+  kind: ResolverCaptureKind;
+  state: ResolverCaptureState;
+  receivedBytes: number;
+  totalBytes: number | null;
+  mimeType?: string | null;
+  retryable: boolean;
+  error?: string | null;
+  downloadId?: string | null;
+  partCount?: number;
+}
+
+export interface ResolverBrowserState {
+  sessionId: string;
+  url: string;
+  title: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  loading: boolean;
+  savePath: string;
+  captures: ResolverCaptureView[];
+}
+
+export interface ResolverTorrentSelectionRequest {
+  sessionId: string;
+  captureId: string;
+  downloadId: string;
+  sourceUri: string;
+  title: string;
+  fileSize: string;
+  files: Array<{ name: string; size: number }>;
+  savePath: string;
+  gameId: string | null;
+  gameName: string;
+  gamePoster?: string | null;
+  sourceName: string;
+  autoExtract: boolean;
+  referer?: string | null;
+}

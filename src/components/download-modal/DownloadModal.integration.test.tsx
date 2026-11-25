@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 
-const { invokeMock, results, pluginResults, ctx } = vi.hoisted(() => {
+const { invokeMock, results, pluginResults, ctx, eventListeners, startSelectedDownload } = vi.hoisted(() => {
   const results = [
     {
       sourceName: "AlphaSource",
@@ -97,12 +97,24 @@ const { invokeMock, results, pluginResults, ctx } = vi.hoisted(() => {
     debridProvider: "none",
     debridApiKey: "",
   };
-  return { invokeMock, results, pluginResults, ctx };
+  const eventListeners = new Map<string, Set<(payload: unknown) => void>>();
+  const startSelectedDownload = vi.fn(async () => undefined);
+  return { invokeMock, results, pluginResults, ctx, eventListeners, startSelectedDownload };
 });
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(() => Promise.resolve(() => {})),
+  listen: vi.fn((event: string, handler: (payload: unknown) => void) => {
+    let handlers = eventListeners.get(event);
+    if (!handlers) {
+      handlers = new Set();
+      eventListeners.set(event, handlers);
+    }
+    handlers.add(handler);
+    return Promise.resolve(() => {
+      handlers?.delete(handler);
+    });
+  }),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(() => Promise.resolve()),
@@ -125,7 +137,7 @@ vi.mock("../../context/DownloadContext", () => ({
     addDownload: vi.fn(),
     addDirectDownload: vi.fn(),
     addDebridDownload: vi.fn(),
-    startSelectedDownload: vi.fn(),
+    startSelectedDownload,
     selectSavePath: vi.fn(),
   }),
   useDownloadLive: () => ({ activeDownloads: [], completedDownloads: [] }),
@@ -198,10 +210,16 @@ function emitSearch(newResults: unknown[]) {
   );
 }
 
+function emitResolverEvent(event: string, payload: unknown): void {
+  eventListeners.get(event)?.forEach((handler) => handler({ event, payload }));
+}
+
 describe("DownloadModal sorting", () => {
   beforeEach(() => {
     localStorage.clear();
     invokeMock.mockClear();
+    eventListeners.clear();
+    startSelectedDownload.mockClear();
     emitSearch(results);
   });
 
@@ -261,6 +279,68 @@ describe("DownloadModal browser-gated plugin rows", () => {
     clearSessionCache();
   });
 
+  it("opens the existing torrent file picker when the browser hands off a torrent", async () => {
+    emitSearch([
+      {
+        sourceName: "FreeTP",
+        sourceId: "freetp",
+        pluginId: "freetp",
+        title: "Portal 2",
+        fileSize: "6.46 GB",
+        uris: [],
+        magnet: null,
+        detailUrl: "https://freetp.org/po-seti/portal-2.html",
+        browserUrl: "https://freetp.org/getfile-874",
+        matchScore: 0.95,
+        isNew: false,
+        provider: "plugin",
+      },
+    ]);
+
+    render(<DownloadModal gameName="Portal 2" onClose={() => {}} />);
+    await waitFor(() => expect(titlesInOrder()).toEqual(["Portal 2"]));
+    const openButtons = screen.getAllByRole("button", {
+      name: "downloadModal.openInBrowserResolver",
+    });
+    fireEvent.click(openButtons[openButtons.length - 1]);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "open_download_resolver",
+        expect.objectContaining({ url: "https://freetp.org/getfile-874" }),
+      ),
+    );
+    await screen.findByRole("button", { name: "downloadModal.resolverClose" });
+
+    act(() => {
+      emitResolverEvent("resolver-torrent-selection-requested", {
+        sessionId: "resolver-test",
+        captureId: "capture-1",
+        downloadId: "resolver-torrent",
+        sourceUri: "magnet:?xt=urn:btih:" + "a".repeat(40),
+        title: "Portal 2",
+        fileSize: "6.46 GB",
+        files: [{ name: "game.bin", size: 1000 }],
+        savePath: "C:/Downloads",
+        gameId: null,
+        gameName: "Portal 2",
+        sourceName: "GameIndex Browser",
+        autoExtract: false,
+      });
+    });
+
+    expect(await screen.findByText("game.bin")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "downloadModal.confirmDownload" }),
+    );
+    await waitFor(() =>
+      expect(startSelectedDownload).toHaveBeenCalledWith(
+        "resolver-torrent",
+        [0],
+        false,
+      ),
+    );
+  });
+
   it("opens the supplied browserUrl instead of sending a gated endpoint to the torrent engine", async () => {
     emitSearch([
       {
@@ -301,6 +381,8 @@ describe("DownloadModal debrid activation gating", () => {
   beforeEach(() => {
     localStorage.clear();
     invokeMock.mockClear();
+    eventListeners.clear();
+    startSelectedDownload.mockClear();
     emitSearch(results);
     ctx.debridProvider = "alldebrid";
     ctx.debridApiKey = "staging-key";

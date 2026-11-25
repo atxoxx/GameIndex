@@ -17,6 +17,8 @@
 import { app, dialog, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { emit, onEvent } from "../../ipc";
 import { kbpsToBps } from "./util";
 import { clearHistory, listHistory, recordHistory } from "./history";
@@ -82,6 +84,8 @@ const TICK_INTERVAL_MS = 500;
 const IDLE_TICK_INTERVAL_MS = 5_000;
 const PERSIST_INTERVAL_MS = 5_000;
 const STALL_AFTER_MS = 30_000;
+/** Shared by the resolver's native downloads and materialized torrent files. */
+const RESOLVER_STAGING_DIRECTORY = "gameindex-resolver";
 
 interface WorkerHandle {
   controller: AbortController;
@@ -99,6 +103,46 @@ function nowMs(): number {
 
 function statusMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function errorCode(error: unknown): string | undefined {
+  return error && typeof error === "object" && "code" in error
+    ? String((error as NodeJS.ErrnoException).code)
+    : undefined;
+}
+
+/** Strict descendant check; the directory itself is not a file inside it. */
+function isPathInside(directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return (
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+/** Reserve a name atomically so concurrent imports can never overwrite it. */
+async function reserveImportDestination(
+  directory: string,
+  filename: string,
+): Promise<string> {
+  const used = new Set<string>();
+  for (;;) {
+    const name = uniquify(filename, used);
+    const target = path.resolve(directory, name);
+    if (!isPathInside(directory, target)) {
+      throw new Error("The imported filename would escape the download folder.");
+    }
+    try {
+      const handle = await fs.promises.open(target, "wx");
+      await handle.close();
+      return target;
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") continue;
+      throw error;
+    }
+  }
 }
 
 function fileProgress(size: number, downloaded: number): number {
@@ -144,6 +188,19 @@ export interface AddDirectOptions {
   /** Expected hashes from a plugin result; verified after the transfer. */
   checksums?: ChecksumSpec[] | null;
   postActions?: DownloadRecord["postActions"];
+}
+
+export interface ImportCompletedFileOptions {
+  captureId: string;
+  tempPath: string;
+  filename: string;
+  destinationDirectory: string;
+  sourceUrl: string;
+  gameId: string | null;
+  gamePoster?: string | null;
+  sourceName: string;
+  autoExtract: boolean;
+  referer?: string | null;
 }
 
 export interface AddDebridOptions {
@@ -1369,6 +1426,148 @@ export class DownloadManager {
     this.insert(record);
     await this.requestStart(record.id);
     return this.record(record.id) ?? record;
+  }
+
+  async importCompletedFile(
+    options: ImportCompletedFileOptions,
+  ): Promise<DownloadRecord> {
+    const captureId = options.captureId.trim();
+    if (!captureId) throw new Error("A capture ID is required to import a download.");
+    if (this.records.has(this.resolveId(captureId))) {
+      throw new Error(`A download already exists for capture ${captureId}.`);
+    }
+
+    const stagingDirectory = path.resolve(
+      app.getPath("temp"),
+      RESOLVER_STAGING_DIRECTORY,
+    );
+    const requestedTempPath = options.tempPath.trim();
+    if (!requestedTempPath) throw new Error("The resolver staging file path is missing.");
+    const lexicalTempPath = path.resolve(requestedTempPath);
+    if (!isPathInside(stagingDirectory, lexicalTempPath)) {
+      throw new Error("The resolver staging file is outside the allowed staging directory.");
+    }
+
+    let tempPath: string;
+    let realStagingDirectory: string;
+    let realTempPath: string;
+    try {
+      [realStagingDirectory, realTempPath] = await Promise.all([
+        fs.promises.realpath(stagingDirectory),
+        fs.promises.realpath(lexicalTempPath),
+      ]);
+    } catch {
+      throw new Error("The resolver staging file does not exist or cannot be accessed.");
+    }
+    if (!isPathInside(realStagingDirectory, realTempPath)) {
+      throw new Error("The resolver staging file is outside the allowed staging directory.");
+    }
+    tempPath = realTempPath;
+    const sourceStats = await fs.promises.stat(tempPath);
+    if (!sourceStats.isFile()) {
+      throw new Error("The resolver staging path is not a file.");
+    }
+    const size = sourceStats.size;
+
+    const requestedDestination = options.destinationDirectory.trim();
+    if (!requestedDestination) {
+      throw new Error("No download folder selected. Please pick a folder before importing.");
+    }
+    const destinationDirectory = path.resolve(requestedDestination);
+    await fs.promises.mkdir(destinationDirectory, { recursive: true });
+    const realDestinationDirectory = await fs.promises.realpath(destinationDirectory);
+    const destinationStats = await fs.promises.stat(realDestinationDirectory);
+    if (!destinationStats.isDirectory()) {
+      throw new Error("The selected import destination is not a folder.");
+    }
+    const filename = sanitizeFilename(path.basename(options.filename) || "download");
+    const savePath = await reserveImportDestination(realDestinationDirectory, filename);
+
+    const record: DownloadRecord = {
+      id: captureId,
+      kind: "direct",
+      name: filename,
+      sourceUri: options.sourceUrl,
+      savePath,
+      downloaded: 0,
+      totalSize: size,
+      progress: 0,
+      downloadSpeed: 0,
+      uploadSpeed: 0,
+      peers: 0,
+      seeds: 0,
+      status: { kind: "downloading" },
+      gameId: options.gameId ?? null,
+      gamePoster: options.gamePoster ?? undefined,
+      sourceName: options.sourceName,
+      addedAt: unixNow(),
+      files: [{ name: filename, size, downloaded: 0, progress: 0, selected: true }],
+      autoExtract: options.autoExtract ?? false,
+      extracted: false,
+      referer: options.referer ?? undefined,
+      priority: 0,
+      uploaded: 0,
+    };
+
+    let importedSize = size;
+    try {
+      this.insert(record);
+      try {
+        await fs.promises.rename(tempPath, savePath);
+      } catch (error) {
+        if (errorCode(error) !== "EXDEV") throw error;
+        await ensureDiskSpace(realDestinationDirectory, size);
+        let copied = 0;
+        const updateProgress = (bytes: number): void => {
+          record.downloaded = bytes;
+          record.progress = fileProgress(size, bytes);
+          const file = record.files[0];
+          if (file) {
+            file.downloaded = bytes;
+            file.progress = fileProgress(size, bytes);
+          }
+          this.markDirty();
+          this.emitProgress();
+        };
+        const counter = new Transform({
+          transform: (chunk: Buffer, _encoding, callback) => {
+            copied += chunk.length;
+            updateProgress(copied);
+            callback(null, chunk);
+          },
+        });
+        await pipeline(
+          fs.createReadStream(tempPath),
+          counter,
+          fs.createWriteStream(savePath, { flags: "w" }),
+        );
+        importedSize = copied;
+        updateProgress(copied);
+        this.emitProgress(true);
+        try {
+          await fs.promises.unlink(tempPath);
+        } catch (error) {
+          console.warn(
+            "[downloads] imported a resolver file but could not remove its staging copy:",
+            error,
+          );
+        }
+      }
+    } catch (error) {
+      await fs.promises.unlink(savePath).catch((cleanupError: unknown) => {
+        console.warn("[downloads] could not remove a failed import destination:", cleanupError);
+      });
+      this.records.delete(record.id);
+      this.samples.delete(record.id);
+      forgetFileRevision(this.fileRevisions, record.id);
+      this.markDirty();
+      this.persistNow();
+      this.emitProgress(true);
+      throw error;
+    }
+
+    this.finishTransfer(record, importedSize, importedSize);
+    return record;
   }
 
   async createDebrid(options: AddDebridOptions): Promise<DownloadRecord> {

@@ -15,6 +15,10 @@ export function preloadPath(): string {
   return path.join(__dirname, "../preload/index.cjs");
 }
 
+export function resolverPreloadPath(): string {
+  return path.join(__dirname, "../preload/resolver.cjs");
+}
+
 export function rendererIndexPath(): string {
   return path.join(__dirname, "../renderer/index.html");
 }

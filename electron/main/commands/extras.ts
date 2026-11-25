@@ -10,7 +10,7 @@
  */
 import { shell } from "electron";
 
-import { registerCommands, type CommandHandler } from "../ipc";
+import { registerCommands, registerTypedCommand, type CommandHandler } from "../ipc";
 import {
   fetchCrackwatchStatus,
   fetchCrackwatchStatusBatch,
@@ -26,7 +26,17 @@ import {
 } from "../features/extras/steamPage";
 import { getCollectionGames, getGameRelations } from "../features/extras/igdbRelations";
 import { readTextFile, saveTextFile } from "../features/extras/textFiles";
-import { openDownloadResolver } from "../features/extras/resolver";
+import {
+  closeResolver,
+  confirmResolverCapture,
+  dismissResolverCapture,
+  getResolverState,
+  navigateResolver,
+  openDownloadResolver,
+  registerResolverLink,
+  retryResolverCapture,
+  setResolverSavePath,
+} from "../features/extras/resolver";
 import { overlayDetectGame } from "../features/extras/overlayDetect";
 
 function text(args: Record<string, unknown>, key: string, fallback = ""): string {
@@ -86,6 +96,7 @@ export const extrasCommands: Record<string, CommandHandler> = {
       url: args.url,
       gameName: args.gameName,
       gameId: args.gameId,
+      gamePoster: args.gamePoster,
       savePath: args.savePath,
       autoExtract: args.autoExtract,
       sourceName: args.sourceName,
@@ -97,4 +108,31 @@ export const extrasCommands: Record<string, CommandHandler> = {
 
 export function registerExtrasCommands(): void {
   registerCommands(extrasCommands, { override: true });
+
+  registerTypedCommand("resolver_get_state", (_args, ctx) =>
+    getResolverState(ctx.window), { override: true });
+  registerTypedCommand("resolver_navigate", async (args, ctx) => {
+    await navigateResolver(ctx.window, args.url);
+    return null;
+  }, { override: true });
+  registerTypedCommand("resolver_set_save_path", (args, ctx) =>
+    setResolverSavePath(ctx.window, args.path), { override: true });
+  registerTypedCommand("resolver_register_link", (args, ctx) =>
+    registerResolverLink(ctx.window, args.url, args.filename), { override: true });
+  registerTypedCommand("resolver_confirm_capture", async (args, ctx) => {
+    await confirmResolverCapture(ctx.window, args.captureId);
+    return null;
+  }, { override: true });
+  registerTypedCommand("resolver_dismiss_capture", (args, ctx) => {
+    dismissResolverCapture(ctx.window, args.captureId);
+    return null;
+  }, { override: true });
+  registerTypedCommand("resolver_retry_capture", (args, ctx) => {
+    retryResolverCapture(ctx.window, args.captureId);
+    return null;
+  }, { override: true });
+  registerTypedCommand("resolver_close", (_args, ctx) => {
+    closeResolver(ctx.window);
+    return null;
+  }, { override: true });
 }

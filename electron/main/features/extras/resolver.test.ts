@@ -1,5 +1,6 @@
+import type { BrowserWindow } from "electron";
 import fs from "node:fs";
-import type { EventEmitter as NodeEventEmitter } from "node:events";
+import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,32 +8,59 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   windows: [] as unknown[],
   createTorrent: vi.fn(),
-  createDirect: vi.fn(),
+  importCompletedFile: vi.fn(),
   emit: vi.fn(),
-  tempDir: "",
-  downloadsDir: "C:\\Downloads",
+  emitTo: vi.fn(),
+  showOpenDialog: vi.fn(),
+  tempRoot: "",
+  downloadsDir: "",
 }));
 
 vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
-  class FakeSession extends EventEmitter {
-    fetch = vi.fn();
-  }
+
+  class FakeSession extends EventEmitter {}
 
   class FakeWebContents extends EventEmitter {
     session = new FakeSession();
+    title = "Test page";
+    loading = false;
+    windowOpenHandler: ((details: { url: string }) => { action: string }) | null = null;
     setUserAgent = vi.fn();
-    setWindowOpenHandler = vi.fn();
-    loadURL = vi.fn(async () => undefined);
+    setWindowOpenHandler = vi.fn((handler) => {
+      this.windowOpenHandler = handler;
+    });
+    canGoBack = vi.fn(() => false);
+    canGoForward = vi.fn(() => false);
+    isLoading = vi.fn(() => this.loading);
+    getTitle = vi.fn(() => this.title);
+    downloadURL = vi.fn();
+    loadURL = vi.fn(async (url: string) => {
+      this.loading = true;
+      this.emit("did-start-loading");
+      this.title = url;
+      this.emit("did-navigate", {}, url);
+      this.loading = false;
+      this.emit("did-stop-loading");
+    });
   }
 
   class FakeBrowserWindow extends EventEmitter {
+    static nextId = 1;
+    id = FakeBrowserWindow.nextId++;
     webContents = new FakeWebContents();
-    isDestroyed = vi.fn(() => false);
+    destroyed = false;
+    isDestroyed = vi.fn(() => this.destroyed);
     focus = vi.fn();
     show = vi.fn();
-    loadURL = vi.fn(async () => undefined);
-    destroy = vi.fn(() => this.emit("closed"));
+    loadURL = vi.fn(async (url: string) => {
+      await this.webContents.loadURL(url);
+    });
+    destroy = vi.fn(() => {
+      this.destroyed = true;
+      this.emit("closed");
+    });
+    close = vi.fn(() => this.destroy());
 
     constructor() {
       super();
@@ -43,31 +71,46 @@ vi.mock("electron", async () => {
   return {
     app: {
       getPath: (name: string) =>
-        name === "temp" ? h.tempDir : h.downloadsDir,
+        name === "temp" ? h.tempRoot : h.downloadsDir,
     },
     BrowserWindow: FakeBrowserWindow,
+    dialog: { showOpenDialog: h.showOpenDialog },
+    Menu: {
+      buildFromTemplate: vi.fn(() => ({ popup: vi.fn() })),
+    },
   };
 });
 
 vi.mock("../../ipc", () => ({
   emit: h.emit,
+  emitTo: h.emitTo,
   setWindowLabel: vi.fn(),
 }));
 
 vi.mock("../downloads/manager", () => ({
   getDownloadManager: () => ({
     createTorrent: h.createTorrent,
-    createDirect: h.createDirect,
+    importCompletedFile: h.importCompletedFile,
   }),
 }));
 
-import { openDownloadResolver } from "./resolver";
+import {
+  confirmResolverCapture,
+  dismissResolverCapture,
+  getResolverState,
+  openDownloadResolver,
+  registerResolverLink,
+  setResolverSavePath,
+} from "./resolver";
 
-type FakeWindow = NodeEventEmitter & {
-  webContents: NodeEventEmitter & {
-    session: NodeEventEmitter & { fetch: ReturnType<typeof vi.fn> };
-    setUserAgent: ReturnType<typeof vi.fn>;
-    setWindowOpenHandler: ReturnType<typeof vi.fn>;
+type FakeWindow = BrowserWindow & EventEmitter & {
+  id: number;
+  webContents: EventEmitter & {
+    session: EventEmitter;
+    title: string;
+    loading: boolean;
+    windowOpenHandler: ((details: { url: string }) => { action: string }) | null;
+    downloadURL: ReturnType<typeof vi.fn>;
     loadURL: ReturnType<typeof vi.fn>;
   };
   isDestroyed: ReturnType<typeof vi.fn>;
@@ -75,127 +118,228 @@ type FakeWindow = NodeEventEmitter & {
   show: ReturnType<typeof vi.fn>;
   loadURL: ReturnType<typeof vi.fn>;
   destroy: () => void;
+  close: () => void;
 };
+
+class FakeDownloadItem extends EventEmitter {
+  savePath = "";
+  constructor(
+    private readonly url: string,
+    private readonly filename: string,
+    private readonly mimeType = "application/zip",
+    private totalBytes = 100,
+    private receivedBytes = 0,
+  ) {
+    super();
+  }
+  getURL() { return this.url; }
+  getFilename() { return this.filename; }
+  getMimeType() { return this.mimeType; }
+  getTotalBytes() { return this.totalBytes; }
+  getReceivedBytes() { return this.receivedBytes; }
+  getSavePath() { return this.savePath; }
+  setSavePath(value: string) { this.savePath = value; }
+  canResume() { return true; }
+}
 
 function latestWindow(): FakeWindow {
   return h.windows[h.windows.length - 1] as FakeWindow;
 }
 
-const torrentBytes = Buffer.from(
-  "d4:infod4:name4:test12:piece lengthi1e6:pieces0:ee",
-);
-
 async function waitForCall(mock: ReturnType<typeof vi.fn>): Promise<void> {
   const deadline = Date.now() + 2_000;
   while (mock.mock.calls.length === 0) {
-    if (Date.now() >= deadline) throw new Error("resolver did not queue a download");
+    if (Date.now() >= deadline) throw new Error("resolver did not complete the action");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
 
-describe("download resolver handoff", () => {
+async function waitUntil(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error("resolver state did not settle");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+async function open(url = "https://example.com/download") {
+  return openDownloadResolver({
+    url,
+    gameName: "Test Game",
+    gameId: "game-1",
+    savePath: h.downloadsDir,
+    autoExtract: false,
+    sourceName: "GameIndex Browser",
+  });
+}
+
+describe("GameIndex Browser capture", () => {
   beforeEach(() => {
     h.windows.length = 0;
-    h.createTorrent.mockReset().mockResolvedValue({ id: "torrent" });
-    h.createDirect.mockReset().mockResolvedValue({ id: "direct" });
+    h.createTorrent.mockReset().mockResolvedValue({
+      id: "torrent-list",
+      totalSize: 1000,
+      files: [{ name: "game.bin", size: 1000 }],
+    });
+    h.importCompletedFile.mockReset().mockResolvedValue({ id: "imported-file" });
     h.emit.mockReset();
-    h.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "gi-resolver-"));
+    h.emitTo.mockReset();
+    h.showOpenDialog.mockReset();
+    h.tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "gi-resolver-"));
+    h.downloadsDir = path.join(h.tempRoot, "downloads");
+    fs.mkdirSync(h.downloadsDir);
   });
 
   afterEach(() => {
-    h.windows.forEach((window) => (window as FakeWindow).destroy());
-    fs.rmSync(h.tempDir, { recursive: true, force: true });
+    h.windows.forEach((window) => (window as FakeWindow).close());
+    fs.rmSync(h.tempRoot, { recursive: true, force: true });
   });
 
-  it("captures a gated .torrent through the resolver session and queues a torrent", async () => {
-    await openDownloadResolver({
-      url: "https://freetp.org/getfile-874",
-      gameName: "Portal 2",
-      gameId: "game-1",
-      savePath: h.downloadsDir,
-      autoExtract: true,
-      sourceName: "FreeTP",
-    });
+  it("stages a native download and imports it only after confirmation", async () => {
+    await open();
     const window = latestWindow();
-    const pageUrl = "https://freetp.org/po-seti/portal-2.html";
-    window.webContents.emit("did-navigate", {}, pageUrl);
-    window.webContents.session.fetch.mockResolvedValue(
-      new Response(torrentBytes, { status: 200 }),
+    const item = new FakeDownloadItem(
+      "https://example.com/files/Game.zip",
+      "Game.zip",
     );
-    const preventDefault = vi.fn();
-    window.webContents.session.emit(
-      "will-download",
-      { preventDefault },
-      {
-        getURL: () => "https://freetp.org/index.php?do=download&id=874&area=",
-        getFilename: () => "Portal_2.torrent",
-      },
+    window.webContents.session.emit("will-download", {}, item);
+
+    expect(item.savePath).toContain(path.join("gameindex-resolver"));
+    expect(getResolverState(window)?.captures[0]).toMatchObject({
+      filename: "Game.zip",
+      kind: "file",
+      state: "staging",
+    });
+    expect(h.importCompletedFile).not.toHaveBeenCalled();
+
+    fs.writeFileSync(item.savePath, "game-data");
+    item.emit("done", {}, "completed");
+    const completed = getResolverState(window)!.captures[0];
+    expect(completed.state).toBe("completed");
+
+    await confirmResolverCapture(window, completed.id);
+
+    expect(h.importCompletedFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        captureId: completed.id,
+        filename: "Game.zip",
+        destinationDirectory: h.downloadsDir,
+        sourceUrl: "https://example.com/files/Game.zip",
+      }),
     );
+    expect(getResolverState(window)?.captures[0].state).toBe("imported");
+  });
+
+  it("starts an available file only when confirmed, then auto-imports on completion", async () => {
+    await open();
+    const window = latestWindow();
+    const capture = registerResolverLink(
+      window,
+      "https://example.com/files/Game.7z",
+      "Game.7z",
+    )!;
+    expect(capture.state).toBe("available");
+
+    await confirmResolverCapture(window, capture.id);
+    expect(window.webContents.downloadURL).toHaveBeenCalledWith(
+      "https://example.com/files/Game.7z",
+    );
+
+    const item = new FakeDownloadItem(
+      "https://example.com/files/Game.7z",
+      "Game.7z",
+      "application/x-7z-compressed",
+    );
+    window.webContents.session.emit("will-download", {}, item);
+    fs.writeFileSync(item.savePath, "archive-data");
+    item.emit("done", {}, "completed");
+
+    await waitForCall(h.importCompletedFile);
+    await waitUntil(() => getResolverState(window)?.captures[0].state === "imported");
+    expect(getResolverState(window)?.captures[0].state).toBe("imported");
+  });
+
+  it("downloads an available torrent URL through the browser before handing it off", async () => {
+    await open();
+    const window = latestWindow();
+    const capture = registerResolverLink(
+      window,
+      "https://example.com/Game.torrent",
+      "Game.torrent",
+    )!;
+
+    await confirmResolverCapture(window, capture.id);
+    expect(window.webContents.downloadURL).toHaveBeenCalledWith(
+      "https://example.com/Game.torrent",
+    );
+
+    const item = new FakeDownloadItem(
+      "https://example.com/Game.torrent",
+      "Game.torrent",
+      "application/x-bittorrent",
+    );
+    window.webContents.session.emit("will-download", {}, item);
+    fs.writeFileSync(item.savePath, "torrent-data");
+    item.emit("done", {}, "completed");
 
     await waitForCall(h.createTorrent);
-
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(window.webContents.session.fetch).toHaveBeenCalledWith(
-      "https://freetp.org/index.php?do=download&id=874&area=",
-      expect.objectContaining({ headers: { referer: pageUrl } }),
-    );
-    const source = h.createTorrent.mock.calls[0][0].magnetUri as string;
-    expect(source).toMatch(/gameindex-resolver.*\.torrent$/);
-    expect(await fs.promises.readFile(source)).toEqual(torrentBytes);
     expect(h.createTorrent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        savePath: h.downloadsDir,
-        gameId: "game-1",
-        sourceName: "FreeTP",
-      }),
+      expect.objectContaining({ magnetUri: item.savePath, listOnly: true }),
     );
-    expect(h.createDirect).not.toHaveBeenCalled();
   });
 
-  it("keeps captured direct filenames instead of using the folder name", async () => {
-    await openDownloadResolver({
-      url: "https://example.com/download",
-      gameName: "Game",
-      gameId: null,
-      savePath: h.downloadsDir,
-      autoExtract: false,
-      sourceName: "Source",
-    });
-    const window = latestWindow();
-    window.webContents.emit(
-      "will-navigate",
-      { preventDefault: vi.fn() },
-      "https://example.com/files/Game.zip",
-    );
-
-    await waitForCall(h.createDirect);
-
-    expect(h.createDirect).toHaveBeenCalledWith(
-      expect.objectContaining({
-        savePath: path.join(h.downloadsDir, "Game.zip"),
-      }),
-    );
-    expect(h.createTorrent).not.toHaveBeenCalled();
-  });
-
-  it("queues magnets directly as torrents", async () => {
-    await openDownloadResolver({
-      url: "https://example.com/download",
-      gameName: "Game",
-      gameId: null,
-      savePath: h.downloadsDir,
-      autoExtract: false,
-      sourceName: "Source",
-    });
+  it("turns popup magnets into torrent file-selection handoffs", async () => {
+    await open();
     const window = latestWindow();
     const magnet = "magnet:?xt=urn:btih:" + "a".repeat(40);
-    window.webContents.emit("will-navigate", { preventDefault: vi.fn() }, magnet);
+    const result = window.webContents.windowOpenHandler!({ url: magnet });
 
+    expect(result.action).toBe("deny");
     await waitForCall(h.createTorrent);
-
     expect(h.createTorrent).toHaveBeenCalledWith(
-      expect.objectContaining({ magnetUri: magnet }),
+      expect.objectContaining({ magnetUri: magnet, listOnly: true }),
     );
-    expect(h.createDirect).not.toHaveBeenCalled();
+    expect(h.emit).toHaveBeenCalledWith(
+      "resolver-torrent-selection-requested",
+      expect.objectContaining({
+        sourceUri: magnet,
+        files: [{ name: "game.bin", size: 1000 }],
+      }),
+    );
+  });
+
+  it("changes the session folder and dismisses captures", async () => {
+    await open();
+    const window = latestWindow();
+    const nextFolder = path.join(h.tempRoot, "another-folder");
+    fs.mkdirSync(nextFolder);
+
+    await setResolverSavePath(window, nextFolder);
+    expect(getResolverState(window)?.savePath).toBe(nextFolder);
+
+    const capture = registerResolverLink(
+      window,
+      "https://example.com/files/tool.exe",
+      "tool.exe",
+    )!;
+    dismissResolverCapture(window, capture.id);
+    expect(getResolverState(window)?.captures).toEqual([]);
+  });
+
+  it("cleans staging files when the browser closes", async () => {
+    await open();
+    const window = latestWindow();
+    const item = new FakeDownloadItem(
+      "https://example.com/files/Game.zip",
+      "Game.zip",
+    );
+    window.webContents.session.emit("will-download", {}, item);
+    fs.writeFileSync(item.savePath, "partial");
+
+    window.close();
+
+    await waitUntil(() => getResolverState(window) === null && !fs.existsSync(item.savePath));
+    expect(fs.existsSync(item.savePath)).toBe(false);
+    expect(getResolverState(window)).toBeNull();
   });
 });

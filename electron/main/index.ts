@@ -127,6 +127,15 @@ app.on("web-contents-created", (_event, contents) => {
   if (contents.getType() !== "window") return;
   // Login windows install their own provider-scoped navigation policy.
   if (isAuthWindowCreationInProgress() || isAuthWindowContents(contents)) return;
+  // The GameIndex Browser is intentionally a free-navigation surface.
+  if (
+    contents
+      .session
+      .getPreloadScripts()
+      .some((script) => script.filePath.replace(/\\/g, "/").endsWith("/preload/resolver.cjs"))
+  ) {
+    return;
+  }
 
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);

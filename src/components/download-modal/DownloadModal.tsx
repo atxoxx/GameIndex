@@ -67,6 +67,7 @@ import { downloadFolderFor, sanitizeFileName } from "./pathUtils";
 import { useRowCacheChecks } from "./useRowCacheChecks";
 import { cacheCapableProvider } from "./cacheCheck";
 import type { DownloadSearchResult, SearchProgressEvent } from "../../types/plugins";
+import type { ResolverTorrentSelectionRequest } from "../../../shared/resolver";
 import { OwnershipBanner } from "./OwnershipBanner";
 import { ConfidenceWarning } from "./ConfidenceWarning";
 import { DownloadHeader } from "./DownloadHeader";
@@ -226,6 +227,7 @@ export default function DownloadModal({
   });
   const [useDebrid, setUseDebrid] = useState(false);
   const [tempTorrentId, setTempTorrentId] = useState<string | null>(null);
+  const [browserTorrentId, setBrowserTorrentId] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
   const [fetchedFiles, setFetchedFiles] = useState<{ name: string; size: number }[] | null>(null);
   const [fetchMode, setFetchMode] = useState<"debrid" | "p2p" | null>(null);
@@ -537,6 +539,7 @@ export default function DownloadModal({
   }, [selectedMatch]);
 
   useEffect(() => {
+    if (browserTorrentId) return;
     if (sortedMatches.length > 0) {
       if (!selectedId || !sortedMatches.some((m) => m.id === selectedId)) {
         setSelectedId(sortedMatches[0].id);
@@ -544,7 +547,7 @@ export default function DownloadModal({
     } else {
       setSelectedId(null);
     }
-  }, [sortedMatches, selectedId]);
+  }, [sortedMatches, selectedId, browserTorrentId]);
 
   const handleClearFilters = useCallback(() => {
     applyFilters({ ...DEFAULT_FILTERS, sortBy });
@@ -685,6 +688,7 @@ export default function DownloadModal({
     setOwnership(null);
     setMatches([]);
     setSelectedId(null);
+    setBrowserTorrentId(null);
     setSearchProgress(null);
 
     // Several sources can hang; a terminal frame is promised, but this cap
@@ -900,6 +904,7 @@ export default function DownloadModal({
             url: urlToOpen,
             gameName,
             gameId: gameId ?? null,
+            gamePoster: gamePoster ?? null,
             savePath: savePath ?? null,
             autoExtract,
             sourceName: selectedMatch?.sourceName || "Browser Resolver",
@@ -981,6 +986,69 @@ export default function DownloadModal({
       void unlistenEnded.then((fn) => fn());
     };
   }, [t, showToast]);
+
+  useEffect(() => {
+    if (!resolverSession) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void listen<ResolverTorrentSelectionRequest>(
+      "resolver-torrent-selection-requested",
+      (event) => {
+        if (disposed || event.payload.sessionId !== resolverSession.sessionId) return;
+        const payload = event.payload;
+        const id = `resolver:${payload.captureId}`;
+        const sourceUri = payload.sourceUri;
+        const match: DisplayMatch = {
+          id,
+          sourceName: payload.sourceName,
+          sourceId: "gameindex-browser",
+          pluginId: "gameindex-browser",
+          title: payload.title,
+          matchTitle: payload.title,
+          fileSize: payload.fileSize,
+          uris: [sourceUri],
+          magnet: sourceUri.startsWith("magnet:") ? sourceUri : null,
+          torrentUrl: sourceUri.toLowerCase().endsWith(".torrent")
+            ? sourceUri
+            : undefined,
+          uploadDate: null,
+          matchScore: 1,
+          isNew: false,
+          provider: "plugin",
+          platformCategory: "pc",
+          detailUrl: undefined,
+          referer: payload.referer ?? undefined,
+          fileList: payload.files,
+          recommended: true,
+        };
+        setMatches((previous) => [
+          match,
+          ...previous.filter((candidate) => candidate.id !== id),
+        ]);
+        setBrowserTorrentId(id);
+        setSelectedId(id);
+        setSelectedMirrorIndex(0);
+        setSavePath(payload.savePath);
+        setCreateSubfolder(false);
+        setAutoExtract(payload.autoExtract);
+        setChooseFiles(true);
+        setTempTorrentId(payload.downloadId);
+        tempIdReusesExistingRef.current = false;
+        setFetchedFiles(payload.files);
+        setSelectedFiles(new Set(payload.files.map((_, index) => index)));
+        setFetchMode("p2p");
+        setError(null);
+        setStep("file_selection");
+      },
+    ).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [resolverSession]);
 
   const handleCloseResolver = useCallback(async () => {
     if (!resolverSession) return;

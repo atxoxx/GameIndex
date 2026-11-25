@@ -70,7 +70,10 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "out/preload",
       rollupOptions: {
-        input: { index: entry("electron/preload/index.ts") },
+        input: {
+          index: entry("electron/preload/index.ts"),
+          resolver: entry("electron/preload/resolver.ts"),
+        },
         output: { format: "cjs", entryFileNames: "[name].cjs" },
       },
     },

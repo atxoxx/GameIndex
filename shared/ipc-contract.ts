@@ -19,6 +19,10 @@ import type { GameNote } from "../src/types/gameNote";
 import type { PortsCatalog } from "../src/types/port";
 import type { SavesSettings, SavesSummary } from "../src/types/saves";
 import type { Shelf } from "../src/types/shelf";
+import type {
+  ResolverBrowserState,
+  ResolverCaptureView,
+} from "./resolver";
 
 /** The shape every entry in {@link CommandMap} must have. */
 export interface CommandSpec<Args = unknown, Result = unknown> {
@@ -105,6 +109,19 @@ export interface CommandMap {
   // over IPC for in-memory signing; it is never persisted by the renderer).
   get_friends_nostr_privkey: CommandSpec<undefined, NostrPrivkeyLoadResult>;
   set_friends_nostr_privkey: CommandSpec<{ hex: string }, NostrPrivkeySaveResult>;
+
+  // GameIndex Browser resolver chrome and capture tray.
+  resolver_get_state: CommandSpec<undefined, ResolverBrowserState | null>;
+  resolver_navigate: CommandSpec<{ url: string }, null>;
+  resolver_set_save_path: CommandSpec<{ path?: string }, string>;
+  resolver_register_link: CommandSpec<
+    { url: string; filename?: string },
+    ResolverCaptureView | null
+  >;
+  resolver_confirm_capture: CommandSpec<{ captureId: string }, null>;
+  resolver_dismiss_capture: CommandSpec<{ captureId: string }, null>;
+  resolver_retry_capture: CommandSpec<{ captureId: string }, null>;
+  resolver_close: CommandSpec<undefined, null>;
 }
 
 /** Every command name covered by the typed contract. */
