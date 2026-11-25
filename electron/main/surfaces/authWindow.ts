@@ -65,6 +65,9 @@ export interface AuthWindowResult {
 }
 
 export const AUTH_USER_AGENT = cleanChromeUserAgent();
+// Native BrowserWindow chrome cannot read renderer CSS variables.
+// eslint-disable-next-line gameindex/no-hardcoded-colors
+const AUTH_BACKGROUND_COLOR = "#111114";
 
 const active = new Map<string, BrowserWindow>();
 const authContents = new WeakSet<Electron.WebContents>();
@@ -86,6 +89,31 @@ export function cleanChromeUserAgent(): string {
   // UA construction lives in lib/http.ts; the platform/major are dynamic here
   // so Client Hints still match the real Chromium version (Turnstile).
   return chromeUserAgent(platform, major);
+}
+
+/** Configure the narrow session policy shared by login and resolver windows. */
+export function configureChallengeSession(
+  ses: Electron.Session,
+  requestedUserAgent?: string,
+): string {
+  const userAgent = requestedUserAgent ?? cleanChromeUserAgent();
+  ses.setUserAgent(userAgent, "en-US,en");
+  // Cloudflare Turnstile's challenge iframe can request storage access in a
+  // partitioned third-party context; denying it makes the widget fail with
+  // "captcha invalid" after the user solves it. Everything sensitive stays
+  // denied.
+  const allowedPermissions = new Set([
+    "storage-access",
+    "top-level-storage-access",
+    "clipboard-sanitized-write",
+  ]);
+  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(allowedPermissions.has(permission));
+  });
+  ses.setPermissionCheckHandler((_webContents, permission) =>
+    allowedPermissions.has(permission),
+  );
+  return userAgent;
 }
 
 /** True for windows that install their own navigation policy. */
@@ -145,23 +173,7 @@ export async function openAuthWindow(options: AuthWindowOptions): Promise<AuthWi
     await ses.clearStorageData().catch(() => undefined);
     await ses.clearCache().catch(() => undefined);
   }
-  const userAgent = options.userAgent ?? cleanChromeUserAgent();
-  ses.setUserAgent(userAgent, "en-US,en");
-  // Cloudflare Turnstile's challenge iframe can request storage access in a
-  // partitioned third-party context; denying it makes the widget fail with
-  // "captcha invalid" after the user solves it. Everything sensitive stays
-  // denied.
-  const allowedPermissions = new Set([
-    "storage-access",
-    "top-level-storage-access",
-    "clipboard-sanitized-write",
-  ]);
-  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(allowedPermissions.has(permission));
-  });
-  ses.setPermissionCheckHandler((_webContents, permission) =>
-    allowedPermissions.has(permission),
-  );
+  const userAgent = configureChallengeSession(ses, options.userAgent);
 
   const win = (() => {
     creatingAuthWindow += 1;
@@ -173,7 +185,7 @@ export async function openAuthWindow(options: AuthWindowOptions): Promise<AuthWi
         show: true,
         resizable: true,
         autoHideMenuBar: true,
-        backgroundColor: "#111114",
+        backgroundColor: AUTH_BACKGROUND_COLOR,
         webPreferences: {
           partition,
           sandbox: true,

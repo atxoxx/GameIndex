@@ -12,13 +12,14 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  session as electronSession,
   type DownloadItem,
 } from "electron";
 
 import { emit, emitTo, setWindowLabel } from "../../ipc";
-import { DEFAULT_USER_AGENT } from "../../lib/http";
-import { getDownloadManager } from "../downloads/manager";
 import { resolverPreloadPath } from "../../surfaces/renderer";
+import { configureChallengeSession } from "../../surfaces/authWindow";
+import { getDownloadManager } from "../downloads/manager";
 import {
   DEFAULT_MAX_CAPTURES,
   boundCaptureList,
@@ -494,6 +495,9 @@ export async function openDownloadResolver(args: {
   const sessionId = newId("resolver");
   const tempDir = path.join(app.getPath("temp"), "gameindex-resolver", sessionId);
   await fs.promises.mkdir(tempDir, { recursive: true });
+  const partition = "persist:download-resolver";
+  const browserSession = electronSession.fromPartition(partition, { cache: true });
+  const userAgent = configureChallengeSession(browserSession);
 
   const window = new BrowserWindow({
     title: `GameIndex Browser — ${gameName}`,
@@ -501,16 +505,19 @@ export async function openDownloadResolver(args: {
     height: 780,
     center: true,
     resizable: true,
-    show: false,
+    show: true,
     titleBarStyle: "hidden",
     backgroundColor: RESOLVER_BACKGROUND_COLOR,
     webPreferences: {
-      partition: "persist:download-resolver",
+      partition,
       preload: resolverPreloadPath(),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: false,
       webSecurity: true,
+      spellcheck: false,
+      devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
     },
   });
   setWindowLabel(window, `download-resolver:${sessionId}`);
@@ -531,7 +538,7 @@ export async function openDownloadResolver(args: {
   sessions.set(sessionId, session);
   sessionsByWindow.set(window.id, session);
 
-  window.webContents.setUserAgent(DEFAULT_USER_AGENT);
+  window.webContents.setUserAgent(userAgent);
   installContextMenu(session);
   window.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^magnet:/i.test(target)) {
@@ -563,7 +570,7 @@ export async function openDownloadResolver(args: {
     session.title = title;
     publishState(session);
   });
-  window.webContents.session.on("will-download", (_event, item) => {
+  browserSession.on("will-download", (_event, item) => {
     startNativeDownload(session, item);
   });
 
@@ -571,16 +578,18 @@ export async function openDownloadResolver(args: {
     void cleanupSession(session);
   });
 
-  try {
-    await window.loadURL(url);
-    window.show();
-    publishState(session);
-  } catch (error) {
-    window.destroy();
-    throw new Error(
-      `Could not open the browser — ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  // Show the window before navigation. Cloudflare interstitials may redirect
+  // or auto-submit, and the original loadURL promise can reject with
+  // ERR_ABORTED while the challenge continues in the webContents.
+  window.show();
+  publishState(session);
+  void window.loadURL(url).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("ERR_ABORTED") || (error as { code?: string })?.code === "ERR_ABORTED") {
+      return;
+    }
+    emitTo(window, "resolver-error", `Could not open the browser — ${message}`);
+  });
 
   return { sessionId, ok: true };
 }

@@ -12,6 +12,9 @@ const h = vi.hoisted(() => ({
   emit: vi.fn(),
   emitTo: vi.fn(),
   showOpenDialog: vi.fn(),
+  browserSession: null as unknown,
+  fromPartition: vi.fn(),
+  nextLoadError: null as Error | null,
   tempRoot: "",
   downloadsDir: "",
 }));
@@ -19,10 +22,8 @@ const h = vi.hoisted(() => ({
 vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
 
-  class FakeSession extends EventEmitter {}
-
   class FakeWebContents extends EventEmitter {
-    session = new FakeSession();
+    session = h.browserSession!;
     title = "Test page";
     loading = false;
     windowOpenHandler: ((details: { url: string }) => { action: string }) | null = null;
@@ -54,6 +55,7 @@ vi.mock("electron", async () => {
     focus = vi.fn();
     show = vi.fn();
     loadURL = vi.fn(async (url: string) => {
+      if (h.nextLoadError) throw h.nextLoadError;
       await this.webContents.loadURL(url);
     });
     destroy = vi.fn(() => {
@@ -74,6 +76,7 @@ vi.mock("electron", async () => {
         name === "temp" ? h.tempRoot : h.downloadsDir,
     },
     BrowserWindow: FakeBrowserWindow,
+    session: { fromPartition: h.fromPartition },
     dialog: { showOpenDialog: h.showOpenDialog },
     Menu: {
       buildFromTemplate: vi.fn(() => ({ popup: vi.fn() })),
@@ -146,6 +149,16 @@ function latestWindow(): FakeWindow {
   return h.windows[h.windows.length - 1] as FakeWindow;
 }
 
+type FakeBrowserSession = EventEmitter & {
+  setUserAgent: ReturnType<typeof vi.fn>;
+  setPermissionRequestHandler: ReturnType<typeof vi.fn>;
+  setPermissionCheckHandler: ReturnType<typeof vi.fn>;
+};
+
+function browserSession(): FakeBrowserSession {
+  return h.browserSession as FakeBrowserSession;
+}
+
 async function waitForCall(mock: ReturnType<typeof vi.fn>): Promise<void> {
   const deadline = Date.now() + 2_000;
   while (mock.mock.calls.length === 0) {
@@ -176,6 +189,13 @@ async function open(url = "https://example.com/download") {
 describe("GameIndex Browser capture", () => {
   beforeEach(() => {
     h.windows.length = 0;
+    h.browserSession = Object.assign(new EventEmitter(), {
+      setUserAgent: vi.fn(),
+      setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
+    });
+    h.fromPartition.mockReset().mockReturnValue(h.browserSession);
+    h.nextLoadError = null;
     h.createTorrent.mockReset().mockResolvedValue({
       id: "torrent-list",
       totalSize: 1000,
@@ -193,6 +213,74 @@ describe("GameIndex Browser capture", () => {
   afterEach(() => {
     h.windows.forEach((window) => (window as FakeWindow).close());
     fs.rmSync(h.tempRoot, { recursive: true, force: true });
+  });
+
+  it("uses the current Chromium user agent for Cloudflare Client Hints", async () => {
+    await open();
+
+    expect(h.fromPartition).toHaveBeenCalledWith("persist:download-resolver", {
+      cache: true,
+    });
+    const major = (process.versions.chrome ?? "140").split(".")[0];
+    expect(browserSession().setUserAgent).toHaveBeenCalledWith(
+      expect.stringContaining(`Chrome/${major}.0.0.0`),
+      "en-US,en",
+    );
+    expect(browserSession().setUserAgent.mock.calls[0][0]).not.toContain(
+      "GameIndex/",
+    );
+  });
+
+  it("allows only Turnstile storage permissions", async () => {
+    await open();
+    const requestHandler = browserSession().setPermissionRequestHandler.mock.calls[0][0];
+    const checkHandler = browserSession().setPermissionCheckHandler.mock.calls[0][0];
+    const callback = vi.fn();
+
+    requestHandler(null, "storage-access", callback);
+    requestHandler(null, "top-level-storage-access", callback);
+    requestHandler(null, "clipboard-sanitized-write", callback);
+    requestHandler(null, "camera", callback);
+    expect(callback.mock.calls).toEqual([[true], [true], [true], [false]]);
+    expect(checkHandler(null, "storage-access")).toBe(true);
+    expect(checkHandler(null, "geolocation")).toBe(false);
+  });
+
+  it("shows the browser before beginning navigation", async () => {
+    await open();
+    const window = latestWindow();
+
+    expect(window.show.mock.invocationCallOrder[0]).toBeLessThan(
+      window.loadURL.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("keeps the browser alive when a challenge redirect aborts the initial load", async () => {
+    h.nextLoadError = new Error("ERR_ABORTED (-3)");
+    await open();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(latestWindow().isDestroyed()).toBe(false);
+    expect(h.emitTo).not.toHaveBeenCalledWith(
+      expect.anything(),
+      "resolver-error",
+      expect.anything(),
+    );
+  });
+
+  it("reports genuine load failures without destroying the browser", async () => {
+    h.nextLoadError = new Error("ERR_NAME_NOT_RESOLVED");
+    await open();
+    await vi.waitFor(() =>
+      expect(h.emitTo).toHaveBeenCalledWith(
+        latestWindow(),
+        "resolver-error",
+        expect.stringContaining("ERR_NAME_NOT_RESOLVED"),
+      ),
+    );
+
+    expect(latestWindow().isDestroyed()).toBe(false);
   });
 
   it("stages a native download and imports it only after confirmation", async () => {
