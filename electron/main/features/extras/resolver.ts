@@ -77,6 +77,8 @@ interface ResolverSession {
 
 const sessions = new Map<string, ResolverSession>();
 const sessionsByWindow = new Map<number, ResolverSession>();
+const resolverContents = new WeakSet<Electron.WebContents>();
+let creatingResolverWindow = 0;
 // Native BrowserWindow chrome cannot read renderer CSS variables.
 // eslint-disable-next-line gameindex/no-hardcoded-colors
 const RESOLVER_BACKGROUND_COLOR = "#111113";
@@ -87,6 +89,16 @@ function newId(prefix: string): string {
 
 function sessionForWindow(window: BrowserWindow | null): ResolverSession | null {
   return window ? sessionsByWindow.get(window.id) ?? null : null;
+}
+
+/** True while a GameIndex Browser window is being constructed. */
+export function isResolverWindowCreationInProgress(): boolean {
+  return creatingResolverWindow > 0;
+}
+
+/** True for WebContents that install the resolver's own navigation policy. */
+export function isResolverWindowContents(contents: Electron.WebContents): boolean {
+  return resolverContents.has(contents);
 }
 
 function formatBytes(bytes: number | null): string {
@@ -187,7 +199,7 @@ function putCapture(session: ResolverSession, capture: ResolverCapture): Resolve
 }
 
 function registerLink(session: ResolverSession, url: string, filename?: string): ResolverCapture | null {
-  if (!isCapturableUrl(url)) return null;
+  if (!isCapturableUrl(url, filename)) return null;
   const key = normalizeCaptureUrl(url);
   const existing = Array.from(session.captures.values()).find(
     (capture) => normalizeCaptureUrl(capture.url) === key,
@@ -499,27 +511,35 @@ export async function openDownloadResolver(args: {
   const browserSession = electronSession.fromPartition(partition, { cache: true });
   const userAgent = configureChallengeSession(browserSession);
 
-  const window = new BrowserWindow({
-    title: `GameIndex Browser — ${gameName}`,
-    width: 1180,
-    height: 780,
-    center: true,
-    resizable: true,
-    show: true,
-    titleBarStyle: "hidden",
-    backgroundColor: RESOLVER_BACKGROUND_COLOR,
-    webPreferences: {
-      partition,
-      preload: resolverPreloadPath(),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: false,
-      webSecurity: true,
-      spellcheck: false,
-      devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
-    },
-  });
+  const window = (() => {
+    creatingResolverWindow += 1;
+    try {
+      return new BrowserWindow({
+        title: `GameIndex Browser — ${gameName}`,
+        width: 1180,
+        height: 780,
+        center: true,
+        resizable: true,
+        show: true,
+        titleBarStyle: "hidden",
+        backgroundColor: RESOLVER_BACKGROUND_COLOR,
+        webPreferences: {
+          partition,
+          preload: resolverPreloadPath(),
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webviewTag: false,
+          webSecurity: true,
+          spellcheck: false,
+          devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
+        },
+      });
+    } finally {
+      creatingResolverWindow -= 1;
+    }
+  })();
+  resolverContents.add(window.webContents);
   setWindowLabel(window, `download-resolver:${sessionId}`);
   const session: ResolverSession = {
     id: sessionId,
@@ -553,8 +573,23 @@ export async function openDownloadResolver(args: {
     return { action: "deny" };
   });
 
-  window.webContents.on("will-navigate", (_event, target) => {
-    if (/^https?:/i.test(target)) session.lastPageUrl = target;
+  window.webContents.on("will-navigate", (event, target) => {
+    if (/^https?:/i.test(target)) {
+      session.lastPageUrl = target;
+      return;
+    }
+    if (/^magnet:/i.test(target)) {
+      event.preventDefault();
+      const capture = registerLink(session, target);
+      if (capture) void confirmCapture(session, capture.id);
+      return;
+    }
+    // Blob/data navigations can become native downloads; about:blank is inert.
+    if (/^(?:blob:|data:|about:blank$)/i.test(target)) return;
+    event.preventDefault();
+  });
+  window.webContents.on("will-redirect", (details) => {
+    if (!/^https?:/i.test(details.url)) details.preventDefault();
   });
   window.webContents.on("did-navigate", (_event, target) => {
     session.lastPageUrl = target;

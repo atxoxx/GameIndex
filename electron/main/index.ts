@@ -8,15 +8,16 @@
  *   4. backend commands (real implementations, then stubs for the rest)
  *   5. windows (boot splash + main window)
  */
-import { BrowserWindow, app, dialog, shell } from "electron";
+import { BrowserWindow, app, dialog } from "electron";
 import { installAssetProtocol, registerAssetScheme } from "./assetProtocol";
-import { emit, registerCommand, registerIpcHandlers } from "./ipc";
+import { registerCommand, registerIpcHandlers } from "./ipc";
 import { markQuitting } from "./quitState";
 import { createSurfaces, getSurfaces } from "./surfaces";
 import { shutdownTelemetry } from "./features/telemetry";
 import { registerDevProbes } from "./devProbes";
 import { allowMainWindowClose } from "./surfaces/mainWindow";
-import { isAuthWindowContents, isAuthWindowCreationInProgress, cleanChromeUserAgent } from "./surfaces/authWindow";
+import { cleanChromeUserAgent } from "./surfaces/authWindow";
+import { installRendererGuard } from "./rendererGuard";
 import { registerCommandHandlers } from "./commands";
 import { startDiscordPresence } from "./features/discord/presence";
 import { installSmokeTest } from "./smoke";
@@ -124,37 +125,5 @@ app.on("activate", () => {
 // Only top-level app windows are constrained: embedded WebContentsViews must
 // stay free to navigate the web (store pages, news readers, map previews).
 app.on("web-contents-created", (_event, contents) => {
-  if (contents.getType() !== "window") return;
-  // Login windows install their own provider-scoped navigation policy.
-  if (isAuthWindowCreationInProgress() || isAuthWindowContents(contents)) return;
-  // The GameIndex Browser is intentionally a free-navigation surface.
-  if (
-    contents
-      .session
-      .getPreloadScripts()
-      .some((script) => script.filePath.replace(/\\/g, "/").endsWith("/preload/resolver.cjs"))
-  ) {
-    return;
-  }
-
-  contents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) void shell.openExternal(url);
-    return { action: "deny" };
-  });
-
-  contents.on("will-navigate", (event, url) => {
-    const devServer = process.env.ELECTRON_RENDERER_URL;
-    const allowed =
-      url.startsWith("file://") ||
-      url.startsWith("giasset://") ||
-      (devServer ? url.startsWith(devServer) : false);
-    if (allowed) return;
-    event.preventDefault();
-    if (/^https?:/i.test(url)) void shell.openExternal(url);
-  });
-
-  contents.on("render-process-gone", (_e, details) => {
-    console.error("[renderer] process gone:", details.reason);
-    emit("__gi_renderer-gone", details.reason);
-  });
+  installRendererGuard(contents);
 });

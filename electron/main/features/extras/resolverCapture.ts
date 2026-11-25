@@ -480,11 +480,11 @@ export function classifyCapture(
 }
 
 /** True for link discovery; opaque blob/data URLs are native-download only. */
-export function isCapturableUrl(url: string): boolean {
+export function isCapturableUrl(url: string, filename?: string | null): boolean {
   const info = extractCaptureUrlInfo(url);
   if (info.scheme === "magnet:") return true;
   if (info.scheme !== "http:" && info.scheme !== "https:") return false;
-  return classifyCapture(info.url, info.filename).recognized;
+  return classifyCapture(url, filename?.trim() || info.filename).recognized;
 }
 
 /** Canonical URL suitable for dedupe; fragments never identify a new file. */

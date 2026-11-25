@@ -144,6 +144,14 @@ describe("capture classification and URL extraction", () => {
     expect(isCapturableUrl("magnet:?xt=urn:btih:ABC")).toBe(true);
   });
 
+  it("recognizes extensionless download endpoints when a filename is supplied", () => {
+    expect(isCapturableUrl("https://example.com/download?id=123", "Game.zip")).toBe(true);
+    expect(isCapturableUrl("https://example.com/download?id=123", "Game.torrent")).toBe(true);
+    expect(isCapturableUrl("https://example.com/Game.zip", "")).toBe(true);
+    expect(isCapturableUrl("https://example.com/download?id=123", "readme.txt")).toBe(false);
+    expect(isCapturableUrl("file:///C:/Game.zip", "Game.zip")).toBe(false);
+  });
+
   it("does not discover ordinary pages, unsupported schemes, or opaque URLs", () => {
     expect(classifyCapture("https://example.com/page").recognized).toBe(false);
     expect(isCapturableUrl("https://example.com/page")).toBe(false);

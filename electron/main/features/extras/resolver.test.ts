@@ -1,4 +1,4 @@
-import type { BrowserWindow } from "electron";
+import type { BrowserWindow, WebContents } from "electron";
 import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import os from "node:os";
@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   browserSession: null as unknown,
   fromPartition: vi.fn(),
   nextLoadError: null as Error | null,
+  onCreate: null as null | ((window: unknown) => void),
   tempRoot: "",
   downloadsDir: "",
 }));
@@ -67,6 +68,7 @@ vi.mock("electron", async () => {
     constructor() {
       super();
       h.windows.push(this);
+      h.onCreate?.(this);
     }
   }
 
@@ -101,6 +103,8 @@ import {
   confirmResolverCapture,
   dismissResolverCapture,
   getResolverState,
+  isResolverWindowContents,
+  isResolverWindowCreationInProgress,
   openDownloadResolver,
   registerResolverLink,
   setResolverSavePath,
@@ -196,6 +200,7 @@ describe("GameIndex Browser capture", () => {
     });
     h.fromPartition.mockReset().mockReturnValue(h.browserSession);
     h.nextLoadError = null;
+    h.onCreate = null;
     h.createTorrent.mockReset().mockResolvedValue({
       id: "torrent-list",
       totalSize: 1000,
@@ -281,6 +286,115 @@ describe("GameIndex Browser capture", () => {
     );
 
     expect(latestWindow().isDestroyed()).toBe(false);
+  });
+
+  it("identifies resolver WebContents before the window label is assigned", async () => {
+    let creating = false;
+    h.onCreate = () => {
+      creating = isResolverWindowCreationInProgress();
+    };
+
+    await open();
+
+    expect(creating).toBe(true);
+    expect(
+      isResolverWindowContents(latestWindow().webContents as unknown as WebContents),
+    ).toBe(true);
+  });
+
+  it("keeps HTTP download navigations inside GameIndex Browser", async () => {
+    await open();
+    const event = { preventDefault: vi.fn() };
+
+    latestWindow().webContents.emit(
+      "will-navigate",
+      event,
+      "https://example.com/download?id=123",
+    );
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("allows blob and data downloads to reach native capture", async () => {
+    await open();
+    const event = { preventDefault: vi.fn() };
+
+    latestWindow().webContents.emit(
+      "will-navigate",
+      event,
+      "blob:https://example.com/6c4f1b57-7ce5-4f58-a94d-9e78bb4de33f",
+    );
+    latestWindow().webContents.emit(
+      "will-navigate",
+      event,
+      "data:application/zip;base64,UEsDBAo=",
+    );
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("captures same-window magnet navigations instead of sending them to the OS", async () => {
+    await open();
+    const window = latestWindow();
+    const magnet = "magnet:?xt=urn:btih:" + "b".repeat(40);
+    const event = { preventDefault: vi.fn() };
+
+    window.webContents.emit("will-navigate", event, magnet);
+
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    await waitForCall(h.createTorrent);
+    expect(h.createTorrent).toHaveBeenCalledWith(
+      expect.objectContaining({ magnetUri: magnet, listOnly: true }),
+    );
+  });
+
+  it("blocks unsupported navigation schemes", async () => {
+    await open();
+    const event = { preventDefault: vi.fn() };
+
+    latestWindow().webContents.emit("will-navigate", event, "file:///C:/Windows/system.ini");
+
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it("allows HTTP redirects but blocks redirects to unsupported schemes", async () => {
+    await open();
+    const httpRedirect = { url: "https://cdn.example.com/Game.zip", preventDefault: vi.fn() };
+    const fileRedirect = { url: "file:///C:/Windows/system.ini", preventDefault: vi.fn() };
+
+    latestWindow().webContents.emit("will-redirect", httpRedirect);
+    expect(httpRedirect.preventDefault).not.toHaveBeenCalled();
+
+    latestWindow().webContents.emit("will-redirect", fileRedirect);
+    expect(fileRedirect.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it("loads HTTP popup targets in the existing browser window", async () => {
+    await open();
+    const window = latestWindow();
+
+    expect(
+      window.webContents.windowOpenHandler!({ url: "https://example.com/Game.zip" }),
+    ).toEqual({ action: "deny" });
+    expect(window.webContents.loadURL).toHaveBeenCalledWith(
+      "https://example.com/Game.zip",
+    );
+  });
+
+  it("registers extensionless download links when a filename is supplied", async () => {
+    await open();
+
+    const capture = registerResolverLink(
+      latestWindow(),
+      "https://example.com/download?id=123",
+      "Game.zip",
+    );
+
+    expect(capture).toMatchObject({
+      filename: "Game.zip",
+      kind: "file",
+      state: "available",
+    });
   });
 
   it("stages a native download and imports it only after confirmation", async () => {
