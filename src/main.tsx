@@ -21,17 +21,15 @@ import { loadSavedUiStyle } from "./styles/uiStyleLoader";
 import "./styles/store-discover.css";
 import "./styles/store-polish.css";
 
-// The friends page resolves its Nostr signing key lazily via `getNostrKeys`,
-// which falls back to a session-stable placeholder when the backend key
-// isn't loaded yet. So hydration can run in the background instead of
-// blocking the first render — a slow kv_store read must never delay the
-// app shell from painting.
+// The friends identity is resolved lazily by `FriendsSyncProvider` through
+// `initNostrKeys`. Until the encrypted backend key is loaded, no identity is
+// ready and sync stays idle — a storage failure never mints a placeholder key.
+// Hydration can therefore run in the background instead of blocking the first
+// render; a slow key-store read must never delay the app shell from painting.
 //
 // friendsStorage is imported dynamically (not statically) so the
 // nostr-tools stack (~190 KB) never lands in the startup bundle: it is
-// split into its own async chunk that loads once the shell is idle; on the
-// rare occasion the user opens the Friends page before it has landed,
-// `getNostrKeys` degrades to the session fallback.
+// split into its own async chunk that loads once the shell is idle.
 markBootStart();
 
 // Install global JS error/unhandled-rejection handlers before anything else

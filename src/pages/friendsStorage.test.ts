@@ -20,6 +20,7 @@ import {
   startDmThreadId,
 } from "./friendsStorage";
 import type { NostrOutboxPayload } from "./friendsStorage";
+import type { NostrPrivkeyLoadResult } from "../../shared/ipc-contract";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 //
@@ -89,6 +90,7 @@ try {
 
 const LS_PROFILE_A = "gamelib.friends.profile.A";
 const LS_FRIENDS_A = "gamelib.friends.list.A";
+const LS_NOSTR_PRIVKEY = "gamelib.friends.nostr_privkey";
 const LS_SCOPE = "gamelib.friends.nostr_share_scope";
 const LS_LEGACY_PUBLISH = "gamelib.friends.nostr_public_publish";
 
@@ -188,7 +190,9 @@ async function ensureIdentityReady() {
   enableTauriRuntime();
   if (isNostrIdentityReady()) return;
   invokeState.impl = async (command: string) =>
-    command === "get_friends_nostr_privkey" ? "d".repeat(64) : null;
+    command === "get_friends_nostr_privkey"
+      ? { status: "ok", privateKey: "d".repeat(64) }
+      : null;
   await initNostrKeys();
 }
 
@@ -196,6 +200,8 @@ describe("NOSTR_RELAYS", () => {
   it("exposes the public relay list once, as a readonly array", () => {
     expect(NOSTR_RELAYS).toHaveLength(5);
     expect(NOSTR_RELAYS).toContain("wss://relay.damus.io");
+    expect(NOSTR_RELAYS).toContain("wss://nostr.mom");
+    expect(NOSTR_RELAYS).not.toContain("wss://relay.nostr.band");
   });
 });
 
@@ -357,7 +363,7 @@ describe("identity lifecycle", () => {
     vi.resetModules();
     const storage = await import("./friendsStorage");
 
-    const gate = deferred<string | null>();
+    const gate = deferred<NostrPrivkeyLoadResult>();
     invokeState.impl = async (command: string) => {
       if (command === "get_friends_nostr_privkey") return gate.promise;
       return null;
@@ -366,39 +372,158 @@ describe("identity lifecycle", () => {
     const pending = storage.initNostrKeys();
     expect(storage.isNostrIdentityReady()).toBe(false);
 
-    // Unresolved identity returns the STORED syncId (not the session
+    // Unresolved identity returns the STORED syncId (not a generated
     // placeholder) and writes nothing.
     const display = storage.loadUserProfile();
     expect(display.syncId).toBe("stored-sync-id");
     expect(JSON.parse(localStorage.getItem(LS_PROFILE_A)!).syncId).toBe("stored-sync-id");
 
-    gate.resolve("a".repeat(64));
+    gate.resolve({ status: "ok", privateKey: "a".repeat(64) });
     await pending;
     expect(storage.isNostrIdentityReady()).toBe(true);
   });
 
-  it("dedupes concurrent initNostrKeys callers to a single key mint", async () => {
+  it("dedupes concurrent initialization and stays unready until the key save succeeds", async () => {
     localStorage.clear();
     enableTauriRuntime();
 
     vi.resetModules();
     const storage = await import("./friendsStorage");
 
-    const gate = deferred<string | null>();
+    const saveGate = deferred<{ status: "ok" } | { status: "error"; error: string }>();
     invokeState.impl = async (command: string) => {
-      if (command === "get_friends_nostr_privkey") return gate.promise;
+      if (command === "get_friends_nostr_privkey") return { status: "missing" };
+      if (command === "set_friends_nostr_privkey") return saveGate.promise;
       return null;
     };
 
     const first = storage.initNostrKeys();
     const second = storage.initNostrKeys();
-    gate.resolve(null);
-    await Promise.all([first, second]);
+    await Promise.resolve();
+    await Promise.resolve();
 
     const getCalls = invokeState.calls.filter((c) => c.command === "get_friends_nostr_privkey");
     const setCalls = invokeState.calls.filter((c) => c.command === "set_friends_nostr_privkey");
     expect(getCalls).toHaveLength(1);
     expect(setCalls).toHaveLength(1);
+    expect(storage.isNostrIdentityReady()).toBe(false);
+
+    saveGate.resolve({ status: "ok" });
+    await Promise.all([first, second]);
+    expect(storage.isNostrIdentityReady()).toBe(true);
+  });
+
+  it("does not mint or use a renderer fallback when the backend read reports an error", async () => {
+    localStorage.clear();
+    enableTauriRuntime();
+    localStorage.setItem(LS_NOSTR_PRIVKEY, "b".repeat(64));
+
+    vi.resetModules();
+    const storage = await import("./friendsStorage");
+    invokeState.impl = async () => ({ status: "error", error: "keychain locked" });
+
+    await expect(storage.initNostrKeys()).rejects.toMatchObject({
+      name: "NostrIdentityStorageError",
+      operation: "load",
+      message: expect.stringContaining("keychain locked"),
+    });
+    expect(storage.isNostrIdentityReady()).toBe(false);
+    expect(invokeState.calls.some((c) => c.command === "set_friends_nostr_privkey")).toBe(false);
+    expect(() => storage.getNostrKeys()).toThrow(/not ready/i);
+  });
+
+  it("treats a rejected or malformed read as an error, never as a missing identity", async () => {
+    enableTauriRuntime();
+
+    for (const impl of [
+      async () => { throw new Error("ipc unavailable"); },
+      async () => null,
+      async () => "c".repeat(64),
+      async () => ({ status: "ok", privateKey: "not-a-key" }),
+    ]) {
+      localStorage.clear();
+      vi.resetModules();
+      const storage = await import("./friendsStorage");
+      invokeState.calls = [];
+      invokeState.impl = impl;
+
+      await expect(storage.initNostrKeys()).rejects.toMatchObject({
+        name: "NostrIdentityStorageError",
+        operation: "load",
+      });
+      expect(storage.isNostrIdentityReady()).toBe(false);
+      expect(invokeState.calls.some((c) => c.command === "set_friends_nostr_privkey")).toBe(false);
+    }
+  });
+
+  it.each([
+    ["an error result", async () => ({ status: "error", error: "database is read-only" })],
+    ["a rejected invoke", async () => { throw new Error("ipc unavailable"); }],
+    ["a malformed result", async () => null],
+  ])("never marks a candidate ready after %s", async (_label, saveImpl) => {
+    localStorage.clear();
+    enableTauriRuntime();
+
+    vi.resetModules();
+    const storage = await import("./friendsStorage");
+    invokeState.impl = async (command: string) =>
+      command === "get_friends_nostr_privkey" ? { status: "missing" } : saveImpl();
+
+    await expect(storage.initNostrKeys()).rejects.toMatchObject({
+      name: "NostrIdentityStorageError",
+      operation: "save",
+    });
+    expect(storage.isNostrIdentityReady()).toBe(false);
+    expect(localStorage.getItem(LS_NOSTR_PRIVKEY)).toBeNull();
+    expect(() => storage.getNostrKeys()).toThrow(/not ready/i);
+  });
+
+  it("discards a generated candidate when saving fails and allows a later retry", async () => {
+    localStorage.clear();
+    enableTauriRuntime();
+
+    vi.resetModules();
+    const storage = await import("./friendsStorage");
+    invokeState.impl = async (command: string) => {
+      if (command === "get_friends_nostr_privkey") return { status: "missing" };
+      return { status: "error", error: "database is read-only" };
+    };
+
+    await expect(storage.initNostrKeys()).rejects.toMatchObject({
+      name: "NostrIdentityStorageError",
+      operation: "save",
+      message: expect.stringContaining("read-only"),
+    });
+    expect(storage.isNostrIdentityReady()).toBe(false);
+    expect(localStorage.getItem(LS_NOSTR_PRIVKEY)).toBeNull();
+
+    const failedCandidate = (
+      invokeState.calls.find((c) => c.command === "set_friends_nostr_privkey")?.args as { hex: string }
+    ).hex;
+
+    invokeState.impl = async (command: string) =>
+      command === "get_friends_nostr_privkey"
+        ? { status: "missing" }
+        : { status: "ok" };
+    await storage.initNostrKeys();
+
+    expect(storage.isNostrIdentityReady()).toBe(true);
+    expect(storage.getNostrKeys().privateKeyHex).not.toBe(failedCandidate);
+  });
+
+  it("loads the backend identity and removes any legacy plaintext renderer copy", async () => {
+    localStorage.clear();
+    enableTauriRuntime();
+    localStorage.setItem(LS_NOSTR_PRIVKEY, "d".repeat(64));
+
+    vi.resetModules();
+    const storage = await import("./friendsStorage");
+    invokeState.impl = async () => ({ status: "ok", privateKey: "e".repeat(64) });
+
+    await storage.initNostrKeys();
+
+    expect(storage.getNostrKeys().privateKeyHex).toBe("e".repeat(64));
+    expect(localStorage.getItem(LS_NOSTR_PRIVKEY)).toBeNull();
   });
 });
 

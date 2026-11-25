@@ -40,6 +40,23 @@ export interface BackupCreateArgs {
   note?: string;
 }
 
+/** A key-store failure. The caller must not create or rotate an identity. */
+export interface NostrIdentityErrorResult {
+  status: "error";
+  error: string;
+}
+
+/** Result of reading the encrypted Nostr private key from Electron main. */
+export type NostrPrivkeyLoadResult =
+  | { status: "missing" }
+  | { status: "ok"; privateKey: string }
+  | NostrIdentityErrorResult;
+
+/** Result of persisting the encrypted Nostr private key in Electron main. */
+export type NostrPrivkeySaveResult =
+  | { status: "ok" }
+  | NostrIdentityErrorResult;
+
 /**
  * Renderer-facing contract for the typed subset of commands.
  *
@@ -83,6 +100,11 @@ export interface CommandMap {
 
   // Ports
   get_ports_catalog: CommandSpec<undefined, PortsCatalog>;
+
+  // Friends identity (the private key is decrypted only in main and returned
+  // over IPC for in-memory signing; it is never persisted by the renderer).
+  get_friends_nostr_privkey: CommandSpec<undefined, NostrPrivkeyLoadResult>;
+  set_friends_nostr_privkey: CommandSpec<{ hex: string }, NostrPrivkeySaveResult>;
 }
 
 /** Every command name covered by the typed contract. */

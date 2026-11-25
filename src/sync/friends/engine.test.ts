@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 
-import type { Filter } from "nostr-tools/filter";
+import { matchFilter, type Filter } from "nostr-tools/filter";
 import {
   generateSecretKey,
   getPublicKey,
@@ -63,6 +63,7 @@ class FakeRelay implements RelayPort {
   queryResults: NostrEvent[] = [];
   accepted = new Set<string>([RELAY_ONE, RELAY_TWO]);
   refuseAll = false;
+  dispose = vi.fn();
 
   async publish(relays: string[], event: NostrEvent) {
     this.published.push({ relays: [...relays], event });
@@ -97,7 +98,7 @@ class FakeRelay implements RelayPort {
     }
     const ok = relays.filter((relay) => this.accepted.has(relay));
     return {
-      events: [...this.queryResults],
+      events: [...this.queryResults].filter((event) => matchFilter(filter, event)),
       ok,
       failed: relays.filter((relay) => !ok.includes(relay)),
     };
@@ -105,7 +106,11 @@ class FakeRelay implements RelayPort {
 
   emit(event: NostrEvent) {
     this.subscriptions
-      .filter((subscription) => !subscription.closed)
+      .filter(
+        (subscription) =>
+          !subscription.closed &&
+          subscription.filters.some((filter) => matchFilter(filter, event))
+      )
       .forEach((subscription) => subscription.handlers.onEvent(event));
   }
 
@@ -404,6 +409,147 @@ describe("FriendsSyncEngine", () => {
     expect(relay.recipients(relay.stateEvents().slice(2))).toEqual(
       [bobPub, carolPub].sort()
     );
+  });
+
+  it("rebuilds live peer coverage immediately after accepting a friend", async () => {
+    const { adapter } = createFakeAdapter();
+    const relay = new FakeRelay();
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+    expect(
+      relay.subscriptions.filter((subscription) =>
+        subscription.filters.some((filter) => filter.authors?.length)
+      )
+    ).toHaveLength(0);
+
+    engine.acceptFriend(bobPub);
+    await settle();
+
+    const peerSubscriptions = relay.subscriptions.filter(
+      (subscription) =>
+        !subscription.closed &&
+        subscription.filters.some((filter) => filter.authors?.includes(bobPub))
+    );
+    expect(peerSubscriptions).toHaveLength(1);
+  });
+
+  it("keeps the live chat subscription open to backdated NIP-59 wraps", async () => {
+    const { adapter } = createFakeAdapter();
+    const relay = new FakeRelay();
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+
+    const chatFilter = relay.subscriptions
+      .flatMap((subscription) => subscription.filters)
+      .find((filter) => filter.kinds?.includes(1059));
+    expect(chatFilter).toBeDefined();
+    expect(chatFilter?.since).toBeUndefined();
+  });
+
+  it("queries the full randomized NIP-59 timestamp window", async () => {
+    const { adapter } = createFakeAdapter();
+    const relay = new FakeRelay();
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+
+    const chatQuery = relay.queries.find((entry) => entry.filter.kinds?.includes(1059));
+    expect(chatQuery?.filter.since).toBe(
+      Math.floor(Date.now() / 1000) - (48 * 60 * 60 + 10 * 60)
+    );
+  });
+
+  it("replays persisted pending chat during periodic recovery", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    const relay = new FakeRelay();
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+    relay.published.length = 0;
+    state.pendingChat.set(bobPub, [
+      {
+        v: 3,
+        type: "message",
+        sender: alicePub,
+        recipient: bobPub,
+        rev: 0,
+        updatedAt: Date.now(),
+        id: "offline-message",
+        threadId: "dm_pair",
+        body: "sent while offline",
+        sentAt: Date.now(),
+      },
+    ]);
+
+    await advance(5 * 60_000);
+
+    expect(relay.chatEvents()).toHaveLength(1);
+  });
+
+  it("serializes snapshots so an older revision cannot overwrite a newer one", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    let releaseNewer!: () => void;
+    const newerGate = new Promise<void>((resolve) => {
+      releaseNewer = resolve;
+    });
+    adapter.applySnapshot = async (peer, payload) => {
+      if (payload.rev === 2) await newerGate;
+      state.applied.push({ peer, payload });
+    };
+    const relay = new FakeRelay();
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+    relay.emit(snapshotEvent(bobPriv, bobPub, alicePub, 2, 2_000));
+    await Promise.resolve();
+    relay.emit(snapshotEvent(bobPriv, bobPub, alicePub, 1, 1_000));
+    releaseNewer();
+    await settle();
+
+    expect(state.applied.map((entry) => entry.payload.rev)).toEqual([2]);
+  });
+
+  it("does not report a successful startup when every relay fails", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    const relay = new FakeRelay();
+    relay.refuseAll = true;
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+
+    expect(engine.getStatus().lastSyncedAt).toBeNull();
+    expect(engine.getStatus().phase).toBe("offline");
+  });
+
+  it("repairs failed-relay fan-out after one relay accepts", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    const relay = new FakeRelay();
+    relay.accepted = new Set([RELAY_ONE]);
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+    expect(engine.getStatus().pendingPublish).toBe(0);
+
+    await advance(2000);
+
+    expect(
+      relay.published.some(
+        (entry) => entry.relays.length === 1 && entry.relays[0] === RELAY_TWO
+      )
+    ).toBe(true);
   });
 
   it("ignores a duplicate event id and a stale revision", async () => {
@@ -708,6 +854,7 @@ describe("FriendsSyncEngine", () => {
     expect(relay.subscriptions.every((subscription) => subscription.closed)).toBe(
       true
     );
+    expect(relay.dispose).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
     expect(engine.getStatus().phase).toBe("idle");
     expect(engine.getStatus().peers).toEqual({});
@@ -829,7 +976,7 @@ describe("FriendsSyncEngine", () => {
     expect(status.relayStatus[RELAY_TWO]).toBe("failed");
   });
 
-  it("fails the manual sync when no relay answers and keeps the chat cursor", async () => {
+  it("fails the manual sync when no relay answers and keeps the recovery window", async () => {
     const { adapter, state } = createFakeAdapter();
     state.accepted.add(bobPub);
     const relay = new FakeRelay();
@@ -839,7 +986,7 @@ describe("FriendsSyncEngine", () => {
     engine.start();
     await settle();
     const before = engine.getStatus().lastSyncedAt;
-    expect(before).not.toBeNull();
+    expect(before).toBeNull();
 
     await advance(1000);
     await engine.syncNow();
@@ -847,7 +994,7 @@ describe("FriendsSyncEngine", () => {
     const status = engine.getStatus();
     expect(status.manualSync).toBe("failed");
     expect(status.phase).toBe("offline");
-    expect(status.lastSyncedAt).toBe(before);
+    expect(status.lastSyncedAt).toBeNull();
 
     const chatWindows = () =>
       relay.queries
@@ -856,7 +1003,7 @@ describe("FriendsSyncEngine", () => {
     const first = chatWindows();
     await engine.syncNow();
     const second = chatWindows();
-    // The cursor never advanced, so the next read replays the same window.
+    // Every pass deliberately replays the full NIP-59 randomization window.
     expect(second[second.length - 1]).toBe(first[first.length - 1]);
   });
 });

@@ -16,6 +16,13 @@ import { resourceUrlFor } from "./protocol";
 const PUBLISH_TIMEOUT_MS = 10_000;
 /** Reads return whatever arrived inside this window. */
 const QUERY_TIMEOUT_MS = 8_000;
+/** Keep the library's synthetic EOSE from racing our authoritative deadline. */
+const QUERY_EOSE_GRACE_MS = 1_000;
+const SUBSCRIPTION_CONNECTION_TIMEOUT_MS = 5_000;
+const SUBSCRIPTION_RETRY_MIN_MS = 1_000;
+const SUBSCRIPTION_RETRY_MAX_MS = 60_000;
+/** Live subscriptions should not synthesize an EOSE while sitting idle. */
+const LIVE_EOSE_TIMEOUT_MS = 24 * 60 * 60 * 1_000;
 
 export type RelayPublishResult = { ok: string[]; failed: string[] };
 
@@ -34,6 +41,7 @@ export type RelaySubscriptionHandlers = {
   onEvent(event: NostrEvent): void;
   onEose?(): void;
   onClose?(reasons: string[]): void;
+  onRelayStatus?(relay: string, health: "accepted" | "failed"): void;
 };
 
 export interface RelayPort {
@@ -44,13 +52,11 @@ export interface RelayPort {
   subscribe(
     relays: string[],
     filters: Filter[],
-    handlers: {
-      onEvent(event: NostrEvent): void;
-      onEose?(): void;
-      onClose?(reasons: string[]): void;
-    }
+    handlers: RelaySubscriptionHandlers
   ): { close(): void };
   query(relays: string[], filter: Filter): Promise<RelayQueryResult>;
+  /** Close every socket and cancel every reconnect owned by this port. */
+  dispose(): void;
 }
 
 /**
@@ -67,12 +73,24 @@ function normalizeRelays(relays: string[]): string[] {
   return urls;
 }
 
+type SubscriptionState = {
+  url: string;
+  filters: Filter[];
+  closer: { close(reason?: string): void } | null;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+  attempts: number;
+  closed: boolean;
+};
+
 export function createRelayPort(): RelayPort {
   // The pool is created on first use: importing this module (or constructing
   // the engine) must not open a socket in a test or a non-Tauri dev build.
   let pool: SimplePool | null = null;
+  const activeSubscriptions = new Set<() => void>();
   const getPool = (): SimplePool => {
-    if (!pool) pool = new SimplePool();
+    if (!pool) {
+      pool = new SimplePool({ enablePing: true, enableReconnect: true });
+    }
     return pool;
   };
 
@@ -124,82 +142,139 @@ export function createRelayPort(): RelayPort {
 
     subscribe(relays, filters, handlers) {
       const urls = normalizeRelays(relays);
+      const normalizedFilters = filters || [];
       let closed = false;
-      const requests = urls.flatMap((url) =>
-        (filters || []).map((filter) => ({ url, filter }))
-      );
 
       // No relays or no filters: report a close on the next tick so the
       // caller backs off instead of waiting on a subscription that can
       // never deliver.
-      if (requests.length === 0) {
+      if (urls.length === 0 || normalizedFilters.length === 0) {
         const timer = setTimeout(() => {
-          if (closed) return;
-          closed = true;
-          handlers.onClose?.(["no-relays"]);
-        }, 0);
-        return {
-          close: () => {
-            closed = true;
-            clearTimeout(timer);
-          },
-        };
-      }
-
-      let closer: { close: (reason?: string) => void } | null = null;
-      try {
-        closer = getPool().subscribeMap(requests, {
-          onevent(event) {
-            if (closed) return;
-            try {
-              handlers.onEvent(event);
-            } catch {
-              // A broken handler must not tear down the subscription.
-            }
-          },
-          oneose() {
-            if (closed) return;
-            try {
-              handlers.onEose?.();
-            } catch {
-              /* ignore */
-            }
-          },
-          onclose(reasons) {
-            if (closed) return;
-            closed = true;
-            try {
-              handlers.onClose?.(
-                reasons.map((reason) => `${reason.url}: ${reason.reason}`)
-              );
-            } catch {
-              /* ignore */
-            }
-          },
-        });
-      } catch (err) {
-        const timer = setTimeout(() => {
-          if (closed) return;
-          closed = true;
-          handlers.onClose?.([String(err)]);
-        }, 0);
-        return {
-          close: () => {
-            closed = true;
-            clearTimeout(timer);
-          },
-        };
-      }
-
-      return {
-        close: () => {
           if (closed) return;
           closed = true;
           try {
-            closer?.close("closed by client");
+            handlers.onClose?.(["no-relays"]);
           } catch {
             /* ignore */
           }
+        }, 0);
+        const close = () => {
+          closed = true;
+          clearTimeout(timer);
+        };
+        activeSubscriptions.add(close);
+        return {
+          close: () => {
+            activeSubscriptions.delete(close);
+            close();
+          },
+        };
+      }
+
+      const states: SubscriptionState[] = urls.map((url) => ({
+        url,
+        filters: normalizedFilters,
+        closer: null,
+        retryTimer: null,
+        attempts: 0,
+        closed: false,
+      }));
+
+      const report = (url: string, health: "accepted" | "failed") => {
+        try {
+          handlers.onRelayStatus?.(url, health);
+        } catch {
+          /* a broken observer must not break relay supervision */
+        }
+      };
+
+      const scheduleRetry = (state: SubscriptionState) => {
+        if (closed || state.closed || state.retryTimer) return;
+        const delay = Math.min(
+          SUBSCRIPTION_RETRY_MIN_MS * 2 ** state.attempts,
+          SUBSCRIPTION_RETRY_MAX_MS
+        );
+        state.attempts += 1;
+        state.retryTimer = setTimeout(() => {
+          state.retryTimer = null;
+          void openRelay(state);
+        }, delay + Math.floor(Math.random() * 250));
+      };
+
+      const openRelay = async (state: SubscriptionState) => {
+        if (closed || state.closed) return;
+        let relay;
+        try {
+          relay = await getPool().ensureRelay(state.url, {
+            connectionTimeout: SUBSCRIPTION_CONNECTION_TIMEOUT_MS,
+          });
+        } catch {
+          if (closed || state.closed) return;
+          report(state.url, "failed");
+          scheduleRetry(state);
+          return;
+        }
+        if (closed || state.closed) return;
+
+        try {
+          const subscription = relay.subscribe(state.filters, {
+            onevent(event) {
+              if (closed || state.closed) return;
+              report(state.url, "accepted");
+              state.attempts = 0;
+              try {
+                handlers.onEvent(event);
+              } catch {
+                // A broken handler must not tear down the subscription.
+              }
+            },
+            oneose() {
+              if (closed || state.closed) return;
+              report(state.url, "accepted");
+              state.attempts = 0;
+              try {
+                handlers.onEose?.();
+              } catch {
+                /* ignore */
+              }
+            },
+            onclose() {
+              if (closed || state.closed) return;
+              state.closer = null;
+              report(state.url, "failed");
+              scheduleRetry(state);
+            },
+            eoseTimeout: LIVE_EOSE_TIMEOUT_MS,
+          });
+          state.closer = subscription;
+        } catch {
+          report(state.url, "failed");
+          scheduleRetry(state);
+        }
+      };
+
+      states.forEach((state) => void openRelay(state));
+
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        states.forEach((state) => {
+          state.closed = true;
+          if (state.retryTimer) clearTimeout(state.retryTimer);
+          state.retryTimer = null;
+          try {
+            state.closer?.close("closed by client");
+          } catch {
+            /* ignore */
+          }
+          state.closer = null;
+        });
+      };
+      activeSubscriptions.add(close);
+      return {
+        close: () => {
+          activeSubscriptions.delete(close);
+          close();
         },
       };
     },
@@ -244,8 +319,7 @@ export function createRelayPort(): RelayPort {
 
         // One subscription per relay: the pool's shared callbacks cannot say
         // *which* relay answered, and that distinction is the whole point of
-        // reporting outcomes. A socket that connects accepted the REQ, so it
-        // counts as answered even when it has nothing newer to send.
+        // reporting outcomes.
         urls.forEach((url) => {
           void (async () => {
             let relay;
@@ -258,6 +332,8 @@ export function createRelayPort(): RelayPort {
               return;
             }
             if (settled) return;
+
+            let deadline: ReturnType<typeof setTimeout> | null = null;
             try {
               const subscription = relay.subscribe([filter], {
                 onevent(event) {
@@ -266,20 +342,47 @@ export function createRelayPort(): RelayPort {
                   events.push(event);
                 },
                 oneose() {
+                  if (deadline) clearTimeout(deadline);
                   settleRelay(url, true);
                 },
                 onclose() {
-                  settleRelay(url, true);
+                  if (deadline) clearTimeout(deadline);
+                  settleRelay(url, false);
                 },
-                eoseTimeout: QUERY_TIMEOUT_MS,
+                // Our deadline below is authoritative. The library must not
+                // synthesize an earlier EOSE and turn a timeout into success.
+                eoseTimeout: QUERY_TIMEOUT_MS + QUERY_EOSE_GRACE_MS,
               });
               closers.push(subscription);
+              if (settled) {
+                subscription.close("closed by client");
+                return;
+              }
+              deadline = setTimeout(() => {
+                try {
+                  subscription.close("query deadline exceeded");
+                } catch {
+                  /* ignore */
+                }
+                settleRelay(url, false);
+              }, QUERY_TIMEOUT_MS);
             } catch {
               settleRelay(url, false);
             }
           })();
         });
       });
+    },
+
+    dispose() {
+      activeSubscriptions.forEach((close) => close());
+      activeSubscriptions.clear();
+      try {
+        pool?.destroy();
+      } catch {
+        /* ignore */
+      }
+      pool = null;
     },
   };
 }

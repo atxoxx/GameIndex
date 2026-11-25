@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   revealTasks: new Set<() => void>(),
@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   engineConstruct: vi.fn(),
   engineStart: vi.fn(),
   engineStop: vi.fn(),
+  engineResume: vi.fn(),
   setSharedGames: vi.fn(),
   subscribeStatus: vi.fn(() => vi.fn()),
   getStatus: vi.fn(() => ({
@@ -42,6 +43,7 @@ vi.mock("./engine", () => ({
     setSharedGames = h.setSharedGames;
     start = h.engineStart;
     stop = h.engineStop;
+    resume = h.engineResume;
     requestPublish = vi.fn();
   },
 }));
@@ -75,12 +77,16 @@ describe("FriendsSyncProvider boot scheduling", () => {
     h.engineConstruct.mockReset();
     h.engineStart.mockReset();
     h.engineStop.mockReset();
+    h.engineResume.mockReset();
     h.setSharedGames.mockReset();
     h.subscribeStatus.mockClear();
     h.getStatus.mockClear();
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("does not load the engine, storage or identity before shell reveal", async () => {
     render(
@@ -149,5 +155,68 @@ describe("FriendsSyncProvider boot scheduling", () => {
 
     await waitFor(() => expect(h.initNostrKeys).toHaveBeenCalledOnce());
     await waitFor(() => expect(h.engineStart).toHaveBeenCalledOnce());
+  });
+
+  it("retries a transient identity failure and starts after recovery", async () => {
+    vi.useFakeTimers();
+    h.identityReady.mockReturnValueOnce(false).mockReturnValue(true);
+    h.initNostrKeys
+      .mockRejectedValueOnce(new Error("keychain temporarily locked"))
+      .mockResolvedValueOnce(undefined);
+    render(
+      <FriendsSyncProvider>
+        <span>shell</span>
+      </FriendsSyncProvider>,
+    );
+
+    await revealShell();
+    expect(h.engineStart).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+
+    expect(h.initNostrKeys).toHaveBeenCalledTimes(2);
+    expect(h.engineStart).toHaveBeenCalledOnce();
+  });
+
+  it("surfaces a terminal identity failure without starting relays", async () => {
+    vi.useFakeTimers();
+    h.identityReady.mockReturnValue(false);
+    h.initNostrKeys.mockRejectedValue(new Error("key store unavailable"));
+    function Consumer() {
+      const { status } = useFriendsSync();
+      return <span>{status.lastError}</span>;
+    }
+    render(
+      <FriendsSyncProvider>
+        <Consumer />
+      </FriendsSyncProvider>,
+    );
+
+    await revealShell();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250 + 1_000 + 3_000);
+    });
+
+    expect(h.initNostrKeys).toHaveBeenCalledTimes(4);
+    expect(h.engineStart).not.toHaveBeenCalled();
+    expect(screen.getByText("key store unavailable")).toBeInTheDocument();
+  });
+
+  it("resumes live sync when the window becomes visible", async () => {
+    render(
+      <FriendsSyncProvider>
+        <span>shell</span>
+      </FriendsSyncProvider>,
+    );
+    await revealShell();
+    await waitFor(() => expect(h.engineStart).toHaveBeenCalledOnce());
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(h.engineResume).toHaveBeenCalledOnce();
   });
 });

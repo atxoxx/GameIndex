@@ -64,6 +64,9 @@ const IDLE_STATUS: FriendsSyncStatus = {
   peers: {},
 };
 
+/** Bounded retries for transient keychain/SQLite boot failures. */
+const IDENTITY_RETRY_DELAYS_MS = [250, 1_000, 3_000];
+
 /**
  * One engine per window, created on first mount. The promise (not the
  * instance) is shared so two concurrent mounts cannot build two engines.
@@ -146,12 +149,37 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
       engine.setSharedGames(() => sharedGamesRef.current);
 
       if (!storage.isNostrIdentityReady()) {
-        // Resolves the keychain-backed identity. It never mints a key on a
-        // backend failure, so a failed load simply leaves the engine idle.
-        try {
-          await storage.initNostrKeys();
-        } catch {
-          /* backend unavailable — stay idle */
+        // A rejected load is not the same as a missing key. Retry transient
+        // keychain/SQLite failures, but never let the storage layer mint a new
+        // identity to hide the error.
+        let identityError: unknown = null;
+        for (let attempt = 0; attempt <= IDENTITY_RETRY_DELAYS_MS.length; attempt += 1) {
+          try {
+            await storage.initNostrKeys();
+            identityError = null;
+            break;
+          } catch (err) {
+            identityError = err;
+            const delay = IDENTITY_RETRY_DELAYS_MS[attempt];
+            if (delay === undefined) break;
+            await new Promise<void>((resolve) => setTimeout(resolve, delay));
+            if (cancelled) return;
+          }
+        }
+        if (cancelled) return;
+        if (!storage.isNostrIdentityReady()) {
+          const message =
+            identityError instanceof Error
+              ? identityError.message
+              : identityError
+                ? String(identityError)
+                : "identity-unavailable";
+          setStatus((previous) => ({
+            ...previous,
+            phase: "offline",
+            lastError: message,
+          }));
+          return;
         }
       }
       if (cancelled || !storage.isNostrIdentityReady()) return;
@@ -194,6 +222,15 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
         engine.stop();
       }
     };
+  }, []);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (!document.hidden) engineRef.current?.resume();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
   }, []);
 
   // A library change is not a friends-database change, so the engine would

@@ -59,8 +59,15 @@ const PRESENCE_HEARTBEAT_MS = 60_000;
 const INBOX_POLL_MS = 5 * 60_000;
 const RESUBSCRIBE_MIN_MS = 1000;
 const RESUBSCRIBE_MAX_MS = 60_000;
-/** Chat is replayed for this far back on start so offline messages land. */
-const CHAT_BACKFILL_SECONDS = 24 * 60 * 60;/**
+/**
+ * NIP-59 randomizes both the seal and gift-wrap timestamps across the previous
+ * two days. Catch-up must cover that whole window plus clock skew; a normal
+ * "since last poll" cursor would permanently miss valid messages.
+ */
+const CHAT_CATCHUP_WINDOW_SECONDS = 2 * 24 * 60 * 60 + 10 * 60;
+/** Coalesce recovery work when several relays reconnect together. */
+const RECOVERY_DEBOUNCE_MS = 500;
+/**
  * How often an unanswered friend request is re-published. A request sent while
  * the peer was offline would otherwise be lost for good, so it is replayed on
  * start and then on this interval until the peer accepts (or is removed or
@@ -69,11 +76,6 @@ const CHAT_BACKFILL_SECONDS = 24 * 60 * 60;/**
 const REQUEST_REPLAY_MS = 10 * 60_000;
 /** Upper bound on remembered event ids (duplicate suppression). */
 const SEEN_EVENT_LIMIT = 1024;
-/**
- * A manual sync replays chat this far back so a message that landed while the
- * last poll was failing still arrives. Event-id dedupe makes the overlap free.
- */
-const MANUAL_CHAT_OVERLAP_SECONDS = 10 * 60;
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -230,6 +232,17 @@ type PublishJob = {
   chat?: ChatEnvelope;
 };
 
+/** Best-effort delivery of an already-accepted event to the remaining relays. */
+type RelayRepairJob = {
+  key: string;
+  peer: string;
+  kind: PublishJob["kind"];
+  event: NostrEvent;
+  relays: string[];
+  attempts: number;
+  timer: Timer | null;
+};
+
 /** Bounded set that forgets the oldest id once it is full. */
 class SeenEvents {
   private readonly ids = new Set<string>();
@@ -350,19 +363,22 @@ export class FriendsSyncEngine {
   private invited = new Set<string>();
 
   private publishJobs = new Map<string, PublishJob>();
+  private relayRepairJobs = new Map<string, RelayRepairJob>();
+  private snapshotQueues = new Map<string, Promise<void>>();
   private publishDebounceTimer: Timer | null = null;
   private gapTimer: Timer | null = null;
   private heartbeatTimer: Timer | null = null;
   private inboxTimer: Timer | null = null;
+  private recoveryTimer: Timer | null = null;
   private resubscribeTimer: Timer | null = null;
   private requestReplayTimer: Timer | null = null;
   private resubscribeAttempts = 0;
   private nextSnapshotAt = 0;
 
   private subscriptions: Array<{ close(): void }> = [];
+  private subscriptionPeerKey: string | null = null;
   private unsubscribeLocal: Unsubscribe | null = null;
 
-  private lastChatSync = 0;
   /** Depth counter: local-change notifications while applying a remote
    *  snapshot must not bounce straight back out as a publish. */
   private applyingRemote = 0;
@@ -396,13 +412,15 @@ export class FriendsSyncEngine {
     this.resubscribeAttempts = 0;
     this.manualSync = "idle";
     this.manualSyncFinishedAt = null;
-    this.lastChatSync =
-      Math.floor(this.now() / 1000) - CHAT_BACKFILL_SECONDS;
+    this.lastSyncedAt = null;
+    this.subscriptionPeerKey = null;
 
     this.refreshPeers();
     // Every configured relay is reported from the first render, so the UI can
     // list all of them as "not checked yet" instead of an empty box.
     this.seedRelayStatus();
+    // Live coverage must exist before the slower catch-up queries begin.
+    this.openSubscriptions();
     this.unsubscribeLocal = this.adapter.subscribeLocalChanges(() => {
       this.onLocalChange();
     });
@@ -427,6 +445,7 @@ export class FriendsSyncEngine {
     this.clearTimer("gap");
     this.clearTimer("heartbeat");
     this.clearTimer("inbox");
+    this.clearTimer("recovery");
     this.clearTimer("resubscribe");
     this.clearTimer("requestReplay");
 
@@ -434,10 +453,16 @@ export class FriendsSyncEngine {
       if (job.timer) clearTimeout(job.timer);
     });
     this.publishJobs.clear();
+    this.relayRepairJobs.forEach((job) => {
+      if (job.timer) clearTimeout(job.timer);
+    });
+    this.relayRepairJobs.clear();
+    this.snapshotQueues.clear();
 
     this.unsubscribeLocal?.();
     this.unsubscribeLocal = null;
 
+    this.relay.dispose();
     this.identity = null;
     this.accepted.clear();
     this.pending.clear();
@@ -454,6 +479,8 @@ export class FriendsSyncEngine {
     this.resubscribeAttempts = 0;
     this.nextSnapshotAt = 0;
     this.applyingRemote = 0;
+    this.subscriptionPeerKey = null;
+    this.lastSyncedAt = null;
     this.manualSync = "idle";
     this.manualSyncFinishedAt = null;
     this.relayStatus = {};
@@ -468,7 +495,15 @@ export class FriendsSyncEngine {
       return;
     }
     this.refreshPeers();
+    this.syncSubscriptions();
     this.emit();
+  }
+
+  /** Re-arm live coverage and catch up after a hidden/suspended window. */
+  resume(): void {
+    if (!this.started || this.stopping) return;
+    this.openSubscriptions();
+    this.scheduleRecovery();
   }
 
   /**
@@ -592,6 +627,7 @@ export class FriendsSyncEngine {
     }
     this.adapter.outgoingRequest(normalized);
     this.pending.add(normalized);
+    this.syncSubscriptions();
     this.publishOutgoingRequest(normalized);
     this.scheduleRequestReplay();
     this.emit();
@@ -620,6 +656,7 @@ export class FriendsSyncEngine {
     }
     if (!this.adapter.hasOutgoingRequest(normalized)) return;
     this.pending.add(normalized);
+    this.syncSubscriptions();
     this.publishOutgoingRequest(normalized);
     this.scheduleRequestReplay();
     this.emit();
@@ -633,6 +670,7 @@ export class FriendsSyncEngine {
     this.adapter.acceptPeer(normalized);
     this.accepted.add(normalized);
     this.pending.delete(normalized);
+    this.syncSubscriptions();
     this.emit();
 
     // The accept and the first snapshot go out right away: the peer is
@@ -649,6 +687,7 @@ export class FriendsSyncEngine {
     if (!normalized) return;
     this.adapter.removePeer(normalized);
     this.forgetPeer(normalized);
+    this.syncSubscriptions();
     this.emit();
   }
 
@@ -658,6 +697,7 @@ export class FriendsSyncEngine {
     this.adapter.blockPeer(normalized);
     this.blocked.add(normalized);
     this.forgetPeer(normalized);
+    this.syncSubscriptions();
     this.emit();
   }
 
@@ -680,6 +720,7 @@ export class FriendsSyncEngine {
     this.seenByPeer.delete(pubkey);
     this.peerPresence.delete(pubkey);
     this.peerLastSeenAt.delete(pubkey);
+    this.snapshotQueues.delete(pubkey);
     delete this.seen[pubkey];
     this.cancelJobsFor(pubkey);
   }
@@ -689,6 +730,10 @@ export class FriendsSyncEngine {
       if (job.peer !== pubkey) return;
       this.cancelJob(job.key);
     });
+    Array.from(this.relayRepairJobs.values()).forEach((job) => {
+      if (job.peer !== pubkey) return;
+      this.cancelRepairJob(job.key);
+    });
   }
 
   private cancelJob(key: string): void {
@@ -696,17 +741,30 @@ export class FriendsSyncEngine {
     if (!job) return;
     if (job.timer) clearTimeout(job.timer);
     this.publishJobs.delete(key);
+    this.cancelRepairJob(`repair:${key}`);
   }
 
   private onLocalChange(): void {
     if (!this.started || this.stopping) return;
     if (this.applyingRemote > 0) return;
     this.refreshPeers();
+    this.syncSubscriptions();
     this.requestPublish();
   }
 
   private relays(): string[] {
     return this.adapter.relays();
+  }
+
+  /** Accepted peers plus peers we invited, whose snapshot confirms consent. */
+  private stateAuthors(): string[] {
+    const peers = new Set(this.accepted);
+    this.pending.forEach((peer) => {
+      if (!this.blocked.has(peer) && this.adapter.hasOutgoingRequest(peer)) {
+        peers.add(peer);
+      }
+    });
+    return Array.from(peers);
   }
 
   /**
@@ -733,8 +791,6 @@ export class FriendsSyncEngine {
     await this.publishChangedPeers();
     this.flushPendingChat();
     this.publishPresence();
-    this.openSubscriptions();
-    this.lastSyncedAt = this.now();
     this.emit();
   }
 
@@ -747,7 +803,7 @@ export class FriendsSyncEngine {
     this.refreshPeers();
 
     await this.fetchPeerStates({ limit: 1, tally });
-    await this.fetchChat({ overlapSeconds: MANUAL_CHAT_OVERLAP_SECONDS, tally });
+    await this.fetchChat({ tally });
 
     const peers = Array.from(this.accepted);
     await Promise.allSettled(
@@ -776,6 +832,7 @@ export class FriendsSyncEngine {
     }
     this.recordRelayHealth(result);
     tally?.record(result);
+    if (result.ok.length > 0) this.lastSyncedAt = this.now();
     return result;
   }
 
@@ -785,7 +842,7 @@ export class FriendsSyncEngine {
     const myPubkey = this.myPubkey();
     if (!myPubkey) return;
     const dTag = stateDTagFor(myPubkey);
-    const peers = Array.from(this.accepted);
+    const peers = this.stateAuthors();
 
     await Promise.allSettled(
       peers.map(async (peer) => {
@@ -802,29 +859,50 @@ export class FriendsSyncEngine {
   }
 
   private async fetchChat(
-    options: { overlapSeconds?: number; tally?: RelayTally } = {}
+    options: { tally?: RelayTally } = {}
   ): Promise<void> {
     const myPubkey = this.myPubkey();
     if (!myPubkey) return;
-    const overlap = options.overlapSeconds ?? 0;
-    const since = Math.max(0, this.lastChatSync - overlap);
+    const since = Math.max(
+      0,
+      Math.floor(this.now() / 1000) - CHAT_CATCHUP_WINDOW_SECONDS
+    );
     const result = await this.queryRelays(
       { kinds: [CHAT_WRAP_KIND], "#p": [myPubkey], since },
       options.tally
     );
     result.events.forEach((event) => this.handleEvent(event));
-    // A total outage must not move the cursor: the window it would skip is
-    // gone for good, and event-id dedupe makes re-reading it harmless.
-    if (result.ok.length > 0) {
-      this.lastChatSync = Math.floor(this.now() / 1000);
-    }
   }
 
   private async pollInbox(): Promise<void> {
+    await this.recover();
+  }
+
+  /** Catch up missed events and revive durable work after an outage. */
+  private async recover(): Promise<void> {
+    if (!this.started || this.stopping) return;
     await this.fetchChat();
+    this.flushPendingChat();
+    await this.publishChangedPeers();
+    this.publishPresence();
+  }
+
+  private scheduleRecovery(): void {
+    if (!this.started || this.stopping || this.recoveryTimer) return;
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = null;
+      void this.run(() => this.recover());
+    }, RECOVERY_DEBOUNCE_MS);
   }
 
   // ── internals: subscriptions ───────────────────────────────────────
+
+  private syncSubscriptions(): void {
+    if (!this.started || this.stopping) return;
+    const key = this.stateAuthors().sort().join("|");
+    if (key === this.subscriptionPeerKey) return;
+    this.openSubscriptions();
+  }
 
   private openSubscriptions(): void {
     if (!this.started || this.stopping) return;
@@ -832,8 +910,9 @@ export class FriendsSyncEngine {
     if (!myPubkey) return;
 
     this.closeSubscriptions();
+    this.subscriptionPeerKey = this.stateAuthors().sort().join("|");
 
-    const peers = Array.from(this.accepted);
+    const peers = this.stateAuthors();
     if (peers.length > 0) {
       this.subscriptions.push(
         this.relay.subscribe(
@@ -845,6 +924,11 @@ export class FriendsSyncEngine {
               if (!streamTagsForMe(event, myPubkey)) return;
               this.handleEvent(event);
             },
+            onRelayStatus: (relay, health) =>
+              this.recordRelayHealth({
+                ok: health === "accepted" ? [relay] : [],
+                failed: health === "failed" ? [relay] : [],
+              }),
             onClose: (reasons) => this.onSubscriptionClosed(reasons),
           }
         )
@@ -858,7 +942,6 @@ export class FriendsSyncEngine {
           {
             kinds: [CHAT_WRAP_KIND],
             "#p": [myPubkey],
-            since: this.lastChatSync,
           },
         ],
         {
@@ -866,6 +949,11 @@ export class FriendsSyncEngine {
             this.resubscribeAttempts = 0;
             this.handleEvent(event);
           },
+          onRelayStatus: (relay, health) =>
+            this.recordRelayHealth({
+              ok: health === "accepted" ? [relay] : [],
+              failed: health === "failed" ? [relay] : [],
+            }),
           onClose: (reasons) => this.onSubscriptionClosed(reasons),
         }
       )
@@ -919,7 +1007,7 @@ export class FriendsSyncEngine {
       if (this.adapter.isBlocked(parsed.sender)) return;
 
       if (parsed.kind === "snapshot") {
-        void this.run(() => this.handleSnapshot(parsed.sender, parsed.payload));
+        void this.run(() => this.queueSnapshot(parsed.sender, parsed.payload));
         return;
       }
       if (parsed.kind === "presence") {
@@ -932,10 +1020,29 @@ export class FriendsSyncEngine {
     }
   }
 
+  private queueSnapshot(sender: string, payload: SnapshotEnvelope): Promise<void> {
+    const previous = this.snapshotQueues.get(sender) ?? Promise.resolve();
+    const task = previous
+      .catch(() => undefined)
+      .then(() => this.handleSnapshot(sender, payload));
+    this.snapshotQueues.set(sender, task);
+    void task
+      .finally(() => {
+        if (this.snapshotQueues.get(sender) === task) {
+          this.snapshotQueues.delete(sender);
+        }
+      })
+      .catch(() => {
+        /* run() reports the original error */
+      });
+    return task;
+  }
+
   private async handleSnapshot(
     sender: string,
     payload: SnapshotEnvelope
   ): Promise<void> {
+    if (!this.started || this.stopping) return;
     const accepted =
       this.accepted.has(sender) || this.adapter.isAccepted(sender);
 
@@ -947,6 +1054,7 @@ export class FriendsSyncEngine {
         this.adapter.acceptPeer(sender);
         this.accepted.add(sender);
         this.pending.delete(sender);
+        this.syncSubscriptions();
         await this.applyRemoteSnapshot(sender, payload);
         this.publishChat(sender, { type: "accept", at: this.now() });
         await this.run(() => this.publishSnapshotTo(sender, true));
@@ -1016,6 +1124,7 @@ export class FriendsSyncEngine {
       this.adapter.acceptPeer(sender);
       this.accepted.add(sender);
       this.pending.delete(sender);
+      this.syncSubscriptions();
       this.lastSyncedAt = this.now();
       this.emit();
       await this.run(async () => {
@@ -1078,7 +1187,9 @@ export class FriendsSyncEngine {
     peer: string,
     force: boolean
   ): Promise<boolean> {
-    if (this.publishJobs.has(`snapshot:${peer}`)) return false;
+    const key = `snapshot:${peer}`;
+    if (this.publishJobs.has(key)) return false;
+    this.cancelRepairJob(`repair:${key}`);
     const job = this.buildSnapshotJob(peer, force);
     if (!job) return false;
     this.enqueue(job);
@@ -1153,6 +1264,7 @@ export class FriendsSyncEngine {
       existing.event = job.event;
       return;
     }
+    this.cancelRepairJob(`repair:${job.key}`);
     this.enqueue(job);
   }
 
@@ -1259,6 +1371,9 @@ export class FriendsSyncEngine {
       this.noteError(
         `every relay refused a ${job.kind} event for ${job.peer.slice(0, 8)}…`
       );
+    }
+    if (result.ok.length > 0 && result.failed.length > 0) {
+      this.scheduleRelayRepair(job, result.failed);
     }
     this.emit();
   }
@@ -1424,6 +1539,9 @@ export class FriendsSyncEngine {
           this.noteError(err);
         }
       }
+      if (result.failed.length > 0) {
+        this.scheduleRelayRepair(current, result.failed);
+      }
       this.emit();
       return;
     }
@@ -1445,6 +1563,75 @@ export class FriendsSyncEngine {
       void this.run(() => this.deliverJob(current));
     }, delay);
     this.emit();
+  }
+
+  // ── internals: relay fan-out repair ────────────────────────────────
+
+  private scheduleRelayRepair(job: PublishJob, relays: string[]): void {
+    if (!this.started || this.stopping || relays.length === 0) return;
+    const key = `repair:${job.key}`;
+    this.cancelRepairJob(key);
+    const repair: RelayRepairJob = {
+      key,
+      peer: job.peer,
+      kind: job.kind,
+      event: job.event,
+      relays: [...relays],
+      attempts: 0,
+      timer: null,
+    };
+    this.relayRepairJobs.set(key, repair);
+    void this.run(() => this.deliverRelayRepair(repair));
+  }
+
+  private async deliverRelayRepair(job: RelayRepairJob): Promise<void> {
+    if (this.relayRepairJobs.get(job.key) !== job) return;
+    if (!this.started || this.stopping) {
+      this.cancelRepairJob(job.key);
+      return;
+    }
+
+    let result: { ok: string[]; failed: string[] };
+    try {
+      result = await this.relay.publish(job.relays, job.event);
+    } catch (err) {
+      result = { ok: [], failed: [...job.relays] };
+      this.noteError(err);
+    }
+    if (this.relayRepairJobs.get(job.key) !== job) return;
+
+    this.recordRelayHealth(result);
+    job.relays = job.relays.filter((relay) => !result.ok.includes(relay));
+    if (job.relays.length === 0) {
+      this.cancelRepairJob(job.key);
+      this.emit();
+      return;
+    }
+
+    if (job.attempts >= RETRY_DELAYS_MS.length) {
+      this.cancelRepairJob(job.key);
+      this.noteError(
+        `failed to finish ${job.kind} relay fan-out for ${job.peer.slice(0, 8)}…`
+      );
+      this.emit();
+      return;
+    }
+
+    const delay =
+      RETRY_DELAYS_MS[job.attempts] + Math.floor(this.random() * 250);
+    job.attempts += 1;
+    job.timer = setTimeout(() => {
+      job.timer = null;
+      void this.run(() => this.deliverRelayRepair(job));
+    }, delay);
+    this.emit();
+  }
+
+  private cancelRepairJob(key: string): void {
+    const job = this.relayRepairJobs.get(key);
+    if (!job) return;
+    if (job.timer) clearTimeout(job.timer);
+    this.relayRepairJobs.delete(key);
   }
 
   // ── internals: timers, health, errors ──────────────────────────────
@@ -1479,6 +1666,7 @@ export class FriendsSyncEngine {
       | "gap"
       | "heartbeat"
       | "inbox"
+      | "recovery"
       | "resubscribe"
       | "requestReplay"
   ): void {
@@ -1491,15 +1679,18 @@ export class FriendsSyncEngine {
             ? this.heartbeatTimer
             : which === "inbox"
               ? this.inboxTimer
-              : which === "resubscribe"
-                ? this.resubscribeTimer
-                : this.requestReplayTimer;
+              : which === "recovery"
+                ? this.recoveryTimer
+                : which === "resubscribe"
+                  ? this.resubscribeTimer
+                  : this.requestReplayTimer;
     if (!timer) return;
     clearTimeout(timer);
     if (which === "publishDebounce") this.publishDebounceTimer = null;
     else if (which === "gap") this.gapTimer = null;
     else if (which === "heartbeat") this.heartbeatTimer = null;
     else if (which === "inbox") this.inboxTimer = null;
+    else if (which === "recovery") this.recoveryTimer = null;
     else if (which === "resubscribe") this.resubscribeTimer = null;
     else this.requestReplayTimer = null;
   }
@@ -1507,7 +1698,9 @@ export class FriendsSyncEngine {
   private recordRelayHealth(result: { ok: string[]; failed: string[] }): void {
     if (result.ok.length === 0 && result.failed.length === 0) return;
     const next = { ...this.relayStatus };
+    let recovered = false;
     result.ok.forEach((relay) => {
+      if (next[relay] === "failed") recovered = true;
       next[relay] = "accepted";
     });
     result.failed.forEach((relay) => {
@@ -1515,6 +1708,8 @@ export class FriendsSyncEngine {
     });
     this.relayStatus = next;
     this.updatePhase();
+    this.emit();
+    if (recovered) this.scheduleRecovery();
   }
 
   private updatePhase(): void {
@@ -1524,15 +1719,12 @@ export class FriendsSyncEngine {
     );
     if (health.length === 0) return;
     const accepted = health.filter((value) => value === "accepted").length;
-    const phase: FriendsSyncPhase =
+    this.phase =
       accepted === 0
         ? "offline"
         : accepted === health.length
           ? "online"
           : "degraded";
-    if (phase === this.phase) return;
-    this.phase = phase;
-    this.emit();
   }
 
   private noteError(err: unknown): void {

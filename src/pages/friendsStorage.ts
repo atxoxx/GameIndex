@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { decode as nip19Decode } from "nostr-tools/nip19";
 import { readJson, writeJson } from "../utils/persistedJson";
+import type {
+  NostrPrivkeyLoadResult,
+  NostrPrivkeySaveResult,
+} from "../../shared/ipc-contract";
 
 /**
  * Public Nostr relays the friends sync engine connects to.
@@ -12,7 +16,7 @@ export const NOSTR_RELAYS: readonly string[] = [
   "wss://nos.lol",
   "wss://relay.snort.social",
   "wss://relay.primal.net",
-  "wss://relay.nostr.band",
+  "wss://nostr.mom",
 ];
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -36,10 +40,6 @@ export interface NostrKeys {
 }
 
 let cachedNostrKeys: NostrKeys | null = null;
-/** Session-only key used while no persisted key is reachable. Never written
- *  to localStorage or the backend, so the real identity is never rotated by
- *  a transient backend failure. */
-let sessionFallbackKeys: NostrKeys | null = null;
 
 const LS_NOSTR_PRIVKEY = "gamelib.friends.nostr_privkey";
 
@@ -50,19 +50,92 @@ function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI__" in window;
 }
 
+/** A recoverable identity-storage failure. Callers may retry `initNostrKeys`,
+ * but must not start sync or publish anything derived from an identity. */
+export class NostrIdentityStorageError extends Error {
+  readonly operation: "load" | "save";
+  readonly cause: unknown;
+
+  constructor(operation: "load" | "save", message: string, cause?: unknown) {
+    super(message);
+    this.name = "NostrIdentityStorageError";
+    this.operation = operation;
+    this.cause = cause;
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function cacheNostrKeys(privateKeyHex: string): NostrKeys {
+  const privateKey = hexToBytes(privateKeyHex);
+  const keys = { privateKey, privateKeyHex, publicKey: getPublicKey(privateKey) };
+  cachedNostrKeys = keys;
+  return keys;
+}
+
+async function loadBackendNostrKey(): Promise<NostrPrivkeyLoadResult> {
+  try {
+    const result = await invoke("get_friends_nostr_privkey");
+    if (!result || typeof result !== "object") {
+      return { status: "error", error: "the backend returned an invalid identity result" };
+    }
+    switch (result.status) {
+      case "missing":
+        return { status: "missing" };
+      case "ok":
+        if (typeof result.privateKey !== "string" || !/^[0-9a-fA-F]{64}$/.test(result.privateKey)) {
+          return { status: "error", error: "the backend returned an invalid private key" };
+        }
+        return { status: "ok", privateKey: result.privateKey };
+      case "error":
+        return {
+          status: "error",
+          error: typeof result.error === "string" && result.error
+            ? result.error
+            : "the backend could not read the identity",
+        };
+      default:
+        return { status: "error", error: "the backend returned an unknown identity status" };
+    }
+  } catch (error) {
+    return { status: "error", error: errorMessage(error) };
+  }
+}
+
+async function saveBackendNostrKey(privateKeyHex: string): Promise<NostrPrivkeySaveResult> {
+  try {
+    const result = await invoke("set_friends_nostr_privkey", { hex: privateKeyHex });
+    if (!result || typeof result !== "object") {
+      return { status: "error", error: "the backend returned an invalid save result" };
+    }
+    if (result.status === "ok") return { status: "ok" };
+    if (result.status === "error") {
+      return {
+        status: "error",
+        error: typeof result.error === "string" && result.error
+          ? result.error
+          : "the backend could not save the identity",
+      };
+    }
+    return { status: "error", error: "the backend returned an unknown save status" };
+  } catch (error) {
+    return { status: "error", error: errorMessage(error) };
+  }
+}
+
 /**
  * Loads (or creates) the Nostr signing key used for the friends outbox.
  *
- * The key lives in the backend `kv_store` (SQLite). `initNostrKeys` must run
- * before the friends page renders (see main.tsx) so `getNostrKeys` can
- * resolve synchronously from the in-memory cache. The legacy localStorage
- * copy is migrated on first run and never written again outside of
- * frontend-only dev mode, where the backend is unavailable.
+ * In the Electron shell the safeStorage-encrypted backend key is the only
+ * authoritative identity. A new key is minted ONLY after a successful read
+ * reports `missing`, and it becomes ready ONLY after a successful save. Read,
+ * decrypt, or write failures reject with `NostrIdentityStorageError`; callers
+ * may retry, but no fallback/replacement identity is ever minted.
  *
- * Identity safety: a new key is minted ONLY when the backend is healthy and
- * confirms it has no key. If the backend read/write fails (transient error),
- * nothing is generated or persisted — the stored identity must win on the
- * next successful boot rather than being silently rotated.
+ * Frontend-only dev has no backend, so its legacy localStorage key remains the
+ * development identity store. It follows the same ready-after-save rule.
  */
 let initNostrKeysPromise: Promise<void> | null = null;
 
@@ -83,24 +156,17 @@ async function loadOrMintNostrKeys(): Promise<void> {
   if (cachedNostrKeys) return;
 
   if (isTauriRuntime()) {
-    // Real Tauri shell — the backend kv store is the only authoritative
-    // location for the key.
-    let stored: string | null = null;
-    try {
-      stored = await invoke<string | null>("get_friends_nostr_privkey");
-    } catch {
-      // Genuine backend failure (transient or persistent). Do NOT mint a
-      // replacement key here: the stored key (if any) is still on the
-      // backend and must win on the next successful read. Generating a new
-      // one would silently rotate the user's identity and orphan every
-      // friend who already added them.
-      return;
+    const loaded = await loadBackendNostrKey();
+    if (loaded.status === "error") {
+      throw new NostrIdentityStorageError(
+        "load",
+        `Could not load the Nostr identity: ${loaded.error}`,
+      );
     }
-    if (stored && /^[0-9a-fA-F]{64}$/.test(stored)) {
-      const sk = hexToBytes(stored);
-      cachedNostrKeys = { privateKey: sk, privateKeyHex: stored, publicKey: getPublicKey(sk) };
-      // Drop any legacy plaintext copy from localStorage now that the
-      // backend key is loaded.
+    if (loaded.status === "ok") {
+      cacheNostrKeys(loaded.privateKey);
+      // Drop any legacy plaintext renderer copy now that the backend key is
+      // loaded. The backend copy is authoritative; this removal is best-effort.
       try {
         localStorage.removeItem(LS_NOSTR_PRIVKEY);
       } catch {
@@ -108,83 +174,85 @@ async function loadOrMintNostrKeys(): Promise<void> {
       }
       return;
     }
-    // Backend healthy but has no key yet — the one case where a key is
-    // minted in production. Persist it straight to the backend (never to
-    // localStorage) so the identity survives restarts.
-    const sk = generateSecretKey();
-    const skHex = bytesToHex(sk);
-    cachedNostrKeys = { privateKey: sk, privateKeyHex: skHex, publicKey: getPublicKey(sk) };
-    try {
-      await invoke("set_friends_nostr_privkey", { hex: skHex });
-    } catch {
-      // Write failed (e.g. transient kv error) — keep the in-memory copy for
-      // this session but don't drop a plaintext copy into localStorage.
+
+    // A healthy backend explicitly reported no identity. Keep the candidate
+    // local until its encrypted write succeeds, then publish it to the cache.
+    const candidate = bytesToHex(generateSecretKey());
+    const saved = await saveBackendNostrKey(candidate);
+    if (saved.status === "error") {
+      throw new NostrIdentityStorageError(
+        "save",
+        `Could not save the Nostr identity: ${saved.error}`,
+      );
     }
+    cacheNostrKeys(candidate);
     return;
   }
 
-  // Frontend-only dev (`npm run dev`, no Tauri shell): the backend doesn't
-  // exist, so the legacy localStorage copy is the dev identity store.
-  let skHex: string | null = null;
+  // Frontend-only dev (`npm run dev`, no Electron shell).
+  let stored: string | null;
   try {
-    skHex = localStorage.getItem(LS_NOSTR_PRIVKEY);
-  } catch {
-    /* ignore */
+    stored = localStorage.getItem(LS_NOSTR_PRIVKEY);
+  } catch (error) {
+    throw new NostrIdentityStorageError(
+      "load",
+      "Could not read the development Nostr identity.",
+      error,
+    );
   }
 
-  let sk: Uint8Array;
-  if (skHex && /^[0-9a-fA-F]{64}$/.test(skHex)) {
-    sk = hexToBytes(skHex);
-  } else {
-    sk = generateSecretKey();
-    skHex = bytesToHex(sk);
-    try {
-      localStorage.setItem(LS_NOSTR_PRIVKEY, skHex);
-    } catch {
-      /* ignore */
+  if (stored !== null) {
+    if (!/^[0-9a-fA-F]{64}$/.test(stored)) {
+      throw new NostrIdentityStorageError(
+        "load",
+        "The development Nostr identity is invalid.",
+      );
     }
+    cacheNostrKeys(stored);
+    return;
   }
 
-  cachedNostrKeys = { privateKey: sk, privateKeyHex: skHex, publicKey: getPublicKey(sk) };
+  const candidate = bytesToHex(generateSecretKey());
+  try {
+    localStorage.setItem(LS_NOSTR_PRIVKEY, candidate);
+  } catch (error) {
+    throw new NostrIdentityStorageError(
+      "save",
+      "Could not save the development Nostr identity.",
+      error,
+    );
+  }
+  cacheNostrKeys(candidate);
 }
 
+/** Return the authoritative in-memory identity. This function never mints a
+ * key and never consults renderer storage while running in Electron. */
 export function getNostrKeys(): NostrKeys {
   if (cachedNostrKeys) return cachedNostrKeys;
 
-  // Defensive fallback when `initNostrKeys` hasn't run or failed to reach
-  // the backend. Reads the legacy localStorage copy if one exists (dev
-  // mode), but NEVER mints a persisted key from here — a fresh identity
-  // created in a degraded session would silently rotate the user's real one.
-  let skHex: string | null = null;
-  try {
-    skHex = localStorage.getItem(LS_NOSTR_PRIVKEY);
-  } catch {
-    /* ignore */
-  }
-  if (skHex && /^[0-9a-fA-F]{64}$/.test(skHex)) {
-    const sk = hexToBytes(skHex);
-    cachedNostrKeys = { privateKey: sk, privateKeyHex: skHex, publicKey: getPublicKey(sk) };
-    return cachedNostrKeys;
+  if (!isTauriRuntime()) {
+    let stored: string | null;
+    try {
+      stored = localStorage.getItem(LS_NOSTR_PRIVKEY);
+    } catch (error) {
+      throw new NostrIdentityStorageError(
+        "load",
+        "Could not read the development Nostr identity.",
+        error,
+      );
+    }
+    if (stored && /^[0-9a-fA-F]{64}$/.test(stored)) {
+      return cacheNostrKeys(stored);
+    }
   }
 
-  // No persisted key reachable (backend failure at boot). Return a
-  // session-stable placeholder identity so the UI keeps working, but never
-  // persist it — the real key is still on the backend and will win on the
-  // next successful boot.
-  if (!sessionFallbackKeys) {
-    const sk = generateSecretKey();
-    const freshHex = bytesToHex(sk);
-    sessionFallbackKeys = { privateKey: sk, privateKeyHex: freshHex, publicKey: getPublicKey(sk) };
-  }
-  return sessionFallbackKeys;
+  throw new NostrIdentityStorageError(
+    "load",
+    "The Nostr identity is not ready. Call initNostrKeys first.",
+  );
 }
 
-/**
- * True once the persisted/authoritative signing key is loaded. The session
- * fallback in `getNostrKeys` is deliberately NOT considered ready: it is an
- * ephemeral placeholder and nothing derived from it should ever be persisted
- * or published.
- */
+/** True once a persisted/authoritative signing key has been loaded or saved. */
 export function isNostrIdentityReady(): boolean {
   return cachedNostrKeys !== null;
 }
