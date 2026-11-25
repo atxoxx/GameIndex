@@ -65,6 +65,7 @@ function CommandPaletteItemRow({
 }: CommandPaletteItemRowProps) {
   const quickActions = (item.quickActions ?? []).slice(0, MAX_QUICK_ACTIONS);
   const thumb = useMemo(() => thumbVariantUrl(item.thumb) ?? item.thumb, [item.thumb]);
+  const originalThumb = item.thumb && thumb !== item.thumb ? item.thumb : null;
 
   return (
     <div
@@ -83,6 +84,17 @@ function CommandPaletteItemRow({
             className="cp-row-thumb"
             loading="lazy"
             decoding="async"
+            onError={(event) => {
+              const image = event.currentTarget;
+              if (originalThumb && image.dataset.thumbFallback !== "1") {
+                image.dataset.thumbFallback = "1";
+                image.src = originalThumb;
+              } else {
+                // No usable source either: hide the broken-image glyph rather
+                // than leaving a placeholder in the row.
+                image.style.visibility = "hidden";
+              }
+            }}
           />
         ) : item.swatchColors ? (
           <span

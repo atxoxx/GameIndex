@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Dices } from "lucide-react";
 import CommandPaletteItemRow from "./CommandPaletteItemRow";
 import type { PaletteItem } from "./commandPaletteTypes";
@@ -91,6 +91,21 @@ describe("CommandPaletteItemRow", () => {
       "src",
       "giasset://local/artwork/game-1/cover_thumb.png"
     );
+  });
+
+  it("falls back to the original artwork when the derivative is missing", () => {
+    const { container } = renderRow({
+      item: item({ thumb: "asset://localhost/artwork/game-1/cover.png" }),
+    });
+    const image = container.querySelector<HTMLImageElement>(".cp-row-thumb")!;
+
+    fireEvent.error(image);
+
+    expect(image).toHaveAttribute(
+      "src",
+      "asset://localhost/artwork/game-1/cover.png",
+    );
+    expect(image.dataset.thumbFallback).toBe("1");
   });
 
   it("highlights the matched query", () => {

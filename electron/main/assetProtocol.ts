@@ -14,8 +14,10 @@
  * roots the way `tauri.conf.json` did.
  */
 import { net, protocol } from "electron";
+import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { filePathFromAssetUrl } from "./lib/assetPath";
+import { findArtworkThumbnailFallback } from "./lib/assetThumbFallback";
 
 export const ASSET_SCHEME = "giasset";
 
@@ -44,7 +46,11 @@ export function installAssetProtocol(): void {
       if (!filePath) {
         return new Response("Missing asset path", { status: 400 });
       }
-      const fileUrl = pathToFileURL(filePath).toString();
+      let servedPath = filePath;
+      if (/_thumb\.[a-z0-9]+$/i.test(filePath) && !fs.existsSync(filePath)) {
+        servedPath = findArtworkThumbnailFallback(filePath) ?? filePath;
+      }
+      const fileUrl = pathToFileURL(servedPath).toString();
       return await net.fetch(fileUrl, {
         headers: request.headers,
         bypassCustomProtocolHandlers: true,
