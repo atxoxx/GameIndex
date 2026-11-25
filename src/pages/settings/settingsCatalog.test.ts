@@ -52,6 +52,29 @@ describe("settings catalog", () => {
     }
   });
 
+  it("keeps the overlay setup path essential and tuning advanced", () => {
+    const { meta } = buildSettingsCatalog(t);
+    const sections = meta.overlay.sections;
+    const essential = sections
+      .filter((section) => section.essential !== false)
+      .map((section) => section.id);
+    const advanced = sections
+      .filter((section) => section.essential === false)
+      .map((section) => section.id);
+
+    expect(essential).toEqual([
+      "overlay-general",
+      "overlay-appearance",
+      "overlay-widgets",
+      "overlay-capture",
+    ]);
+    expect(advanced).toEqual([
+      "overlay-behavior",
+      "overlay-accessibility",
+      "overlay-capture-advanced",
+    ]);
+  });
+
   it("hides the Linux tab unless the full support level is on", () => {
     expect(isSettingsTab("compatibility", { showFullLinuxUi: false })).toBe(
       false,

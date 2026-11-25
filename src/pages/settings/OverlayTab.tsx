@@ -49,6 +49,7 @@ import {
 import { OverlayIcon } from "./settingsIcons";
 import SettingsSection from "./SettingsSection";
 import SettingsToggleCard from "./SettingsToggleCard";
+import "../../styles/overlay-settings.css";
 
 /** Recorder engine status returned by `capture_get_engine`. */
 interface CaptureEngineStatus {
@@ -643,9 +644,10 @@ export default function OverlayTab() {
     return (
       <SettingsSection
         id="overlay-general"
+        className="overlay-settings-section"
         icon={<OverlayIcon />}
-        title={t("settings.tab.overlay")}
-        desc={t("settings.overlay.desc")}
+        title={t("settings.overlay.sectionQuickStart")}
+        desc={t("settings.overlay.quickStartDesc")}
       >
         <Skeleton shape="rect" height="6em" />
       </SettingsSection>
@@ -682,28 +684,33 @@ export default function OverlayTab() {
     <>
       <SettingsSection
         id="overlay-general"
+        className="overlay-settings-section"
         icon={<OverlayIcon />}
-        title={t("settings.overlay.sectionGeneral")}
-        desc={t("settings.overlay.desc")}
-      >
-        <SettingsToggleCard
-          title={t("settings.overlay.enable")}
-          desc={t("settings.overlay.enableHint")}
-          checked={settings.enabled}
-          onChange={(on) => update({ enabled: on })}
-        />
-
-        {capabilities ? (
-          <p
-            className="hw-card-help"
-            data-testid="overlay-capability-note"
+        title={t("settings.overlay.sectionQuickStart")}
+        desc={t("settings.overlay.quickStartDesc")}
+        actions={
+          <span
+            className={`overlay-settings-status${settings.enabled ? "" : " overlay-settings-status--off"}`}
+            role="status"
           >
-            {t(capabilityNoteKey(capabilities))}
-          </p>
-        ) : null}
+            {t(
+              settings.enabled
+                ? "settings.overlay.statusEnabled"
+                : "settings.overlay.statusDisabled",
+            )}
+          </span>
+        }
+      >
+        <div className="overlay-settings-quick-grid">
+          <SettingsToggleCard
+            id="setting-overlay-enabled"
+            title={t("settings.overlay.enable")}
+            desc={t("settings.overlay.enableHint")}
+            checked={settings.enabled}
+            onChange={(on) => update({ enabled: on })}
+          />
 
-        <div className="hw-duo">
-          <div className="hw-card">
+          <div className="hw-card" id="setting-overlay-hotkey">
             <div className="hw-card-head">
               <label className="hw-card-label">
                 {t("settings.overlay.hotkey")}
@@ -744,917 +751,522 @@ export default function OverlayTab() {
               onChange={(corner) => update({ corner })}
             />
           </div>
+
+          {capabilities ? (
+            <p
+              className="hw-card-help overlay-settings-capability"
+              data-testid="overlay-capability-note"
+            >
+              {t(capabilityNoteKey(capabilities))}
+            </p>
+          ) : null}
         </div>
+      </SettingsSection>
 
-        <OverlayFieldSlider
-          className="hw-card"
-          style={{ marginTop: "var(--space-lg)" }}
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          ariaLabel={t("settings.overlay.aria.opacity")}
-          help={
-            <p className="hw-card-help">{t("settings.overlay.opacityDesc")}</p>
-          }
-          label={t("settings.overlay.opacity")}
-          display={`${Math.round(settings.opacity * 100)}%`}
-          value={settings.opacity}
-          min={0.2}
-          max={1}
-          step={0.05}
-          onChange={(opacity) => update({ opacity })}
-        />
-
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.layout")}
-            </label>
-          </div>
-          <p className="hw-card-help">{t("settings.overlay.layoutDesc")}</p>
-          <OverlayFieldChips
-            className="settings-segmented hw-seg"
-            role="group"
-            ariaLabel={t("settings.overlay.aria.layout")}
-            options={TICKER_LAYOUTS.map((option) => ({
-              id: option.id,
-              label: t(option.labelKey),
-              title: t(option.hintKey),
-            }))}
-            value={normalizeTickerLayout(settings.tickerLayout)}
-            onChange={(tickerLayout) => update({ tickerLayout })}
-          />
-        </div>
-
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.density")}
-            </label>
-          </div>
-          <p className="hw-card-help">{t("settings.overlay.densityDesc")}</p>
-          <OverlayFieldChips
-            className="settings-segmented hw-seg"
-            role="group"
-            ariaLabel={t("settings.overlay.aria.density")}
-            options={DENSITY_OPTIONS.map((option) => ({
-              id: option.id,
-              label: t(option.labelKey),
-              title: t(option.hintKey),
-            }))}
-            value={normalizeDensity(settings.panelDensity)}
-            onChange={(panelDensity) => update({ panelDensity })}
-          />
-        </div>
-
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.background")}
-            </label>
-          </div>
-          <p className="hw-card-help">{t("settings.overlay.backgroundDesc")}</p>
-          <OverlayFieldChips
-            className="settings-segmented hw-seg"
-            role="group"
-            ariaLabel={t("settings.overlay.aria.background")}
-            options={(["glass", "solid", "dim"] as const).map((mode) => ({
-              id: mode,
-              label: t(BG_KEYS[mode]),
-            }))}
-            value={settings.backgroundStyle ?? "glass"}
-            onChange={(backgroundStyle) => update({ backgroundStyle })}
-          />
-
-          {(settings.backgroundStyle ?? "glass") === "glass" &&
-            nativeBlurSupported && (
-              <OverlayFieldToggle
-                className="overlay-toggle-item"
-                style={{ marginTop: "var(--space-md)" }}
-                label={t("overlay.settings.nativeBlur")}
-                checked={settings.nativeBlur ?? true}
-                onChange={(nativeBlur) => update({ nativeBlur })}
-              />
-            )}
-
-          {(settings.backgroundStyle ?? "glass") === "glass" &&
-            !(
-              nativeBlurSupported &&
-              (settings.nativeBlur ?? true) &&
-              !settings.reduceEffects
-            ) && (
-              <OverlayFieldSlider
-                style={{ marginTop: "var(--space-md)" }}
-                infoClassName="hw-card-head"
-                labelAs="label"
-                labelClassName="hw-card-label"
-                valueClassName="hw-card-value"
-                inputClassName="hw-range"
-                ariaLabel={t("overlay.settings.bgBlur")}
-                label={t("overlay.settings.bgBlur")}
-                display={`${Math.round(settings.backgroundBlur ?? 14)}px`}
-                value={settings.backgroundBlur ?? 14}
-                min={0}
-                max={30}
-                step={1}
-                onChange={(backgroundBlur) => update({ backgroundBlur })}
-              />
-            )}
-
+      <SettingsSection
+        id="overlay-appearance"
+        className="overlay-settings-section"
+        icon={<Sliders />}
+        title={t("settings.overlay.sectionAppearance")}
+        desc={t("settings.overlay.appearanceDesc")}
+      >
+        <div className="overlay-settings-grid">
           <OverlayFieldSlider
-            style={{ marginTop: "var(--space-md)" }}
+            className="hw-card"
             infoClassName="hw-card-head"
             labelAs="label"
             labelClassName="hw-card-label"
             valueClassName="hw-card-value"
             inputClassName="hw-range"
-            ariaLabel={t("overlay.settings.bgOpacity")}
-            label={t("overlay.settings.bgOpacity")}
-            display={`${Math.round((settings.backgroundOpacity ?? 0.72) * 100)}%`}
-            value={settings.backgroundOpacity ?? 0.72}
+            ariaLabel={t("settings.overlay.aria.opacity")}
+            help={
+              <p className="hw-card-help">{t("settings.overlay.opacityDesc")}</p>
+            }
+            label={t("settings.overlay.opacity")}
+            display={`${Math.round(settings.opacity * 100)}%`}
+            value={settings.opacity}
             min={0.2}
             max={1}
-            step={0.02}
-            onChange={(backgroundOpacity) => update({ backgroundOpacity })}
+            step={0.05}
+            onChange={(opacity) => update({ opacity })}
           />
-        </div>
 
-        <SettingsToggleCard
-          title={t("overlay.settings.reduceEffects")}
-          desc={t("settings.overlay.reduceEffectsDesc")}
-          checked={settings.reduceEffects ?? false}
-          onChange={(on) => update({ reduceEffects: on })}
-        />
-
-        <SettingsToggleCard
-          title={t("overlay.settings.clickThrough")}
-          desc={t("overlay.settings.clickThroughDesc")}
-          checked={settings.tickerClickThrough ?? false}
-          disabled={capabilities ? !capabilities.clickThrough : false}
-          onChange={(on) => update({ tickerClickThrough: on })}
-        />
-
-        <OverlayFieldSlider
-          className="hw-card"
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          help={
-            <p className="hw-card-help">
-              {t("settings.overlay.tickerAutoDimDesc")}
-            </p>
-          }
-          label={t("overlay.settings.tickerAutoDim")}
-          display={
-            settings.tickerAutoDimSeconds
-              ? `${settings.tickerAutoDimSeconds}s`
-              : t("common.off")
-          }
-          value={settings.tickerAutoDimSeconds ?? 0}
-          min={0}
-          max={120}
-          step={5}
-          onChange={(tickerAutoDimSeconds) => update({ tickerAutoDimSeconds })}
-        />
-
-        <OverlayFieldSlider
-          className="hw-card"
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          help={
-            <p className="hw-card-help">
-              {t("settings.overlay.tickerAutoHideDesc")}
-            </p>
-          }
-          label={t("overlay.settings.tickerAutoHide")}
-          display={
-            settings.tickerAutoHideSeconds
-              ? `${settings.tickerAutoHideSeconds}s`
-              : t("common.off")
-          }
-          value={settings.tickerAutoHideSeconds ?? 0}
-          min={0}
-          max={120}
-          step={5}
-          onChange={(tickerAutoHideSeconds) => update({ tickerAutoHideSeconds })}
-        />
-
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("overlay.settings.resetSize")}
-            </label>
+          <div className="hw-card">
+            <div className="hw-card-head">
+              <label className="hw-card-label">
+                {t("settings.overlay.layout")}
+              </label>
+            </div>
+            <p className="hw-card-help">{t("settings.overlay.layoutDesc")}</p>
+            <OverlayFieldChips
+              className="settings-segmented hw-seg overlay-settings-layout-choices"
+              chipClassName="overlay-layout-choice"
+              role="group"
+              ariaLabel={t("settings.overlay.aria.layout")}
+              options={TICKER_LAYOUTS.map((option) => ({
+                id: option.id,
+                title: t(option.hintKey),
+                content: (
+                  <>
+                    <span
+                      className={`overlay-layout-preview overlay-layout-preview--${option.id}`}
+                      aria-hidden="true"
+                    >
+                      {option.id === "strip" ? (
+                        <>
+                          <span />
+                          <span />
+                        </>
+                      ) : (
+                        <>
+                          <span />
+                          <span />
+                          <span />
+                        </>
+                      )}
+                    </span>
+                    <span>{t(option.labelKey)}</span>
+                  </>
+                ),
+              }))}
+              value={normalizeTickerLayout(settings.tickerLayout)}
+              onChange={(tickerLayout) => update({ tickerLayout })}
+            />
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              update({
-                tickerWidth: DEFAULT_OVERLAY_SETTINGS.tickerWidth,
-                tickerHeight: DEFAULT_OVERLAY_SETTINGS.tickerHeight,
-                panelWidth: DEFAULT_OVERLAY_SETTINGS.panelWidth,
-                panelHeight: DEFAULT_OVERLAY_SETTINGS.panelHeight,
-                posX: null,
-                posY: null,
-              });
-              void invoke("overlay_set_corner", { corner: settings.corner });
-            }}
-          >
-            {t("overlay.settings.resetSize")}
-          </Button>
+
+          <div className="hw-card overlay-settings-span-full">
+            <div className="hw-card-head">
+              <label className="hw-card-label">
+                {t("settings.overlay.density")}
+              </label>
+            </div>
+            <p className="hw-card-help">{t("settings.overlay.densityDesc")}</p>
+            <OverlayFieldChips
+              className="settings-segmented hw-seg"
+              role="group"
+              ariaLabel={t("settings.overlay.aria.density")}
+              options={DENSITY_OPTIONS.map((option) => ({
+                id: option.id,
+                label: t(option.labelKey),
+                title: t(option.hintKey),
+              }))}
+              value={normalizeDensity(settings.panelDensity)}
+              onChange={(panelDensity) => update({ panelDensity })}
+            />
+          </div>
+
+          <div className="hw-card overlay-settings-span-full">
+            <div className="hw-card-head">
+              <label className="hw-card-label">
+                {t("settings.overlay.background")}
+              </label>
+            </div>
+            <p className="hw-card-help">{t("settings.overlay.backgroundDesc")}</p>
+            <OverlayFieldChips
+              className="settings-segmented hw-seg"
+              role="group"
+              ariaLabel={t("settings.overlay.aria.background")}
+              options={(["glass", "solid", "dim"] as const).map((mode) => ({
+                id: mode,
+                label: t(BG_KEYS[mode]),
+              }))}
+              value={settings.backgroundStyle ?? "glass"}
+              onChange={(backgroundStyle) => update({ backgroundStyle })}
+            />
+
+            <div className="overlay-settings-subgrid">
+              {(settings.backgroundStyle ?? "glass") === "glass" &&
+                nativeBlurSupported && (
+                  <OverlayFieldToggle
+                    className="overlay-toggle-item"
+                    label={t("overlay.settings.nativeBlur")}
+                    checked={settings.nativeBlur ?? true}
+                    onChange={(nativeBlur) => update({ nativeBlur })}
+                  />
+                )}
+
+              {(settings.backgroundStyle ?? "glass") === "glass" &&
+                !(
+                  nativeBlurSupported &&
+                  (settings.nativeBlur ?? true) &&
+                  !settings.reduceEffects
+                ) && (
+                  <OverlayFieldSlider
+                    infoClassName="hw-card-head"
+                    labelAs="label"
+                    labelClassName="hw-card-label"
+                    valueClassName="hw-card-value"
+                    inputClassName="hw-range"
+                    ariaLabel={t("overlay.settings.bgBlur")}
+                    label={t("overlay.settings.bgBlur")}
+                    display={`${Math.round(settings.backgroundBlur ?? 14)}px`}
+                    value={settings.backgroundBlur ?? 14}
+                    min={0}
+                    max={30}
+                    step={1}
+                    onChange={(backgroundBlur) => update({ backgroundBlur })}
+                  />
+                )}
+
+              <OverlayFieldSlider
+                infoClassName="hw-card-head"
+                labelAs="label"
+                labelClassName="hw-card-label"
+                valueClassName="hw-card-value"
+                inputClassName="hw-range"
+                ariaLabel={t("overlay.settings.bgOpacity")}
+                label={t("overlay.settings.bgOpacity")}
+                display={`${Math.round((settings.backgroundOpacity ?? 0.72) * 100)}%`}
+                value={settings.backgroundOpacity ?? 0.72}
+                min={0.2}
+                max={1}
+                step={0.02}
+                onChange={(backgroundOpacity) => update({ backgroundOpacity })}
+              />
+            </div>
+          </div>
+
+          <div className="overlay-settings-span-full">
+            <SettingsToggleCard
+              title={t("overlay.settings.reduceEffects")}
+              desc={t("settings.overlay.reduceEffectsDesc")}
+              checked={settings.reduceEffects ?? false}
+              onChange={(on) => update({ reduceEffects: on })}
+            />
+          </div>
         </div>
-
-        <SettingsToggleCard
-          title={t("settings.overlay.showTemps")}
-          desc={t("settings.overlay.showTempsDesc")}
-          checked={settings.showTemps}
-          onChange={(on) => update({ showTemps: on })}
-        />
-
-        <SettingsToggleCard
-          title={t("settings.overlay.showGraphs")}
-          desc={t("settings.overlay.showGraphsDesc")}
-          checked={settings.showGraphs}
-          onChange={(on) => update({ showGraphs: on })}
-        />
-
-        <SettingsToggleCard
-          title={t("overlay.settings.detectCurrentGame")}
-          desc={t("settings.overlay.detectCurrentGameDesc")}
-          checked={settings.detectCurrentGame ?? true}
-          onChange={(on) => update({ detectCurrentGame: on })}
-        />
-
-        <SettingsToggleCard
-          title={t("overlay.settings.achievementNotifications")}
-          desc={t("overlay.settings.achievementNotificationsDesc")}
-          checked={settings.achievementNotifications ?? true}
-          onChange={(on) => update({ achievementNotifications: on })}
-        />
-
-        <OverlayFieldSlider
-          className="hw-card"
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          help={
-            <p className="hw-card-help">
-              {t("overlay.settings.achievementDurationDesc")}
-            </p>
-          }
-          label={t("overlay.settings.achievementDuration")}
-          display={`${settings.achievementToastSeconds ?? 6}s`}
-          value={settings.achievementToastSeconds ?? 6}
-          min={2}
-          max={20}
-          step={1}
-          onChange={(achievementToastSeconds) =>
-            update({ achievementToastSeconds })
-          }
-        />
-
-        <SettingsToggleCard
-          title={t("overlay.settings.achievementSound")}
-          desc={t("overlay.settings.achievementSoundDesc")}
-          checked={settings.achievementToastSound ?? false}
-          onChange={(on) => update({ achievementToastSound: on })}
-        />
       </SettingsSection>
 
       <SettingsSection
-        id="overlay-accessibility"
-        advanced
-        icon={<Accessibility />}
-        title={t("overlay.settings.accessibility")}
-        desc={t("settings.overlay.desc")}
+        id="overlay-widgets"
+        className="overlay-settings-section"
+        icon={<OverlayIcon />}
+        title={t("settings.overlay.sectionWidgets")}
+        desc={t("settings.overlay.widgetsDesc")}
       >
-        <SettingsToggleCard
-          title={t("overlay.settings.highContrast")}
-          desc={t("settings.overlay.highContrastDesc")}
-          checked={settings.highContrast ?? false}
-          onChange={(on) => update({ highContrast: on })}
-        />
+        <div className="overlay-settings-widget-grid">
+          <section
+            className="hw-card overlay-settings-widget-card"
+            aria-labelledby="overlay-ticker-widgets-title"
+          >
+            <div className="hw-pane-head">
+              <h3 className="hw-pane-title" id="overlay-ticker-widgets-title">
+                {t("settings.overlay.tickerWidgets")}
+              </h3>
+              <p className="hw-pane-desc">
+                {t("settings.overlay.tickerWidgetsDesc")}
+              </p>
+            </div>
+            <div className="hw-metric-grid">
+              {TICKER_WIDGETS.map((key) => {
+                const on = settings.tickerWidgets.includes(key);
+                return (
+                  <label
+                    key={key}
+                    className={"hw-metric" + (on ? " on" : "")}
+                    data-on={on}
+                  >
+                    <span className="hw-metric-icon" aria-hidden>
+                      {tickerIcon(key)}
+                    </span>
+                    <span className="hw-metric-label">{t(TICKER_LABELS[key])}</span>
+                    <span className="hw-metric-switch">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        aria-label={t(TICKER_LABELS[key])}
+                        onChange={(event) =>
+                          toggleWidget("tickerWidgets", key, event.target.checked)
+                        }
+                      />
+                      <span className="hw-metric-knob" aria-hidden="true" />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
 
-        <OverlayFieldSlider
-          className="hw-card"
-          style={{ marginTop: "var(--space-lg)" }}
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          help={
-            <p className="hw-card-help">
-              {t("settings.overlay.textScaleDesc")}
-            </p>
-          }
-          label={t("overlay.settings.textScale")}
-          display={`${Math.round((settings.textScale ?? 1) * 100)}%`}
-          value={settings.textScale ?? 1}
-          min={0.9}
-          max={1.4}
-          step={0.05}
-          onChange={(textScale) => update({ textScale })}
-        />
+          <section
+            className="hw-card overlay-settings-widget-card"
+            aria-labelledby="overlay-panel-widgets-title"
+          >
+            <div className="hw-pane-head">
+              <h3 className="hw-pane-title" id="overlay-panel-widgets-title">
+                {t("settings.overlay.panelWidgets")}
+              </h3>
+              <p className="hw-pane-desc">{t("settings.overlay.panelWidgetsDesc")}</p>
+            </div>
+            <div className="hw-metric-grid">
+              {PANEL_WIDGETS.map((key) => {
+                const on = settings.panelWidgets.includes(key);
+                return (
+                  <label
+                    key={key}
+                    className={"hw-metric" + (on ? " on" : "")}
+                    data-on={on}
+                  >
+                    <span className="hw-metric-icon" aria-hidden>
+                      {panelIcon(key)}
+                    </span>
+                    <span className="hw-metric-label">{t(PANEL_LABELS[key])}</span>
+                    <span className="hw-metric-switch">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        aria-label={t(PANEL_LABELS[key])}
+                        onChange={(event) =>
+                          toggleWidget("panelWidgets", key, event.target.checked)
+                        }
+                      />
+                      <span className="hw-metric-knob" aria-hidden="true" />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+        </div>
       </SettingsSection>
 
       <SettingsSection
         id="overlay-capture"
-        advanced
+        className="overlay-settings-section"
         icon={<Camera />}
-        title={t("settings.overlay.sectionCapture")}
-        desc={t("settings.overlay.captureDesc")}
+        title={t("settings.overlay.sectionCaptureBasics")}
+        desc={t("settings.overlay.captureBasicsDesc")}
       >
-        {/* Screenshot */}
-        <div className="hw-pane-head">
-          <h3 className="hw-pane-title">
-            {t("settings.overlay.screenshot")}
-          </h3>
-          <p className="hw-pane-desc">
-            {t("settings.overlay.screenshotDesc")}
-          </p>
-        </div>
-
-        <div className="hw-duo">
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.screenshotHotkey")}
-              </label>
-              <span className="hw-card-value">
-                {settings.screenshotHotkey || "—"}
-              </span>
+        <div className="overlay-settings-stack">
+          <div className="overlay-settings-grid">
+            <div className="hw-card" id="setting-screenshot-hotkey">
+              <div className="hw-card-head">
+                <label className="hw-card-label">
+                  {t("settings.overlay.screenshotHotkey")}
+                </label>
+                <span className="hw-card-value">
+                  {settings.screenshotHotkey || "—"}
+                </span>
+              </div>
+              <p className="hw-card-help">
+                {t("settings.overlay.screenshotHotkeyDesc")}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setRecordingField((f) =>
+                    f === "screenshot" ? null : "screenshot",
+                  )
+                }
+              >
+                {recordingField === "screenshot"
+                  ? t("settings.overlay.hotkeyRecording")
+                  : t("settings.overlay.hotkeyRecord")}
+              </Button>
             </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.screenshotHotkeyDesc")}
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setRecordingField((f) =>
-                  f === "screenshot" ? null : "screenshot",
-                )
-              }
-            >
-              {recordingField === "screenshot"
-                ? t("settings.overlay.hotkeyRecording")
-                : t("settings.overlay.hotkeyRecord")}
-            </Button>
-          </div>
 
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.screenshotFormat")}
-              </label>
-            </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.screenshotFormatDesc")}
-            </p>
-            <OverlayFieldChips
-              className="settings-segmented hw-seg"
-              role="group"
-              options={["png", "jpg"].map((fmt) => ({
-                id: fmt,
-                label: fmt.toUpperCase(),
-              }))}
-              value={settings.screenshotFormat}
-              onChange={(screenshotFormat) => update({ screenshotFormat })}
+            <SettingsToggleCard
+              id="setting-overlay-video-enabled"
+              title={t("settings.overlay.videoEnable")}
+              desc={t("settings.overlay.videoEnableHint")}
+              checked={settings.videoEnabled}
+              onChange={(on) => update({ videoEnabled: on })}
             />
           </div>
-        </div>
 
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.screenshotFolder")}
-            </label>
-          </div>
-          <p className="hw-card-help">
-            {t("settings.overlay.screenshotFolderDesc")}
-          </p>
-          <div className="settings-input-group">
-            <input
-              type="text"
-              className="settings-input"
-              style={{ flex: 1 }}
-              value={settings.screenshotFolder ?? ""}
-              placeholder={t("settings.overlay.folderPlaceholder")}
-              onChange={(event) =>
-                update({ screenshotFolder: event.target.value || null })
-              }
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              isLoading={folderPicking === "screenshotFolder"}
-              disabled={folderPicking !== null}
-              onClick={() =>
-                browseFolder(
-                  "screenshotFolder",
-                  settings.screenshotFolder ?? null,
-                )
-              }
-            >
-              {t("settings.overlay.browseFolder")}
-            </Button>
-          </div>
-        </div>
-
-        <OverlayFieldSlider
-          className="hw-card"
-          style={{ marginTop: "var(--space-lg)" }}
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          help={
-            <p className="hw-card-help">
-              {t("settings.overlay.screenshotDelayDesc")}
-            </p>
-          }
-          label={t("settings.overlay.screenshotDelay")}
-          display={`${settings.screenshotDelayMs} ms`}
-          value={settings.screenshotDelayMs}
-          min={20}
-          max={1000}
-          step={20}
-          onChange={(screenshotDelayMs) => update({ screenshotDelayMs })}
-        />
-
-        <SettingsToggleCard
-          title={t("settings.overlay.screenshotSound")}
-          desc={t("settings.overlay.screenshotSoundDesc")}
-          checked={settings.screenshotSound}
-          onChange={(on) => update({ screenshotSound: on })}
-        />
-        <SettingsToggleCard
-          title={t("settings.overlay.screenshotFlash")}
-          desc={t("settings.overlay.screenshotFlashDesc")}
-          checked={settings.screenshotFlash}
-          onChange={(on) => update({ screenshotFlash: on })}
-        />
-        <SettingsToggleCard
-          title={t("settings.overlay.screenshotClipboard")}
-          desc={t("settings.overlay.screenshotClipboardDesc")}
-          checked={settings.screenshotCopyToClipboard}
-          onChange={(on) => update({ screenshotCopyToClipboard: on })}
-        />
-        <SettingsToggleCard
-          title={t("settings.overlay.screenshotIncludeOverlay")}
-          desc={t("settings.overlay.screenshotIncludeOverlayDesc")}
-          checked={settings.screenshotIncludeOverlay}
-          onChange={(on) => update({ screenshotIncludeOverlay: on })}
-        />
-
-        {/* Video */}
-        <div className="hw-pane-head" style={{ marginTop: "var(--space-2xl)" }}>
-          <h3 className="hw-pane-title">{t("settings.overlay.video")}</h3>
-          <p className="hw-pane-desc">{t("settings.overlay.videoDesc")}</p>
-        </div>
-
-        {/* Recording engine (ffmpeg) */}
-        <div className="hw-card">
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.engineTitle")}
-            </label>
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: "var(--space-sm)",
-              }}
-            >
-              {engine?.updateAvailable ? (
+          <div className="hw-duo">
+            <div className="hw-card" id="setting-video-hotkey">
+              <div className="hw-card-head">
+                <label className="hw-card-label">
+                  {t("settings.overlay.videoHotkey")}
+                </label>
                 <span className="hw-card-value">
-                  {t("settings.overlay.engineUpdateAvailable")}
+                  {settings.videoHotkey || "—"}
                 </span>
-              ) : null}
-              {engine ? (
+              </div>
+              <p className="hw-card-help">
+                {t("settings.overlay.videoHotkeyDesc")}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setRecordingField((f) => (f === "video" ? null : "video"))
+                }
+              >
+                {recordingField === "video"
+                  ? t("settings.overlay.hotkeyRecording")
+                  : t("settings.overlay.hotkeyRecord")}
+              </Button>
+            </div>
+
+            <div className="hw-card">
+              <div className="hw-card-head">
+                <label className="hw-card-label">
+                  {t("settings.overlay.replayHotkey")}
+                </label>
                 <span className="hw-card-value">
-                  {engineReady
-                    ? t("settings.overlay.engineReady")
-                    : t("settings.overlay.engineMissing")}
+                  {settings.replayHotkey || "—"}
                 </span>
-              ) : null}
+              </div>
+              <p className="hw-card-help">
+                {t("settings.overlay.replayHotkeyDesc")}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setRecordingField((f) => (f === "replay" ? null : "replay"))
+                }
+              >
+                {recordingField === "replay"
+                  ? t("settings.overlay.hotkeyRecording")
+                  : t("settings.overlay.hotkeyRecord")}
+              </Button>
             </div>
           </div>
-          <p className="hw-card-help">{t("settings.overlay.engineDesc")}</p>
 
-          {engine ? (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "var(--space-sm)",
-                marginTop: "var(--space-md)",
-              }}
-            >
-              <p className="hw-card-help">
-                {t("settings.overlay.engineStatus")}:{" "}
-                <strong>
-                  {engineReady
-                    ? t("settings.overlay.engineReady")
-                    : t("settings.overlay.engineMissing")}
-                </strong>
-                {engine.source
-                  ? ` · ${t(ENGINE_SOURCE_KEYS[engine.source])}`
-                  : ""}
-              </p>
-              {engine.version ? (
-                <p className="hw-card-help">{engine.version}</p>
-              ) : null}
-              <p className="hw-card-help">
-                {t("settings.overlay.engineSystemAudio")}:{" "}
-                <strong>
-                  {engine.systemAudio
-                    ? t("settings.overlay.engineSystemAudioReady")
-                    : t("settings.overlay.engineSystemAudioUnavailable")}
-                </strong>
-              </p>
-              {engine.hardwareEncoder ? (
-                <p className="hw-card-help">
-                  {t("settings.overlay.engineEncoder")}:{" "}
-                  <strong>{encoderLabel(engine.hardwareEncoder)}</strong>
+          <div className="overlay-settings-grid">
+            <div className="hw-card">
+              <div className="hw-card-head">
+                <label className="hw-card-label">
+                  {t("settings.overlay.engineTitle")}
+                </label>
+                <div className="overlay-settings-inline-actions">
+                  {engine?.updateAvailable ? (
+                    <span className="hw-card-value">
+                      {t("settings.overlay.engineUpdateAvailable")}
+                    </span>
+                  ) : null}
+                  {engine ? (
+                    <span className="hw-card-value">
+                      {engineReady
+                        ? t("settings.overlay.engineReady")
+                        : t("settings.overlay.engineMissing")}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <p className="hw-card-help">{t("settings.overlay.engineDesc")}</p>
+
+              {installing ? (
+                <p className="hw-card-help overlay-settings-progress">
+                  {engineProgressText}
                 </p>
               ) : null}
-              {engine.ffmpeg ? (
-                <p
-                  className="hw-card-help"
-                  title={engine.ffmpeg}
-                  style={{
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
+
+              <div className="overlay-settings-actions">
+                {engine && engine.platform !== "windows" ? (
+                  <p className="hw-card-help">
+                    {t("settings.overlay.engineWindowsOnly")}
+                  </p>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={!engine || installing || engineBusy || !engine.canInstall}
+                    onClick={installEngine}
+                  >
+                    {installing
+                      ? installPercent !== null
+                        ? t("settings.overlay.engineDownloading", {
+                            percent: installPercent,
+                          })
+                        : t("settings.overlay.engineInstalling")
+                      : engine?.updateAvailable
+                        ? t("settings.overlay.engineUpdate")
+                        : t("settings.overlay.engineInstall")}
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={installing || engineBusy}
+                  onClick={pickEngine}
                 >
-                  {t("settings.overlay.engineBinary")}: {engine.ffmpeg}
+                  {t("settings.overlay.enginePick")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={installing || engineBusy}
+                  onClick={recheckEngine}
+                >
+                  {t("settings.overlay.engineRecheck")}
+                </Button>
+              </div>
+            </div>
+
+            <div className="hw-card">
+              <div className="hw-card-head">
+                <label className="hw-card-label">
+                  {t("settings.overlay.testRecordingTitle")}
+                </label>
+                {testClip ? (
+                  <span className="hw-card-value">
+                    {formatClipDuration(testClip.durationMs)}
+                  </span>
+                ) : null}
+              </div>
+              <p className="hw-card-help">
+                {t("settings.overlay.testRecordingDesc")}
+              </p>
+              <div className="overlay-settings-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={testClipBusy}
+                  disabled={!engineReady || testClipBusy}
+                  onClick={recordTestClip}
+                >
+                  {testClipBusy
+                    ? t("settings.overlay.testRecordingBusy")
+                    : t("settings.overlay.testRecordingStart")}
+                </Button>
+                {testClip ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={testClipBusy}
+                    onClick={() => openTestClipFolder(testClip.filePath)}
+                  >
+                    {t("settings.overlay.testRecordingOpen")}
+                  </Button>
+                ) : null}
+              </div>
+              {testClip ? (
+                <p
+                  className="hw-card-help overlay-settings-result"
+                  title={testClip.filePath}
+                >
+                  {t("settings.overlay.testRecordingDone", {
+                    file: testClip.fileName,
+                    duration: formatClipDuration(testClip.durationMs),
+                  })}
                 </p>
               ) : null}
-              {!engineReady && engine.reason ? (
-                <p className="hw-card-help">{engine.reason}</p>
-              ) : null}
             </div>
-          ) : null}
-
-          {installing ? (
-            <p className="hw-card-help" style={{ marginTop: "var(--space-md)" }}>
-              {engineProgressText}
-            </p>
-          ) : null}
-
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "var(--space-sm)",
-              marginTop: "var(--space-md)",
-            }}
-          >
-            {engine && engine.platform !== "windows" ? (
-              <p className="hw-card-help">
-                {t("settings.overlay.engineWindowsOnly")}
-              </p>
-            ) : (
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!engine || installing || engineBusy || !engine.canInstall}
-                onClick={installEngine}
-              >
-                {installing
-                  ? installPercent !== null
-                    ? t("settings.overlay.engineDownloading", {
-                        percent: installPercent,
-                      })
-                    : t("settings.overlay.engineInstalling")
-                  : engine?.updateAvailable
-                    ? t("settings.overlay.engineUpdate")
-                    : t("settings.overlay.engineInstall")}
-              </Button>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={installing || engineBusy}
-              onClick={pickEngine}
-            >
-              {t("settings.overlay.enginePick")}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={installing || engineBusy}
-              onClick={recheckEngine}
-            >
-              {t("settings.overlay.engineRecheck")}
-            </Button>
-            {engine?.configuredPath ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={installing || engineBusy}
-                onClick={() => setEnginePath(null)}
-              >
-                {t("settings.overlay.engineAuto")}
-              </Button>
-            ) : null}
-            <Button
-              variant="tertiary"
-              size="sm"
-              onClick={() => void openUrl("https://ffmpeg.org/")}
-            >
-              {t("settings.overlay.engineLearn")}
-            </Button>
           </div>
         </div>
+      </SettingsSection>
 
-        {/* Anti-cheat / exclusive fullscreen */}
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.engineAntiCheatTitle")}
-            </label>
-          </div>
-          <p className="hw-card-help">
-            {t("settings.overlay.engineAntiCheat")}
-          </p>
-        </div>
-
-        {/* Test recording */}
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.testRecordingTitle")}
-            </label>
-            {testClip ? (
-              <span className="hw-card-value">
-                {formatClipDuration(testClip.durationMs)}
-              </span>
-            ) : null}
-          </div>
-          <p className="hw-card-help">
-            {t("settings.overlay.testRecordingDesc")}
-          </p>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "var(--space-sm)",
-              marginTop: "var(--space-sm)",
-            }}
-          >
-            <Button
-              variant="primary"
-              size="sm"
-              isLoading={testClipBusy}
-              disabled={!engineReady || testClipBusy}
-              onClick={recordTestClip}
-            >
-              {testClipBusy
-                ? t("settings.overlay.testRecordingBusy")
-                : t("settings.overlay.testRecordingStart")}
-            </Button>
-            {testClip ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={testClipBusy}
-                onClick={() => openTestClipFolder(testClip.filePath)}
-              >
-                {t("settings.overlay.testRecordingOpen")}
-              </Button>
-            ) : null}
-          </div>
-          {testClip ? (
-            <p className="hw-card-help" title={testClip.filePath}>
-              {t("settings.overlay.testRecordingDone", {
-                file: testClip.fileName,
-                duration: formatClipDuration(testClip.durationMs),
-              })}
-            </p>
-          ) : null}
-        </div>
-
-        {/* Output format and start/stop tone */}
-        <div className="hw-duo" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.videoFormatTitle")}
-              </label>
-            </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.videoFormatDesc")}
-            </p>
-            <OverlayFieldChips
-              className="settings-segmented hw-seg"
-              role="group"
-              ariaLabel={t("settings.overlay.videoFormatTitle")}
-              options={["mp4", "mkv", "webm"].map((fmt) => ({
-                id: fmt,
-                label: fmt.toUpperCase(),
-              }))}
-              value={settings.videoFormat}
-              onChange={(videoFormat) => update({ videoFormat })}
-            />
-          </div>
-
+      <SettingsSection
+        id="overlay-behavior"
+        advanced
+        className="overlay-settings-section"
+        icon={<Sliders />}
+        title={t("settings.overlay.sectionBehavior")}
+        desc={t("settings.overlay.behaviorDesc")}
+      >
+        <div className="overlay-settings-grid">
           <SettingsToggleCard
-            title={t("settings.overlay.videoSoundTitle")}
-            desc={t("settings.overlay.videoSoundDesc")}
-            checked={settings.videoSound}
-            onChange={(on) => update({ videoSound: on })}
+            title={t("overlay.settings.clickThrough")}
+            desc={t("overlay.settings.clickThroughDesc")}
+            checked={settings.tickerClickThrough ?? false}
+            disabled={capabilities ? !capabilities.clickThrough : false}
+            onChange={(on) => update({ tickerClickThrough: on })}
           />
-        </div>
 
-        {/* Encoder performance and replay automation */}
-        <SettingsToggleCard
-          title={t("settings.overlay.videoHardwareTitle")}
-          desc={t("settings.overlay.videoHardwareDesc")}
-          checked={settings.videoHardwareEncoder ?? true}
-          onChange={(on) => update({ videoHardwareEncoder: on })}
-        />
-        <SettingsToggleCard
-          title={t("settings.overlay.videoAutoArmTitle")}
-          desc={t("settings.overlay.videoAutoArmDesc")}
-          checked={settings.videoReplayAutoArm ?? false}
-          onChange={(on) => update({ videoReplayAutoArm: on })}
-        />
-
-        <SettingsToggleCard
-          title={t("settings.overlay.videoEnable")}
-          desc={t("settings.overlay.videoEnableHint")}
-          checked={settings.videoEnabled}
-          onChange={(on) => update({ videoEnabled: on })}
-        />
-
-        <div className="hw-duo">
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.videoHotkey")}
-              </label>
-              <span className="hw-card-value">
-                {settings.videoHotkey || "—"}
-              </span>
-            </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.videoHotkeyDesc")}
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setRecordingField((f) => (f === "video" ? null : "video"))
-              }
-            >
-              {recordingField === "video"
-                ? t("settings.overlay.hotkeyRecording")
-                : t("settings.overlay.hotkeyRecord")}
-            </Button>
-          </div>
-
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.replayHotkey")}
-              </label>
-              <span className="hw-card-value">
-                {settings.replayHotkey || "—"}
-              </span>
-            </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.replayHotkeyDesc")}
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setRecordingField((f) => (f === "replay" ? null : "replay"))
-              }
-            >
-              {recordingField === "replay"
-                ? t("settings.overlay.hotkeyRecording")
-                : t("settings.overlay.hotkeyRecord")}
-            </Button>
-          </div>
-        </div>
-
-        <div className="hw-duo" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.videoFps")}
-              </label>
-            </div>
-            <p className="hw-card-help">{t("settings.overlay.videoFpsDesc")}</p>
-            <OverlayFieldChips
-              className="settings-segmented hw-seg"
-              role="group"
-              options={[30, 60, 120].map((fps) => ({
-                id: fps,
-                label: fps,
-              }))}
-              value={settings.videoFps}
-              onChange={(videoFps) => update({ videoFps })}
-            />
-          </div>
-
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.videoBitrate")}
-              </label>
-            </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.videoBitrateDesc")}
-            </p>
-            <OverlayFieldChips
-              className="settings-segmented hw-seg"
-              role="group"
-              options={[
-                { kbps: 6000, label: t("settings.overlay.qualityLow") },
-                { kbps: 12000, label: t("settings.overlay.qualityMedium") },
-                { kbps: 24000, label: t("settings.overlay.qualityHigh") },
-              ].map((opt) => ({
-                id: opt.kbps,
-                label: opt.label,
-              }))}
-              value={settings.videoBitrateKbps}
-              onChange={(videoBitrateKbps) => update({ videoBitrateKbps })}
-            />
-          </div>
-        </div>
-
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.videoScale")}
-            </label>
-            <span className="hw-card-value">
-              {Math.round(settings.videoResolutionScale * 100)}%
-            </span>
-          </div>
-          <p className="hw-card-help">{t("settings.overlay.videoScaleDesc")}</p>
-          <OverlayFieldChips
-            className="settings-segmented hw-seg"
-            role="group"
-            options={[
-              { scale: 1, label: "100%" },
-              { scale: 0.75, label: "75%" },
-              { scale: 0.5, label: "50%" },
-            ].map((opt) => ({
-              id: opt.scale,
-              label: opt.label,
-            }))}
-            value={settings.videoResolutionScale}
-            onChange={(videoResolutionScale) => update({ videoResolutionScale })}
-          />
-        </div>
-
-        <OverlayFieldSlider
-          className="hw-card"
-          style={{ marginTop: "var(--space-lg)" }}
-          infoClassName="hw-card-head"
-          labelAs="label"
-          labelClassName="hw-card-label"
-          valueClassName="hw-card-value"
-          inputClassName="hw-range"
-          help={
-            <p className="hw-card-help">
-              {t("settings.overlay.videoCountdownDesc")}
-            </p>
-          }
-          label={t("overlay.settings.videoCountdown")}
-          display={
-            settings.videoCountdownMs
-              ? `${(settings.videoCountdownMs / 1000).toFixed(1)}s`
-              : t("common.off")
-          }
-          value={settings.videoCountdownMs}
-          min={0}
-          max={10000}
-          step={500}
-          onChange={(videoCountdownMs) => update({ videoCountdownMs })}
-        />
-
-        <div className="hw-duo" style={{ marginTop: "var(--space-lg)" }}>
           <OverlayFieldSlider
             className="hw-card"
             infoClassName="hw-card-head"
@@ -1664,239 +1276,702 @@ export default function OverlayTab() {
             inputClassName="hw-range"
             help={
               <p className="hw-card-help">
-                {t("settings.overlay.replaySecondsDesc")}
+                {t("settings.overlay.tickerAutoDimDesc")}
               </p>
             }
-            label={t("settings.overlay.replaySeconds")}
-            display={`${settings.replayBufferSeconds}s`}
-            value={settings.replayBufferSeconds}
-            min={15}
-            max={300}
-            step={15}
-            onChange={(replayBufferSeconds) => update({ replayBufferSeconds })}
+            label={t("overlay.settings.tickerAutoDim")}
+            display={
+              settings.tickerAutoDimSeconds
+                ? `${settings.tickerAutoDimSeconds}s`
+                : t("common.off")
+            }
+            value={settings.tickerAutoDimSeconds ?? 0}
+            min={0}
+            max={120}
+            step={5}
+            onChange={(tickerAutoDimSeconds) => update({ tickerAutoDimSeconds })}
           />
 
-          <div className="hw-card">
+          <OverlayFieldSlider
+            className="hw-card"
+            infoClassName="hw-card-head"
+            labelAs="label"
+            labelClassName="hw-card-label"
+            valueClassName="hw-card-value"
+            inputClassName="hw-range"
+            help={
+              <p className="hw-card-help">
+                {t("settings.overlay.tickerAutoHideDesc")}
+              </p>
+            }
+            label={t("overlay.settings.tickerAutoHide")}
+            display={
+              settings.tickerAutoHideSeconds
+                ? `${settings.tickerAutoHideSeconds}s`
+                : t("common.off")
+            }
+            value={settings.tickerAutoHideSeconds ?? 0}
+            min={0}
+            max={120}
+            step={5}
+            onChange={(tickerAutoHideSeconds) => update({ tickerAutoHideSeconds })}
+          />
+
+          <div className="hw-card overlay-settings-action-card">
             <div className="hw-card-head">
               <label className="hw-card-label">
-                {t("settings.overlay.maxClip")}
+                {t("overlay.settings.resetSize")}
               </label>
-              <span className="hw-card-value">
-                {settings.videoMaxClipSeconds === 0
-                  ? t("settings.overlay.unlimited")
-                  : `${settings.videoMaxClipSeconds}s`}
-              </span>
             </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.maxClipDesc")}
-            </p>
-            <OverlayFieldChips
-              className="settings-segmented hw-seg"
-              role="group"
-              options={[0, 60, 300, 900].map((secs) => ({
-                id: secs,
-                label:
-                  secs === 0
-                    ? t("settings.overlay.unlimited")
-                    : `${secs}s`,
-              }))}
-              value={settings.videoMaxClipSeconds}
-              onChange={(videoMaxClipSeconds) =>
-                update({ videoMaxClipSeconds })
-              }
-            />
-          </div>
-        </div>
-
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">
-              {t("settings.overlay.videoFolder")}
-            </label>
-          </div>
-          <p className="hw-card-help">
-            {t("settings.overlay.videoFolderDesc")}
-          </p>
-          <div className="settings-input-group">
-            <input
-              type="text"
-              className="settings-input"
-              style={{ flex: 1 }}
-              value={settings.videoFolder ?? ""}
-              placeholder={t("settings.overlay.folderPlaceholder")}
-              onChange={(event) =>
-                update({ videoFolder: event.target.value || null })
-              }
-            />
             <Button
               variant="secondary"
               size="sm"
-              isLoading={folderPicking === "videoFolder"}
-              disabled={folderPicking !== null}
-              onClick={() =>
-                browseFolder("videoFolder", settings.videoFolder ?? null)
-              }
+              onClick={() => {
+                update({
+                  tickerWidth: DEFAULT_OVERLAY_SETTINGS.tickerWidth,
+                  tickerHeight: DEFAULT_OVERLAY_SETTINGS.tickerHeight,
+                  panelWidth: DEFAULT_OVERLAY_SETTINGS.panelWidth,
+                  panelHeight: DEFAULT_OVERLAY_SETTINGS.panelHeight,
+                  posX: null,
+                  posY: null,
+                });
+                void invoke("overlay_set_corner", { corner: settings.corner });
+              }}
             >
-              {t("settings.overlay.browseFolder")}
+              {t("overlay.settings.resetSize")}
             </Button>
           </div>
+
+          <SettingsToggleCard
+            title={t("settings.overlay.showTemps")}
+            desc={t("settings.overlay.showTempsDesc")}
+            checked={settings.showTemps}
+            onChange={(on) => update({ showTemps: on })}
+          />
+
+          <SettingsToggleCard
+            title={t("settings.overlay.showGraphs")}
+            desc={t("settings.overlay.showGraphsDesc")}
+            checked={settings.showGraphs}
+            onChange={(on) => update({ showGraphs: on })}
+          />
+
+          <SettingsToggleCard
+            title={t("overlay.settings.detectCurrentGame")}
+            desc={t("settings.overlay.detectCurrentGameDesc")}
+            checked={settings.detectCurrentGame ?? true}
+            onChange={(on) => update({ detectCurrentGame: on })}
+          />
+
+          <SettingsToggleCard
+            title={t("overlay.settings.achievementNotifications")}
+            desc={t("overlay.settings.achievementNotificationsDesc")}
+            checked={settings.achievementNotifications ?? true}
+            onChange={(on) => update({ achievementNotifications: on })}
+          />
+
+          <OverlayFieldSlider
+            className="hw-card"
+            infoClassName="hw-card-head"
+            labelAs="label"
+            labelClassName="hw-card-label"
+            valueClassName="hw-card-value"
+            inputClassName="hw-range"
+            help={
+              <p className="hw-card-help">
+                {t("overlay.settings.achievementDurationDesc")}
+              </p>
+            }
+            label={t("overlay.settings.achievementDuration")}
+            display={`${settings.achievementToastSeconds ?? 6}s`}
+            value={settings.achievementToastSeconds ?? 6}
+            min={2}
+            max={20}
+            step={1}
+            onChange={(achievementToastSeconds) =>
+              update({ achievementToastSeconds })
+            }
+          />
+
+          <SettingsToggleCard
+            title={t("overlay.settings.achievementSound")}
+            desc={t("overlay.settings.achievementSoundDesc")}
+            checked={settings.achievementToastSound ?? false}
+            onChange={(on) => update({ achievementToastSound: on })}
+          />
         </div>
-
-        <SettingsToggleCard
-          title={t("settings.overlay.videoGameAudio")}
-          desc={t("settings.overlay.videoGameAudioDesc")}
-          checked={settings.videoGameAudio}
-          onChange={(on) => update({ videoGameAudio: on })}
-        />
-        <SettingsToggleCard
-          title={t("settings.overlay.videoMicrophone")}
-          desc={t("settings.overlay.videoMicrophoneDesc")}
-          checked={settings.videoMicrophone}
-          onChange={(on) => update({ videoMicrophone: on })}
-        />
-
-        <div className="hw-duo" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.audioDevice")}
-              </label>
-            </div>
-            <p className="hw-card-help">
-              {t("settings.overlay.audioDeviceDesc")}
-            </p>
-            <select
-              className="settings-input"
-              value={settings.videoAudioDevice ?? ""}
-              onChange={(event) =>
-                update({ videoAudioDevice: event.target.value || null })
-              }
-              aria-label={t("settings.overlay.audioDevice")}
-            >
-              <option value="">{t("settings.overlay.deviceDefault")}</option>
-              {audioDevices.output.map((device) => (
-                <option key={device.id} value={device.id}>
-                  {device.name}
-                  {device.isDefault ? " ★" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="hw-card">
-            <div className="hw-card-head">
-              <label className="hw-card-label">
-                {t("settings.overlay.micDevice")}
-              </label>
-            </div>
-            <p className="hw-card-help">{t("settings.overlay.micDeviceDesc")}</p>
-            <select
-              className="settings-input"
-              value={settings.videoMicDevice ?? ""}
-              onChange={(event) =>
-                update({ videoMicDevice: event.target.value || null })
-              }
-              aria-label={t("settings.overlay.micDevice")}
-            >
-              <option value="">{t("settings.overlay.deviceDefault")}</option>
-              {audioDevices.input.map((device) => (
-                <option key={device.id} value={device.id}>
-                  {device.name}
-                  {device.isDefault ? " ★" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <SettingsToggleCard
-          title={t("settings.overlay.videoShowCursor")}
-          desc={t("settings.overlay.videoShowCursorDesc")}
-          checked={settings.videoShowCursor}
-          onChange={(on) => update({ videoShowCursor: on })}
-        />
-        <SettingsToggleCard
-          title={t("settings.overlay.videoHideOverlay")}
-          desc={t("settings.overlay.videoHideOverlayDesc")}
-          checked={settings.videoHideOverlay}
-          onChange={(on) => update({ videoHideOverlay: on })}
-        />
       </SettingsSection>
 
       <SettingsSection
-        id="overlay-widgets"
+        id="overlay-accessibility"
         advanced
-        icon={<OverlayIcon />}
-        title={t("settings.overlay.sectionWidgets")}
-        desc={t("settings.overlay.desc")}
+        className="overlay-settings-section"
+        icon={<Accessibility />}
+        title={t("overlay.settings.accessibility")}
+        desc={t("settings.overlay.accessibilityDesc")}
       >
-        <div className="hw-pane-head">
-          <h3 className="hw-pane-title">
-            {t("settings.overlay.tickerWidgets")}
-          </h3>
-          <p className="hw-pane-desc">
-            {t("settings.overlay.tickerWidgetsDesc")}
-          </p>
-        </div>
-        <div className="hw-metric-grid">
-          {TICKER_WIDGETS.map((key) => {
-            const on = settings.tickerWidgets.includes(key);
-            return (
-              <label
-                key={key}
-                className={"hw-metric" + (on ? " on" : "")}
-                data-on={on}
-              >
-                <span className="hw-metric-icon" aria-hidden>
-                  {tickerIcon(key)}
-                </span>
-                <span className="hw-metric-label">{t(TICKER_LABELS[key])}</span>
-                <span className="hw-metric-switch" aria-hidden>
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    onChange={(event) =>
-                      toggleWidget("tickerWidgets", key, event.target.checked)
-                    }
-                  />
-                  <span className="hw-metric-knob" />
-                </span>
-              </label>
-            );
-          })}
-        </div>
+        <div className="overlay-settings-grid">
+          <SettingsToggleCard
+            title={t("overlay.settings.highContrast")}
+            desc={t("settings.overlay.highContrastDesc")}
+            checked={settings.highContrast ?? false}
+            onChange={(on) => update({ highContrast: on })}
+          />
 
-        <div className="hw-pane-head" style={{ marginTop: "var(--space-xl)" }}>
-          <h3 className="hw-pane-title">
-            {t("settings.overlay.panelWidgets")}
-          </h3>
-          <p className="hw-pane-desc">{t("settings.overlay.panelWidgetsDesc")}</p>
+          <OverlayFieldSlider
+            className="hw-card"
+            infoClassName="hw-card-head"
+            labelAs="label"
+            labelClassName="hw-card-label"
+            valueClassName="hw-card-value"
+            inputClassName="hw-range"
+            help={
+              <p className="hw-card-help">
+                {t("settings.overlay.textScaleDesc")}
+              </p>
+            }
+            label={t("overlay.settings.textScale")}
+            display={`${Math.round((settings.textScale ?? 1) * 100)}%`}
+            value={settings.textScale ?? 1}
+            min={0.9}
+            max={1.4}
+            step={0.05}
+            onChange={(textScale) => update({ textScale })}
+          />
         </div>
-        <div className="hw-metric-grid">
-          {PANEL_WIDGETS.map((key) => {
-            const on = settings.panelWidgets.includes(key);
-            return (
-              <label
-                key={key}
-                className={"hw-metric" + (on ? " on" : "")}
-                data-on={on}
-              >
-                <span className="hw-metric-icon" aria-hidden>
-                  {panelIcon(key)}
-                </span>
-                <span className="hw-metric-label">{t(PANEL_LABELS[key])}</span>
-                <span className="hw-metric-switch" aria-hidden>
+      </SettingsSection>
+
+      <SettingsSection
+        id="overlay-capture-advanced"
+        advanced
+        className="overlay-settings-section"
+        icon={<Camera />}
+        title={t("settings.overlay.sectionCaptureAdvanced")}
+        desc={t("settings.overlay.captureAdvancedDesc")}
+      >
+        <div className="overlay-settings-stack overlay-settings-stack--groups">
+          <section
+            className="overlay-settings-group"
+            aria-labelledby="overlay-screenshot-settings-title"
+          >
+            <div className="hw-pane-head">
+              <h3 className="hw-pane-title" id="overlay-screenshot-settings-title">
+                {t("settings.overlay.screenshot")}
+              </h3>
+              <p className="hw-pane-desc">
+                {t("settings.overlay.screenshotDesc")}
+              </p>
+            </div>
+
+            <div className="overlay-settings-grid">
+              <div className="hw-card">
+                <div className="hw-card-head">
+                  <label className="hw-card-label">
+                    {t("settings.overlay.screenshotFormat")}
+                  </label>
+                </div>
+                <p className="hw-card-help">
+                  {t("settings.overlay.screenshotFormatDesc")}
+                </p>
+                <OverlayFieldChips
+                  className="settings-segmented hw-seg"
+                  role="group"
+                  options={["png", "jpg"].map((fmt) => ({
+                    id: fmt,
+                    label: fmt.toUpperCase(),
+                  }))}
+                  value={settings.screenshotFormat}
+                  onChange={(screenshotFormat) => update({ screenshotFormat })}
+                />
+              </div>
+
+              <div className="hw-card overlay-settings-span-full">
+                <div className="hw-card-head">
+                  <label className="hw-card-label">
+                    {t("settings.overlay.screenshotFolder")}
+                  </label>
+                </div>
+                <p className="hw-card-help">
+                  {t("settings.overlay.screenshotFolderDesc")}
+                </p>
+                <div className="settings-input-group">
                   <input
-                    type="checkbox"
-                    checked={on}
+                    type="text"
+                    className="settings-input overlay-settings-folder-input"
+                    value={settings.screenshotFolder ?? ""}
+                    aria-label={t("settings.overlay.screenshotFolder")}
+                    placeholder={t("settings.overlay.folderPlaceholder")}
                     onChange={(event) =>
-                      toggleWidget("panelWidgets", key, event.target.checked)
+                      update({ screenshotFolder: event.target.value || null })
                     }
                   />
-                  <span className="hw-metric-knob" />
-                </span>
-              </label>
-            );
-          })}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    isLoading={folderPicking === "screenshotFolder"}
+                    disabled={folderPicking !== null}
+                    onClick={() =>
+                      browseFolder(
+                        "screenshotFolder",
+                        settings.screenshotFolder ?? null,
+                      )
+                    }
+                  >
+                    {t("settings.overlay.browseFolder")}
+                  </Button>
+                </div>
+              </div>
+
+              <OverlayFieldSlider
+                className="hw-card"
+                infoClassName="hw-card-head"
+                labelAs="label"
+                labelClassName="hw-card-label"
+                valueClassName="hw-card-value"
+                inputClassName="hw-range"
+                help={
+                  <p className="hw-card-help">
+                    {t("settings.overlay.screenshotDelayDesc")}
+                  </p>
+                }
+                label={t("settings.overlay.screenshotDelay")}
+                display={`${settings.screenshotDelayMs} ms`}
+                value={settings.screenshotDelayMs}
+                min={20}
+                max={1000}
+                step={20}
+                onChange={(screenshotDelayMs) => update({ screenshotDelayMs })}
+              />
+
+              <SettingsToggleCard
+                title={t("settings.overlay.screenshotSound")}
+                desc={t("settings.overlay.screenshotSoundDesc")}
+                checked={settings.screenshotSound}
+                onChange={(on) => update({ screenshotSound: on })}
+              />
+              <SettingsToggleCard
+                title={t("settings.overlay.screenshotFlash")}
+                desc={t("settings.overlay.screenshotFlashDesc")}
+                checked={settings.screenshotFlash}
+                onChange={(on) => update({ screenshotFlash: on })}
+              />
+              <SettingsToggleCard
+                title={t("settings.overlay.screenshotClipboard")}
+                desc={t("settings.overlay.screenshotClipboardDesc")}
+                checked={settings.screenshotCopyToClipboard}
+                onChange={(on) => update({ screenshotCopyToClipboard: on })}
+              />
+              <SettingsToggleCard
+                title={t("settings.overlay.screenshotIncludeOverlay")}
+                desc={t("settings.overlay.screenshotIncludeOverlayDesc")}
+                checked={settings.screenshotIncludeOverlay}
+                onChange={(on) => update({ screenshotIncludeOverlay: on })}
+              />
+            </div>
+          </section>
+
+          <section
+            className="overlay-settings-group"
+            aria-labelledby="overlay-video-settings-title"
+          >
+            <div className="hw-pane-head">
+              <h3 className="hw-pane-title" id="overlay-video-settings-title">
+                {t("settings.overlay.video")}
+              </h3>
+              <p className="hw-pane-desc">{t("settings.overlay.videoDesc")}</p>
+            </div>
+
+            <div className="overlay-settings-stack">
+              <div className="hw-card overlay-settings-span-full">
+                <div className="hw-card-head">
+                  <label className="hw-card-label">
+                    {t("settings.overlay.engineTitle")}
+                  </label>
+                </div>
+
+                {engine ? (
+                  <div className="overlay-settings-stack overlay-settings-stack--tight">
+                    <p className="hw-card-help">
+                      {t("settings.overlay.engineStatus")}:{" "}
+                      <strong>
+                        {engineReady
+                          ? t("settings.overlay.engineReady")
+                          : t("settings.overlay.engineMissing")}
+                      </strong>
+                      {engine.source
+                        ? ` · ${t(ENGINE_SOURCE_KEYS[engine.source])}`
+                        : ""}
+                    </p>
+                    {engine.version ? (
+                      <p className="hw-card-help">{engine.version}</p>
+                    ) : null}
+                    <p className="hw-card-help">
+                      {t("settings.overlay.engineSystemAudio")}:{" "}
+                      <strong>
+                        {engine.systemAudio
+                          ? t("settings.overlay.engineSystemAudioReady")
+                          : t("settings.overlay.engineSystemAudioUnavailable")}
+                      </strong>
+                    </p>
+                    {engine.hardwareEncoder ? (
+                      <p className="hw-card-help">
+                        {t("settings.overlay.engineEncoder")}:{" "}
+                        <strong>{encoderLabel(engine.hardwareEncoder)}</strong>
+                      </p>
+                    ) : null}
+                    {engine.ffmpeg ? (
+                      <p
+                        className="hw-card-help overlay-settings-engine-binary"
+                        title={engine.ffmpeg}
+                      >
+                        {t("settings.overlay.engineBinary")}: {engine.ffmpeg}
+                      </p>
+                    ) : null}
+                    {!engineReady && engine.reason ? (
+                      <p className="hw-card-help">{engine.reason}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="overlay-settings-actions">
+                  {engine?.configuredPath ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={installing || engineBusy}
+                      onClick={() => setEnginePath(null)}
+                    >
+                      {t("settings.overlay.engineAuto")}
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    onClick={() => void openUrl("https://ffmpeg.org/")}
+                  >
+                    {t("settings.overlay.engineLearn")}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="hw-card overlay-settings-span-full">
+                <div className="hw-card-head">
+                  <label className="hw-card-label">
+                    {t("settings.overlay.engineAntiCheatTitle")}
+                  </label>
+                </div>
+                <p className="hw-card-help">
+                  {t("settings.overlay.engineAntiCheat")}
+                </p>
+              </div>
+
+              <div className="overlay-settings-grid">
+                <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.videoFormatTitle")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.videoFormatDesc")}
+                  </p>
+                  <OverlayFieldChips
+                    className="settings-segmented hw-seg"
+                    role="group"
+                    ariaLabel={t("settings.overlay.videoFormatTitle")}
+                    options={["mp4", "mkv", "webm"].map((fmt) => ({
+                      id: fmt,
+                      label: fmt.toUpperCase(),
+                    }))}
+                    value={settings.videoFormat}
+                    onChange={(videoFormat) => update({ videoFormat })}
+                  />
+                </div>
+
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoSoundTitle")}
+                  desc={t("settings.overlay.videoSoundDesc")}
+                  checked={settings.videoSound}
+                  onChange={(on) => update({ videoSound: on })}
+                />
+
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoHardwareTitle")}
+                  desc={t("settings.overlay.videoHardwareDesc")}
+                  checked={settings.videoHardwareEncoder ?? true}
+                  onChange={(on) => update({ videoHardwareEncoder: on })}
+                />
+
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoAutoArmTitle")}
+                  desc={t("settings.overlay.videoAutoArmDesc")}
+                  checked={settings.videoReplayAutoArm ?? false}
+                  onChange={(on) => update({ videoReplayAutoArm: on })}
+                />
+
+                <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.videoFps")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">{t("settings.overlay.videoFpsDesc")}</p>
+                  <OverlayFieldChips
+                    className="settings-segmented hw-seg"
+                    role="group"
+                    options={[30, 60, 120].map((fps) => ({
+                      id: fps,
+                      label: fps,
+                    }))}
+                    value={settings.videoFps}
+                    onChange={(videoFps) => update({ videoFps })}
+                  />
+                </div>
+
+                <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.videoBitrate")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.videoBitrateDesc")}
+                  </p>
+                  <OverlayFieldChips
+                    className="settings-segmented hw-seg"
+                    role="group"
+                    options={[
+                      { kbps: 6000, label: t("settings.overlay.qualityLow") },
+                      { kbps: 12000, label: t("settings.overlay.qualityMedium") },
+                      { kbps: 24000, label: t("settings.overlay.qualityHigh") },
+                    ].map((opt) => ({
+                      id: opt.kbps,
+                      label: opt.label,
+                    }))}
+                    value={settings.videoBitrateKbps}
+                    onChange={(videoBitrateKbps) => update({ videoBitrateKbps })}
+                  />
+                </div>
+
+                <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.videoScale")}
+                    </label>
+                    <span className="hw-card-value">
+                      {Math.round(settings.videoResolutionScale * 100)}%
+                    </span>
+                  </div>
+                  <p className="hw-card-help">{t("settings.overlay.videoScaleDesc")}</p>
+                  <OverlayFieldChips
+                    className="settings-segmented hw-seg"
+                    role="group"
+                    options={[
+                      { scale: 1, label: "100%" },
+                      { scale: 0.75, label: "75%" },
+                      { scale: 0.5, label: "50%" },
+                    ].map((opt) => ({
+                      id: opt.scale,
+                      label: opt.label,
+                    }))}
+                    value={settings.videoResolutionScale}
+                    onChange={(videoResolutionScale) => update({ videoResolutionScale })}
+                  />
+                </div>
+
+                <OverlayFieldSlider
+                  className="hw-card"
+                  infoClassName="hw-card-head"
+                  labelAs="label"
+                  labelClassName="hw-card-label"
+                  valueClassName="hw-card-value"
+                  inputClassName="hw-range"
+                  help={
+                    <p className="hw-card-help">
+                      {t("settings.overlay.videoCountdownDesc")}
+                    </p>
+                  }
+                  label={t("overlay.settings.videoCountdown")}
+                  display={
+                    settings.videoCountdownMs
+                      ? `${(settings.videoCountdownMs / 1000).toFixed(1)}s`
+                      : t("common.off")
+                  }
+                  value={settings.videoCountdownMs}
+                  min={0}
+                  max={10000}
+                  step={500}
+                  onChange={(videoCountdownMs) => update({ videoCountdownMs })}
+                />
+
+                <OverlayFieldSlider
+                  className="hw-card"
+                  infoClassName="hw-card-head"
+                  labelAs="label"
+                  labelClassName="hw-card-label"
+                  valueClassName="hw-card-value"
+                  inputClassName="hw-range"
+                  help={
+                    <p className="hw-card-help">
+                      {t("settings.overlay.replaySecondsDesc")}
+                    </p>
+                  }
+                  label={t("settings.overlay.replaySeconds")}
+                  display={`${settings.replayBufferSeconds}s`}
+                  value={settings.replayBufferSeconds}
+                  min={15}
+                  max={300}
+                  step={15}
+                  onChange={(replayBufferSeconds) => update({ replayBufferSeconds })}
+                />
+
+                <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.maxClip")}
+                    </label>
+                    <span className="hw-card-value">
+                      {settings.videoMaxClipSeconds === 0
+                        ? t("settings.overlay.unlimited")
+                        : `${settings.videoMaxClipSeconds}s`}
+                    </span>
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.maxClipDesc")}
+                  </p>
+                  <OverlayFieldChips
+                    className="settings-segmented hw-seg"
+                    role="group"
+                    options={[0, 60, 300, 900].map((secs) => ({
+                      id: secs,
+                      label:
+                        secs === 0
+                          ? t("settings.overlay.unlimited")
+                          : `${secs}s`,
+                    }))}
+                    value={settings.videoMaxClipSeconds}
+                    onChange={(videoMaxClipSeconds) =>
+                      update({ videoMaxClipSeconds })
+                    }
+                  />
+                </div>
+
+                <div className="hw-card overlay-settings-span-full">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.videoFolder")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.videoFolderDesc")}
+                  </p>
+                  <div className="settings-input-group">
+                    <input
+                      type="text"
+                      className="settings-input overlay-settings-folder-input"
+                      value={settings.videoFolder ?? ""}
+                      aria-label={t("settings.overlay.videoFolder")}
+                      placeholder={t("settings.overlay.folderPlaceholder")}
+                      onChange={(event) =>
+                        update({ videoFolder: event.target.value || null })
+                      }
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      isLoading={folderPicking === "videoFolder"}
+                      disabled={folderPicking !== null}
+                      onClick={() =>
+                        browseFolder("videoFolder", settings.videoFolder ?? null)
+                      }
+                    >
+                      {t("settings.overlay.browseFolder")}
+                    </Button>
+                  </div>
+                </div>
+
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoGameAudio")}
+                  desc={t("settings.overlay.videoGameAudioDesc")}
+                  checked={settings.videoGameAudio}
+                  onChange={(on) => update({ videoGameAudio: on })}
+                />
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoMicrophone")}
+                  desc={t("settings.overlay.videoMicrophoneDesc")}
+                  checked={settings.videoMicrophone}
+                  onChange={(on) => update({ videoMicrophone: on })}
+                />
+
+                <div className="hw-duo overlay-settings-span-full">
+                  <div className="hw-card">
+                    <div className="hw-card-head">
+                      <label className="hw-card-label">
+                        {t("settings.overlay.audioDevice")}
+                      </label>
+                    </div>
+                    <p className="hw-card-help">
+                      {t("settings.overlay.audioDeviceDesc")}
+                    </p>
+                    <select
+                      className="settings-input"
+                      value={settings.videoAudioDevice ?? ""}
+                      onChange={(event) =>
+                        update({ videoAudioDevice: event.target.value || null })
+                      }
+                      aria-label={t("settings.overlay.audioDevice")}
+                    >
+                      <option value="">{t("settings.overlay.deviceDefault")}</option>
+                      {audioDevices.output.map((device) => (
+                        <option key={device.id} value={device.id}>
+                          {device.name}
+                          {device.isDefault ? " ★" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="hw-card">
+                    <div className="hw-card-head">
+                      <label className="hw-card-label">
+                        {t("settings.overlay.micDevice")}
+                      </label>
+                    </div>
+                    <p className="hw-card-help">{t("settings.overlay.micDeviceDesc")}</p>
+                    <select
+                      className="settings-input"
+                      value={settings.videoMicDevice ?? ""}
+                      onChange={(event) =>
+                        update({ videoMicDevice: event.target.value || null })
+                      }
+                      aria-label={t("settings.overlay.micDevice")}
+                    >
+                      <option value="">{t("settings.overlay.deviceDefault")}</option>
+                      {audioDevices.input.map((device) => (
+                        <option key={device.id} value={device.id}>
+                          {device.name}
+                          {device.isDefault ? " ★" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoShowCursor")}
+                  desc={t("settings.overlay.videoShowCursorDesc")}
+                  checked={settings.videoShowCursor}
+                  onChange={(on) => update({ videoShowCursor: on })}
+                />
+                <SettingsToggleCard
+                  title={t("settings.overlay.videoHideOverlay")}
+                  desc={t("settings.overlay.videoHideOverlayDesc")}
+                  checked={settings.videoHideOverlay}
+                  onChange={(on) => update({ videoHideOverlay: on })}
+                />
+              </div>
+            </div>
+          </section>
         </div>
       </SettingsSection>
     </>

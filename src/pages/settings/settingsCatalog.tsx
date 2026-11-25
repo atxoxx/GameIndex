@@ -701,40 +701,67 @@ export function buildSettingsCatalog(
       labelKey: "settings.nav.overlay",
       descKey: "settings.overlay.desc",
       keywords:
-        "overlay hud in-game ticker panel hotkey fps cpu gpu telemetry click-through corner opacity widgets notes achievements downloads notifications",
+        "overlay hud in-game ticker panel hotkey fps cpu gpu telemetry click-through corner opacity widgets notes achievements downloads notifications screenshot video capture replay",
       icon: <OverlayIcon />,
       sections: [
         {
           id: "overlay-general",
-          labelKey: "settings.overlay.sectionGeneral",
+          labelKey: "settings.overlay.sectionQuickStart",
           keywords:
-            "enable hotkey shortcut toggle corner position opacity transparent click-through always on top",
+            "quick start enable hotkey shortcut toggle corner position borderless fullscreen first run",
+          icon: <OverlayIcon />,
           settings: [
             { id: "setting-overlay-enabled", labelKey: "settings.overlay.enable" },
+            { id: "setting-overlay-hotkey", labelKey: "settings.overlay.hotkey" },
           ],
+        },
+        {
+          id: "overlay-appearance",
+          labelKey: "settings.overlay.sectionAppearance",
+          keywords:
+            "appearance layout ticker strip gauges density compact comfortable background glass solid dim blur opacity performance transparent",
+          icon: <PaletteIcon />,
+        },
+        {
+          id: "overlay-widgets",
+          labelKey: "settings.overlay.sectionWidgets",
+          keywords:
+            "ticker panel widgets fps cpu gpu session achievements downloads notifications notes timer recording screenshot replay",
+          icon: <OverlayIcon />,
+        },
+        {
+          id: "overlay-capture",
+          labelKey: "settings.overlay.sectionCaptureBasics",
+          keywords:
+            "capture basics screenshot record video replay hotkey engine ffmpeg test clip ready setup",
+          icon: <OverlayIcon />,
+          settings: [
+            { id: "setting-screenshot-hotkey", labelKey: "settings.overlay.screenshotHotkey" },
+            { id: "setting-video-hotkey", labelKey: "settings.overlay.videoHotkey" },
+          ],
+        },
+        {
+          id: "overlay-behavior",
+          labelKey: "settings.overlay.sectionBehavior",
+          keywords:
+            "advanced behavior click-through idle dim hide reset size temperatures graphs detect running games achievement banners duration sound",
+          icon: <GaugeIcon />,
+          essential: false,
         },
         {
           id: "overlay-accessibility",
           labelKey: "overlay.settings.accessibility",
           keywords:
             "accessibility high contrast text scale readable large font visibility colour blind",
+          icon: <ShieldIcon />,
           essential: false,
         },
         {
-          id: "overlay-capture",
-          labelKey: "settings.overlay.sectionCapture",
+          id: "overlay-capture-advanced",
+          labelKey: "settings.overlay.sectionCaptureAdvanced",
           keywords:
-            "screenshot capture record video replay buffer bitrate fps resolution folder microphone audio png jpg hotkey",
-          essential: false,
-          settings: [
-            { id: "setting-screenshot-hotkey", labelKey: "settings.overlay.sectionCapture" },
-          ],
-        },
-        {
-          id: "overlay-widgets",
-          labelKey: "settings.overlay.sectionWidgets",
-          keywords:
-            "ticker panel widgets fps cpu gpu session achievements downloads notifications notes",
+            "advanced capture screenshot format png jpg folder delay sound flash clipboard include hud video fps bitrate quality resolution countdown replay buffer audio microphone device cursor output anti-cheat",
+          icon: <OverlayIcon />,
           essential: false,
         },
       ],

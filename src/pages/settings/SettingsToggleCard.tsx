@@ -7,6 +7,8 @@ interface SettingsToggleCardProps {
   desc?: ReactNode;
   checked: boolean;
   disabled?: boolean;
+  /** Optional anchor id for settings search and deep links. */
+  id?: string;
   /** Yellow warning variant (e.g. the UAC bypass toggle). */
   warn?: boolean;
   onChange: (checked: boolean) => void;
@@ -28,11 +30,13 @@ export default function SettingsToggleCard({
   desc,
   checked,
   disabled,
+  id,
   warn,
   onChange,
 }: SettingsToggleCardProps) {
   return (
     <div
+      id={id}
       className={`settings-behavior-card${warn ? " settings-behavior-card--warn" : ""}`}
     >
       <label className="settings-checkbox-label">
@@ -40,6 +44,7 @@ export default function SettingsToggleCard({
           type="checkbox"
           checked={checked}
           disabled={disabled}
+          aria-label={typeof title === "string" ? title : undefined}
           onChange={(e) => onChange(e.target.checked)}
         />
         <div className="settings-checkbox-text">
