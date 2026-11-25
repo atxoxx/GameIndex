@@ -15,12 +15,17 @@
  *   • native acrylic/blur (`overlay_native_blur_supported` reports false —
  *     Chromium cannot apply DWM materials to a transparent window)
  *   • GPU/FPS/temperature metrics (no vendor SDKs without native code)
- *   • video capture (record / replay buffer)
+ *   • video capture itself (record / replay buffer live in `features/capture`)
  *   • `overlay_detect_game` (needs the library + process enumeration)
  */
-import { BrowserWindow, app, globalShortcut, screen } from "electron";
+import { BrowserWindow, Notification, app, globalShortcut, screen } from "electron";
+import os from "node:os";
 import { emit, emitTo, getWindowLabel, onEvent, setWindowLabel } from "../ipc";
 import { ensureKwinOverlayKeepAbove, reapplyKwinOverlayKeepAbove } from "../lib/kwin";
+import {
+  nativeStackingAvailable,
+  startStackingGuard,
+} from "../lib/winStacking";
 import { revealMainWindow } from "./mainWindow";
 import { attachWindowEvents } from "./events";
 import { loadRenderer, preloadPath } from "./renderer";import {
@@ -94,6 +99,20 @@ export interface OverlayCapabilities {
   clickThrough: boolean;
   /** Whether the expanded panel can take keyboard focus for its inputs. */
   panelFocus: boolean;
+  /**
+   * Windows only: the native Z-order guard (`lib/winStacking.ts`) re-asserts
+   * `WS_EX_TOPMOST` when a game steals it and reports fullscreen fights.
+   * `false` elsewhere (KWin/X11/macOS keep their own strategy) or when the
+   * optional FFI binding did not load.
+   */
+  stackingGuard: boolean;
+  /**
+   * Whether a recording can keep the HUD on screen while excluding it from the
+   * captured frames (Windows 10 2004+ `SetWindowDisplayAffinity` via
+   * `setContentProtection`). `false` means the HUD must hide to stay out of a
+   * clip.
+   */
+  captureExclusion: boolean;
 }
 
 /** What this session can promise - surfaced in Settings so limitations are honest. */
@@ -136,7 +155,46 @@ export function getOverlayCapabilities(): OverlayCapabilities {
     // setFocusable is a no-op on Linux, so the panel relies on the window
     // manager granting keyboard focus when it is shown interactively.
     panelFocus: platform !== "linux" || displayServer === "x11",
+    stackingGuard: platform === "windows" && nativeStackingAvailable(),
+    captureExclusion: overlayCaptureProtectionSupported(),
   };
+}
+
+/**
+ * Windows build number, e.g. 26200 on Windows 11. `os.release()` returns
+ * `10.0.<build>` on both Windows 10 and 11.
+ */
+function windowsBuildNumber(): number {
+  const match = /\d+\.\d+\.(\d+)/.exec(os.release());
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 / build 19041) is what makes it
+ * possible to keep the HUD on screen while every capture API — GDI BitBlt,
+ * DXGI duplication, WGC — leaves it out. Older builds only have WDA_MONITOR,
+ * which would render the HUD black in captures, so the HUD hides instead.
+ */
+export function overlayCaptureProtectionSupported(): boolean {
+  if (process.platform === "win32") return windowsBuildNumber() >= 19_041;
+  // macOS shares windows through NSWindowSharingNone, but video capture is not
+  // implemented there anyway; screenshots already hide the HUD.
+  return false;
+}
+
+/**
+ * Keep the HUD out of screen captures while it stays visible. Called by the
+ * capture controller around a take / an armed replay buffer.
+ */
+export function setOverlayCaptureProtection(enabled: boolean): void {
+  const win = getOverlayWindow();
+  if (!win || win.isDestroyed()) return;
+  if (!overlayCaptureProtectionSupported()) return;
+  try {
+    win.setContentProtection(enabled);
+  } catch (error) {
+    console.warn("[overlay] setContentProtection failed:", error);
+  }
 }
 
 /** Events (kept as consts so the renderer contract has one source of truth). */
@@ -147,6 +205,8 @@ export const EVENT_CLOSED = "overlay:closed";
 export const EVENT_SETTINGS = "overlay:settings";
 export const EVENT_HOTKEY_ERROR = "overlay:hotkey-error";
 export const EVENT_SCREENSHOT = "overlay:screenshot-captured";
+/** Another window keeps covering the HUD despite the native re-raise guard. */
+export const EVENT_STACKING_WARNING = "overlay:stacking-warning";
 
 /** Session descriptor pushed to the overlay as `overlay:session`. */
 export interface OverlaySession {
@@ -179,6 +239,40 @@ let followMonitorOrigin: string | null = null;
 let installed = false;
 /** Serializes screenshot captures so two hotkey presses can't interleave. */
 let screenshotInFlight = false;
+/** Native Z-order watchdog while the HUD is on screen (Windows). */
+let stopStackingGuard: (() => void) | null = null;
+/** One covered-HUD warning per game session; spam would train users to ignore it. */
+let stackingWarningShown = false;
+
+function startStackingWatch(win: BrowserWindow): void {
+  if (stopStackingGuard) return;
+  stopStackingGuard = startStackingGuard(win, {
+    onOccludedStrikes: () => {
+      if (stackingWarningShown) return;
+      stackingWarningShown = true;
+      console.warn("[overlay] another fullscreen window keeps covering the HUD");
+      emit(EVENT_STACKING_WARNING, { reason: "occluded" });
+      // The HUD itself is what is covered, so the warning has to come from the
+      // OS surface to be visible at all.
+      try {
+        if (Notification.isSupported()) {
+          new Notification({
+            title: "GameIndex overlay is covered",
+            body: "This game keeps a fullscreen window above the HUD. Switch the game to borderless / windowed fullscreen to see the overlay.",
+            silent: true,
+          }).show();
+        }
+      } catch (error) {
+        console.warn("[overlay] could not show the stacking warning:", error);
+      }
+    },
+  });
+}
+
+function stopStackingWatch(): void {
+  stopStackingGuard?.();
+  stopStackingGuard = null;
+}
 
 // ── Settings store ──────────────────────────────────────────────────
 function getStore(): OverlayStore {
@@ -469,9 +563,11 @@ export function createOverlayWindow(): BrowserWindow {
       disposeTimer = null;
     }
     win.webContents.setBackgroundThrottling(false);
+    startStackingWatch(win);
   });
   win.on("hide", () => {
     win.webContents.setBackgroundThrottling(true);
+    stopStackingWatch();
     if (disposeTimer) clearTimeout(disposeTimer);
     disposeTimer = setTimeout(() => {
       disposeTimer = null;
@@ -496,6 +592,21 @@ export function createOverlayWindow(): BrowserWindow {
     }
     try {
       win.setFullScreenable(false);
+    } catch {
+      /* unsupported */
+    }
+  }
+  if (process.platform === "darwin") {
+    // A full-screen game on macOS lives in its own Space; the auxiliary window
+    // behavior (set below) plus this keeps the HUD out of Mission Control
+    // without ever becoming a fullscreen window itself.
+    try {
+      win.setFullScreenable(false);
+    } catch {
+      /* unsupported */
+    }
+    try {
+      win.setHiddenInMissionControl(true);
     } catch {
       /* unsupported */
     }
@@ -554,6 +665,7 @@ export function createOverlayWindow(): BrowserWindow {
 
   win.on("closed", () => {
     overlayWindow = null;
+    stopStackingWatch();
     if (disposeTimer) {
       clearTimeout(disposeTimer);
       disposeTimer = null;
@@ -919,7 +1031,7 @@ export function setOverlayCorner(corner: string): OverlaySettings {
 }
 
 // ── Settings / hotkeys ──────────────────────────────────────────────
-type BindingKind = "toggle" | "screenshot";
+type BindingKind = "toggle" | "screenshot" | "record" | "replay";
 
 interface RegisteredBinding {
   /** Accelerator as stored in settings (Tauri spelling). */
@@ -931,6 +1043,8 @@ interface RegisteredBinding {
 const bindings: Record<BindingKind, RegisteredBinding | null> = {
   toggle: null,
   screenshot: null,
+  record: null,
+  replay: null,
 };
 
 function dispatchBinding(kind: BindingKind): void {
@@ -942,8 +1056,34 @@ function dispatchBinding(kind: BindingKind): void {
     toggleOverlayFromHotkey();
     return;
   }
-  void captureScreenshot(null).catch((error: unknown) => {
-    console.error("[overlay] screenshot hotkey failed:", error);
+  if (kind === "screenshot") {
+    void captureScreenshot(null).catch((error: unknown) => {
+      console.error("[overlay] screenshot hotkey failed:", error);
+    });
+    return;
+  }
+  if (settings.videoEnabled === false) return;
+  // Dynamic import: the capture controller imports this module for the HUD
+  // window/session state, so a static import would close a cycle.
+  void (async () => {
+    const controller = await import("../features/capture/controller");
+    if (kind === "record") {
+      await controller.toggleRecording();
+      return;
+    }
+    // Replay: save the window when the buffer is armed, otherwise arm it. One
+    // binding covers "I want that last play" without a second dead-end state.
+    // A running take wins: the replay hotkey must never silently end it.
+    const state = await controller.getCaptureState();
+    if (state.recording) return;
+    if (state.replayBuffering) await controller.saveReplay();
+    else await controller.startReplay();
+  })().catch((error: unknown) => {
+    emitHotkeyError(
+      kind,
+      kind === "record" ? settings.videoHotkey : settings.replayHotkey,
+      error,
+    );
   });
 }
 
@@ -1019,7 +1159,7 @@ function registerBinding(kind: BindingKind, accelerator: string): void {
 }
 
 function unregisterAllBindings(): void {
-  for (const kind of ["toggle", "screenshot"] as BindingKind[]) {
+  for (const kind of ["toggle", "screenshot", "record", "replay"] as BindingKind[]) {
     const binding = bindings[kind];
     if (binding) {
       try {
@@ -1051,11 +1191,27 @@ function applyHotkeys(settings: OverlaySettings): void {
     return;
   }
   registerBinding("toggle", settings.hotkey);
-  // Screenshot capture is best-effort; a conflict is reported, never fatal.
+  // Screenshot and video capture are best-effort; a conflict is reported,
+  // never fatal (the overlay itself must stay usable).
   try {
     registerBinding("screenshot", settings.screenshotHotkey);
   } catch (error) {
     emitHotkeyError("screenshot", settings.screenshotHotkey, error);
+  }
+  if (settings.videoEnabled === false) {
+    registerBinding("record", "");
+    registerBinding("replay", "");
+    return;
+  }
+  try {
+    registerBinding("record", settings.videoHotkey);
+  } catch (error) {
+    emitHotkeyError("record", settings.videoHotkey, error);
+  }
+  try {
+    registerBinding("replay", settings.replayHotkey);
+  } catch (error) {
+    emitHotkeyError("replay", settings.replayHotkey, error);
   }
 }
 
@@ -1079,6 +1235,21 @@ export function saveOverlaySettings(raw: Partial<OverlaySettings>): void {
     applyInteraction(win, settings, collapsed);
     if (session && win.isVisible()) spawnLiveMetrics(settings);
   }
+}
+
+/**
+ * Persist a single settings patch and broadcast it. Used by the recorder's
+ * ffmpeg picker; hotkeys are not re-bound (the patch never carries one).
+ */
+export function updateOverlaySettings(patch: Partial<OverlaySettings>): OverlaySettings {
+  const next = normalizeOverlaySettings({ ...getOverlaySettings(), ...patch });
+  commitSettings(next);
+  const win = getOverlayWindow();
+  if (win) {
+    applyGeometry(win, next, collapsed);
+    applyInteraction(win, next, collapsed);
+  }
+  return next;
 }
 
 /**
@@ -1227,6 +1398,8 @@ function setSession(next: OverlaySession | null): void {
   const previous = session;
   session = next;
   if (previous?.gameId !== next?.gameId || previous?.pid !== next?.pid) {
+    // A new game gets its own chance at the covered-HUD warning.
+    stackingWarningShown = false;
     // A new game invalidates the previous session's telemetry ticks.
     if (next) spawnLiveMetrics(getOverlaySettings());
     else stopLiveMetrics();
@@ -1348,6 +1521,7 @@ export function resetOverlaySurfaces(): void {
   unregisterAllBindings();
   stopLiveMetrics();
   stopFollow();
+  stopStackingWatch();
   const win = getOverlayWindow();
   if (win) win.destroy();
   overlayWindow = null;

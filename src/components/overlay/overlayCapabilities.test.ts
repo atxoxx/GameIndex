@@ -13,13 +13,17 @@ function caps(overrides: Partial<OverlayCapabilities>): OverlayCapabilities {
     alwaysOnTop: "native",
     clickThrough: true,
     panelFocus: true,
+    stackingGuard: true,
     ...overrides,
   };
 }
 
 describe("overlay capabilities", () => {
   it("reports native stacking on Windows and X11", () => {
-    expect(capabilityNoteKey(caps({}))).toBe("overlay.capability.windows");
+    expect(capabilityNoteKey(caps({}))).toBe("overlay.capability.windowsGuarded");
+    expect(capabilityNoteKey(caps({ stackingGuard: false }))).toBe(
+      "overlay.capability.windows",
+    );
     expect(
       capabilityNoteKey(
         caps({ platform: "linux", displayServer: "x11", desktop: "gnome" }),

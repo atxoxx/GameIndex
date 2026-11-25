@@ -14,12 +14,20 @@ export interface OverlayCapabilities {
   alwaysOnTop: "native" | "compositor" | "limited";
   clickThrough: boolean;
   panelFocus: boolean;
+  /** Windows native Z-order guard is active (re-asserts stolen topmost). */
+  stackingGuard?: boolean;
+  /** The HUD can stay visible while being excluded from recordings. */
+  captureExclusion?: boolean;
 }
 
 /** i18n key describing the stacking strategy for this session. */
 export function capabilityNoteKey(capabilities: OverlayCapabilities): string {
   if (capabilities.alwaysOnTop === "native") {
-    if (capabilities.platform === "windows") return "overlay.capability.windows";
+    if (capabilities.platform === "windows") {
+      return capabilities.stackingGuard
+        ? "overlay.capability.windowsGuarded"
+        : "overlay.capability.windows";
+    }
     if (capabilities.platform === "linux") return "overlay.capability.x11";
     return "overlay.capability.limited";
   }

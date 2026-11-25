@@ -13,9 +13,11 @@
  * directly (`setCaptureSupported(Boolean(value))`); the actionable reason is
  * exposed through `capture_get_state().error` and `__capture_capabilities`.
  */
-import { registerCommands, type CommandHandler } from "../ipc";
+import { dialog } from "electron";
+import { emit, registerCommands, type CommandHandler } from "../ipc";
 import {
   captureCapabilities,
+  captureEngineStatus,
   captureIsSupported,
   getCaptureState,
   saveReplay,
@@ -25,7 +27,15 @@ import {
   stopReplay,
   toggleRecording,
 } from "../features/capture/controller";
-import { listAudioDevices } from "../features/capture/ffmpeg";
+import {
+  installFfmpeg,
+  listAudioDevices,
+  probeFfmpegBinary,
+  resetAudioDevices,
+  resetCapabilities,
+} from "../features/capture/ffmpeg";
+import { updateOverlaySettings } from "../surfaces/overlay";
+import { EVENT_FFMPEG_PROGRESS } from "../features/capture/types";
 import {
   addClipToReel,
   createReel,
@@ -73,6 +83,57 @@ export const captureCommands: Record<string, CommandHandler> = {
   capture_is_supported: () => captureIsSupported(),
 
   capture_list_audio_devices: () => listAudioDevices(),
+
+  // ── Recording engine (ffmpeg) ─────────────────────────────────────
+  capture_get_engine: () => captureEngineStatus(),
+
+  /** Forget the probe and re-read settings/PATH/disk. */
+  capture_recheck_ffmpeg: async () => {
+    resetCapabilities();
+    resetAudioDevices();
+    return captureEngineStatus();
+  },
+
+  /** Download a static ffmpeg into `userData/bin` (Windows). */
+  capture_install_ffmpeg: async () => {
+    await installFfmpeg((progress) => emit(EVENT_FFMPEG_PROGRESS, progress));
+    resetAudioDevices();
+    return captureEngineStatus();
+  },
+
+  /** Persist an explicit ffmpeg.exe (null clears the override). */
+  capture_set_ffmpeg_path: async (args) => {
+    const raw = typeof args.path === "string" ? args.path.trim() : "";
+    if (raw) {
+      const version = await probeFfmpegBinary(raw);
+      if (!version) {
+        throw new Error(`"${raw}" is not a working ffmpeg.exe — pick the binary from an ffmpeg install`);
+      }
+    }
+    updateOverlaySettings({ videoFfmpegPath: raw || null });
+    resetCapabilities();
+    resetAudioDevices();
+    return captureEngineStatus();
+  },
+
+  /** Native picker for ffmpeg.exe; `null` when the dialog is cancelled. */
+  capture_pick_ffmpeg_path: async () => {
+    const result = await dialog.showOpenDialog({
+      title: "Select ffmpeg.exe",
+      properties: ["openFile"],
+      filters: [{ name: "ffmpeg", extensions: ["exe"] }],
+    });
+    const picked = result.canceled ? "" : result.filePaths[0] ?? "";
+    if (!picked) return null;
+    const version = await probeFfmpegBinary(picked);
+    if (!version) {
+      throw new Error(`"${picked}" is not a working ffmpeg.exe — pick the binary from an ffmpeg install`);
+    }
+    updateOverlaySettings({ videoFfmpegPath: picked });
+    resetCapabilities();
+    resetAudioDevices();
+    return captureEngineStatus();
+  },
 
   capture_start_recording: () => startRecording(),
 

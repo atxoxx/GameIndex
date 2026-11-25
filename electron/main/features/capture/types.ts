@@ -15,6 +15,47 @@
 export const EVENT_CAPTURE_STATE = "capture:state";
 /** Event emitted once a clip has been finalized on disk. */
 export const EVENT_CLIP_SAVED = "capture:clip-saved";
+/** Download/extract/verify progress for the in-app ffmpeg installer. */
+export const EVENT_FFMPEG_PROGRESS = "capture:ffmpeg-progress";
+
+/** Where the recorder's ffmpeg binary came from. */
+export type CaptureEngineSource = "settings" | "managed" | "bundled" | "path";
+
+/** Result of the one-time ffmpeg probe. */
+export interface CaptureCapabilities {
+  supported: boolean;
+  backend: "ffmpeg" | null;
+  /** Command name/path used to spawn the binary (`null` when absent). */
+  ffmpeg: string | null;
+  ffprobe: string | null;
+  version: string | null;
+  /** Actionable explanation when `supported` is false. */
+  reason: string | null;
+  source: CaptureEngineSource | null;
+  /** Exact path the user pointed at, even when it is broken. */
+  configuredPath: string | null;
+  /** Directory the in-app installer writes to (`null` on non-Windows). */
+  managedDir: string | null;
+  /** Whether this build can download ffmpeg itself. */
+  canInstall: boolean;
+}
+
+/** Progress payload for `capture:ffmpeg-progress`. */
+export interface FfmpegInstallProgress {
+  phase: "download" | "extract" | "verify";
+  receivedBytes?: number;
+  totalBytes?: number;
+  percent?: number;
+  url?: string;
+}
+
+/** The full recorder status shown in Settings → Overlay  Video. */
+export interface CaptureEngineStatus extends CaptureCapabilities {
+  platform: "windows" | "linux" | "macos" | "other";
+  installing: boolean;
+  /** Whether the current session can keep the HUD visible during a capture. */
+  captureExclusion: boolean;
+}
 
 /** One registered clip (a recording, replay dump or imported file). */
 export interface ClipRow {
@@ -110,18 +151,6 @@ export interface AudioDeviceList {
 
 export type CaptureContainer = "mp4" | "mkv" | "webm";
 
-/** Result of the one-time ffmpeg probe. */
-export interface CaptureCapabilities {
-  supported: boolean;
-  backend: "ffmpeg" | null;
-  /** Command name used to spawn the binary (`null` when absent). */
-  ffmpeg: string | null;
-  ffprobe: string | null;
-  version: string | null;
-  /** Actionable explanation when `supported` is false. */
-  reason: string | null;
-}
-
 /** Everything the ffmpeg recorder needs, already resolved from the settings. */
 export interface CaptureConfig {
   fps: number;
@@ -130,6 +159,10 @@ export interface CaptureConfig {
   /** Physical pixels of the captured desktop region (even numbers). */
   captureWidth: number;
   captureHeight: number;
+  /** Top-left of the captured region on the Windows virtual desktop, physical
+   * pixels relative to the primary monitor (gdigrab semantics). */
+  offsetX: number;
+  offsetY: number;
   /** Encoded frame size after `resolutionScale` (even numbers). */
   outputWidth: number;
   outputHeight: number;

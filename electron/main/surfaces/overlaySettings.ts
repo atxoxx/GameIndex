@@ -68,6 +68,8 @@ export interface OverlaySettings {
   videoEnabled: boolean;
   videoHotkey: string;
   replayHotkey: string;
+  /** Explicit ffmpeg.exe override picked in Settings (null = auto-discover). */
+  videoFfmpegPath: string | null;
   videoFps: number;
   videoBitrateKbps: number;
   videoResolutionScale: number;
@@ -175,6 +177,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoEnabled: true,
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
+  videoFfmpegPath: null,
   videoFps: 60,
   videoBitrateKbps: 12_000,
   videoResolutionScale: 1,
@@ -189,7 +192,10 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoShowCursor: false,
   videoSound: true,
   videoCountdownMs: 0,
-  videoHideOverlay: true,
+  // Keep the HUD visible by default: on Windows 10 2004+ it is excluded from
+  // the capture with WDA_EXCLUDEFROMCAPTURE, so a hidden HUD is no longer the
+  // only way to keep it out of the footage.
+  videoHideOverlay: false,
   videoRecording: false,
   replayBufferActive: false,
 
@@ -257,6 +263,10 @@ export function normalizeOverlaySettings(
   if (!isOverlayCorner(merged.corner)) merged.corner = DEFAULT_OVERLAY_SETTINGS.corner;
   merged.posX = typeof merged.posX === "number" ? merged.posX : null;
   merged.posY = typeof merged.posY === "number" ? merged.posY : null;
+  merged.videoFfmpegPath =
+    typeof merged.videoFfmpegPath === "string" && merged.videoFfmpegPath.trim()
+      ? merged.videoFfmpegPath.trim()
+      : null;
   merged.tickerWidgets = Array.isArray(merged.tickerWidgets)
     ? merged.tickerWidgets.map(String)
     : [...DEFAULT_OVERLAY_SETTINGS.tickerWidgets];

@@ -25,16 +25,22 @@ import {
   getOverlaySession,
   getOverlaySettings,
   getOverlayWindow,
+  overlayCaptureProtectionSupported,
+  setOverlayCaptureProtection,
 } from "../../surfaces/overlay";
 import {
   cachedCapabilities,
   clearReplayBuffer,
   clipFileName,
   detectCapabilities,
+  ffmpegInstalling,
   finalizeRecording,
   finalizeRecordingSync,
+  listAudioDevices,
+  probeAudioDevice,
   probeDurationMs,
   saveReplayBuffer,
+  setFfmpegPathProvider,
   startRecordingProcess,
   startReplayProcess,
   stopProcess,
@@ -47,9 +53,18 @@ import {
   EVENT_CLIP_SAVED,
   type CaptureCapabilities,
   type CaptureConfig,
+  type CaptureEngineStatus,
   type ClipInfo,
   type RecordingState,
 } from "./types";
+
+setFfmpegPathProvider(() => getOverlaySettings().videoFfmpegPath ?? null);
+
+/** How the HUD was kept out of the footage for one capture. */
+interface OverlayExclusion {
+  hidden: boolean;
+  protected: boolean;
+}
 
 type ActiveRecording = {
   kind: "record";
@@ -58,7 +73,7 @@ type ActiveRecording = {
   outputWidth: number;
   outputHeight: number;
   title: string;
-  hidOverlay: boolean;
+  overlay: OverlayExclusion;
   stopping: boolean;
 };
 
@@ -70,6 +85,7 @@ type ActiveReplay = {
   outputHeight: number;
   title: string;
   replaySeconds: number;
+  overlay: OverlayExclusion;
   stopping: boolean;
 };
 
@@ -134,17 +150,83 @@ function replayBufferRoot(): string {
   return root;
 }
 
-function buildConfig(): CaptureConfig {
+/**
+ * The display a recording should capture: the monitor the HUD/game sits on,
+ * falling back to the cursor (a borderless game is usually under it) and then
+ * the primary display. `gdigrab` wants a physical-pixel rectangle relative to
+ * the primary monitor's top-left.
+ */
+function captureDisplay(): Electron.Display {
+  try {
+    const win = getOverlayWindow();
+    if (win) return screen.getDisplayMatching(win.getBounds());
+  } catch {
+    /* window may be gone */
+  }
+  try {
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  } catch {
+    return screen.getPrimaryDisplay();
+  }
+}
+
+/**
+ * Game audio has no explicit device by default. `videoGameAudio` used to
+ * silently record nothing in that case; now the first dshow loopback endpoint
+ * (Stereo Mix / virtual-audio-capturer / …) is picked automatically. Every
+ * candidate is opened for a fraction of a second first: a device that hangs
+ * would otherwise stall the whole take before the first frame.
+ */
+async function resolveGameAudioDevice(
+  settings: ReturnType<typeof getOverlaySettings>,
+): Promise<string | null> {
+  if (!settings.videoGameAudio) return null;
+  const explicit = settings.videoAudioDevice?.trim();
+  if (explicit) {
+    if (await probeAudioDevice(explicit)) return explicit;
+    console.warn(`[capture] game-audio device "${explicit}" is unavailable — recording without it`);
+    return null;
+  }
+  try {
+    const devices = await listAudioDevices();
+    const candidate = devices.output[0]?.id;
+    if (!candidate) return null;
+    if (await probeAudioDevice(candidate)) return candidate;
+    return null;
+  } catch (error) {
+    console.warn("[capture] could not enumerate loopback devices:", error);
+    return null;
+  }
+}
+
+/** Microphone selection, defaulting to the first capture endpoint. */
+async function resolveMicDevice(
+  settings: ReturnType<typeof getOverlaySettings>,
+): Promise<string | null> {
+  if (!settings.videoMicrophone) return null;
+  try {
+    const explicit = settings.videoMicDevice?.trim();
+    const devices = explicit ? null : await listAudioDevices();
+    const candidate = explicit || devices?.input[0]?.id || null;
+    if (!candidate) return null;
+    if (await probeAudioDevice(candidate)) return candidate;
+    console.warn(`[capture] microphone "${candidate}" is unavailable — recording without it`);
+    return null;
+  } catch (error) {
+    console.warn("[capture] could not resolve the microphone:", error);
+    return null;
+  }
+}
+
+async function buildConfig(): Promise<CaptureConfig> {
   const settings = getOverlaySettings();
-  const display = screen.getPrimaryDisplay();
+  const display = captureDisplay();
   const scale = display.scaleFactor || 1;
   const captureWidth = evenSize(display.size.width * scale);
   const captureHeight = evenSize(display.size.height * scale);
   const resolutionScale = clamp(Number(settings.videoResolutionScale) || 1, 0.25, 1);
   const format = String(settings.videoFormat ?? "mp4").toLowerCase();
   const container = format === "webm" ? "webm" : format === "mkv" ? "mkv" : "mp4";
-  const micEnabled = Boolean(settings.videoMicrophone);
-  const gameAudioEnabled = Boolean(settings.videoGameAudio);
 
   return {
     fps: clamp(Math.round(Number(settings.videoFps) || 60), 15, 240),
@@ -152,32 +234,57 @@ function buildConfig(): CaptureConfig {
     resolutionScale,
     captureWidth,
     captureHeight,
+    offsetX: Math.round(display.bounds.x * scale),
+    offsetY: Math.round(display.bounds.y * scale),
     outputWidth: evenSize(captureWidth * resolutionScale),
     outputHeight: evenSize(captureHeight * resolutionScale),
     showCursor: Boolean(settings.videoShowCursor),
     maxClipSeconds: clamp(Math.round(Number(settings.videoMaxClipSeconds) || 0), 0, 86_400),
     replaySeconds: clamp(Math.round(Number(settings.replayBufferSeconds) || 60), 5, 600),
-    micDevice: micEnabled ? settings.videoMicDevice?.trim() || null : null,
-    gameAudioDevice: gameAudioEnabled ? settings.videoAudioDevice?.trim() || null : null,
+    micDevice: await resolveMicDevice(settings),
+    gameAudioDevice: await resolveGameAudioDevice(settings),
     container,
     folder: ensureClipFolder(),
     gameTitle: getOverlaySession()?.name?.trim() || "GameIndex",
   };
 }
 
-function hideOverlayForRecording(): boolean {
+/**
+ * Keep the HUD out of the footage. Preferred path on Windows 10 2004+ is
+ * `setContentProtection` (`WDA_EXCLUDEFROMCAPTURE`): the HUD stays visible with
+ * its REC chip, but GDI/DXGI/WGC captures leave it out. When the OS cannot do
+ * that — or the user explicitly chose "hide" — the window hides for the take.
+ */
+function excludeOverlayFromCapture(preferProtection: boolean): OverlayExclusion {
   const win = getOverlayWindow();
-  if (!win || win.isDestroyed() || !win.isVisible()) return false;
-  win.hide();
-  return true;
+  if (!win || win.isDestroyed() || !win.isVisible()) {
+    return { hidden: false, protected: false };
+  }
+  const settings = getOverlaySettings();
+  if (settings.videoHideOverlay && !preferProtection) {
+    win.hide();
+    return { hidden: true, protected: false };
+  }
+  if (overlayCaptureProtectionSupported()) {
+    setOverlayCaptureProtection(true);
+    return { hidden: false, protected: true };
+  }
+  if (settings.videoHideOverlay) {
+    win.hide();
+    return { hidden: true, protected: false };
+  }
+  // No exclusion available: the HUD will appear in the clip. Better than
+  // pretending, and only reachable on old Windows builds.
+  return { hidden: false, protected: false };
 }
 
 function restoreOverlay(capture: ActiveCapture): void {
-  const hid = capture.kind === "record" && capture.hidOverlay;
-  if (!hid) return;
+  if (capture.overlay.protected) setOverlayCaptureProtection(false);
+  if (!capture.overlay.hidden) return;
   const win = getOverlayWindow();
   if (!win || win.isDestroyed()) return;
-  win.show();
+  win.showInactive();
+  win.setAlwaysOnTop(true, "screen-saver");
 }
 
 function errorState(message: string): RecordingState {
@@ -240,7 +347,7 @@ export async function startRecording(): Promise<RecordingState> {
     // Mutually exclusive with the replay buffer.
     if (active?.kind === "replay") await stopReplay();
 
-    const config = buildConfig();
+    const config = await buildConfig();
     const countdown = clamp(Math.round(Number(settings.videoCountdownMs) || 0), 0, 10_000);
     if (countdown > 0) {
       lastError = null;
@@ -250,12 +357,30 @@ export async function startRecording(): Promise<RecordingState> {
 
     const outputPath = uniqueOutputPath(config.folder, clipFileName("record", config.container));
     let handle: CaptureHandle;
+    let audioWarning: string | null = null;
     try {
       handle = await startRecordingProcess(config, caps, outputPath);
     } catch (error) {
-      lastError = messageOf(error);
-      broadcast(stateSnapshot());
-      throw new Error(`could not start recording — ${lastError}`);
+      const detail = messageOf(error);
+      if (!config.micDevice && !config.gameAudioDevice) {
+        lastError = detail;
+        broadcast(stateSnapshot());
+        throw new Error(`could not start recording — ${lastError}`);
+      }
+      // An audio endpoint failed after the probe, or stalled before the first
+      // frame: the take is still worth having without audio.
+      audioWarning = detail;
+      try {
+        handle = await startRecordingProcess(
+          { ...config, micDevice: null, gameAudioDevice: null },
+          caps,
+          outputPath,
+        );
+      } catch (retryError) {
+        lastError = messageOf(retryError);
+        broadcast(stateSnapshot());
+        throw new Error(`could not start recording — ${lastError}`);
+      }
     }
 
     const recording: ActiveRecording = {
@@ -265,12 +390,12 @@ export async function startRecording(): Promise<RecordingState> {
       outputWidth: config.outputWidth,
       outputHeight: config.outputHeight,
       title: config.gameTitle,
-      hidOverlay: false,
+      overlay: { hidden: false, protected: false },
       stopping: false,
     };
     active = recording;
-    lastError = null;
-    if (settings.videoHideOverlay) recording.hidOverlay = hideOverlayForRecording();
+    lastError = audioWarning;
+    recording.overlay = excludeOverlayFromCapture(false);
 
     void handle.exited.then((code) => {
       if (recording.stopping || active !== recording) return;
@@ -337,14 +462,30 @@ export async function startReplay(): Promise<RecordingState> {
   try {
     if (active?.kind === "record") await stopRecording();
 
-    const config: CaptureConfig = { ...buildConfig(), container: "mp4" };
+    const config: CaptureConfig = { ...(await buildConfig()), container: "mp4" };
     let handle: CaptureHandle;
+    let audioWarning: string | null = null;
     try {
       handle = await startReplayProcess(config, caps, replayBufferRoot());
     } catch (error) {
-      lastError = messageOf(error);
-      broadcast(errorState(lastError));
-      throw new Error(`could not start the replay buffer — ${lastError}`);
+      const detail = messageOf(error);
+      if (!config.micDevice && !config.gameAudioDevice) {
+        lastError = detail;
+        broadcast(errorState(lastError));
+        throw new Error(`could not start the replay buffer — ${lastError}`);
+      }
+      audioWarning = detail;
+      try {
+        handle = await startReplayProcess(
+          { ...config, micDevice: null, gameAudioDevice: null },
+          caps,
+          replayBufferRoot(),
+        );
+      } catch (retryError) {
+        lastError = messageOf(retryError);
+        broadcast(errorState(lastError));
+        throw new Error(`could not start the replay buffer — ${lastError}`);
+      }
     }
 
     const replay: ActiveReplay = {
@@ -355,15 +496,21 @@ export async function startReplay(): Promise<RecordingState> {
       outputHeight: config.outputHeight,
       title: config.gameTitle,
       replaySeconds: config.replaySeconds,
+      overlay: { hidden: false, protected: false },
       stopping: false,
     };
     active = replay;
-    lastError = null;
+    lastError = audioWarning;
+    // A replay buffer records for minutes: never hide the HUD for that long.
+    // Content protection keeps it visible but out of the buffered frames, and
+    // only an unsupported OS falls back to the user's hide preference.
+    replay.overlay = excludeOverlayFromCapture(true);
 
     void handle.exited.then(() => {
       if (replay.stopping || active !== replay) return;
       active = null;
       clearReplayBuffer(replay.handle);
+      restoreOverlay(replay);
       const detail = replay.handle.stderrTail.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(" ");
       lastError = detail || "the replay buffer stopped unexpectedly";
       broadcast(stateSnapshot());
@@ -389,6 +536,7 @@ export async function stopReplay(): Promise<RecordingState> {
   active = null;
   await stopProcess(replay.handle);
   clearReplayBuffer(replay.handle);
+  restoreOverlay(replay);
   lastError = null;
   broadcast(stateSnapshot());
   return stateSnapshot();
@@ -443,6 +591,26 @@ export async function captureIsSupported(): Promise<boolean> {
 
 export async function captureCapabilities(): Promise<CaptureCapabilities> {
   return detectCapabilities();
+}
+
+
+/** Full recorder status for the Settings → Overlay  Video engine card. */
+export async function captureEngineStatus(): Promise<CaptureEngineStatus> {
+  const caps = await detectCapabilities();
+  const platform =
+    process.platform === "win32"
+      ? "windows"
+      : process.platform === "linux"
+        ? "linux"
+        : process.platform === "darwin"
+          ? "macos"
+          : "other";
+  return {
+    ...caps,
+    platform,
+    installing: ffmpegInstalling(),
+    captureExclusion: overlayCaptureProtectionSupported(),
+  };
 }
 
 // ── Shutdown ────────────────────────────────────────────────────────
