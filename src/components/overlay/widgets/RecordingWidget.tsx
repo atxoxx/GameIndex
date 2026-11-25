@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Video,
   Circle,
@@ -10,6 +10,7 @@ import {
   Loader2,
   Clapperboard,
 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { useOverlay } from "../../../context/OverlayContext";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
@@ -22,6 +23,13 @@ function formatDuration(ms: number): string {
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/** Mirrors the backend `capture_get_clip_thumbnail` payload. */
+interface ClipThumbnailResult {
+  path: string;
+  thumbnail: string | null;
+  error?: string | null;
 }
 
 /**
@@ -56,6 +64,45 @@ export default function RecordingWidget() {
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(recordingState.durationMs);
+
+  // Thumbnails live for the widget's lifetime, keyed by clip path. Rows only ask
+  // once (`thumbRequestsRef` covers the request in flight) and a failed or
+  // unsupported clip stays `null` so the row falls back to the Video icon.
+  const thumbnailsRef = useRef<Map<string, string | null>>(new Map());
+  const thumbRequestsRef = useRef<Set<string>>(new Set());
+  const thumbAliveRef = useRef(true);
+  const [, setThumbVersion] = useState(0);
+
+  useEffect(() => {
+    thumbAliveRef.current = true;
+    return () => {
+      thumbAliveRef.current = false;
+    };
+  }, []);
+
+  // Keyed off the visible window (a new array identity every render), so the
+  // request pass runs only when the list actually changes.
+  const visibleClipsKey = visibleClips.join("\u0000");
+  useEffect(() => {
+    for (const path of visibleClips) {
+      if (thumbnailsRef.current.has(path) || thumbRequestsRef.current.has(path)) {
+        continue;
+      }
+      thumbRequestsRef.current.add(path);
+      invoke<ClipThumbnailResult>("capture_get_clip_thumbnail", { path })
+        .then((result) => {
+          thumbnailsRef.current.set(path, result?.thumbnail ?? null);
+        })
+        .catch(() => {
+          // Unsupported format or a native failure: keep the icon fallback.
+          thumbnailsRef.current.set(path, null);
+        })
+        .finally(() => {
+          thumbRequestsRef.current.delete(path);
+          if (thumbAliveRef.current) setThumbVersion((v) => v + 1);
+        });
+    }
+  }, [visibleClipsKey]);
 
   // Tick a local timer while recording so the badge shows a live duration even
   // though the backend only reports on state changes.
@@ -282,10 +329,15 @@ export default function RecordingWidget() {
               {visibleClips.map((path, index) => {
                 const fileName = path.split(/[/\\]/).pop() ?? "Clip";
                 const isConfirming = confirmDeletePath === path;
+                const thumbnail = thumbnailsRef.current.get(path) ?? null;
                 return (
                   <div key={path} className="overlay-clip-row">
-                    <span className="overlay-clip-row__icon" aria-hidden>
-                      <Video size={14} />
+                    <span className="overlay-clip-row__thumb" aria-hidden>
+                      {thumbnail ? (
+                        <img src={thumbnail} alt="" loading="lazy" decoding="async" />
+                      ) : (
+                        <Video size={14} />
+                      )}
                     </span>
                     <span className="overlay-clip-row__name" title={fileName}>
                       {fileName}

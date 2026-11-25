@@ -2822,3 +2822,173 @@ body.overlay-window {
   position: relative;
   z-index: 1;
 }
+
+/* ── Recording widget: clip thumbnails and inline trim ──────────────────────
+   The clip list asks the backend for one JPEG thumbnail per row (cached by
+   path) and the clip lightbox can cut a shortened copy without leaving the
+   HUD. These names are new here so the widget sheet keeps its own layout. */
+
+.overlay-clip-row__thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--overlay-media-bg);
+  color: var(--color-accent);
+}
+
+.overlay-clip-row__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.overlay-clip-preview__duration {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.overlay-clip-trim {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  /* The panel header above is a window drag region; keep the sliders draggable
+     and free of text selection. */
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  user-select: none;
+  /* Leave the video most of the lightbox even in the small HUD panel. */
+  max-height: 46%;
+  overflow-y: auto;
+}
+
+.overlay-clip-trim__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.overlay-clip-trim__group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  /* Wrap to a full row once the lightbox gets narrow. */
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.overlay-clip-trim__label {
+  flex-shrink: 0;
+  font-size: 0.66rem;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+
+.overlay-clip-trim__range {
+  flex: 1;
+  min-width: 70px;
+  accent-color: var(--color-accent);
+}
+
+.overlay-clip-trim__range:disabled {
+  opacity: 0.5;
+}
+
+.overlay-clip-trim__time {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.overlay-clip-trim__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.overlay-clip-trim__precise {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.66rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.overlay-clip-trim__precise input {
+  accent-color: var(--color-accent);
+}
+
+.overlay-btn-mini.overlay-clip-trim__btn {
+  /* Text + icon variant of the 22px micro-button (the base is icon-only). */
+  width: auto;
+  height: 22px;
+  padding: 0 7px;
+  gap: 4px;
+  font-family: inherit;
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+
+.overlay-btn-mini.overlay-clip-trim__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.overlay-clip-trim__length {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary);
+}
+
+.overlay-clip-trim__error {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.68rem;
+  color: var(--color-danger);
+}
+
+.overlay-clip-trim__result {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.68rem;
+  color: var(--color-success);
+}
+
+.overlay-clip-trim__result-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--color-text-secondary);
+}

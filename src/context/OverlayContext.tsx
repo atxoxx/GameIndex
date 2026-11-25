@@ -112,6 +112,10 @@ export interface OverlaySettings {
   replayHotkey: string;
   /** Explicit ffmpeg.exe override; null = auto-discover in the backend. */
   videoFfmpegPath?: string | null;
+  /** Prefer a hardware H.264 encoder when ffmpeg offers one. */
+  videoHardwareEncoder?: boolean;
+  /** Arm the replay buffer automatically when a tracked game starts. */
+  videoReplayAutoArm?: boolean;
   videoFps: number;
   videoBitrateKbps: number;
   videoResolutionScale: number;
@@ -210,6 +214,8 @@ export interface RecordingState {
   durationMs: number;
   /** Non-zero while a pre-roll countdown is running before the recorder starts. */
   countdownMs?: number;
+  /** Manual take is suspended; no frames are being encoded. */
+  paused?: boolean;
   error?: string | null;
 }
 
@@ -357,6 +363,8 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
   videoFfmpegPath: null,
+  videoHardwareEncoder: true,
+  videoReplayAutoArm: false,
   videoFps: 60,
   videoBitrateKbps: 12000,
   videoResolutionScale: 1,

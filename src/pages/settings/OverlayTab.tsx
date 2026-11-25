@@ -31,6 +31,7 @@ import {
   TICKER_WIDGETS,
   normalizeOverlaySettings,
   type AudioDeviceList,
+  type ClipInfo,
   type OverlayCorner,
   type OverlaySettings,
 } from "../../context/OverlayContext";
@@ -64,6 +65,9 @@ interface CaptureEngineStatus {
   platform: "windows" | "linux" | "macos" | "other";
   installing: boolean;
   captureExclusion: boolean;
+  systemAudio: boolean;
+  hardwareEncoder: string | null;
+  updateAvailable: boolean;
 }
 
 /** Payload of the `capture:ffmpeg-progress` event. */
@@ -73,6 +77,8 @@ interface FfmpegInstallProgress {
   totalBytes?: number;
   percent?: number;
   url?: string;
+  /** Bytes already on disk when a partial download is resumed. */
+  resumedFrom?: number;
 }
 
 const ENGINE_SOURCE_KEYS: Record<string, string> = {
@@ -81,6 +87,14 @@ const ENGINE_SOURCE_KEYS: Record<string, string> = {
   bundled: "settings.overlay.engineSourceBundled",
   path: "settings.overlay.engineSourcePath",
 };
+
+/** Folder settings that have a native "Browse…" picker. */
+const FOLDER_TITLE_KEYS = {
+  screenshotFolder: "settings.overlay.screenshotFolder",
+  videoFolder: "settings.overlay.videoFolder",
+} as const;
+
+type FolderField = keyof typeof FOLDER_TITLE_KEYS;
 
 /** Explicit i18n keys per background mode (kept static so audit:i18n sees them). */
 const BG_KEYS: Record<"glass" | "solid" | "dim", string> = {
@@ -193,6 +207,26 @@ function acceleratorFromEvent(event: KeyboardEvent): string | null {
   return parts.join("+");
 }
 
+/** Format a clip duration as `m:ss` for the inline test-recording result. */
+function formatClipDuration(durationMs: number): string {
+  const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Friendly name for the encoder ffmpeg reported (e.g. `h264_nvenc`). */
+function encoderLabel(encoder: string): string {
+  const id = encoder.toLowerCase();
+  if (id.includes("nvenc")) return "NVENC";
+  if (id.includes("qsv")) return "Quick Sync";
+  if (id.includes("amf")) return "AMF";
+  if (id.includes("videotoolbox")) return "VideoToolbox";
+  if (id.includes("vaapi")) return "VA-API";
+  if (id.includes("264")) return "x264";
+  return encoder;
+}
+
 /**
  * OverlayTab — Settings → Overlay. Configures the in-game HUD: the master
  * toggle, the global hotkey, screen corner, opacity, and which widgets the
@@ -220,6 +254,9 @@ export default function OverlayTab() {
   const [installActive, setInstallActive] = useState(false);
   const [ffmpegProgress, setFfmpegProgress] =
     useState<FfmpegInstallProgress | null>(null);
+  const [testClipBusy, setTestClipBusy] = useState(false);
+  const [testClip, setTestClip] = useState<ClipInfo | null>(null);
+  const [folderPicking, setFolderPicking] = useState<FolderField | null>(null);
   const hydratedRef = useRef(false);
   const applyHotkeyRef = useRef<(accelerator: string) => void>(() => {});
   // Local edits not yet persisted. The backend broadcasts `overlay:settings`
@@ -296,13 +333,19 @@ export default function OverlayTab() {
   // best-effort: a non-Electron dev build simply has no command.
   useEffect(() => {
     let disposed = false;
-    invoke<CaptureEngineStatus>("capture_get_engine")
-      .then((value) => {
-        if (!disposed && value) setEngine(value);
-      })
-      .catch(() => {
-        /* no Tauri runtime */
-      });
+    const fetchEngine = () => {
+      invoke<CaptureEngineStatus>("capture_get_engine")
+        .then((value) => {
+          if (!disposed && value) setEngine(value);
+        })
+        .catch(() => {
+          /* no Tauri runtime */
+        });
+    };
+    fetchEngine();
+    // The update check is deliberately non-blocking in the backend (a slow
+    // mirror must not delay Settings), so ask once more after it lands.
+    const updateProbe = window.setTimeout(fetchEngine, 3_000);
     let unlisten: (() => void) | undefined;
     try {
       listen<FfmpegInstallProgress>("capture:ffmpeg-progress", (event) => {
@@ -323,6 +366,7 @@ export default function OverlayTab() {
     }
     return () => {
       disposed = true;
+      window.clearTimeout(updateProbe);
       unlisten?.();
     };
   }, []);
@@ -382,6 +426,45 @@ export default function OverlayTab() {
       .catch((err) => showToast(String(err), "error"))
       .finally(() => setEngineBusy(false));
   }, [showToast]);
+
+  // Record a real short take so the user can confirm the encoder, audio and
+  // output folder before their first actual gameplay recording.
+  const recordTestClip = useCallback(() => {
+    setTestClipBusy(true);
+    invoke<ClipInfo | null>("capture_record_test_clip", { seconds: 5 })
+      .then((clip) => {
+        if (clip) setTestClip(clip);
+      })
+      .catch((err) => showToast(String(err), "error"))
+      .finally(() => setTestClipBusy(false));
+  }, [showToast]);
+
+  const openTestClipFolder = useCallback(
+    (path: string) => {
+      void invoke("capture_open_clip_folder", { path }).catch((err) =>
+        showToast(String(err), "error"),
+      );
+    },
+    [showToast],
+  );
+
+  // Native folder picker for the capture output directories. A cancelled
+  // dialog returns null and leaves the current value untouched.
+  const browseFolder = useCallback(
+    (field: FolderField, current: string | null) => {
+      setFolderPicking(field);
+      invoke<string | null>("overlay_pick_directory", {
+        title: t(FOLDER_TITLE_KEYS[field]),
+        defaultPath: current || null,
+      })
+        .then((path) => {
+          if (path) update({ [field]: path } as Partial<OverlaySettings>);
+        })
+        .catch((err) => showToast(String(err), "error"))
+        .finally(() => setFolderPicking(null));
+    },
+    [showToast, t, update],
+  );
 
   // Whether the platform offers a native window backdrop (real blur).
   useEffect(() => {
@@ -576,8 +659,16 @@ export default function OverlayTab() {
       ? Math.round(ffmpegProgress.percent)
       : null;
   const engineReady = Boolean(engine?.supported);
-  const engineProgressText =
-    ffmpegProgress?.phase === "download"
+  // A resumed download keeps the bytes already on disk; telling the user
+  // makes an otherwise oddly fast start look intentional.
+  const resumingInstall =
+    ffmpegProgress?.phase === "download" &&
+    (ffmpegProgress.resumedFrom ?? 0) > 0;
+  const engineProgressText = resumingInstall
+    ? installPercent !== null
+      ? `${t("settings.overlay.engineResuming")} ${installPercent}%`
+      : t("settings.overlay.engineResuming")
+    : ffmpegProgress?.phase === "download"
       ? t("settings.overlay.engineDownloading", {
           percent: installPercent ?? 0,
         })
@@ -1052,15 +1143,32 @@ export default function OverlayTab() {
           <p className="hw-card-help">
             {t("settings.overlay.screenshotFolderDesc")}
           </p>
-          <input
-            type="text"
-            className="settings-input"
-            value={settings.screenshotFolder ?? ""}
-            placeholder={t("settings.overlay.folderPlaceholder")}
-            onChange={(event) =>
-              update({ screenshotFolder: event.target.value || null })
-            }
-          />
+          <div className="settings-input-group">
+            <input
+              type="text"
+              className="settings-input"
+              style={{ flex: 1 }}
+              value={settings.screenshotFolder ?? ""}
+              placeholder={t("settings.overlay.folderPlaceholder")}
+              onChange={(event) =>
+                update({ screenshotFolder: event.target.value || null })
+              }
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              isLoading={folderPicking === "screenshotFolder"}
+              disabled={folderPicking !== null}
+              onClick={() =>
+                browseFolder(
+                  "screenshotFolder",
+                  settings.screenshotFolder ?? null,
+                )
+              }
+            >
+              {t("settings.overlay.browseFolder")}
+            </Button>
+          </div>
         </div>
 
         <OverlayFieldSlider
@@ -1122,13 +1230,27 @@ export default function OverlayTab() {
             <label className="hw-card-label">
               {t("settings.overlay.engineTitle")}
             </label>
-            {engine ? (
-              <span className="hw-card-value">
-                {engineReady
-                  ? t("settings.overlay.engineReady")
-                  : t("settings.overlay.engineMissing")}
-              </span>
-            ) : null}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "var(--space-sm)",
+              }}
+            >
+              {engine?.updateAvailable ? (
+                <span className="hw-card-value">
+                  {t("settings.overlay.engineUpdateAvailable")}
+                </span>
+              ) : null}
+              {engine ? (
+                <span className="hw-card-value">
+                  {engineReady
+                    ? t("settings.overlay.engineReady")
+                    : t("settings.overlay.engineMissing")}
+                </span>
+              ) : null}
+            </div>
           </div>
           <p className="hw-card-help">{t("settings.overlay.engineDesc")}</p>
 
@@ -1154,6 +1276,20 @@ export default function OverlayTab() {
               </p>
               {engine.version ? (
                 <p className="hw-card-help">{engine.version}</p>
+              ) : null}
+              <p className="hw-card-help">
+                {t("settings.overlay.engineSystemAudio")}:{" "}
+                <strong>
+                  {engine.systemAudio
+                    ? t("settings.overlay.engineSystemAudioReady")
+                    : t("settings.overlay.engineSystemAudioUnavailable")}
+                </strong>
+              </p>
+              {engine.hardwareEncoder ? (
+                <p className="hw-card-help">
+                  {t("settings.overlay.engineEncoder")}:{" "}
+                  <strong>{encoderLabel(engine.hardwareEncoder)}</strong>
+                </p>
               ) : null}
               {engine.ffmpeg ? (
                 <p
@@ -1206,7 +1342,9 @@ export default function OverlayTab() {
                         percent: installPercent,
                       })
                     : t("settings.overlay.engineInstalling")
-                  : t("settings.overlay.engineInstall")}
+                  : engine?.updateAvailable
+                    ? t("settings.overlay.engineUpdate")
+                    : t("settings.overlay.engineInstall")}
               </Button>
             )}
             <Button
@@ -1256,6 +1394,108 @@ export default function OverlayTab() {
             {t("settings.overlay.engineAntiCheat")}
           </p>
         </div>
+
+        {/* Test recording */}
+        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
+          <div className="hw-card-head">
+            <label className="hw-card-label">
+              {t("settings.overlay.testRecordingTitle")}
+            </label>
+            {testClip ? (
+              <span className="hw-card-value">
+                {formatClipDuration(testClip.durationMs)}
+              </span>
+            ) : null}
+          </div>
+          <p className="hw-card-help">
+            {t("settings.overlay.testRecordingDesc")}
+          </p>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "var(--space-sm)",
+              marginTop: "var(--space-sm)",
+            }}
+          >
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={testClipBusy}
+              disabled={!engineReady || testClipBusy}
+              onClick={recordTestClip}
+            >
+              {testClipBusy
+                ? t("settings.overlay.testRecordingBusy")
+                : t("settings.overlay.testRecordingStart")}
+            </Button>
+            {testClip ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={testClipBusy}
+                onClick={() => openTestClipFolder(testClip.filePath)}
+              >
+                {t("settings.overlay.testRecordingOpen")}
+              </Button>
+            ) : null}
+          </div>
+          {testClip ? (
+            <p className="hw-card-help" title={testClip.filePath}>
+              {t("settings.overlay.testRecordingDone", {
+                file: testClip.fileName,
+                duration: formatClipDuration(testClip.durationMs),
+              })}
+            </p>
+          ) : null}
+        </div>
+
+        {/* Output format and start/stop tone */}
+        <div className="hw-duo" style={{ marginTop: "var(--space-lg)" }}>
+          <div className="hw-card">
+            <div className="hw-card-head">
+              <label className="hw-card-label">
+                {t("settings.overlay.videoFormatTitle")}
+              </label>
+            </div>
+            <p className="hw-card-help">
+              {t("settings.overlay.videoFormatDesc")}
+            </p>
+            <OverlayFieldChips
+              className="settings-segmented hw-seg"
+              role="group"
+              ariaLabel={t("settings.overlay.videoFormatTitle")}
+              options={["mp4", "mkv", "webm"].map((fmt) => ({
+                id: fmt,
+                label: fmt.toUpperCase(),
+              }))}
+              value={settings.videoFormat}
+              onChange={(videoFormat) => update({ videoFormat })}
+            />
+          </div>
+
+          <SettingsToggleCard
+            title={t("settings.overlay.videoSoundTitle")}
+            desc={t("settings.overlay.videoSoundDesc")}
+            checked={settings.videoSound}
+            onChange={(on) => update({ videoSound: on })}
+          />
+        </div>
+
+        {/* Encoder performance and replay automation */}
+        <SettingsToggleCard
+          title={t("settings.overlay.videoHardwareTitle")}
+          desc={t("settings.overlay.videoHardwareDesc")}
+          checked={settings.videoHardwareEncoder ?? true}
+          onChange={(on) => update({ videoHardwareEncoder: on })}
+        />
+        <SettingsToggleCard
+          title={t("settings.overlay.videoAutoArmTitle")}
+          desc={t("settings.overlay.videoAutoArmDesc")}
+          checked={settings.videoReplayAutoArm ?? false}
+          onChange={(on) => update({ videoReplayAutoArm: on })}
+        />
 
         <SettingsToggleCard
           title={t("settings.overlay.videoEnable")}
@@ -1477,15 +1717,29 @@ export default function OverlayTab() {
           <p className="hw-card-help">
             {t("settings.overlay.videoFolderDesc")}
           </p>
-          <input
-            type="text"
-            className="settings-input"
-            value={settings.videoFolder ?? ""}
-            placeholder={t("settings.overlay.folderPlaceholder")}
-            onChange={(event) =>
-              update({ videoFolder: event.target.value || null })
-            }
-          />
+          <div className="settings-input-group">
+            <input
+              type="text"
+              className="settings-input"
+              style={{ flex: 1 }}
+              value={settings.videoFolder ?? ""}
+              placeholder={t("settings.overlay.folderPlaceholder")}
+              onChange={(event) =>
+                update({ videoFolder: event.target.value || null })
+              }
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              isLoading={folderPicking === "videoFolder"}
+              disabled={folderPicking !== null}
+              onClick={() =>
+                browseFolder("videoFolder", settings.videoFolder ?? null)
+              }
+            >
+              {t("settings.overlay.browseFolder")}
+            </Button>
+          </div>
         </div>
 
         <SettingsToggleCard
