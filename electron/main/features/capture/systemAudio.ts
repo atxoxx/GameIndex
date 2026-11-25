@@ -287,8 +287,9 @@ async function pickPrimaryScreenSource(): Promise<DesktopCapturerSource | null> 
 // ── Public API ──────────────────────────────────────────────────────
 /**
  * Windows only, and only when the last probe found a screen source. The probe
- * is warmed at app start; {@link startSystemAudioCapture} re-checks at take
- * time and returns null when capture is unavailable.
+ * is deliberately NOT warmed at boot (it blocks the browser process on Windows);
+ * {@link startSystemAudioCapture} performs the probe on the first take, where
+ * the delay is hidden by the recording start.
  */
 export function systemAudioSupported(): boolean {
   if (process.platform !== "win32") return false;
@@ -507,9 +508,19 @@ export function cleanStaleSystemAudio(): void {
 
 // ── Startup / shutdown ──────────────────────────────────────────────
 void app.whenReady().then(() => {
-  cleanStaleSystemAudio();
-  // Warm the probe so `systemAudioSupported()` answers before the first take.
-  if (process.platform === "win32") void pickPrimaryScreenSource();
+  // NEVER enumerate screen sources during boot: on Windows
+  // `desktopCapturer.getSources()` blocks the browser process for ~0.8 s while
+  // it spins up the capture service, which froze the window right as it
+  // appeared. `systemAudioSupported()` treats "not probed" as supported, and
+  // the real probe happens on the first take (inside startSystemAudioCapture),
+  // where the delay is hidden by the recording start.
+  //
+  // The stale-file sweep is cheap but still deferred so it never competes with
+  // the first paint.
+  const timer = setTimeout(() => {
+    cleanStaleSystemAudio();
+  }, 5_000);
+  timer.unref?.();
 });
 
 // A take that outlives the app must not keep the hidden window (or the
