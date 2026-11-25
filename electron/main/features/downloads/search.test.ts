@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { runDownloadSearch, type DownloadSearchDeps } from "./search";
+import { dedupeResults, runDownloadSearch, type DownloadSearchDeps } from "./search";
 import type { PluginDownloadResult } from "../plugins/types";
 import type { MatchedDownload } from "../../../../src/types/source";
 
@@ -96,6 +96,29 @@ describe("runDownloadSearch plugin retries", () => {
     expect(searchPlugin).toHaveBeenCalledTimes(1);
     expect(outcome.results).toHaveLength(1);
     expect(outcome.results[0].title).toContain("timed out");
+  });
+});
+
+describe("download search metadata merge", () => {
+  it("keeps size, browser target and referer from duplicate rows", () => {
+    const browserRow = {
+      ...pluginRow("Portal 2"),
+      fileSize: "",
+      browserUrl: "https://freetp.org/getfile-874",
+      referer: "https://freetp.org/po-seti/portal-2.html",
+      matchScore: 0.95,
+    };
+    const sizedRow = {
+      ...pluginRow("Portal 2"),
+      fileSize: "6.46 GB",
+      matchScore: 0.8,
+    };
+
+    const [merged] = dedupeResults([browserRow, sizedRow]);
+
+    expect(merged.fileSize).toBe("6.46 GB");
+    expect(merged.browserUrl).toBe("https://freetp.org/getfile-874");
+    expect(merged.referer).toBe("https://freetp.org/po-seti/portal-2.html");
   });
 });
 

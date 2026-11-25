@@ -56,6 +56,9 @@ const { invokeMock, results, pluginResults, ctx } = vi.hoisted(() => {
     if (cmd === "debrid_check_cache") {
       return Promise.resolve({ cached: true });
     }
+    if (cmd === "open_download_resolver") {
+      return Promise.resolve({ sessionId: "resolver-test", ok: true });
+    }
     return Promise.resolve(null);
   });
   const pluginResults = [
@@ -248,6 +251,49 @@ describe("DownloadModal sorting", () => {
     await waitFor(() => {
       expect(titlesInOrder()).toEqual(["Plugin Beta", "Plugin Alpha"]);
     });
+  });
+});
+
+describe("DownloadModal browser-gated plugin rows", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    invokeMock.mockClear();
+    clearSessionCache();
+  });
+
+  it("opens the supplied browserUrl instead of sending a gated endpoint to the torrent engine", async () => {
+    emitSearch([
+      {
+        sourceName: "FreeTP",
+        sourceId: "freetp",
+        pluginId: "freetp",
+        title: "Portal 2",
+        fileSize: "6.46 GB",
+        uris: [],
+        magnet: null,
+        detailUrl: "https://freetp.org/po-seti/portal-2.html",
+        browserUrl: "https://freetp.org/getfile-874",
+        matchScore: 0.95,
+        isNew: false,
+        provider: "plugin",
+      },
+    ]);
+
+    render(<DownloadModal gameName="Portal 2" onClose={() => {}} />);
+    await waitFor(() => expect(titlesInOrder()).toEqual(["Portal 2"]));
+
+    const openButtons = screen.getAllByRole("button", {
+      name: "downloadModal.openInBrowserResolver",
+    });
+    fireEvent.click(openButtons[openButtons.length - 1]);
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "open_download_resolver",
+        expect.objectContaining({ url: "https://freetp.org/getfile-874" }),
+      ),
+    );
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === "torrent_add")).toBe(false);
   });
 });
 

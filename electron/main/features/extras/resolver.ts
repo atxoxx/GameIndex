@@ -13,7 +13,9 @@
  * The window label is `download-resolver:<sessionId>`, which is exactly what
  * the downloads workstream's existing `close_download_resolver` command closes.
  */
-import { app, BrowserWindow, type DownloadItem } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { app, BrowserWindow, type DownloadItem, type Session } from "electron";
 
 import { emit, setWindowLabel } from "../../ipc";
 import { DEFAULT_USER_AGENT } from "../../lib/http";
@@ -26,6 +28,9 @@ export interface ResolverSessionStarted {
 }
 
 const sessions = new Map<string, BrowserWindow>();
+// Native BrowserWindow chrome cannot read renderer CSS variables.
+// eslint-disable-next-line gameindex/no-hardcoded-colors
+const RESOLVER_BACKGROUND_COLOR = "#111113";
 
 const DOWNLOAD_EXTENSIONS = [
   ".torrent",
@@ -107,10 +112,55 @@ function filenameFromUrl(url: string, fallback: string): string {
 
 function safeFilename(value: string): string {
   const cleaned = value
+    // Windows filenames cannot contain ASCII control characters.
+    // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
     .replace(/\s+/g, " ")
     .trim();
   return cleaned || "download.bin";
+}
+
+function isTorrentDownload(url: string, filename: string): boolean {
+  if (url.startsWith("magnet:")) return true;
+  const candidates = [filename, url.split("?")[0] ?? url];
+  return candidates.some((candidate) => candidate.toLowerCase().endsWith(".torrent"));
+}
+
+/**
+ * Fetch a gated .torrent through the resolver's own Electron session so the
+ * Turnstile/session cookies earned by the BrowserWindow are replayed. The
+ * torrent engine accepts local paths, which avoids a second cookie-less fetch
+ * through Node/undici.
+ */
+async function materializeTorrent(
+  session: Session,
+  url: string,
+  filename: string,
+  referer: string | null,
+): Promise<string> {
+  const response = await session.fetch(url, {
+    redirect: "follow",
+    headers: referer ? { referer } : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(`Torrent download returned HTTP ${response.status}`);
+  }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length === 0 || bytes[0] !== 0x64) {
+    throw new Error("The resolver captured HTML instead of a .torrent file");
+  }
+
+  const directory = path.join(app.getPath("temp"), "gameindex-resolver");
+  await fs.promises.mkdir(directory, { recursive: true });
+  const torrentName = safeFilename(
+    filename.toLowerCase().endsWith(".torrent") ? filename : `${filename}.torrent`,
+  );
+  const target = path.join(
+    directory,
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${torrentName}`,
+  );
+  await fs.promises.writeFile(target, bytes);
+  return target;
 }
 
 interface ResolverOptions {
@@ -124,6 +174,7 @@ interface ResolverOptions {
 
 async function queueDownload(
   sessionId: string,
+  session: Session,
   options: ResolverOptions,
   url: string,
   filename: string,
@@ -137,9 +188,12 @@ async function queueDownload(
   const manager = getDownloadManager();
 
   try {
-    if (url.startsWith("magnet:")) {
+    if (isTorrentDownload(url, filename)) {
+      const source = url.startsWith("magnet:")
+        ? url
+        : await materializeTorrent(session, url, filename, referer);
       await manager.createTorrent({
-        magnetUri: url,
+        magnetUri: source,
         savePath,
         gameId: options.gameId,
         sourceName: options.sourceName,
@@ -150,7 +204,7 @@ async function queueDownload(
       await manager.createDirect({
         id,
         url,
-        savePath,
+        savePath: path.join(savePath, safeFilename(filename)),
         gameId: options.gameId,
         sourceName: options.sourceName,
         autoExtract: options.autoExtract,
@@ -231,7 +285,7 @@ export async function openDownloadResolver(args: {
     center: true,
     resizable: true,
     show: false,
-    backgroundColor: "#111113",
+    backgroundColor: RESOLVER_BACKGROUND_COLOR,
     webPreferences: {
       partition: "persist:download-resolver",
       sandbox: true,
@@ -259,6 +313,7 @@ export async function openDownloadResolver(args: {
     event.preventDefault();
     void queueDownload(
       sessionId,
+      session,
       options,
       target,
       filenameFromUrl(target, `${gameName}.bin`),
@@ -280,6 +335,7 @@ export async function openDownloadResolver(args: {
     event.preventDefault();
     void queueDownload(
       sessionId,
+      session,
       options,
       itemUrl,
       item.getFilename() || filenameFromUrl(itemUrl, `${gameName}.bin`),

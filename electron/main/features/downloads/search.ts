@@ -38,6 +38,7 @@ export interface DownloadSearchResult extends MatchedDownload {
   seeds?: number | null;
   peers?: number | null;
   torrentUrl?: string | null;
+  browserUrl?: string | null;
   verified?: boolean | null;
   detailUrl?: string | null;
   platform?: string | null;
@@ -407,6 +408,10 @@ function mergeInto(kept: DownloadSearchResult, incoming: DownloadSearchResult): 
     magnet: pick(winner.magnet, loser.magnet),
     infohash: pick(winner.infohash, loser.infohash),
     torrentUrl: pick(winner.torrentUrl, loser.torrentUrl),
+    browserUrl: pick(winner.browserUrl, loser.browserUrl),
+    referer: pick(winner.referer, loser.referer),
+    detailUrl: pick(winner.detailUrl, loser.detailUrl),
+    fileSize: pick(winner.fileSize, loser.fileSize),
     uploadDate: pick(winner.uploadDate, loser.uploadDate),
     verified: winner.verified ?? loser.verified ?? null,
     seeds: max(winner.seeds, loser.seeds),

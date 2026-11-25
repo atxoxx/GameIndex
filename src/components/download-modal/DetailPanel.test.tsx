@@ -227,6 +227,26 @@ describe("DetailPanel", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
+  it("uses a plugin browserUrl for gated torrent rows", () => {
+    const props = baseProps(
+      match({
+        title: "Portal 2",
+        uris: [],
+        detailUrl: "https://freetp.org/po-seti/portal-2.html",
+        browserUrl: "https://freetp.org/getfile-874",
+      }),
+    );
+
+    render(<DetailPanel {...props} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open in GameIndex Browser" }),
+    );
+
+    expect(props.onOpenBrowserResolver).toHaveBeenCalledWith(
+      "https://freetp.org/getfile-874",
+    );
+  });
+
   it("lets the user switch mirrors and opens the browser resolver", () => {
     const props = baseProps(
       match({

@@ -9,7 +9,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { normalizeManifest } from "./manifest";
-import { PluginRuntime, toDownloadResult } from "./runtime";
+import { PluginRuntime, mergeDuplicates, toDownloadResult } from "./runtime";
 import { sha256Hex } from "./registry";
 import type { PluginDocument, PluginRecord } from "./types";
 
@@ -235,6 +235,50 @@ definePlugin({
     vi.setSystemTime(started + 183_000);
     await harness.runtime.searchWithPlugins("doom");
     expect(count(harness.logs, "run:v1:doom")).toBe(1);
+  });
+
+  it("preserves browser metadata when duplicate plugin rows merge", () => {
+    const manifest = normalizeManifest({ id: "probe", name: "Probe", version: "1.0.0" });
+    const record: PluginRecord = {
+      id: "probe",
+      name: "Probe",
+      version: "1.0.0",
+      author: "",
+      description: "",
+      sourceUrl: "",
+      platformCategory: "pc",
+      fileHash: "x",
+      enabled: true,
+      importedAt: 1,
+      lastError: null,
+      manifest,
+    };
+    const browserRow = toDownloadResult(
+      record,
+      {
+        id: "1",
+        title: "Portal 2",
+        size: "",
+        browserUrl: "https://freetp.org/getfile-874",
+        referer: "https://freetp.org/po-seti/portal-2.html",
+      },
+      "Portal 2",
+      [],
+      null,
+    );
+    const sizedRow = toDownloadResult(
+      record,
+      { id: "2", title: "Portal 2", size: "6.46 GB" },
+      "Portal 2",
+      [],
+      null,
+    );
+
+    const [merged] = mergeDuplicates([browserRow!, sizedRow!]);
+
+    expect(merged.fileSize).toBe("6.46 GB");
+    expect(merged.browserUrl).toBe("https://freetp.org/getfile-874");
+    expect(merged.referer).toBe("https://freetp.org/po-seti/portal-2.html");
   });
 
   it("shows a size derived from bytes when the plugin only sends sizeBytes", () => {

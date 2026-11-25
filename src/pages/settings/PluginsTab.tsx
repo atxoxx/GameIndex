@@ -10,6 +10,7 @@ import PluginsBulkImportModal, {
   type BulkSkippedFile,
 } from "./PluginsBulkImportModal";
 import { ListIcon, PluginIcon } from "./settingsIcons";
+import { formatBytesShort } from "../../types/download";
 import type {
   PluginBulkToggleResult,
   PluginCandidate,
@@ -642,7 +643,7 @@ export default function PluginsTab() {
  * "set / not set" state is shown.
  */
 function PluginExtras({ plugin }: { plugin: PluginInfo }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const configFields: PluginConfigField[] = plugin.manifest?.config ?? [];
@@ -943,8 +944,10 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
                       {r.title || t("settings.plugins.testUntitled")}
                     </span>
                     <span className="settings-plugins-test-meta">
-                      {r.size && (
-                        <span className="settings-plugins-test-size">{r.size}</span>
+                      {(r.size || r.sizeBytes) && (
+                        <span className="settings-plugins-test-size">
+                          {r.size || formatBytesShort(r.sizeBytes, undefined, language)}
+                        </span>
                       )}
                       {r.platform && (
                         <span className="settings-plugins-test-platform">

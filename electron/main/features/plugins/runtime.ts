@@ -1054,6 +1054,8 @@ function mergeInto(kept: PluginDownloadResult, incoming: PluginDownloadResult): 
     verified: winner.verified ?? loser.verified,
     torrentUrl: winner.torrentUrl ?? loser.torrentUrl,
     browserUrl: winner.browserUrl ?? loser.browserUrl,
+    referer: winner.referer ?? loser.referer,
+    detailUrl: winner.detailUrl ?? loser.detailUrl,
     uploadDate: winner.uploadDate ?? loser.uploadDate,
     // A duplicate listing that knows its size can fill in for one that does not.
     fileSize: winner.fileSize && winner.fileSize.trim() ? winner.fileSize : loser.fileSize,

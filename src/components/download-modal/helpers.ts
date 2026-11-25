@@ -130,6 +130,9 @@ export function mergeDuplicateResults(
     merged.peers = merged.peers ?? loser.peers;
     merged.verified = merged.verified ?? loser.verified;
     merged.torrentUrl = merged.torrentUrl ?? loser.torrentUrl;
+    merged.browserUrl = merged.browserUrl ?? loser.browserUrl;
+    merged.referer = merged.referer ?? loser.referer;
+    merged.detailUrl = merged.detailUrl ?? loser.detailUrl;
     merged.uploadDate = merged.uploadDate ?? loser.uploadDate;
     // A mirror that knows its size can fill in for one that does not.
     if (!String(merged.fileSize ?? "").trim()) merged.fileSize = loser.fileSize;

@@ -1005,11 +1005,10 @@ export default function DownloadModal({
     const match = selectedMatch;
     const sourceUri = resolveSourceUri(match, selectedMirrorIndex);
     const webUrl = webUrlFor(match);
-    // Plugin sources that expose no magnet/.torrent/direct URL hand us a
-    // `browserUrl` instead. Open that page in the in-app resolver directly;
-    // falling through to the plain "open page" path would only show the
-    // game's site page and leave the user with no way to download.
-    if (!sourceUri && match.browserUrl) {
+    // A browserUrl is an explicit statement that the source needs a real
+    // browser session (Turnstile, countdown, interstitial). Prefer it over a
+    // gated endpoint that merely happens to be stored in torrentUrl.
+    if (match.browserUrl) {
       setError(null);
       await handleOpenBrowserResolver(match.browserUrl);
       return;
@@ -1989,6 +1988,8 @@ export default function DownloadModal({
                       }
                     >
                       {(() => {
+                        if (selectedMatch?.browserUrl)
+                          return t("downloadModal.openInBrowserResolver");
                         if (selectedWebUrl) return t("downloadModal.openInBrowser");
                         if (wantFileSelection) return t("downloadModal.selectFiles");
                         return t("downloadModal.startDownload");

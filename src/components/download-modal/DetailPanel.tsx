@@ -174,13 +174,16 @@ export function DetailPanel({
   );
   const webUrl = webUrlFor(match);
   const detailUrl = match.detailUrl?.trim() || null;
-  const showOpenPage = !webUrl && !isDirect && Boolean(detailUrl);
+  const browserUrl = match.browserUrl?.trim() || null;
+  const resolverUrl = browserUrl ?? (isDirect ? sourceUri : null);
+  const showResolver = Boolean(resolverUrl) && (isDirect || Boolean(browserUrl));
+  const showOpenPage = !webUrl && !isDirect && Boolean(detailUrl) && !browserUrl;
   const debridAvailable =
     debridConfigured && (isMagnet || isTorrentFile || isDirect);
   const hostLabel = sourceUri
     ? hostLabelForUri(sourceUri, selectedMirrorIndex)
     : null;
-  const needsBrowser = hosterNeedsBrowser(sourceUri);
+  const needsBrowser = hosterNeedsBrowser(sourceUri) || Boolean(browserUrl);
 
   const typeLabel = webUrl
     ? t("downloadModal.typeWeb")
@@ -725,7 +728,7 @@ export function DetailPanel({
             </div>
           )}
 
-          {isDirect && (
+          {showResolver && (
             <div className="dl-resolver-banner">
               <div className="dl-resolver-banner-top">
                 <div className="dl-resolver-icon-box">
@@ -763,7 +766,7 @@ export function DetailPanel({
                 <button
                   type="button"
                   className="dl-resolver-action-btn primary"
-                  onClick={() => onOpenBrowserResolver?.(sourceUri ?? undefined)}
+                  onClick={() => onOpenBrowserResolver?.(resolverUrl ?? undefined)}
                   disabled={resolverActive}
                 >
                   <svg
@@ -784,7 +787,7 @@ export function DetailPanel({
                 <button
                   type="button"
                   className="dl-resolver-action-btn secondary"
-                  onClick={() => onOpenPage(sourceUri ?? undefined)}
+                  onClick={() => onOpenPage(sourceUri ?? browserUrl ?? undefined)}
                 >
                   <svg
                     viewBox="0 0 24 24"
@@ -821,7 +824,7 @@ export function DetailPanel({
             </div>
           )}
 
-          {webUrl ? (
+          {!browserUrl && webUrl ? (
             <div className="dl-protected-banner">
               <div className="dl-protected-top">
                 <svg
@@ -868,7 +871,7 @@ export function DetailPanel({
                   <button
                     type="button"
                     className="dl-resolver-action-btn secondary"
-                    onClick={() => onOpenBrowserResolver(webUrl)}
+                    onClick={() => onOpenBrowserResolver(browserUrl ?? webUrl)}
                     disabled={resolverActive}
                   >
                     <svg

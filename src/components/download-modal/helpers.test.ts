@@ -138,6 +138,21 @@ describe("mergeDuplicateResults", () => {
     expect(merged[0].fileSize).toBe("49.5 GB");
   });
 
+  it("adopts browser target and referer when the winner lacks them", () => {
+    const merged = mergeDuplicateResults([
+      match({ id: "a", title: "Portal 2", matchScore: 0.9 }),
+      match({
+        id: "b",
+        title: "Portal_2",
+        matchScore: 0.5,
+        browserUrl: "https://freetp.org/getfile-874",
+        referer: "https://freetp.org/po-seti/portal-2.html",
+      }),
+    ]);
+    expect(merged[0].browserUrl).toBe("https://freetp.org/getfile-874");
+    expect(merged[0].referer).toBe("https://freetp.org/po-seti/portal-2.html");
+  });
+
   it("adopts swarm and verification data the winner lacks", () => {
     const merged = mergeDuplicateResults([
       match({ id: "a", title: "Elden Ring", matchScore: 0.9 }),
