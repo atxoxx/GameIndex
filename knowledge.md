@@ -405,11 +405,15 @@ behind an `asset:` protocol, not inline base64.
 - **Backups:** NDJSON v2 `.gibak` archives (magic `gameindex-raw-backup`) with
   `replace`/`merge` restore modes and progress events; `.gibak` files are not
   encrypted.
-- **Overlay/capture:** default-off HUD, global `Shift+F1` toggle, ffmpeg video
-  on Windows only; `run_on_main_thread` was re-entrant on the main thread, so
-  listeners that ran while the watcher mutex was held had to `spawn` instead of
-  deadlocking. Overlay settings were one blob with two writers (tab + HUD),
-  broadcast to every window.
+- **Overlay/capture:** default-off HUD, global `Shift+F1` toggle, record/replay
+  hotkeys (`Shift+F2`/`Shift+F3`, replay saves when armed and arms otherwise),
+  ffmpeg video on Windows only with an in-app installer/picker/layered discovery,
+  HUD exclusion via `setContentProtection` (WDA_EXCLUDEFROMCAPTURE) and a native
+  `koffi` Z-order guard (`lib/winStacking.ts`) that re-raises a stolen topmost
+  HUD and warns once when a fullscreen game keeps winning; `run_on_main_thread`
+  was re-entrant on the main thread, so listeners that ran while the watcher
+  mutex was held had to `spawn` instead of deadlocking. Overlay settings were one
+  blob with two writers (tab + HUD), broadcast to every window.
 - **Linux compatibility:** `[gamescope args --] [gamemoderun] [mangohud]
   [umu-run | runner run] <exe>` with env flags for DXVK/VKD3D, sync, Wayland,
   WoW64, GPU pinning and anti-cheat runtimes; gated in the UI by

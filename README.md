@@ -145,8 +145,8 @@ Everything below is implemented in the app unless a bullet is marked **beta** or
 
 - **Launch options.** Arguments, run as administrator, pre-launch and post-exit scripts, working directories, and multiple executables per game.
 - **Performance telemetry.** Per-session FPS and frametime with 1% / 0.1% lows, CPU/GPU/RAM readings and timelines. On Windows, FPS comes from RTSS shared memory and temperatures/clocks from LibreHardwareMonitor or MSI Afterburner where available; on Linux, GameIndex reads the MangoHud CSV log written by the compatibility launcher.
-- **In-game overlay.** A collapsed ticker and an expandable panel with session stats, performance graphs, captures, guides, notes, a timer, achievements, downloads and quick settings. **Off by default.** The toggle hotkey is `Shift+F1` and the screenshot hotkey is `F12`; both are configurable.
-- **Screenshots and clips.** One-key screenshots on Windows and Linux, plus manual recording and a rolling replay buffer on Windows. Video capture shells out to `ffmpeg` and is unavailable when ffmpeg is not on `PATH`.
+- **In-game overlay.** A collapsed ticker and an expandable panel with session stats, performance graphs, captures, guides, notes, a timer, achievements, downloads and quick settings. **Off by default.** The toggle hotkey is `Shift+F1` and the screenshot hotkey is `F12`; both are configurable. On Windows a native Z-order guard keeps the HUD above borderless/windowed games and re-asserts it when a game steals the topmost slot.
+- **Screenshots and clips.** One-key screenshots on Windows and Linux, plus manual recording and a rolling replay buffer on Windows (`Shift+F2` record, `Shift+F3` save/arm the replay buffer). Video capture shells out to `ffmpeg`; **Settings > In-game overlay > Video** can install a private copy or point at an existing `ffmpeg.exe`.
 - **Achievements.** Steam, RetroAchievements, GOG, Epic and manual lists in one place, with rarity distribution, completion percentages, perfect games and recent unlocks.
 - **Activity and Profile.** Sessions, playtime charts, time-of-day habits, session-length breakdowns, weekly rhythm, year in review, level, streaks, goals and most-played games.
 - **Discord Rich Presence.** Shows the game you are playing, the page you are browsing or the download in progress.
@@ -347,7 +347,7 @@ GameIndex/
 | **Renderer** | React 19, TypeScript 5.8, React Router 7, Vite 7, lucide-react, custom CSS design tokens |
 | **Data** | better-sqlite3 with one SQLite database per domain, plus Electron `safeStorage` for secrets |
 | **Networking** | Native fetch plus Electron's Chromium network stack where a site requires it, cheerio for HTML parsing, custom cookie jars per integration |
-| **Media and transfers** | WebTorrent, parse-torrent, external ffmpeg for Windows video capture |
+| **Media and transfers** | WebTorrent, parse-torrent, ffmpeg for Windows video capture (installable in-app), koffi for the native Windows Z-order guard |
 | **Plugins** | quickjs-emscripten sandbox with memory and instruction budgets |
 | **Social** | nostr-tools for encrypted friend sync |
 | **Quality** | Vitest 4, Testing Library, ESLint 9, strict TypeScript |
@@ -395,11 +395,13 @@ IGDB credentials are required for catalogue metadata; OpenCritic, SteamGridDB an
 
 ### The overlay does not appear, or sits behind the game
 
-The overlay is off by default: enable it in **Settings > In-game overlay**, then press `Shift+F1` in game. Exclusive fullscreen cannot be guaranteed above the game on any platform - use borderless/windowed fullscreen. On Linux, KDE Plasma gets a KWin keep-above rule; GNOME and most wlroots compositors do not expose always-on-top to Electron, and Wayland global hotkeys depend on the XDG Desktop Portal.
+The overlay is off by default: enable it in **Settings > In-game overlay**, then press `Shift+F1` in game. On Windows a native Z-order guard re-asserts the HUD whenever a game steals the topmost slot, and a one-time OS notification explains when a game keeps covering it. A game running in *legacy exclusive fullscreen* cannot be overlaid by any window (Windows bypasses the desktop compositor there) - switch it to borderless/windowed fullscreen. On Linux, KDE Plasma gets a KWin keep-above rule; GNOME and most wlroots compositors do not expose always-on-top to Electron, and Wayland global hotkeys depend on the XDG Desktop Portal.
+
+Some anti-cheat systems restrict third-party overlays. GameIndex only uses documented Windows window APIs (no injection or hooks), but check the game's policy and prefer borderless fullscreen if a title refuses to show the HUD.
 
 ### Video recording is unavailable
 
-Video capture is Windows-only in the Electron build. Install `ffmpeg`, put it on `PATH`, and restart GameIndex. Game audio requires a loopback capture device such as Stereo Mix or a virtual audio cable; without one, the clip is saved without game audio rather than with a silent track.
+Video capture is Windows-only in the Electron build and runs through `ffmpeg`. Open **Settings > In-game overlay > Video**: press **Install ffmpeg** to download a private copy into GameIndex's app data (about 100 MB, once), or point the app at an existing `ffmpeg.exe`. `ffmpeg` on `PATH` is detected automatically. Game audio requires a loopback capture device such as Stereo Mix or a virtual audio cable; when one is present it is picked automatically, otherwise the clip is saved without game audio rather than with a silent track.
 
 ### A Linux game will not start
 

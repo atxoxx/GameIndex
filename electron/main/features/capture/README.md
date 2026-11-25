@@ -9,8 +9,9 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 | File | Role |
 | --- | --- |
 | `types.ts` | Wire + storage shapes (camelCase, same as the Rust serde contract) |
+| `args.ts` | Pure ffmpeg argv builders (region, audio maps, record/replay) |
 | `library.ts` | `clips.json` registry, reels, clips folder (listing/delete/reveal) |
-| `ffmpeg.ts` | One-time capability probe, dshow device listing, recorder/replay processes, remux/concat |
+| `ffmpeg.ts` | Engine discovery + in-app installer, dshow device listing, recorder/replay processes, remux/concat |
 | `controller.ts` | One-session state machine, events, app-quit cleanup |
 | `../../commands/capture.ts` | Command registration |
 
@@ -28,9 +29,21 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 
 ## Recording
 
-* Backend: `ffmpeg` from PATH, detected once (`ffmpeg -version`) and cached.
-  `gdigrab` captures the primary display in physical pixels; `dshow` supplies
-  audio. Every spawn uses an argv array and `shell: false`.
+* Backend: `ffmpeg`, resolved in this order — the binary picked in Settings
+  (`videoFfmpegPath`) → the app-managed copy in `userData/bin` → a bundled
+  `resources/ffmpeg` → `ffmpeg` on `PATH`. The probe (`ffmpeg -version`) is cached
+  for the session and reset by the engine commands (`capture_recheck_ffmpeg`,
+  `capture_set_ffmpeg_path`). `gdigrab` captures the display the HUD/game is on
+  (physical-pixel offset + size, so multi-monitor works), `dshow` supplies audio.
+  Every spawn uses an argv array and `shell: false`; the argv builders live in
+  `args.ts` and are unit-tested.
+* The in-app installer (`capture_install_ffmpeg`) downloads a static Windows build
+  (gyan.dev, then BtbN as fallback), extracts only `bin/ffmpeg.exe` and
+  `bin/ffprobe.exe` into `userData/bin`, verifies `-version` and reports progress
+  on `capture:ffmpeg-progress`. Serialized: a second click joins the running task.
+* Game audio: `videoGameAudio` with no explicit device now auto-selects the first
+  loopback-looking dshow endpoint (Stereo Mix / `virtual-audio-capturer` / …).
+  Without one the clip keeps no audio track — never a silent fake track.
 * Windows has no SIGINT for children, so a manual recording writes MPEG-TS and
   is remuxed to MP4 (`-c copy -movflags +faststart`) after the process is
   terminated. If the remux fails the transport stream is kept as the clip
@@ -39,14 +52,13 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
   never overwritten). Saving copies nothing: it concatenates the newest
   finalized segments (`-f concat -c copy`) while the buffer keeps running.
   The newest (still open) segment is retried without if the concat fails.
-* Audio is limited to real dshow endpoints. Game audio needs a loopback device
-  (Stereo Mix / virtual-audio-capturer); otherwise only the microphone is
-  recorded. `capture_list_audio_devices` splits the flat dshow list into
-  `output`/`input` with a documented name heuristic, because ffmpeg does not
-  expose direction.
-* No ffmpeg → `capture_is_supported` is `false`; start/stop/save commands throw
-  `ffmpeg not found — install ffmpeg and add it to PATH, then restart GameIndex`.
-  Nothing is spawned and no file is written.
+* HUD exclusion: `setContentProtection` on Windows 10 2004+ keeps the HUD visible
+  but out of every capture API (`WDA_EXCLUDEFROMCAPTURE`). `videoHideOverlay`
+  (default off) hides the window instead; replay buffers always prefer exclusion
+  so an armed buffer does not hide the HUD for the whole session.
+* No ffmpeg → `capture_is_supported` is `false`; start/stop/save commands throw an
+  actionable reason and Settings offers the installer. Nothing is spawned and no
+  file is written.
 * `before-quit` kills the encoder and remuxes synchronously (`spawnSync`) so a
   recording is not lost when the app closes mid-take. A hard crash of the main
   process can still orphan the ffmpeg child (Node cannot put it in a job

@@ -64,7 +64,7 @@ Once enabled, press the **toggle hotkey** in-game to bring the HUD up. It cycles
 | Toggle the overlay (hidden / ticker / panel) | `Shift+F1` |
 | Take a screenshot | `F12` |
 | Start / stop recording | `Shift+F2` |
-| Save a replay clip | `Shift+F3` |
+| Save a replay clip | `Shift+F3` — saves the buffered window when armed, arms the buffer when not |
 
 Every hotkey is rebindable in **Settings → Overlay**. Global hotkeys are registered by the operating
 system, so they work while the game is focused. If a toggle binding conflicts with another app,
@@ -175,16 +175,43 @@ capture controls.
 - **Record** starts a manual recording; press the record hotkey again (or Stop) to finish and save a clip.
 - **Countdown** - an optional pre-roll (default off) waits after pressing Record before the capture
   actually starts, giving you a ClapShot-style heads-up. The HUD shows a live countdown during it.
-- **Replay** arms a rolling buffer (default **60 s**, configurable). Press the replay hotkey to save the
-  last 60 seconds as a clip without having recorded up front.
+- **Replay** arms a rolling buffer (default **60 s**, configurable). The replay hotkey saves the buffered
+  window when the buffer is armed, and arms it when it is not.
 - **Audio** - capture **game audio** (on by default) and optionally your **microphone**, choosing devices.
+  With no explicit playback device, the first loopback endpoint ffmpeg exposes (Stereo Mix,
+  `virtual-audio-capturer`, …) is picked automatically.
 - **Quality** - frame rate (default 60), bitrate (default 12 000 kbps), resolution scale and format.
+- **Monitor** - the recording follows the display the HUD/game is on, not always the primary one.
 
 Recording and replay are mutually exclusive; a manual recording stops an armed replay. On game exit,
 any active recording/replay is stopped automatically.
 
 > **Note:** the **Enable video capture** toggle is enforced by the backend — with it off, the record /
 > replay commands are refused and their global hotkeys are unbound (screenshots stay available).
+
+### The recording engine (ffmpeg)
+
+Video capture uses `ffmpeg`. **Settings → Overlay → Video → Recording engine** explains this and offers:
+
+- **Install ffmpeg** — downloads a private static build into the app's data folder (about 100 MB, once),
+  with live progress. No system-wide install and no `PATH` change is needed.
+- **Choose ffmpeg.exe** — point GameIndex at a binary you already have (validated by running
+  `ffmpeg -version`).
+- **Re-check** — re-read the setting, the managed copy and `PATH` after an outside change.
+
+Discovery order: the picked binary → the app-managed copy → a bundled `resources/ffmpeg` (if a build
+ships one) → `ffmpeg` on `PATH`. A recording never writes a silent fake clip: without a usable engine
+the commands report the reason instead.
+
+### Keeping the HUD out of the footage
+
+**Hide the HUD while recording** is off by default. On Windows 10 2004+ the visible HUD is excluded from
+the capture with `WDA_EXCLUDEFROMCAPTURE` (`setContentProtection`), so the REC chip stays on screen but
+never lands in the clip — GDI, DXGI duplication and Windows Graphics Capture all honour it. Turn the
+setting on to hide the HUD for the whole take instead. A replay buffer always prefers exclusion over
+hiding, so the HUD stays usable while it is armed. While a take/buffer is active, the same protection
+also keeps the HUD out of screenshots and screen shares (Windows behavior), including a screenshot taken
+with **Include overlay** on.
 
 ---
 
@@ -246,17 +273,15 @@ for your session instead of silently claiming support.
 
 | Platform | Overlay stacking | Click-through | Hotkeys | Screenshots | Video |
 |---|---|---|---|---|---|
-| **Windows** | Native always-on-top (`screen-saver` level), non-activating tool window | Yes | Electron global shortcuts | `desktopCapturer` | ffmpeg (must be on `PATH`) |
+| **Windows** | Native always-on-top (`screen-saver` level) plus a native Z-order guard that re-asserts `WS_EX_TOPMOST` when a game steals it | Yes | Electron global shortcuts | `desktopCapturer` | ffmpeg (installable in Settings, `PATH`, or a picked binary) |
 | **Linux - X11** | Window-manager "above" state | Yes | Electron global shortcuts | `desktopCapturer` | Not in the Electron build |
 | **Linux - Wayland (KDE)** | KWin keep-above script over D-Bus | No (no Wayland protocol) | Electron global shortcuts where the portal allows | `desktopCapturer` / portal | Not in the Electron build |
 | **Linux - Wayland (GNOME/wlroots/other)** | No confirmed keep-above integration; the HUD opens but a game may cover it | No | Depends on the desktop portal | Portal-dependent | Not in the Electron build |
 | **macOS** | Builds; HUD is not a supported surface | - | - | - | Not supported |
 
-**Exclusive fullscreen:** no platform-independent API can guarantee an overlay above an exclusive
-fullscreen swap chain. Windows and X11 work reliably over borderless-windowed games; switching the game
-to borderless/windowed fullscreen is the reliable path. Linux Wayland compositors do not expose a
-portable always-on-top protocol to Electron, so GameIndex installs a KWin rule on KDE and reports the
-limitation everywhere else (including GNOME and most wlroots compositors).
+**Exclusive fullscreen:** no window API can put an overlay above a *legacy exclusive* fullscreen swap chain — Windows bypasses the desktop compositor there. Windows and X11 work reliably over borderless-windowed and fullscreen-optimised games, and the Windows guard re-raises the HUD whenever a game, launcher or anti-cheat overlay steals the topmost slot; after three lost fights in 15 seconds GameIndex shows a one-time OS notification explaining that the game keeps covering the HUD. Switching the game to borderless/windowed fullscreen is still the reliable path. Linux Wayland compositors do not expose a portable always-on-top protocol to Electron, so GameIndex installs a KWin rule on KDE and reports the limitation everywhere else (including GNOME and most wlroots compositors).
+
+**Anti-cheat:** the guard only calls documented Win32 window APIs from GameIndex's own process — it does not inject into, hook or patch the game. Some anti-cheat systems still restrict third-party overlays; check the game's policy, and use borderless windowed mode if a title refuses to show the HUD. Settings → Overlay → Video carries the same warning.
 
 On Wayland there is no input pass-through protocol, so the click-through ticker option is disabled and
 the toggle hotkey is the way back to the HUD. Linux video capture is not implemented in the Electron
@@ -271,8 +296,8 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
 | Enable overlay | off | Master switch; nothing binds until it is on. |
 | Toggle hotkey | `Shift+F1` | Cycles hidden → ticker → panel. |
 | Screenshot hotkey | `F12` | Best-effort registration. |
-| Record hotkey | `Shift+F2` | |
-| Save replay hotkey | `Shift+F3` | |
+| Record hotkey | `Shift+F2` | Starts/stops a manual recording. |
+| Save replay hotkey | `Shift+F3` | Saves the buffered window when armed; arms the buffer when not. |
 | Corner | bottom-right | Or drag the HUD. |
 | Opacity | 0.9 | |
 | Ticker layout | strip | strip / gauges. Legacy `single`/`minimal` load as strip. |
@@ -293,7 +318,9 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
 | Video FPS / bitrate | 60 / 12 000 kbps | |
 | Recording countdown | off | Optional pre-roll before a recording actually starts (max 10 s). |
 | Replay buffer | 60 s | 5–600 s. |
-| Game audio / microphone | on / off | |
+| Game audio / microphone | on / off | Game audio needs a loopback endpoint; the first one ffmpeg exposes is picked automatically. |
+| Recording engine | auto | Install ffmpeg in-app, pick `ffmpeg.exe`, or use `PATH`; see **The recording engine**. |
+| Hide HUD while recording | off | Off keeps the HUD visible but excluded from the capture (Windows 10 2004+). |
 
 ---
 
@@ -304,11 +331,16 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
 - **Screenshot on Wayland shows a prompt.** Chromium's desktop capture goes through the portal; confirm it once per session.
 - **No FPS in the HUD.** Install/launch a sensor source - RTSS/MSI Afterburner (Windows) or MangoHud (Linux).
   Missing sensors render as a dash, never a wrong number.
-- **Recording is unavailable.** Video capture in the Electron build uses `ffmpeg` on Windows; it must be
-  installed and on `PATH`. Linux video capture is not implemented. macOS video capture is not supported.
+- **Recording is unavailable.** Open **Settings → Overlay → Video** and press **Install ffmpeg** (or
+  choose an existing `ffmpeg.exe`). Video capture is Windows-only in the Electron build; macOS and Linux
+  have no video recorder. A missing loopback device simply records no game audio.
 - **The HUD sits behind the game (Linux Wayland).** Check the note in **Settings  Overlay**: KDE gets a
   KWin keep-above rule; GNOME and most wlroots compositors do not expose always-on-top to Electron. Use
   borderless-windowed mode for the game, or run the X11 session.
+- **A notification says the overlay is covered (Windows).** The native guard lost the Z-order fight three
+  times in 15 seconds: the game (or its anti-cheat/launcher overlay) keeps re-asserting a fullscreen
+  topmost window. Switch the game to borderless/windowed fullscreen; a legacy exclusive-fullscreen game
+  cannot be overlaid by any app.
 - **The theme changed but the HUD did not.** The overlay follows the main window through the shared
   theme event and storage. Re-open with the toggle hotkey; if it persists, the overlay window may have
   been reloaded while the main window was hidden - the next settings/theme change re-syncs it.
