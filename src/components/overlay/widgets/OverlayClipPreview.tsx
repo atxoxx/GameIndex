@@ -65,8 +65,16 @@ export function OverlayClipPreview({
       role="dialog"
       aria-modal="true"
       aria-label={t("overlay.recording.preview")}
+      // The panel header underneath is a window drag region; a portalled layer
+      // over it inherits those pixels and swallows clicks (the close button did
+      // nothing). Opt the whole lightbox out of the drag region.
+      data-tauri-drag-region="false"
+      onClick={onClose}
     >
-      <header className="overlay-screenshot-lightbox__chrome">
+      <header
+        className="overlay-screenshot-lightbox__chrome"
+        onClick={(event) => event.stopPropagation()}
+      >
         <button
           type="button"
           className="overlay-lightbox__back"
@@ -98,7 +106,10 @@ export function OverlayClipPreview({
         )}
       </header>
 
-      <div className="overlay-screenshot-lightbox__stage">
+      <div
+        className="overlay-screenshot-lightbox__stage"
+        onClick={(event) => event.stopPropagation()}
+      >
         {index > 0 && (
           <button
             type="button"

@@ -211,6 +211,10 @@
   background: color-mix(in srgb, var(--color-bg-primary) 96%, transparent);
   backdrop-filter: blur(14px);
   animation: overlayLightboxIn 0.16s ease-out;
+  /* Portalled over the panel header, which is a window drag region; without
+     this the OS eats clicks on the lightbox chrome (close button did nothing). */
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 @keyframes overlayLightboxIn {

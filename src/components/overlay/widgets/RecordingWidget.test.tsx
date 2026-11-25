@@ -52,4 +52,49 @@ describe("RecordingWidget", () => {
       screen.getByLabelText("overlay.recording.delete"),
     ).toBeInTheDocument();
   });
+
+  it("opens a clip preview and closes it again", () => {
+    mockOverlay.mockReturnValue(
+      makeOverlayValue({
+        captureSupported: true,
+        recentClips: ["C:\\Videos\\Captures\\Game\\Record_1.mp4"],
+      }),
+    );
+    render(<RecordingWidget />);
+
+    fireEvent.click(screen.getByLabelText("overlay.recording.preview"));
+    const dialog = screen.getByRole("dialog", { name: "overlay.recording.preview" });
+    expect(dialog).toBeInTheDocument();
+    // The panel header under the portal is a window drag region; the lightbox
+    // must opt out or the OS swallows clicks on its chrome.
+    expect(dialog).toHaveAttribute("data-tauri-drag-region", "false");
+
+    fireEvent.click(screen.getByLabelText("overlay.recording.previewClose"));
+    expect(
+      screen.queryByRole("dialog", { name: "overlay.recording.preview" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("closes on a backdrop click but not on a stage click", () => {
+    mockOverlay.mockReturnValue(
+      makeOverlayValue({
+        captureSupported: true,
+        recentClips: ["C:\\Videos\\Captures\\Game\\Record_1.mp4"],
+      }),
+    );
+    render(<RecordingWidget />);
+
+    fireEvent.click(screen.getByLabelText("overlay.recording.preview"));
+    const dialog = screen.getByRole("dialog", { name: "overlay.recording.preview" });
+    const stage = dialog.querySelector(".overlay-screenshot-lightbox__stage");
+    expect(stage).not.toBeNull();
+
+    fireEvent.click(stage as Element);
+    expect(screen.getByRole("dialog", { name: "overlay.recording.preview" })).toBeInTheDocument();
+
+    fireEvent.click(dialog);
+    expect(
+      screen.queryByRole("dialog", { name: "overlay.recording.preview" }),
+    ).not.toBeInTheDocument();
+  });
 });
