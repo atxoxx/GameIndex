@@ -4,9 +4,11 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentType,
-} from "react";import {
+} from "react";
+import {
   Camera,
   Check,
   ChevronDown,
@@ -18,12 +20,18 @@ import {
   Gamepad2,
   HelpCircle,
   Loader2,
+  Monitor,
   Save,
   Square,
+  TriangleAlert,
+  X,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { safeArtworkUrl, resolveGameLogo } from "../../utils/artworkUrl";
-import { useOverlay } from "../../context/OverlayContext";
+import {
+  useOverlay,
+  type ClipInfo,
+} from "../../context/OverlayContext";
 import { useLanguage } from "../../context/LanguageContext";
 import OverlayPanelTabs from "./OverlayPanelTabs";
 import HotkeyCheatsheet from "./HotkeyCheatsheet";
@@ -72,6 +80,19 @@ function WidgetFallback() {
   return <Skeleton shape="rect" width="100%" height="140px" />;
 }
 
+/** Clip length as `m:ss`; hours are folded into minutes for long takes. */
+function formatClipLength(durationMs: number): string {
+  const total = Math.max(0, Math.round(durationMs / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** One backend take is reported twice (command result + event); collapse both. */
+function clipSignature(clip: ClipInfo): string {
+  return `${clip.filePath}|${clip.timestamp}`;
+}
+
 /**
  * OverlayPanel — the expanded HUD.
  *
@@ -95,6 +116,10 @@ export default function OverlayPanel() {
     isRecording,
     isReplayBuffering,
     recordingState,
+    lastClip,
+    openClipsFolder,
+    stackingWarning,
+    consumeStackingWarning,
     toggleRecording,
     saveReplay,
     updateSettings,
@@ -180,6 +205,50 @@ export default function OverlayPanel() {
     const timer = window.setTimeout(() => setToastVisible(false), 6000);
     return () => window.clearTimeout(timer);
   }, [lastCapturedScreenshot]);
+
+  // Clips, recorder failures and the covered-HUD hint share the same snackbar.
+  // Each one is driven by a transition, never by hydrated state: the refs are
+  // seeded with whatever the provider already holds at mount, so merely
+  // opening the panel cannot replay a notice from before it was opened.
+  const [clipToast, setClipToast] = useState<ClipInfo | null>(null);
+  const lastClipSignatureRef = useRef<string | null>(
+    lastClip ? clipSignature(lastClip) : null,
+  );
+  useEffect(() => {
+    if (!lastClip) return;
+    const signature = clipSignature(lastClip);
+    if (signature === lastClipSignatureRef.current) return;
+    lastClipSignatureRef.current = signature;
+    setClipToast(lastClip);
+    const timer = window.setTimeout(() => setClipToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [lastClip]);
+
+  const [errorToast, setErrorToast] = useState<string | null>(null);
+  const lastErrorRef = useRef<string | null>(recordingState.error ?? null);
+  useEffect(() => {
+    const error = recordingState.error?.trim() || null;
+    if (!error) {
+      lastErrorRef.current = null;
+      return;
+    }
+    if (error === lastErrorRef.current) return;
+    lastErrorRef.current = error;
+    setErrorToast(error);
+    const timer = window.setTimeout(() => setErrorToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [recordingState.error]);
+
+  // The native stacking guard only fires while the HUD is covered, so the
+  // notice may arrive while the ticker is showing. The provider keeps it
+  // pending until a panel is opened; consuming it here marks it as shown for
+  // this game session.
+  const [coveredToast, setCoveredToast] = useState(false);
+  useEffect(() => {
+    if (!stackingWarning) return;
+    setCoveredToast(true);
+    consumeStackingWarning?.();
+  }, [stackingWarning, consumeStackingWarning]);
 
   const selectSection = useCallback(
     (id: string) => {
@@ -395,32 +464,151 @@ export default function OverlayPanel() {
         </div>
       </header>
 
-      {toastVisible && lastCapturedScreenshot && (
-        <div className="overlay-capture-toast" role="status">
-          <div className="overlay-capture-toast__left">
-            <Check size={13} className="overlay-capture-toast__ok" aria-hidden />
-            <span>{t("overlay.screenshot.captured")}</span>
-          </div>
-          <div className="overlay-capture-toast__right">
-            <button type="button" className="overlay-toast-btn" onClick={viewCapture}>
-              <Eye size={12} aria-hidden />
-              <span>{t("overlay.screenshot.view")}</span>
-            </button>
-            <button
-              type="button"
-              className="overlay-toast-btn"
-              onClick={() => {
-                void openScreenshotsFolder(lastCapturedScreenshot.filePath);
-                setToastVisible(false);
-              }}
-              title={t("overlay.screenshot.openFolder")}
-              aria-label={t("overlay.screenshot.openFolder")}
+      {(toastVisible && lastCapturedScreenshot) ||
+      clipToast ||
+      errorToast ||
+      coveredToast ? (
+        <div className="overlay-toast-stack">
+          {toastVisible && lastCapturedScreenshot && (
+            <div className="overlay-capture-toast" role="status">
+              <div className="overlay-capture-toast__left">
+                <Check size={13} className="overlay-capture-toast__ok" aria-hidden />
+                <span>{t("overlay.screenshot.captured")}</span>
+              </div>
+              <div className="overlay-capture-toast__right">
+                <button type="button" className="overlay-toast-btn" onClick={viewCapture}>
+                  <Eye size={12} aria-hidden />
+                  <span>{t("overlay.screenshot.view")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="overlay-toast-btn"
+                  onClick={() => {
+                    void openScreenshotsFolder(lastCapturedScreenshot.filePath);
+                    setToastVisible(false);
+                  }}
+                  title={t("overlay.screenshot.openFolder")}
+                  aria-label={t("overlay.screenshot.openFolder")}
+                >
+                  <FolderOpen size={12} aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {clipToast && (
+            <div
+              className="overlay-capture-toast overlay-capture-toast--clip"
+              role="status"
+              data-testid="overlay-clip-toast"
             >
-              <FolderOpen size={12} aria-hidden />
-            </button>
-          </div>
+              <div className="overlay-capture-toast__left">
+                <Clapperboard
+                  size={13}
+                  className="overlay-capture-toast__ok"
+                  aria-hidden
+                />
+                <span className="overlay-capture-toast__text">
+                  <span className="overlay-capture-toast__title">
+                    {t("overlay.recording.clipSaved")}
+                  </span>
+                  <span className="overlay-capture-toast__detail">
+                    {t("overlay.recording.clipSavedDetail", {
+                      name: clipToast.fileName,
+                      duration: formatClipLength(clipToast.durationMs),
+                    })}
+                  </span>
+                </span>
+              </div>
+              <div className="overlay-capture-toast__right">
+                <button
+                  type="button"
+                  className="overlay-toast-btn"
+                  onClick={() => {
+                    void openClipsFolder(clipToast.filePath);
+                    setClipToast(null);
+                  }}
+                >
+                  <Eye size={12} aria-hidden />
+                  <span>{t("overlay.screenshot.view")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="overlay-toast-btn"
+                  onClick={() => setClipToast(null)}
+                  title={t("overlay.recording.dismiss")}
+                  aria-label={t("overlay.recording.dismiss")}
+                >
+                  <X size={12} aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {errorToast && (
+            <div
+              className="overlay-capture-toast overlay-capture-toast--error"
+              role="alert"
+              data-testid="overlay-recording-error-toast"
+            >
+              <div className="overlay-capture-toast__left">
+                <TriangleAlert
+                  size={13}
+                  className="overlay-capture-toast__icon"
+                  aria-hidden
+                />
+                <span className="overlay-capture-toast__text">
+                  <span className="overlay-capture-toast__title">
+                    {t("overlay.recording.recordFailed")}
+                  </span>
+                  <span className="overlay-capture-toast__detail">{errorToast}</span>
+                </span>
+              </div>
+              <div className="overlay-capture-toast__right">
+                <button
+                  type="button"
+                  className="overlay-toast-btn"
+                  onClick={() => setErrorToast(null)}
+                  title={t("overlay.recording.dismiss")}
+                  aria-label={t("overlay.recording.dismiss")}
+                >
+                  <X size={12} aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {coveredToast && (
+            <div
+              className="overlay-capture-toast overlay-capture-toast--warning"
+              role="status"
+              data-testid="overlay-stacking-warning"
+            >
+              <div className="overlay-capture-toast__left">
+                <Monitor
+                  size={13}
+                  className="overlay-capture-toast__icon"
+                  aria-hidden
+                />
+                <span className="overlay-capture-toast__message">
+                  {t("overlay.recording.overlayCovered")}
+                </span>
+              </div>
+              <div className="overlay-capture-toast__right">
+                <button
+                  type="button"
+                  className="overlay-toast-btn"
+                  onClick={() => setCoveredToast(false)}
+                  title={t("overlay.recording.dismiss")}
+                  aria-label={t("overlay.recording.dismiss")}
+                >
+                  <X size={12} aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      ) : null}
 
       <div className="overlay-panel__body">
         <nav

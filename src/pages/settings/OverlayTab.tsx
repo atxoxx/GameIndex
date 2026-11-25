@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Accessibility,
   Activity,
@@ -47,6 +48,39 @@ import {
 import { OverlayIcon } from "./settingsIcons";
 import SettingsSection from "./SettingsSection";
 import SettingsToggleCard from "./SettingsToggleCard";
+
+/** Recorder engine status returned by `capture_get_engine`. */
+interface CaptureEngineStatus {
+  supported: boolean;
+  backend: "ffmpeg" | null;
+  ffmpeg: string | null;
+  ffprobe: string | null;
+  version: string | null;
+  reason: string | null;
+  source: "settings" | "managed" | "bundled" | "path" | null;
+  configuredPath: string | null;
+  managedDir: string | null;
+  canInstall: boolean;
+  platform: "windows" | "linux" | "macos" | "other";
+  installing: boolean;
+  captureExclusion: boolean;
+}
+
+/** Payload of the `capture:ffmpeg-progress` event. */
+interface FfmpegInstallProgress {
+  phase: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  percent?: number;
+  url?: string;
+}
+
+const ENGINE_SOURCE_KEYS: Record<string, string> = {
+  settings: "settings.overlay.engineSourceSettings",
+  managed: "settings.overlay.engineSourceManaged",
+  bundled: "settings.overlay.engineSourceBundled",
+  path: "settings.overlay.engineSourcePath",
+};
 
 /** Explicit i18n keys per background mode (kept static so audit:i18n sees them). */
 const BG_KEYS: Record<"glass" | "solid" | "dim", string> = {
@@ -181,6 +215,11 @@ export default function OverlayTab() {
   const [recordingField, setRecordingField] = useState<
     "toggle" | "screenshot" | "video" | "replay" | null
   >(null);
+  const [engine, setEngine] = useState<CaptureEngineStatus | null>(null);
+  const [engineBusy, setEngineBusy] = useState(false);
+  const [installActive, setInstallActive] = useState(false);
+  const [ffmpegProgress, setFfmpegProgress] =
+    useState<FfmpegInstallProgress | null>(null);
   const hydratedRef = useRef(false);
   const applyHotkeyRef = useRef<(accelerator: string) => void>(() => {});
   // Local edits not yet persisted. The backend broadcasts `overlay:settings`
@@ -252,6 +291,97 @@ export default function OverlayTab() {
       disposed = true;
     };
   }, []);
+
+  // Recorder engine (ffmpeg) status + install progress. The status is
+  // best-effort: a non-Electron dev build simply has no command.
+  useEffect(() => {
+    let disposed = false;
+    invoke<CaptureEngineStatus>("capture_get_engine")
+      .then((value) => {
+        if (!disposed && value) setEngine(value);
+      })
+      .catch(() => {
+        /* no Tauri runtime */
+      });
+    let unlisten: (() => void) | undefined;
+    try {
+      listen<FfmpegInstallProgress>("capture:ffmpeg-progress", (event) => {
+        if (!disposed) setFfmpegProgress(event.payload ?? null);
+      })
+        .then((fn) => {
+          if (disposed) {
+            fn();
+            return;
+          }
+          unlisten = fn;
+        })
+        .catch(() => {
+          /* no Tauri runtime */
+        });
+    } catch {
+      /* no Tauri runtime */
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const installEngine = useCallback(() => {
+    setInstallActive(true);
+    setFfmpegProgress(null);
+    invoke<CaptureEngineStatus>("capture_install_ffmpeg")
+      .then((value) => {
+        if (value) setEngine(value);
+      })
+      .catch((err) => showToast(String(err), "error"))
+      .finally(() => {
+        setInstallActive(false);
+        setFfmpegProgress(null);
+      });
+  }, [showToast]);
+
+  const pickEngine = useCallback(() => {
+    setEngineBusy(true);
+    invoke<CaptureEngineStatus | null>("capture_pick_ffmpeg_path")
+      .then((value) => {
+        // A cancelled dialog leaves the current engine untouched.
+        if (value) {
+          setEngine(value);
+          // Keep the tab's settings snapshot in step: the next autosave sends
+          // the whole payload and would otherwise write back the old path.
+          update({ videoFfmpegPath: value.configuredPath });
+        }
+      })
+      .catch((err) => showToast(String(err), "error"))
+      .finally(() => setEngineBusy(false));
+  }, [showToast, update]);
+
+  const setEnginePath = useCallback(
+    (path: string | null) => {
+      setEngineBusy(true);
+      invoke<CaptureEngineStatus>("capture_set_ffmpeg_path", { path })
+        .then((value) => {
+          if (value) {
+            setEngine(value);
+            update({ videoFfmpegPath: value.configuredPath });
+          }
+        })
+        .catch((err) => showToast(String(err), "error"))
+        .finally(() => setEngineBusy(false));
+    },
+    [showToast, update],
+  );
+
+  const recheckEngine = useCallback(() => {
+    setEngineBusy(true);
+    invoke<CaptureEngineStatus>("capture_recheck_ffmpeg")
+      .then((value) => {
+        if (value) setEngine(value);
+      })
+      .catch((err) => showToast(String(err), "error"))
+      .finally(() => setEngineBusy(false));
+  }, [showToast]);
 
   // Whether the platform offers a native window backdrop (real blur).
   useEffect(() => {
@@ -438,6 +568,24 @@ export default function OverlayTab() {
       </SettingsSection>
     );
   }
+
+  const installing = installActive || Boolean(engine?.installing);
+  const installPercent =
+    ffmpegProgress?.phase === "download" &&
+    ffmpegProgress.percent !== undefined
+      ? Math.round(ffmpegProgress.percent)
+      : null;
+  const engineReady = Boolean(engine?.supported);
+  const engineProgressText =
+    ffmpegProgress?.phase === "download"
+      ? t("settings.overlay.engineDownloading", {
+          percent: installPercent ?? 0,
+        })
+      : ffmpegProgress?.phase === "extract"
+        ? t("settings.overlay.engineExtracting")
+        : ffmpegProgress?.phase === "verify"
+          ? t("settings.overlay.engineVerifying")
+          : t("settings.overlay.engineInstalling");
 
   return (
     <>
@@ -966,6 +1114,147 @@ export default function OverlayTab() {
         <div className="hw-pane-head" style={{ marginTop: "var(--space-2xl)" }}>
           <h3 className="hw-pane-title">{t("settings.overlay.video")}</h3>
           <p className="hw-pane-desc">{t("settings.overlay.videoDesc")}</p>
+        </div>
+
+        {/* Recording engine (ffmpeg) */}
+        <div className="hw-card">
+          <div className="hw-card-head">
+            <label className="hw-card-label">
+              {t("settings.overlay.engineTitle")}
+            </label>
+            {engine ? (
+              <span className="hw-card-value">
+                {engineReady
+                  ? t("settings.overlay.engineReady")
+                  : t("settings.overlay.engineMissing")}
+              </span>
+            ) : null}
+          </div>
+          <p className="hw-card-help">{t("settings.overlay.engineDesc")}</p>
+
+          {engine ? (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "var(--space-sm)",
+                marginTop: "var(--space-md)",
+              }}
+            >
+              <p className="hw-card-help">
+                {t("settings.overlay.engineStatus")}:{" "}
+                <strong>
+                  {engineReady
+                    ? t("settings.overlay.engineReady")
+                    : t("settings.overlay.engineMissing")}
+                </strong>
+                {engine.source
+                  ? ` · ${t(ENGINE_SOURCE_KEYS[engine.source])}`
+                  : ""}
+              </p>
+              {engine.version ? (
+                <p className="hw-card-help">{engine.version}</p>
+              ) : null}
+              {engine.ffmpeg ? (
+                <p
+                  className="hw-card-help"
+                  title={engine.ffmpeg}
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("settings.overlay.engineBinary")}: {engine.ffmpeg}
+                </p>
+              ) : null}
+              {!engineReady && engine.reason ? (
+                <p className="hw-card-help">{engine.reason}</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {installing ? (
+            <p className="hw-card-help" style={{ marginTop: "var(--space-md)" }}>
+              {engineProgressText}
+            </p>
+          ) : null}
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "var(--space-sm)",
+              marginTop: "var(--space-md)",
+            }}
+          >
+            {engine && engine.platform !== "windows" ? (
+              <p className="hw-card-help">
+                {t("settings.overlay.engineWindowsOnly")}
+              </p>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!engine || installing || engineBusy || !engine.canInstall}
+                onClick={installEngine}
+              >
+                {installing
+                  ? installPercent !== null
+                    ? t("settings.overlay.engineDownloading", {
+                        percent: installPercent,
+                      })
+                    : t("settings.overlay.engineInstalling")
+                  : t("settings.overlay.engineInstall")}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={installing || engineBusy}
+              onClick={pickEngine}
+            >
+              {t("settings.overlay.enginePick")}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={installing || engineBusy}
+              onClick={recheckEngine}
+            >
+              {t("settings.overlay.engineRecheck")}
+            </Button>
+            {engine?.configuredPath ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={installing || engineBusy}
+                onClick={() => setEnginePath(null)}
+              >
+                {t("settings.overlay.engineAuto")}
+              </Button>
+            ) : null}
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => void openUrl("https://ffmpeg.org/")}
+            >
+              {t("settings.overlay.engineLearn")}
+            </Button>
+          </div>
+        </div>
+
+        {/* Anti-cheat / exclusive fullscreen */}
+        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
+          <div className="hw-card-head">
+            <label className="hw-card-label">
+              {t("settings.overlay.engineAntiCheatTitle")}
+            </label>
+          </div>
+          <p className="hw-card-help">
+            {t("settings.overlay.engineAntiCheat")}
+          </p>
         </div>
 
         <SettingsToggleCard

@@ -110,6 +110,8 @@ export interface OverlaySettings {
   videoEnabled: boolean;
   videoHotkey: string;
   replayHotkey: string;
+  /** Explicit ffmpeg.exe override; null = auto-discover in the backend. */
+  videoFfmpegPath?: string | null;
   videoFps: number;
   videoBitrateKbps: number;
   videoResolutionScale: number;
@@ -354,6 +356,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoEnabled: true,
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
+  videoFfmpegPath: null,
   videoFps: 60,
   videoBitrateKbps: 12000,
   videoResolutionScale: 1,
@@ -373,7 +376,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   achievementNotifications: true,
   achievementToastSeconds: 6,
   achievementToastSound: false,
-  videoHideOverlay: true,
+  videoHideOverlay: false,
   videoRecording: false,
   replayBufferActive: false,
 };
@@ -436,6 +439,13 @@ export interface OverlayContextValue {
   recentClips: string[];
   /** The most recently finalized clip. */
   lastClip: ClipInfo | null;
+  /**
+   * True while a covered-HUD warning from the native stacking guard is waiting
+   * to be shown. Optional so lightweight test fixtures stay valid.
+   */
+  stackingWarning?: boolean;
+  /** Clear the pending covered-HUD warning once the HUD has shown it. */
+  consumeStackingWarning?: () => void;
   startRecording: () => Promise<void>;
   stopRecording: () => Promise<ClipInfo | null>;
   toggleRecording: () => Promise<void>;
@@ -486,6 +496,24 @@ function resolveSurfaceRgb(): [number, number, number] {
     : [14, 16, 23];
 }
 
+/** Two-note confirmation chime when a finished clip lands on disk. */
+function playClipSound() {
+  playOneShot((ctx, now) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.setValueAtTime(990, now + 0.07);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+    return 160;
+  });
+}
+
 /** Short rising (start) or falling (stop) tone for the recorder. */
 function playRecordTone(start: boolean) {
   playOneShot((ctx, now) => {
@@ -533,6 +561,10 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     useState<RecordingState>(EMPTY_RECORDING_STATE);
   const [recentClips, setRecentClips] = useState<string[]>([]);
   const [lastClip, setLastClip] = useState<ClipInfo | null>(null);
+  // Covered-HUD guidance from the native stacking guard. Only the first event
+  // of a game session is kept; the panel consumes it when it shows the toast.
+  const [stackingWarning, setStackingWarning] = useState(false);
+  const stackingWarningSeenRef = useRef(false);
   const [audioDevices, setAudioDevices] =
     useState<AudioDeviceList>(EMPTY_AUDIO_DEVICES);
   const prevRecordingRef = useRef(false);
@@ -609,6 +641,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const toggle = useCallback(() => setCollapsed((c) => !c), []);
   const expand = useCallback(() => setCollapsed(false), []);
   const collapse = useCallback(() => setCollapsed(true), []);
+  const consumeStackingWarning = useCallback(() => setStackingWarning(false), []);
 
   // Live mirror of the detected session for the deep-dive callback below.
   const detectedSessionRef = useRef<OverlaySession | null>(null);
@@ -996,6 +1029,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     if (!settings.detectCurrentGame) setDetectedSession(null);
   }, [settings.detectCurrentGame]);
 
+  // Every game session gets one covered-HUD warning: clear the previous
+  // session's pending notice so it can never pop up over the next game.
+  useEffect(() => {
+    stackingWarningSeenRef.current = false;
+    setStackingWarning(false);
+  }, [effectiveSession?.gameId]);
+
   // Refresh recent screenshots on session change
   useEffect(() => {
     void refreshScreenshots();
@@ -1130,8 +1170,24 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         setRecentClips((prev) =>
           prependCapped(prev, event.payload.filePath, RECENT_CAPTURE_LIMIT)
         );
+        // The HUD owns the confirmation sound (the backend never plays one),
+        // so it follows the same `videoSound` switch as the record tones.
+        if (settingsRef.current.videoSound) playClipSound();
       }
     });
+    const stackingUnlisten = listen<{ reason?: string }>(
+      "overlay:stacking-warning",
+      (event) => {
+        // A fullscreen game window keeps covering the HUD. Surface the guidance
+        // once per session; the main process de-duplicates too, this guards
+        // against a duplicate event after a HUD reload.
+        const reason = event.payload?.reason;
+        if (reason && reason !== "occluded") return;
+        if (stackingWarningSeenRef.current) return;
+        stackingWarningSeenRef.current = true;
+        setStackingWarning(true);
+      },
+    );
     return () => {
       void toggleUnlisten.then((unlisten) => unlisten());
       void sessionUnlisten.then((unlisten) => unlisten());
@@ -1140,6 +1196,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       void screenshotUnlisten.then((unlisten) => unlisten());
       void captureStateUnlisten.then((unlisten) => unlisten());
       void clipUnlisten.then((unlisten) => unlisten());
+      void stackingUnlisten.then((unlisten) => unlisten());
     };
   }, []);
 
@@ -1262,6 +1319,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       isReplayBuffering: recordingState.replayBuffering,
       recentClips,
       lastClip,
+      stackingWarning,
+      consumeStackingWarning,
       startRecording,
       stopRecording,
       toggleRecording,
@@ -1301,6 +1360,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       setDeepDiveActive,
       recentClips,
       lastClip,
+      stackingWarning,
+      consumeStackingWarning,
       startRecording,
       stopRecording,
       toggleRecording,

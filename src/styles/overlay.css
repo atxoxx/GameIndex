@@ -1060,6 +1060,133 @@ body.overlay-window {
   border-color: var(--color-accent);
 }
 
+/* A stack so several transient notices (screenshot, clip, recorder error,
+   covered-HUD hint) can coexist without covering each other. */
+.overlay-toast-stack {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+
+/* Inside the stack the toasts participate in the column instead of pinning
+   themselves to the panel's bottom edge. */
+.overlay-toast-stack > .overlay-capture-toast {
+  position: static;
+  transform: none;
+  max-width: 100%;
+  animation: overlayToastStackIn 0.22s ease-out;
+}
+
+@keyframes overlayToastStackIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.overlay-capture-toast__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.overlay-capture-toast__title {
+  white-space: nowrap;
+}
+
+.overlay-capture-toast__detail {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.66rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.overlay-capture-toast__message {
+  max-width: 300px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.overlay-capture-toast--clip {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+}
+
+.overlay-capture-toast--error {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
+}
+
+.overlay-capture-toast--error .overlay-capture-toast__icon,
+.overlay-capture-toast--error .overlay-capture-toast__title {
+  color: var(--color-danger);
+}
+
+.overlay-capture-toast--warning {
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: 7px 10px;
+  border-radius: var(--radius-lg);
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  text-align: left;
+}
+
+.overlay-capture-toast--warning .overlay-capture-toast__icon {
+  margin-top: 1px;
+  color: var(--color-warning);
+}
+
+/* ------------------------ Ticker capture notice --------------------------- */
+
+/* Drawn out of flow: the auto-fit window sizes to the ticker's content, so an
+   in-flow chip would grow the HUD for the couple of seconds it is visible. */
+.overlay-ticker__notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 8px);
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-glass);
+  border: 1px solid var(--color-accent-border);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text-primary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: overlayToastStackIn 0.18s ease-out;
+}
+
+.overlay-ticker__notice > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.overlay-ticker__notice--error {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
+  color: var(--color-danger);
+}
+
 /* --------------------------- Hotkey cheatsheet ----------------------------- */
 
 .overlay-modal {

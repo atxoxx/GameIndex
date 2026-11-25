@@ -20,6 +20,7 @@ import {
   Square,
   Thermometer,
   ThermometerSun,
+  TriangleAlert,
 } from "lucide-react";
 import { useOverlay } from "../../context/OverlayContext";
 import { useActiveDownloadCount } from "../../context/DownloadContext";
@@ -134,6 +135,7 @@ export default function OverlayTicker() {
     recordingState,
     isRecording,
     isReplayBuffering,
+    lastClip,
     toggleRecording,
     startReplay,
     stopReplay,
@@ -165,6 +167,38 @@ export default function OverlayTicker() {
   useEffect(() => {
     if (!recActive) setRecSeconds(0);
   }, [recActive]);
+
+  // Transient capture notices. The chips are absolutely positioned so the
+  // auto-fit window never grows for them, and each is driven by a transition
+  // from the value the ticker mounted with — never by hydrated state.
+  const [clipNotice, setClipNotice] = useState(false);
+  const clipSignatureRef = useRef<string | null>(
+    lastClip ? `${lastClip.filePath}|${lastClip.timestamp}` : null,
+  );
+  useEffect(() => {
+    if (!lastClip) return;
+    const signature = `${lastClip.filePath}|${lastClip.timestamp}`;
+    if (signature === clipSignatureRef.current) return;
+    clipSignatureRef.current = signature;
+    setClipNotice(true);
+    const timer = window.setTimeout(() => setClipNotice(false), 2800);
+    return () => window.clearTimeout(timer);
+  }, [lastClip]);
+
+  const [errorNotice, setErrorNotice] = useState(false);
+  const lastErrorRef = useRef<string | null>(recordingState.error ?? null);
+  useEffect(() => {
+    const error = recordingState.error?.trim() || null;
+    if (!error) {
+      lastErrorRef.current = null;
+      return;
+    }
+    if (error === lastErrorRef.current) return;
+    lastErrorRef.current = error;
+    setErrorNotice(true);
+    const timer = window.setTimeout(() => setErrorNotice(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [recordingState.error]);
 
   const show = (key: string) => {
     if (!settings.tickerWidgets.includes(key)) return false;
@@ -502,6 +536,31 @@ export default function OverlayTicker() {
       style={{ opacity: `var(--overlay-opacity, ${settings.opacity})` }}
     >
       {flashScreen && <div className="overlay-screen-flash" aria-hidden />}
+
+      {(errorNotice || clipNotice) && (
+        <span
+          className={`overlay-ticker__notice${
+            errorNotice ? " overlay-ticker__notice--error" : ""
+          }`}
+          role="status"
+          data-testid={
+            errorNotice
+              ? "overlay-ticker-capture-error"
+              : "overlay-ticker-clip-saved"
+          }
+        >
+          {errorNotice ? (
+            <TriangleAlert size={11} aria-hidden />
+          ) : (
+            <Clapperboard size={11} aria-hidden />
+          )}
+          <span>
+            {errorNotice
+              ? t("overlay.recording.recordFailed")
+              : t("overlay.recording.clipSaved")}
+          </span>
+        </span>
+      )}
 
       {achievementToasts.current ? (
         <OverlayAchievementToast
