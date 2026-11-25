@@ -3,8 +3,10 @@
  *
  * Menu shape (ported from `src-tauri/src/tray.rs`):
  *
- *   Status line (disabled): "GameIndex — idle" / "Playing: <name>"
+ *   Status line (disabled): "GameIndex — idle" / "Playing: <name>" /
+ *     "Recording mm:ss" / "Recording paused mm:ss" / "Replay buffer armed"
  *   ─────────────
+ *   Stop recording / Save replay / Stop replay buffer  (only while capturing)
  *   Show GameIndex / Hide to tray
  *   ─────────────
  *   Library · Store · Activity · Friends · Mods · Settings · Downloads
@@ -29,6 +31,14 @@ import { emit, onEvent } from "../ipc";
 import { getAppSetting, setAppSetting } from "../state/appSettings";
 import { markQuitting } from "../quitState";
 import { allowMainWindowClose, getMainWindow, revealMainWindow } from "./mainWindow";
+import {
+  captureStatusText,
+  idleCaptureState,
+  isCountdownState,
+  normalizeCaptureState,
+  stateAllowsActions,
+  type CaptureTrayState,
+} from "./trayCapture";
 
 /** Every user-facing tray string, as emitted by the renderer. */
 interface TrayStrings {
@@ -51,10 +61,20 @@ interface TrayStrings {
   friends: string;
   mods: string;
   settings: string;
+  /**
+   * Capture labels. Optional so a renderer that does not send them yet keeps
+   * working with the English defaults below.
+   */
+  recording?: string;
+  recordingPaused?: string;
+  replayArmed?: string;
+  stopRecording?: string;
+  saveReplay?: string;
+  stopReplay?: string;
 }
 
 /** English fallback in effect until the renderer's first `tray-strings`. */
-const DEFAULT_STRINGS: TrayStrings = {
+const DEFAULT_STRINGS: Required<TrayStrings> = {
   idle: "GameIndex — idle",
   playing: "Playing: {game}",
   show: "Show GameIndex",
@@ -74,7 +94,16 @@ const DEFAULT_STRINGS: TrayStrings = {
   friends: "Friends",
   mods: "Mods",
   settings: "Settings",
+  recording: "Recording {time}",
+  recordingPaused: "Recording paused {time}",
+  replayArmed: "Replay buffer armed",
+  stopRecording: "Stop recording",
+  saveReplay: "Save replay",
+  stopReplay: "Stop replay buffer",
 };
+
+/** Capture action labels, keyed by the controller function they run. */
+type CaptureActionKey = "stopRecording" | "saveReplay" | "stopReplay";
 
 /** Pages the tray can route to (`useTrayNavigation` ignores anything else). */
 const NAV_ITEMS: Array<{ path: string; key: keyof TrayStrings }> = [
@@ -86,10 +115,19 @@ const NAV_ITEMS: Array<{ path: string; key: keyof TrayStrings }> = [
   { path: "/settings", key: "settings" },
 ];
 
+/** How often the recording label/tooltip is refreshed while a take runs. */
+const CAPTURE_TICK_MS = 5_000;
+
 let tray: Tray | null = null;
 let strings: TrayStrings = { ...DEFAULT_STRINGS };
+/** The menu currently attached to the tray, so its status item can be updated. */
+let contextMenu: Electron.Menu | null = null;
 /** Currently running game name, from `game-started` / `game-exited`. */
 let playing: string | null = null;
+/** Live capture status, from `capture:state`. */
+let capture: CaptureTrayState = idleCaptureState();
+/** Single 5 s ticker that keeps the REC label moving; only alive while recording. */
+let captureTicker: NodeJS.Timeout | null = null;
 const unsubscribers: Array<() => void> = [];
 
 /** `{key}` substitution, same helper shape the Rust tray used. */
@@ -120,15 +158,133 @@ function navLabel(item: { path: string; key: keyof TrayStrings }): string {
   return strings[item.key] || DEFAULT_STRINGS[item.key];
 }
 
+function captureLabel(key: CaptureActionKey): string {
+  return strings[key] || DEFAULT_STRINGS[key];
+}
+
+/**
+ * Status precedence: recording/paused (the REC readout) > replay armed >
+ * playing > idle.
+ */
+function currentStatusText(): string {
+  const captureText = captureStatusText(capture, strings, DEFAULT_STRINGS);
+  if (captureText) return captureText;
+  return playing
+    ? fill(strings.playing || DEFAULT_STRINGS.playing, [["game", playing]])
+    : strings.idle || DEFAULT_STRINGS.idle;
+}
+
+/** Refresh only the tooltip and the existing status item, without a rebuild. */
+function refreshStatusText(): void {
+  if (!tray || tray.isDestroyed()) return;
+  const label = currentStatusText();
+  tray.setToolTip(label);
+  const item = contextMenu?.getMenuItemById("status");
+  if (item) item.label = label;
+}
+
+async function runCaptureAction(action: CaptureActionKey): Promise<void> {
+  try {
+    // Dynamic import keeps the encoder/controller out of the tray's import
+    // graph until the user actually clicks a capture action.
+    const controller = await import("../features/capture/controller");
+    await controller[action]();
+  } catch (error) {
+    console.warn(`[tray] ${action} failed:`, error);
+  } finally {
+    refreshTrayMenu();
+  }
+}
+
+function captureActionItems(): MenuItemConstructorOptions[] {
+  const items: MenuItemConstructorOptions[] = [];
+  if (capture.recording || capture.paused) {
+    items.push({
+      id: "capture:stop-recording",
+      label: captureLabel("stopRecording"),
+      click: () => {
+        void runCaptureAction("stopRecording");
+      },
+    });
+  }
+  if (capture.replayBuffering) {
+    items.push(
+      {
+        id: "capture:save-replay",
+        label: captureLabel("saveReplay"),
+        click: () => {
+          void runCaptureAction("saveReplay");
+        },
+      },
+      {
+        id: "capture:stop-replay",
+        label: captureLabel("stopReplay"),
+        click: () => {
+          void runCaptureAction("stopReplay");
+        },
+      },
+    );
+  }
+  return items;
+}
+
+function stopCaptureTicker(): void {
+  if (!captureTicker) return;
+  clearInterval(captureTicker);
+  captureTicker = null;
+}
+
+/**
+ * Keep the REC label accurate while a take is running. Only the tooltip and
+ * the status item change; rebuilding the whole menu every 5 s would dismiss it
+ * whenever the user has it open.
+ */
+function syncCaptureTicker(): void {
+  const ticking = capture.recording && !capture.paused;
+  if (!ticking) {
+    stopCaptureTicker();
+    return;
+  }
+  if (captureTicker) return;
+  captureTicker = setInterval(() => {
+    if (!capture.recording || capture.paused) {
+      stopCaptureTicker();
+      return;
+    }
+    refreshStatusText();
+  }, CAPTURE_TICK_MS);
+  // Never keep the process alive just for the tray readout.
+  captureTicker.unref?.();
+}
+
+function applyCaptureState(payload: unknown): void {
+  const next = normalizeCaptureState(payload);
+  // A pre-roll countdown is not a take yet: keep whatever status was shown
+  // (idle, or the replay buffer that is about to be replaced).
+  if (isCountdownState(next)) return;
+
+  const previous = capture;
+  capture = next;
+  syncCaptureTicker();
+
+  const transition =
+    previous.recording !== next.recording ||
+    previous.paused !== next.paused ||
+    previous.replayBuffering !== next.replayBuffering ||
+    previous.startedAt !== next.startedAt;
+  if (transition) buildMenu();
+  else refreshStatusText();
+}
+
 function buildMenu(): void {
   if (!tray || tray.isDestroyed()) return;
   const visible = getMainWindow()?.isVisible() ?? false;
-  const statusText = playing
-    ? fill(strings.playing || DEFAULT_STRINGS.playing, [["game", playing]])
-    : strings.idle || DEFAULT_STRINGS.idle;
+  const statusText = currentStatusText();
 
+  const actionItems = stateAllowsActions(capture) ? captureActionItems() : [];
   const template: MenuItemConstructorOptions[] = [
     { id: "status", label: statusText, enabled: false },
+    ...actionItems,
     { type: "separator" },
     { id: "show", label: strings.show || DEFAULT_STRINGS.show, click: () => { revealMainWindow(); refreshTrayMenu(); } },
     // Hide is pointless when the window is already hidden.
@@ -171,7 +327,8 @@ function buildMenu(): void {
     },
   ];
 
-  tray.setContextMenu(Menu.buildFromTemplate(template));
+  contextMenu = Menu.buildFromTemplate(template);
+  tray.setContextMenu(contextMenu);
   tray.setToolTip(statusText);
 }
 
@@ -197,6 +354,7 @@ export function installTray(): void {
 
   unsubscribers.push(
     onEvent("tray-strings", applyStrings),
+    onEvent("capture:state", applyCaptureState),
     onEvent("game-started", (payload) => {
       const value =
         payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
@@ -234,6 +392,9 @@ export function refreshTrayMenu(): void {
 }
 
 export function destroyTray(): void {
+  stopCaptureTicker();
+  capture = idleCaptureState();
+  contextMenu = null;
   for (const unsubscribe of unsubscribers.splice(0)) {
     try {
       unsubscribe();

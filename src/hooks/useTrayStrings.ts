@@ -34,6 +34,12 @@ export function useTrayStrings() {
       friends: t("tray.friends"),
       mods: t("tray.mods"),
       settings: t("tray.settings"),
+      recording: t("tray.recording"),
+      recordingPaused: t("tray.recordingPaused"),
+      replayArmed: t("tray.replayArmed"),
+      stopRecording: t("tray.stopRecording"),
+      saveReplay: t("tray.saveReplay"),
+      stopReplay: t("tray.stopReplay"),
     });
   }, [t]);
 }
