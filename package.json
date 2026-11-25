@@ -31,6 +31,7 @@
     "better-sqlite3": "^13.1.1",
     "cheerio": "^1.2.0",
     "electron-updater": "^6.8.11",
+    "koffi": "^3.3.8",
     "parse-torrent": "^11.0.24",
     "quickjs-emscripten": "^0.32.0",
     "webtorrent": "^3.0.21"
@@ -77,6 +78,7 @@
   },
   "allowScripts": {
     "electron@38.8.6": true,
+    "koffi@3.3.8": true,
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true,
     "better-sqlite3@13.1.1": true,

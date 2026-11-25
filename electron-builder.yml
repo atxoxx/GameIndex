@@ -18,6 +18,14 @@ files:
   - out/**/*
   - package.json
   - "!**/*.map"
+  # koffi ships one native binding per platform in @koromix/koffi-* packages;
+  # a host only installs its own, but cross-built packages must not carry a
+  # foreign binary (the guard degrades gracefully when it is missing).
+  - "!node_modules/@koromix/koffi-win32-*/**"
+  - "!node_modules/@koromix/koffi-linux-*/**"
+  - "!node_modules/@koromix/koffi-freebsd-*/**"
+  - "!node_modules/@koromix/koffi-openbsd-*/**"
+  - "!node_modules/@koromix/koffi-android-*/**"
 
 # better-sqlite3 ships a native binary; it cannot be loaded from inside asar.
 asarUnpack:
@@ -71,6 +79,12 @@ win:
     - "!node_modules/fs-native-extensions/prebuilds/darwin-*/**"
     - "!node_modules/fs-native-extensions/prebuilds/linux-*/**"
     - "!node_modules/fs-native-extensions/prebuilds/win32-arm64/**"
+    # koffi (windows-only Z-order guard): keep only the win32-x64 binding.
+    - "!node_modules/@koromix/koffi-linux-*/**"
+    - "!node_modules/@koromix/koffi-darwin-*/**"
+    - "!node_modules/@koromix/koffi-freebsd-*/**"
+    - "!node_modules/@koromix/koffi-openbsd-*/**"
+    - "!node_modules/@koromix/koffi-android-*/**"
 
 nsis:
   oneClick: false
@@ -118,6 +132,12 @@ linux:
     - "!node_modules/fs-native-extensions/prebuilds/darwin-*/**"
     - "!node_modules/fs-native-extensions/prebuilds/ios-*/**"
     - "!node_modules/fs-native-extensions/prebuilds/win32-*/**"
+    # koffi (Windows Z-order guard): never ship a PE binding in a Linux build.
+    - "!node_modules/@koromix/koffi-win32-*/**"
+    - "!node_modules/@koromix/koffi-darwin-*/**"
+    - "!node_modules/@koromix/koffi-freebsd-*/**"
+    - "!node_modules/@koromix/koffi-openbsd-*/**"
+    - "!node_modules/@koromix/koffi-android-*/**"
 
 mac:
   target:
