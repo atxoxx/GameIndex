@@ -407,10 +407,14 @@ behind an `asset:` protocol, not inline base64.
   encrypted.
 - **Overlay/capture:** default-off HUD, global `Shift+F1` toggle, record/replay
   hotkeys (`Shift+F2`/`Shift+F3`, replay saves when armed and arms otherwise),
-  ffmpeg video on Windows only with an in-app installer/picker/layered discovery,
-  HUD exclusion via `setContentProtection` (WDA_EXCLUDEFROMCAPTURE) and a native
-  `koffi` Z-order guard (`lib/winStacking.ts`) that re-raises a stolen topmost
-  HUD and warns once when a fullscreen game keeps winning; `run_on_main_thread`
+  ffmpeg video on Windows only with a resumable in-app installer/picker/layered
+  discovery, hardware encoder selection (NVENC/AMF/QSV, x264 fallback), Windows
+  loopback system audio via a hidden renderer (no Stereo Mix), a 512/128 MB disk
+  guard, clip registration/trim/thumbnails, tray REC status and auto-arming the
+  replay buffer on game start. HUD exclusion uses `setContentProtection`
+  (WDA_EXCLUDEFROMCAPTURE) and a native `koffi` Z-order guard
+  (`lib/winStacking.ts`) that re-raises a stolen topmost HUD, follows the game's
+  monitor and warns once when a fullscreen game keeps winning; `run_on_main_thread`
   was re-entrant on the main thread, so listeners that ran while the watcher
   mutex was held had to `spawn` instead of deadlocking. Overlay settings were one
   blob with two writers (tab + HUD), broadcast to every window.

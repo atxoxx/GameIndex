@@ -10,8 +10,13 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 | --- | --- |
 | `types.ts` | Wire + storage shapes (camelCase, same as the Rust serde contract) |
 | `args.ts` | Pure ffmpeg argv builders (region, audio maps, record/replay) |
+| `encoders.ts` | Parse `-encoders`, pick NVENC/AMF/QSV/x264, per-encoder argv |
+| `download.ts` | Resumable installer download, marker, CRC check, update probe |
+| `media.ts` | Trim/thumbnail argv, thumbnail cache keys |
+| `diskGuard.ts` | Start/stop thresholds for free disk space |
+| `systemAudio.ts` | Windows loopback game audio via a hidden renderer (WebM/Opus) |
 | `library.ts` | `clips.json` registry, reels, clips folder (listing/delete/reveal) |
-| `ffmpeg.ts` | Engine discovery + in-app installer, dshow device listing, recorder/replay processes, remux/concat |
+| `ffmpeg.ts` | Engine discovery + installer, dshow device listing, recorder/replay processes, mux/concat/trim helpers |
 | `controller.ts` | One-session state machine, events, app-quit cleanup |
 | `../../commands/capture.ts` | Command registration |
 
@@ -41,9 +46,24 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
   (gyan.dev, then BtbN as fallback), extracts only `bin/ffmpeg.exe` and
   `bin/ffprobe.exe` into `userData/bin`, verifies `-version` and reports progress
   on `capture:ffmpeg-progress`. Serialized: a second click joins the running task.
-* Game audio: `videoGameAudio` with no explicit device now auto-selects the first
-  loopback-looking dshow endpoint (Stereo Mix / `virtual-audio-capturer` / …).
-  Without one the clip keeps no audio track — never a silent fake track.
+* Game audio: `videoGameAudio` uses Chromium loopback capture (`systemAudio.ts`) —
+  a hidden renderer records the Windows system mix as WebM/Opus and pushes
+  base64 chunks to `userData/capture/audio`; the take is muxed onto the video
+  with wall-clock offsets and then deleted. This works without Stereo Mix. An
+  explicit dshow device still wins; a dshow loopback endpoint is the fallback
+  when loopback capture is unavailable. Endpoints are probed for 200 ms.
+* Hardware encoding: `encoders.ts` parses `ffmpeg -encoders` once and the
+  recorder prefers NVENC/AMF/QSV (matching the selected container), falling
+  back to x264 at spawn time when the driver cannot open it.
+* Trim/thumbnails: `media.ts` produces copy or re-encode trim argv and JPEG
+  thumbnail argv; thumbnails are cached under `userData/capture/thumbs` keyed by
+  path+mtime+size and served to the HUD as data URLs.
+* Disk guard: refuses to start below 512 MB free and stops gracefully below
+  128 MB (the take is still finalized); checked every 20 s.
+* Clips are registered in `clips.json` as soon as they are finalized (manual
+  takes, replay dumps, trims), so Reels sees them without a manual import.
+* The replay buffer can auto-arm on `game-started` (`videoReplayAutoArm`) and is
+  disarmed when the game exits; a running take is finalized on exit.
 * Windows has no SIGINT for children, so a manual recording writes MPEG-TS and
   is remuxed to MP4 (`-c copy -movflags +faststart`) after the process is
   terminated. If the remux fails the transport stream is kept as the clip

@@ -178,13 +178,28 @@ capture controls.
 - **Replay** arms a rolling buffer (default **60 s**, configurable). The replay hotkey saves the buffered
   window when the buffer is armed, and arms it when it is not.
 - **Audio** - capture **game audio** (on by default) and optionally your **microphone**, choosing devices.
-  With no explicit playback device, the first loopback endpoint ffmpeg exposes (Stereo Mix,
-  `virtual-audio-capturer`, …) is picked automatically.
+  Game audio uses Chromium's Windows loopback capture, so it does not need Stereo Mix or a virtual
+  audio cable. An explicitly chosen dshow device still wins; a dshow loopback endpoint is only used
+  when loopback capture is unavailable. Each endpoint is opened for a fraction of a second before a
+  take so a hung device cannot stall the first frame.
 - **Quality** - frame rate (default 60), bitrate (default 12 000 kbps), resolution scale and format.
-- **Monitor** - the recording follows the display the HUD/game is on, not always the primary one.
+  A hardware H.264 encoder (NVENC / Quick Sync / AMF) is used when ffmpeg reports one and "Hardware
+  encoder" is on; it falls back to x264 automatically if the GPU/driver cannot open it.
+- **Monitor** - the recording follows the display the game's window (or the HUD) is on, not always the
+  primary one.
+- **Safety** - a take refuses to start below 512 MB free space and stops gracefully (finalizing the
+  clip) below 128 MB. Saved clips are registered in Reels automatically.
+- **Trim** - the clip preview has start/end sliders and "Save trimmed clip" (stream copy, with an
+  optional precise re-encode), plus copy-path and open-folder actions.
+- **Test recording** - Settings → Overlay → Video can record a 5 s test clip to check the encoder,
+  audio and output folder before a real take.
 
 Recording and replay are mutually exclusive; a manual recording stops an armed replay. On game exit,
-any active recording/replay is stopped automatically.
+a running take is finalized and an armed buffer is disarmed automatically.
+
+"Arm replay buffer with the game" (off by default) starts the buffer whenever a tracked game starts.
+While a take or buffer is active, the tray tooltip and menu show it, with Stop/Save actions; if the
+HUD is hidden, a one-time OS notification announces the start.
 
 > **Note:** the **Enable video capture** toggle is enforced by the backend — with it off, the record /
 > replay commands are refused and their global hotkeys are unbound (screenshots stay available).
@@ -194,10 +209,12 @@ any active recording/replay is stopped automatically.
 Video capture uses `ffmpeg`. **Settings → Overlay → Video → Recording engine** explains this and offers:
 
 - **Install ffmpeg** — downloads a private static build into the app's data folder (about 100 MB, once),
-  with live progress. No system-wide install and no `PATH` change is needed.
+  with live progress. Downloads resume after an interruption, the archive CRC is verified before it
+  replaces a working copy, and an update check tells you when a newer build is available.
 - **Choose ffmpeg.exe** — point GameIndex at a binary you already have (validated by running
   `ffmpeg -version`).
 - **Re-check** — re-read the setting, the managed copy and `PATH` after an outside change.
+- **Test recording** — record a short clip on the spot to verify encoder, audio and folder.
 
 Discovery order: the picked binary → the app-managed copy → a bundled `resources/ffmpeg` (if a build
 ships one) → `ffmpeg` on `PATH`. A recording never writes a silent fake clip: without a usable engine
@@ -316,9 +333,13 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
 | Screenshot format | PNG | PNG / JPEG. |
 | Screenshot sound / flash / clipboard | on | |
 | Video FPS / bitrate | 60 / 12 000 kbps | |
+| Output format | MP4 | MP4 / MKV / WebM; the encoder picks a codec per container. |
+| Hardware encoder | on | NVENC / Quick Sync / AMF when available; x264 fallback. |
+| Recording tones | on | Tone when a take starts/stops. |
+| Arm replay with game | off | Starts the replay buffer when a tracked game starts. |
 | Recording countdown | off | Optional pre-roll before a recording actually starts (max 10 s). |
 | Replay buffer | 60 s | 5–600 s. |
-| Game audio / microphone | on / off | Game audio needs a loopback endpoint; the first one ffmpeg exposes is picked automatically. |
+| Game audio / microphone | on / off | Game audio uses Windows loopback capture (no Stereo Mix needed). |
 | Recording engine | auto | Install ffmpeg in-app, pick `ffmpeg.exe`, or use `PATH`; see **The recording engine**. |
 | Hide HUD while recording | off | Off keeps the HUD visible but excluded from the capture (Windows 10 2004+). |
 
@@ -333,7 +354,12 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
   Missing sensors render as a dash, never a wrong number.
 - **Recording is unavailable.** Open **Settings → Overlay → Video** and press **Install ffmpeg** (or
   choose an existing `ffmpeg.exe`). Video capture is Windows-only in the Electron build; macOS and Linux
-  have no video recorder. A missing loopback device simply records no game audio.
+  have no video recorder. Use **Test recording** to check the pipeline without starting a game.
+- **A recording has no game audio.** Modern Windows often hides Stereo Mix; GameIndex captures the
+  system mix through Windows loopback instead, and only falls back to a dshow device when Chromium
+  loopback is unavailable. Check the device dropdown if you pinned a specific endpoint.
+- **The clip has a freeze after pausing.** Pause/resume is not part of this build; a take runs until
+  stopped (or the disk guard stops it).
 - **The HUD sits behind the game (Linux Wayland).** Check the note in **Settings  Overlay**: KDE gets a
   KWin keep-above rule; GNOME and most wlroots compositors do not expose always-on-top to Electron. Use
   borderless-windowed mode for the game, or run the X11 session.
