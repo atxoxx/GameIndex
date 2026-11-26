@@ -246,6 +246,13 @@ export function buildSettingsCatalog(
           ],
         },
         {
+          id: "appearance-font",
+          labelKey: "settings.section.appearanceFont",
+          keywords:
+            "font police typography typeface text rendering readability jakarta outfit system sans serif",
+          settings: [{ id: "setting-font", labelKey: "settings.font.label" }],
+        },
+        {
           id: "appearance-bigscreen",
           labelKey: "bigscreen.system.layoutStyle",
           keywords:

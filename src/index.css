@@ -82,10 +82,6 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-md);
   line-height: var(--line-height-normal);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   background: var(--color-bg-gradient, var(--color-bg-primary));
   color: var(--color-text-primary);
   letter-spacing: var(--tracking-tight);
@@ -96,7 +92,6 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--color-text-primary);
   line-height: var(--line-height-tight);
   letter-spacing: var(--tracking-display);
-  text-wrap: balance;
 }
 h1.text-3xl, h1.text-4xl, h1.text-5xl, h1.text-6xl,
 h2.text-3xl, h2.text-3xl, h3.text-3xl,
@@ -107,10 +102,13 @@ h2.text-3xl, h2.text-3xl, h3.text-3xl,
 /* Body copy reads better with a little more air than UI chrome. */
 p {
   line-height: var(--line-height-normal);
-  text-wrap: pretty;
 }
 
 /* ── Standardized Inputs & Form Elements ─────────────────────────────── */
+
+button {
+  font-family: inherit;
+}
 
 input, select, textarea {
   font-family: inherit;

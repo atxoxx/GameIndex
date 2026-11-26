@@ -25,11 +25,13 @@
 
   /* ── Font Stack System ─────────────────────────────────────────────
      Outfit (display) + Plus Jakarta Sans (body) — single source of truth.
-     Fallback metric: size-adjust:97% to keep Inter fallback close (see index.html font-display:swap).
-     Ensure font-display:swap preserved in Google Fonts link. */
+     Every face is self-hosted in fonts.css for identical offline rendering.
+     --font-chrome preserves the Steam/Epic default voice while allowing an
+     explicit app-font choice to flow through those UI-style packs. */
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-display: 'Outfit', 'Plus Jakarta Sans', -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, Monaco, monospace;
+  --font-chrome: var(--font-mono);
 
   /* ── Color Palette - Obsidian Dark Theme (Default) ───────────────── */
   --color-bg-primary: #08090c;
@@ -354,6 +356,26 @@
   --page-padding-inline: var(--space-2xl);
 }
 
+/* App-wide font preference. The default pairing stays untouched unless the
+   user explicitly picks one typeface for both body and display text. */
+html[data-app-font="jakarta"] {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-display: var(--font-sans);
+  --font-chrome: var(--font-sans);
+}
+
+html[data-app-font="outfit"] {
+  --font-sans: 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: var(--font-sans);
+  --font-chrome: var(--font-sans);
+}
+
+html[data-app-font="system"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-display: var(--font-sans);
+  --font-chrome: var(--font-sans);
+}
+
 /* ============================================================================
    Responsive Screen Size Tiers (Steam Deck, Handhelds, 1080p, 2K, 4K)
    ============================================================================ */
@@ -532,11 +554,26 @@ html[data-ui-scale="200"] { zoom: 2.00; }
   }
 }
 
-html, body {
+/* Canonical text rendering. Keeping these inherited properties on the root
+   element gives every renderer (main, overlay, detail, splash and Big Screen)
+   the same shaping and rasterization without per-surface overrides. */
+html {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  font-variant-ligatures: common-contextual;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 h1, h2, h3, h4, .font-display {

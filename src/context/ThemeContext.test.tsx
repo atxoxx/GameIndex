@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ThemeProvider, useTheme } from "./ThemeContext";
+import { ThemeProvider, useTheme, APP_FONTS, DEFAULT_APP_FONT } from "./ThemeContext";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -67,5 +67,89 @@ describe("ThemeProvider live sync", () => {
     });
 
     expect(ref.current?.currentTheme).toBe(before);
+  });
+
+  it("exposes a unique, stable font registry", () => {
+    const ids = APP_FONTS.map((font) => font.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain(DEFAULT_APP_FONT);
+    for (const font of APP_FONTS) {
+      expect(font.id.trim()).not.toBe("");
+      expect(font.nameKey).toMatch(/^settings\.font\./);
+    }
+  });
+
+  it("applies and persists the default app font", () => {
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(ref.current?.appFont).toBe(DEFAULT_APP_FONT);
+    expect(document.documentElement.getAttribute("data-app-font")).toBe(DEFAULT_APP_FONT);
+  });
+
+  it("hydrates a valid saved font and falls back for an invalid value", () => {
+    localStorage.setItem("gamelib-app-font", "outfit");
+    const first = render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    expect(ref.current?.appFont).toBe("outfit");
+    expect(document.documentElement.getAttribute("data-app-font")).toBe("outfit");
+    first.unmount();
+
+    localStorage.setItem("gamelib-app-font", "not-a-font");
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    expect(ref.current?.appFont).toBe(DEFAULT_APP_FONT);
+    expect(document.documentElement.getAttribute("data-app-font")).toBe(DEFAULT_APP_FONT);
+  });
+
+  it("updates the root font attribute and storage when the font changes", () => {
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    act(() => {
+      ref.current?.setAppFont("jakarta");
+    });
+
+    expect(ref.current?.appFont).toBe("jakarta");
+    expect(document.documentElement.getAttribute("data-app-font")).toBe("jakarta");
+    expect(localStorage.getItem("gamelib-app-font")).toBe("jakarta");
+  });
+
+  it("syncs font changes from another renderer and ignores invalid values", () => {
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", {
+        key: "gamelib-app-font",
+        newValue: "system",
+      }));
+    });
+    expect(ref.current?.appFont).toBe("system");
+    expect(document.documentElement.getAttribute("data-app-font")).toBe("system");
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", {
+        key: "gamelib-app-font",
+        newValue: "invalid-font",
+      }));
+    });
+    expect(ref.current?.appFont).toBe(DEFAULT_APP_FONT);
+    expect(document.documentElement.getAttribute("data-app-font")).toBe(DEFAULT_APP_FONT);
   });
 });

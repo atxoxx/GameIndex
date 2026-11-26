@@ -38,6 +38,18 @@ describe("settings catalog", () => {
     }
   });
 
+  it("indexes the app-wide font picker under Appearance", () => {
+    const { meta, searchIndex } = buildSettingsCatalog(t);
+    const entry = searchIndex.find((item) => item.id === "setting-font");
+
+    expect(entry).toMatchObject({
+      kind: "setting",
+      tab: "appearance",
+      sectionId: "appearance-font",
+    });
+    expect(meta.appearance.sections.some((section) => section.id === "appearance-font")).toBe(true);
+  });
+
   it("keeps expert sections but flags them as non-essential", () => {
     const { meta } = buildSettingsCatalog(t);
     const advanced = Object.values(meta).flatMap((tab) =>

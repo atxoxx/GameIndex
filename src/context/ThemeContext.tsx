@@ -45,6 +45,28 @@ export interface ThemeConfig {
 
 export type UiStyleId = "classic" | "materialyou" | "steam" | "epic" | "modern" | "liquidglass";
 
+export type AppFontId = "default" | "jakarta" | "outfit" | "system";
+
+export interface AppFontConfig {
+  id: AppFontId;
+  /** Stable i18n key; font names stay readable in every locale. */
+  nameKey: string;
+}
+
+/** App-wide typeface choices. `default` preserves the Jakarta + Outfit pairing. */
+export const APP_FONTS: AppFontConfig[] = [
+  { id: "default", nameKey: "settings.font.default" },
+  { id: "jakarta", nameKey: "settings.font.jakarta" },
+  { id: "outfit", nameKey: "settings.font.outfit" },
+  { id: "system", nameKey: "settings.font.system" },
+];
+
+export const DEFAULT_APP_FONT: AppFontId = "default";
+
+export function isAppFontId(value: unknown): value is AppFontId {
+  return typeof value === "string" && APP_FONTS.some((font) => font.id === value);
+}
+
 export interface UiStyleConfig {
   id: UiStyleId;
   name: string;
@@ -206,6 +228,7 @@ const STORAGE_KEY = "gamelib-theme";
 const SYSTEM_SYNC_KEY = "gamelib-theme-system-sync";
 const CUSTOM_THEMES_KEY = "gamelib-custom-themes";
 const UI_STYLE_STORAGE_KEY = "gamelib-ui-style";
+const APP_FONT_STORAGE_KEY = "gamelib-app-font";
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -238,6 +261,10 @@ function applyTheme(themeId: string) {
 
 function applyUiStyle(styleId: string) {
   document.documentElement.setAttribute("data-ui-style", styleId);
+}
+
+function applyAppFont(fontId: AppFontId) {
+  document.documentElement.setAttribute("data-app-font", fontId);
 }
 
 function resolveSystemTheme(): "dark" | "light" {
@@ -284,6 +311,10 @@ interface ThemeContextValue {
   uiStyle: UiStyleId;
   /** Switch to a UI style by id. Persisted to localStorage. */
   setUiStyle: (styleId: UiStyleId) => void;
+  /** Currently active app-wide font id. */
+  appFont: AppFontId;
+  /** Switch the app-wide font. Persisted to localStorage. */
+  setAppFont: (fontId: AppFontId) => void;
 }
 
 const ThemeContext = createPersistentContext<ThemeContextValue | null>("__gamelib_theme_context__", null);
@@ -320,6 +351,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   });
 
+  const [appFont, setAppFontState] = useState<AppFontId>(() => {
+    try {
+      const saved = localStorage.getItem(APP_FONT_STORAGE_KEY);
+      return isAppFontId(saved) ? saved : DEFAULT_APP_FONT;
+    } catch {
+      return DEFAULT_APP_FONT;
+    }
+  });
+
   // Apply theme on mount and on change
   useEffect(() => {
     applyTheme(currentTheme);
@@ -329,6 +369,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyUiStyle(uiStyle);
   }, [uiStyle]);
+
+  // Apply the typeface before secondary-window content paints.
+  useEffect(() => {
+    applyAppFont(appFont);
+  }, [appFont]);
 
   // Custom themes live in localStorage, not in themes.css, so their token
   // blocks are generated and injected as a single runtime stylesheet.
@@ -433,6 +478,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
+      if (event.key === APP_FONT_STORAGE_KEY) {
+        const next = event.newValue;
+        const resolved = isAppFontId(next) ? next : DEFAULT_APP_FONT;
+        setAppFontState((prev) => (prev === resolved ? prev : resolved));
+        return;
+      }
       if (event.key === CUSTOM_THEMES_KEY) {
         setCustomThemes(loadCustomThemes());
       }
@@ -492,6 +543,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const setAppFont = useCallback((fontId: AppFontId) => {
+    if (!isAppFontId(fontId)) return;
+    setAppFontState(fontId);
+    try {
+      localStorage.setItem(APP_FONT_STORAGE_KEY, fontId);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const setSystemSync = useCallback(
     (on: boolean) => {
       setSystemSyncState(on);
@@ -547,8 +608,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setSystemSync,
       uiStyle,
       setUiStyle,
+      appFont,
+      setAppFont,
     }),
-    [currentTheme, setTheme, themes, addCustomTheme, removeCustomTheme, systemSync, setSystemSync, uiStyle, setUiStyle]
+    [currentTheme, setTheme, themes, addCustomTheme, removeCustomTheme, systemSync, setSystemSync, uiStyle, setUiStyle, appFont, setAppFont]
   );
 
   return (

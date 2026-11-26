@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { useTheme, UI_STYLES, type ThemeConfig, type ThemeDescriptor, type UiStyleId } from "../../context/ThemeContext";
+import { useTheme, UI_STYLES, APP_FONTS, isAppFontId, type ThemeConfig, type ThemeDescriptor, type UiStyleId } from "../../context/ThemeContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
-import { Volume2, Zap, Pencil, Plus, Download, Upload, MonitorPlay, LayoutTemplate, Gamepad2, Lock } from "lucide-react";
+import { Volume2, Zap, Pencil, Plus, Download, Upload, MonitorPlay, LayoutTemplate, Gamepad2, Lock, Type } from "lucide-react";
 import { Button, ConfirmModal } from "../../components/ui";
 import PresetPicker from "../../components/bigscreen/shell/PresetPicker";
 import { useBigScreenPrefs } from "../../context/BigScreenPrefsContext";
@@ -148,7 +148,7 @@ function getUiStyleInfo(
 
 
 export default function AppearanceTab() {
-  const { currentTheme, setTheme, themes, uiStyle, setUiStyle, systemSync, setSystemSync, removeCustomTheme, addCustomTheme } = useTheme();
+  const { currentTheme, setTheme, themes, uiStyle, setUiStyle, appFont, setAppFont, systemSync, setSystemSync, removeCustomTheme, addCustomTheme } = useTheme();
   const {
     accentColor,
     setAccentColor,
@@ -342,6 +342,43 @@ export default function AppearanceTab() {
             );
           })}
         </div>
+      </SettingsSection>
+
+      <SettingsSection
+        id="appearance-font"
+        icon={<Type size={18} />}
+        title={t("settings.section.appearanceFont")}
+        desc={t("settings.font.desc")}
+      >
+        <SettingsRow
+          id="setting-font"
+          title={t("settings.font.label")}
+          control={
+            <select
+              className="settings-select"
+              aria-label={t("settings.font.label")}
+              value={appFont}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (isAppFontId(value)) setAppFont(value);
+              }}
+            >
+              {APP_FONTS.map((font) => (
+                <option key={font.id} value={font.id}>
+                  {t(font.nameKey)}
+                </option>
+              ))}
+            </select>
+          }
+        >
+          <div className="settings-font-preview" aria-label={t("settings.font.previewLabel")}>
+            <span className="settings-font-preview-label">{t("settings.font.previewLabel")}</span>
+            <p className="settings-font-preview-title">Every PC game you own.</p>
+            <p className="settings-font-preview-sample">
+              GameIndex — The quick brown fox jumps over the lazy dog. 0123456789
+            </p>
+          </div>
+        </SettingsRow>
       </SettingsSection>
 
       <SettingsSection

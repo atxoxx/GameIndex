@@ -31,6 +31,10 @@
           if (theme) document.documentElement.setAttribute("data-theme", theme);
           var style = localStorage.getItem("gamelib-ui-style");
           if (style) document.documentElement.setAttribute("data-ui-style", style);
+          var font = localStorage.getItem("gamelib-app-font");
+          if (font === "default" || font === "jakarta" || font === "outfit" || font === "system") {
+            document.documentElement.setAttribute("data-app-font", font);
+          }
         } catch (error) {
           /* storage unavailable - the providers apply defaults */
         }

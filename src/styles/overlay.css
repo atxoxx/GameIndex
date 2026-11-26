@@ -58,7 +58,6 @@ body.overlay-window {
   background: transparent;
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
 }
 
 /* ---------- Background treatment (glass / solid / dim) ---------------------- */

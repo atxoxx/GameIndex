@@ -862,6 +862,43 @@
   width: 100%;
 }
 
+/* Live type specimen for the app-wide font picker. It inherits the active
+   font tokens, so the preview changes at the same time as the interface. */
+.settings-font-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  margin-top: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-border-faint);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+}
+
+.settings-font-preview-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+.settings-font-preview-title {
+  color: var(--color-text-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  letter-spacing: var(--tracking-display);
+}
+
+.settings-font-preview-sample {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--line-height-normal);
+  text-wrap: pretty;
+}
+
 /* A compact switch reused by rows that used to be checkbox labels. */
 .settings-switch {
   position: relative;
