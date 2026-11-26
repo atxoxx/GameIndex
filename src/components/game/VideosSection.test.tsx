@@ -30,7 +30,7 @@ function makeGame(): Game {
     installed: true,
     addedAt: 1,
     videos: [
-      "https://www.youtube.com/watch?v=abc123",
+      "https://www.youtube.com/watch?v=abc123def45",
       "https://example.com/clip.mp4",
     ],
   } as Game;

@@ -18,6 +18,7 @@ import { useOwnedTitles } from "../../hooks/useOwnedTitles";
 import { useLibraryGameLookup } from "../../hooks/useLibraryGameLookup";
 import { useToast } from "../../context/ToastContext";
 import { copyTextToClipboard } from "../../utils/clipboard";
+import { youtubeEmbedFromUrl } from "../../utils/youtube";
 import { Button } from "../ui";
 import DealModalShell, {
   DealModalSection,
@@ -364,29 +365,36 @@ export default function PlaytesterDetailModal({
           {detail.videos.length > 0 && (
             <DealModalSection title={t("deals.videos")}>
               <div className="deals-modal__videos">
-                {detail.videos.map((video, index) => (
-                  <div key={video.embedUrl ?? index} className="deals-modal__video">
-                    {video.embedUrl ? (
-                      <iframe
-                        src={video.embedUrl}
-                        title={video.name ?? title}
-                        allow="autoplay; fullscreen; picture-in-picture"
-                        allowFullScreen
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="deals-modal__video-fallback">
-                        {video.name ?? t("deals.videos")}
-                      </div>
-                    )}
-                    <div className="deals-modal__video-meta">
-                      {video.name && <span>{video.name}</span>}
-                      {formatDuration(video.duration) && (
-                        <span>{formatDuration(video.duration)}</span>
+                {detail.videos.map((video, index) => {
+                  const embedUrl = video.embedUrl
+                    ? youtubeEmbedFromUrl(video.embedUrl) ?? video.embedUrl
+                    : undefined;
+                  return (
+                    <div key={video.embedUrl ?? index} className="deals-modal__video">
+                      {embedUrl ? (
+                        <iframe
+                          key={embedUrl}
+                          src={embedUrl}
+                          title={video.name ?? title}
+                          allow="autoplay; fullscreen; picture-in-picture"
+                          allowFullScreen
+                          loading="lazy"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                        />
+                      ) : (
+                        <div className="deals-modal__video-fallback">
+                          {video.name ?? t("deals.videos")}
+                        </div>
                       )}
+                      <div className="deals-modal__video-meta">
+                        {video.name && <span>{video.name}</span>}
+                        {formatDuration(video.duration) && (
+                          <span>{formatDuration(video.duration)}</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </DealModalSection>
           )}

@@ -10,7 +10,16 @@
  *  embed (error 1000). We pass the runtime hostname plus the
  *  common Tauri + localhost fallbacks so dev, prod, and Tauri 1.x
  *  builds all work.
+ *
+ *  YouTube parsing/embedding lives in `utils/youtube` because a packaged
+ *  file:// renderer needs the loopback wrapper origin from the preload.
  */
+
+import {
+  youtubeEmbedFromUrl,
+  youtubeThumbnailUrl,
+  youtubeVideoId,
+} from "../../utils/youtube";
 
 export function getVideoEmbedUrl(url: string): string | null {
   if (!url) return null;
@@ -49,31 +58,19 @@ export function getVideoEmbedUrl(url: string): string | null {
       return `https://player.twitch.tv/?channel=${twitchChannel[1]}&${buildParents()}&autoplay=false`;
     }
   }
-  // YouTube
-  let id = "";
-  if (url.includes("watch?v=")) {
-    id = url.split("watch?v=")[1]?.split("&")[0] || "";
-  } else if (url.includes("youtu.be/")) {
-    id = url.split("youtu.be/")[1]?.split("?")[0] || "";
-  } else if (url.includes("youtube.com/embed/")) {
-    id = url.split("youtube.com/embed/")[1]?.split("?")[0] || "";
-  } else {
-    id = url;
-  }
-  return id ? `https://www.youtube.com/embed/${id}` : null;
+  // YouTube — shorts/live/mobile share links are normalized to an embed id.
+  const youtubeEmbed = youtubeEmbedFromUrl(url);
+  if (youtubeEmbed) return youtubeEmbed;
+  return null;
 }
 
 export function getVideoThumbnail(
   url: string
 ): { kind: "youtube"; src: string } | { kind: "twitch" } | null {
   if (!url) return null;
-  if (/youtube\.com|youtu\.be/i.test(url)) {
-    let ytId = "";
-    if (url.includes("watch?v=")) ytId = url.split("watch?v=")[1]?.split("&")[0] || "";
-    else if (url.includes("youtu.be/")) ytId = url.split("youtu.be/")[1]?.split("?")[0] || "";
-    else if (url.includes("youtube.com/embed/")) ytId = url.split("youtube.com/embed/")[1]?.split("?")[0] || "";
-    else ytId = url;
-    if (ytId) return { kind: "youtube", src: `https://img.youtube.com/vi/${ytId}/mqdefault.jpg` };
+  const youtubeId = youtubeVideoId(url);
+  if (youtubeId) {
+    return { kind: "youtube", src: youtubeThumbnailUrl(youtubeId) };
   }
   if (/twitch\.tv|clips\.twitch\.tv/i.test(url)) {
     return { kind: "twitch" };

@@ -41,6 +41,21 @@ const invokeRaw = (cmd: string, args?: unknown): Promise<unknown> =>
     throw cleanError(error);
   });
 
+/**
+ * The packaged renderer is a file:// page. YouTube needs the player wrapper to
+ * live on an http origin, and the port is only known to the main process, so
+ * read it once before the page scripts run. A missing handler (web/dev shell,
+ * failed start) degrades to null and direct embedding.
+ */
+function readYoutubeEmbedOrigin(): string | null {
+  try {
+    const value = ipcRenderer.sendSync("gi:youtube-embed-origin") as unknown;
+    return typeof value === "string" && value.length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 let dragDepth = 0;
 
 /**
@@ -143,6 +158,7 @@ function installDragDrop(handler: (state: DropState) => void): () => void {
 const bridge: GiBridge = {
   isElectron: true,
   windowInfo: readWindowInfo(),
+  youtubeEmbedOrigin: readYoutubeEmbedOrigin(),
 
   // The preload is the trust boundary where contract types are erased over
   // IPC; the cast lets the single untyped implementation satisfy the typed

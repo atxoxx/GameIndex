@@ -88,10 +88,12 @@ export default function ModMediaLightbox({
           <img src={item.url} alt="" />
         ) : item.embedUrl ? (
           <iframe
+            key={item.embedUrl}
             src={item.embedUrl}
             title={t("mods.discover.video")}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
             allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
           />
         ) : (
           <video src={item.url} controls autoPlay />

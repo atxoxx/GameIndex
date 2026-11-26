@@ -14,7 +14,7 @@ interface GameMediaSpotlightProps {
 
 type SpotlightItem =
   | { id: string; kind: "movie"; movie: MovieEntry; label: string; thumbUrl: string | null }
-  | { id: string; kind: "video"; url: string; label: string; thumbUrl: string | null }
+  | { id: string; kind: "video"; url: string; embedUrl: string; label: string; thumbUrl: string | null }
   | { id: string; kind: "screenshot"; src: string; label: string; index: number };
 
 /** Only thumbnails within this many items of the active one mount an <img>.
@@ -225,15 +225,18 @@ export default function GameMediaSpotlight({
       });
     });
 
-    // 2. Additional video URLs (if distinct)
+    // 2. Additional video URLs (if distinct and embeddable)
     (game.videos || []).forEach((url, idx) => {
+      const embedUrl = getVideoEmbedUrl(url);
+      if (!embedUrl) return;
       const thumb = getVideoThumbnail(url);
       const thumbUrl = thumb && thumb.kind === "youtube" ? thumb.src : null;
       list.push({
         id: `video-${idx}`,
         kind: "video",
         url,
-        label: `${t("game.mediaSpotlight.trailer")} ${movies.length + idx + 1}`,
+        embedUrl,
+        label: `${t("game.mediaSpotlight.trailer")} ${list.length + 1}`,
         thumbUrl,
       });
     });
@@ -365,11 +368,13 @@ export default function GameMediaSpotlight({
                 buffers alive in the background otherwise. */}
             {isInView ? (
               <iframe
-                src={getVideoEmbedUrl(activeItem.url) || undefined}
+                key={activeItem.embedUrl}
+                src={activeItem.embedUrl}
                 title={activeItem.label}
                 className="media-spotlight__iframe"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
               />
             ) : activeItem.thumbUrl ? (
               <img

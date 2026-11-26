@@ -290,10 +290,12 @@ export default function VideosSection({ game }: VideosSectionProps) {
         ) : embedUrl ? (
           <div className="video-iframe-wrapper">
             <iframe
+              key={embedUrl}
               src={embedUrl}
               title={t("videos.iframeTitle", { name: gameDisplayName(game) })}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
               allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
             />
           </div>
         ) : (

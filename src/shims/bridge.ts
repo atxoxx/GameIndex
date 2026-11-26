@@ -41,6 +41,12 @@ export interface BridgeWindowInfo {
 export interface GiBridge {
   readonly isElectron: true;
   readonly windowInfo: BridgeWindowInfo;
+  /**
+   * Loopback origin that hosts the YouTube player wrapper in packaged builds.
+   * Null in dev/web builds (which embed YouTube directly) or if the host
+   * could not start.
+   */
+  readonly youtubeEmbedOrigin: string | null;
 
   /**
    * Call a backend command registered in `electron/main/commands`.

@@ -2,6 +2,7 @@ import { Film } from "lucide-react";
 import { UrlListEditor } from "../../UrlListEditor";
 import { SectionHeader } from "../EditFields";
 import { useEditGame } from "../EditGameContext";
+import { getVideoThumbnail } from "../../video";
 
 export function VideosSection() {
   const {
@@ -30,12 +31,8 @@ export function VideosSection() {
           placeholder={t("edit.videos.placeholder")}
           emptyText={t("edit.videos.empty")}
           thumbnail={(url: string) => {
-            const videoId = url.match(
-              /(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&]+)/,
-            )?.[1];
-            return videoId
-              ? `https://img.youtube.com/vi/${videoId}/default.jpg`
-              : undefined;
+            const thumb = getVideoThumbnail(url);
+            return thumb?.kind === "youtube" ? thumb.src : undefined;
           }}
         />
       </div>

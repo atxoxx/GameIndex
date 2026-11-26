@@ -13,12 +13,12 @@ const noop = () => {};
 describe("mod description parser", () => {
   it("extracts description media in document order", () => {
     const raw =
-      "[b]MinHook[/b][img]https://i.ibb.co/x/pic.png[/img][youtube]https://youtu.be/abc123[/youtube]";
+      "[b]MinHook[/b][img]https://i.ibb.co/x/pic.png[/img][youtube]https://youtu.be/abc123def45[/youtube]";
     const { media } = parseDescription(raw, noop, "Spoiler", noop);
     expect(media).toHaveLength(2);
     expect(media[0]).toMatchObject({ type: "image", url: "https://i.ibb.co/x/pic.png" });
     expect(media[1].type).toBe("video");
-    expect(media[1].embedUrl).toContain("youtube.com/embed/abc123");
+    expect(media[1].embedUrl).toContain("youtube.com/embed/abc123def45");
   });
 
   it("renders BBCode formatting and links to safe markup", () => {
@@ -39,22 +39,22 @@ describe("mod description parser", () => {
 
   it("renders Steam previewyoutube as an embeddable video", () => {
     const { media } = parseDescription(
-      "[previewyoutube=abc123][/previewyoutube]",
+      "[previewyoutube=abc123def45][/previewyoutube]",
       noop,
       "Spoiler",
       noop,
     );
     expect(media).toHaveLength(1);
     expect(media[0].type).toBe("video");
-    expect(media[0].embedUrl).toContain("youtube.com/embed/abc123");
+    expect(media[0].embedUrl).toContain("youtube.com/embed/abc123def45");
   });
 
   it("classifies media and resolves video ids", () => {
     expect(mediaKind("https://a/b.jpg")).toBe("image");
     expect(mediaKind("https://a/b.mp4")).toBe("video");
-    expect(mediaKind("https://youtu.be/abc123")).toBe("video");
+    expect(mediaKind("https://youtu.be/abc123def45")).toBe("video");
     expect(mediaKind("https://example.com/page")).toBeNull();
-    expect(youtubeId("https://www.youtube.com/watch?v=abc123")).toBe("abc123");
+    expect(youtubeId("https://www.youtube.com/watch?v=abc123def45")).toBe("abc123def45");
     expect(vimeoId("https://vimeo.com/12345")).toBe("12345");
     expect(buildMediaItem("https://a/b.webm").type).toBe("video");
   });

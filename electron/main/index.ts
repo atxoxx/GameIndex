@@ -8,8 +8,9 @@
  *   4. backend commands (real implementations, then stubs for the rest)
  *   5. windows (boot splash + main window)
  */
-import { BrowserWindow, app, dialog } from "electron";
+import { BrowserWindow, app, dialog, ipcMain } from "electron";
 import { installAssetProtocol, registerAssetScheme } from "./assetProtocol";
+import { getYouTubeEmbedOrigin, startYouTubeEmbedHost, stopYouTubeEmbedHost } from "./youtubeEmbedHost";
 import { registerCommand, registerIpcHandlers } from "./ipc";
 import { markQuitting } from "./quitState";
 import { createSurfaces, getSurfaces } from "./surfaces";
@@ -55,6 +56,15 @@ if (!singleInstance) {
     .whenReady()
     .then(async () => {
       installAssetProtocol();
+      // The packaged renderer runs from file://, where YouTube rejects embeds
+      // (error 153). A loopback wrapper gives its player a real http origin;
+      // register the sync reader first so an early splash preload gets null
+      // instead of waiting on a channel nobody answers, then start the host
+      // before the main window is created.
+      ipcMain.on("gi:youtube-embed-origin", (event) => {
+        event.returnValue = getYouTubeEmbedOrigin();
+      });
+      await startYouTubeEmbedHost();
       registerIpcHandlers();
       // Suspend/lock purge: hidden windows should not carry decoded caches
       // across a sleep.
@@ -90,6 +100,7 @@ app.on("before-quit", () => {
   markQuitting();
   allowMainWindowClose();
   shutdownTelemetry();
+  stopYouTubeEmbedHost();
   // Metadata writes are debounced/async; persist what is still pending so a
   // quit does not drop the last player counts or artwork lookups.
   try {

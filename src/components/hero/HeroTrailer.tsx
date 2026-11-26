@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAnimatedMediaEnabled } from "../../context/SettingsContext";
+import { youtubeEmbedUrl, youtubeVideoId } from "../../utils/youtube";
 
 /**
  * HeroTrailer
@@ -24,26 +25,22 @@ type Parsed =
 function parseSource(raw: string | null | undefined): Parsed {
   if (!raw) return null;
   const url = raw.trim();
-  const yt = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/i
-  );
-  if (yt) return { kind: "youtube", id: yt[1] };
-  if (/^[\w-]{11}$/.test(url)) return { kind: "youtube", id: url };
+  const youtubeId = youtubeVideoId(url);
+  if (youtubeId) return { kind: "youtube", id: youtubeId };
   if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url)) return { kind: "file", src: url };
   return null;
 }
 
 function youtubeEmbed(id: string, autoplay: boolean, mute: boolean): string {
-  const params = new URLSearchParams({
-    autoplay: autoplay ? "1" : "0",
-    mute: mute ? "1" : "0",
-    loop: "1",
+  return youtubeEmbedUrl(id, {
+    autoplay,
+    mute,
+    loop: true,
     playlist: id,
-    rel: "0",
-    modestbranding: "1",
-    playsinline: "1",
+    rel: false,
+    modestbranding: true,
+    playsinline: true,
   });
-  return `https://www.youtube.com/embed/${id}?${params.toString()}`;
 }
 
 export interface HeroTrailerProps {
@@ -196,12 +193,14 @@ export default function HeroTrailer({
     >
       {playing && (isInView || activated) ? (
         <iframe
+          key={`${parsed.id}-${shouldAutoplay ? "ambient" : "active"}`}
           className="hero-trailer__video"
           src={youtubeEmbed(parsed.id, true, shouldAutoplay)}
           title={t("game.trailer")}
           frameBorder={0}
-          allow="autoplay; encrypted-media; picture-in-picture"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
         />
       ) : (
         <>

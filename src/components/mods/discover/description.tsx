@@ -4,6 +4,13 @@
 // the caller can drive a lightbox.
 
 import type { ReactNode } from "react";
+import {
+  youtubeEmbedFromUrl,
+  youtubeEmbedUrl,
+  youtubeThumbnailUrl,
+  youtubeVideoId,
+  youtubeWatchUrl,
+} from "../../../utils/youtube";
 
 export interface MediaItem {
   type: "image" | "video";
@@ -18,10 +25,7 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i;
 const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|m4v)(\?|#|$)/i;
 
 export function youtubeId(url: string): string | null {
-  const m = url.match(
-    /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/,
-  );
-  return m ? m[1] : null;
+  return youtubeVideoId(url);
 }
 
 export function vimeoId(url: string): string | null {
@@ -42,8 +46,10 @@ export function buildMediaItem(url: string): MediaItem {
     return {
       type: "video",
       url,
-      embedUrl: `https://www.youtube.com/embed/${yt}?autoplay=1`,
-      poster: `https://img.youtube.com/vi/${yt}/hqdefault.jpg`,
+      embedUrl:
+        youtubeEmbedFromUrl(url, { autoplay: 1 }) ??
+        youtubeEmbedUrl(yt, { autoplay: 1 }),
+      poster: youtubeThumbnailUrl(yt, "hqdefault"),
     };
   }
   const vm = vimeoId(url);
@@ -462,11 +468,14 @@ function renderNode(node: BbNode, key: string, ctx: RenderCtx): ReactNode {
     case "vimeo":
       return renderMedia(videoUrl(node), key, ctx);
     case "previewyoutube": {
-      // Steam: `[previewyoutube=VIDEO_ID][/previewyoutube]`.
-      const raw = (node.val ?? textOf(node)).trim();
+      // Steam: `[previewyoutube=VIDEO_ID][/previewyoutube]` (optionally
+      // followed by `;full`).
+      const raw = (node.val ?? textOf(node)).trim().replace(/;.*$/, "");
       const url = raw.startsWith("http")
         ? raw
-        : `https://www.youtube.com/watch?v=${raw}`;
+        : youtubeVideoId(raw)
+          ? youtubeWatchUrl(raw)
+          : raw;
       return renderMedia(url, key, ctx);
     }
     case "table":
@@ -515,7 +524,7 @@ function textOf(node: BbNode): string {
 function videoUrl(node: BbNode): string {
   const raw = textOf(node);
   const yt = youtubeId(raw);
-  if (yt) return `https://www.youtube.com/watch?v=${yt}`;
+  if (yt) return youtubeWatchUrl(yt);
   const vm = vimeoId(raw);
   if (vm) return `https://vimeo.com/${vm}`;
   return raw;

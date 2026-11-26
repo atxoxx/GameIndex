@@ -17,6 +17,7 @@ import { usePresenceActivity } from "../../context/PresenceContext";
 import { Button } from "../../components/ui";
 import { sanitizeNewsHtml } from "../../components/news/newsContent";
 import { formatNumber } from "../../utils/localeFormat";
+import { youtubeEmbedFromUrl } from "../../utils/youtube";
 import { formatItchPrice } from "../deals/itchConstants";
 import { useItchDownload } from "./useItchDownload";
 import "../../styles/page-itch.css";
@@ -161,6 +162,10 @@ export default function ItchGamePage() {
     (row) => !DUPLICATED_INFO.has(row.label.toLowerCase()),
   );
 
+  const trailerSrc = detail.trailerUrl
+    ? youtubeEmbedFromUrl(detail.trailerUrl) ?? detail.trailerUrl
+    : null;
+
   return (
     <div className="itch-page page">
       <div
@@ -298,15 +303,17 @@ export default function ItchGamePage() {
             </section>
           )}
 
-          {detail.trailerUrl && (
+          {trailerSrc && (
             <section className="itch-section">
               <h2 className="itch-section__title">{t("itch.trailer")}</h2>
               <div className="itch-trailer">
                 <iframe
-                  src={detail.trailerUrl}
+                  key={trailerSrc}
+                  src={trailerSrc}
                   title={detail.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
                 />
               </div>
             </section>
