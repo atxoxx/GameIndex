@@ -20,6 +20,7 @@
     "preview": "vite preview",
     "audit:i18n": "node scripts/audit-i18n.mjs",
     "build:vr-catalog": "node scripts/build-vr-mods-catalog.mts",
+    "build:app-fonts": "node scripts/build-app-fonts.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

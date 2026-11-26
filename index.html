@@ -32,7 +32,14 @@
           var style = localStorage.getItem("gamelib-ui-style");
           if (style) document.documentElement.setAttribute("data-ui-style", style);
           var font = localStorage.getItem("gamelib-app-font");
-          if (font === "default" || font === "jakarta" || font === "outfit" || font === "system") {
+          var appFonts = [
+            "default", "jakarta", "outfit", "system",
+            "inter", "geist", "roboto", "opensans", "sourcesans3", "lato",
+            "worksans", "barlow", "nunitosans", "figtree", "dmsans", "manrope",
+            "poppins", "montserrat", "sora", "rajdhani", "orbitron",
+            "chakrapetch", "oxanium"
+          ];
+          if (font && appFonts.indexOf(font) !== -1) {
             document.documentElement.setAttribute("data-app-font", font);
           }
         } catch (error) {

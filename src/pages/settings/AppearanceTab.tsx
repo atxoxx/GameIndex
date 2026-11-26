@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { useTheme, UI_STYLES, APP_FONTS, isAppFontId, type ThemeConfig, type ThemeDescriptor, type UiStyleId } from "../../context/ThemeContext";
+import { useTheme, UI_STYLES, type ThemeConfig, type ThemeDescriptor, type UiStyleId } from "../../context/ThemeContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -12,6 +12,7 @@ import SettingsSection from "./SettingsSection";
 import SettingsRow from "./SettingsRow";
 import SettingsSwitch from "./SettingsSwitch";
 import SettingsToggleCard from "./SettingsToggleCard";
+import FontPicker from "./FontPicker";
 import AccentPreview from "./AccentPreview";
 import ThemeCreatorModal from "./ThemeCreatorModal";
 import ThemeImportModal, { type ThemeImportPreviewEntry } from "./ThemeImportModal";
@@ -353,24 +354,9 @@ export default function AppearanceTab() {
         <SettingsRow
           id="setting-font"
           title={t("settings.font.label")}
-          control={
-            <select
-              className="settings-select"
-              aria-label={t("settings.font.label")}
-              value={appFont}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (isAppFontId(value)) setAppFont(value);
-              }}
-            >
-              {APP_FONTS.map((font) => (
-                <option key={font.id} value={font.id}>
-                  {t(font.nameKey)}
-                </option>
-              ))}
-            </select>
-          }
+          desc={t("settings.font.hint")}
         >
+          <FontPicker value={appFont} onChange={setAppFont} />
           <div className="settings-font-preview" aria-label={t("settings.font.previewLabel")}>
             <span className="settings-font-preview-label">{t("settings.font.previewLabel")}</span>
             <p className="settings-font-preview-title">Every PC game you own.</p>

@@ -76,7 +76,23 @@ describe("ThemeProvider live sync", () => {
     for (const font of APP_FONTS) {
       expect(font.id.trim()).not.toBe("");
       expect(font.nameKey).toMatch(/^settings\.font\./);
+      expect(font.stack.trim()).not.toBe("");
+      expect(["ui", "geometric", "gaming"]).toContain(font.category);
     }
+    expect(APP_FONTS.filter((font) => font.mostPopular)).toHaveLength(1);
+    expect(APP_FONTS.filter((font) => font.popular || font.mostPopular).length).toBeGreaterThan(3);
+  });
+
+  it("hydrates a bundled family id added after the original four", () => {
+    localStorage.setItem("gamelib-app-font", "inter");
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(ref.current?.appFont).toBe("inter");
+    expect(document.documentElement.getAttribute("data-app-font")).toBe("inter");
   });
 
   it("applies and persists the default app font", () => {

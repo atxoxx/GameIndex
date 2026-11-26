@@ -20,6 +20,11 @@ import {
 } from "../utils/customTheme";
 import { loadUiStyle } from "../styles/uiStyleLoader";
 import { deferToIdle } from "../utils/idle";
+import {
+  GENERATED_APP_FONTS,
+  type AppFontCategory,
+  type GeneratedAppFontId,
+} from "./appFonts.generated";
 
 /**
  * Describes the "feel" of a theme so the UI can tag it with the right
@@ -45,21 +50,72 @@ export interface ThemeConfig {
 
 export type UiStyleId = "classic" | "materialyou" | "steam" | "epic" | "modern" | "liquidglass";
 
-export type AppFontId = "default" | "jakarta" | "outfit" | "system";
+export type AppFontId = "default" | "jakarta" | "outfit" | "system" | GeneratedAppFontId;
+
+export type { AppFontCategory };
 
 export interface AppFontConfig {
   id: AppFontId;
   /** Stable i18n key; font names stay readable in every locale. */
   nameKey: string;
+  /** CSS font-family value, reused by the live preview cards. */
+  stack: string;
+  category: AppFontCategory;
+  /** Shown with a "Popular" badge; `mostPopular` gets the highlighted one. */
+  popular?: boolean;
+  mostPopular?: boolean;
 }
 
-/** App-wide typeface choices. `default` preserves the Jakarta + Outfit pairing. */
-export const APP_FONTS: AppFontConfig[] = [
-  { id: "default", nameKey: "settings.font.default" },
-  { id: "jakarta", nameKey: "settings.font.jakarta" },
-  { id: "outfit", nameKey: "settings.font.outfit" },
-  { id: "system", nameKey: "settings.font.system" },
+const UI_FALLBACK =
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+/**
+ * Built-in choices: the brand pairing plus the two faces it is made of and the
+ * OS stack. Optional families are generated from scripts/build-app-fonts.mjs
+ * (see appFonts.generated.ts) so the CSS files, bundled woff2 files and this
+ * registry can never drift apart.
+ */
+const BUILTIN_APP_FONTS: AppFontConfig[] = [
+  {
+    id: "default",
+    nameKey: "settings.font.default",
+    stack: `'Plus Jakarta Sans', ${UI_FALLBACK}`,
+    category: "ui",
+  },
+  {
+    id: "jakarta",
+    nameKey: "settings.font.jakarta",
+    stack: `'Plus Jakarta Sans', ${UI_FALLBACK}`,
+    category: "ui",
+  },
+  {
+    id: "outfit",
+    nameKey: "settings.font.outfit",
+    stack: `'Outfit', 'Plus Jakarta Sans', ${UI_FALLBACK}`,
+    category: "geometric",
+  },
+  {
+    id: "system",
+    nameKey: "settings.font.system",
+    stack: UI_FALLBACK,
+    category: "ui",
+  },
 ];
+
+export const APP_FONTS: AppFontConfig[] = [
+  ...BUILTIN_APP_FONTS,
+  ...GENERATED_APP_FONTS.map((font) => ({
+    id: font.id,
+    nameKey: `settings.font.${font.id}`,
+    stack: font.stack,
+    category: font.category,
+    popular: font.popular,
+    mostPopular: font.mostPopular,
+  })),
+];
+
+/** Filter chips order; the labels live in settings.font.category.*. */
+export const APP_FONT_CATEGORIES: AppFontCategory[] = ["ui", "geometric", "gaming"];
 
 export const DEFAULT_APP_FONT: AppFontId = "default";
 
