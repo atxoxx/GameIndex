@@ -118,9 +118,26 @@ export interface CommandMap {
     { url: string; filename?: string },
     ResolverCaptureView | null
   >;
+  resolver_request_capture: CommandSpec<
+    { url: string; filename?: string; assumeDownload?: boolean },
+    ResolverCaptureView | null
+  >;
   resolver_confirm_capture: CommandSpec<{ captureId: string }, null>;
   resolver_dismiss_capture: CommandSpec<{ captureId: string }, null>;
   resolver_retry_capture: CommandSpec<{ captureId: string }, null>;
+  resolver_confirm_session_capture: CommandSpec<
+    { sessionId: string; captureId: string },
+    null
+  >;
+  resolver_dismiss_session_capture: CommandSpec<
+    { sessionId: string; captureId: string },
+    null
+  >;
+  resolver_retry_session_capture: CommandSpec<
+    { sessionId: string; captureId: string },
+    ResolverCaptureView | null
+  >;
+  resolver_focus_session: CommandSpec<{ sessionId: string }, null>;
   resolver_close: CommandSpec<undefined, null>;
 }
 

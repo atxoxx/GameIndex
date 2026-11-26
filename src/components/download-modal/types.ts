@@ -4,7 +4,8 @@ export type DownloadStep =
   | "starting"
   | "error"
   | "fetching_metadata"
-  | "file_selection";
+  | "file_selection"
+  | "resolver_capture";
 
 /** Result of a debrid cache probe for the selected magnet. */
 export type CacheCheckStatus =

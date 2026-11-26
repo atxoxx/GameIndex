@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   fromPartition: vi.fn(),
   nextLoadError: null as Error | null,
   onCreate: null as null | ((window: unknown) => void),
+  ownerWindow: null as unknown,
   tempRoot: "",
   downloadsDir: "",
 }));
@@ -53,6 +54,8 @@ vi.mock("electron", async () => {
     webContents = new FakeWebContents();
     destroyed = false;
     isDestroyed = vi.fn(() => this.destroyed);
+    isMinimized = vi.fn(() => false);
+    restore = vi.fn();
     focus = vi.fn();
     show = vi.fn();
     loadURL = vi.fn(async (url: string) => {
@@ -101,12 +104,17 @@ vi.mock("../downloads/manager", () => ({
 
 import {
   confirmResolverCapture,
+  confirmResolverSessionCapture,
   dismissResolverCapture,
+  dismissResolverSessionCapture,
+  focusResolverSession,
   getResolverState,
   isResolverWindowContents,
   isResolverWindowCreationInProgress,
   openDownloadResolver,
   registerResolverLink,
+  requestResolverCapture,
+  retryResolverSessionCapture,
   setResolverSavePath,
 } from "./resolver";
 
@@ -121,6 +129,8 @@ type FakeWindow = BrowserWindow & EventEmitter & {
     loadURL: ReturnType<typeof vi.fn>;
   };
   isDestroyed: ReturnType<typeof vi.fn>;
+  isMinimized: ReturnType<typeof vi.fn>;
+  restore: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
   show: ReturnType<typeof vi.fn>;
   loadURL: ReturnType<typeof vi.fn>;
@@ -146,6 +156,9 @@ class FakeDownloadItem extends EventEmitter {
   getReceivedBytes() { return this.receivedBytes; }
   getSavePath() { return this.savePath; }
   setSavePath(value: string) { this.savePath = value; }
+  pause = vi.fn();
+  resume = vi.fn();
+  cancel = vi.fn();
   canResume() { return true; }
 }
 
@@ -161,6 +174,18 @@ type FakeBrowserSession = EventEmitter & {
 
 function browserSession(): FakeBrowserSession {
   return h.browserSession as FakeBrowserSession;
+}
+
+type FakeOwnerWindow = {
+  isDestroyed: ReturnType<typeof vi.fn>;
+  isMinimized: ReturnType<typeof vi.fn>;
+  restore: ReturnType<typeof vi.fn>;
+  show: ReturnType<typeof vi.fn>;
+  focus: ReturnType<typeof vi.fn>;
+};
+
+function ownerWindow(): FakeOwnerWindow {
+  return h.ownerWindow as FakeOwnerWindow;
 }
 
 async function waitForCall(mock: ReturnType<typeof vi.fn>): Promise<void> {
@@ -187,7 +212,7 @@ async function open(url = "https://example.com/download") {
     savePath: h.downloadsDir,
     autoExtract: false,
     sourceName: "GameIndex Browser",
-  });
+  }, h.ownerWindow as BrowserWindow);
 }
 
 describe("GameIndex Browser capture", () => {
@@ -201,6 +226,13 @@ describe("GameIndex Browser capture", () => {
     h.fromPartition.mockReset().mockReturnValue(h.browserSession);
     h.nextLoadError = null;
     h.onCreate = null;
+    h.ownerWindow = {
+      isDestroyed: vi.fn(() => false),
+      isMinimized: vi.fn(() => false),
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+    };
     h.createTorrent.mockReset().mockResolvedValue({
       id: "torrent-list",
       totalSize: 1000,
@@ -333,8 +365,8 @@ describe("GameIndex Browser capture", () => {
     expect(event.preventDefault).not.toHaveBeenCalled();
   });
 
-  it("captures same-window magnet navigations instead of sending them to the OS", async () => {
-    await open();
+  it("asks for confirmation before handing off a same-window magnet", async () => {
+    const opened = await open();
     const window = latestWindow();
     const magnet = "magnet:?xt=urn:btih:" + "b".repeat(40);
     const event = { preventDefault: vi.fn() };
@@ -342,7 +374,17 @@ describe("GameIndex Browser capture", () => {
     window.webContents.emit("will-navigate", event, magnet);
 
     expect(event.preventDefault).toHaveBeenCalledOnce();
-    await waitForCall(h.createTorrent);
+    expect(h.createTorrent).not.toHaveBeenCalled();
+    expect(h.emitTo).toHaveBeenCalledWith(
+      h.ownerWindow,
+      "resolver-capture-confirmation-requested",
+      expect.objectContaining({
+        sessionId: opened.sessionId,
+        capture: expect.objectContaining({ kind: "magnet", state: "available" }),
+      }),
+    );
+    const capture = getResolverState(window)!.captures[0];
+    await confirmResolverSessionCapture(opened.sessionId, capture.id);
     expect(h.createTorrent).toHaveBeenCalledWith(
       expect.objectContaining({ magnetUri: magnet, listOnly: true }),
     );
@@ -369,15 +411,32 @@ describe("GameIndex Browser capture", () => {
     expect(fileRedirect.preventDefault).toHaveBeenCalledOnce();
   });
 
-  it("loads HTTP popup targets in the existing browser window", async () => {
+  it("loads ordinary HTTP popup targets in the existing browser window", async () => {
     await open();
+    const window = latestWindow();
+
+    expect(
+      window.webContents.windowOpenHandler!({ url: "https://example.com/next-page" }),
+    ).toEqual({ action: "deny" });
+    expect(window.webContents.loadURL).toHaveBeenCalledWith(
+      "https://example.com/next-page",
+    );
+  });
+
+  it("asks for confirmation instead of loading recognized download popups", async () => {
+    const opened = await open();
     const window = latestWindow();
 
     expect(
       window.webContents.windowOpenHandler!({ url: "https://example.com/Game.zip" }),
     ).toEqual({ action: "deny" });
-    expect(window.webContents.loadURL).toHaveBeenCalledWith(
+    expect(window.webContents.loadURL).not.toHaveBeenCalledWith(
       "https://example.com/Game.zip",
+    );
+    expect(h.emitTo).toHaveBeenCalledWith(
+      h.ownerWindow,
+      "resolver-capture-confirmation-requested",
+      expect.objectContaining({ sessionId: opened.sessionId }),
     );
   });
 
@@ -395,6 +454,102 @@ describe("GameIndex Browser capture", () => {
       kind: "file",
       state: "available",
     });
+
+    const forced = requestResolverCapture(
+      latestWindow(),
+      "https://example.com/get?id=456",
+      "Download Game",
+      true,
+    );
+    expect(forced).toMatchObject({ kind: "file", state: "available" });
+  });
+
+  it("pauses an unconfirmed native download and resumes it after session confirmation", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    const item = new FakeDownloadItem(
+      "https://example.com/files/Game.zip",
+      "Game.zip",
+    );
+
+    window.webContents.session.emit("will-download", {}, item);
+    const capture = getResolverState(window)!.captures[0];
+    expect(capture.state).toBe("staging");
+    expect(item.pause).toHaveBeenCalledOnce();
+
+    await confirmResolverSessionCapture(opened.sessionId, capture.id);
+    expect(item.resume).toHaveBeenCalledOnce();
+
+    fs.writeFileSync(item.savePath, "game-data");
+    item.emit("done", {}, "completed");
+    await waitForCall(h.importCompletedFile);
+  });
+
+  it("requests confirmation in the owning window and supports session actions", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    const capture = requestResolverCapture(
+      window,
+      "https://example.com/files/Game.zip",
+      "Game.zip",
+    )!;
+
+    expect(ownerWindow().show).toHaveBeenCalled();
+    expect(ownerWindow().focus).toHaveBeenCalled();
+    expect(h.emitTo).toHaveBeenCalledWith(
+      h.ownerWindow,
+      "resolver-capture-confirmation-requested",
+      expect.objectContaining({ sessionId: opened.sessionId, paused: false, started: false }),
+    );
+
+    focusResolverSession(opened.sessionId);
+    expect(window.show).toHaveBeenCalled();
+    expect(window.focus).toHaveBeenCalled();
+
+    dismissResolverSessionCapture(opened.sessionId, capture.id);
+    expect(getResolverState(window)?.captures).toEqual([]);
+  });
+
+  it("retries a failed session capture with a fresh confirmed download", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    const item = new FakeDownloadItem(
+      "https://example.com/files/Game.zip",
+      "Game.zip",
+    );
+    window.webContents.session.emit("will-download", {}, item);
+    const failed = getResolverState(window)!.captures[0];
+    item.emit("done", {}, "cancelled");
+    expect(getResolverState(window)?.captures[0].state).toBe("failed");
+
+    const fresh = retryResolverSessionCapture(opened.sessionId, failed.id);
+    expect(fresh).toMatchObject({ state: "staging", filename: "Game.zip" });
+    expect(window.webContents.downloadURL).toHaveBeenCalledWith(
+      "https://example.com/files/Game.zip",
+    );
+  });
+
+  it("confirms a clicked multipart member through its group leader", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    registerResolverLink(window, "https://example.com/Game.part01.rar", "Game.part01.rar");
+    registerResolverLink(window, "https://example.com/Game.part02.rar", "Game.part02.rar");
+
+    const capture = requestResolverCapture(
+      window,
+      "https://example.com/Game.part02.rar",
+      "Game.part02.rar",
+    );
+
+    expect(capture).toMatchObject({ kind: "multipart", partCount: 2 });
+    expect(h.emitTo).toHaveBeenCalledWith(
+      h.ownerWindow,
+      "resolver-capture-confirmation-requested",
+      expect.objectContaining({
+        sessionId: opened.sessionId,
+        capture: expect.objectContaining({ id: capture!.id, partCount: 2 }),
+      }),
+    );
   });
 
   it("stages a native download and imports it only after confirmation", async () => {
@@ -406,6 +561,12 @@ describe("GameIndex Browser capture", () => {
     );
     window.webContents.session.emit("will-download", {}, item);
 
+    expect(item.pause).toHaveBeenCalledOnce();
+    expect(h.emitTo).toHaveBeenCalledWith(
+      h.ownerWindow,
+      "resolver-capture-confirmation-requested",
+      expect.objectContaining({ paused: true, started: true }),
+    );
     expect(item.savePath).toContain(path.join("gameindex-resolver"));
     expect(getResolverState(window)?.captures[0]).toMatchObject({
       filename: "Game.zip",
@@ -490,14 +651,16 @@ describe("GameIndex Browser capture", () => {
     );
   });
 
-  it("turns popup magnets into torrent file-selection handoffs", async () => {
-    await open();
+  it("asks before turning popup magnets into torrent file-selection handoffs", async () => {
+    const opened = await open();
     const window = latestWindow();
     const magnet = "magnet:?xt=urn:btih:" + "a".repeat(40);
     const result = window.webContents.windowOpenHandler!({ url: magnet });
 
     expect(result.action).toBe("deny");
-    await waitForCall(h.createTorrent);
+    expect(h.createTorrent).not.toHaveBeenCalled();
+    const capture = getResolverState(window)!.captures[0];
+    await confirmResolverSessionCapture(opened.sessionId, capture.id);
     expect(h.createTorrent).toHaveBeenCalledWith(
       expect.objectContaining({ magnetUri: magnet, listOnly: true }),
     );
@@ -540,6 +703,7 @@ describe("GameIndex Browser capture", () => {
 
     window.close();
 
+    expect(item.cancel).toHaveBeenCalledOnce();
     await waitUntil(() => getResolverState(window) === null && !fs.existsSync(item.savePath));
     expect(fs.existsSync(item.savePath)).toBe(false);
     expect(getResolverState(window)).toBeNull();

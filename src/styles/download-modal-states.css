@@ -304,6 +304,55 @@
   color: var(--color-text-secondary);
 }
 
+/* ── Browser capture confirmation ───────────────────────────────────────── */
+
+.dlm .dlm-resolver-error {
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dlm .dlm-resolver-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--dlm-well, color-mix(in srgb, var(--color-text-primary) 4%, transparent));
+}
+
+.dlm .dlm-resolver-details > div {
+  min-width: 0;
+}
+
+.dlm .dlm-resolver-destination {
+  grid-column: 1 / -1;
+}
+
+.dlm .dlm-resolver-details dt {
+  margin-bottom: var(--space-3xs);
+  color: var(--color-text-muted);
+  font-size: var(--dlm-font-micro, var(--text-2xs));
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dlm .dlm-resolver-details dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ── Skeleton cards ────────────────────────────────────────────────────── */
 
 .dlm .dlm-skeleton-list {

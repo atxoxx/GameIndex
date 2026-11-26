@@ -14,6 +14,7 @@ import {
   isPathInside,
   isPathStrictlyInside,
   isRetryEligible,
+  markCaptureConfirmed,
   normalizeCaptureUrl,
   parseMultipartFilename,
   resolvePathInside,
@@ -342,6 +343,21 @@ describe("capture state transitions", () => {
     const staging = transitionCapture(available, "staging", { now: 200 });
     expect(staging).toMatchObject({ state: "staging", confirmed: true, updatedAt: 200 });
     expect(available.state).toBe("available");
+  });
+
+  it("confirms an already-staging native download without changing state", () => {
+    const staging = inState(makeCapture({ initialState: "staging" }), "staging", {
+      confirmed: false,
+      updatedAt: 100,
+    });
+    const confirmed = markCaptureConfirmed(staging, 200);
+    expect(confirmed).toMatchObject({
+      state: "staging",
+      confirmed: true,
+      updatedAt: 200,
+    });
+    expect(markCaptureConfirmed(confirmed, 300)).toBe(confirmed);
+    expect(() => markCaptureConfirmed(makeCapture())).toThrow(/staging/i);
   });
 
   it("does not allow an available direct file to skip staging", () => {

@@ -53,3 +53,22 @@ export interface ResolverTorrentSelectionRequest {
   autoExtract: boolean;
   referer?: string | null;
 }
+
+/** A site download click that needs confirmation in the owning Download modal. */
+export interface ResolverCaptureConfirmationRequest {
+  sessionId: string;
+  capture: ResolverCaptureView;
+  savePath: string;
+  gameName: string;
+  autoExtract: boolean;
+  /** True when Electron already started the request before confirmation. */
+  started: boolean;
+  /** True when main successfully paused that started request. */
+  paused: boolean;
+}
+
+/** Capture snapshots sent to the owning Download modal for live progress. */
+export interface ResolverCaptureListUpdate {
+  sessionId: string;
+  captures: ResolverCaptureView[];
+}

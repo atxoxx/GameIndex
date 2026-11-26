@@ -75,6 +75,17 @@ The browser discovers candidates through:
 
 Discovery is advisory: an item appears in the tray, but nothing is imported until the user confirms.
 
+### Site-click confirmation handoff
+
+Clicking a recognized download link is intercepted before navigation. GameIndex focuses the Download modal that opened the browser and shows a confirmation with the filename, host, size, type, and effective destination.
+
+- Direct files use **Download** and then show live progress in the modal.
+- Magnets and `.torrent` files use **Choose files** and continue into the existing file-selection step.
+- If Electron already started a native download, main pauses it when possible and resumes only after confirmation.
+- Closing the owning Download modal closes its browser and cancels pending downloads.
+
+The browser tray remains available as a fallback for advisory captures and progress.
+
 ### Download staging
 
 When Electron starts a download:
@@ -85,14 +96,14 @@ When Electron starts a download:
 4. The tray shows filename, host, type, size, and live progress.
 5. Completed items become eligible for import; failed items offer retry when replay is safe, or reopen the source page.
 
-The browser stays open throughout.
+The browser stays open throughout the download. Closing the owning Download modal closes the browser and cleans up pending captures.
 
 ### Tray behavior
 
 - Items remain until dismissed.
 - Repeated URLs and download items are deduplicated.
 - Multipart archives are grouped by normalized patterns such as `.part01.rar`, `.001`, and `.z01`.
-- Every import requires a confirmation warning showing host, filename, size, and type.
+- Every import requires a confirmation warning showing host, filename, size, and type. Intentional site clicks show that warning in the owning Download modal; tray confirmation remains a fallback.
 - The tray uses the normal GameIndex download folder by default.
 - A folder picker can change the destination for the browser session.
 - Direct files are imported after completion.
@@ -217,12 +228,18 @@ Add typed resolver commands for:
 - `resolver_confirm_capture`
 - `resolver_dismiss_capture`
 - `resolver_retry_capture`
+- `resolver_request_capture`
+- `resolver_confirm_session_capture`
+- `resolver_dismiss_session_capture`
+- `resolver_retry_session_capture`
+- `resolver_focus_session`
 - `resolver_close`
 
 Add events for:
 
 - `resolver-state-changed`
 - `resolver-capture-updated`
+- `resolver-capture-confirmation-requested`
 - `resolver-capture-confirmed`
 - `resolver-torrent-selection-requested`
 - `resolver-error`
@@ -253,9 +270,11 @@ Expected implementation files:
 - `electron/main/commands/downloads.ts`
 - `electron/main/index.ts`
 - `shared/ipc-contract.ts`
+- `shared/resolver.ts`
 - `electron/preload/index.ts`
 - `electron/preload/resolver.ts` (new injected UI bridge)
 - `src/components/download-modal/DownloadModal.tsx`
+- `src/components/download-modal/ResolverCapturePanel.tsx`
 - `src/components/download-modal/types.ts`
 - Resolver-related styles and renderer event handling
 
@@ -265,6 +284,8 @@ Expected tests:
 - Resolver BrowserWindow/session integration tests.
 - Direct-file import and path-safety tests.
 - Torrent handoff tests.
+- Site-click interception and native pause/resume tests.
+- Main Download modal confirmation/progress tests.
 - Chrome/tray UI tests.
 - Global navigation-guard exemption test.
 - Existing resolver and download-modal regressions.

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, act, cleanup } from "@testing-library/react";
 
 const { invokeMock, results, pluginResults, ctx, eventListeners, startSelectedDownload } = vi.hoisted(() => {
   const results = [
@@ -183,6 +183,12 @@ import { clearSessionCache } from "./cacheCheck";
 import { searchDownloadsStream } from "../../context/SourceContext";
 
 const streamMock = searchDownloadsStream as unknown as ReturnType<typeof vi.fn>;
+let searchProgressSink: ((event: unknown) => void) | undefined;
+
+afterEach(() => {
+  cleanup();
+  searchProgressSink = undefined;
+});
 
 function titlesInOrder(): string[] {
   return Array.from(document.querySelectorAll(".dl-result-title")).map(
@@ -197,6 +203,7 @@ function emitSearch(newResults: unknown[]) {
       _id: number | undefined,
       onProgress?: (e: unknown) => void,
     ) => {
+      searchProgressSink = onProgress;
       onProgress?.({
         searchId: "s1",
         sourceName: "Source",
@@ -210,8 +217,69 @@ function emitSearch(newResults: unknown[]) {
   );
 }
 
+function emitLateSearch(newResults: unknown[]): void {
+  searchProgressSink?.({
+    searchId: "s1",
+    sourceName: "LateSource",
+    completedSources: 1,
+    totalSources: 1,
+    newResults,
+    isDone: true,
+  });
+}
+
 function emitResolverEvent(event: string, payload: unknown): void {
   eventListeners.get(event)?.forEach((handler) => handler({ event, payload }));
+}
+
+const browserResult = {
+  sourceName: "FreeTP",
+  sourceId: "freetp",
+  pluginId: "freetp",
+  title: "Portal 2",
+  fileSize: "6.46 GB",
+  uris: [],
+  magnet: null,
+  detailUrl: "https://freetp.org/po-seti/portal-2.html",
+  browserUrl: "https://freetp.org/getfile-874",
+  matchScore: 0.95,
+  isNew: false,
+  provider: "plugin" as const,
+};
+
+async function openBrowserResolver(onClose = () => {}) {
+  emitSearch([browserResult]);
+  const view = render(<DownloadModal gameName="Portal 2" onClose={onClose} />);
+  await waitFor(() => expect(titlesInOrder()).toEqual(["Portal 2"]));
+  const openButtons = screen.getAllByRole("button", {
+    name: "downloadModal.openInBrowserResolver",
+  });
+  fireEvent.click(openButtons[openButtons.length - 1]);
+  await screen.findByRole("button", { name: "downloadModal.resolverClose" });
+  return view;
+}
+
+function directCaptureRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    sessionId: "resolver-test",
+    capture: {
+      id: "capture-file",
+      url: "https://freetp.org/files/Portal2.zip",
+      filename: "Portal2.zip",
+      host: "freetp.org",
+      kind: "file",
+      state: "available",
+      receivedBytes: 0,
+      totalBytes: 1000,
+      retryable: true,
+      ...overrides,
+    },
+    savePath: "C:/Downloads",
+    gameName: "Portal 2",
+    autoExtract: false,
+    paused: false,
+    started: false,
+  };
 }
 
 describe("DownloadModal sorting", () => {
@@ -329,6 +397,20 @@ describe("DownloadModal browser-gated plugin rows", () => {
     });
 
     expect(await screen.findByText("game.bin")).toBeInTheDocument();
+    act(() => {
+      emitLateSearch([{
+        sourceName: "LateSource",
+        sourceId: "late",
+        title: "Unrelated late result",
+        fileSize: "1 GB",
+        uris: ["magnet:?xt=urn:btih:late"],
+        magnet: "magnet:?xt=urn:btih:late",
+        uploadDate: null,
+        matchScore: 0.5,
+        isNew: false,
+        provider: "source",
+      }]);
+    });
     fireEvent.click(
       screen.getByRole("button", { name: "downloadModal.confirmDownload" }),
     );
@@ -374,6 +456,155 @@ describe("DownloadModal browser-gated plugin rows", () => {
       ),
     );
     expect(invokeMock.mock.calls.some(([cmd]) => cmd === "torrent_add")).toBe(false);
+  });
+
+  it("confirms a direct browser capture in GameIndex and shows live progress", async () => {
+    const onClose = vi.fn();
+    const { unmount } = await openBrowserResolver(onClose);
+
+    act(() => {
+      emitResolverEvent(
+        "resolver-capture-confirmation-requested",
+        directCaptureRequest(),
+      );
+    });
+
+    expect((await screen.findAllByText("downloadModal.resolverFileConfirmTitle")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Portal2.zip").length).toBeGreaterThan(0);
+    expect(screen.getByText("C:/Downloads")).toBeInTheDocument();
+    expect(invokeMock.mock.calls.some(
+      ([cmd]) => cmd === "resolver_confirm_session_capture",
+    )).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.startDownload" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_confirm_session_capture",
+      { sessionId: "resolver-test", captureId: "capture-file" },
+    ));
+
+    act(() => {
+      emitResolverEvent("resolver-capture-updated", {
+        sessionId: "resolver-test",
+        captures: [{
+          ...directCaptureRequest().capture,
+          state: "staging",
+          receivedBytes: 500,
+        }],
+      });
+    });
+    expect(screen.getByText("50%")).toBeInTheDocument();
+
+    act(() => {
+      emitResolverEvent("resolver-capture-updated", {
+        sessionId: "resolver-test",
+        captures: [{
+          ...directCaptureRequest().capture,
+          state: "imported",
+          receivedBytes: 1000,
+        }],
+      });
+    });
+    expect((await screen.findAllByText("downloadModal.resolverCompleteTitle")).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.resolverDone" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    unmount();
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "close_download_resolver",
+      { sessionId: "resolver-test" },
+    ));
+  });
+
+  it("dismisses a browser capture when confirmation is cancelled", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent(
+        "resolver-capture-confirmation-requested",
+        directCaptureRequest(),
+      );
+    });
+    await screen.findAllByText("downloadModal.resolverFileConfirmTitle");
+
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_dismiss_session_capture",
+      { sessionId: "resolver-test", captureId: "capture-file" },
+    ));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_focus_session",
+      { sessionId: "resolver-test" },
+    ));
+  });
+
+  it("confirms a native download that was already started and paused", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", {
+        ...directCaptureRequest({ state: "staging" }),
+        started: true,
+        paused: true,
+      });
+    });
+
+    expect((await screen.findAllByText("downloadModal.resolverFileConfirmTitle")).length).toBeGreaterThan(0);
+    expect(screen.getByText("downloadModal.resolverPausedBody")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.startDownload" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_confirm_session_capture",
+      { sessionId: "resolver-test", captureId: "capture-file" },
+    ));
+  });
+
+  it("confirms torrent captures before opening file selection", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent(
+        "resolver-capture-confirmation-requested",
+        directCaptureRequest({
+          id: "capture-magnet",
+          url: "magnet:?xt=urn:btih:" + "a".repeat(40),
+          filename: "Portal 2",
+          kind: "magnet",
+          totalBytes: null,
+        }),
+      );
+    });
+
+    expect((await screen.findAllByText("downloadModal.resolverTorrentConfirmTitle")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("game.bin")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.selectFiles" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_confirm_session_capture",
+      { sessionId: "resolver-test", captureId: "capture-magnet" },
+    ));
+
+    act(() => {
+      emitResolverEvent("resolver-torrent-selection-requested", {
+        sessionId: "resolver-test",
+        captureId: "capture-magnet",
+        downloadId: "resolver-torrent",
+        sourceUri: "magnet:?xt=urn:btih:" + "a".repeat(40),
+        title: "Portal 2",
+        fileSize: "6.46 GB",
+        files: [{ name: "game.bin", size: 1000 }],
+        savePath: "C:/Downloads",
+        gameId: null,
+        gameName: "Portal 2",
+        sourceName: "GameIndex Browser",
+        autoExtract: false,
+      });
+    });
+    expect(await screen.findByText("game.bin")).toBeInTheDocument();
+  });
+
+  it("closes its owned browser when the Download modal unmounts", async () => {
+    const { unmount } = await openBrowserResolver();
+    unmount();
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "close_download_resolver",
+      { sessionId: "resolver-test" },
+    ));
   });
 });
 

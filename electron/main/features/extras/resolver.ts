@@ -31,6 +31,7 @@ import {
   groupMultipartCaptures,
   isCapturableUrl,
   isRetryEligible,
+  markCaptureConfirmed,
   normalizeCaptureUrl,
   sanitizeCaptureFilename,
   transitionCapture,
@@ -39,6 +40,7 @@ import {
 } from "./resolverCapture";
 import type {
   ResolverBrowserState,
+  ResolverCaptureConfirmationRequest,
   ResolverCaptureKind,
   ResolverCaptureView,
   ResolverTorrentSelectionRequest,
@@ -63,12 +65,14 @@ interface ResolverOptions {
 interface ResolverSession {
   id: string;
   window: BrowserWindow;
+  ownerWindow: BrowserWindow | null;
   options: ResolverOptions;
   savePath: string;
   tempDir: string;
   captures: Map<string, ResolverCapture>;
   downloads: Map<DownloadItem, string>;
   lastPageUrl: string;
+  lastOwnerCaptureSnapshot: string;
   title: string;
   loading: boolean;
   canGoBack: boolean;
@@ -178,7 +182,52 @@ function browserState(session: ResolverSession): ResolverBrowserState {
 
 function publishState(session: ResolverSession): void {
   if (session.window.isDestroyed()) return;
-  emitTo(session.window, "resolver-state-changed", browserState(session));
+  const state = browserState(session);
+  emitTo(session.window, "resolver-state-changed", state);
+  const snapshot = JSON.stringify(state.captures);
+  if (
+    session.ownerWindow &&
+    !session.ownerWindow.isDestroyed() &&
+    snapshot !== session.lastOwnerCaptureSnapshot
+  ) {
+    session.lastOwnerCaptureSnapshot = snapshot;
+    emitTo(session.ownerWindow, "resolver-capture-updated", {
+      sessionId: session.id,
+      captures: state.captures,
+    });
+  }
+}
+
+function focusOwnerWindow(session: ResolverSession): void {
+  const owner = session.ownerWindow;
+  if (!owner || owner.isDestroyed()) return;
+  if (owner.isMinimized()) owner.restore();
+  owner.show();
+  owner.focus();
+}
+
+function requestCaptureConfirmation(
+  session: ResolverSession,
+  captureId: string,
+  options: { started?: boolean; paused?: boolean } = {},
+): void {
+  const capture = session.captures.get(captureId);
+  if (!capture || capture.confirmed) return;
+  const view = captureView(session, captureId);
+  if (!view) return;
+  const payload: ResolverCaptureConfirmationRequest = {
+    sessionId: session.id,
+    capture: view,
+    savePath: session.savePath,
+    gameName: session.options.gameName,
+    autoExtract: session.options.autoExtract,
+    started: options.started === true,
+    paused: options.paused === true,
+  };
+  focusOwnerWindow(session);
+  if (session.ownerWindow && !session.ownerWindow.isDestroyed()) {
+    emitTo(session.ownerWindow, "resolver-capture-confirmation-requested", payload);
+  }
 }
 
 function putCapture(session: ResolverSession, capture: ResolverCapture): ResolverCapture {
@@ -198,8 +247,13 @@ function putCapture(session: ResolverSession, capture: ResolverCapture): Resolve
   return session.captures.get(next.id) ?? next;
 }
 
-function registerLink(session: ResolverSession, url: string, filename?: string): ResolverCapture | null {
-  if (!isCapturableUrl(url, filename)) return null;
+function registerLink(
+  session: ResolverSession,
+  url: string,
+  filename?: string,
+  assumeDownload = false,
+): ResolverCapture | null {
+  if (!isCapturableUrl(url, filename) && !(assumeDownload && /^https?:/i.test(url))) return null;
   const key = normalizeCaptureUrl(url);
   const existing = Array.from(session.captures.values()).find(
     (capture) => normalizeCaptureUrl(capture.url) === key,
@@ -278,6 +332,18 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
     session.captures.set(failed.id, failed);
     publishState(session);
   });
+
+  if (!capture.confirmed) {
+    let paused = false;
+    try {
+      item.pause();
+      paused = true;
+    } catch {
+      // Some download types cannot pause immediately; confirmation still
+      // gates import, and the tray remains available as a fallback.
+    }
+    requestCaptureConfirmation(session, capture.id, { started: true, paused });
+  }
 }
 
 function capturesForConfirm(session: ResolverSession, captureId: string): ResolverCapture[] {
@@ -292,6 +358,15 @@ function capturesForConfirm(session: ResolverSession, captureId: string): Resolv
 async function confirmCapture(session: ResolverSession, captureId: string): Promise<void> {
   const captures = capturesForConfirm(session, captureId);
   for (const capture of captures) {
+    if (capture.state === "staging" && !capture.confirmed) {
+      const confirmed = markCaptureConfirmed(capture);
+      session.captures.set(confirmed.id, confirmed);
+      publishState(session);
+      for (const [item, downloadId] of session.downloads) {
+        if (downloadId === confirmed.id) item.resume();
+      }
+      continue;
+    }
     if (capture.state === "available" && capture.kind !== "magnet") {
       const staging = transitionCapture(capture, "staging", { now: Date.now() });
       session.captures.set(staging.id, staging);
@@ -397,9 +472,9 @@ function dismissCapture(session: ResolverSession, captureId: string): void {
   publishState(session);
 }
 
-function retryCapture(session: ResolverSession, captureId: string): void {
+function retryCapture(session: ResolverSession, captureId: string): ResolverCapture | null {
   const capture = session.captures.get(captureId);
-  if (!capture || !isRetryEligible(capture)) return;
+  if (!capture || !isRetryEligible(capture)) return null;
   dismissCapture(session, capture.id);
   const fresh = putCapture(session, createCapture({
     id: newId("capture"),
@@ -411,6 +486,7 @@ function retryCapture(session: ResolverSession, captureId: string): void {
     sourcePage: capture.sourcePage,
   }));
   void confirmCapture(session, fresh.id);
+  return fresh;
 }
 
 async function chooseSavePath(session: ResolverSession, requested?: string): Promise<string> {
@@ -438,7 +514,8 @@ function installContextMenu(session: ResolverSession): void {
       {
         label: "Capture in GameIndex",
         click: () => {
-          registerLink(session, params.linkURL, params.linkText || undefined);
+          const capture = registerLink(session, params.linkURL, params.linkText || undefined);
+          if (capture) requestCaptureConfirmation(session, capture.id);
         },
       },
     ];
@@ -449,6 +526,8 @@ function installContextMenu(session: ResolverSession): void {
 async function cleanupSession(session: ResolverSession): Promise<void> {
   sessions.delete(session.id);
   sessionsByWindow.delete(session.window.id);
+  session.downloads.forEach((_captureId, item) => item.cancel());
+  session.downloads.clear();
   await fs.promises.rm(session.tempDir, { recursive: true, force: true }).catch(() => {});
   emit("resolver-session-ended", {
     sessionId: session.id,
@@ -468,7 +547,7 @@ export async function openDownloadResolver(args: {
   savePath: unknown;
   autoExtract: unknown;
   sourceName: unknown;
-}): Promise<ResolverSessionStarted> {
+}, ownerWindow: BrowserWindow | null = null): Promise<ResolverSessionStarted> {
   const url = typeof args.url === "string" ? args.url.trim() : "";
   if (!url) throw new Error("A URL is required to open the browser.");
   let parsed: URL;
@@ -544,12 +623,14 @@ export async function openDownloadResolver(args: {
   const session: ResolverSession = {
     id: sessionId,
     window,
+    ownerWindow,
     options,
     savePath: path.resolve(options.savePath || app.getPath("downloads")),
     tempDir,
     captures: new Map(),
     downloads: new Map(),
     lastPageUrl: url,
+    lastOwnerCaptureSnapshot: "[]",
     title: gameName,
     loading: true,
     canGoBack: false,
@@ -563,11 +644,16 @@ export async function openDownloadResolver(args: {
   window.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^magnet:/i.test(target)) {
       const capture = registerLink(session, target);
-      if (capture) void confirmCapture(session, capture.id);
+      if (capture) requestCaptureConfirmation(session, capture.id);
       return { action: "deny" };
     }
     if (/^https?:/i.test(target)) {
-      void window.webContents.loadURL(target);
+      if (isCapturableUrl(target)) {
+        const capture = registerLink(session, target);
+        if (capture) requestCaptureConfirmation(session, capture.id);
+      } else {
+        void window.webContents.loadURL(target);
+      }
       return { action: "deny" };
     }
     return { action: "deny" };
@@ -575,13 +661,19 @@ export async function openDownloadResolver(args: {
 
   window.webContents.on("will-navigate", (event, target) => {
     if (/^https?:/i.test(target)) {
-      session.lastPageUrl = target;
+      if (isCapturableUrl(target)) {
+        event.preventDefault();
+        const capture = registerLink(session, target);
+        if (capture) requestCaptureConfirmation(session, capture.id);
+      } else {
+        session.lastPageUrl = target;
+      }
       return;
     }
     if (/^magnet:/i.test(target)) {
       event.preventDefault();
       const capture = registerLink(session, target);
-      if (capture) void confirmCapture(session, capture.id);
+      if (capture) requestCaptureConfirmation(session, capture.id);
       return;
     }
     // Blob/data navigations can become native downloads; about:blank is inert.
@@ -653,6 +745,17 @@ export async function setResolverSavePath(
   return chooseSavePath(session, requested);
 }
 
+function captureView(session: ResolverSession, captureId: string): ResolverCaptureView | null {
+  const views = captureViews(session);
+  const direct = views.find((view) => view.id === captureId);
+  if (direct) return direct;
+  const groupId = session.captures.get(captureId)?.groupId;
+  if (!groupId) return null;
+  return views.find(
+    (view) => view.groupId && session.captures.get(view.id)?.groupId === groupId,
+  ) ?? null;
+}
+
 export function registerResolverLink(
   window: BrowserWindow | null,
   url: string,
@@ -661,7 +764,21 @@ export function registerResolverLink(
   const session = sessionForWindow(window);
   if (!session) return null;
   const capture = registerLink(session, url, filename);
-  return capture ? captureViews(session).find((view) => view.id === capture.id) ?? null : null;
+  return capture ? captureView(session, capture.id) : null;
+}
+
+export function requestResolverCapture(
+  window: BrowserWindow | null,
+  url: string,
+  filename?: string,
+  assumeDownload = false,
+): ResolverCaptureView | null {
+  const session = sessionForWindow(window);
+  if (!session) return null;
+  const capture = registerLink(session, url, filename, assumeDownload);
+  if (!capture) return null;
+  requestCaptureConfirmation(session, capture.id);
+  return captureView(session, capture.id);
 }
 
 export async function confirmResolverCapture(
@@ -671,6 +788,38 @@ export async function confirmResolverCapture(
   const session = sessionForWindow(window);
   if (!session) throw new Error("No GameIndex Browser session is open");
   await confirmCapture(session, captureId);
+}
+
+export async function confirmResolverSessionCapture(
+  sessionId: string,
+  captureId: string,
+): Promise<void> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("The GameIndex Browser session is no longer open");
+  await confirmCapture(session, captureId);
+}
+
+export function dismissResolverSessionCapture(sessionId: string, captureId: string): void {
+  const session = sessions.get(sessionId);
+  if (session) dismissCapture(session, captureId);
+}
+
+export function retryResolverSessionCapture(
+  sessionId: string,
+  captureId: string,
+): ResolverCaptureView | null {
+  const session = sessions.get(sessionId);
+  if (!session) return null;
+  const fresh = retryCapture(session, captureId);
+  return fresh ? captureView(session, fresh.id) : null;
+}
+
+export function focusResolverSession(sessionId: string): void {
+  const session = sessions.get(sessionId);
+  if (!session || session.window.isDestroyed()) return;
+  if (session.window.isMinimized()) session.window.restore();
+  session.window.show();
+  session.window.focus();
 }
 
 export function dismissResolverCapture(window: BrowserWindow | null, captureId: string): void {

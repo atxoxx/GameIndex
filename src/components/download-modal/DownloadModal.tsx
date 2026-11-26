@@ -15,6 +15,7 @@
 //   `starting`  → torrent_add in flight
 //   `error`     → unrecoverable error (e.g. save path selection
 //                 cancelled, torrent_add rejected)
+//   `resolver_capture` → confirm/progress for a GameIndex Browser download
 //
 // The view is composed from small units under `./download-modal`
 // (header, toolbar, results pane, detail inspector, compare tray,
@@ -67,7 +68,12 @@ import { downloadFolderFor, sanitizeFileName } from "./pathUtils";
 import { useRowCacheChecks } from "./useRowCacheChecks";
 import { cacheCapableProvider } from "./cacheCheck";
 import type { DownloadSearchResult, SearchProgressEvent } from "../../types/plugins";
-import type { ResolverTorrentSelectionRequest } from "../../../shared/resolver";
+import type {
+  ResolverCaptureConfirmationRequest,
+  ResolverCaptureListUpdate,
+  ResolverCaptureView,
+  ResolverTorrentSelectionRequest,
+} from "../../../shared/resolver";
 import { OwnershipBanner } from "./OwnershipBanner";
 import { ConfidenceWarning } from "./ConfidenceWarning";
 import { DownloadHeader } from "./DownloadHeader";
@@ -80,6 +86,7 @@ import { CompareTray } from "./CompareTray";
 import { CompareDrawer } from "./CompareDrawer";
 import { QueuePreview } from "./QueuePreview";
 import { FileSelection } from "./FileSelection";
+import { ResolverCapturePanel } from "./ResolverCapturePanel";
 import {
   CheckingState,
   ErrorState,
@@ -228,6 +235,7 @@ export default function DownloadModal({
   const [useDebrid, setUseDebrid] = useState(false);
   const [tempTorrentId, setTempTorrentId] = useState<string | null>(null);
   const [browserTorrentId, setBrowserTorrentId] = useState<string | null>(null);
+  const [browserTorrentMatch, setBrowserTorrentMatch] = useState<DisplayMatch | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
   const [fetchedFiles, setFetchedFiles] = useState<{ name: string; size: number }[] | null>(null);
   const [fetchMode, setFetchMode] = useState<"debrid" | "p2p" | null>(null);
@@ -254,6 +262,17 @@ export default function DownloadModal({
     status: "opening" | "capturing" | "done" | "error";
     partsCaptured: number;
   } | null>(null);
+  const [resolverCapture, setResolverCapture] = useState<{
+    request: ResolverCaptureConfirmationRequest;
+    capture: ResolverCaptureView;
+  } | null>(null);
+  const [resolverCaptureBusy, setResolverCaptureBusy] = useState(false);
+  const [resolverCaptureError, setResolverCaptureError] = useState<string | null>(null);
+  const resolverSessionIdRef = useRef<string | null>(null);
+  const resolverCaptureRef = useRef(resolverCapture);
+  const resolverCaptureBusyRef = useRef(false);
+  resolverSessionIdRef.current = resolverSession?.sessionId ?? null;
+  resolverCaptureRef.current = resolverCapture;
   const [needsBrowserHint, setNeedsBrowserHint] = useState(false);
 
   // Composite filter object shared by the toolbar + presets.
@@ -510,8 +529,10 @@ export default function DownloadModal({
   }, [filteredMatches, reliabilityFor, gameHints.releaseYear]);
 
   const selectedMatch = useMemo(
-    () => matches.find((m) => m.id === selectedId) ?? null,
-    [matches, selectedId],
+    () =>
+      matches.find((m) => m.id === selectedId) ??
+      (browserTorrentMatch?.id === selectedId ? browserTorrentMatch : null),
+    [matches, selectedId, browserTorrentMatch],
   );
 
   useEffect(() => {
@@ -838,12 +859,24 @@ export default function DownloadModal({
     setTempTorrentId(null);
     setFetchedFiles(null);
     setFetchMode(null);
+    setBrowserTorrentId(null);
+    setBrowserTorrentMatch(null);
     setStep("results");
   }, []);
 
   const handleCloseAttempt = useCallback(() => {
-    if (batchRunning) return;
+    if (batchRunning || resolverCaptureBusy) return;
     if (step === "starting") {
+      setConfirmCancelOpen(true);
+      return;
+    }
+    if (
+      step === "resolver_capture" &&
+      resolverCapture &&
+      (resolverCapture.capture.state === "staging" ||
+        resolverCapture.capture.state === "importing") &&
+      !resolverCapture.request.started
+    ) {
       setConfirmCancelOpen(true);
       return;
     }
@@ -852,7 +885,7 @@ export default function DownloadModal({
       return;
     }
     onClose();
-  }, [batchRunning, step, onClose, cancelFileListing]);
+  }, [batchRunning, resolverCaptureBusy, step, resolverCapture, onClose, cancelFileListing]);
 
   const handleConfirmCancel = useCallback(() => {
     setConfirmCancelOpen(false);
@@ -942,14 +975,15 @@ export default function DownloadModal({
 
   useEffect(() => {
     let disposed = false;
+    const pendingUnlisteners: Array<Promise<() => void>> = [];
 
-    const unlistenIntercepted = listen<{
+    pendingUnlisteners.push(listen<{
       sessionId: string;
       filename?: string;
       partIndex?: number;
       partsCaptured?: number;
     }>("download-intercepted", (event) => {
-      if (disposed) return;
+      if (disposed || event.payload.sessionId !== resolverSessionIdRef.current) return;
       const p = event.payload;
       setResolverSession((prev) => {
         if (!prev || prev.sessionId !== p.sessionId) return prev;
@@ -962,39 +996,37 @@ export default function DownloadModal({
       if (p.filename) {
         showToast(t("downloadModal.resolverCaptured", { filename: p.filename }), "success");
       }
-    });
+    }));
 
-    const unlistenEnded = listen<{
-      sessionId: string;
-      partsCaptured?: number;
-      cancelled?: boolean;
-    }>("resolver-session-ended", (event) => {
-      if (disposed) return;
-      const p = event.payload;
-      setResolverSession((prev) => {
-        if (!prev || prev.sessionId !== p.sessionId) return prev;
-        return null;
-      });
-      if (p.cancelled && (p.partsCaptured ?? 0) === 0) {
-        showToast(t("downloadModal.resolverNoCapture"), "info");
-      }
-    });
+    pendingUnlisteners.push(listen<ResolverCaptureConfirmationRequest>(
+      "resolver-capture-confirmation-requested",
+      (event) => {
+        if (disposed || event.payload.sessionId !== resolverSessionIdRef.current) return;
+        setResolverCapture({ request: event.payload, capture: event.payload.capture });
+        setResolverCaptureError(null);
+        setResolverSession((prev) => prev ? { ...prev, status: "capturing" } : prev);
+        setStep("resolver_capture");
+      },
+    ));
 
-    return () => {
-      disposed = true;
-      void unlistenIntercepted.then((fn) => fn());
-      void unlistenEnded.then((fn) => fn());
-    };
-  }, [t, showToast]);
+    pendingUnlisteners.push(listen<ResolverCaptureListUpdate>(
+      "resolver-capture-updated",
+      (event) => {
+        if (disposed || event.payload.sessionId !== resolverSessionIdRef.current) return;
+        setResolverCapture((prev) => {
+          if (!prev || prev.request.sessionId !== event.payload.sessionId) return prev;
+          const capture = event.payload.captures.find(
+            (candidate) => candidate.id === prev.capture.id,
+          );
+          return capture ? { ...prev, capture } : prev;
+        });
+      },
+    ));
 
-  useEffect(() => {
-    if (!resolverSession) return;
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
-    void listen<ResolverTorrentSelectionRequest>(
+    pendingUnlisteners.push(listen<ResolverTorrentSelectionRequest>(
       "resolver-torrent-selection-requested",
       (event) => {
-        if (disposed || event.payload.sessionId !== resolverSession.sessionId) return;
+        if (disposed || event.payload.sessionId !== resolverSessionIdRef.current) return;
         const payload = event.payload;
         const id = `resolver:${payload.captureId}`;
         const sourceUri = payload.sourceUri;
@@ -1025,6 +1057,7 @@ export default function DownloadModal({
           match,
           ...previous.filter((candidate) => candidate.id !== id),
         ]);
+        setBrowserTorrentMatch(match);
         setBrowserTorrentId(id);
         setSelectedId(id);
         setSelectedMirrorIndex(0);
@@ -1037,18 +1070,39 @@ export default function DownloadModal({
         setFetchedFiles(payload.files);
         setSelectedFiles(new Set(payload.files.map((_, index) => index)));
         setFetchMode("p2p");
+        setResolverCapture(null);
+        setResolverCaptureError(null);
         setError(null);
         setStep("file_selection");
       },
-    ).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    });
+    ));
+
+    pendingUnlisteners.push(listen<{
+      sessionId: string;
+      partsCaptured?: number;
+      cancelled?: boolean;
+    }>("resolver-session-ended", (event) => {
+      if (disposed || event.payload.sessionId !== resolverSessionIdRef.current) return;
+      const p = event.payload;
+      setResolverSession(null);
+      setResolverCapture((prev) => {
+        if (prev?.request.sessionId === p.sessionId) {
+          setStep((current) => current === "resolver_capture" ? "results" : current);
+        }
+        return null;
+      });
+      if (p.cancelled && (p.partsCaptured ?? 0) === 0) {
+        showToast(t("downloadModal.resolverNoCapture"), "info");
+      }
+    }));
+
     return () => {
       disposed = true;
-      unlisten?.();
+      void Promise.all(pendingUnlisteners).then((stops) => {
+        stops.forEach((stop) => stop());
+      });
     };
-  }, [resolverSession]);
+  }, [t, showToast]);
 
   const handleCloseResolver = useCallback(async () => {
     if (!resolverSession) return;
@@ -1059,6 +1113,102 @@ export default function DownloadModal({
       console.error("[DownloadModal] close resolver failed:", err);
     }
   }, [resolverSession]);
+
+  useEffect(() => {
+    return () => {
+      const sessionId = resolverSessionIdRef.current;
+      if (!sessionId) return;
+      void invoke("close_download_resolver", { sessionId }).catch((err) => {
+        console.error("[DownloadModal] close owned resolver failed:", err);
+      });
+    };
+  }, []);
+
+  const handleResolverCancel = useCallback(async () => {
+    const pending = resolverCaptureRef.current;
+    if (!pending || resolverCaptureBusyRef.current) return;
+    resolverCaptureBusyRef.current = true;
+    setResolverCaptureBusy(true);
+    try {
+      await invoke("resolver_dismiss_session_capture", {
+        sessionId: pending.request.sessionId,
+        captureId: pending.capture.id,
+      });
+      if (resolverCaptureRef.current?.capture.id !== pending.capture.id) return;
+      setResolverCapture(null);
+      setResolverCaptureError(null);
+      setStep("results");
+      await invoke("resolver_focus_session", { sessionId: pending.request.sessionId });
+    } catch (err) {
+      if (resolverCaptureRef.current?.capture.id === pending.capture.id) {
+        setResolverCaptureError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      resolverCaptureBusyRef.current = false;
+      setResolverCaptureBusy(false);
+    }
+  }, []);
+
+  const handleResolverConfirm = useCallback(async () => {
+    const pending = resolverCaptureRef.current;
+    if (!pending || resolverCaptureBusyRef.current) return;
+    resolverCaptureBusyRef.current = true;
+    setResolverCaptureBusy(true);
+    setResolverCaptureError(null);
+    try {
+      await invoke("resolver_confirm_session_capture", {
+        sessionId: pending.request.sessionId,
+        captureId: pending.capture.id,
+      });
+      setResolverCapture((prev) => prev?.capture.id === pending.capture.id
+        ? { ...prev, request: { ...prev.request, paused: false, started: false } }
+        : prev);
+    } catch (err) {
+      if (resolverCaptureRef.current?.capture.id === pending.capture.id) {
+        setResolverCaptureError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      resolverCaptureBusyRef.current = false;
+      setResolverCaptureBusy(false);
+    }
+  }, []);
+
+  const handleResolverRetry = useCallback(async () => {
+    const pending = resolverCaptureRef.current;
+    if (!pending || resolverCaptureBusyRef.current) return;
+    resolverCaptureBusyRef.current = true;
+    setResolverCaptureBusy(true);
+    setResolverCaptureError(null);
+    try {
+      const capture = await invoke<ResolverCaptureView | null>(
+        "resolver_retry_session_capture",
+        { sessionId: pending.request.sessionId, captureId: pending.capture.id },
+      );
+      if (capture && resolverCaptureRef.current?.capture.id === pending.capture.id) {
+        setResolverCapture({
+          request: { ...pending.request, capture, paused: false, started: false },
+          capture,
+        });
+      }
+    } catch (err) {
+      if (resolverCaptureRef.current?.capture.id === pending.capture.id) {
+        setResolverCaptureError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      resolverCaptureBusyRef.current = false;
+      setResolverCaptureBusy(false);
+    }
+  }, []);
+
+  const handleBackToResolver = useCallback(async () => {
+    const sessionId = resolverSessionIdRef.current;
+    if (!sessionId) return;
+    try {
+      await invoke("resolver_focus_session", { sessionId });
+    } catch (err) {
+      console.error("[DownloadModal] focus resolver failed:", err);
+    }
+  }, []);
 
   const handleStart = useCallback(async () => {
     if (step === "starting" || step === "fetching_metadata") return;
@@ -1534,10 +1684,23 @@ export default function DownloadModal({
         return { label: t("downloadModal.stepPreparing"), tone: "accent" as const };
       case "file_selection":
         return { label: t("downloadModal.stepSelectFiles"), tone: "accent" as const };
+      case "resolver_capture":
+        return resolverCapture?.capture.state === "imported"
+          ? { label: t("downloadModal.resolverCompleteTitle"), tone: "success" as const }
+          : resolverCapture?.capture.state === "failed"
+            ? { label: t("downloadModal.resolverFailedTitle"), tone: "danger" as const }
+            : (resolverCapture?.capture.state === "staging" &&
+                !resolverCapture?.request.started) ||
+                resolverCapture?.capture.state === "importing"
+              ? { label: t("downloadModal.resolverDownloadingTitle"), tone: "accent" as const }
+              : resolverCapture?.capture.kind === "magnet" ||
+                  resolverCapture?.capture.kind === "torrent"
+                ? { label: t("downloadModal.resolverTorrentConfirmTitle"), tone: "accent" as const }
+                : { label: t("downloadModal.resolverFileConfirmTitle"), tone: "accent" as const };
       case "error":
         return { label: t("downloadModal.stepError"), tone: "danger" as const };
     }
-  }, [step, t]);
+  }, [step, resolverCapture, t]);
 
   const showResultsUI = step === "results" || step === "starting";
   const filesFetching = step === "fetching_metadata";
@@ -1730,13 +1893,23 @@ export default function DownloadModal({
           />
 
           <div className="dl-modal-body">
-            <OwnershipBanner ownership={ownership} step={step} />
+            {step !== "resolver_capture" && (
+              <OwnershipBanner ownership={ownership} step={step} />
+            )}
 
             {showResultsUI && <ConfidenceWarning matches={matches} gameName={gameName} />}
 
             {step === "checking" && <CheckingState searchProgress={searchProgress} />}
 
             {step === "error" && <ErrorState error={error} onRetry={() => runSearch()} />}
+
+            {step === "resolver_capture" && resolverCapture && (
+              <ResolverCapturePanel
+                request={resolverCapture.request}
+                capture={resolverCapture.capture}
+                commandError={resolverCaptureError}
+              />
+            )}
 
             {showResultsUI && (
               <>
@@ -1934,7 +2107,11 @@ export default function DownloadModal({
           {/* Modal Footer */}
           <div className="dl-modal-footer">
             <div className="dl-modal-footer-info">
-              {batchRunning && batchProgress ? (
+              {step === "resolver_capture" && resolverCapture ? (
+                <span className="dl-footer-count-text" title={resolverCapture.capture.filename}>
+                  {resolverCapture.capture.filename}
+                </span>
+              ) : batchRunning && batchProgress ? (
                 <span className="dl-footer-count-text">
                   {t("downloadModal.batchStarting", {
                     current: batchProgress.current,
@@ -1981,6 +2158,55 @@ export default function DownloadModal({
             </div>
 
             <div className="dl-modal-footer-actions">
+              {step === "resolver_capture" && resolverCapture ? (() => {
+                const capture = resolverCapture.capture;
+                const active =
+                  (capture.state === "staging" || capture.state === "importing") &&
+                  !resolverCapture.request.started;
+                const imported = capture.state === "imported";
+                const failed = capture.state === "failed";
+                const isTorrent = capture.kind === "magnet" || capture.kind === "torrent";
+                return (
+                  <>
+                    <Button variant="ghost" onClick={handleBackToResolver} disabled={resolverCaptureBusy}>
+                      {t("downloadModal.resolverBackToWebsite")}
+                    </Button>
+                    {imported ? (
+                      <Button variant="primary" onClick={onClose}>
+                        {t("downloadModal.resolverDone")}
+                      </Button>
+                    ) : failed ? (
+                      <Button
+                        variant="primary"
+                        onClick={handleResolverRetry}
+                        isLoading={resolverCaptureBusy}
+                      >
+                        {t("downloadModal.tryAgain")}
+                      </Button>
+                    ) : active ? null : (
+                      <>
+                        <Button
+                          variant="ghost"
+                          onClick={handleResolverCancel}
+                          disabled={resolverCaptureBusy}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                        <Button
+                          variant="primary"
+                          onClick={handleResolverConfirm}
+                          isLoading={resolverCaptureBusy}
+                        >
+                          {isTorrent
+                            ? t("downloadModal.selectFiles")
+                            : t("downloadModal.startDownload")}
+                        </Button>
+                      </>
+                    )}
+                  </>
+                );
+              })() : (
+                <>
               {resolverSession && (
                 <Button
                   variant="secondary"
@@ -2064,6 +2290,8 @@ export default function DownloadModal({
                       })()}
                     </Button>
                   )}
+                </>
+              )}
                 </>
               )}
             </div>

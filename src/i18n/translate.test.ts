@@ -18,6 +18,13 @@ describe("translate", () => {
     ).toBe("3 Screenshot(s)");
   });
 
+  it("uses GameIndex branding on store game pages in every locale", async () => {
+    for (const locale of ["en", "fr", "es", "de", "ru", "zh-CN"]) {
+      await ensureLocaleLoaded(locale);
+      expect(translate("gamePage.store", locale)).toContain("GameIndex");
+    }
+  });
+
   it("still interpolates non-suffix variables in a translated string", () => {
     expect(translate("sidebar.markedCount", "de", {
       count: 2,

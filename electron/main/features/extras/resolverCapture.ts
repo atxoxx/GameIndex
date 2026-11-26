@@ -576,6 +576,18 @@ export function isRetryEligible(capture: ResolverCapture): boolean {
   return capture.state === "failed" && capture.retryAvailable && isReplayableScheme(scheme);
 }
 
+/** Confirm an already-staging native download without changing its state. */
+export function markCaptureConfirmed(
+  capture: ResolverCapture,
+  now = Date.now(),
+): ResolverCapture {
+  if (capture.state !== "staging") {
+    throw new Error("Only staging captures can be confirmed in place");
+  }
+  if (capture.confirmed) return capture;
+  return { ...capture, confirmed: true, updatedAt: now };
+}
+
 /**
  * Apply an allowed lifecycle transition. Confirmation-driven transitions set
  * `confirmed`; invalid or unsafe transitions throw instead of silently lying

@@ -94,6 +94,65 @@ describe("GameIndex Browser preload UI", () => {
     });
   });
 
+  it("hands a recognized site download click to GameIndex instead of navigating", async () => {
+    await loadUi();
+    const link = document.createElement("a");
+    link.href = "https://example.com/download?id=123";
+    link.download = "Game.zip";
+    link.textContent = "Download Game";
+    document.body.append(link);
+    const siteClick = vi.fn();
+    link.addEventListener("click", siteClick);
+    const event = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(siteClick).not.toHaveBeenCalled();
+    expect(h.invoke).toHaveBeenCalledWith("gi:invoke", {
+      cmd: "resolver_request_capture",
+      args: {
+        url: "https://example.com/download?id=123",
+        filename: "Game.zip",
+        assumeDownload: true,
+      },
+    });
+  });
+
+  it("leaves ordinary links and modified clicks alone", async () => {
+    await loadUi();
+    const link = document.createElement("a");
+    link.href = "https://example.com/next-page";
+    document.body.append(link);
+    const ordinary = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(ordinary);
+    expect(ordinary.defaultPrevented).toBe(false);
+
+    const download = document.createElement("a");
+    download.href = "https://example.com/Game.zip";
+    document.body.append(download);
+    const modified = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      ctrlKey: true,
+    });
+    download.dispatchEvent(modified);
+    expect(modified.defaultPrevented).toBe(false);
+
+    const blob = document.createElement("a");
+    blob.href = "blob:https://example.com/download-id";
+    blob.download = "Game.zip";
+    document.body.append(blob);
+    const blobClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    blob.dispatchEvent(blobClick);
+    expect(blobClick.defaultPrevented).toBe(false);
+  });
+
   it("navigates from the address bar and opens the folder picker", async () => {
     const shadow = await loadUi();
     const address = shadow.querySelector<HTMLInputElement>(".address input")!;

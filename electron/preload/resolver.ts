@@ -283,7 +283,33 @@ function mount(): void {
     childList: true,
     subtree: true,
   });
+  const onDownloadClick = (event: MouseEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const link = event.composedPath().find(
+      (node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement,
+    );
+    const url = link ? downloadableLinkUrl(link) : null;
+    if (!link || !url) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void invoke("resolver_request_capture", {
+      url,
+      filename: link.download || link.textContent?.trim() || undefined,
+      assumeDownload: link.hasAttribute("download"),
+    });
+  };
+  document.addEventListener("click", onDownloadClick, true);
   window.addEventListener("pagehide", () => {
+    document.removeEventListener("click", onDownloadClick, true);
     observer.disconnect();
     root.remove();
   }, { once: true });
@@ -298,27 +324,32 @@ async function refresh(): Promise<void> {
 }
 
 const seenLinks = new Set<string>();
+function downloadableLinkUrl(link: HTMLAnchorElement): string | null {
+  try {
+    const url = new URL(link.href, location.href).href;
+    if (!/^(?:https?|magnet):/i.test(url)) return null;
+    const downloadable =
+      link.hasAttribute("download") ||
+      /^magnet:/i.test(url) ||
+      /\.(?:torrent|zip|rar|7z|iso|exe|msi|bin|tar|gz|xz|zst|tgz|apk|nsp|nsz|xci|cia|rvz|chd|cso|wbfs|wad|img)(?:[?#]|$)/i.test(
+        url,
+      );
+    return downloadable ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 function scanLinks(): void {
   const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"));
   for (const link of links.slice(0, 300)) {
-    try {
-      const url = new URL(link.href, location.href).href;
-      if (seenLinks.has(url)) continue;
-      const downloadable =
-        link.hasAttribute("download") ||
-        /^magnet:/i.test(url) ||
-        /\.(?:torrent|zip|rar|7z|iso|exe|msi|bin|tar|gz|xz|zst|tgz|apk|nsp|nsz|xci|cia|rvz|chd|cso|wbfs|wad|img)(?:[?#]|$)/i.test(
-          url,
-        );
-      if (!downloadable) continue;
-      seenLinks.add(url);
-      void invoke("resolver_register_link", {
-        url,
-        filename: link.download || link.textContent?.trim() || undefined,
-      });
-    } catch {
-      /* malformed anchor */
-    }
+    const url = downloadableLinkUrl(link);
+    if (!url || seenLinks.has(url)) continue;
+    seenLinks.add(url);
+    void invoke("resolver_register_link", {
+      url,
+      filename: link.download || link.textContent?.trim() || undefined,
+    });
   }
 }
 
