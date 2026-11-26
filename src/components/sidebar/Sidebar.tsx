@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -115,6 +115,7 @@ export default function Sidebar() {
   // action, selection and running-state reads use their narrow surfaces so
   // those updates do not subscribe the sidebar to the wide context value.
   const { games } = useGames();
+  const deferredGames = useDeferredValue(games);
   const selectedGameId = useSelectedGameId();
   const runningGameIds = useRunningIds();
   const {
@@ -250,6 +251,17 @@ export default function Sidebar() {
   const [scannedExes, setScannedExes] = useState<ExeInfo[]>([]);
   const [importRootPath, setImportRootPath] = useState<string>("");
   const [randomPickedGameId, setRandomPickedGameId] = useState<string | null>(null);
+  const randomHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (randomHighlightTimerRef.current !== null) {
+        clearTimeout(randomHighlightTimerRef.current);
+        randomHighlightTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   const filterBtnRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -343,11 +355,15 @@ export default function Sidebar() {
   }, []);
 
   // ── Derived lists for rendering ──────────────────────────────────
+  const processedGamesById = useMemo(
+    () => new Map(processedFilteredGames.map((game) => [game.id, game])),
+    [processedFilteredGames],
+  );
   const pinnedGames = useMemo(() => {
     return Array.from(pinnedIds)
-      .map((id) => processedFilteredGames.find((g) => g.id === id))
+      .map((id) => processedGamesById.get(id))
       .filter((g): g is Game => !!g);
-  }, [pinnedIds, processedFilteredGames]);
+  }, [pinnedIds, processedGamesById]);
 
   const filteredNonPinned = useMemo(() => {
     if (pinnedIds.size === 0) return processedFilteredGames;
@@ -723,7 +739,11 @@ export default function Sidebar() {
 
     showToast(t("sidebar.randomGameRolled", { name: gameDisplayName(chosen) }), "success");
 
-    setTimeout(() => {
+    if (randomHighlightTimerRef.current !== null) {
+      clearTimeout(randomHighlightTimerRef.current);
+    }
+    randomHighlightTimerRef.current = setTimeout(() => {
+      randomHighlightTimerRef.current = null;
       setRandomPickedGameId((cur) => (cur === chosen.id ? null : cur));
     }, 2800);
   }, [
@@ -743,8 +763,8 @@ export default function Sidebar() {
 
   // ── Overall Library Stats ─────────────────────────────────────────
   const sidebarStats = useMemo(
-    () => computeSidebarStats(games, pinnedIds),
-    [games, pinnedIds]
+    () => computeSidebarStats(deferredGames, pinnedIds),
+    [deferredGames, pinnedIds]
   );
 
   useLayoutEffect(() => {

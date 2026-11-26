@@ -482,8 +482,9 @@ async function pass(): Promise<void> {
   }
 
   // One manifest inventory per pass: it costs a registry probe plus a readdir
-  // per Steam library, so both collectors share it.
-  const steamPaths = await steamManifestPaths();
+  // per Steam library, so both Steam collectors share it. Epic-only libraries
+  // (and libraries with no watcher targets) must not pay that Steam probe.
+  const steamPaths = steamTargets.size > 0 ? await steamManifestPaths() : null;
 
   const [steam, epic] = await Promise.all([
     collectSteam(steamTargets, steamPaths),

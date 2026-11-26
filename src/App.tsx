@@ -25,6 +25,7 @@ import { GamepadProvider } from "./hooks/GamepadProvider";
 import { LandingRedirect } from "./components/LandingRedirect";
 import AppContextMenu from "./components/AppContextMenu";
 import PageLayoutBridge from "./components/PageLayoutBridge";
+import RoutePreloadBridge from "./components/RoutePreloadBridge";
 import PageLoadingFallback from "./components/PageLoadingFallback";
 import PerfGuard from "./components/PerfGuard";
 import { scheduleIdleRoutePreloading } from "./utils/routePreload";
@@ -158,6 +159,7 @@ function AppShell() {
 
   return (
     <GamepadProvider enabled={isBigScreen && runningGameIds.length === 0}>
+      <RoutePreloadBridge />
       <PageLayoutBridge />
       <ResizeHandlesGate />
       {!isBigScreen && <AppContextMenu />}

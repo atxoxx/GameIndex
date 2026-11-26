@@ -25,6 +25,7 @@ interface RomTableViewProps {
 }
 
 const ROM_WINDOW_THRESHOLD = 60;
+const getRomKey = (game: Game) => game.id;
 
 const ICON = {
   viewBox: "0 0 24 24",
@@ -63,7 +64,7 @@ function EmulatorRomTableViewBase({
   const runningSet = useMemo(() => new Set(runningGameIds), [runningGameIds]);
   const collection = useVirtualCollection({
     items: games,
-    getItemKey: (game) => game.id,
+    getItemKey: getRomKey,
     estimateHeight: 58,
     threshold: ROM_WINDOW_THRESHOLD,
     overscan: 3,

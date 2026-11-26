@@ -45,6 +45,20 @@ function entryFiles(namespace: string): string[] {
   }
 }
 
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 beforeEach(() => {
   vi.resetModules();
   cache = null;
@@ -221,6 +235,102 @@ describe("metadata cache", () => {
     expect(entryFiles("price")).toHaveLength(1);
     const restarted = await loadCache();
     expect(restarted.cacheGet("price", "portal", 60_000)).toEqual({ price: 3 });
+  });
+
+  it("shares one promise for concurrent misses and caches the result", async () => {
+    const mod = await loadCache();
+    const pending = deferred<{ players: number }>();
+    const loader = vi.fn(() => pending.promise);
+
+    const first = mod.cached("steam", "players:730", 60_000, loader);
+    const second = mod.cached("steam", "players:730", 60_000, loader);
+
+    expect(first).toBe(second);
+    await Promise.resolve();
+    expect(loader).toHaveBeenCalledOnce();
+
+    pending.resolve({ players: 123 });
+    await expect(first).resolves.toEqual({ players: 123 });
+    await expect(second).resolves.toEqual({ players: 123 });
+    await expect(mod.cached("steam", "players:730", 60_000, loader)).resolves.toEqual({
+      players: 123,
+    });
+    expect(loader).toHaveBeenCalledOnce();
+  });
+
+  it("keeps concurrent flights distinct by namespace, key and TTL", async () => {
+    const mod = await loadCache();
+    const flights = [
+      deferred<string>(),
+      deferred<string>(),
+      deferred<string>(),
+      deferred<string>(),
+    ];
+    const loaders = flights.map((flight) => vi.fn(() => flight.promise));
+
+    const first = mod.cached("steam", "same", 60_000, loaders[0]);
+    const second = mod.cached("steam", "same", 120_000, loaders[1]);
+    const third = mod.cached("igdb", "same", 60_000, loaders[2]);
+    const fourth = mod.cached("steam", "other", 60_000, loaders[3]);
+    await Promise.resolve();
+
+    expect(loaders.every((loader) => loader.mock.calls.length === 1)).toBe(true);
+    flights.forEach((flight, index) => flight.resolve(`value-${index}`));
+    await expect(Promise.all([first, second, third, fourth])).resolves.toEqual([
+      "value-0",
+      "value-1",
+      "value-2",
+      "value-3",
+    ]);
+  });
+
+  it("rejects every waiter and clears a failed flight so it can retry", async () => {
+    const mod = await loadCache();
+    const pending = deferred<string>();
+    const failure = new Error("provider unavailable");
+    const loader = vi
+      .fn<() => Promise<string>>()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce("retried");
+
+    const first = mod.cached("steam", "players:730", 60_000, loader);
+    const second = mod.cached("steam", "players:730", 60_000, loader);
+    const settled = Promise.allSettled([first, second]);
+    pending.reject(failure);
+
+    await expect(settled).resolves.toEqual([
+      { status: "rejected", reason: failure },
+      { status: "rejected", reason: failure },
+    ]);
+    expect(mod.cacheGet("steam", "players:730", 60_000)).toBeUndefined();
+    await expect(mod.cached("steam", "players:730", 60_000, loader)).resolves.toBe("retried");
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a fresh flight after invalidation and does not re-cache the stale result", async () => {
+    const mod = await loadCache();
+    const stale = deferred<string>();
+    const fresh = deferred<string>();
+    const staleLoader = vi.fn(() => stale.promise);
+    const freshLoader = vi.fn(() => fresh.promise);
+
+    const first = mod.cached("ports", "cover:hades", 60_000, staleLoader);
+    await Promise.resolve();
+    expect(staleLoader).toHaveBeenCalledOnce();
+
+    mod.cacheDelete("ports", "cover:hades");
+    const second = mod.cached("ports", "cover:hades", 60_000, freshLoader);
+    expect(second).not.toBe(first);
+    await Promise.resolve();
+    expect(freshLoader).toHaveBeenCalledOnce();
+
+    stale.resolve("stale");
+    await expect(first).resolves.toBe("stale");
+    expect(mod.cacheGet("ports", "cover:hades", 60_000)).toBeUndefined();
+
+    fresh.resolve("fresh");
+    await expect(second).resolves.toBe("fresh");
+    expect(mod.cacheGet("ports", "cover:hades", 60_000)).toBe("fresh");
   });
 
   it("keeps keys distinct when a naive URI encoding would collide", async () => {

@@ -691,6 +691,42 @@ describe("GameIndex Browser capture", () => {
     expect(getResolverState(window)?.captures).toEqual([]);
   });
 
+  it("removes the persistent-session listener and ignores stale sessions on reopen", async () => {
+    await open();
+    const first = latestWindow();
+    const staleListener = browserSession().listeners("will-download")[0] as (
+      event: unknown,
+      item: FakeDownloadItem,
+    ) => void;
+    const staleItem = new FakeDownloadItem(
+      "https://example.com/files/Stale.zip",
+      "Stale.zip",
+    );
+
+    first.close();
+
+    expect(browserSession().listenerCount("will-download")).toBe(0);
+    staleListener({}, staleItem);
+    expect(staleItem.pause).not.toHaveBeenCalled();
+    expect(getResolverState(first)).toBeNull();
+
+    await open();
+    const second = latestWindow();
+    expect(second).not.toBe(first);
+    expect(browserSession().listenerCount("will-download")).toBe(1);
+
+    staleListener({}, staleItem);
+    expect(staleItem.pause).not.toHaveBeenCalled();
+
+    const currentItem = new FakeDownloadItem(
+      "https://example.com/files/Current.zip",
+      "Current.zip",
+    );
+    second.webContents.session.emit("will-download", {}, currentItem);
+    expect(currentItem.pause).toHaveBeenCalledOnce();
+    expect(getResolverState(second)?.captures).toHaveLength(1);
+  });
+
   it("cleans staging files when the browser closes", async () => {
     await open();
     const window = latestWindow();

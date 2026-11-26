@@ -88,6 +88,8 @@ interface NamespaceState {
 const memory = new Map<string, MemoryEntry>();
 let memoryTotalBytes = 0;
 const states = new Map<string, NamespaceState>();
+/** Miss loaders keyed by namespace/key/TTL; settled entries never remain here. */
+const inFlight = new Map<string, Promise<unknown>>();
 
 /**
  * Incremented by `flushCacheSync`. An async flush that saw an older epoch
@@ -367,17 +369,39 @@ export function cacheSet(namespace: string, key: string, value: unknown): void {
 }
 
 /** Read-through cache. A provider miss (`null`) is cached like any value. */
-export async function cached<T>(
+export function cached<T>(
   namespace: string,
   key: string,
   ttlMs: number,
   loader: () => Promise<T>,
 ): Promise<T> {
   const hit = cacheGet<T>(namespace, key, ttlMs);
-  if (hit !== undefined) return hit;
-  const value = await loader();
-  cacheSet(namespace, key, value);
-  return value;
+  if (hit !== undefined) return Promise.resolve(hit);
+
+  // JSON tuple encoding keeps namespace/key separators and the TTL distinct.
+  const flightKey = JSON.stringify([namespace, key, ttlMs]);
+  const existing = inFlight.get(flightKey);
+  if (existing) return existing as Promise<T>;
+  const generation = stateFor(namespace).generation.get(key) ?? 0;
+
+  const flight: Promise<T> = Promise.resolve()
+    .then(loader)
+    .then((value) => {
+      // A forced refresh may invalidate this request while it is in flight.
+      // Return its result to existing waiters, but never let it re-cache the
+      // stale value over the newer generation.
+      if ((stateFor(namespace).generation.get(key) ?? 0) === generation) {
+        cacheSet(namespace, key, value);
+      }
+      return value;
+    })
+    .finally(() => {
+      // A rejected loader must remain retryable, and an older flight must not
+      // delete a newer one for the same key.
+      if (inFlight.get(flightKey) === flight) inFlight.delete(flightKey);
+    });
+  inFlight.set(flightKey, flight);
+  return flight;
 }
 
 /** Drop one entry (used when a user explicitly re-resolves artwork). */
@@ -387,6 +411,18 @@ export function cacheDelete(namespace: string, key: string): void {
   ensureLoaded(namespace);
   forget(keyOf(namespace, key));
   markDirty(namespace, key, null);
+  // A forced refresh must start a new request even for a different TTL. The
+  // generation check above prevents the invalidated request from re-caching.
+  for (const flightKey of inFlight.keys()) {
+    const [flightNamespace, flightKeyName] = JSON.parse(flightKey) as [
+      string,
+      string,
+      number,
+    ];
+    if (flightNamespace === namespace && flightKeyName === key) {
+      inFlight.delete(flightKey);
+    }
+  }
   scheduleFlush(namespace, stateFor(namespace));
 }
 

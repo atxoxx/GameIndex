@@ -123,26 +123,44 @@ export function SidebarHoverPreview({
   // Visible mirror of `active`, gated by the delay.
   const [visible, setVisible] = useState(false);
 
+  function clearShowTimer(): void {
+    if (showTimerRef.current === undefined) return;
+    clearTimeout(showTimerRef.current);
+    showTimerRef.current = undefined;
+  }
+
+  function clearHideTimer(): void {
+    if (hideTimerRef.current === undefined) return;
+    clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = undefined;
+  }
+
   // Delay timer: schedule a show after `delay` ms, cancel on
   // deactivation. This is what suppresses preview flicker on
   // quick row-swap gestures.
   useEffect(() => {
+    clearShowTimer();
+    clearHideTimer();
     if (active) {
-      clearTimeout(showTimerRef.current);
-      clearTimeout(hideTimerRef.current);
-      showTimerRef.current = setTimeout(() => setVisible(true), delay);
+      showTimerRef.current = setTimeout(() => {
+        showTimerRef.current = undefined;
+        setVisible(true);
+      }, delay);
     } else {
-      clearTimeout(showTimerRef.current);
       // Don't dismiss instantly: give the pointer a grace window to
       // reach the preview card before tearing it down. If the pointer
       // enters the card, `pointerOnPreviewRef` is set and we cancel
       // the pending hide. If the row is re-entered, `active` flips
       // back to true and also cancels it.
       hideTimerRef.current = setTimeout(() => {
+        hideTimerRef.current = undefined;
         if (!pointerOnPreviewRef.current) setVisible(false);
       }, 120);
     }
-    return () => clearTimeout(showTimerRef.current);
+    return () => {
+      clearShowTimer();
+      clearHideTimer();
+    };
   }, [active, delay]);
 
   // Re-position while visible. We bind to a single animation frame
@@ -222,8 +240,11 @@ export function SidebarHoverPreview({
     }
 
     scheduleRecompute();
+    const sidebarRegion = document.querySelector<HTMLElement>(".app-sidebar, .sidebar");
     mutationObserver = new MutationObserver(scheduleRecompute);
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    if (sidebarRegion) {
+      mutationObserver.observe(sidebarRegion, { childList: true, subtree: true });
+    }
     window.addEventListener("resize", scheduleRecompute);
     window.addEventListener("scroll", scheduleRecompute, true);
     // Listen on the sidebar's scroll container so scrolling rows
@@ -282,11 +303,11 @@ export function SidebarHoverPreview({
       pos={pos}
       onPointerEnter={() => {
         pointerOnPreviewRef.current = true;
-        clearTimeout(hideTimerRef.current);
+        clearHideTimer();
       }}
       onPointerLeave={() => {
         pointerOnPreviewRef.current = false;
-        clearTimeout(showTimerRef.current);
+        clearShowTimer();
         setVisible(false);
       }}
     />,

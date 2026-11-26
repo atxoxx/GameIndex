@@ -52,6 +52,17 @@ function rememberScroll(key: string, top: number): void {
 /** How long a restored position may keep retrying while a page fills in. */
 const RESTORE_WINDOW_MS = 2500;
 
+function readWindowScrollTop(): number {
+  return window.scrollY || window.pageYOffset || 0;
+}
+
+function maxWindowScrollTop(): number {
+  const root = document.documentElement;
+  const body = document.body;
+  const extent = Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0);
+  return Math.max(0, extent - window.innerHeight);
+}
+
 export default function MainContent() {
   const location = useLocation();
   const navigationType = useNavigationType();
@@ -130,8 +141,14 @@ export default function MainContent() {
         : undefined;
 
     if (target === undefined) {
-      main?.scrollTo({ top: 0, behavior: "instant" });
-      window.scrollTo(0, 0);
+      // Read both owners before either write: writing one scroll position can
+      // force layout, and the other owner may already be at the top.
+      const mainTop = main?.scrollTop ?? 0;
+      const windowTop = readWindowScrollTop();
+      if (main && mainTop !== 0) {
+        main.scrollTo({ top: 0, behavior: "instant" });
+      }
+      if (windowTop !== 0) window.scrollTo(0, 0);
       return;
     }
 
@@ -146,15 +163,22 @@ export default function MainContent() {
     };
     const step = () => {
       frame = 0;
-      if (main) {
-        main.scrollTop = target;
-        if (main.scrollHeight - main.clientHeight + 1 >= target) return;
-      } else {
-        window.scrollTo(0, target);
-        if (document.documentElement.scrollHeight - window.innerHeight + 1 >= target) {
-          return;
+      // Measure the current position and available extent before writing. A
+      // short page clamps the requested offset, so retries must not repeatedly
+      // write the same unreachable value while async content grows.
+      const currentTop = main ? main.scrollTop : readWindowScrollTop();
+      const maxTop = main
+        ? Math.max(0, main.scrollHeight - main.clientHeight)
+        : maxWindowScrollTop();
+      const desiredTop = Math.min(target, maxTop);
+      if (currentTop !== desiredTop) {
+        if (main) {
+          main.scrollTo({ top: desiredTop, behavior: "instant" });
+        } else {
+          window.scrollTo(0, desiredTop);
         }
       }
+      if (maxTop + 1 >= target) return;
       if (performance.now() - started > RESTORE_WINDOW_MS) return;
       frame = requestAnimationFrame(step);
     };

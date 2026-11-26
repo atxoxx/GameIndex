@@ -231,6 +231,26 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   were already enriched and its per-game detail loads pushed the open page out
   of the cache. Enrich on add/import, on opening a game page, or from the
   Library health action.
+- **Shared library projection:** `LibraryFilterProvider` owns one deferred
+  filter/facet derivation for Sidebar, Library, and Big Screen.
+  `useLibraryFilters` keeps consumer-specific sorting and a local fallback for
+  callers with a different source array; do not add another full-library facet
+  scan to a page or shell component.
+- **Home projections:** hero stats/deck/collage and the Home top-N rails come
+  from one deferred snapshot (`useHomeLibraryProjections`). Preserve stable
+  array identity when the selected games and order are unchanged; do not sort
+  the full library independently inside each Home widget.
+- **Narrow shell/detail reads:** `loadGameDetail` lives on the stable
+  `GameActions` surface, and TopNav reads `useNavbarSettings` instead of the
+  complete settings object.
+- **Navigation intent:** `RoutePreloadBridge` delegates hover/focus/press
+  warming for HashRouter links and `data-*-route` targets. Dynamic detail routes
+  resolve to their own chunk key in `routePreload.ts`; keep preloads deduped by
+  chunk and retryable after failure.
+- **Paint/lifecycle guards:** `perf.css` uses root specificity so lazy UI-style
+  packs cannot re-enable large-surface backdrop blur. Hidden detail windows use
+  soft purge only, full HTTP purge skips sessions shared with a visible window,
+  and resolver/auth/preview listeners must be removed when their surface closes.
 
 ### State and storage
 

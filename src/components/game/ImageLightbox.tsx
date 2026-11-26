@@ -16,7 +16,7 @@ export interface ImageLightboxProps {
 /** How many thumbnails either side of the active slide are actually decoded.
  *  The rest keep their button (for layout/scroll position) but no <img>, so
  *  opening a large gallery doesn't rasterise every screenshot at once. */
-const THUMB_DECODE_WINDOW = 8;
+const THUMB_DECODE_WINDOW = 2;
 
 export default function ImageLightbox({
   images,

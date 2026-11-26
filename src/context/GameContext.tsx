@@ -188,6 +188,10 @@ export interface GameActions {
   /** Apply per-row partial patches in one library map without promoting detail. */
   patchGames: (patches: Array<{ id: string; patch: Partial<Game> }>) => void;
   getGame: (id: string) => Game | undefined;
+  /** Fetch and merge one full detail record, coalesced and LRU-pinned. */
+  loadGameDetail: (id: string) => Promise<Game | null>;
+  /** Whether the full detail record is already resident. */
+  isGameDetailLoaded: (id: string) => boolean;
   setSelectedGameId: (id: string | null) => void;
   launchGame: (game: Game, exeOverride?: GameExecutable) => Promise<void>;
   forceCloseGame: (game: Game) => Promise<void>;
@@ -1244,6 +1248,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     patchGames,
     getGame,
     getGames,
+    loadGameDetail,
+    isGameDetailLoaded,
     setSelectedGameId,
     launchGame,
     forceCloseGame,
@@ -1269,6 +1275,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       patchGames: (patches) => gameActionsRef.current!.patchGames(patches),
       getGame: (id) => gameActionsRef.current!.getGame(id),
       getGames: () => gameActionsRef.current!.getGames(),
+      loadGameDetail: (id) => gameActionsRef.current!.loadGameDetail(id),
+      isGameDetailLoaded: (id) => gameActionsRef.current!.isGameDetailLoaded(id),
       setSelectedGameId: (id) => gameActionsRef.current!.setSelectedGameId(id),
       launchGame: (game, exeOverride) =>
         gameActionsRef.current!.launchGame(game, exeOverride),

@@ -22,8 +22,12 @@
  *   • `installWindowMemoryPurge(win)` — full purge once the main window has
  *     been hidden for `HIDE_PURGE_DELAY_MS` (tray, minimize-on-launch). A short
  *     alt-tab cancels the timer, so day-to-day switching never pays a re-decode.
+ *     Detail windows pass `dropHttpCache: false` because they share a session.
  *   • `installSystemMemoryHooks()` — soft purge (no cache drop) when Windows
  *     suspends or locks; decoded images help nobody across a sleep.
+ *
+ * A full purge never clears HTTP cache/connections while another visible
+ * BrowserWindow shares that Electron session.
  */
 import { BrowserWindow, powerMonitor, WebContentsView } from "electron";
 import { emitTo } from "../ipc";
@@ -68,6 +72,18 @@ export async function purgeWindow(win: BrowserWindow | null, options: PurgeOptio
   if (!options.dropHttpCache) return;
   try {
     const session = win.webContents.session;
+    // Detail/auth/preview windows can share the default session. Dropping its
+    // cache or sockets would interrupt a visible sibling, so only the window's
+    // own Blink/V8 caches are safe to purge in that case.
+    const sharedVisibleWindow = BrowserWindow.getAllWindows().some((other) => {
+      if (other === win || other.isDestroyed() || !other.isVisible()) return false;
+      try {
+        return other.webContents.session === session;
+      } catch {
+        return false;
+      }
+    });
+    if (sharedVisibleWindow) return;
     await Promise.allSettled([session.clearCache(), session.closeAllConnections()]);
   } catch {
     /* session may already be gone with the window */
@@ -75,7 +91,10 @@ export async function purgeWindow(win: BrowserWindow | null, options: PurgeOptio
 }
 
 /** Full purge when the main window has been hidden for a while (tray / gaming). */
-export function installWindowMemoryPurge(win: BrowserWindow): void {
+export function installWindowMemoryPurge(
+  win: BrowserWindow,
+  options: PurgeOptions = { dropHttpCache: true },
+): void {
   let timer: NodeJS.Timeout | null = null;
   const cancel = () => {
     if (!timer) return;
@@ -86,7 +105,7 @@ export function installWindowMemoryPurge(win: BrowserWindow): void {
     cancel();
     timer = setTimeout(() => {
       timer = null;
-      if (!win.isDestroyed() && !win.isVisible()) void purgeWindow(win, { dropHttpCache: true });
+      if (!win.isDestroyed() && !win.isVisible()) void purgeWindow(win, options);
     }, HIDE_PURGE_DELAY_MS);
     timer.unref?.();
   });

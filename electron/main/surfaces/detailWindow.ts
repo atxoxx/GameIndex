@@ -11,6 +11,7 @@
  */
 import { BrowserWindow } from "electron";
 import { emitTo, setWindowLabel } from "../ipc";
+import { installWindowMemoryPurge } from "../lib/memoryPurge";
 import { attachWindowEvents } from "./events";
 import { loadRenderer, preloadPath } from "./renderer";
 
@@ -83,6 +84,10 @@ export function openDetailWindow(route: string, title?: string): void {
   detailWindow = win;
   setWindowLabel(win, GAME_DETAIL_WINDOW_LABEL);
   attachWindowEvents(win);
+  // Detail popouts share the default HTTP session with the main window and
+  // embedded previews. Hidden detail windows only drop rebuildable Blink/V8
+  // caches; a visible session sibling must keep its cache and connections.
+  installWindowMemoryPurge(win, { dropHttpCache: false });
   win.on("closed", () => {
     if (detailWindow === win) detailWindow = null;
   });

@@ -27,8 +27,8 @@
  *     endpoint (Stereo Mix / virtual-audio-capturer); without one it is simply
  *     not recorded — no silent fake track.
  */
-import AdmZip from "adm-zip";
 import { app } from "electron";
+import { createZip } from "../../lib/lazyDeps";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -555,7 +555,7 @@ export function ffmpegUpdateAvailable(): boolean {
 }
 
 function extractEngine(zipPath: string, targetDir: string): { ffmpeg: string; ffprobe: string | null } {
-  const zip = new AdmZip(zipPath);
+  const zip = createZip(zipPath);
   const entries = zip.getEntries();
   const binEntry = (name: string) =>
     entries.find((entry) => new RegExp(`(^|/)bin/${name}$`, "i").test(entry.entryName));

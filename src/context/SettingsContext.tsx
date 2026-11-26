@@ -670,6 +670,16 @@ const DEFAULT_DISCORD_PRESENCE_SETTINGS: DiscordPresenceSettings = {
   discordStatusDisplay: "details",
 };
 
+export interface NavbarSettings {
+  navbarMode: NavbarMode;
+  showNavbarNowPlaying: boolean;
+}
+
+const DEFAULT_NAVBAR_SETTINGS: NavbarSettings = {
+  navbarMode: "compact",
+  showNavbarNowPlaying: true,
+};
+
 // Persist the React context instance across Vite HMR module re-evaluations so
 // lazy-loaded page chunks never lose their Provider instance.
 const globalSettingsObj = globalThis as unknown as {
@@ -677,6 +687,7 @@ const globalSettingsObj = globalThis as unknown as {
   __gamelib_card_display_settings_context__?: React.Context<CardDisplaySettings>;
   __gamelib_media_view_settings_context__?: React.Context<MediaViewSettings>;
   __gamelib_discord_presence_settings_context__?: React.Context<DiscordPresenceSettings>;
+  __gamelib_navbar_settings_context__?: React.Context<NavbarSettings>;
   __gamelib_layout_settings_context__?: React.Context<LayoutSettingsContextValue | null>;
 };
 const SettingsContext =
@@ -697,6 +708,11 @@ const DiscordPresenceSettingsContext =
   globalSettingsObj.__gamelib_discord_presence_settings_context__ ??
   (globalSettingsObj.__gamelib_discord_presence_settings_context__ =
     createContext<DiscordPresenceSettings>(DEFAULT_DISCORD_PRESENCE_SETTINGS));
+
+const NavbarSettingsContext =
+  globalSettingsObj.__gamelib_navbar_settings_context__ ??
+  (globalSettingsObj.__gamelib_navbar_settings_context__ =
+    createContext<NavbarSettings>(DEFAULT_NAVBAR_SETTINGS));
 
 // Layout Studio surface, split from `SettingsContextValue`. Its maps and
 // orders change in bursts while drag-and-drop is active, which would
@@ -2321,17 +2337,24 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const navbarSettings = useMemo<NavbarSettings>(
+    () => ({ navbarMode, showNavbarNowPlaying }),
+    [navbarMode, showNavbarNowPlaying],
+  );
+
   return (
     <SettingsContext.Provider value={value}>
-      <CardDisplaySettingsContext.Provider value={cardDisplaySettings}>
-        <MediaViewSettingsContext.Provider value={mediaViewSettings}>
-          <DiscordPresenceSettingsContext.Provider value={discordPresenceSettings}>
-            <LayoutSettingsContext.Provider value={layoutValue}>
-              {children}
-            </LayoutSettingsContext.Provider>
-          </DiscordPresenceSettingsContext.Provider>
-        </MediaViewSettingsContext.Provider>
-      </CardDisplaySettingsContext.Provider>
+      <NavbarSettingsContext.Provider value={navbarSettings}>
+        <CardDisplaySettingsContext.Provider value={cardDisplaySettings}>
+          <MediaViewSettingsContext.Provider value={mediaViewSettings}>
+            <DiscordPresenceSettingsContext.Provider value={discordPresenceSettings}>
+              <LayoutSettingsContext.Provider value={layoutValue}>
+                {children}
+              </LayoutSettingsContext.Provider>
+            </DiscordPresenceSettingsContext.Provider>
+          </MediaViewSettingsContext.Provider>
+        </CardDisplaySettingsContext.Provider>
+      </NavbarSettingsContext.Provider>
     </SettingsContext.Provider>
   );
 }
@@ -2342,6 +2365,11 @@ export function useSettings(): SettingsContextValue {
     throw new Error("useSettings must be used within a SettingsProvider");
   }
   return ctx;
+}
+
+/** Narrow shell settings for TopNav; unrelated settings changes do not render it. */
+export function useNavbarSettings(): NavbarSettings {
+  return useContext(NavbarSettingsContext);
 }
 
 /**

@@ -80,8 +80,8 @@ import {
 
 const PROGRESS_INTERVAL_MS = 250;
 const TICK_INTERVAL_MS = 500;
-/** With no active, queued or seeding record there is nothing to poll for. */
-const IDLE_TICK_INTERVAL_MS = 5_000;
+/** With no active, queued, scheduled or automation-paused record there is nothing to poll for. */
+const IDLE_TICK_INTERVAL_MS = 30_000;
 const PERSIST_INTERVAL_MS = 5_000;
 const STALL_AFTER_MS = 30_000;
 /** Shared by the resolver's native downloads and materialized torrent files. */
@@ -250,6 +250,8 @@ export class DownloadManager {
   private readonly torrent: TorrentEngine;
 
   private timer: NodeJS.Timeout | null = null;
+  /** Cadence currently armed; prevents progress chunks from postponing ticks. */
+  private tickDelay: number | null = null;
   private tickCount = 0;
   private lastEmit = 0;
   private lastSignature = "";
@@ -351,6 +353,14 @@ export class DownloadManager {
 
   private markDirty(): void {
     this.dirty = true;
+    // A queue/settings mutation may arrive while the idle heartbeat is parked.
+    // Only that idle → live transition needs an immediate wake-up. Re-arming on
+    // every progress chunk would let a steady stream indefinitely postpone the
+    // tick that samples speed, applies schedules, and persists state.
+    const nextDelay = this.hasLiveWork() ? TICK_INTERVAL_MS : IDLE_TICK_INTERVAL_MS;
+    if (this.tickDelay === IDLE_TICK_INTERVAL_MS && nextDelay === TICK_INTERVAL_MS) {
+      this.scheduleTick(nextDelay);
+    }
   }
 
   private persistNow(): void {
@@ -439,14 +449,16 @@ export class DownloadManager {
     } catch (error) {
       console.error("[downloads] tick failed:", error);
     } finally {
-      // Adaptive cadence: full resolution while anything can move, slow idle
-      // heartbeat when the queue only holds finished/error/paused records.
+      // Adaptive cadence: full resolution while anything can move or a schedule
+      // can fire, slow idle heartbeat when only terminal/paused records remain.
       this.scheduleTick(this.hasLiveWork() ? TICK_INTERVAL_MS : IDLE_TICK_INTERVAL_MS);
     }
   }
 
-  /** True while a record can still progress without user input. */
+  /** True while a record can progress or a scheduler/start time needs polling. */
   private hasLiveWork(): boolean {
+    if (this.automationPaused.size > 0) return true;
+    const now = unixNow();
     for (const record of this.records.values()) {
       const kind = record.status.kind;
       if (
@@ -457,6 +469,8 @@ export class DownloadManager {
       ) {
         return true;
       }
+      // Legacy/persisted paused records can still carry an explicit start time.
+      if (record.scheduledStartAt !== undefined && record.scheduledStartAt > now) return true;
     }
     return false;
   }
@@ -464,6 +478,7 @@ export class DownloadManager {
   private scheduleTick(delay = TICK_INTERVAL_MS): void {
     if (this.disposed) return;
     if (this.timer) clearTimeout(this.timer);
+    this.tickDelay = delay;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.tick();

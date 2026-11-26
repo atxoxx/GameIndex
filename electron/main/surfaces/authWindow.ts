@@ -359,6 +359,7 @@ export async function openAuthWindow(options: AuthWindowOptions): Promise<AuthWi
 
     win.on("closed", () => {
       active.delete(provider);
+      stopPolling();
       if (!settled) {
         settled = true;
         if (timer) clearTimeout(timer);

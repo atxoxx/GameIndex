@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, memo } from "react";
+import { useMemo, useRef, useState, memo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { gameDisplayName, type Game } from "../../types/game";
 import { useGameActions } from "../../context/GameContext";
@@ -10,6 +10,8 @@ import { formatNumber } from "../../utils/localeFormat";
 
 interface RecentlyAddedRailProps {
   games: Game[];
+  /** Precomputed by Home to avoid a second full-library sort. */
+  recentGames?: Game[];
   maxItems?: number;
   onCardClick?: (game: Game) => void;
 }
@@ -24,6 +26,7 @@ const COLLAPSED_STORAGE_KEY = "gamelib:rail:recently-added:collapsed:v2";
  */
 export default function RecentlyAddedRail({
   games,
+  recentGames,
   maxItems = 12,
   onCardClick,
 }: RecentlyAddedRailProps) {
@@ -33,8 +36,8 @@ export default function RecentlyAddedRail({
   const railRef = useRef<HTMLDivElement | null>(null);
 
   const recent = useMemo(
-    () => [...games].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, maxItems),
-    [games, maxItems]
+    () => recentGames ?? [...games].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, maxItems),
+    [recentGames, games, maxItems]
   );
 
   const [collapsed, toggleCollapsed] = useCollapsedState(
@@ -43,11 +46,14 @@ export default function RecentlyAddedRail({
     false
   );
 
-  function handleClick(game: Game) {
-    if (onCardClick) return onCardClick(game);
-    setSelectedGameId(game.id);
-    navigate(`/library/${game.id}`);
-  }
+  const handleClick = useCallback(
+    (game: Game) => {
+      if (onCardClick) return onCardClick(game);
+      setSelectedGameId(game.id);
+      navigate(`/library/${game.id}`);
+    },
+    [onCardClick, setSelectedGameId, navigate],
+  );
 
   const viewportId = "lib-rail-recently-added-viewport";
 
@@ -88,7 +94,7 @@ export default function RecentlyAddedRail({
           <div className="lib-rail-track" ref={railRef}>
             {recent.map((game, i) => (
               <div key={game.id} className={`lib-rail-item animate-fade-in stagger-${Math.min(i + 1, 8)}`}>
-                <RecentlyAddedCard game={game} onClick={() => handleClick(game)} />
+                <RecentlyAddedCard game={game} onClick={handleClick} />
               </div>
             ))}
           </div>
@@ -105,7 +111,7 @@ const RecentlyAddedCard = memo(function RecentlyAddedCard({
   onClick,
 }: {
   game: Game;
-  onClick: () => void;
+  onClick: (game: Game) => void;
 }) {
   const { t } = useLanguage();
   const [hovered, setHovered] = useState(false);
@@ -122,7 +128,7 @@ const RecentlyAddedCard = memo(function RecentlyAddedCard({
       className="lib-rail-card"
       data-game-detail-route={`/library/${game.id}`}
       data-game-detail-title={gameDisplayName(game)}
-      onClick={onClick}
+      onClick={() => onClick(game)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >

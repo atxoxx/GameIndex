@@ -102,6 +102,8 @@ interface WishlistGridRow {
   entries: WishlistEntry[];
 }
 
+const getWishlistRowKey = (row: WishlistGridRow) => row.key;
+
 function makeWishlistRows(entries: WishlistEntry[], columns: number): WishlistGridRow[] {
   const size = Math.max(1, columns);
   const rows: WishlistGridRow[] = [];
@@ -346,7 +348,7 @@ export default function WishlistPage() {
   );
   const gridCollection = useVirtualCollection({
     items: gridRows,
-    getItemKey: (row) => row.key,
+    getItemKey: getWishlistRowKey,
     estimateHeight: density === "list" ? 220 : density === "compact" ? 250 : 360,
     threshold: Math.max(1, Math.floor(60 / Math.max(1, gridColumns))),
     overscan: 2,

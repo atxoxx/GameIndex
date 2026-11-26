@@ -24,15 +24,14 @@
    - The six UI styles (`[data-ui-style="…"]`, see `ui-styles/`) paint the
      shell, nav, scrims and card primitives with `backdrop-filter` at
      `!important` and specificity (0,2,0). A bare `.topnav` — even with
-     `!important` — loses to that. Wrapping the list in `:root :is(...)`
-     raises every target to at least (0,2,0), and this file is imported after
-     the UI styles, so the equal-specificity tie resolves in our favour while
-     the higher-specificity compound selectors simply outrank them.
+     `!important` — loses to that. Repeating `:root`
+     raises every target to (0,4,0), so this override wins even when a lazy UI pack is
+     inserted after `perf.css` in the document, regardless of source order.
    - `:is()` takes the specificity of its most specific argument
      (`.studio-preview .studio-detail-card`, here), so the rule as a whole is
      comfortably above every competing declaration. */
 
-:root :is(
+:root:root:root :is(
   /* Shell: the top nav and the whole content scroller stay on screen while
      anything scrolls, so their backdrop is re-captured continuously. */
   .topnav,

@@ -21,7 +21,7 @@ vi.mock("../context/BigScreenContext", () => ({
 }));
 vi.mock("../context/SavesContext", () => ({ useSaves: () => ({ enabled: false }) }));
 vi.mock("../context/SettingsContext", () => ({
-  useSettings: () => ({ navbarMode: "compact", showNavbarNowPlaying: false }),
+  useNavbarSettings: () => ({ navbarMode: "compact", showNavbarNowPlaying: false }),
   useLayoutSettings: () => ({
     interfaceVisibility: {},
     navbarTabOrder: [],

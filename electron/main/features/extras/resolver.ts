@@ -71,6 +71,8 @@ interface ResolverSession {
   tempDir: string;
   captures: Map<string, ResolverCapture>;
   downloads: Map<DownloadItem, string>;
+  downloadListener: (event: Electron.Event, item: DownloadItem) => void;
+  browserSession: Electron.Session;
   lastPageUrl: string;
   lastOwnerCaptureSnapshot: string;
   title: string;
@@ -524,6 +526,7 @@ function installContextMenu(session: ResolverSession): void {
 }
 
 async function cleanupSession(session: ResolverSession): Promise<void> {
+  session.browserSession.removeListener("will-download", session.downloadListener);
   sessions.delete(session.id);
   sessionsByWindow.delete(session.window.id);
   session.downloads.forEach((_captureId, item) => item.cancel());
@@ -629,6 +632,8 @@ export async function openDownloadResolver(args: {
     tempDir,
     captures: new Map(),
     downloads: new Map(),
+    downloadListener: () => {},
+    browserSession,
     lastPageUrl: url,
     lastOwnerCaptureSnapshot: "[]",
     title: gameName,
@@ -697,9 +702,12 @@ export async function openDownloadResolver(args: {
     session.title = title;
     publishState(session);
   });
-  browserSession.on("will-download", (_event, item) => {
-    startNativeDownload(session, item);
-  });
+  session.downloadListener = (_event, item) => {
+    // The partition persists across resolver windows. A late event from an old
+    // session must never be captured into a newly reopened browser.
+    if (sessions.get(session.id) === session) startNativeDownload(session, item);
+  };
+  browserSession.on("will-download", session.downloadListener);
 
   window.on("closed", () => {
     void cleanupSession(session);

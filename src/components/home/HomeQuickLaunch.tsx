@@ -4,34 +4,49 @@ import { gameDisplayName, type Game } from "../../types/game";
 import { preloadGameDetail } from "../../utils/routePreload";
 import { useGameCardActions, useGames, useRunningIds } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { thumbVariantUrl } from "../../utils/artworkUrl";
 import HomeSection from "./HomeSection";
+import { selectQuickLaunchGames } from "./homeLibraryProjections";
 
-const MAX_ITEMS = 5;
+interface HomeQuickLaunchProps {
+  quickGames?: Game[];
+  runningGameIds?: string[];
+}
 
-export default function HomeQuickLaunch() {
-  const navigate = useNavigate();
+export default function HomeQuickLaunch(props: HomeQuickLaunchProps) {
+  if (props.quickGames && props.runningGameIds) {
+    return (
+      <HomeQuickLaunchView
+        quickGames={props.quickGames}
+        runningGameIds={props.runningGameIds}
+      />
+    );
+  }
+  return <ConnectedHomeQuickLaunch />;
+}
+
+function ConnectedHomeQuickLaunch() {
   const { games } = useGames();
   const runningGameIds = useRunningIds();
+  const quickGames = useMemo(
+    () => selectQuickLaunchGames(games, runningGameIds),
+    [games, runningGameIds],
+  );
+  return (
+    <HomeQuickLaunchView quickGames={quickGames} runningGameIds={runningGameIds} />
+  );
+}
+
+function HomeQuickLaunchView({
+  quickGames,
+  runningGameIds,
+}: {
+  quickGames: Game[];
+  runningGameIds: string[];
+}) {
+  const navigate = useNavigate();
   const { launchGame } = useGameCardActions();
   const { t } = useLanguage();
-
-  const quickGames = useMemo<Game[]>(() => {
-    if (games.length === 0) return [];
-    // Sort by: currently running first -> most recently played -> highest playtime -> first added
-    const pool = [...games].sort((a, b) => {
-      const aRun = runningGameIds.includes(a.id) ? 1 : 0;
-      const bRun = runningGameIds.includes(b.id) ? 1 : 0;
-      if (aRun !== bRun) return bRun - aRun;
-
-      const aLast = a.lastPlayed ?? 0;
-      const bLast = b.lastPlayed ?? 0;
-      if (aLast !== bLast) return bLast - aLast;
-
-      return (b.addedAt ?? 0) - (a.addedAt ?? 0);
-    });
-
-    return pool.slice(0, MAX_ITEMS);
-  }, [games, runningGameIds]);
 
   if (quickGames.length === 0) return null;
 
@@ -50,6 +65,9 @@ export default function HomeQuickLaunch() {
       <div className="home-quick-launch__list">
         {quickGames.map((game) => {
           const isRunning = runningGameIds.includes(game.id);
+          const cover = game.coverArtUrl
+            ? (thumbVariantUrl(game.coverArtUrl) ?? game.coverArtUrl)
+            : null;
           return (
             <div
               key={game.id}
@@ -70,8 +88,8 @@ export default function HomeQuickLaunch() {
               }}
             >
               <div className="home-quick-launch__cover">
-                {game.coverArtUrl ? (
-                  <img src={game.coverArtUrl} alt="" loading="lazy" />
+                {cover ? (
+                  <img src={cover} alt="" loading="lazy" decoding="async" />
                 ) : (
                   <div className="home-quick-launch__placeholder">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -108,7 +126,7 @@ export default function HomeQuickLaunch() {
                 title={isRunning ? t("game.resume") : t("game.play")}
                 aria-label={isRunning ? t("game.resume") : t("game.play")}
               >
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <polygon points="5 3 19 12 5 21 5 3" />
                 </svg>
               </button>

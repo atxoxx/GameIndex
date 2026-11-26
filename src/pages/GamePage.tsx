@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  useGames,
   useGameById,
   useGameActions,
   NO_IGDB_MATCH_SOURCE,
@@ -193,7 +192,7 @@ function GameNotFound() {
  * lets the detail tree use only narrow game/action/activity/achievement slices.
  */
 function GameDetailLoader({ gameId }: { gameId: string }) {
-  const { loadGameDetail } = useGames();
+  const { loadGameDetail } = useGameActions();
 
   useEffect(() => {
     void loadGameDetail(gameId);

@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, memo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Game } from "../../types/game";
-import { parsePlayTime, formatPlayTime, gameDisplayName } from "../../types/game";
+import { formatPlayTime, gameDisplayName } from "../../types/game";
 import { preloadGameDetail } from "../../utils/routePreload";
 import { useGameCardActions, useLiveElapsed, useRunningIds } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
@@ -13,26 +13,65 @@ import { useSteamAppId } from "../../hooks/useSteamAppId";
 import { useSteamGridArt, usePrefetchImage } from "../../context/SteamGridDbContext";
 import { useAnimatedMediaEnabled } from "../../context/SettingsContext";
 import { resolveSteamAppId } from "../../hooks/useGameCardArt";
-import { thumbVariantUrl } from "../../utils/artworkUrl";
 import { formatNumber } from "../../utils/localeFormat";
 import { ArtworkImage } from "../ui/ArtworkImage";
+import type { HomeLibraryProjections, SpotlightItem } from "../home/homeLibraryProjections";
+import { buildSpotlightDeck } from "../home/homeLibraryProjections";
+import { useHomeLibraryProjections } from "../home/useHomeLibraryProjections";
 
 interface HomeHeroProps {
   games: Game[];
+  runningGameIds?: string[];
+  projection?: HomeLibraryProjections;
   onOpenGame?: (game: Game) => void;
 }
 
-interface SpotlightItem {
-  id: string;
-  categoryKey: string;
-  game: Game;
-  badgeType: "running" | "continue" | "topRated" | "backlog" | "mostPlayed" | "surprise";
+interface HomeHeroBaseProps extends HomeHeroProps {
+  runningGameIds: string[];
+  projection: HomeLibraryProjections;
 }
 
-function HomeHeroBase({ games, onOpenGame }: HomeHeroProps) {
+function HomeHero(props: HomeHeroProps) {
+  if (props.projection && props.runningGameIds) {
+    return (
+      <HomeHeroBase
+        games={props.games}
+        runningGameIds={props.runningGameIds}
+        projection={props.projection}
+        onOpenGame={props.onOpenGame}
+      />
+    );
+  }
+  return <ConnectedHomeHero games={props.games} onOpenGame={props.onOpenGame} />;
+}
+
+function ConnectedHomeHero({
+  games,
+  onOpenGame,
+}: {
+  games: Game[];
+  onOpenGame?: (game: Game) => void;
+}) {
+  const runningGameIds = useRunningIds();
+  const projection = useHomeLibraryProjections(games, runningGameIds);
+  return (
+    <HomeHeroBase
+      games={games}
+      runningGameIds={runningGameIds}
+      projection={projection}
+      onOpenGame={onOpenGame}
+    />
+  );
+}
+
+function HomeHeroBase({
+  games,
+  runningGameIds,
+  projection,
+  onOpenGame,
+}: HomeHeroBaseProps) {
   const navigate = useNavigate();
   const { launchGame } = useGameCardActions();
-  const runningGameIds = useRunningIds();
   const liveElapsed = useLiveElapsed();
   const { showToast } = useToast();
   const { t, language } = useLanguage();
@@ -42,7 +81,18 @@ function HomeHeroBase({ games, onOpenGame }: HomeHeroProps) {
   const [rollingDice, setRollingDice] = useState(false);
   const [customSpotlight, setCustomSpotlight] = useState<Game | null>(null);
   const heroRef = useRef<HTMLElement | null>(null);
+  const surpriseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [heroInView, setHeroInView] = useState(true);
+
+  useEffect(
+    () => () => {
+      if (surpriseTimerRef.current !== null) {
+        clearTimeout(surpriseTimerRef.current);
+        surpriseTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   // The spotlight rotates (and swaps its trailer/art) every 8 s. Stop doing
   // that while the hero is scrolled out of view: the posters and video decode
@@ -67,123 +117,31 @@ function HomeHeroBase({ games, onOpenGame }: HomeHeroProps) {
     return "lib.hero.greeting.evening";
   }, []);
 
-  // Library summary stats
-  const stats = useMemo(() => {
-    const total = games.length;
-    const totalPlayTime = games.reduce((sum, g) => sum + parsePlayTime(g.playTime), 0);
-    const recentlyAdded = games.filter(
-      (g) => (g.addedAt ?? 0) >= Date.now() - 7 * 24 * 60 * 60 * 1000
-    ).length;
-    return { total, totalPlayTime, recentlyAdded };
-  }, [games]);
+  // Library summary stats are derived once by the shared Home projection. An
+  // urgent empty-library transition must not briefly reuse the deferred deck's
+  // old totals in the welcome copy.
+  const stats =
+    games.length === 0
+      ? { total: 0, totalPlayTime: 0, recentlyAdded: 0 }
+      : projection.stats;
 
-  // Curated spotlight candidate deck
+  // The shared projection already built the library-wide candidate deck. A
+  // local "Surprise Me" pick moves to the front; rebuild only in that rare case
+  // so the next eligible game can fill the custom pick's former category.
   const spotlightDeck = useMemo<SpotlightItem[]>(() => {
-    if (games.length === 0) return [];
-    const deck: SpotlightItem[] = [];
-    const seenIds = new Set<string>();
-
-    // 0. Custom picked (e.g. from "Surprise Me")
-    if (customSpotlight) {
-      deck.push({
-        id: `custom-${customSpotlight.id}`,
-        categoryKey: "home.spotlight.surprise",
-        game: customSpotlight,
-        badgeType: "surprise",
-      });
-      seenIds.add(customSpotlight.id);
-    }
-
-    // 1. Running Game (if any active)
-    if (runningGameIds.length > 0) {
-      const runningGame = games.find((g) => runningGameIds.includes(g.id));
-      if (runningGame && !seenIds.has(runningGame.id)) {
-        deck.push({
-          id: `running-${runningGame.id}`,
-          categoryKey: "home.spotlight.running",
-          game: runningGame,
-          badgeType: "running",
-        });
-        seenIds.add(runningGame.id);
-      }
-    }
-
-    // 2. Continue Playing (most recently active)
-    const played = games.filter((g) => g.lastPlayed && !seenIds.has(g.id));
-    if (played.length > 0) {
-      const latest = played.reduce((a, b) => ((b.lastPlayed ?? 0) > (a.lastPlayed ?? 0) ? b : a));
-      deck.push({
-        id: `continue-${latest.id}`,
-        categoryKey: "home.spotlight.continue",
-        game: latest,
-        badgeType: "continue",
-      });
-      seenIds.add(latest.id);
-    }
-
-    // 3. Top Rated
-    const rated = games.filter(
-      (g) => (g.igdbRating ?? g.criticRating ?? 0) > 0 && !seenIds.has(g.id)
-    );
-    if (rated.length > 0) {
-      const best = rated.reduce((a, b) =>
-        (b.igdbRating ?? b.criticRating ?? 0) > (a.igdbRating ?? a.criticRating ?? 0) ? b : a
-      );
-      deck.push({
-        id: `topRated-${best.id}`,
-        categoryKey: "home.spotlight.topRated",
-        game: best,
-        badgeType: "topRated",
-      });
-      seenIds.add(best.id);
-    }
-
-    // 4. Backlog Gem (unplayed or high potential)
-    const backlog = games.filter(
-      (g) =>
-        (!g.lastPlayed || parsePlayTime(g.playTime) < 60) &&
-        !seenIds.has(g.id) &&
-        (g.igdbRating ?? g.criticRating ?? 0) >= 70
-    );
-    if (backlog.length > 0) {
-      const gem = backlog[0];
-      deck.push({
-        id: `backlog-${gem.id}`,
-        categoryKey: "home.spotlight.backlog",
-        game: gem,
-        badgeType: "backlog",
-      });
-      seenIds.add(gem.id);
-    }
-
-    // 5. Most Played All-Time
-    const unSeen = games.filter((g) => !seenIds.has(g.id));
-    const favorite = unSeen.reduce<Game | null>((acc, g) => {
-      if (acc === null) return g;
-      return parsePlayTime(g.playTime) > parsePlayTime(acc.playTime) ? g : acc;
-    }, null);
-    if (favorite && parsePlayTime(favorite.playTime) > 0) {
-      deck.push({
-        id: `mostPlayed-${favorite.id}`,
-        categoryKey: "home.spotlight.mostPlayed",
-        game: favorite,
-        badgeType: "mostPlayed",
-      });
-      seenIds.add(favorite.id);
-    }
-
-    // Fallback if deck is empty
-    if (deck.length === 0 && games.length > 0) {
-      deck.push({
-        id: `default-${games[0].id}`,
-        categoryKey: "home.spotlight.continue",
-        game: games[0],
-        badgeType: "continue",
-      });
-    }
-
-    return deck;
-  }, [games, runningGameIds, customSpotlight]);
+    const baseDeck = games.length === 0 ? [] : projection.spotlightDeck;
+    if (!customSpotlight) return baseDeck;
+    const custom: SpotlightItem = {
+      id: `custom-${customSpotlight.id}`,
+      categoryKey: "home.spotlight.surprise",
+      game: customSpotlight,
+      badgeType: "surprise",
+    };
+    return [
+      custom,
+      ...buildSpotlightDeck(games, runningGameIds, customSpotlight.id),
+    ];
+  }, [games, runningGameIds, projection.spotlightDeck, customSpotlight]);
 
   // Keep active index within bounds
   const currentSpotlight = spotlightDeck[activeIndex] ?? spotlightDeck[0] ?? null;
@@ -265,8 +223,12 @@ function HomeHeroBase({ games, onOpenGame }: HomeHeroProps) {
   // "Surprise Me" random game generator
   const handleSurpriseMe = useCallback(() => {
     if (games.length === 0) return;
+    if (surpriseTimerRef.current !== null) {
+      clearTimeout(surpriseTimerRef.current);
+    }
     setRollingDice(true);
-    setTimeout(() => {
+    surpriseTimerRef.current = setTimeout(() => {
+      surpriseTimerRef.current = null;
       const candidates = games.filter((g) => g.installed !== false);
       const pool = candidates.length > 0 ? candidates : games;
       const picked = pool[Math.floor(Math.random() * pool.length)];
@@ -289,15 +251,8 @@ function HomeHeroBase({ games, onOpenGame }: HomeHeroProps) {
     if (activeGame) launchGame(activeGame);
   };
 
-  // Collage covers
-  const collage = useMemo(
-    () =>
-      games
-        .filter((g) => g.coverArtUrl)
-        .slice(0, 10)
-        .map((g) => thumbVariantUrl(g.coverArtUrl as string) ?? (g.coverArtUrl as string)),
-    [games]
-  );
+  // Collage covers come from the same shared Home snapshot.
+  const collage = projection.collage;
 
   // Subtitle text
   const subtitle =
@@ -678,4 +633,4 @@ function HomeSteamPlayerChip({ game }: { game: Game }) {
   return <PlayerCountBadge appId={steamAppId} gameName={gameDisplayName(game)} className="home-spotlight__player-badge" />;
 }
 
-export default memo(HomeHeroBase);
+export default memo(HomeHero);

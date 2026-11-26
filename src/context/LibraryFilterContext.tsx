@@ -2,12 +2,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useDeferredValue,
   useMemo,
   useState,
+  createContext,
   type ReactNode,
 } from "react";
 import { createPersistentContext } from "./createPersistentContext";
-import type { LibrarySource, PlayStatus } from "../types/game";
+import type { Game, LibrarySource, PlayStatus } from "../types/game";
 import { LIBRARY_FILTERS_STORAGE_KEY } from "../types/game";
 import {
   EMPTY_LIBRARY_FILTERS,
@@ -16,6 +18,11 @@ import {
   type LibrarySort,
   type LibraryStatus,
 } from "../hooks/libraryFilters";
+import {
+  deriveLibraryProjection,
+  type LibraryProjection,
+} from "../hooks/libraryProjection";
+import { useOptionalGames } from "./GameContext";
 
 /**
  * LibraryFilterContext — single source of truth for the library filter
@@ -62,6 +69,54 @@ interface LibraryFilterContextValue {
 }
 
 const LibraryFilterContext = createPersistentContext<LibraryFilterContextValue | null>("__gamelib_library_filter_context__", null);
+
+export interface LibraryProjectionSnapshot extends LibraryProjection {
+  /** Urgent source reference, used to decide whether a consumer can share it. */
+  sourceGames: Game[];
+  /** Filter snapshot that produced `games` and the facet lists. */
+  snapshotFilters: LibraryFilters;
+}
+
+type LibraryProjectionValue = LibraryProjectionSnapshot | null;
+
+const LibraryProjectionContext = createContext<LibraryProjectionValue>(null);
+const EMPTY_GAMES: Game[] = [];
+
+/**
+ * Owns the one deferred filter/facet derivation shared by the Sidebar, Library,
+ * and Big Screen. It is nested inside the existing filter provider so provider
+ * ordering and the public filter-state contract stay unchanged.
+ */
+function LibraryProjectionProvider({ children }: { children: ReactNode }) {
+  const gameContext = useOptionalGames();
+  const { filters } = useLibraryFilterState();
+  const sourceGames = gameContext?.games ?? EMPTY_GAMES;
+  const deferredGames = useDeferredValue(sourceGames);
+  const deferredFilters = useDeferredValue(filters);
+  const projection = useMemo(
+    () => deriveLibraryProjection(deferredGames, deferredFilters),
+    [deferredGames, deferredFilters],
+  );
+  const value = useMemo<LibraryProjectionSnapshot>(
+    () => ({
+      sourceGames,
+      snapshotFilters: deferredFilters,
+      ...projection,
+    }),
+    [sourceGames, deferredFilters, projection],
+  );
+
+  return (
+    <LibraryProjectionContext.Provider value={value}>
+      {children}
+    </LibraryProjectionContext.Provider>
+  );
+}
+
+/** Shared projection when the full provider tree is mounted. */
+export function useOptionalLibraryProjection(): LibraryProjectionSnapshot | null {
+  return useContext(LibraryProjectionContext);
+}
 
 /** Read the persisted filter state from localStorage (safe init). */
 function loadInitialFilters(): LibraryFilters {
@@ -255,7 +310,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
 
   return (
     <LibraryFilterContext.Provider value={value}>
-      {children}
+      <LibraryProjectionProvider>{children}</LibraryProjectionProvider>
     </LibraryFilterContext.Provider>
   );
 }

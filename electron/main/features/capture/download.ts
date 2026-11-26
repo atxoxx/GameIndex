@@ -17,8 +17,8 @@
  * `receivedBytes`, so a stale marker can only cost a fresh request, never a
  * corrupt archive.
  */
-import AdmZip from "adm-zip";
 import fs from "node:fs";
+import { createZip } from "../../lib/lazyDeps";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -453,7 +453,7 @@ export function verifyZipEntries(
   const crc32 = (zlib as { crc32?: (data: Buffer) => number }).crc32;
 
   try {
-    const zip = new AdmZip(zipPath);
+    const zip = createZip(zipPath);
     const entries = zip.getEntries();
 
     for (const name of entryNames) {

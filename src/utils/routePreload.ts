@@ -13,78 +13,99 @@ type Importer = () => Promise<unknown>;
 
 const routePromises = new Map<string, Promise<unknown>>();
 
-const ROUTE_CHUNK_MAP: Record<string, Importer> = {
-  "/library": () => import("../pages/LibraryPage"),
-  "/home": () => import("../pages/HomePage"),
-  "/store": () => import("../pages/StorePage"),
-  "/wishlist": () => import("../pages/WishlistPage"),
-  "/deals": () => import("../pages/deals/DealsPage"),
-  "/activity": () => import("../pages/ActivityPage"),
-  "/news": () => import("../pages/news/NewsPage"),
-  "/achievements": () => import("../pages/AchievementsPage"),
-  "/downloads": () => import("../pages/DownloadsPage"),
-  "/storage": () => import("../pages/StoragePage"),
-  "/community": () => import("../pages/CommunityPage"),
-  "/friends": () => import("../pages/friends/FriendsPage"),
-  "/emulators": () => import("../pages/EmulatorsPage"),
-  "/ports": () => import("../pages/ports/PortsPage"),
-  "/mods": () => import("../pages/mods/ModsPage"),
-  "/itch": () => import("../pages/itch/ItchGamePage"),
-  "/webgames": () => import("../pages/webgames/WebGamePage"),
-  "/saves": () => import("../pages/saves/SavesPage"),
-  "/reels": () => import("../pages/ReelsPage"),
-  "/settings": () => import("../pages/SettingsPage"),
-  "/docs": () => import("../pages/DocsPage"),
-  "/game-detail": () => import("../pages/GamePage"),
-  "/store-detail": () => import("../pages/StoreGameDetail"),
-};
+const ROUTE_CHUNK_MAP = new Map<string, Importer>([
+  ["/library", () => import("../pages/LibraryPage")],
+  ["/home", () => import("../pages/HomePage")],
+  ["/store", () => import("../pages/StorePage")],
+  ["/wishlist", () => import("../pages/WishlistPage")],
+  ["/deals", () => import("../pages/deals/DealsPage")],
+  ["/activity", () => import("../pages/ActivityPage")],
+  ["/news", () => import("../pages/news/NewsPage")],
+  ["/achievements", () => import("../pages/AchievementsPage")],
+  ["/downloads", () => import("../pages/DownloadsPage")],
+  ["/storage", () => import("../pages/StoragePage")],
+  ["/community", () => import("../pages/CommunityPage")],
+  ["/friends", () => import("../pages/friends/FriendsPage")],
+  ["/emulators", () => import("../pages/EmulatorsPage")],
+  ["/ports", () => import("../pages/ports/PortsPage")],
+  ["/mods", () => import("../pages/mods/ModsPage")],
+  ["/mods/discover", () => import("../pages/mods/ModsDiscoverPage")],
+  ["/itch", () => import("../pages/itch/ItchGamePage")],
+  ["/webgames", () => import("../pages/webgames/WebGamePage")],
+  ["/saves", () => import("../pages/saves/SavesPage")],
+  ["/reels", () => import("../pages/ReelsPage")],
+  ["/settings", () => import("../pages/SettingsPage")],
+  ["/docs", () => import("../pages/DocsPage")],
+  // Canonical chunk keys for the dynamic detail routes below. The aliases are
+  // retained for existing direct preloadGameDetail/preloadStoreDetail callers.
+  ["/game-detail", () => import("../pages/GamePage")],
+  ["/store-detail", () => import("../pages/StoreGameDetail")],
+]);
 
-const preloadedSet = new Set<string>();
+/** Dynamic route shapes that do not share their parent page's chunk. */
+const DYNAMIC_ROUTE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/library\/[^/]+$/, "/game-detail"],
+  [/^\/store\/[^/]+$/, "/store-detail"],
+  [/^\/settings\/[^/]+$/, "/settings"],
+  [/^\/emulators\/[^/]+$/, "/emulators"],
+  [/^\/itch\/[^/]+\/[^/]+$/, "/itch"],
+  [/^\/webgames\/[^/]+\/[^/]+$/, "/webgames"],
+];
 
-/** Preload a specific route chunk immediately (e.g. on link hover/focus). */
-export function preloadRoute(path: string): void {
-  // Links may carry a query or hash (`/settings?tab=x`, `/itch/a/g#top`); the
-  // chunk is chosen by pathname only, and the key must match so a later plain
-  // navigation does not warm the same chunk twice.
-  const pathname = path.split(/[?#]/)[0];
-  const normPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  const baseSegment = `/${normPath.split("/")[1] || ""}`;
-
-  const importer = ROUTE_CHUNK_MAP[normPath] || ROUTE_CHUNK_MAP[baseSegment];
-  if (importer && !preloadedSet.has(normPath)) {
-    preloadedSet.add(normPath);
-    const promise = importer();
-    routePromises.set(normPath, promise);
-    promise.catch(() => {
-      preloadedSet.delete(normPath);
-      routePromises.delete(normPath);
-    });
-  }
+function normalizeRoutePath(path: string): string {
+  const pathname = path.split(/[?#]/, 1)[0];
+  const segments = pathname.split("/").filter(Boolean);
+  return `/${segments.join("/")}`;
 }
 
-/** Preload detail pages on hover of game cards / list rows */
-export function preloadGameDetail(): void {
-  if (!preloadedSet.has("/game-detail")) {
-    preloadedSet.add("/game-detail");
-    const promise = ROUTE_CHUNK_MAP["/game-detail"]?.();
-    if (promise) routePromises.set("/game-detail", promise);
-    promise?.catch(() => {
-      preloadedSet.delete("/game-detail");
-      routePromises.delete("/game-detail");
-    });
+/**
+ * Resolve a URL path to the chunk key that React Router will load. Exact
+ * routes win over dynamic ones; query strings and fragments never affect the
+ * chunk. Exported so the delegation bridge and tests share the same matcher.
+ */
+export function resolveRouteChunkKey(path: string): string | null {
+  const normalized = normalizeRoutePath(path);
+  if (ROUTE_CHUNK_MAP.has(normalized)) return normalized;
+  for (const [pattern, key] of DYNAMIC_ROUTE_RULES) {
+    if (pattern.test(normalized)) return key;
   }
+  return null;
 }
 
-export function preloadStoreDetail(): void {
-  if (!preloadedSet.has("/store-detail")) {
-    preloadedSet.add("/store-detail");
-    const promise = ROUTE_CHUNK_MAP["/store-detail"]?.();
-    if (promise) routePromises.set("/store-detail", promise);
-    promise?.catch(() => {
-      preloadedSet.delete("/store-detail");
-      routePromises.delete("/store-detail");
-    });
+/**
+ * Preload a route chunk immediately (e.g. on link hover/focus). The returned
+ * promise is useful to tests and silent callers; production intent handlers
+ * can continue to ignore it. Failed imports are removed so a later intent can
+ * retry, while successful imports stay deduplicated by chunk rather than URL.
+ */
+export function preloadRoute(path: string): Promise<unknown> | null {
+  const key = resolveRouteChunkKey(path);
+  if (key === null) return null;
+  const existing = routePromises.get(key);
+  if (existing) return existing;
+  const importer = ROUTE_CHUNK_MAP.get(key);
+  if (!importer) return null;
+
+  let promise: Promise<unknown>;
+  try {
+    promise = Promise.resolve(importer());
+  } catch {
+    return null;
   }
+  routePromises.set(key, promise);
+  void promise.catch(() => {
+    if (routePromises.get(key) === promise) routePromises.delete(key);
+  });
+  return promise;
+}
+
+/** Preload detail pages on hover of game cards / list rows. */
+export function preloadGameDetail(): Promise<unknown> | null {
+  return preloadRoute("/game-detail");
+}
+
+export function preloadStoreDetail(): Promise<unknown> | null {
+  return preloadRoute("/store-detail");
 }
 
 const HIGH_PRIORITY_KEYS = [

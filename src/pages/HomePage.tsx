@@ -2,10 +2,10 @@ import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Settings2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { useGames } from "../context/GameContext";
+import { useGames, useRunningIds } from "../context/GameContext";
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
-import { useSettings } from "../context/SettingsContext";
+import { useCardDisplaySettings } from "../context/SettingsContext";
 import { type Game } from "../types/game";
 import type { DealItem } from "../types/deals";
 import type { NewsArticle } from "../types/news";
@@ -14,6 +14,7 @@ import PageWidget from "../components/PageWidget";
 import HomeHero from "../components/hero/HomeHero";
 import HomeQuickStats from "../components/home/HomeQuickStats";
 import HomeQuickLaunch from "../components/home/HomeQuickLaunch";
+import { useHomeLibraryProjections } from "../components/home/useHomeLibraryProjections";
 import HomeFriendsFeed from "../components/home/HomeFriendsFeed";
 import HomeCustomizeModal, {
   loadHomeSectionsConfig,
@@ -47,9 +48,11 @@ import "../styles/game-news.css";
 export default function HomePage() {
   const navigate = useNavigate();
   const { games } = useGames();
+  const runningGameIds = useRunningIds();
+  const projections = useHomeLibraryProjections(games, runningGameIds);
   const { showToast } = useToast();
   const { t } = useLanguage();
-  const { isSimpleUi } = useSettings();
+  const { isSimpleUi } = useCardDisplaySettings();
 
   const [dealTarget, setDealTarget] = useState<ModalDealTarget | null>(null);
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
@@ -61,7 +64,10 @@ export default function HomePage() {
 
   const isEmpty = games.length === 0;
 
-  const openGame = (game: Game) => navigate(`/library/${game.id}`);
+  const openGame = useCallback(
+    (game: Game) => navigate(`/library/${game.id}`),
+    [navigate],
+  );
 
   const handleOpenDealUrl = useCallback(
     async (url: string | null | undefined) => {
@@ -132,7 +138,12 @@ export default function HomePage() {
       ) : (
         <PageWidget page="home" widget="hero">
           <div className="ui-item-hero">
-            <HomeHero games={games} onOpenGame={openGame} />
+            <HomeHero
+              games={games}
+              runningGameIds={runningGameIds}
+              projection={projections}
+              onOpenGame={openGame}
+            />
           </div>
         </PageWidget>
       )}
@@ -171,7 +182,10 @@ export default function HomePage() {
           {sectionsConfig.quickLaunch && !isEmpty && (
             <PageWidget page="home" widget="homeQuickLaunch">
               <div className="ui-item-homeQuickLaunch">
-                <HomeQuickLaunch />
+                <HomeQuickLaunch
+                  quickGames={projections.quickLaunch}
+                  runningGameIds={runningGameIds}
+                />
               </div>
             </PageWidget>
           )}
@@ -203,14 +217,22 @@ export default function HomePage() {
           {sectionsConfig.continuePlaying && !isEmpty && (
             <PageWidget page="home" widget="homeContinuePlaying">
               <div className="ui-item-homeContinuePlaying">
-                <ContinuePlayingRail games={games} onCardClick={openGame} />
+                <ContinuePlayingRail
+                  games={games}
+                  recentGames={projections.continuePlaying}
+                  onCardClick={openGame}
+                />
               </div>
             </PageWidget>
           )}
           {sectionsConfig.recentlyAdded && !isEmpty && games.length >= 4 && (
             <PageWidget page="home" widget="homeRecentlyAdded">
               <div className="ui-item-homeRecentlyAdded">
-                <RecentlyAddedRail games={games} onCardClick={openGame} />
+                <RecentlyAddedRail
+                  games={games}
+                  recentGames={projections.recentlyAdded}
+                  onCardClick={openGame}
+                />
               </div>
             </PageWidget>
           )}

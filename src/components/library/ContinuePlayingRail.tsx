@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, memo } from "react";
+import { useMemo, useRef, useState, memo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { gameDisplayName, type Game } from "../../types/game";
 import { preloadGameDetail } from "../../utils/routePreload";
@@ -13,6 +13,8 @@ import { formatDateTime, formatNumber } from "../../utils/localeFormat";
 
 interface ContinuePlayingRailProps {
   games: Game[];
+  /** Precomputed by Home to avoid a second full-library pass. */
+  recentGames?: Game[];
   maxItems?: number;
   windowDays?: number;
   onCardClick?: (game: Game) => void;
@@ -27,6 +29,7 @@ const COLLAPSED_STORAGE_KEY = "gamelib:rail:continue-playing:collapsed:v1";
  */
 export default function ContinuePlayingRail({
   games,
+  recentGames,
   maxItems = 12,
   windowDays = 14,
   onCardClick,
@@ -37,12 +40,13 @@ export default function ContinuePlayingRail({
   const railRef = useRef<HTMLDivElement | null>(null);
 
   const recent = useMemo(() => {
+    if (recentGames) return recentGames;
     const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000;
     return [...games]
       .filter((g) => (g.lastPlayed ?? 0) >= cutoff)
       .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
       .slice(0, maxItems);
-  }, [games, maxItems, windowDays]);
+  }, [recentGames, games, maxItems, windowDays]);
 
   const [collapsed, toggleCollapsed] = useCollapsedState(
     COLLAPSED_STORAGE_KEY,
@@ -50,11 +54,14 @@ export default function ContinuePlayingRail({
     true
   );
 
-  function handleClick(game: Game) {
-    if (onCardClick) return onCardClick(game);
-    setSelectedGameId(game.id);
-    navigate(`/library/${game.id}`);
-  }
+  const handleClick = useCallback(
+    (game: Game) => {
+      if (onCardClick) return onCardClick(game);
+      setSelectedGameId(game.id);
+      navigate(`/library/${game.id}`);
+    },
+    [onCardClick, setSelectedGameId, navigate],
+  );
 
   const viewportId = "lib-rail-continue-viewport";
 

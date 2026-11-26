@@ -222,6 +222,7 @@ export function useVirtualCollection<TItem>(
     () => items.map((item, index) => getItemKey(item, index)),
     [items, getItemKey],
   );
+  const keySet = useMemo(() => new Set(keys), [keys]);
   const estimates = useMemo(() => {
     if (typeof estimateHeight === "number") return estimateHeight;
     return items.map((item, index) => estimateHeight(item, index));
@@ -253,8 +254,8 @@ export function useVirtualCollection<TItem>(
   containerKeyRef.current = containerKey;
   const keysRef = useRef(keys);
   keysRef.current = keys;
-  const keySetRef = useRef(new Set(keys));
-  keySetRef.current = new Set(keys);
+  const keySetRef = useRef(keySet);
+  keySetRef.current = keySet;
   const estimatesRef = useRef(estimates);
   estimatesRef.current = estimates;
   const optionsRef = useRef({ threshold, overscan });

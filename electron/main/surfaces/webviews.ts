@@ -50,6 +50,8 @@ interface EmbeddedWebview {
   /** Whether the consent/content-filter scripts are attached. */
   contentFilter: boolean;
   filterHandler: (() => void) | null;
+  owner: BrowserWindow;
+  ownerCloseListener: (() => void) | null;
 }
 
 const webviews = new Map<string, EmbeddedWebview>();
@@ -143,6 +145,10 @@ function closeWebview(label: string): void {
   const index = order.indexOf(label);
   if (index !== -1) order.splice(index, 1);
   removeContentFilter(entry);
+  if (entry.ownerCloseListener) {
+    entry.owner.removeListener("closed", entry.ownerCloseListener);
+    entry.ownerCloseListener = null;
+  }
   try {
     const owner = getWindowByLabel(entry.ownerLabel);
     if (owner && !owner.isDestroyed()) owner.contentView.removeChildView(entry.view);
@@ -306,6 +312,8 @@ export function installEmbeddedWebviews(): void {
         visible: true,
         contentFilter,
         filterHandler: null,
+        owner,
+        ownerCloseListener: null,
       };
       webviews.set(label, entry);
       installPopupHandling(entry);
@@ -314,8 +322,11 @@ export function installEmbeddedWebviews(): void {
       view.webContents.once("destroyed", () => {
         if (webviews.get(label) === entry) closeWebview(label);
       });
-      // Detach everything when the host window closes.
-      owner.once("closed", () => closeWebviewsForOwner(ownerLabel));
+      // Detach everything when the host window closes. Explicit preview close
+      // removes this listener so completed previews do not pin the owner.
+      const onOwnerClosed = () => closeWebviewsForOwner(ownerLabel);
+      entry.ownerCloseListener = onOwnerClosed;
+      owner.once("closed", onOwnerClosed);
 
       // Cap the number of co-resident preview pages.
       for (const stale of registerLabel(label)) closeWebview(stale);

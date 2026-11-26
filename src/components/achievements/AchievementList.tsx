@@ -27,6 +27,7 @@ interface TimelineRow {
 
 const ACHIEVEMENT_WINDOW_THRESHOLD = 60;
 const getAchievementKey = (achievement: Achievement) => achievement.apiName;
+const getTimelineRowKey = (row: TimelineRow) => row.key;
 
 function makeTimelineRows(
   groups: TimelineGroup[],
@@ -81,7 +82,7 @@ export default function AchievementList({
   );
   const timeline = useVirtualCollection({
     items: timelineRows,
-    getItemKey: (row) => row.key,
+    getItemKey: getTimelineRowKey,
     estimateHeight: 190,
     threshold: Math.max(1, Math.floor(ACHIEVEMENT_WINDOW_THRESHOLD / Math.max(1, timelineColumns))),
     overscan: 2,

@@ -176,6 +176,41 @@ afterEach(() => {
 });
 
 describe("useVirtualCollection", () => {
+  it("reuses the key Set until the key-array identity changes", () => {
+    const NativeSet = globalThis.Set;
+    const keySetConstructions = vi.fn();
+    class TrackingSet<T> extends NativeSet<T> {
+      constructor(iterable?: Iterable<T> | null) {
+        super(iterable);
+        if (
+          Array.isArray(iterable) &&
+          iterable.length === 3 &&
+          iterable.every((value, index) => value === String(index))
+        ) {
+          keySetConstructions();
+        }
+      }
+    }
+    vi.stubGlobal("Set", TrackingSet);
+
+    const props = {
+      getItemKey,
+      estimateHeight: 20,
+      threshold: 100,
+      overscan: 0,
+      scrollOwner: "self" as const,
+    };
+    const items = makeItems(3);
+    const view = render(<Harness {...props} items={items} />);
+    const initialConstructions = keySetConstructions.mock.calls.length;
+
+    view.rerender(<Harness {...props} items={items} />);
+    expect(keySetConstructions).toHaveBeenCalledTimes(initialConstructions);
+
+    view.rerender(<Harness {...props} items={makeItems(3)} />);
+    expect(keySetConstructions.mock.calls.length).toBeGreaterThan(initialConstructions);
+  });
+
   it("commits self-scroll ranges on rAF and skips unchanged geometry", () => {
     let result!: UseVirtualCollectionResult<Item>;
     let renders = 0;

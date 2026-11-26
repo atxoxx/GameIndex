@@ -49,7 +49,7 @@ import TaskCenter from "./tasks/TaskCenter";
 const CommandPalette = lazy(() => import("./CommandPalette"));
 const DownloadPopover = lazy(() => import("./DownloadPopover"));
 import { useLanguage } from "../context/LanguageContext";
-import { useLayoutSettings, useSettings, type InterfaceItemKey } from "../context/SettingsContext";
+import { useLayoutSettings, useNavbarSettings, type InterfaceItemKey } from "../context/SettingsContext";
 import { useSaves } from "../context/SavesContext";
 import { playTabSound } from "../utils/soundEffects";
 import { preloadRoute } from "../utils/routePreload";
@@ -138,10 +138,7 @@ export default function TopNav() {
   const version = useAppVersion();
   const { isBigScreen, setBigScreen } = useBigScreen();
   const { enabled: savesEnabled } = useSaves();
-  const {
-    navbarMode,
-    showNavbarNowPlaying,
-  } = useSettings();
+  const { navbarMode, showNavbarNowPlaying } = useNavbarSettings();
   const {
     interfaceVisibility,
     navbarTabOrder,

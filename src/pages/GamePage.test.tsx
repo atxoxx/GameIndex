@@ -37,6 +37,7 @@ vi.mock("../context/GameContext", async () => {
     useGameById: (id: string) =>
       useSyncExternalStore(subscribe, () => gameStore.games.find((game) => game.id === id)),
     useGameActions: () => ({
+      loadGameDetail: loadGameDetailMock,
       launchGame: vi.fn(),
       enrichGameMetadata: vi.fn().mockResolvedValue(undefined),
       fetchGameHltb: vi.fn().mockResolvedValue(undefined),

@@ -536,6 +536,21 @@ function applyInteraction(
 }
 
 // ── Window lifecycle ────────────────────────────────────────────────
+function armOverlayDispose(win: BrowserWindow): void {
+  if (disposeTimer) clearTimeout(disposeTimer);
+  disposeTimer = setTimeout(() => {
+    disposeTimer = null;
+    if (win.isDestroyed() || win.isVisible()) return;
+    // A running game session keeps the HUD warm: destroying it mid-game
+    // would turn the next hotkey press into a cold boot and the recreated
+    // HUD would have lost the session replay. The idle-desktop dispose
+    // (no session) is unaffected and still frees the renderer.
+    if (session) return;
+    win.destroy();
+  }, OVERLAY_DISPOSE_AFTER_MS);
+  disposeTimer.unref?.();
+}
+
 export function getOverlayWindow(): BrowserWindow | null {
   return overlayWindow && !overlayWindow.isDestroyed() ? overlayWindow : null;
 }
@@ -603,18 +618,7 @@ export function createOverlayWindow(): BrowserWindow {
   win.on("hide", () => {
     win.webContents.setBackgroundThrottling(true);
     stopStackingWatch();
-    if (disposeTimer) clearTimeout(disposeTimer);
-    disposeTimer = setTimeout(() => {
-      disposeTimer = null;
-      if (win.isDestroyed() || win.isVisible()) return;
-      // A running game session keeps the HUD warm: destroying it mid-game
-      // would turn the next hotkey press into a cold boot and the recreated
-      // HUD would have lost the session replay. The idle-desktop dispose
-      // (no session) is unaffected and still frees the renderer.
-      if (session) return;
-      win.destroy();
-    }, OVERLAY_DISPOSE_AFTER_MS);
-    disposeTimer.unref?.();
+    armOverlayDispose(win);
   });
   win.setAlwaysOnTop(true, "screen-saver");
   if (process.platform === "win32") {
@@ -1476,7 +1480,16 @@ function onGameExited(payload: unknown): void {
   stopLiveMetrics();
   stopFollow();
   const win = getOverlayWindow();
-  if (win) win.hide();
+  if (win) {
+    if (win.isVisible()) win.hide();
+    else {
+      // Hiding during a session schedules disposal, but the active-session
+      // guard lets that timer expire without destroying the HUD. If the HUD was
+      // already hidden on exit, no new hide event will arrive, so start the idle
+      // countdown explicitly.
+      armOverlayDispose(win);
+    }
+  }
 }
 
 // ── Installation ────────────────────────────────────────────────────
