@@ -401,7 +401,9 @@ function sortGames(games: StoreGameSummary[], sort: string | null): StoreGameSum
       copy.sort((a, b) => (b.hypes ?? 0) - (a.hypes ?? 0));
       break;
     case "follows":
-      copy.sort((a, b) => (b.follows ?? 0) - (a.follows ?? 0));
+      // `follows` is deprecated by IGDB (always zero); offline fallbacks use
+      // pre-release hype as the closest cached signal.
+      copy.sort((a, b) => (b.hypes ?? 0) - (a.hypes ?? 0));
       break;
     case "release_new":
       copy.sort((a, b) => (b.firstReleaseDate ?? "").localeCompare(a.firstReleaseDate ?? ""));
@@ -435,7 +437,7 @@ const CATALOGUE_TTL_MS = 10 * 60_000;
  * Bump when the IGDB query semantics change (sorting, filters, field mapping):
  * pages cached under the old semantics are then ignored instead of served.
  */
-const CATALOGUE_KEY_VERSION = 3;
+const CATALOGUE_KEY_VERSION = 4;
 
 /** Cache key for one IGDB catalogue page (every facet in the query). */
 function catalogueKey(

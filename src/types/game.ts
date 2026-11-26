@@ -1731,9 +1731,9 @@ export interface StoreGameSummary {
   firstReleaseDate: string | null;
   totalRatingCount: number;
   hypes: number;
-  /** IGDB follower count. Optional so older cached records (and endpoints
-   *  that don't request the field) still deserialize; drives the
-   *  "Most Followed" sort. */
+  /** IGDB follower count. Deprecated upstream and now always zero for fresh
+   *  data; kept optional for older cached records. "Most Followed" is ranked
+   *  by IGDB PopScore's "Want to Play" primitive on the backend. */
   follows?: number;
   /** External URLs for the title (Steam store page, Epic, official site,
    *  etc.). Populated from IGDB's `websites.url` field so the Store Hero
@@ -1772,7 +1772,7 @@ export const STORE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
  * Bump when the catalogue semantics change (filters, sorting, IGDB mapping):
  * older cached pages are discarded instead of being shown until their TTL.
  */
-export const STORE_CACHE_VERSION = 3;
+export const STORE_CACHE_VERSION = 4;
 
 /** TTL for in-memory search results (10 min). Avoids repeat IGDB for same query. */
 export const STORE_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -1793,8 +1793,8 @@ export const STORE_PAGE_SIZE = 20;
 
 /**
  * User-selectable sort order for store browsing. Maps to an IGDB `sort`
- * clause in `fetch_store_games` (Rust). `popularity` is the default and
- * orders by total rating count.
+ * clause in `fetch_store_games` (Rust), except the three real-time signals
+ * (popularity/trending/follows), which IGDB's PopScore primitives rank.
  */
 export type StoreSort =
   | "popularity"

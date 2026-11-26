@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { GameMetadataResult, StoreCache, StoreGameSummary } from "../types/game";
+import { STORE_CACHE_VERSION } from "../types/game";
 import {
   STORE_CATEGORY_CACHE_MAX_ENTRIES,
   STORE_DETAIL_CACHE_MAX_ENTRIES,
@@ -84,7 +85,7 @@ describe("useStoreCache targeted persistence", () => {
     );
     mockedInvoke.mockImplementation((command: string) => {
       if (command === "load_store_cache") {
-        return Promise.resolve(JSON.stringify({ version: 3, categories, detailCache }));
+        return Promise.resolve(JSON.stringify({ version: STORE_CACHE_VERSION, categories, detailCache }));
       }
       return Promise.resolve(null);
     });
@@ -129,7 +130,7 @@ describe("useStoreCache targeted persistence", () => {
     await act(async () => {
       resolveLoad(
         JSON.stringify({
-          version: 3,
+          version: STORE_CACHE_VERSION,
           categories: { old: { data: [summary], fetchedAt: Date.now() } },
           detailCache: {},
         })
@@ -145,7 +146,7 @@ describe("useStoreCache targeted persistence", () => {
     const { result } = renderHook(() => useStoreCache());
     await waitFor(() => expect(commands("load_store_cache")).toHaveLength(1));
     const replacement: StoreCache = {
-      version: 3,
+      version: STORE_CACHE_VERSION,
       categories: { imported: { data: [summary], fetchedAt: 10 } },
       detailCache: { imported: { data: detail, fetchedAt: 11 } },
     };
@@ -178,7 +179,7 @@ describe("useStoreCache targeted persistence", () => {
     const patch = result.current.setCategoryCache("patched", [summary]);
     await waitFor(() => expect(commands("save_store_cache_patch")).toHaveLength(1));
     const replacement: StoreCache = {
-      version: 3,
+      version: STORE_CACHE_VERSION,
       categories: { replacement: { data: [summary], fetchedAt: 30 } },
       detailCache: {},
     };
@@ -211,7 +212,7 @@ describe("useStoreCache targeted persistence", () => {
     const { result } = renderHook(() => useStoreCache());
     await waitFor(() => expect(commands("load_store_cache")).toHaveLength(1));
     const replacement: StoreCache = {
-      version: 3,
+      version: STORE_CACHE_VERSION,
       categories: { replacement: { data: [summary], fetchedAt: 20 } },
       detailCache: {},
     };
@@ -220,7 +221,7 @@ describe("useStoreCache targeted persistence", () => {
       await result.current.saveCache(replacement);
       resolveLoad(
         JSON.stringify({
-          version: 3,
+          version: STORE_CACHE_VERSION,
           categories: { stale: { data: [summary], fetchedAt: 1 } },
           detailCache: {},
         })

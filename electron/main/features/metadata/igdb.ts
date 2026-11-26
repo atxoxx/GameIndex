@@ -594,7 +594,17 @@ export async function fetchIgdbPlatforms(): Promise<{ id: number; name: string }
 
 const STORE_SUMMARY_FIELDS =
   "name,slug,summary,first_release_date,rating,aggregated_rating,cover.url," +
-  "artworks.url,genres.name,platforms.name,total_rating_count,hypes,follows,websites.url,game_type";
+  "artworks.url,genres.name,platforms.name,total_rating_count,hypes,websites.url,game_type";
+
+/**
+ * IGDB game types that are a game in their own right: main game, standalone
+ * expansion, remake, remaster, expanded game, port. Bundles, DLC, seasons and
+ * update packs are excluded so catalogue sorts surface the game rather than its
+ * storefront edition (e.g. "Witcher 3 GOTY Edition" no longer outranks the base
+ * game in Top Rated).
+ */
+const STORE_GAME_TYPES = [0, 4, 8, 9, 10, 11] as const;
+const STORE_GAME_TYPE_CLAUSE = `game_type = (${STORE_GAME_TYPES.join(",")})`;
 
 function mapIgdbSummary(game: IgdbGameRaw): StoreGameSummary {
   const cover = imageUrl(game.cover?.url, "cover");
@@ -623,6 +633,165 @@ function mapIgdbSummary(game: IgdbGameRaw): StoreGameSummary {
     follows: game.follows ?? 0,
     websites: websites.length ? websites : undefined,
   };
+}
+
+// ── IGDB PopScore (official daily popularity primitives) ───────────────
+//
+// IGDB exposes `/popularity_primitives`: one `(game_id, value)` row per game
+// per signal, refreshed daily. It is the only real popularity data IGDB
+// offers (`follows` is deprecated and now zero), and it maps cleanly onto the
+// Store's labels:
+//
+//   Hot Now             → Steam 24hr peak players
+//   Trending            → Twitch 24hr hours watched
+//   Coming Soon         → Most wishlisted upcoming
+//   Popularity (sort)   → IGDB "Playing" list additions
+//   Most Followed       → "Want to Play" list additions
+//
+// Primitive IDs are a fallback only; names are resolved from
+// `/popularity_types` so a server-side renumbering cannot silently swap rails.
+
+const POP_SCORE = {
+  wantToPlay: { name: "Want to Play", fallbackId: 2 },
+  // "Playing" list additions are a cleaner popularity signal than raw page
+  // visits, which surface placeholder/spam pages alongside real games.
+  playing: { name: "Playing", fallbackId: 3 },
+  peakPlayers: { name: "24hr Peak Players", fallbackId: 5 },
+  topSellers: { name: "Global Top Sellers", fallbackId: 9 },
+  upcomingWishlist: { name: "Most Wishlisted Upcoming", fallbackId: 10 },
+  watched: { name: "24hr Hours Watched", fallbackId: 34 },
+} as const;
+
+type PopScoreKey = keyof typeof POP_SCORE;
+
+interface PopularityPrimitiveRow {
+  game_id: number;
+  value: number;
+}
+
+const POP_SCORE_CHUNK = 500;
+const POP_SCORE_MAX_SCAN = 2_000;
+
+async function popScoreTypeId(key: PopScoreKey): Promise<number> {
+  const { name, fallbackId } = POP_SCORE[key];
+  try {
+    const types = await cached(
+      "igdb",
+      "popscore:types",
+      24 * 60 * 60_000,
+      async () => {
+        const rows = await igdbPost<{ id: number; name?: string }[]>(
+          "popularity_types",
+          "fields name; sort id asc; limit 100;",
+        );
+        return rows
+          .filter((row) => typeof row.name === "string" && row.name.trim())
+          .map((row) => ({ id: row.id, name: row.name!.trim().toLowerCase() }));
+      },
+    );
+    return types.find((row) => row.name === name.toLowerCase())?.id ?? fallbackId;
+  } catch {
+    return fallbackId;
+  }
+}
+
+/** One page of ranked `(game_id, value)` rows for a primitive, de-duplicated. */
+async function fetchPopularityPrimitives(
+  key: PopScoreKey,
+  limit: number,
+  offset: number,
+): Promise<PopularityPrimitiveRow[]> {
+  const typeId = await popScoreTypeId(key);
+  return cached(
+    "igdb",
+    `popscore:rows:${typeId}:${limit}:${offset}`,
+    15 * 60_000,
+    async () => {
+      const rows = await igdbPost<PopularityPrimitiveRow[]>(
+        "popularity_primitives",
+        `fields game_id,value; where popularity_type = ${typeId}; ` +
+          `sort value desc; limit ${limit}; offset ${offset};`,
+      );
+      // The endpoint should return one row per game, but never let a malformed
+      // row reach the ordering step. Duplicates are collapsed by the caller's
+      // seen-set without shrinking the page length used to advance `offset`.
+      return rows.filter((row) => Number.isFinite(row.game_id));
+    },
+  );
+}
+
+/**
+ * Store summaries for an explicit id set, returned in the caller's order.
+ * IGDB cannot join `popularity_primitives` and `games`, so the primitive order
+ * is reapplied here.
+ */
+async function fetchGamesByIds(
+  ids: number[],
+  clauses: string,
+): Promise<StoreGameSummary[]> {
+  if (ids.length === 0) return [];
+  const body =
+    `fields ${STORE_SUMMARY_FIELDS}; where id = (${ids.join(",")})` +
+    `${clauses ? ` & ${clauses}` : ""}; limit 500; offset 0;`;
+  const rows = await igdbQueryGames(body);
+  const byId = new Map(rows.map((row) => [row.id, mapIgdbSummary(row)]));
+  return ids
+    .map((id) => byId.get(id))
+    .filter((game): game is StoreGameSummary => Boolean(game));
+}
+
+/**
+ * Rank the catalogue by a PopScore primitive, applying the same filter clauses
+ * as the ordinary IGDB query. Primitive chunks and their enriched game rows are
+ * cached, so paging through the list does not rescan the whole ranking.
+ */
+async function fetchGamesByPopScore(
+  key: PopScoreKey,
+  clauses: string,
+  offset: number,
+  limit: number,
+  keep?: (game: StoreGameSummary) => boolean,
+): Promise<StoreGameSummary[]> {
+  const target = offset + limit;
+  const collected: StoreGameSummary[] = [];
+  const seen = new Set<number>();
+  let scanned = 0;
+
+  while (collected.length < target && scanned < POP_SCORE_MAX_SCAN) {
+    const rows = await fetchPopularityPrimitives(key, POP_SCORE_CHUNK, scanned);
+    if (rows.length === 0) break;
+
+    const chunkGames = await cached(
+      "igdb",
+      `popscore:games:${key}:${scanned}:${clauses}`,
+      10 * 60_000,
+      () => fetchGamesByIds(rows.map((row) => row.game_id), clauses),
+    );
+    for (const game of chunkGames) {
+      if (seen.has(game.id)) continue;
+      if (keep && !keep(game)) continue;
+      seen.add(game.id);
+      collected.push(game);
+    }
+    scanned += rows.length;
+    if (rows.length < POP_SCORE_CHUNK) break;
+  }
+
+  return collected.slice(offset, offset + limit);
+}
+
+/**
+ * Trending is the noisiest PopScore signal: Twitch carries categories for
+ * brand-new or placeholder entries with no audience yet. Keep upcoming games
+ * that actually have hype, and released games with enough ratings to be a real
+ * trend rather than a freshly created store page.
+ */
+function isTrendingCandidate(game: StoreGameSummary): boolean {
+  const time = game.firstReleaseDate ? new Date(game.firstReleaseDate).getTime() : NaN;
+  if (!Number.isFinite(time) || time > Date.now()) {
+    return (game.hypes ?? 0) > 0;
+  }
+  return (game.totalRatingCount ?? 0) >= 3;
 }
 
 function categoryWhereSort(category: string): { where: string; sort: string } {
@@ -698,15 +867,21 @@ export async function fetchIgdbStoreGames(query: StoreGamesQuery): Promise<Store
   const { where: baseWhere, sort: categorySort } = categoryWhereSort(category);
   const clauses: string[] = [];
   if (baseWhere) clauses.push(baseWhere);
+  // Catalogue rows should be games, not DLC/bundles/editions. Search keeps its
+  // own relevance path (no where clause), so this only narrows browsing.
+  clauses.push(STORE_GAME_TYPE_CLAUSE);
 
   const sortMap: Record<string, string> = {
+    // Fallbacks used when the PopScore ranking below is unavailable.
     popularity: "total_rating_count desc",
     // `rating` is the raw community score: a game with one 100 % vote would
     // outrank everything. `total_rating` is IGDB's vote-weighted score, and the
     // clause below drops titles with too few votes to be meaningful.
     rating: "total_rating desc",
     trending: "hypes desc",
-    follows: "follows desc",
+    // IGDB marks `follows` deprecated and now returns zero for every game. The
+    // accurate signal is PopScore's "Want to Play"; this is only a fallback.
+    follows: "hypes desc",
     release_new: "first_release_date desc",
     release_old: "first_release_date asc",
     name: "name asc",
@@ -714,10 +889,21 @@ export async function fetchIgdbStoreGames(query: StoreGamesQuery): Promise<Store
   };
   const sort = query.sort && sortMap[query.sort] ? sortMap[query.sort] : categorySort;
 
+  // Real popularity/trending/follow signals come from IGDB's daily PopScore
+  // primitives, which cannot be expressed as a `sort` clause on `/games`.
+  const popScoreSort: Partial<Record<string, PopScoreKey>> = {
+    popularity: "playing",
+    trending: "watched",
+    follows: "wantToPlay",
+  };
+  const popScoreKey =
+    !query.query?.trim() && query.sort ? popScoreSort[query.sort] : undefined;
+
   if (query.sort === "rating") {
     // `total_rating` is vote-weighted, but IGDB still reports 100 for titles
     // with a handful of votes; requiring 100+ votes keeps genuine classics.
     clauses.push("total_rating_count > 100");
+    clauses.push("total_rating != null");
   }
   if (query.sort === "release_new" || query.sort === "release_old") {
     // Undated and placeholder-future titles (IGDB has 2041 dates) must not lead
@@ -749,6 +935,28 @@ export async function fetchIgdbStoreGames(query: StoreGamesQuery): Promise<Store
   if (query.ratingMin != null) clauses.push(`rating >= ${query.ratingMin}`);
 
   const where = clauses.join(" & ");
+
+  if (popScoreKey) {
+    try {
+      const ranked = await fetchGamesByPopScore(
+        popScoreKey,
+        where,
+        offset,
+        limit,
+        query.sort === "trending" ? isTrendingCandidate : undefined,
+      );
+      // An empty first page means the primitive is unusable right now; fall
+      // through to the IGDB sort so the store is never blank. An empty later
+      // page is the real end of the list.
+      if (ranked.length > 0 || offset > 0) return ranked;
+    } catch (error) {
+      console.warn(
+        `[metadata] PopScore sort ${popScoreKey} failed, falling back to IGDB:`,
+        error,
+      );
+    }
+  }
+
   const text = query.query?.trim()
     ? `search "${query.query.trim().replace(/"/g, '\\"')}";`
     : where
@@ -820,7 +1028,11 @@ export async function fetchRandomIgdbStoreGames(limit: number): Promise<StoreGam
 }
 
 /** Enrich an ordered list of Steam appids into IGDB store summaries. */
-export async function enrichSteamAppIds(appids: number[], limit: number): Promise<StoreGameSummary[]> {
+export async function enrichSteamAppIds(
+  appids: number[],
+  limit: number,
+  extraWhere = "",
+): Promise<StoreGameSummary[]> {
   if (appids.length === 0) return [];
   const idMap = await resolveSteamToIgdb(appids);
   const ordered: number[] = [];
@@ -833,9 +1045,12 @@ export async function enrichSteamAppIds(appids: number[], limit: number): Promis
     }
   }
   if (ordered.length === 0) return [];
-  const take = ordered.slice(0, Math.min(ordered.length, limit + 5));
+  // The query below returns at most 50 rows; take the whole rail so the
+  // base-game/date filter still leaves enough slots to fill the carousel.
+  const take = ordered.slice(0, Math.min(ordered.length, 50));
   const body =
-    `fields ${STORE_SUMMARY_FIELDS}; where id = (${take.join(",")}); limit 50; offset 0;`;
+    `fields ${STORE_SUMMARY_FIELDS}; where id = (${take.join(",")})` +
+    `${extraWhere ? ` & ${extraWhere}` : ""}; limit 50; offset 0;`;
   const rows = await igdbQueryGames(body);
   const byId = new Map(rows.map((row) => [row.id, mapIgdbSummary(row)]));
   const results: StoreGameSummary[] = [];
@@ -874,8 +1089,8 @@ async function steamSearchRail(url: string): Promise<number[]> {
 }
 
 /**
- * Store hero rails. Hot/trending/top-seller categories use live Steam charts
- * and are enriched with IGDB metadata; IGDB catalogue sorts are the fallback.
+ * Store hero rails. PopScore supplies the current daily rankings; Steam rails
+ * and IGDB catalogue sorts remain as fallbacks when a signal is unavailable.
  */
 export async function fetchSpotlightGames(
   category: string,
@@ -884,59 +1099,130 @@ export async function fetchSpotlightGames(
   requireIgdbCredentials();
   const capped = Math.min(Math.max(1, limit), 30);
   return cached("igdb", `spotlight:${category}:${capped}`, 15 * 60_000, async () => {
-    try {
-      if (category === "hot") {
+    const now = Math.floor(Date.now() / 1000);
+    const releasedBase =
+      `${STORE_GAME_TYPE_CLAUSE} & cover != null & first_release_date != null` +
+      ` & first_release_date <= ${now}`;
+    const baseOnly = `${STORE_GAME_TYPE_CLAUSE} & cover != null`;
+    // Over-fetch: primitive rows include DLC, hardware, unreleased demos and
+    // titles without art which the clauses below drop.
+    const wanted = Math.min(120, Math.max(40, capped * 4));
+
+    const tryRail = async (
+      label: string,
+      load: () => Promise<StoreGameSummary[]>,
+    ): Promise<StoreGameSummary[]> => {
+      try {
+        return await load();
+      } catch (error) {
+        console.warn(`[metadata] spotlight ${category} (${label}) failed:`, error);
+        return [];
+      }
+    };
+
+    const popScoreRail = (
+      key: PopScoreKey,
+      clauses: string,
+      keep?: (game: StoreGameSummary) => boolean,
+    ): Promise<StoreGameSummary[]> =>
+      fetchGamesByPopScore(key, clauses, 0, wanted, keep).then((games) =>
+        games.slice(0, capped),
+      );
+
+    const releasedOnly = (game: StoreGameSummary): boolean => {
+      if (!game.firstReleaseDate) return false;
+      const time = new Date(game.firstReleaseDate).getTime();
+      return Number.isFinite(time) && time <= Date.now();
+    };
+    const upcomingOnly = (game: StoreGameSummary): boolean => {
+      if (!game.firstReleaseDate) return true; // TBA titles are valid upcoming picks
+      const time = new Date(game.firstReleaseDate).getTime();
+      return !Number.isFinite(time) || time > Date.now() - 86_400_000;
+    };
+
+    if (category === "hot") {
+      const games = await tryRail("popscore", () =>
+        popScoreRail("peakPlayers", releasedBase, releasedOnly),
+      );
+      if (games.length) return games;
+
+      const steam = await tryRail("steam-charts", async () => {
         const response = await httpText(
           "https://api.steampowered.com/ISteamChartsService/GetGamesByConcurrentPlayers/v1/",
           { timeoutMs: 15_000, retries: 1 },
         );
-        if (response.ok) {
-          const data = JSON.parse(response.text) as {
-            response?: { ranks?: { appid?: number }[] };
-          };
-          const appids = (data.response?.ranks ?? [])
-            .slice(0, 50)
-            .map((rank) => rank.appid)
-            .filter((id): id is number => typeof id === "number");
-          const enriched = await enrichSteamAppIds(appids, capped);
-          if (enriched.length) return enriched;
-        }
-      }
+        if (!response.ok) return [];
+        const data = JSON.parse(response.text) as {
+          response?: { ranks?: { appid?: number }[] };
+        };
+        const appids = (data.response?.ranks ?? [])
+          .slice(0, 50)
+          .map((rank) => rank.appid)
+          .filter((id): id is number => typeof id === "number");
+        return enrichSteamAppIds(appids, capped, releasedBase);
+      });
+      if (steam.length) return steam;
+    }
 
-      if (category === "weekly" || category === "top_sellers") {
-        const appids = await steamSearchRail(
-          "https://store.steampowered.com/search/results/?query=&start=0&count=50&filter=topsellers&infinite=1",
-        );
-        const enriched = await enrichSteamAppIds(appids, capped);
-        if (enriched.length) return enriched;
-      }
+    if (category === "trending") {
+      const games = await tryRail("popscore", () =>
+        popScoreRail("watched", baseOnly, isTrendingCandidate),
+      );
+      if (games.length) return games;
 
-      if (category === "trending") {
+      // Popular-new is a weaker proxy, but better than an empty rail.
+      const steam = await tryRail("steam-popular-new", async () => {
         const appids = await steamSearchRail(
           "https://store.steampowered.com/search/results/?query=&start=0&count=50&filter=popularnew&infinite=1",
         );
-        const enriched = await enrichSteamAppIds(appids, capped);
-        if (enriched.length) return enriched;
-      }
+        return enrichSteamAppIds(appids, capped, releasedBase);
+      });
+      if (steam.length) return steam;
+    }
 
-      if (category === "coming_soon") {
+    if (category === "coming_soon") {
+      const games = await tryRail("popscore", () =>
+        popScoreRail("upcomingWishlist", baseOnly, upcomingOnly),
+      );
+      if (games.length) return games;
+
+      const steam = await tryRail("steam-wishlist", async () => {
         const appids = await steamSearchRail(
           "https://store.steampowered.com/search/results/?query=&start=0&count=50&filter=popularwishlist&infinite=1",
         );
-        const enriched = await enrichSteamAppIds(appids, capped);
-        if (enriched.length) return enriched;
-      }
+        const enriched = await enrichSteamAppIds(appids, capped, baseOnly);
+        return enriched.filter(upcomingOnly);
+      });
+      if (steam.length) return steam;
+    }
 
-      if (category === "top_rated") {
-        const body =
-          `fields ${STORE_SUMMARY_FIELDS}; where aggregated_rating >= 85 & ` +
-          `total_rating_count >= 20 & cover != null; sort aggregated_rating desc; ` +
-          `limit ${capped}; offset 0;`;
-        const rows = await igdbQueryGames(body);
-        if (rows.length) return rows.map(mapIgdbSummary);
-      }
-    } catch (error) {
-      console.warn(`[metadata] spotlight ${category} failed, falling back:`, error);
+    if (category === "weekly" || category === "top_sellers") {
+      // Steam's global top-seller rail, with hardware, DLC, bundles and
+      // unreleased pre-orders removed so every slot is a released game.
+      const steam = await tryRail("steam-top-sellers", async () => {
+        const appids = await steamSearchRail(
+          "https://store.steampowered.com/search/results/?query=&start=0&count=50&filter=topsellers&infinite=1",
+        );
+        return enrichSteamAppIds(appids, capped, releasedBase);
+      });
+      if (steam.length) return steam;
+
+      const games = await tryRail("popscore", () =>
+        popScoreRail("topSellers", releasedBase, releasedOnly),
+      );
+      if (games.length) return games;
+    }
+
+    if (category === "top_rated") {
+      const games = await tryRail("igdb-top-rated", async () => {
+        const rows = await igdbQueryGames(
+          `fields ${STORE_SUMMARY_FIELDS}; where ${STORE_GAME_TYPE_CLAUSE} & ` +
+            `aggregated_rating >= 85 & total_rating_count >= 20 & cover != null; ` +
+            `sort aggregated_rating desc; limit ${capped}; offset 0;`,
+        );
+        return rows.map(mapIgdbSummary);
+      });
+      if (games.length) return games;
     }
 
     const fallbackCategory =

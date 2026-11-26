@@ -130,7 +130,7 @@ describe("targeted store cache writes", () => {
     });
     const backendKeys = Object.keys(loaded.categories).filter((key) => key !== "renderer-category-key");
     expect(backendKeys).toHaveLength(1);
-    expect(backendKeys[0]).toMatch(/^v3\|cat\|all\|/);
+    expect(backendKeys[0]).toMatch(/^v\d+\|cat\|all\|/);
     expect(backendKeys[0]).toContain("|0|1");
     expect(loaded.detailCache["backend-slug"]).toBeDefined();
   });

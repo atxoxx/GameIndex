@@ -85,9 +85,14 @@ export function sortSearchResults(
       case "trending":
         return (b.game.hypes ?? 0) - (a.game.hypes ?? 0) || a.idx - b.idx;
       case "follows":
-        // Follows is a distinct IGDB signal from hypes (pre-release interest
-        // vs. follower count) — use the real field rather than aliasing it.
-        return (b.game.follows ?? 0) - (a.game.follows ?? 0) || a.idx - b.idx;
+        // `follows` is deprecated by IGDB and reads as zero for new data.
+        // Fall back to hypes (pre-release followers) so the local re-sort of
+        // search results still reflects intent instead of keeping idle order.
+        return (
+          (b.game.follows ?? 0) - (a.game.follows ?? 0) ||
+          (b.game.hypes ?? 0) - (a.game.hypes ?? 0) ||
+          a.idx - b.idx
+        );
       case "release_new": {
         const av = releaseDateMs(a.game.firstReleaseDate);
         const bv = releaseDateMs(b.game.firstReleaseDate);

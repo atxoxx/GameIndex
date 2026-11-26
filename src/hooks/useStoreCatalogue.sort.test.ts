@@ -120,9 +120,18 @@ describe("sortSearchResults", () => {
     expect(result.map((g) => g.name)).toEqual(["High", "Low"]);
   });
 
-  it("sorts by the real follows field, not hypes", () => {
+  it("sorts by follows when present (legacy cached data)", () => {
     const quiet = game({ name: "Quiet", follows: 5, hypes: 9999 });
     const followed = game({ name: "Followed", follows: 80, hypes: 0 });
+
+    const result = sortSearchResults([quiet, followed], "follows");
+
+    expect(result.map((g) => g.name)).toEqual(["Followed", "Quiet"]);
+  });
+
+  it("falls back to hypes when follows is missing/zero", () => {
+    const quiet = game({ name: "Quiet", follows: 0, hypes: 5 });
+    const followed = game({ name: "Followed", follows: 0, hypes: 80 });
 
     const result = sortSearchResults([quiet, followed], "follows");
 
