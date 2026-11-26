@@ -156,27 +156,37 @@ export interface TorrentDownload {
   postActionStatus?: string;
 }
 
+/** Compact update for one file on a summary-only progress tick. */
+export type DownloadFileProgressPatch = [
+  index: number,
+  downloaded: number,
+  progress: number,
+];
+
 /**
  * One row of the `download-progress` IPC event.
  *
  * Identical to {@link TorrentDownload} except that `files` is optional. The
- * main process ships the file list only when it changed (file set, per-file
- * `selected` flag, or per-file completion) and omits it on routine byte
- * ticks, where re-serialising a large list twice a second would dominate the
- * event payload. Consumers must merge a missing list with the last row they
- * saw for the same id instead of replacing it with an empty array.
+ * main process ships the full file list only when its structure changes (file
+ * set, selection or completion). Routine byte ticks send compact `fileProgress`
+ * patches instead, avoiding re-serialisation of large file lists while keeping
+ * expanded rows live. Consumers must merge both into the last row for the id.
  */
 export type DownloadProgressRow = Omit<TorrentDownload, "files"> & {
   files?: TorrentFile[];
+  /** Changed `[fileIndex, downloadedBytes, progressFraction]` tuples. */
+  fileProgress?: DownloadFileProgressPatch[];
   /**
-   * Monotonic revision of the record's file list. It changes when `files`
-   * changes; the main process attaches `files` on the event that carries the
-   * new revision.
+   * Monotonic revision of the record's structural file list. It changes when
+   * `files` changes; the main process attaches `files` on the event that carries
+   * the new revision.
    */
   filesRevision?: number;
+  /** Monotonic revision for any visible file-data update, including patches. */
+  fileProgressRevision?: number;
 };
 
-/** Payload of one `download-progress` event (summary rows + optional files). */
+/** Payload of one `download-progress` event (summary rows + optional file data). */
 export type DownloadProgressEvent = DownloadProgressRow[];
 
 /**

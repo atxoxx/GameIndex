@@ -113,6 +113,31 @@ describe("DownloadRow", () => {
     await waitFor(() => expect(retryDownload).toHaveBeenCalledWith("dl_1"));
   });
 
+  it("renders per-file bar widths from fractional progress", () => {
+    const files = [
+      { name: "setup.exe", size: 100, downloaded: 100, progress: 1, selected: true },
+      { name: "Teardown-1.ftp", size: 1000, downloaded: 500, progress: 0.5, selected: true },
+      { name: "Teardown-2.ftp", size: 1000, downloaded: 0, progress: 0, selected: true },
+    ];
+    const { container } = render(
+      <DownloadRow
+        download={makeDownload({ files })}
+        expanded
+        onToggleExpanded={vi.fn()}
+        onPause={onPause}
+        onResume={onResume}
+        onRemove={onRemove}
+        onDeleteFiles={onDeleteFiles}
+      />,
+    );
+
+    const fills = container.querySelectorAll(".dl-file-progress-fill");
+    expect(fills).toHaveLength(3);
+    expect(fills[0]).toHaveStyle({ width: "100%" });
+    expect(fills[1]).toHaveStyle({ width: "50%" });
+    expect(fills[2]).toHaveStyle({ width: "0%" });
+  });
+
   it("mounts a bounded window of a large expanded file list while preserving indexes", () => {
     const files = Array.from({ length: 120 }, (_, index) => ({
       name: `file-${index}.bin`,

@@ -150,7 +150,7 @@ const DownloadCard = React.memo(({
       <div className="dl-progress-card-bar">
         <div
           className={`dl-progress-card-fill dl-progress-card-fill--${getStatusClassSuffix(status)}`}
-          style={{ width: `${Math.min(100, Math.max(0, download.progress ?? 0))}%` }}
+          style={{ width: `${Math.min(100, Math.max(0, (download.progress ?? 0) * 100))}%` }}
         />
       </div>
 

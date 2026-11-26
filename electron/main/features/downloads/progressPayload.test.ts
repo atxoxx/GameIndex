@@ -54,9 +54,15 @@ describe("download progress payload", () => {
     record.files[0].progress = 1;
 
     const second = buildProgressPayload([record], state)[0];
-    // The key is absent, not just empty: no per-file array crosses IPC.
+    // The full list is absent, but partial file progress still crosses IPC as
+    // a compact patch so expanded rows do not freeze between completions.
     expect("files" in second).toBe(false);
     expect(second.files).toBeUndefined();
+    expect(second).toMatchObject({
+      fileProgress: [[0, 1024, 1]],
+      filesRevision: 0,
+      fileProgressRevision: 2,
+    });
     // The summary still carries everything the progress bar needs.
     expect(second.downloaded).toBe(record.downloaded);
     expect(second.progress).toBe(0.1);
@@ -65,6 +71,28 @@ describe("download progress payload", () => {
     expect(JSON.stringify(second).length).toBeLessThan(
       JSON.stringify(first).length / 50,
     );
+  });
+
+  it("sends only changed file counters on partial progress ticks", () => {
+    const state = createFileRevisionState();
+    const record = makeRecord(makeFiles(3));
+    buildProgressPayload([record], state);
+
+    record.files[1].downloaded = 512;
+    record.files[1].progress = 0.5;
+    record.files[2].downloaded = 930;
+    record.files[2].progress = 0.93;
+
+    const changed = buildProgressPayload([record], state)[0];
+    expect("files" in changed).toBe(false);
+    expect(changed).toMatchObject({
+      fileProgress: [[1, 512, 0.5], [2, 930, 0.93]],
+      fileProgressRevision: 2,
+    });
+
+    const unchanged = buildProgressPayload([record], state)[0];
+    expect("fileProgress" in unchanged).toBe(false);
+    expect(unchanged).toMatchObject({ fileProgressRevision: 2 });
   });
 
   it("re-attaches the file list on the event that carries a new revision", () => {

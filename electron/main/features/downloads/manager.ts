@@ -239,10 +239,10 @@ export class DownloadManager {
   private readonly samples = new Map<string, { bytes: number; at: number; speed: number }>();
   private readonly stallSince = new Map<string, number>();
   /**
-   * Per-record file-list revisions. `emitProgress` only attaches `files` when
-   * the current revision differs from the one last sent, so routine byte
-   * ticks stay summary-only instead of re-serialising every file twice a
-   * second (see `progressPayload.ts`).
+   * Per-record file-list revisions. `emitProgress` only attaches the full
+   * `files` array when the structural revision differs from the one last sent;
+   * routine byte ticks send compact per-file counter patches instead of
+   * re-serialising every file (see `progressPayload.ts`).
    */
   private readonly fileRevisions = createFileRevisionState();
 

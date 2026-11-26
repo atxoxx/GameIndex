@@ -143,6 +143,58 @@ describe("DownloadContext split surfaces", () => {
     expect(live.result.current.activeCount).toBe(0);
   });
 
+  it("applies compact per-file progress patches to cached file rows", async () => {
+    const live = renderHook<DownloadLiveValue, unknown>(
+      () => useDownloadLive(),
+      { wrapper },
+    );
+    await waitFor(() => expect(listeners.get("download-progress")).toBeDefined());
+
+    const files = [
+      { name: "setup.exe", size: 100, downloaded: 100, progress: 1, selected: true },
+      { name: "Teardown-1.ftp", size: 1000, downloaded: 50, progress: 0.05, selected: true },
+      { name: "Teardown-2.ftp", size: 1000, downloaded: 0, progress: 0, selected: true },
+    ];
+    const initial = {
+      ...makeDownload({
+        downloaded: 150,
+        totalSize: 2100,
+        progress: 150 / 2100,
+        files,
+      }),
+      filesRevision: 0,
+      fileProgressRevision: 1,
+    };
+    emitProgress([initial]);
+    await waitFor(() => expect(live.result.current.downloads[0]?.files).toHaveLength(3));
+
+    const update = {
+      ...makeDownload({
+        downloaded: 1530,
+        totalSize: 2100,
+        progress: 1530 / 2100,
+      }),
+      files: undefined,
+      filesRevision: 0,
+      fileProgressRevision: 2,
+      fileProgress: [[1, 500, 0.5], [2, 930, 0.93]] as Array<[number, number, number]>,
+    };
+    emitProgress([update]);
+
+    await waitFor(() => {
+      expect(live.result.current.downloads[0]?.files.map((file) => file.progress)).toEqual([
+        1,
+        0.5,
+        0.93,
+      ]);
+    });
+    expect(live.result.current.downloads[0]?.files.map((file) => file.downloaded)).toEqual([
+      100,
+      500,
+      930,
+    ]);
+  });
+
   it("keeps presence downloads narrow and ignores completed-only updates", async () => {
     let renders = 0;
     const presence = renderHook(

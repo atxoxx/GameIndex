@@ -469,8 +469,11 @@ function hasUsableStatus(entry: unknown): entry is DownloadProgressRow {
   );
 }
 
-/** A progress row after merging: always carries the file list plus the wire revision hint. */
-type ProgressRow = TorrentDownload & { filesRevision?: number };
+/** A progress row after merging: always carries the file list plus wire revision hints. */
+type ProgressRow = TorrentDownload & {
+  filesRevision?: number;
+  fileProgressRevision?: number;
+};
 
 /** Shared empty list so rows first seen without files allocate nothing. */
 const EMPTY_FILES: TorrentDownload["files"] = [];
@@ -478,18 +481,18 @@ const EMPTY_FILES: TorrentDownload["files"] = [];
 /**
  * Merge summary-only progress rows with the file lists we already hold.
  *
- * The engine attaches `files` only when the list changed structurally (file
- * set, selection or per-file completion). A routine byte tick omits it, and
- * replacing the cached list with `undefined`/`[]` would blank the expanded
- * file list and every derived per-file value.
+ * Structural events carry a full `files` array. Routine byte ticks carry
+ * compact `fileProgress` patches, which are applied to the cached list without
+ * replacing unchanged file objects. Replacing the cached list with
+ * `undefined`/`[]` would blank the expanded file list and every derived
+ * per-file value.
  *
  * Sources, in order: the last event row for the id (freshest, and updated
  * synchronously inside this handler), then the committed state (which also
  * carries rows inserted by command wrappers or a `torrent_get_all` refresh
  * that never went through the event path). A list is only ever cleared when
- * the engine sends `files: []` explicitly, so preferring a non-empty cache is
- * safe. Keeping the previous array also preserves object identity, so
- * memoized rows stay stable.
+ * the engine sends `files: []` explicitly. Keeping the previous array when
+ * there is no patch preserves object identity for memoized rows.
  */
 function mergeProgressRows(
   incoming: DownloadProgressRow[],
@@ -498,14 +501,40 @@ function mergeProgressRows(
 ): ProgressRow[] {
   let cachedById: Map<string, TorrentDownload> | null = null;
   return incoming.map((row) => {
-    const files = row.files;
-    if (files) return { ...row, files };
-    const fromEvent = prevRows.current.get(row.id)?.files;
-    if (fromEvent && fromEvent.length > 0) return { ...row, files: fromEvent };
-    cachedById ??= new Map(cachedRows.map((cached) => [cached.id, cached]));
-    const fromState = cachedById.get(row.id)?.files;
-    if (fromState && fromState.length > 0) return { ...row, files: fromState };
-    return { ...row, files: fromEvent ?? fromState ?? EMPTY_FILES };
+    const { files: incomingFiles, fileProgress, ...summary } = row;
+    let files = incomingFiles;
+    if (!files) {
+      const fromEvent = prevRows.current.get(row.id)?.files;
+      if (fromEvent && fromEvent.length > 0) files = fromEvent;
+      else {
+        cachedById ??= new Map(cachedRows.map((cached) => [cached.id, cached]));
+        const fromState = cachedById.get(row.id)?.files;
+        files = fromEvent ?? fromState ?? EMPTY_FILES;
+      }
+    }
+    if (fileProgress?.length && files.length > 0) {
+      let patched: TorrentDownload["files"] | null = null;
+      for (const patch of fileProgress) {
+        if (!Array.isArray(patch) || patch.length < 3) continue;
+        const index = patch[0];
+        const downloaded = patch[1];
+        const progress = patch[2];
+        if (!Number.isInteger(index) || index < 0 || index >= files.length) continue;
+        if (!Number.isFinite(downloaded) || !Number.isFinite(progress)) continue;
+        const current = files[index];
+        const nextDownloaded = Math.max(0, Math.min(current.size, downloaded));
+        const nextProgress = Math.max(0, Math.min(1, progress));
+        if (current.downloaded === nextDownloaded && current.progress === nextProgress) continue;
+        patched ??= files.slice();
+        patched[index] = {
+          ...current,
+          downloaded: nextDownloaded,
+          progress: nextProgress,
+        };
+      }
+      if (patched) files = patched;
+    }
+    return { ...summary, files };
   });
 }
 
@@ -886,8 +915,8 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           if (event.payload.length > 0 && usable.length === 0) return;
           progressSeenRef.current = true;
           // Summary-only ticks omit `files` to avoid shipping the whole file
-          // list twice a second; merge with the last row per id so consumers
-          // always see a complete row (and keep the previous array identity).
+          // list twice a second; merge compact file-progress patches with the
+          // last row per id so consumers always see a complete, current row.
           const snapshot = smoothSnapshot(
             mergeProgressRows(usable, prevRowsRef, downloadsRef.current),
             speedStateRef,
@@ -899,7 +928,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           // fingerprint so a structural file-list change is never skipped
           // even when the summary counters happen to match.
           const sig = snapshot
-            .map((d) => `${d.id}:${d.status.kind}:${d.downloaded}:${d.totalSize}:${d.progress}:${d.downloadSpeed}:${d.uploadSpeed}:${d.peers}:${d.seeds}:${d.filesRevision ?? -1}:${d.files.length}`)
+            .map((d) => `${d.id}:${d.status.kind}:${d.downloaded}:${d.totalSize}:${d.progress}:${d.downloadSpeed}:${d.uploadSpeed}:${d.peers}:${d.seeds}:${d.filesRevision ?? -1}:${d.fileProgressRevision ?? -1}:${d.files.length}`)
             .join("|");
           if (sig === lastSnapshotSigRef.current) return;
           lastSnapshotSigRef.current = sig;
