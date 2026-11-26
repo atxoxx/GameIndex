@@ -1892,7 +1892,7 @@ export default function DownloadModal({
             onClose={handleCloseAttempt}
           />
 
-          <div className="dl-modal-body">
+          <div className={`dl-modal-body${step === "resolver_capture" ? " dl-modal-body--resolver" : ""}`}>
             {step !== "resolver_capture" && (
               <OwnershipBanner ownership={ownership} step={step} />
             )}

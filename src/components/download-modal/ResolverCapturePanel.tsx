@@ -1,10 +1,10 @@
 import type {
   ResolverCaptureConfirmationRequest,
+  ResolverCaptureKind,
   ResolverCaptureView,
 } from "../../../shared/resolver";
 import { formatBytesShort } from "../../types/download";
 import { useLanguage } from "../../context/LanguageContext";
-import { StatePanel } from "./StatePanel";
 
 function DownloadIcon() {
   return (
@@ -27,6 +27,21 @@ function FilesIcon() {
   );
 }
 
+function FolderIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+  );
+}
+
+const KIND_LABEL_KEYS: Record<ResolverCaptureKind, string> = {
+  file: "downloadModal.resolverKindFile",
+  torrent: "downloadModal.resolverKindTorrent",
+  magnet: "downloadModal.resolverKindMagnet",
+  multipart: "downloadModal.resolverKindMultipart",
+};
+
 export function ResolverCapturePanel({
   request,
   capture,
@@ -43,7 +58,8 @@ export function ResolverCapturePanel({
   const active =
     (capture.state === "staging" || capture.state === "importing") &&
     !request.started;
-  const awaitingConfirmation = request.started;
+  const awaitingConfirmation =
+    request.started || capture.state === "available" || capture.state === "completed";
   const percent =
     capture.totalBytes && capture.totalBytes > 0
       ? Math.min(100, Math.round((capture.receivedBytes / capture.totalBytes) * 100))
@@ -75,45 +91,86 @@ export function ResolverCapturePanel({
             ? t("downloadModal.resolverDownloadingBody")
             : t("downloadModal.resolverConfirmBody");
 
+  const tone = imported
+    ? "success"
+    : failed
+      ? "danger"
+      : active
+        ? "accent"
+        : "warning";
+
   return (
-    <StatePanel
-      tone={imported ? "success" : failed ? "danger" : active && !awaitingConfirmation ? "accent" : "warning"}
-      icon={isTorrent ? <FilesIcon /> : <DownloadIcon />}
-      eyebrow={request.gameName}
-      title={title}
-      description={description}
-      busy={active && !awaitingConfirmation}
+    <section
+      className={`dlm-resolver-review dlm-resolver-review--${tone}`}
       role={failed ? "alert" : "status"}
+      aria-live={failed ? "assertive" : "polite"}
+      aria-busy={active || undefined}
     >
+      <header className="dlm-resolver-review-head">
+        <div className="dlm-resolver-review-icon" aria-hidden>
+          {isTorrent ? <FilesIcon /> : <DownloadIcon />}
+        </div>
+        <div className="dlm-resolver-review-heading">
+          <span className="dlm-resolver-review-eyebrow">{request.gameName}</span>
+          <h2 className="dlm-resolver-review-title">{title}</h2>
+          <p className="dlm-resolver-review-desc">{description}</p>
+        </div>
+      </header>
+
       {commandError && (
         <div className="dlm-resolver-error" role="alert">
           {commandError}
         </div>
       )}
 
-      <dl className="dlm-resolver-details">
-        <div>
-          <dt>{t("downloadModal.resolverFile")}</dt>
-          <dd title={capture.filename}>{capture.filename}</dd>
+      <div className="dlm-resolver-file-card">
+        <div className="dlm-resolver-file-main">
+          <span className="dlm-resolver-label">{t("downloadModal.resolverFile")}</span>
+          <strong className="dlm-resolver-filename" title={capture.filename}>
+            {capture.filename}
+          </strong>
+          <span className="dlm-resolver-host">{capture.host || "—"}</span>
         </div>
-        <div>
-          <dt>{t("downloadModal.resolverSource")}</dt>
-          <dd>{capture.host || "—"}</dd>
-        </div>
-        <div>
-          <dt>{t("downloadModal.resolverSize")}</dt>
-          <dd>
-            {formatBytesShort(capture.totalBytes)}
-            {capture.partCount ? ` · ${t("downloadModal.resolverParts", { count: capture.partCount })}` : ""}
-          </dd>
-        </div>
-        <div className="dlm-resolver-destination">
-          <dt>{t("downloadModal.resolverDestination")}</dt>
-          <dd title={request.savePath}>{request.savePath}</dd>
-        </div>
-      </dl>
 
-      {active && !awaitingConfirmation && (
+        <div className="dlm-resolver-stats">
+          <div className="dlm-resolver-stat">
+            <span className="dlm-resolver-label">{t("downloadModal.resolverType")}</span>
+            <strong>{t(KIND_LABEL_KEYS[capture.kind])}</strong>
+          </div>
+          <div className="dlm-resolver-stat">
+            <span className="dlm-resolver-label">{t("downloadModal.resolverSize")}</span>
+            <strong>
+              {formatBytesShort(capture.totalBytes)}
+              {capture.partCount
+                ? ` · ${t("downloadModal.resolverParts", { count: capture.partCount })}`
+                : ""}
+            </strong>
+          </div>
+          <div className="dlm-resolver-stat">
+            <span className="dlm-resolver-label">{t("downloadModal.resolverSource")}</span>
+            <strong title={capture.host}>{capture.host || "—"}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="dlm-resolver-destination">
+        <span className="dlm-resolver-destination-icon" aria-hidden>
+          <FolderIcon />
+        </span>
+        <span className="dlm-resolver-destination-copy">
+          <span className="dlm-resolver-label">{t("downloadModal.resolverDestination")}</span>
+          <strong title={request.savePath}>{request.savePath}</strong>
+        </span>
+      </div>
+
+      {awaitingConfirmation && !failed && !imported && (
+        <div className="dlm-resolver-trust">
+          <span aria-hidden>⚠</span>
+          <span>{t("downloadModal.resolverTrustWarning")}</span>
+        </div>
+      )}
+
+      {active && (
         <div className="dlm-state-progress" aria-hidden>
           <div className="dlm-state-progress-track">
             <span
@@ -133,6 +190,6 @@ export function ResolverCapturePanel({
           </div>
         </div>
       )}
-    </StatePanel>
+    </section>
   );
 }

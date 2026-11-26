@@ -5,6 +5,16 @@ import { useLanguage } from "../../context/LanguageContext";
 import { getFileCategory } from "./helpers";
 import type { FileCategoryFilter } from "./types";
 
+export function splitFilePath(name: string): { filename: string; folder: string } {
+  const normalized = name.replace(/\\/g, "/");
+  const separator = normalized.lastIndexOf("/");
+  if (separator < 0) return { filename: normalized, folder: "" };
+  return {
+    filename: normalized.slice(separator + 1) || normalized,
+    folder: normalized.slice(0, separator),
+  };
+}
+
 export function FileSelection({
   files,
   selectedFiles,
@@ -19,10 +29,6 @@ export function FileSelection({
   const [categoryFilter, setCategoryFilter] = useState<FileCategoryFilter>("all");
 
   const totalBytes = useMemo(() => files.reduce((sum, f) => sum + f.size, 0), [files]);
-  const maxFileSize = useMemo(
-    () => files.reduce((max, f) => Math.max(max, f.size), 1),
-    [files],
-  );
 
   const filtered = useMemo(() => {
     return files
@@ -37,11 +43,8 @@ export function FileSelection({
 
   const handleToggle = (idx: number) => {
     const next = new Set(selectedFiles);
-    if (next.has(idx)) {
-      next.delete(idx);
-    } else {
-      next.add(idx);
-    }
+    if (next.has(idx)) next.delete(idx);
+    else next.add(idx);
     onChange(next);
   };
 
@@ -126,14 +129,12 @@ export function FileSelection({
 
   return (
     <div className="dl-file-selector-container">
-      {/* Heading & Summary Bar */}
       <div className="dl-file-selector-hero">
         <div className="dl-file-hero-info">
           <h3 className="dl-file-hero-title">{t("downloadFiles.heading")}</h3>
           <p className="dl-file-hero-desc">{t("downloadFiles.headingHint")}</p>
         </div>
 
-        {/* Selected Weight Progress Badge */}
         <div className="dl-file-weight-card">
           <div className="dl-file-weight-top">
             <span className="dl-file-weight-label">
@@ -141,7 +142,17 @@ export function FileSelection({
             </span>
             <span className="dl-file-weight-percent">{percentage}%</span>
           </div>
-          <div className="dl-file-weight-track">
+          <div className="dl-file-weight-count">
+            <strong>{selectedFiles.size}</strong>
+            <span>/ {files.length}</span>
+          </div>
+          <div
+            className="dl-file-weight-track"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percentage}
+          >
             <div className="dl-file-weight-fill" style={{ width: `${percentage}%` }} />
           </div>
           <span className="dl-file-weight-bytes">
@@ -153,103 +164,104 @@ export function FileSelection({
         </div>
       </div>
 
-      {/* Filter and Quick Action Toolbar */}
       <div className="dl-file-toolbar">
-        <div className="dl-file-search-box">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="dl-file-search-icon">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            type="text"
-            placeholder={t("downloadFiles.filterPlaceholder")}
-            className="dl-file-search-input"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            aria-label={t("downloadFiles.filterAria")}
-          />
-          {filter && (
-            <button
-              type="button"
-              className="dl-file-search-clear"
-              onClick={() => setFilter("")}
-              aria-label={t("downloadsFilter.clearSearch")}
-            >
-              ×
-            </button>
-          )}
+        <div className="dl-file-toolbar-primary">
+          <div className="dl-file-search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="dl-file-search-icon">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input
+              type="text"
+              placeholder={t("downloadFiles.filterPlaceholder")}
+              className="dl-file-search-input"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              aria-label={t("downloadFiles.filterAria")}
+            />
+            {filter && (
+              <button
+                type="button"
+                className="dl-file-search-clear"
+                onClick={() => setFilter("")}
+                aria-label={t("downloadsFilter.clearSearch")}
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <div className="dl-file-category-pills" role="group" aria-label={t("downloadFiles.filterAria")}>
+            {categoryOptions.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`dl-file-cat-pill${categoryFilter === cat.id ? " active" : ""}`}
+                aria-pressed={categoryFilter === cat.id}
+                onClick={() => setCategoryFilter(cat.id)}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Category Pills */}
-        <div className="dl-file-category-pills">
-          {categoryOptions.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              className={`dl-file-cat-pill${categoryFilter === cat.id ? " active" : ""}`}
-              onClick={() => setCategoryFilter(cat.id)}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="dl-file-toolbar-actions">
-          <Button variant="secondary" size="sm" onClick={handleSelectMainFiles}>
-            {t("downloadFiles.selectMainFiles")}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={handleSelectAll}>
-            {t("downloadFiles.selectAll")}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={handleDeselectAll}>
-            {t("common.clear")}
-          </Button>
+        <div className="dl-file-toolbar-secondary">
+          <span className="dl-file-result-count">
+            {t("downloadModal.totalFiles", { count: filtered.length })}
+          </span>
+          <div className="dl-file-toolbar-actions">
+            <Button variant="ghost" size="sm" onClick={handleSelectMainFiles}>
+              {t("downloadFiles.selectMainFiles")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleSelectAll}>
+              {t("downloadFiles.selectAll")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleDeselectAll}>
+              {t("common.clear")}
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* File List */}
       <div className="dl-file-table-list scrollable">
         {filtered.length === 0 ? (
           <div className="dl-file-empty">{t("downloadFiles.noMatch")}</div>
         ) : (
-          filtered.map(({ file, idx, category }) => {
-            const isChecked = selectedFiles.has(idx);
-            const relativeWidth = maxFileSize > 0
-              ? Math.max(2, Math.round((file.size / maxFileSize) * 100))
-              : 0;
-            return (
-              <label
-                key={idx}
-                className={`dl-file-row${isChecked ? " is-selected" : ""}`}
-              >
-                <input
-                  type="checkbox"
-                  className="dl-file-checkbox"
-                  checked={isChecked}
-                  onChange={() => handleToggle(idx)}
-                />
-                <div className={`dl-file-type-icon dl-file-type-icon--${category}`}>
-                  {renderFileIcon(category)}
-                </div>
-                <span className="dl-file-item-name" title={file.name}>
-                  {file.name}
-                </span>
-                {file.size > 0 && (
-                  <span
-                    className="dl-file-sizebar"
-                    title={`${relativeWidth}%`}
-                    aria-hidden
-                  >
-                    <span
-                      className="dl-file-sizebar-fill"
-                      style={{ width: `${relativeWidth}%` }}
-                    />
+          <>
+            <div className="dl-file-table-heading" aria-hidden>
+              <span />
+              <span />
+              <span>{t("downloadModal.resolverFile")}</span>
+              <span>{t("downloadModal.resolverSize")}</span>
+            </div>
+            {filtered.map(({ file, idx, category }) => {
+              const isChecked = selectedFiles.has(idx);
+              const { filename, folder } = splitFilePath(file.name);
+              return (
+                <label
+                  key={idx}
+                  className={`dl-file-row${isChecked ? " is-selected" : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="dl-file-checkbox"
+                    checked={isChecked}
+                    onChange={() => handleToggle(idx)}
+                    aria-label={file.name}
+                  />
+                  <div className={`dl-file-type-icon dl-file-type-icon--${category}`}>
+                    {renderFileIcon(category)}
+                  </div>
+                  <span className="dl-file-name-cell" title={file.name}>
+                    <span className="dl-file-item-name">{filename}</span>
+                    {folder && <span className="dl-file-item-folder">{folder}</span>}
                   </span>
-                )}
-                <span className="dl-file-item-size">{formatBytesShort(file.size)}</span>
-              </label>
-            );
-          })
+                  <span className="dl-file-item-size">{formatBytesShort(file.size)}</span>
+                </label>
+              );
+            })}
+          </>
         )}
       </div>
     </div>
