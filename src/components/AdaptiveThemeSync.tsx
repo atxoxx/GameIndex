@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useTheme } from "../context/ThemeContext";
-import { useGames } from "../context/GameContext";
+import { useGames, useSelectedGameId } from "../context/GameContext";
 import {
   setActiveGameArtwork,
   useActiveGameArtwork,
@@ -52,7 +52,8 @@ function persistAdaptivePalette(tokens: Record<string, string>) {
  */
 export function AdaptiveThemeSync() {
   const { currentTheme } = useTheme();
-  const { games, selectedGameId, runningGameIds, getGame } = useGames();
+  const { games, runningGameIds, getGame } = useGames();
+  const selectedGameId = useSelectedGameId();
   const location = useLocation();
   const isAdaptive = currentTheme === "adaptive";
 

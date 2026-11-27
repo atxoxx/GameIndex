@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useMemo, useRef } from "react";
 import type { Game } from "../types/game";
 import { gameDisplayName, parsePlayTime } from "../types/game";
 import {
@@ -113,11 +113,40 @@ export function useLibraryFilters(games: Game[], options: UseLibraryFiltersOptio
   const snapshotFilters = canShareProjection
     ? sharedProjection.snapshotFilters
     : deferredFilters;
+  const detailOnlyUpdate = canShareProjection
+    ? sharedProjection.detailOnlyUpdate
+    : false;
 
-  const filteredGames = useMemo(
-    () => sortProjection(projection.games, snapshotFilters, completedAtOf),
-    [projection.games, snapshotFilters, completedAtOf],
-  );
+  const sortedCacheRef = useRef<{
+    filters: LibraryFilters;
+    completedAtOf?: (gameId: string) => number | undefined;
+    result: Game[];
+  } | null>(null);
+  const filteredGames = useMemo(() => {
+    const previous = sortedCacheRef.current;
+    if (
+      detailOnlyUpdate &&
+      previous &&
+      previous.filters === snapshotFilters &&
+      previous.completedAtOf === completedAtOf
+    ) {
+      const byId = new Map(projection.games.map((game) => [game.id, game] as const));
+      const refreshed = previous.result.map((game) => byId.get(game.id) ?? game);
+      sortedCacheRef.current = {
+        filters: snapshotFilters,
+        completedAtOf,
+        result: refreshed,
+      };
+      return refreshed;
+    }
+    const sorted = sortProjection(projection.games, snapshotFilters, completedAtOf);
+    sortedCacheRef.current = {
+      filters: snapshotFilters,
+      completedAtOf,
+      result: sorted,
+    };
+    return sorted;
+  }, [projection.games, snapshotFilters, completedAtOf, detailOnlyUpdate]);
 
   const hasFilters = useMemo(
     () => hasActiveFilters(snapshotFilters),

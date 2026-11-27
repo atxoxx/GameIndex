@@ -5,6 +5,7 @@ import { normalizeGameArtworkUrls } from "../../utils/artworkUrl";
 import { deferToIdle } from "../../utils/idle";
 import { afterShellRevealed } from "../../utils/reveal";
 import { planGameSave } from "./savePlanner";
+import { isDetailOnlyGameUpdate } from "../../utils/gameDetailFields";
 import { syncWatcherIndex } from "./watcherIndexSync";
 import { getPrimedLibrarySummary } from "./librarySummaryBoot";
 
@@ -202,11 +203,20 @@ export function usePersistence(options: {
     //    which updates only supplied fields and preserves heavy columns;
     //  • removed ids are deleted explicitly.
     const writes: Promise<unknown>[] = [];
-    const fullRows = plan.rows.filter((game) => isDetailLoaded(game.id));
+    const previousById = new Map(
+      (lastSavedGamesRef.current ?? []).map((game) => [game.id, game] as const),
+    );
+    // A cold detail fetch only fills arrays that came from this same SQLite
+    // row. Do not clone/serialize/write them back; scalar edits still save.
+    const changedRows = plan.rows.filter((game) => {
+      const previous = previousById.get(game.id);
+      return !previous || !isDetailOnlyGameUpdate(previous, game);
+    });
+    const fullRows = changedRows.filter((game) => isDetailLoaded(game.id));
     if (fullRows.length > 0) {
       writes.push(invoke("save_games_subset", { games: fullRows }));
     }
-    const summaryPatches = plan.rows
+    const summaryPatches = changedRows
       .filter((game) => !isDetailLoaded(game.id))
       .map((game) => ({ id: game.id, patch: game }));
     if (summaryPatches.length > 0) {

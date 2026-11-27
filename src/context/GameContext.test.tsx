@@ -3,13 +3,14 @@ import type { ReactNode } from "react";
 
 vi.mock("./LanguageContext", async () => {
   const { translate } = await import("../i18n");
+  const value = {
+    language: "en",
+    setLanguage: async () => {},
+    languages: [],
+    t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
+  };
   return {
-    useLanguage: () => ({
-      language: "en",
-      setLanguage: async () => {},
-      languages: [],
-      t: (key: string, vars?: Record<string, unknown>) => translate(key, "en", vars),
-    }),
+    useLanguage: () => value,
   };
 });
 
@@ -211,6 +212,13 @@ function SelectionControls() {
 function LibraryProbe() {
   const { games } = useGames();
   return <span data-testid="desc-a">{games.find((g) => g.id === "game-a")?.description ?? ""}</span>;
+}
+
+function WideGamesProbe({ stats }: { stats: { renders: number; latest?: ReturnType<typeof useGames> } }) {
+  const value = useGames();
+  stats.renders += 1;
+  stats.latest = value;
+  return null;
 }
 
 function DetailCacheProbe({ ids }: { ids: string[] }) {
@@ -555,31 +563,46 @@ describe("useGameActions stability", () => {
       makeGame({ id: "game-b", name: "Beta" }),
     ];
     const selectedStats = { renders: 0 };
+    const wideStats: { renders: number; latest?: ReturnType<typeof useGames> } = { renders: 0 };
 
     render(
       <GameProvider>
         <SelectedGameProbe stats={selectedStats} />
         <SelectionControls />
         <ActionsProbe stats={{ renders: 0, latest: null }} />
+        <WideGamesProbe stats={wideStats} />
       </GameProvider>,
     );
     await flush();
     expect(screen.getByTestId("selected-id")).toHaveTextContent("none");
+    for (let index = 0; index < 5; index += 1) await flush();
+    const settledWideValue = wideStats.latest;
+    await flush();
+    expect(wideStats.latest).toBe(settledWideValue);
     const rendersAfterMount = selectedStats.renders;
 
     fireEvent.click(screen.getByText("patch-a"));
     await flush();
+    await flush();
+    const stableAfterPatch = wideStats.latest;
+    await flush();
+    expect(wideStats.latest).toBe(stableAfterPatch);
     expect(selectedStats.renders).toBe(rendersAfterMount);
+    const wideRendersAfterPatch = wideStats.renders;
+    const wideValueAfterPatch = wideStats.latest;
 
     fireEvent.click(screen.getByText("select-b"));
-    await flush();
     expect(screen.getByTestId("selected-id")).toHaveTextContent("game-b");
     expect(selectedStats.renders).toBe(rendersAfterMount + 1);
+    const before = wideValueAfterPatch as unknown as Record<string, unknown>;
+    const after = wideStats.latest as unknown as Record<string, unknown>;
+    expect(Object.keys(before).filter((key) => before[key] !== after[key])).toEqual([]);
+    expect(wideStats.renders).toBe(wideRendersAfterPatch);
 
     fireEvent.click(screen.getByText("select-none"));
-    await flush();
     expect(screen.getByTestId("selected-id")).toHaveTextContent("none");
     expect(selectedStats.renders).toBe(rendersAfterMount + 2);
+    expect(wideStats.renders).toBe(wideRendersAfterPatch);
   });
 
   it("does not rerender a counts-only consumer for unrelated library patches", async () => {
@@ -863,6 +886,31 @@ describe("GameProvider patchGames", () => {
     expect(result.current.actions.patchGames).toBe(patchAction);
     expect(result.current.games.patchGames).toBe(widePatch);
 
+    await flush(500);
+    expect(
+      mockedInvoke.mock.calls.filter(([command]) => command === "rebuild_watcher_index"),
+    ).toHaveLength(1);
+  });
+
+  it("only rebuilds the watcher for fields it matches on", async () => {
+    loadedGames = [makeGame({ id: "game-a", name: "Alpha" })];
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GameProvider>{children}</GameProvider>
+    );
+    const { result } = renderHook(
+      () => ({ games: useGames(), actions: useGameActions() }),
+      { wrapper },
+    );
+    await flush(500);
+    mockedInvoke.mockClear();
+
+    result.current.actions.updateGame("game-a", { description: "Metadata only" });
+    await flush(500);
+    expect(
+      mockedInvoke.mock.calls.filter(([command]) => command === "rebuild_watcher_index"),
+    ).toHaveLength(0);
+
+    result.current.actions.updateGame("game-a", { path: "C:/new/alpha.exe" });
     await flush(500);
     expect(
       mockedInvoke.mock.calls.filter(([command]) => command === "rebuild_watcher_index"),

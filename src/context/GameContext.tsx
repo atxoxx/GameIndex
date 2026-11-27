@@ -23,6 +23,7 @@ import { useToast } from "./ToastContext";
 import { useLanguage } from "./LanguageContext";
 import { useSplash } from "./SplashContext";
 import { usePersistence } from "./game/usePersistence";
+import { DETAIL_GAME_FIELDS, stripHeavyGameFields } from "../utils/gameDetailFields";
 import { useWatcherIndex } from "./game/useWatcherIndex";
 import { useSessions } from "./game/useSessions";
 import { useLaunch } from "./game/useLaunch";
@@ -37,7 +38,6 @@ interface GameContextType {
   /** True until the initial `load_games` read settles. Pages use it to
    *  avoid flashing an empty library / hero while hydration runs. */
   gamesHydrated: boolean;
-  selectedGameId: string | null;
   setSelectedGameId: (id: string | null) => void;
   addGame: (game: Game) => void;
   addGames: (games: Game[]) => void;
@@ -251,26 +251,19 @@ function generateId(): string {
   return `game-${Date.now()}-${nextId++}`;
 }
 
-/**
- * Heavy IGDB/media arrays fetched on demand by `get_game_detail`. Mirrors the
- * backend's `HEAVY_GAME_FIELDS`; stripped from an evicted detail record so the
- * in-memory library doesn't pin every game's screenshots/trailers/reviews for
- * the whole session.
- */
-const DETAIL_GAME_FIELDS = [
-  "screenshots",
-  "videos",
-  "similarGames",
-  "releases",
-  "igdbReviews",
-  "languageSupports",
-  "steamAchievements",
-] as const;
+const WATCHER_MATCH_FIELDS = new Set<keyof Game>([
+  "path",
+  "name",
+  "platform",
+  "installed",
+  "steamAppId",
+  "emulatorId",
+]);
 
-function stripHeavyGameFields(game: Game): Game {
-  const next = { ...game };
-  for (const field of DETAIL_GAME_FIELDS) next[field] = undefined;
-  return next;
+function touchesWatcherMatchFields(updates: Partial<Game>): boolean {
+  return (Object.keys(updates) as Array<keyof Game>).some((key) =>
+    WATCHER_MATCH_FIELDS.has(key),
+  );
 }
 
 /**
@@ -741,9 +734,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setGames((prev) =>
       prev.map((g) => (g.id === id ? { ...g, ...updates } : g))
     );
-    // Path / Steam-app-id edits can change what the watcher matches, so
-    // refresh the process index.
-    scheduleWatcherIndexRebuild();
+    // Artwork/metadata responses are frequent; only process-matching fields
+    // need the O(library) watcher fingerprint/rebuild pass.
+    if (touchesWatcherMatchFields(updates)) scheduleWatcherIndexRebuild();
   }, [scheduleWatcherIndexRebuild]);
 
   /**
@@ -758,7 +751,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setGames((prev) =>
         prev.map((g) => (idSet.has(g.id) ? { ...g, ...updates } : g))
       );
-      scheduleWatcherIndexRebuild();
+      if (touchesWatcherMatchFields(updates)) scheduleWatcherIndexRebuild();
     },
     [scheduleWatcherIndexRebuild]
   );
@@ -786,7 +779,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       );
       // Partial patches may change watcher-relevant scalars (path, platform,
       // Steam id), but they never promote a summary row to full detail.
-      scheduleWatcherIndexRebuild();
+      if (patches.some(({ patch }) => touchesWatcherMatchFields(patch))) {
+        scheduleWatcherIndexRebuild();
+      }
     },
     [scheduleWatcherIndexRebuild],
   );
@@ -942,7 +937,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         console.error("Failed to delete game notes:", err)
       );
     },
-    [scheduleWatcherIndexRebuild, sessions]
+    [scheduleWatcherIndexRebuild, sessions.setUntrackedGameIds]
   );
 
   const removeGames = useCallback(
@@ -978,7 +973,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // rebuild when the predicate matched nothing).
       scheduleWatcherIndexRebuild();
     },
-    [scheduleWatcherIndexRebuild, sessions]
+    [scheduleWatcherIndexRebuild, sessions.setUntrackedGameIds]
   );
 
   // Keep the Steam-uninstall listener in `useWatcherIndex` pointing at
@@ -1301,7 +1296,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const contextValue = useMemo(() => ({
     games,
     gamesHydrated,
-    selectedGameId,
     setSelectedGameId,
     addGame,
     addGames,
@@ -1330,7 +1324,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }), [
     games,
     gamesHydrated,
-    selectedGameId,
     addGame,
     addGames,
     mergeGames,

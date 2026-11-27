@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNavigate } from "react-router-dom";
 import { useGames } from "../context/GameContext";
@@ -1329,11 +1329,13 @@ export default function GameRelationsCard(props: GameRelationsCardProps) {
   // slugs because the user almost certainly wants to jump to
   // their owned copy if we know about one.
   const handleCardClick = (game: RelatedGame) => {
-    if (game.libraryGameId) {
-      navigate(`/library/${game.libraryGameId}`);
-    } else if (game.slug) {
-      navigate(`/store/${game.slug}`);
-    }
+    startTransition(() => {
+      if (game.libraryGameId) {
+        navigate(`/library/${game.libraryGameId}`);
+      } else if (game.slug) {
+        navigate(`/store/${game.slug}`);
+      }
+    });
   };
 
   // Empty state — don't render the card at all if every group

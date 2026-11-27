@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useSettings } from "../context/SettingsContext";
 import { useTheme } from "../context/ThemeContext";
-import { useGames } from "../context/GameContext";
+import { useGames, useSelectedGameId } from "../context/GameContext";
 import { useActiveGameArtwork } from "../utils/activeGameArtwork";
 import { useGameAccent, type GameAccentPalette } from "../hooks/useGameAccent";
 import { applyAccentFamily, applyGameAccentFamily } from "../utils/color";
@@ -19,7 +19,8 @@ import { accentPalettesClose } from "./GameAccentSync";
 export function OverlayGameAccentSync() {
   const { autoGameAccent, accentColor } = useSettings();
   const { currentTheme } = useTheme();
-  const { games, getGame, runningGameIds, selectedGameId } = useGames();
+  const { games, getGame, runningGameIds } = useGames();
+  const selectedGameId = useSelectedGameId();
   const isAdaptive = currentTheme === "adaptive";
   const publishedArtworkUrl = useActiveGameArtwork();
 

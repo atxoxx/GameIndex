@@ -10,6 +10,55 @@ interface DeferredMountProps {
   idleTimeout?: number;
 }
 
+interface MountJob {
+  run: () => void;
+  cancelled: boolean;
+  queued: boolean;
+}
+
+/**
+ * All visible secondary cards used to call setState in the same observer
+ * frame. React then mounted the whole rail in one commit, laid it out once,
+ * and started every card's IPC/network work together — a game-switch stall
+ * amplifier. Drain one card per animation frame instead, and cancel queued
+ * cards when a rapid navigation unmounts them.
+ */
+const mountQueue: MountJob[] = [];
+let mountFrame: number | null = null;
+
+function scheduleMountFrame(): void {
+  if (mountFrame !== null || mountQueue.length === 0) return;
+  mountFrame =
+    typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
+      ? window.requestAnimationFrame(flushMountQueue)
+      : window.setTimeout(flushMountQueue, 16);
+}
+
+function flushMountQueue(): void {
+  mountFrame = null;
+  let job = mountQueue.shift();
+  while (job?.cancelled) job = mountQueue.shift();
+  job?.run();
+  scheduleMountFrame();
+}
+
+function enqueueMount(job: MountJob): void {
+  mountQueue.push(job);
+  scheduleMountFrame();
+}
+
+function cancelMount(job: MountJob): void {
+  job.cancelled = true;
+  job.queued = false;
+  const index = mountQueue.indexOf(job);
+  if (index >= 0) mountQueue.splice(index, 1);
+  if (mountQueue.length === 0 && mountFrame !== null) {
+    if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(mountFrame);
+    window.clearTimeout(mountFrame);
+    mountFrame = null;
+  }
+}
+
 /**
  * Mount a secondary detail card at the first of: near-viewport or idle.
  *
@@ -24,7 +73,28 @@ export default function DeferredMount({
 }: DeferredMountProps) {
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [mounted, setMounted] = useState(false);
-  const mount = useCallback(() => setMounted(true), []);
+  const jobRef = useRef<MountJob | null>(null);
+  if (!jobRef.current) {
+    jobRef.current = {
+      run: () => {
+        if (jobRef.current) jobRef.current.queued = false;
+        setMounted(true);
+      },
+      cancelled: false,
+      queued: false,
+    };
+  }
+
+  const mount = useCallback(() => {
+    const job = jobRef.current;
+    if (job && !job.queued) {
+      // React StrictMode runs setup → cleanup → setup. A visibility callback
+      // from the second setup must be allowed to revive the cancelled job.
+      job.cancelled = false;
+      job.queued = true;
+      enqueueMount(job);
+    }
+  }, []);
 
   useSharedViewportVisibility({
     targetRef: anchorRef,
@@ -37,6 +107,14 @@ export default function DeferredMount({
     if (mounted) return;
     return deferToIdle(mount, idleTimeout);
   }, [idleTimeout, mount, mounted]);
+
+  useEffect(() => {
+    const job = jobRef.current;
+    if (job) job.cancelled = false;
+    return () => {
+      if (jobRef.current) cancelMount(jobRef.current);
+    };
+  }, []);
 
   return (
     <>

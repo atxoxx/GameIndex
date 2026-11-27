@@ -4,6 +4,7 @@ import {
   useDeferredValue,
   useMemo,
   useRef,
+  startTransition,
   useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
@@ -295,8 +296,10 @@ export default function LibraryPage() {
   // ── Navigation ───────────────────────────────────────────────────────────
   const handleCardClick = useCallback(
     (game: Game) => {
-      setSelectedGameId(game.id);
-      navigate(`/library/${game.id}`);
+      startTransition(() => {
+        setSelectedGameId(game.id);
+        navigate(`/library/${game.id}`);
+      });
     },
     [navigate, setSelectedGameId]
   );

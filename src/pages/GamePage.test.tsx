@@ -340,8 +340,8 @@ describe("GamePage narrow subscriptions and deferred rail", () => {
     act(() => FakeIntersectionObserver.instances[0].intersectAll());
 
     await waitFor(() => expect(screen.getByText("dlc card")).toBeInTheDocument());
-    expect(screen.getByText("steam features")).toBeInTheDocument();
-    expect(screen.getByText("system requirements")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("steam features")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("system requirements")).toBeInTheDocument());
     expect(invokeMock).toHaveBeenCalledWith("steam_get_game_dlcs");
     expect(invokeMock).toHaveBeenCalledWith("get_steam_page_features");
     expect(invokeMock).toHaveBeenCalledWith("get_recommended_config");

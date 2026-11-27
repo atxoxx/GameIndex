@@ -1,4 +1,5 @@
 import type { Game } from "../types/game";
+import { isDetailOnlyGameUpdate } from "../utils/gameDetailFields";
 import { compareText } from "../utils/textCompare";
 import { filterGames, type LibraryFilters } from "./libraryFilters";
 
@@ -7,6 +8,37 @@ export interface LibraryProjection {
   games: Game[];
   availableGenres: string[];
   availablePlatforms: string[];
+}
+
+/**
+ * Detail loads/evictions replace row objects but do not change any field the
+ * library filters, facets or search inspect. Reuse the expensive projection in
+ * that case and only refresh the row references so cards still receive new
+ * artwork/media.
+ */
+export function canReuseLibraryProjection(
+  previousGames: readonly Game[],
+  nextGames: readonly Game[],
+): boolean {
+  if (previousGames.length !== nextGames.length) return false;
+  for (let index = 0; index < nextGames.length; index += 1) {
+    const previous = previousGames[index];
+    const next = nextGames[index];
+    if (previous.id !== next.id) return false;
+    if (previous !== next && !isDetailOnlyGameUpdate(previous, next)) return false;
+  }
+  return true;
+}
+
+export function refreshLibraryProjectionGames(
+  projection: LibraryProjection,
+  games: readonly Game[],
+): LibraryProjection {
+  const byId = new Map(games.map((game) => [game.id, game] as const));
+  return {
+    ...projection,
+    games: projection.games.map((game) => byId.get(game.id) ?? game),
+  };
 }
 
 /**

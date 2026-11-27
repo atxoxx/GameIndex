@@ -164,6 +164,38 @@ describe("usePersistence targeted writes", () => {
     expect(invokeMock).toHaveBeenCalledWith("delete_games", { ids: ["d"] });
   });
 
+  it("does not write a cold detail promotion back to SQLite", async () => {
+    const a = makeGame();
+    loadedGames = [a];
+    const detailIds = new Set<string>();
+    const { result } = renderPersistence(loadedGames, detailIds);
+    await settleLoad();
+    invokeMock.mockClear();
+
+    detailIds.add("a");
+    act(() => {
+      result.current.setGames([
+        { ...a, screenshots: ["heavy-1"], videos: ["heavy-2"], similarGames: [] },
+      ]);
+    });
+    await advance(300);
+
+    expect(invokeMock.mock.calls.filter(([command]) =>
+      command === "save_games_subset" || command === "patch_games_batch",
+    )).toHaveLength(0);
+
+    // The in-memory baseline still advances, so a later real edit is saved.
+    act(() => {
+      result.current.setGames([
+        { ...a, screenshots: ["heavy-1"], videos: ["heavy-2"], similarGames: [], favorite: true },
+      ]);
+    });
+    await advance(300);
+    expect(invokeMock).toHaveBeenCalledWith("save_games_subset", {
+      games: [{ ...a, screenshots: ["heavy-1"], videos: ["heavy-2"], similarGames: [], favorite: true }],
+    });
+  });
+
   it("serializes leading-window saves and retries the latest snapshot after a failure", async () => {
     const a = makeGame({ id: "a" });
     const b = makeGame({ id: "b", name: "Beta" });

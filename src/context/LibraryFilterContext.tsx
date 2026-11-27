@@ -4,6 +4,7 @@ import {
   useEffect,
   useDeferredValue,
   useMemo,
+  useRef,
   useState,
   createContext,
   type ReactNode,
@@ -19,7 +20,9 @@ import {
   type LibraryStatus,
 } from "../hooks/libraryFilters";
 import {
+  canReuseLibraryProjection,
   deriveLibraryProjection,
+  refreshLibraryProjectionGames,
   type LibraryProjection,
 } from "../hooks/libraryProjection";
 import { useOptionalGames } from "./GameContext";
@@ -75,6 +78,8 @@ export interface LibraryProjectionSnapshot extends LibraryProjection {
   sourceGames: Game[];
   /** Filter snapshot that produced `games` and the facet lists. */
   snapshotFilters: LibraryFilters;
+  /** Only heavy detail arrays changed; membership and sort order are stable. */
+  detailOnlyUpdate: boolean;
 }
 
 type LibraryProjectionValue = LibraryProjectionSnapshot | null;
@@ -93,17 +98,43 @@ function LibraryProjectionProvider({ children }: { children: ReactNode }) {
   const sourceGames = gameContext?.games ?? EMPTY_GAMES;
   const deferredGames = useDeferredValue(sourceGames);
   const deferredFilters = useDeferredValue(filters);
-  const projection = useMemo(
-    () => deriveLibraryProjection(deferredGames, deferredFilters),
-    [deferredGames, deferredFilters],
-  );
+  const projectionCacheRef = useRef<{
+    games: Game[];
+    filters: LibraryFilters;
+    projection: LibraryProjection;
+  } | null>(null);
+  const projectionState = useMemo(() => {
+    const previous = projectionCacheRef.current;
+    if (
+      previous &&
+      previous.filters === deferredFilters &&
+      canReuseLibraryProjection(previous.games, deferredGames)
+    ) {
+      const refreshed = refreshLibraryProjectionGames(previous.projection, deferredGames);
+      projectionCacheRef.current = {
+        games: deferredGames,
+        filters: deferredFilters,
+        projection: refreshed,
+      };
+      return { projection: refreshed, detailOnlyUpdate: true };
+    }
+    const next = deriveLibraryProjection(deferredGames, deferredFilters);
+    projectionCacheRef.current = {
+      games: deferredGames,
+      filters: deferredFilters,
+      projection: next,
+    };
+    return { projection: next, detailOnlyUpdate: false };
+  }, [deferredGames, deferredFilters]);
+  const { projection, detailOnlyUpdate } = projectionState;
   const value = useMemo<LibraryProjectionSnapshot>(
     () => ({
       sourceGames,
       snapshotFilters: deferredFilters,
+      detailOnlyUpdate,
       ...projection,
     }),
-    [sourceGames, deferredFilters, projection],
+    [sourceGames, deferredFilters, detailOnlyUpdate, projection],
   );
 
   return (

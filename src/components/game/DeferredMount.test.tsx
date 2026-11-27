@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DeferredMount from "./DeferredMount";
@@ -18,19 +19,37 @@ class FakeIntersectionObserver {
   takeRecords = vi.fn(() => []);
 
   intersect() {
+    this.intersectAll();
+  }
+
+  intersectAll() {
+    const targets = Array.from(document.querySelectorAll("[data-deferred-mount]"));
     this.callback(
-      [{ isIntersecting: true, target: document.querySelector("[data-deferred-mount]") } as IntersectionObserverEntry],
+      targets.map((target) => ({ isIntersecting: true, target } as IntersectionObserverEntry)),
       this as unknown as IntersectionObserver,
     );
   }
 }
 
+let frames: FrameRequestCallback[];
+
+function flushFrame() {
+  const callback = frames.shift();
+  if (!callback) throw new Error("no animation frame scheduled");
+  act(() => callback(0));
+}
+
 describe("DeferredMount", () => {
   beforeEach(() => {
-    FakeIntersectionObserver.instances = [];
+    frames = [];
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     vi.stubGlobal("requestIdleCallback", vi.fn(() => 1));
     vi.stubGlobal("cancelIdleCallback", vi.fn());
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
   });
 
   afterEach(() => {
@@ -48,7 +67,9 @@ describe("DeferredMount", () => {
     expect(screen.queryByText("secondary card")).not.toBeInTheDocument();
     expect(FakeIntersectionObserver.instances[0].options?.rootMargin).toBe("400px");
 
-    act(() => FakeIntersectionObserver.instances[0].intersect());
+    act(() => FakeIntersectionObserver.instances.at(-1)!.intersect());
+    expect(screen.queryByText("secondary card")).not.toBeInTheDocument();
+    flushFrame();
 
     expect(screen.getByText("secondary card")).toBeInTheDocument();
   });
@@ -75,8 +96,56 @@ describe("DeferredMount", () => {
     );
     const callback = idle.mock.calls.at(-1)?.[0] as IdleRequestCallback;
     act(() => callback({ didTimeout: false, timeRemaining: () => 20 }));
+    flushFrame();
 
     expect(screen.getByText("idle card")).toBeInTheDocument();
+  });
+
+  it("spreads simultaneously visible cards over separate frames", () => {
+    render(
+      <>
+        <DeferredMount><div>first card</div></DeferredMount>
+        <DeferredMount><div>second card</div></DeferredMount>
+      </>,
+    );
+
+    act(() => {
+      FakeIntersectionObserver.instances.at(-1)!.intersectAll();
+    });
+    flushFrame();
+    expect(screen.getByText("first card")).toBeInTheDocument();
+    expect(screen.queryByText("second card")).not.toBeInTheDocument();
+
+    flushFrame();
+    expect(screen.getByText("second card")).toBeInTheDocument();
+  });
+
+  it("cancels a queued mount when navigation unmounts the card", () => {
+    const first = render(
+      <DeferredMount>
+        <div>stale card</div>
+      </DeferredMount>,
+    );
+    act(() => FakeIntersectionObserver.instances.at(-1)!.intersect());
+    first.unmount();
+
+    expect(frames).toHaveLength(1);
+    flushFrame();
+    expect(screen.queryByText("stale card")).not.toBeInTheDocument();
+  });
+
+  it("survives StrictMode effect replay without IntersectionObserver", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    render(
+      <StrictMode>
+        <DeferredMount>
+          <div>strict card</div>
+        </DeferredMount>
+      </StrictMode>,
+    );
+
+    flushFrame();
+    expect(screen.getByText("strict card")).toBeInTheDocument();
   });
 
   it("keeps mounted content alive across parent rerenders", () => {
@@ -85,7 +154,9 @@ describe("DeferredMount", () => {
         <div>first card</div>
       </DeferredMount>,
     );
-    act(() => FakeIntersectionObserver.instances[0].intersect());
+    act(() => FakeIntersectionObserver.instances.at(-1)!.intersect());
+    flushFrame();
+    const observerCount = FakeIntersectionObserver.instances.length;
 
     view.rerender(
       <DeferredMount>
@@ -95,6 +166,6 @@ describe("DeferredMount", () => {
 
     expect(screen.queryByText("first card")).not.toBeInTheDocument();
     expect(screen.getByText("updated card")).toBeInTheDocument();
-    expect(FakeIntersectionObserver.instances).toHaveLength(1);
+    expect(FakeIntersectionObserver.instances).toHaveLength(observerCount);
   });
 });

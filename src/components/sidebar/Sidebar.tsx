@@ -1,4 +1,4 @@
-import { lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, startTransition, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -701,8 +701,10 @@ export default function Sidebar() {
     const chosen = list[randomIndex];
 
     setRandomPickedGameId(chosen.id);
-    setSelectedGameId(chosen.id);
-    navigate(`/library/${chosen.id}`);
+    startTransition(() => {
+      setSelectedGameId(chosen.id);
+      navigate(`/library/${chosen.id}`);
+    });
 
     // If grouping is enabled, ensure the section containing this game is expanded
     if (groupBy !== "none") {
@@ -979,8 +981,10 @@ export default function Sidebar() {
       }
       setLastClickedRowKey(row.key);
       if (bulkSelectedIds.size > 0) setBulkSelectedIds(new Set());
-      setSelectedGameId(row.game.id);
-      navigate(`/library/${row.game.id}`);
+      startTransition(() => {
+        setSelectedGameId(row.game.id);
+        navigate(`/library/${row.game.id}`);
+      });
     },
     [
       lastClickedRowKey,

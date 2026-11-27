@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { Game } from "../types/game";
-import { filterGames } from "../hooks/libraryFilters";
+import { filterGames, sortGames } from "../hooks/libraryFilters";
 import { useLibraryFilters } from "../hooks/useLibraryFilters";
 import { LibraryFilterProvider } from "./LibraryFilterContext";
 
@@ -13,7 +13,7 @@ vi.mock("./GameContext", () => ({
 
 vi.mock("../hooks/libraryFilters", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../hooks/libraryFilters")>();
-  return { ...actual, filterGames: vi.fn(actual.filterGames) };
+  return { ...actual, filterGames: vi.fn(actual.filterGames), sortGames: vi.fn(actual.sortGames) };
 });
 
 function Probe({ games, label }: { games: Game[]; label: string }) {
@@ -26,6 +26,11 @@ function Probe({ games, label }: { games: Game[]; label: string }) {
   );
 }
 
+function SharedProbe() {
+  const { filteredGames } = useLibraryFilters(h.games);
+  return <span data-testid="shared">{filteredGames.map((game) => game.id).join(",")}</span>;
+}
+
 const games: Game[] = [
   { id: "a", name: "Alpha", path: "A.exe", platform: "Steam", genres: ["Action"], installed: true, playTime: "0h", addedAt: 1 },
   { id: "b", name: "Beta", path: "B.exe", platform: "GOG", genres: ["RPG"], installed: true, playTime: "0h", addedAt: 2 },
@@ -36,6 +41,7 @@ describe("shared library projection", () => {
     h.games = games;
     localStorage.clear();
     vi.mocked(filterGames).mockClear();
+    vi.mocked(sortGames).mockClear();
   });
 
   it("runs one full filter pass for multiple consumers", async () => {
@@ -54,6 +60,30 @@ describe("shared library projection", () => {
     await waitFor(() => expect(filterGames).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("sidebar")).toHaveTextContent("a");
     expect(screen.getByTestId("library")).toHaveTextContent("a");
+  });
+
+  it("reuses the projection when only detail arrays change", async () => {
+    const view = render(
+      <LibraryFilterProvider>
+        <SharedProbe />
+      </LibraryFilterProvider>,
+    );
+    await waitFor(() => expect(filterGames).toHaveBeenCalledTimes(1));
+    expect(sortGames).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("shared")).toHaveTextContent("a,b");
+
+    h.games = games.map((game) =>
+      game.id === "a" ? { ...game, screenshots: ["new-heavy"] } : game,
+    );
+    view.rerender(
+      <LibraryFilterProvider>
+        <SharedProbe />
+      </LibraryFilterProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("shared")).toHaveTextContent("a,b"));
+    expect(filterGames).toHaveBeenCalledTimes(1);
+    expect(sortGames).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a local fallback for a caller with a different source array", async () => {
