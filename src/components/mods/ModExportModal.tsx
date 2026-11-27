@@ -1,11 +1,12 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { Button } from "../ui";
 import type { Game } from "../../types/game";
-import { gameDisplayName } from "../../types/game";
 import type { GameMod } from "../../types/mods";
+import { buildModExport, workshopItemId, type ModExportFormat } from "./modExport";
 
 interface ModExportModalProps {
   game: Game;
@@ -13,8 +14,6 @@ interface ModExportModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
-
-type ExportFormat = "markdown" | "text";
 
 export default function ModExportModal({
   game,
@@ -24,30 +23,43 @@ export default function ModExportModal({
 }: ModExportModalProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const [format, setFormat] = useState<ExportFormat>("markdown");
+  const [format, setFormat] = useState<ModExportFormat>("markdown");
+  const [workshopTitles, setWorkshopTitles] = useState<Record<string, string>>({});
+  const [resolvingTitles, setResolvingTitles] = useState(false);
 
-  const exportedText = useMemo(() => {
-    if (format === "markdown") {
-      const header = `### ${gameDisplayName(game)} — Mod Load Order (${mods.length} mods)\n\n| # | Status | Mod Name | Version | Engine | Size |\n|---|---|---|---|---|---|`;
-      const rows = mods.map((m, i) => {
-        const status = m.enabled ? "✅ Enabled" : "❌ Disabled";
-        const ver = m.version ? `v${m.version}` : "—";
-        const size = m.sizeBytes
-          ? `${(m.sizeBytes / 1024 / 1024).toFixed(1)} MB`
-          : "—";
-        return `| ${i + 1} | ${status} | ${m.name} | ${ver} | ${m.engine} | ${size} |`;
-      });
-      return [header, ...rows].join("\n");
-    } else {
-      const header = `=== ${gameDisplayName(game)} Mod Load Order (${mods.length} mods) ===\n`;
-      const rows = mods.map((m, i) => {
-        const mark = m.enabled ? "[x]" : "[ ]";
-        const ver = m.version ? ` v${m.version}` : "";
-        return `${i + 1}. ${mark} ${m.name}${ver} (${m.engine})`;
-      });
-      return header + rows.join("\n");
+  const workshopIds = useMemo(
+    () => mods.map(workshopItemId).filter((id): id is string => !!id),
+    [mods],
+  );
+
+  // Workshop rows only carry `Workshop #<id>` until Steam answers with the
+  // public title. Best-effort: offline just keeps the placeholder ids.
+  useEffect(() => {
+    if (!isOpen || workshopIds.length === 0) {
+      setResolvingTitles(false);
+      return;
     }
-  }, [game, mods, format]);
+    let cancelled = false;
+    setResolvingTitles(true);
+    invoke<Record<string, string>>("mods_workshop_titles", { ids: workshopIds })
+      .then((titles) => {
+        if (!cancelled) setWorkshopTitles(titles ?? {});
+      })
+      .catch(() => {
+        if (!cancelled) setWorkshopTitles({});
+      })
+      .finally(() => {
+        if (!cancelled) setResolvingTitles(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, workshopIds]);
+
+  const exportedText = useMemo(
+    () => buildModExport(game, mods, format, workshopTitles),
+    [game, mods, format, workshopTitles],
+  );
 
   if (!isOpen) return null;
 
@@ -100,6 +112,11 @@ export default function ModExportModal({
           >
             {t("mods.export.text")}
           </button>
+          {resolvingTitles ? (
+            <span className="mods-export-hint" role="status">
+              {t("mods.export.resolvingTitles")}
+            </span>
+          ) : null}
         </div>
 
         {/* Text Preview Box */}
@@ -115,6 +132,7 @@ export default function ModExportModal({
             variant="primary"
             size="sm"
             onClick={handleCopy}
+            disabled={resolvingTitles}
             leftIcon={
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />

@@ -4017,6 +4017,7 @@ export const de: TranslationDict = {
   "mods.export.copied": "Ladereihenfolge in Zwischenablage kopiert!",
   "mods.export.copy": "In Zwischenablage kopieren",
   "mods.export.markdown": "Markdown-Tabelle",
+  "mods.export.resolvingTitles": "Workshop-Namen werden gesucht…",
   "mods.export.subtitle": "Teile deine Mod-Liste auf Discord, Reddit oder sichere deine Ladereihenfolge.",
   "mods.export.text": "Klartext",
   "mods.export.title": "Ladereihenfolge exportieren",

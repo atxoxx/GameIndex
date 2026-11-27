@@ -4017,6 +4017,7 @@ export const ru: TranslationDict = {
   "mods.export.copied": "Порядок загрузки скопирован в буфер обмена!",
   "mods.export.copy": "Копировать в буфер",
   "mods.export.markdown": "Таблица Markdown",
+  "mods.export.resolvingTitles": "Поиск названий в Workshop…",
   "mods.export.subtitle": "Поделитесь списком модов в Discord, Reddit или сохраните резервную копию.",
   "mods.export.text": "Простой текст",
   "mods.export.title": "Экспорт порядка загрузки",

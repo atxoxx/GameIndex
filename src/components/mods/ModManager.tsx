@@ -31,6 +31,7 @@ import ModDetailPane from "./ModDetailPane";
 import ModPresetsModal, { type ModPreset } from "./ModPresetsModal";
 import ModExportModal from "./ModExportModal";
 import ModInstallModal from "./ModInstallModal";
+import { workshopItemId } from "./modExport";
 import { Mo2ManagerWithController } from "./Mo2Manager";
 import { useDemandMo2 } from "./useDemandMo2";
 import "../../styles/page-mods.css";
@@ -663,13 +664,7 @@ export default function ModManager({
 
   const contextMod = modMenu.state?.target ?? null;
 
-  const getWorkshopItemId = (mod: GameMod): string | null => {
-    if (mod.engine !== "workshop") return null;
-    const fromNotes = mod.notes?.match(/workshop:(\d+)/);
-    if (fromNotes) return fromNotes[1];
-    const fromPath = mod.path.match(/(\d+)(?:\.disabled)?$/);
-    return fromPath ? fromPath[1] : null;
-  };
+  const getWorkshopItemId = workshopItemId;
 
   const modMenuItems: ContextMenuItem[] = contextMod
     ? [

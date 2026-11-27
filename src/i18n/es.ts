@@ -4017,6 +4017,7 @@ export const es: TranslationDict = {
   "mods.export.copied": "¡Orden de carga copiado al portapapeles!",
   "mods.export.copy": "Copiar al portapapeles",
   "mods.export.markdown": "Tabla Markdown",
+  "mods.export.resolvingTitles": "Buscando nombres del Workshop…",
   "mods.export.subtitle": "Comparte tu lista de mods en Discord, Reddit o respalda tu orden de carga.",
   "mods.export.text": "Texto plano",
   "mods.export.title": "Exportar orden de carga",

@@ -59,6 +59,7 @@ import {
   deleteSourceLink,
 } from "../features/mods/store";
 import { scanGame } from "../features/mods/scan";
+import { workshopTitles } from "../features/mods/workshopSource";
 import {
   browseSource,
   clearSourceLink,
@@ -568,6 +569,13 @@ export const mo2Commands: Record<string, CommandHandler> = {
       upsertMod(next);
     }
     return result;
+  },
+
+  /** Batch titles for the load-order export: `{ [publishedFileId]: title }`. */
+  mods_workshop_titles: (args) => {
+    const raw = Array.isArray(args.ids) ? args.ids : [];
+    const ids = raw.filter((value): value is string => typeof value === "string");
+    return workshopTitles(ids);
   },
 
   // ── Nexus ─────────────────────────────────────────────────────────

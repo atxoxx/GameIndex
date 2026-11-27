@@ -164,6 +164,65 @@ async function fetchDetailPayload(modId: string): Promise<unknown> {
   return JSON.parse(response.text) as unknown;
 }
 
+/**
+ * Human titles for installed Workshop items, keyed by published file id.
+ *
+ * The scanner can only read a local manifest, so most items fall back to
+ * `Workshop #<id>`. The keyless legacy endpoint answers for public items and
+ * is cached for the session, so reopening the export modal costs nothing.
+ */
+const workshopTitleCache = new Map<string, string>();
+export const WORKSHOP_TITLE_BATCH_LIMIT = 200;
+const TITLE_CHUNK_SIZE = 100;
+
+async function fetchWorkshopTitleChunk(ids: string[]): Promise<void> {
+  const body: Record<string, string> = { itemcount: String(ids.length) };
+  ids.forEach((id, index) => {
+    body[`publishedfileids[${index}]`] = id;
+  });
+  try {
+    const response = await httpText(LEGACY_DETAILS_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody(body),
+      timeoutMs: 8_000,
+    });
+    if (!response.ok) return;
+    for (const record of responseDetails(JSON.parse(response.text) as unknown)) {
+      const id = str(record, "publishedfileid");
+      const title = str(record, "title");
+      const result = num(record, "result");
+      if (!id || !title) continue;
+      if (result !== undefined && result !== 1) continue;
+      workshopTitleCache.set(id, title);
+    }
+  } catch {
+    /* offline or rate-limited: the loader keeps the fallback ids */
+  }
+}
+
+export async function workshopTitles(ids: string[]): Promise<Record<string, string>> {
+  const unique = [
+    ...new Set(ids.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id))),
+  ].slice(0, WORKSHOP_TITLE_BATCH_LIMIT);
+  const missing = unique.filter((id) => !workshopTitleCache.has(id));
+
+  if (missing.length > 0) {
+    const chunks: string[][] = [];
+    for (let index = 0; index < missing.length; index += TITLE_CHUNK_SIZE) {
+      chunks.push(missing.slice(index, index + TITLE_CHUNK_SIZE));
+    }
+    await Promise.all(chunks.map(fetchWorkshopTitleChunk));
+  }
+
+  const titles: Record<string, string> = {};
+  for (const id of unique) {
+    const title = workshopTitleCache.get(id);
+    if (title) titles[id] = title;
+  }
+  return titles;
+}
+
 export async function detailWorkshop(_appId: string, modId: string): Promise<RemoteModDetail> {
   const details = responseDetails(await fetchDetailPayload(modId));
   const record = details[0];

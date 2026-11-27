@@ -4023,6 +4023,7 @@ export const en: TranslationDict = {
   "mods.export.copied": "Load order copied to clipboard!",
   "mods.export.copy": "Copy to Clipboard",
   "mods.export.markdown": "Markdown Table",
+  "mods.export.resolvingTitles": "Looking up Workshop names…",
   "mods.export.subtitle": "Share your mod list on Discord, Reddit, or backup your load order.",
   "mods.export.text": "Plain Text",
   "mods.export.title": "Export Load Order",

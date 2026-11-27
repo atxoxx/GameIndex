@@ -4017,6 +4017,7 @@ export const zhCN: TranslationDict = {
   "mods.export.copied": "加载顺序已复制到剪贴板！",
   "mods.export.copy": "复制到剪贴板",
   "mods.export.markdown": "Markdown 表格",
+  "mods.export.resolvingTitles": "正在查找创意工坊名称…",
   "mods.export.subtitle": "在 Discord、Reddit 上分享你的模组列表，或备份你的加载顺序。",
   "mods.export.text": "纯文本",
   "mods.export.title": "导出加载顺序",

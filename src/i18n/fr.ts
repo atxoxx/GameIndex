@@ -4012,6 +4012,7 @@ export const fr: TranslationDict = {
   "mods.export.copied": "Ordre de chargement copié dans le presse-papiers !",
   "mods.export.copy": "Copier dans le presse-papiers",
   "mods.export.markdown": "Tableau Markdown",
+  "mods.export.resolvingTitles": "Recherche des noms Workshop…",
   "mods.export.subtitle": "Partagez votre liste de mods sur Discord, Reddit ou sauvegardez votre ordre de chargement.",
   "mods.export.text": "Texte brut",
   "mods.export.title": "Exporter l'ordre de chargement",

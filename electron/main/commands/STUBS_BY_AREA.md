@@ -9,7 +9,7 @@ same set, generated from the registrars by
 `node scripts/generate-command-catalog.mjs --write`. Refresh it after adding
 or removing command handlers.
 
-**553 catalog names - 543 registered handlers (including 14 outside the catalog) = 24 stubs.**
+**566 catalog names - 569 registered handlers (including 27 outside the catalog) = 24 stubs.**
 
 > A stub rejects the call with
 > `[gameindex] "<name>" is not implemented in the Electron build yet`.

@@ -302,6 +302,7 @@ export const COMMAND_CATALOG = [
   "mods_undo_last",
   "mods_unlink",
   "mods_update_mod",
+  "mods_workshop_titles",
   "move_game_install",
   "news_add_history",
   "news_article",
