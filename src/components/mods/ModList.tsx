@@ -11,6 +11,8 @@ const getModKey = (mod: GameMod) => mod.id;
 interface ModListProps {
   mods: GameMod[];
   sortedMods: GameMod[];
+  /** Resolved Workshop titles, keyed by published file id. */
+  workshopTitles: Record<string, string>;
   selectedId: string | null;
   onSelectMod: (id: string) => void;
   selectedIds: Set<string>;
@@ -37,6 +39,7 @@ interface ModListProps {
 export default function ModList({
   mods,
   sortedMods,
+  workshopTitles,
   selectedId,
   onSelectMod,
   selectedIds,
@@ -207,6 +210,7 @@ export default function ModList({
             <ModRow
               key={mod.id}
               mod={mod}
+              workshopTitles={workshopTitles}
               orderIndex={orderIndex}
               isSelected={mod.id === selectedId}
               isMultiSelected={isMultiSelected}

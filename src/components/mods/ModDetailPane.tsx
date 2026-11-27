@@ -7,6 +7,7 @@ import { Button } from "../ui";
 import { ENGINE_LABELS, type GameMod, type ModConflict, type ModEngine } from "../../types/mods";
 import ModConflictVisualizer from "./ModConflictVisualizer";
 import ModFileInspector from "./ModFileInspector";
+import { modDisplayName } from "./modNames";
 import { sourceLabel } from "./discover/format";
 import { buildModOrderIndex, modOrderPosition } from "./modOrder";
 
@@ -22,6 +23,8 @@ interface ModDetailPaneProps {
   selected: GameMod | null;
   mods: GameMod[];
   conflicts: ModConflict[];
+  /** Resolved Workshop titles, keyed by published file id. */
+  workshopTitles?: Record<string, string>;
   nexusDomain?: string;
   onToggleEnabled: (mod: GameMod) => void;
   onDeleteRequest: (mod: GameMod) => void;
@@ -32,6 +35,7 @@ export default function ModDetailPane({
   selected,
   mods,
   conflicts,
+  workshopTitles = {},
   nexusDomain,
   onToggleEnabled,
   onDeleteRequest,
@@ -125,8 +129,7 @@ export default function ModDetailPane({
   };
 
   const facts: { label: string; value: React.ReactNode }[] = [
-    { label: t("mods.version"), value: selected.version ?? "—" },
-    {
+    { label: t("mods.version"), value: selected.version ?? "—" },    {
       label: t("mods.latestVersion"),
       value: (
         <span className={selected.updateAvailable ? "mods-text-update" : undefined}>
@@ -145,11 +148,13 @@ export default function ModDetailPane({
     { label: t("mods.files"), value: selected.fileCount ?? "—" },
   ];
 
+  const displayName = modDisplayName(selected, workshopTitles);
+
   return (
-    <div className="mods-detail-pane" role="region" aria-label={selected.name}>
+    <div className="mods-detail-pane" role="region" aria-label={displayName}>
       <div className="mods-detail-header">
         <div className="mods-detail-title">
-          <h3>{selected.name}</h3>
+          <h3 title={displayName}>{displayName}</h3>
           <span className={`mods-state-pill ${selected.enabled ? "on" : "off"}`}>
             <span className="mods-state-dot" />
             {selected.enabled ? t("mods.enabled") : t("mods.disabled")}
@@ -194,7 +199,7 @@ export default function ModDetailPane({
 
       {workshopPreviewUrl && (
         <div className="mods-workshop-preview">
-          <img src={workshopPreviewUrl} alt={selected.name} />
+          <img src={workshopPreviewUrl} alt={displayName} />
         </div>
       )}
 

@@ -31,7 +31,8 @@ import ModDetailPane from "./ModDetailPane";
 import ModPresetsModal, { type ModPreset } from "./ModPresetsModal";
 import ModExportModal from "./ModExportModal";
 import ModInstallModal from "./ModInstallModal";
-import { workshopItemId } from "./modExport";
+import { exportModName, modDisplayName, workshopItemId } from "./modNames";
+import { useWorkshopTitles } from "../../hooks/useWorkshopTitles";
 import { Mo2ManagerWithController } from "./Mo2Manager";
 import { useDemandMo2 } from "./useDemandMo2";
 import "../../styles/page-mods.css";
@@ -193,6 +194,11 @@ export default function ModManager({
     return syncedRawMods;
   }, [rawMods, isMo2Detected, mo2StatusMap, mo2.details?.mods, game.id]);
 
+  // Workshop rows scanned without a local manifest only know their item id;
+  // resolve the public Steam titles once for the list, detail pane and export.
+  const { titles: workshopTitles, resolving: resolvingWorkshopTitles } =
+    useWorkshopTitles(mods);
+
   const engines = payload?.engines ?? [];
   const supportsReorder = payload?.supportsReorder ?? false;
   const canScan = !!game.path || game.steamAppId != null;
@@ -287,20 +293,23 @@ export default function ModManager({
       result = result.filter(
         (m) =>
           m.name.toLowerCase().includes(q) ||
+          modDisplayName(m, workshopTitles).toLowerCase().includes(q) ||
           (m.author ?? "").toLowerCase().includes(q) ||
           m.engine.toLowerCase().includes(q)
       );
     }
 
     return result;
-  }, [mods, filterTab, selectedEngine, search, conflictsByMod]);
+  }, [mods, filterTab, selectedEngine, search, conflictsByMod, workshopTitles]);
 
   // Sort pipeline
   const sortedMods = useMemo(() => {
     const list = [...filtered];
     switch (modSort) {
       case "name":
-        list.sort((a, b) => a.name.localeCompare(b.name));
+        list.sort((a, b) =>
+          modDisplayName(a, workshopTitles).localeCompare(modDisplayName(b, workshopTitles)),
+        );
         break;
       case "size:desc":
         list.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
@@ -313,7 +322,7 @@ export default function ModManager({
         break;
     }
     return list;
-  }, [filtered, modSort]);
+  }, [filtered, modSort, workshopTitles]);
 
   // Selected item synchronization
   const selected = mods.find((m) => m.id === selectedId) ?? null;
@@ -393,7 +402,7 @@ export default function ModManager({
     setDeleting(true);
     try {
       await remove(deleteTarget.id);
-      showToast(t("mods.deleted", { name: deleteTarget.name }), "success");
+      showToast(t("mods.deleted", { name: modDisplayName(deleteTarget, workshopTitles) }), "success");
       setDeleteTarget(null);
       onChanged?.();
     } catch (e) {
@@ -740,7 +749,7 @@ export default function ModManager({
           icon: <Copy size={15} />,
           onSelect: () => {
             modMenu.close();
-            void copy(contextMod.name);
+            void copy(modDisplayName(contextMod, workshopTitles));
           },
         },
         { id: "sep-2", separator: true },
@@ -924,6 +933,7 @@ export default function ModManager({
               <ModList
                 mods={mods}
                 sortedMods={sortedMods}
+                workshopTitles={workshopTitles}
                 selectedId={selectedId}
                 onSelectMod={setSelectedId}
                 selectedIds={selectedIds}
@@ -967,6 +977,7 @@ export default function ModManager({
               <ModDetailPane
                 selected={selected}
                 mods={mods}
+                workshopTitles={workshopTitles}
                 conflicts={conflicts}
                 nexusDomain={payload?.settings?.nexusDomain}
                 onToggleEnabled={handleToggle}
@@ -985,11 +996,14 @@ export default function ModManager({
           y={modMenu.state.y}
           items={modMenuItems}
           onClose={modMenu.close}
-          ariaLabel={contextMod.name}
+          ariaLabel={modDisplayName(contextMod, workshopTitles)}
           header={
             <>
-              <span className="context-menu-title" title={contextMod.name}>
-                {contextMod.name}
+              <span
+                className="context-menu-title"
+                title={exportModName(contextMod, workshopTitles)}
+              >
+                {modDisplayName(contextMod, workshopTitles)}
               </span>
               <span className="ctx-badge">{contextMod.engine}</span>
             </>
@@ -1000,7 +1014,9 @@ export default function ModManager({
       {/* Delete Confirmation Modal */}
       <ConfirmModal
         open={deleteTarget !== null}
-        title={t("mods.deleteConfirmTitle", { name: deleteTarget?.name ?? "" })}
+        title={t("mods.deleteConfirmTitle", {
+          name: deleteTarget ? modDisplayName(deleteTarget, workshopTitles) : "",
+        })}
         message={t("mods.deleteConfirmMessage")}
         busy={deleting}
         onConfirm={() => void handleDelete()}
@@ -1031,6 +1047,8 @@ export default function ModManager({
       <ModExportModal
         game={game}
         mods={sortedMods}
+        workshopTitles={workshopTitles}
+        resolvingTitles={resolvingWorkshopTitles}
         isOpen={showExportModal}
         onClose={() => setShowExportModal(false)}
       />

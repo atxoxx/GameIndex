@@ -33,6 +33,7 @@ describe("ModList", () => {
       <ModList
         mods={mods}
         sortedMods={mods}
+        workshopTitles={{}}
         selectedId={null}
         onSelectMod={vi.fn()}
         selectedIds={new Set()}

@@ -1,16 +1,18 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { Button } from "../ui";
 import type { Game } from "../../types/game";
 import type { GameMod } from "../../types/mods";
-import { buildModExport, workshopItemId, type ModExportFormat } from "./modExport";
+import { buildModExport, type ModExportFormat } from "./modExport";
 
 interface ModExportModalProps {
   game: Game;
   mods: GameMod[];
+  /** Workshop titles resolved by the workspace (see useWorkshopTitles). */
+  workshopTitles?: Record<string, string>;
+  resolvingTitles?: boolean;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -18,43 +20,14 @@ interface ModExportModalProps {
 export default function ModExportModal({
   game,
   mods,
+  workshopTitles = {},
+  resolvingTitles = false,
   isOpen,
   onClose,
 }: ModExportModalProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [format, setFormat] = useState<ModExportFormat>("markdown");
-  const [workshopTitles, setWorkshopTitles] = useState<Record<string, string>>({});
-  const [resolvingTitles, setResolvingTitles] = useState(false);
-
-  const workshopIds = useMemo(
-    () => mods.map(workshopItemId).filter((id): id is string => !!id),
-    [mods],
-  );
-
-  // Workshop rows only carry `Workshop #<id>` until Steam answers with the
-  // public title. Best-effort: offline just keeps the placeholder ids.
-  useEffect(() => {
-    if (!isOpen || workshopIds.length === 0) {
-      setResolvingTitles(false);
-      return;
-    }
-    let cancelled = false;
-    setResolvingTitles(true);
-    invoke<Record<string, string>>("mods_workshop_titles", { ids: workshopIds })
-      .then((titles) => {
-        if (!cancelled) setWorkshopTitles(titles ?? {});
-      })
-      .catch(() => {
-        if (!cancelled) setWorkshopTitles({});
-      })
-      .finally(() => {
-        if (!cancelled) setResolvingTitles(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, workshopIds]);
 
   const exportedText = useMemo(
     () => buildModExport(game, mods, format, workshopTitles),

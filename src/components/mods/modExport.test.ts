@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Game } from "../../types/game";
 import type { GameMod } from "../../types/mods";
-import {
-  buildModExport,
-  exportModName,
-  isWorkshopPlaceholder,
-  workshopItemId,
-} from "./modExport";
+import { buildModExport } from "./modExport";
 
 const game = {
   id: "game-1",
@@ -36,32 +31,6 @@ function mod(overrides: Partial<GameMod> = {}): GameMod {
 }
 
 describe("mod export", () => {
-  it("reads the workshop id from notes, falling back to the folder", () => {
-    expect(
-      workshopItemId(mod({ engine: "workshop", notes: "workshop:123", path: "C:/x/123" })),
-    ).toBe("123");
-    expect(workshopItemId(mod({ engine: "workshop", path: "C:/x/456" }))).toBe("456");
-    expect(workshopItemId(mod({ engine: "workshop", path: "C:/x/789.disabled" }))).toBe("789");
-    expect(workshopItemId(mod({ engine: "generic", notes: "workshop:123" }))).toBeNull();
-  });
-
-  it("recognises the scanner's placeholder name", () => {
-    expect(isWorkshopPlaceholder("Workshop #2377867605")).toBe(true);
-    expect(isWorkshopPlaceholder("workshop #42")).toBe(true);
-    expect(isWorkshopPlaceholder("Better UI")).toBe(false);
-  });
-
-  it("adds the Steam title next to the workshop id", () => {
-    const row = mod({ engine: "workshop", name: "Workshop #123", notes: "workshop:123" });
-    expect(exportModName(row, { "123": "Better UI" })).toBe("Better UI (Workshop #123)");
-    expect(exportModName(row, {})).toBe("Workshop #123");
-  });
-
-  it("keeps names the scanner already resolved from a local manifest", () => {
-    const row = mod({ engine: "workshop", name: "Real Local Name", notes: "workshop:123" });
-    expect(exportModName(row, { "123": "Steam Title" })).toBe("Real Local Name");
-  });
-
   it("writes the title into the markdown table and escapes breaks", () => {
     const mods = [
       mod({ id: "a", name: "examplemod" }),

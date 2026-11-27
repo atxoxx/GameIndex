@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { ENGINE_LABELS, type GameMod, type ModEngine } from "../../types/mods";
+import { exportModName, modDisplayName } from "./modNames";
 
 function formatModSize(bytes?: number): string {
   if (bytes == null || bytes <= 0) return "—";
@@ -12,6 +13,7 @@ function formatModSize(bytes?: number): string {
 
 interface ModRowProps {
   mod: GameMod;
+  workshopTitles: Record<string, string>;
   orderIndex: number;
   isSelected: boolean;
   isMultiSelected: boolean;
@@ -32,6 +34,7 @@ interface ModRowProps {
 
 function ModRowBase({
   mod,
+  workshopTitles,
   orderIndex,
   isSelected,
   isMultiSelected,
@@ -51,6 +54,8 @@ function ModRowBase({
 }: ModRowProps) {
   const { t } = useLanguage();
   const engineLabel = ENGINE_LABELS[mod.engine as ModEngine] ?? mod.engine;
+  const displayName = modDisplayName(mod, workshopTitles);
+  const fullName = exportModName(mod, workshopTitles);
 
   return (
     <div
@@ -113,7 +118,7 @@ function ModRowBase({
           checked={mod.enabled}
           onChange={onToggleEnabled}
           aria-label={t("mods.toggleMod", {
-            name: mod.name,
+            name: displayName,
             state: mod.enabled ? t("mods.disabled") : t("mods.enabled"),
           })}
         />
@@ -121,8 +126,8 @@ function ModRowBase({
       </label>
 
       <div className="mods-row-main">
-        <span className="mods-row-name" title={mod.name}>
-          {mod.name}
+        <span className="mods-row-name" title={fullName}>
+          {displayName}
         </span>
         <div className="mods-row-sub">
           {mod.version && (
@@ -168,6 +173,7 @@ export default memo(ModRowBase, (prev, next) => {
   // rebuilds every lambda) repaint only the two affected rows.
   return (
     prev.mod === next.mod &&
+    prev.workshopTitles === next.workshopTitles &&
     prev.orderIndex === next.orderIndex &&
     prev.isSelected === next.isSelected &&
     prev.isMultiSelected === next.isMultiSelected &&
