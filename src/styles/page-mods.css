@@ -487,6 +487,16 @@
   flex-direction: column;
 }
 
+/* Rows are measured by the virtualizer, so neither a row nor the spacers that
+   stand in for the off-window ones may be compressed by the column flex
+   container — with a shrinking spacer the list lost its scroll range and only
+   the first window of mods was reachable. */
+.mods-virtual-spacer {
+  flex: 0 0 auto;
+  width: 100%;
+  pointer-events: none;
+}
+
 .mods-row {
   display: flex;
   align-items: center;
@@ -496,6 +506,7 @@
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
   min-width: 0;
+  flex-shrink: 0;
   position: relative;
   user-select: none;
 }

@@ -200,7 +200,11 @@ export default function ModList({
         aria-label={t("mods.loadOrder")}
       >
         {virtual.active && (
-          <div style={{ height: virtual.topSpacer }} aria-hidden="true" />
+          <div
+            className="mods-virtual-spacer"
+            style={{ height: virtual.topSpacer }}
+            aria-hidden="true"
+          />
         )}
         {renderedMods.map((mod) => {
           const hasConflict = conflictsByMod.has(mod.id);
@@ -244,7 +248,11 @@ export default function ModList({
           );
         })}
         {virtual.active && (
-          <div style={{ height: virtual.bottomSpacer }} aria-hidden="true" />
+          <div
+            className="mods-virtual-spacer"
+            style={{ height: virtual.bottomSpacer }}
+            aria-hidden="true"
+          />
         )}
       </div>
     </div>

@@ -58,5 +58,8 @@ describe("ModList", () => {
     const mounted = screen.getAllByRole("option");
     expect(mounted.length).toBeGreaterThan(0);
     expect(mounted.length).toBeLessThan(mods.length);
+    // The spacers stand in for the off-window rows; if they were missing (or
+    // compressible) the list would lose its scroll range.
+    expect(document.querySelector(".mods-virtual-spacer")).not.toBeNull();
   });
 });
