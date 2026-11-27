@@ -19,6 +19,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { sanitizeHttpHeaders } from "./httpHeaders";
 
 /** Build the browser-style UA from a platform token and Chrome major version. */
 export function chromeUserAgent(platform: string, major: string | number): string {
@@ -185,11 +186,13 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
     const onAbort = () => controller.abort();
     signal?.addEventListener("abort", onAbort, { once: true });
 
-    const requestHeaders: Record<string, string> = {
+    const cookieHeader = jar?.header(url);
+    const requestHeaders = sanitizeHttpHeaders({
       "user-agent": DEFAULT_USER_AGENT,
       "accept-language": "en-US,en;q=0.9",
       ...headers,
-    };
+      ...(cookieHeader ? { cookie: cookieHeader } : {}),
+    });
     // undici rejects a manually supplied content-length on a bodyless request
     // (`UND_ERR_INVALID_ARG`) even when the value is correct; it sets the header
     // itself. Drop it so callers cannot break a POST by being explicit.
@@ -198,8 +201,6 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
         if (key.toLowerCase() === "content-length") delete requestHeaders[key];
       }
     }
-    const cookieHeader = jar?.header(url);
-    if (cookieHeader) requestHeaders.cookie = cookieHeader;
 
     // Keep the deadline alive until the body is fully consumed. The timer used
     // to be cleared in `finally` as soon as headers arrived, so a server that

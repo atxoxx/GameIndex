@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createServer } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { httpText, ResponseTooLargeError } from "./http";
 
@@ -49,6 +50,46 @@ describe("httpText streaming byte caps", () => {
     await expect(
       httpText("https://example.test/feed", { fetchImpl, maxBytes: 5 }),
     ).resolves.toMatchObject({ text: "hello" });
+  });
+
+  it("sanitizes dynamic header values before calling the transport", async () => {
+    const fetchImpl = vi.fn(
+      async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => new Response("ok"),
+    );
+
+    await httpText("https://example.test/download", {
+      fetchImpl,
+      headers: { referer: "https://foo.itch.io/game–name" },
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://example.test/download",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          referer: "https://foo.itch.io/game%E2%80%93name",
+        }),
+      }),
+    );
+  });
+
+  it("does not let a Unicode referer crash undici", async () => {
+    const server = createServer((_request, response) => response.end("ok"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("missing test server port");
+
+    try {
+      await expect(
+        httpText(`http://127.0.0.1:${address.port}/download`, {
+          headers: { referer: "https://foo.itch.io/game–name" },
+          retries: 0,
+        }),
+      ).resolves.toMatchObject({ text: "ok" });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
   });
 
   it("uses encoded byte length rather than JavaScript character length", async () => {

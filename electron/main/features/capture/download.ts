@@ -19,6 +19,7 @@
  */
 import fs from "node:fs";
 import { createZip } from "../../lib/lazyDeps";
+import { sanitizeHttpHeaders } from "../../lib/httpHeaders";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -220,7 +221,7 @@ export async function downloadWithResume(
       headers.Range = `bytes=${rangeStart}-`;
       if (validator) headers["If-Range"] = validator;
     }
-    return fetch(url, { redirect: "follow", headers, signal });
+    return fetch(url, { redirect: "follow", headers: sanitizeHttpHeaders(headers), signal });
   };
 
   const restart = (response: Response): Promise<Response> => {

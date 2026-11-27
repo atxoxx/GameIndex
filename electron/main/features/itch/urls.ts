@@ -183,7 +183,11 @@ export function normaliseFilters(raw: unknown): ItchFiltersPayload {
 /** Accept either an absolute game URL or the `author/game` route slug. */
 export function itchGameUrl(target: string): string {
   const raw = target.trim();
-  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^https?:\/\//i.test(raw)) {
+    // URL serialization percent-encodes non-ASCII slugs before the value can
+    // reach a Referer header (undici headers are ByteString-only).
+    return new URL(raw).toString();
+  }
   const [author, ...rest] = raw.split("/").filter(Boolean);
   if (!author) throw new Error("itch.io: a game URL or author/slug is required.");
   return `https://${author}.itch.io/${rest.join("/")}`;
