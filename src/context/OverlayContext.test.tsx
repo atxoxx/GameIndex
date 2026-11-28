@@ -206,6 +206,29 @@ describe("OverlayProvider background sync", () => {
     expect(contextRef.current?.settings.tickerLayout).toBe("gauges");
   });
 
+  it("normalizes legacy fade delays and caps faded opacity at normal opacity", async () => {
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "overlay_get_settings") {
+        return Promise.resolve({
+          opacity: 0.6,
+          tickerAutoDimSeconds: 30,
+          tickerAutoDimOpacity: 0.8,
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    render(
+      <OverlayProvider>
+        <Probe />
+      </OverlayProvider>,
+    );
+    await flush();
+
+    expect(contextRef.current?.settings.tickerAutoDimSeconds).toBe(5);
+    expect(contextRef.current?.settings.tickerAutoDimOpacity).toBe(0.6);
+  });
+
   it("bails out of the settings echo when nothing changed", async () => {
     mockedInvoke.mockResolvedValue(null);
 

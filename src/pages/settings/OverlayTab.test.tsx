@@ -1,20 +1,22 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   invoke: vi.fn(),
   listen: vi.fn(),
   showAdvanced: true,
+  showToast: vi.fn(),
+  t: (key: string) => key,
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: h.listen }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../../context/LanguageContext", () => ({
-  useLanguage: () => ({ t: (key: string) => key }),
+  useLanguage: () => ({ t: h.t }),
 }));
 vi.mock("../../context/ToastContext", () => ({
-  useToast: () => ({ showToast: vi.fn() }),
+  useToast: () => ({ showToast: h.showToast }),
 }));
 vi.mock("./SettingsUiContext", () => ({
   useSettingsUi: () => ({ showAdvanced: h.showAdvanced }),
@@ -39,6 +41,7 @@ const ADVANCED_SECTIONS = [
 describe("OverlayTab information architecture", () => {
   beforeEach(() => {
     h.showAdvanced = true;
+    h.showToast.mockReset();
     h.listen.mockReset().mockResolvedValue(() => {});
     h.invoke.mockReset().mockImplementation(async (command: string) => {
       switch (command) {
@@ -128,5 +131,28 @@ describe("OverlayTab information architecture", () => {
     for (const name of ADVANCED_SECTIONS) {
       expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument();
     }
+  });
+
+  it("persists the five-second fade toggle and chosen faded opacity", async () => {
+    render(<OverlayTab />);
+
+    const fadeToggle = await screen.findByRole("checkbox", {
+      name: "settings.overlay.tickerAutoDim",
+    });
+    const opacity = screen.getByLabelText("settings.overlay.tickerAutoDimOpacity");
+    expect(fadeToggle).not.toBeChecked();
+    expect((opacity as HTMLInputElement).value).toBe("0.45");
+
+    fireEvent.click(fadeToggle);
+    fireEvent.change(opacity, { target: { value: "0.3" } });
+
+    await waitFor(() =>
+      expect(h.invoke).toHaveBeenCalledWith("overlay_save_settings", {
+        settings: expect.objectContaining({
+          tickerAutoDimSeconds: 5,
+          tickerAutoDimOpacity: 0.3,
+        }),
+      }),
+    );
   });
 });

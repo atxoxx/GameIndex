@@ -47,7 +47,6 @@ import {
   DEFAULT_OVERLAY_SETTINGS,
   MAX_OVERLAY_DIM,
   MIN_PANEL_HEIGHT,
-  MIN_PANEL_WIDTH,
   MIN_TICKER_HEIGHT,
   MIN_TICKER_WIDTH,
   OVERLAY_MARGIN,
@@ -329,15 +328,14 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function minOverlaySize(isCollapsed: boolean): [number, number] {
-  return isCollapsed
-    ? [MIN_TICKER_WIDTH, MIN_TICKER_HEIGHT]
-    : [MIN_PANEL_WIDTH, MIN_PANEL_HEIGHT];
+  // Width is shared so expanding never jumps sideways to a different footprint.
+  return [MIN_TICKER_WIDTH, isCollapsed ? MIN_TICKER_HEIGHT : MIN_PANEL_HEIGHT];
 }
 
 /** Window footprint for the ticker vs the expanded panel, clamped. */
 function overlaySize(settings: OverlaySettings, isCollapsed: boolean): [number, number] {
   const [minW, minH] = minOverlaySize(isCollapsed);
-  const width = isCollapsed ? settings.tickerWidth : settings.panelWidth;
+  const width = settings.tickerWidth;
   const height = isCollapsed ? settings.tickerHeight : settings.panelHeight;
   return [
     clamp(Number(width) || minW, minW, MAX_OVERLAY_DIM),
@@ -473,9 +471,8 @@ function resolvePosition(settings: OverlaySettings, size: [number, number]): { x
 
 function applyGeometry(win: BrowserWindow, settings: OverlaySettings, isCollapsed: boolean): void {
   if (win.isDestroyed()) return;
-  // The window-level minimum must follow the presentation: the expanded panel
-  // stays user-resizable down to MIN_PANEL_*, the ticker down to MIN_TICKER_*.
-  // Without this the frameless window had no minimum at all on Windows.
+  // Both presentations share the ticker's minimum width; only their minimum
+  // heights differ. Without this the frameless window had no minimum on Windows.
   const [minWidth, minHeight] = minOverlaySize(isCollapsed);
   try {
     win.setMinimumSize(minWidth, minHeight);
@@ -951,11 +948,14 @@ export function saveOverlayBounds(): void {
     settings.posX = bounds.x;
     settings.posY = bounds.y;
   }
+  // A resize in either presentation changes the one shared width. Keeping the
+  // legacy panelWidth mirror in sync also prevents an older saved value from
+  // leaking back in after a downgrade or partial restore.
+  settings.tickerWidth = clamp(bounds.width, MIN_TICKER_WIDTH, MAX_OVERLAY_DIM);
+  settings.panelWidth = settings.tickerWidth;
   if (collapsed) {
-    settings.tickerWidth = clamp(bounds.width, MIN_TICKER_WIDTH, MAX_OVERLAY_DIM);
     settings.tickerHeight = clamp(bounds.height, MIN_TICKER_HEIGHT, MAX_OVERLAY_DIM);
   } else {
-    settings.panelWidth = clamp(bounds.width, MIN_PANEL_WIDTH, MAX_OVERLAY_DIM);
     settings.panelHeight = clamp(bounds.height, MIN_PANEL_HEIGHT, MAX_OVERLAY_DIM);
   }
   persist();
@@ -977,6 +977,7 @@ export function fitOverlayTicker(width: number, height: number): void {
     return;
   }
   settings.tickerWidth = nextWidth;
+  settings.panelWidth = nextWidth;
   settings.tickerHeight = nextHeight;
   persist();
   const win = getOverlayWindow();
@@ -1034,14 +1035,14 @@ export function resizeOverlayTo(width: number, height: number): void {
   const nextWidth = clamp(Number(width) || minW, minW, MAX_OVERLAY_DIM);
   const nextHeight = clamp(Number(height) || minH, minH, MAX_OVERLAY_DIM);
 
+  settings.tickerWidth = nextWidth;
+  settings.panelWidth = nextWidth;
+  // The user sized the shared width directly; stop content auto-fit from
+  // snapping it back until the widget set changes again.
+  tickerAutoFit = false;
   if (collapsed) {
-    settings.tickerWidth = nextWidth;
     settings.tickerHeight = nextHeight;
-    // The user sized the ticker directly; stop the content auto-fit from
-    // snapping it back until the widget set changes again.
-    tickerAutoFit = false;
   } else {
-    settings.panelWidth = nextWidth;
     settings.panelHeight = nextHeight;
   }
   persist();

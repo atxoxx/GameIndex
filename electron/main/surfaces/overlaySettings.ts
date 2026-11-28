@@ -37,7 +37,10 @@ export interface OverlaySettings {
   highContrast: boolean;
   textScale: number;
   tickerClickThrough: boolean;
+  /** Enables the fixed 5-second idle fade when positive (legacy delays accepted). */
   tickerAutoDimSeconds: number;
+  /** Absolute opacity used by the idle fade. */
+  tickerAutoDimOpacity: number;
   tickerAutoHideSeconds: number;
   /** In-HUD achievement unlock banners. */
   achievementNotifications: boolean;
@@ -53,6 +56,7 @@ export interface OverlaySettings {
   posY: number | null;
   tickerWidth: number;
   tickerHeight: number;
+  /** Mirrors tickerWidth; retained for persisted-settings compatibility. */
   panelWidth: number;
   panelHeight: number;
 
@@ -101,12 +105,11 @@ export interface OverlaySettings {
 /** Default window footprints in DIP, matching the Rust constants. */
 export const DEFAULT_TICKER_WIDTH = 480;
 export const DEFAULT_TICKER_HEIGHT = 72;
-export const DEFAULT_PANEL_WIDTH = 540;
+export const DEFAULT_PANEL_WIDTH = DEFAULT_TICKER_WIDTH;
 export const DEFAULT_PANEL_HEIGHT = 620;
 /** Clamps so a bad persisted size can't produce an unusable window. */
 export const MIN_TICKER_WIDTH = 180;
 export const MIN_TICKER_HEIGHT = 44;
-export const MIN_PANEL_WIDTH = 460;
 export const MIN_PANEL_HEIGHT = 400;
 export const MAX_OVERLAY_DIM = 4000;
 /** Gap between the overlay edge and the monitor work-area edge. */
@@ -154,6 +157,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   textScale: 1,
   tickerClickThrough: false,
   tickerAutoDimSeconds: 0,
+  tickerAutoDimOpacity: 0.45,
   tickerAutoHideSeconds: 0,
   achievementNotifications: true,
   achievementToastSeconds: 6,
@@ -266,6 +270,17 @@ export function normalizeOverlaySettings(
   value: Partial<OverlaySettings> | null | undefined,
 ): OverlaySettings {
   const merged = { ...DEFAULT_OVERLAY_SETTINGS, ...(value ?? {}) };
+  const opacity = Number(merged.opacity);
+  merged.opacity = Number.isFinite(opacity)
+    ? Math.min(1, Math.max(0.2, opacity))
+    : DEFAULT_OVERLAY_SETTINGS.opacity;
+  const dimOpacity = Number(merged.tickerAutoDimOpacity);
+  merged.tickerAutoDimOpacity = Number.isFinite(dimOpacity)
+    ? Math.min(merged.opacity, Math.max(0.1, dimOpacity))
+    : Math.min(merged.opacity, DEFAULT_OVERLAY_SETTINGS.tickerAutoDimOpacity);
+  // Legacy positive delays enable the simplified fixed five-second fade.
+  merged.tickerAutoDimSeconds = Number(merged.tickerAutoDimSeconds) > 0 ? 5 : 0;
+  merged.panelWidth = merged.tickerWidth;
   if (!isOverlayCorner(merged.corner)) merged.corner = DEFAULT_OVERLAY_SETTINGS.corner;
   merged.posX = typeof merged.posX === "number" ? merged.posX : null;
   merged.posY = typeof merged.posY === "number" ? merged.posY : null;

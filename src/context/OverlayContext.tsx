@@ -133,8 +133,10 @@ export interface OverlaySettings {
   videoShowCursor: boolean;
   videoSound: boolean;
   videoCountdownMs: number;
-  /** Dim the ticker after N idle seconds (0 = off). */
+  /** Enables the fixed 5-second idle fade when positive (legacy delays accepted). */
   tickerAutoDimSeconds?: number;
+  /** Absolute opacity used by the idle fade. */
+  tickerAutoDimOpacity?: number;
   /** Hide the ticker after N idle seconds past the dim step (0 = off). */
   tickerAutoHideSeconds?: number;
   /** Show achievement unlock banners in the HUD. */
@@ -349,7 +351,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   posY: null,
   tickerWidth: 480,
   tickerHeight: 72,
-  panelWidth: 540,
+  panelWidth: 480,
   panelHeight: 620,
   screenshotFormat: "png",
   screenshotFolder: null,
@@ -380,6 +382,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoSound: true,
   videoCountdownMs: 0,
   tickerAutoDimSeconds: 0,
+  tickerAutoDimOpacity: 0.45,
   tickerAutoHideSeconds: 0,
   achievementNotifications: true,
   achievementToastSeconds: 6,
@@ -392,7 +395,23 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
 export function normalizeOverlaySettings(
   value: Partial<OverlaySettings> | null | undefined,
 ): OverlaySettings {
-  return { ...DEFAULT_OVERLAY_SETTINGS, ...(value ?? {}) };
+  const merged = { ...DEFAULT_OVERLAY_SETTINGS, ...(value ?? {}) };
+  const opacity = Number(merged.opacity);
+  merged.opacity = Number.isFinite(opacity)
+    ? Math.min(1, Math.max(0.2, opacity))
+    : DEFAULT_OVERLAY_SETTINGS.opacity;
+  const dimOpacity = Number(merged.tickerAutoDimOpacity);
+  merged.tickerAutoDimOpacity = Number.isFinite(dimOpacity)
+    ? Math.min(merged.opacity, Math.max(0.1, dimOpacity))
+    : Math.min(
+        merged.opacity,
+        DEFAULT_OVERLAY_SETTINGS.tickerAutoDimOpacity ?? 0.45,
+      );
+  // Older builds stored a custom delay. Any positive value now enables the
+  // fixed five-second fade requested by the simplified control.
+  merged.tickerAutoDimSeconds = Number(merged.tickerAutoDimSeconds) > 0 ? 5 : 0;
+  merged.panelWidth = merged.tickerWidth;
+  return merged;
 }
 
 export interface OverlayContextValue {

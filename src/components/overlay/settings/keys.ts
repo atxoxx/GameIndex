@@ -42,6 +42,7 @@ export const OVERLAY_SETTING_KEYS = [
   "videoMicDevice",
   "replayBufferSeconds",
   "tickerAutoDimSeconds",
+  "tickerAutoDimOpacity",
   "tickerAutoHideSeconds",
   "achievementNotifications",
   "achievementToastSeconds",

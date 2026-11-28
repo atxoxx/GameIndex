@@ -1,4 +1,4 @@
-/** Idle-state decision for the overlay ticker. */
+/** Idle-state decision for the overlay fade/hide behavior. */
 export type IdleAction = "none" | "dim" | "hide";
 
 /**

@@ -9,8 +9,8 @@ const DEBOUNCE_MS = 400;
  * useOverlayBounds — persists the overlay window's position and size.
  *
  * The backend reads the live window geometry (`overlay_save_bounds`) and
- * stores it for whichever presentation is active (ticker vs panel), so a
- * drag or resize survives restarts. Moves and resizes are debounced so a
+ * stores the shared width plus the active presentation's height, so a drag or
+ * resize survives restarts. Moves and resizes are debounced so a
  * drag emits a single write. Failures are swallowed: the overlay also runs
  * in browser-only dev, where there is no Tauri window to read.
  */

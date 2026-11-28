@@ -788,7 +788,17 @@ export default function OverlayTab() {
             min={0.2}
             max={1}
             step={0.05}
-            onChange={(opacity) => update({ opacity })}
+            onChange={(opacity) =>
+              update({
+                opacity,
+                tickerAutoDimOpacity: Math.min(
+                  settings.tickerAutoDimOpacity ??
+                    DEFAULT_OVERLAY_SETTINGS.tickerAutoDimOpacity ??
+                    0.45,
+                  opacity,
+                ),
+              })
+            }
           />
 
           <div className="hw-card">
@@ -1267,6 +1277,15 @@ export default function OverlayTab() {
             onChange={(on) => update({ tickerClickThrough: on })}
           />
 
+          <SettingsToggleCard
+            title={t("settings.overlay.tickerAutoDim")}
+            desc={t("settings.overlay.tickerAutoDimDesc")}
+            checked={(settings.tickerAutoDimSeconds ?? 0) > 0}
+            onChange={(enabled) =>
+              update({ tickerAutoDimSeconds: enabled ? 5 : 0 })
+            }
+          />
+
           <OverlayFieldSlider
             className="hw-card"
             infoClassName="hw-card-head"
@@ -1274,22 +1293,19 @@ export default function OverlayTab() {
             labelClassName="hw-card-label"
             valueClassName="hw-card-value"
             inputClassName="hw-range"
+            ariaLabel={t("settings.overlay.tickerAutoDimOpacity")}
             help={
               <p className="hw-card-help">
-                {t("settings.overlay.tickerAutoDimDesc")}
+                {t("settings.overlay.tickerAutoDimOpacityDesc")}
               </p>
             }
-            label={t("overlay.settings.tickerAutoDim")}
-            display={
-              settings.tickerAutoDimSeconds
-                ? `${settings.tickerAutoDimSeconds}s`
-                : t("common.off")
-            }
-            value={settings.tickerAutoDimSeconds ?? 0}
-            min={0}
-            max={120}
-            step={5}
-            onChange={(tickerAutoDimSeconds) => update({ tickerAutoDimSeconds })}
+            label={t("settings.overlay.tickerAutoDimOpacity")}
+            display={`${Math.round((settings.tickerAutoDimOpacity ?? 0.45) * 100)}%`}
+            value={settings.tickerAutoDimOpacity ?? 0.45}
+            min={0.1}
+            max={Math.max(0.1, settings.opacity)}
+            step={0.05}
+            onChange={(tickerAutoDimOpacity) => update({ tickerAutoDimOpacity })}
           />
 
           <OverlayFieldSlider

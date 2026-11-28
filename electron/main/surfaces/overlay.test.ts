@@ -122,7 +122,6 @@ vi.mock("./overlaySettings", () => ({
   DEFAULT_OVERLAY_SETTINGS: h.settings,
   MAX_OVERLAY_DIM: 4000,
   MIN_PANEL_HEIGHT: 300,
-  MIN_PANEL_WIDTH: 500,
   MIN_TICKER_HEIGHT: 60,
   MIN_TICKER_WIDTH: 200,
   OVERLAY_MARGIN: 12,
@@ -137,10 +136,14 @@ vi.mock("../features/capture/controller", () => ({
 
 import {
   createOverlayWindow,
+  fitOverlayTicker,
   getOverlaySession,
   hideOverlay,
   installOverlay,
+  presentOverlay,
+  resizeOverlayTo,
   resetOverlaySurfaces,
+  setOverlayCollapsed,
 } from "./overlay";
 
 describe("overlay disposal lifecycle", () => {
@@ -149,6 +152,14 @@ describe("overlay disposal lifecycle", () => {
     h.events.clear();
     h.window = null;
     h.destroy.mockReset();
+    Object.assign(h.settings, {
+      posX: null,
+      posY: null,
+      tickerWidth: 420,
+      tickerHeight: 80,
+      panelWidth: 800,
+      panelHeight: 600,
+    });
   });
 
   afterEach(() => {
@@ -173,5 +184,39 @@ describe("overlay disposal lifecycle", () => {
 
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(h.destroy).toHaveBeenCalledOnce();
+  });
+
+  it("uses the compact ticker width for the expanded panel", () => {
+    installOverlay();
+    const win = createOverlayWindow();
+
+    presentOverlay(false);
+
+    expect(win.setBounds).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: 420, height: 600 }),
+    );
+    expect(win.setMinimumSize).toHaveBeenLastCalledWith(200, 300);
+  });
+
+  it("keeps the persisted panel width in sync with ticker auto-fit", () => {
+    installOverlay();
+    createOverlayWindow();
+
+    fitOverlayTicker(500, 90);
+
+    expect(h.settings.tickerWidth).toBe(500);
+    expect(h.settings.panelWidth).toBe(500);
+  });
+
+  it("shares a manually resized expanded width with the compact ticker", () => {
+    installOverlay();
+    createOverlayWindow();
+    setOverlayCollapsed(false);
+
+    resizeOverlayTo(510, 650);
+
+    expect(h.settings.tickerWidth).toBe(510);
+    expect(h.settings.panelWidth).toBe(510);
+    expect(h.settings.panelHeight).toBe(650);
   });
 });

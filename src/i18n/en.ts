@@ -10210,8 +10210,10 @@ export const en: TranslationDict = {
   "settings.overlay.videoShowCursorDesc": "Include the mouse cursor in recordings.",
   "settings.overlay.videoHideOverlay": "Hide the HUD while recording",
   "settings.overlay.videoHideOverlayDesc": "Off keeps the HUD visible and excludes it from the recording on Windows 10 2004+. On hides it for the whole take.",
-  "settings.overlay.tickerAutoDim": "Idle dim",
-  "settings.overlay.tickerAutoDimDesc": "Dim the ticker after this many seconds without input, so passive stats stop shouting for attention. 0 disables it.",
+  "settings.overlay.tickerAutoDim": "Fade after 5 seconds",
+  "settings.overlay.tickerAutoDimDesc": "Fade the overlay after 5 seconds without mouse hover or input. Hovering or interacting restores normal opacity; moving away starts a fresh 5-second timer.",
+  "settings.overlay.tickerAutoDimOpacity": "Faded opacity",
+  "settings.overlay.tickerAutoDimOpacityDesc": "Opacity used after the overlay fades. It cannot exceed the normal overlay opacity.",
   "settings.overlay.tickerAutoHide": "Idle hide",
   "settings.overlay.tickerAutoHideDesc": "Hide the ticker window entirely after this many seconds without input. Suspended while a game session is running, so the HUD stays for the whole game. The toggle hotkey brings it back. 0 disables it.",
 

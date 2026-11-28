@@ -104,6 +104,7 @@ persisted, so the badge does not come back for old events.
 ## The panel
 
 The panel is the full HUD, opened from the ticker (or by pressing the toggle hotkey a second time).
+It uses the same width as the compact ticker, so expanding does not jump to a different footprint.
 A labeled rail on the left lists every enabled section; the header shows the game, the live session
 clock, FPS and the capture controls. The panel reopens on the section you last used.
 
@@ -263,6 +264,9 @@ screenshot folders and adds grouping, favourites, a lightbox and slideshow playb
   unsupported by the current Electron shell, and the setting is kept for future platform support.
 - **Panel density** - `comfortable` (default) or `compact`. Density changes spacing and chart height
   only; **Text size** stays a separate accessibility control.
+- **Idle fade** - optional in both the ticker and panel. After 5 seconds without mouse hover or input,
+  the overlay fades to the chosen opacity; hovering or interacting restores it immediately, and moving
+  away starts a fresh 5-second timer.
 - **Achievement banners** - new unlocks queue a compact banner at the HUD's corner; while collapsed it
   grows the ticker, while the panel is open it floats above the section. Duration and the optional
   chime are configurable, and the feed stays available under **Activity  Notifications**.
@@ -325,7 +329,9 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
 | High contrast | off | |
 | Text scale | 1.0 | |
 | Ticker click-through | off | Collapsed ticker only. |
-| Idle dim / hide | off | Fades the collapsed ticker out after idle seconds; hide fully hides the window (the toggle hotkey brings it back). |
+| Idle fade | off | After 5 seconds without hover/input, fades either overlay view to the chosen opacity (default 45%). Hover/input restores it. |
+| Faded opacity | 45% | Absolute opacity for the idle fade; capped at the normal overlay opacity. |
+| Idle hide | off | Fully hides the collapsed ticker after the chosen idle seconds (the toggle hotkey brings it back). |
 | Update frequency | 1000 ms | Live telemetry interval; the deep-dive temporarily boosts it to 100 ms. |
 | Detect current game | on | Adopts externally-launched titles (view-only); any foreground fullscreen app counts as a generic session when no library title matches. |
 | Achievement banners | on | Queued unlock banners in the HUD. |

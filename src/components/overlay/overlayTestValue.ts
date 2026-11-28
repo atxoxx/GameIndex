@@ -35,7 +35,7 @@ export const baseOverlaySettings: OverlaySettings = {
   showGraphs: false,
   tickerWidth: 360,
   tickerHeight: 56,
-  panelWidth: 480,
+  panelWidth: 360,
   panelHeight: 540,
   screenshotFormat: "png",
   screenshotFolder: null,
