@@ -596,6 +596,13 @@ export function createOverlayWindow(): BrowserWindow {
     },
   });
 
+  // Re-assert the transparent native surface after creation; some Windows
+  // configurations otherwise keep the system-drawn window background opaque.
+  try {
+    win.setBackgroundColor("#00000000");
+  } catch {
+    /* unsupported */
+  }
   overlayWindow = win;
   setWindowLabel(win, "overlay");
   attachWindowEvents(win);
@@ -825,6 +832,21 @@ export function setOverlayInteractive(interactive: boolean): void {
   const win = getOverlayWindow();
   if (!win) return;
   win.setIgnoreMouseEvents(!interactive, { forward: true });
+}
+
+/**
+ * Native whole-window alpha for the idle fade. Windows/macOS support this;
+ * Linux returns false so the renderer can use its CSS fallback.
+ */
+export function setOverlayOpacity(opacity: number): boolean {
+  const win = getOverlayWindow();
+  if (!win || process.platform === "linux") return false;
+  try {
+    win.setOpacity(clamp(Number(opacity) || 0, 0, 1));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Jump from the HUD to the full overlay settings page. */

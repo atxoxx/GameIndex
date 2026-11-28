@@ -351,6 +351,7 @@ export const COMMAND_CATALOG = [
   "overlay_set_corner",
   "overlay_set_hotkey",
   "overlay_set_interactive",
+  "overlay_set_opacity",
   "overlay_set_window_effect",
   "overlay_show",
   "overlay_start_live_metrics",

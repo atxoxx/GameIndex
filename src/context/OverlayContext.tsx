@@ -137,7 +137,7 @@ export interface OverlaySettings {
   tickerAutoDimSeconds?: number;
   /** Absolute opacity used by the idle fade. */
   tickerAutoDimOpacity?: number;
-  /** Hide the ticker after N idle seconds past the dim step (0 = off). */
+  /** Retired legacy idle-hide delay; always cleared during normalization. */
   tickerAutoHideSeconds?: number;
   /** Show achievement unlock banners in the HUD. */
   achievementNotifications?: boolean;
@@ -409,7 +409,12 @@ export function normalizeOverlaySettings(
       );
   // Older builds stored a custom delay. Any positive value now enables the
   // fixed five-second fade requested by the simplified control.
+  const legacyHide = Number(merged.tickerAutoHideSeconds) > 0;
   merged.tickerAutoDimSeconds = Number(merged.tickerAutoDimSeconds) > 0 ? 5 : 0;
+  // Retire the old idle-hide behavior, preserving its intent as a fade instead
+  // of removing the overlay from screen.
+  if (legacyHide) merged.tickerAutoDimSeconds = 5;
+  merged.tickerAutoHideSeconds = 0;
   merged.panelWidth = merged.tickerWidth;
   return merged;
 }

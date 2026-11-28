@@ -43,7 +43,6 @@ export const OVERLAY_SETTING_KEYS = [
   "replayBufferSeconds",
   "tickerAutoDimSeconds",
   "tickerAutoDimOpacity",
-  "tickerAutoHideSeconds",
   "achievementNotifications",
   "achievementToastSeconds",
   "achievementToastSound",

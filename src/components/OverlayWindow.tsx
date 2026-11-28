@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { ThemeProvider } from "../context/ThemeContext";
 import { LanguageProvider } from "../context/LanguageContext";
 import { ToastProvider } from "../context/ToastContext";
@@ -35,7 +35,9 @@ import "../styles/overlay-widgets.css";
 export default function OverlayWindow() {
   // The Tauri window is transparent, so the body must be too or the default
   // app background would paint the whole rectangle behind the widgets.
-  useEffect(() => {
+  // Apply transparency before the browser paints. The global shell stylesheet
+  // gives body an opaque background until this window-specific class lands.
+  useLayoutEffect(() => {
     document.body.classList.add("overlay-window");
     return () => document.body.classList.remove("overlay-window");
   }, []);

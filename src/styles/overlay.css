@@ -60,12 +60,6 @@ body.overlay-window {
   font-family: var(--font-sans);
 }
 
-/* Full-window hover surface for the five-second idle fade. */
-.overlay-surface {
-  width: 100%;
-  height: 100%;
-}
-
 /* ---------- Background treatment (glass / solid / dim) ---------------------- */
 
 :root[data-overlay-bg="solid"] {
@@ -147,9 +141,9 @@ body.overlay-window {
     var(--overlay-bg-base) 58%
   );
   border: 1px solid var(--color-border-light);
-  box-shadow:
-    inset 0 1px 0 var(--color-border-highlight),
-    0 10px 30px rgba(0, 0, 0, 0.45);
+  /* No outer drop shadow: the transparent HUD window clips it into a black
+     frame around the ticker. The inset edge supplies the depth instead. */
+  box-shadow: inset 0 1px 0 var(--color-border-highlight);
   backdrop-filter: var(--overlay-backdrop, blur(14px) saturate(1.2));
   color: var(--color-text-primary);
   font-family: var(--font-sans);
@@ -187,7 +181,6 @@ body.overlay-window {
   border-color: var(--color-accent-border);
   box-shadow:
     inset 0 1px 0 var(--color-border-highlight),
-    0 12px 34px rgba(0, 0, 0, 0.5),
     0 0 16px var(--color-accent-glow);
 }
 
@@ -510,9 +503,9 @@ body.overlay-window {
   border-radius: 14px;
   background: var(--overlay-bg-base);
   border: 1px solid var(--color-border-light);
-  box-shadow:
-    inset 0 1px 0 var(--color-border-highlight),
-    0 18px 50px rgba(0, 0, 0, 0.55);
+  /* The panel fills the transparent window, so an outer shadow can only paint
+     its clipped edge as a black border. */
+  box-shadow: inset 0 1px 0 var(--color-border-highlight);
   backdrop-filter: var(--overlay-backdrop, blur(18px) saturate(1.2));
   color: var(--color-text-primary);
   overflow: hidden;
@@ -966,6 +959,12 @@ body.overlay-window {
   flex-direction: column;
   gap: var(--ov-gap);
   padding: 0 var(--ov-pad) var(--ov-pad);
+}
+
+/* Cards clip their own overflow, so they must keep their content height instead
+   of shrinking to fit the viewport and hiding the lower settings. */
+.overlay-section__scroll > * {
+  flex-shrink: 0;
 }
 
 /* Cards inside the panel read as raised surfaces on the glass shell. */
@@ -2429,8 +2428,7 @@ body.overlay-window {
     );
   box-shadow:
     inset 0 1px 0 var(--color-border-highlight),
-    inset 0 -1px 0 color-mix(in srgb, var(--color-bg-primary) 55%, transparent),
-    0 12px 34px rgba(0, 0, 0, 0.5);
+    inset 0 -1px 0 color-mix(in srgb, var(--color-bg-primary) 55%, transparent);
 }
 
 .overlay-ticker__group {
@@ -2705,9 +2703,7 @@ body.overlay-window {
       transparent 26%
     ),
     var(--overlay-bg-base);
-  box-shadow:
-    inset 0 1px 0 var(--color-border-highlight),
-    0 22px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 0 var(--color-border-highlight);
 }
 
 .overlay-panel__head {

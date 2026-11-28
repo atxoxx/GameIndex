@@ -213,6 +213,7 @@ describe("OverlayProvider background sync", () => {
           opacity: 0.6,
           tickerAutoDimSeconds: 30,
           tickerAutoDimOpacity: 0.8,
+          tickerAutoHideSeconds: 5,
         });
       }
       return Promise.resolve(null);
@@ -227,6 +228,29 @@ describe("OverlayProvider background sync", () => {
 
     expect(contextRef.current?.settings.tickerAutoDimSeconds).toBe(5);
     expect(contextRef.current?.settings.tickerAutoDimOpacity).toBe(0.6);
+    expect(contextRef.current?.settings.tickerAutoHideSeconds).toBe(0);
+  });
+
+  it("turns a legacy idle-hide delay into a fade instead of hiding", async () => {
+    mockedInvoke.mockImplementation((command: string) => {
+      if (command === "overlay_get_settings") {
+        return Promise.resolve({
+          tickerAutoDimSeconds: 0,
+          tickerAutoHideSeconds: 20,
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    render(
+      <OverlayProvider>
+        <Probe />
+      </OverlayProvider>,
+    );
+    await flush();
+
+    expect(contextRef.current?.settings.tickerAutoDimSeconds).toBe(5);
+    expect(contextRef.current?.settings.tickerAutoHideSeconds).toBe(0);
   });
 
   it("bails out of the settings echo when nothing changed", async () => {

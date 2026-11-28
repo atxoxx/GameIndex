@@ -101,6 +101,7 @@ export interface CommandMap {
   // Overlay
   overlay_show: CommandSpec<{ collapsed?: boolean }, null>;
   overlay_hide: CommandSpec<undefined, null>;
+  overlay_set_opacity: CommandSpec<{ opacity: number }, boolean>;
 
   // Ports
   get_ports_catalog: CommandSpec<undefined, PortsCatalog>;

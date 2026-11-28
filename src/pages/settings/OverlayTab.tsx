@@ -1308,31 +1308,6 @@ export default function OverlayTab() {
             onChange={(tickerAutoDimOpacity) => update({ tickerAutoDimOpacity })}
           />
 
-          <OverlayFieldSlider
-            className="hw-card"
-            infoClassName="hw-card-head"
-            labelAs="label"
-            labelClassName="hw-card-label"
-            valueClassName="hw-card-value"
-            inputClassName="hw-range"
-            help={
-              <p className="hw-card-help">
-                {t("settings.overlay.tickerAutoHideDesc")}
-              </p>
-            }
-            label={t("overlay.settings.tickerAutoHide")}
-            display={
-              settings.tickerAutoHideSeconds
-                ? `${settings.tickerAutoHideSeconds}s`
-                : t("common.off")
-            }
-            value={settings.tickerAutoHideSeconds ?? 0}
-            min={0}
-            max={120}
-            step={5}
-            onChange={(tickerAutoHideSeconds) => update({ tickerAutoHideSeconds })}
-          />
-
           <div className="hw-card overlay-settings-action-card">
             <div className="hw-card-head">
               <label className="hw-card-label">

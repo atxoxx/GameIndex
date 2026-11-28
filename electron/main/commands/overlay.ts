@@ -42,6 +42,7 @@ import {
   setOverlayCorner,
   setOverlayHotkey,
   setOverlayInteractive,
+  setOverlayOpacity,
   setOverlayWindowEffect,
   startOverlayLiveMetrics,
   stopOverlayLiveMetrics,
@@ -60,6 +61,7 @@ export const overlayCommands: Record<string, CommandHandler> = {
     setOverlayInteractive(Boolean(args.interactive));
     return null;
   },
+  overlay_set_opacity: (args) => setOverlayOpacity(asNumber(args.opacity)),
 
   // ── Presentation / geometry ─────────────────────────────────────
   overlay_set_collapsed: (args) => {

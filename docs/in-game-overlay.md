@@ -329,9 +329,8 @@ build; screenshots use Chromium's desktop capture and may show a portal prompt.
 | High contrast | off | |
 | Text scale | 1.0 | |
 | Ticker click-through | off | Collapsed ticker only. |
-| Idle fade | off | After 5 seconds without hover/input, fades either overlay view to the chosen opacity (default 45%). Hover/input restores it. |
+| Idle fade | off | After 5 seconds without hover/input, fades either overlay view to the chosen opacity (default 45%). Hover/input restores it; it never hides the HUD. |
 | Faded opacity | 45% | Absolute opacity for the idle fade; capped at the normal overlay opacity. |
-| Idle hide | off | Fully hides the collapsed ticker after the chosen idle seconds (the toggle hotkey brings it back). |
 | Update frequency | 1000 ms | Live telemetry interval; the deep-dive temporarily boosts it to 100 ms. |
 | Detect current game | on | Adopts externally-launched titles (view-only); any foreground fullscreen app counts as a generic session when no library title matches. |
 | Achievement banners | on | Queued unlock banners in the HUD. |

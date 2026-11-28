@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { useOverlay } from "../context/OverlayContext";
 import OverlayTicker from "../components/overlay/OverlayTicker";
 import OverlayPanel from "../components/overlay/OverlayPanel";
-import { idleAction, type IdleAction } from "../components/overlay/overlayIdle";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 
 /** The simplified fade control always uses a five-second idle delay. */
@@ -16,6 +15,13 @@ function clampOpacity(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+function isOverlayElement(target: EventTarget | null): target is Element {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest(".overlay-ticker, .overlay-panel"))
+  );
+}
+
 /**
  * OverlayPage — the overlay's ticker ↔ panel switcher.
  *
@@ -24,11 +30,10 @@ function clampOpacity(value: number): number {
  *
  * Both presentations can fade after five seconds without hover or input.
  * Hovering or interacting restores normal opacity immediately; moving away
- * starts a fresh five-second timer. The collapsed ticker can also hide itself
- * after its separate idle-hide delay, suspended while a game session runs.
+ * starts a fresh five-second timer. Fading never hides the HUD.
  */
 export default function OverlayPage() {
-  const { collapsed, collapse, settings, session } = useOverlay();
+  const { collapsed, collapse, settings } = useOverlay();
 
   useEffect(() => {
     if (collapsed) return;
@@ -43,17 +48,15 @@ export default function OverlayPage() {
   }, [collapsed, collapse]);
 
   const fadeEnabled = Math.max(0, Math.floor(settings.tickerAutoDimSeconds ?? 0)) > 0;
-  const hideSeconds = Math.max(0, Math.floor(settings.tickerAutoHideSeconds ?? 0));
-  const sessionActive = Boolean(session?.gameId);
-  const idleEnabled = fadeEnabled || (collapsed && hideSeconds > 0);
   const normalOpacity = clampOpacity(settings.opacity);
   const fadedOpacity = Math.min(
     normalOpacity,
     Math.max(0.1, settings.tickerAutoDimOpacity ?? 0.45),
   );
-  const surfaceRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef(false);
-  const idleStateRef = useRef<IdleAction>("none");
+  const fadedRef = useRef(false);
+  const nativeFadeRef = useRef<boolean | null>(null);
+  const fadeRequestRef = useRef(0);
   const appliedOpacityRef = useRef<number | null>(null);
   const lastActivityRef = useRef(0);
 
@@ -63,113 +66,135 @@ export default function OverlayPage() {
     document.documentElement.style.setProperty("--overlay-opacity", next.toFixed(3));
   }, []);
 
+  /**
+   * Fade by changing the native window alpha where available. Native alpha
+   * fades the entire surface, including the dark window backing; CSS opacity
+   * alone can leave that backing visible as a black rectangle.
+   */
+  const applyFade = useCallback(
+    (faded: boolean) => {
+      const request = ++fadeRequestRef.current;
+      const cssFallback = () => {
+        if (request !== fadeRequestRef.current) return;
+        applyOpacity(faded ? fadedOpacity : normalOpacity);
+      };
+
+      if (nativeFadeRef.current === false) {
+        cssFallback();
+        return;
+      }
+
+      // Keep the element at its normal opacity while native alpha does the fade.
+      applyOpacity(normalOpacity);
+      const ratio =
+        normalOpacity > 0 ? clampOpacity(faded ? fadedOpacity / normalOpacity : 1) : 1;
+      void invoke<boolean>("overlay_set_opacity", {
+        opacity: faded ? ratio : 1,
+      })
+        .then((supported) => {
+          if (nativeFadeRef.current === null) nativeFadeRef.current = supported;
+          if (!supported) cssFallback();
+        })
+        .catch(() => {
+          nativeFadeRef.current = false;
+          cssFallback();
+        });
+    },
+    [applyOpacity, fadedOpacity, normalOpacity],
+  );
+
   const bump = useCallback(() => {
     lastActivityRef.current = performance.now();
-    if (idleStateRef.current !== "none") {
-      idleStateRef.current = "none";
-      applyOpacity(normalOpacity);
+    if (fadedRef.current) {
+      fadedRef.current = false;
+      applyFade(false);
     }
-  }, [applyOpacity, normalOpacity]);
+  }, [applyFade]);
 
   useEffect(() => {
-    idleStateRef.current = "none";
+    fadedRef.current = false;
 
-    // Leaving the idle mode (toggle off, expand, timers cleared) must clear
-    // the dimming this effect applied last time.
-    if (!idleEnabled) {
-      applyOpacity(normalOpacity);
+    // Leaving the idle mode (toggle off, presentation change) must clear the
+    // dimming this effect applied last time.
+    if (!fadeEnabled) {
+      applyFade(false);
       return;
     }
 
     lastActivityRef.current = performance.now();
-    hoverRef.current = Boolean(surfaceRef.current?.matches(":hover"));
+    hoverRef.current = Boolean(
+      document.querySelector(".overlay-ticker, .overlay-panel")?.matches(":hover"),
+    );
 
-    const onPointerMove = () => {
+    const onPointerOver = (event: PointerEvent) => {
+      if (!isOverlayElement(event.target)) return;
       hoverRef.current = true;
       bump();
     };
-    window.addEventListener("pointermove", onPointerMove);
+    const onPointerOut = (event: PointerEvent) => {
+      if (isOverlayElement(event.relatedTarget)) return;
+      hoverRef.current = false;
+      bump();
+    };
+    window.addEventListener("pointerover", onPointerOver);
+    window.addEventListener("pointerout", onPointerOut);
+    window.addEventListener("pointermove", bump);
     window.addEventListener("pointerdown", bump);
     window.addEventListener("keydown", bump);
     // The global toggle hotkey is the peek; re-showing the window resets the
     // timers, otherwise a huge elapsed time would instantly re-hide it.
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        hoverRef.current = Boolean(surfaceRef.current?.matches(":hover"));
+        hoverRef.current = Boolean(
+          document.querySelector(".overlay-ticker, .overlay-panel")?.matches(":hover"),
+        );
         bump();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
 
-    applyOpacity(normalOpacity);
+    applyFade(false);
 
     return () => {
-      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerover", onPointerOver);
+      window.removeEventListener("pointerout", onPointerOut);
+      window.removeEventListener("pointermove", bump);
       window.removeEventListener("pointerdown", bump);
       window.removeEventListener("keydown", bump);
       document.removeEventListener("visibilitychange", onVisibility);
       // Always restore full opacity for whatever runs next.
-      applyOpacity(normalOpacity);
+      applyFade(false);
     };
-  }, [idleEnabled, bump, applyOpacity, normalOpacity]);
+  }, [collapsed, fadeEnabled, bump, applyFade]);
 
   // The idle clock stops entirely while the HUD window is hidden instead of
   // waking twice a second just to read document.hidden.
   useVisibleInterval(
     () => {
       if (hoverRef.current) {
-        if (idleStateRef.current !== "none") {
-          idleStateRef.current = "none";
-          applyOpacity(normalOpacity);
+        if (fadedRef.current) {
+          fadedRef.current = false;
+          applyFade(false);
         }
         return;
       }
 
       const elapsed = (performance.now() - lastActivityRef.current) / 1000;
-      const next = idleAction(
-        elapsed,
-        fadeEnabled ? IDLE_FADE_SECONDS : 0,
-        collapsed ? hideSeconds : 0,
-        sessionActive,
-      );
-      if (next === idleStateRef.current) {
+      const shouldFade = fadeEnabled && elapsed >= IDLE_FADE_SECONDS;
+      if (shouldFade === fadedRef.current) {
         // A live opacity-slider edit should repaint an already-faded HUD without
         // waiting for the next leave/hover transition.
-        if (next === "dim" && appliedOpacityRef.current !== fadedOpacity) {
-          applyOpacity(fadedOpacity);
+        if (shouldFade && appliedOpacityRef.current !== fadedOpacity) {
+          applyFade(true);
         }
         return;
       }
-      idleStateRef.current = next;
-      if (next === "dim") {
-        applyOpacity(fadedOpacity);
-      } else if (next === "hide") {
-        void invoke("overlay_hide").catch(() => {
-          /* no Tauri runtime */
-        });
-      } else {
-        applyOpacity(normalOpacity);
-      }
+      fadedRef.current = shouldFade;
+      applyFade(shouldFade);
     },
     IDLE_TICK_MS,
-    idleEnabled,
+    fadeEnabled,
   );
 
-  return (
-    <div
-      ref={surfaceRef}
-      className="overlay-surface"
-      data-testid="overlay-surface"
-      onPointerEnter={() => {
-        hoverRef.current = true;
-        bump();
-      }}
-      onPointerLeave={() => {
-        hoverRef.current = false;
-        bump();
-      }}
-    >
-      {collapsed ? <OverlayTicker /> : <OverlayPanel />}
-    </div>
-  );
+  return collapsed ? <OverlayTicker /> : <OverlayPanel />;
 }

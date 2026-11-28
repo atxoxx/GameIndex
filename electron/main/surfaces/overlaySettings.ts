@@ -41,6 +41,7 @@ export interface OverlaySettings {
   tickerAutoDimSeconds: number;
   /** Absolute opacity used by the idle fade. */
   tickerAutoDimOpacity: number;
+  /** Retired: legacy payloads may carry it, but it is always cleared. */
   tickerAutoHideSeconds: number;
   /** In-HUD achievement unlock banners. */
   achievementNotifications: boolean;
@@ -279,7 +280,12 @@ export function normalizeOverlaySettings(
     ? Math.min(merged.opacity, Math.max(0.1, dimOpacity))
     : Math.min(merged.opacity, DEFAULT_OVERLAY_SETTINGS.tickerAutoDimOpacity);
   // Legacy positive delays enable the simplified fixed five-second fade.
+  const legacyHide = Number(merged.tickerAutoHideSeconds) > 0;
   merged.tickerAutoDimSeconds = Number(merged.tickerAutoDimSeconds) > 0 ? 5 : 0;
+  // The old idle-hide control is retired. Preserve its intent as a fade, never
+  // as a window hide.
+  if (legacyHide) merged.tickerAutoDimSeconds = 5;
+  merged.tickerAutoHideSeconds = 0;
   merged.panelWidth = merged.tickerWidth;
   if (!isOverlayCorner(merged.corner)) merged.corner = DEFAULT_OVERLAY_SETTINGS.corner;
   merged.posX = typeof merged.posX === "number" ? merged.posX : null;
