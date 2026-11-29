@@ -278,25 +278,3 @@
   }
 }
 
-/* Fullscreen screenshot viewer nav arrows (shared by the library
- * GamePage and StoreGameDetail lightboxes). The buttons are
- * positioned fixed at the viewport edges via inline styles; here we
- * only add the hover/focus affordance + hide on touch/narrow
- * where swipe-scroll suffices. */
-.lightbox-nav:hover {
-  background: color-mix(in srgb, var(--color-accent) 35%, var(--color-scrim)) !important;
-  border-color: var(--color-accent) !important;
-}
-
-.lightbox-nav:focus-visible {
-  outline: none;
-  border-color: var(--color-accent) !important;
-  box-shadow: 0 0 0 2px var(--color-accent-glow) !important;
-}
-
-@media (max-width: 600px) {
-  .lightbox-nav {
-    display: none;
-  }
-}
-

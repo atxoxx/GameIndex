@@ -100,7 +100,6 @@
   font-size: clamp(24px, 2.6vw, 38px);
 }
 
-
 /* Alias .game-launch-btn → .ui-btn (primary + glow).
  * Geometry follows the kit: `--radius-md` is the documented button radius
  * (see theme.css) and `.game-download-btn`, `.store-add-btn` and `.ui-btn`
@@ -370,24 +369,6 @@
   transform: scale(1.05);
 }
 
-/* .video-selector-btn hover/active states live in src/styles/game-cards.css
- * to keep all video-related styles co-located. The base button
- * (width, aspect-ratio, border, etc.) is also defined there. */
-
-.rating-circle-progress {
-  transition: stroke-dashoffset 0.8s ease;
-}
-
-.spec-tag {
-  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-}
-
-.spec-tag:hover {
-  background: var(--color-bg-hover) !important;
-  border-color: var(--color-accent) !important;
-  color: var(--color-accent) !important;
-}
-
 /* Media Player */
 .game-media {
   width: 100%;
@@ -425,32 +406,6 @@
   height: 24px;
   color: var(--color-accent-contrast);
   margin-left: var(--space-3xs);
-}
-
-/* Info Panel */
-.info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-md);
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.info-label {
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.info-value {
-  font-size: var(--text-sm);
-  color: var(--color-text-primary);
 }
 
 /* Web Preview */
@@ -598,13 +553,6 @@
   object-fit: cover;
 }
 
-.delete-confirm-text {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  align-self: center;
-}
-
-
 /* Back Navigation */
 .game-back-link {
   display: inline-flex;
@@ -751,7 +699,6 @@
 .rail-group__item:empty {
   display: none;
 }
-
 
 /* ==============================
    Game Relations Card
@@ -1023,7 +970,6 @@
    src/library.css — the single source of truth for the Library page.
    The .library-card-* rules that used to live here were dead (the
    components render .lib-card-*) and have been removed. */
-
 
 /* ─────────────────────────────────────────────────────────────
  * Modernized Game Detail & Lightbox Styling
@@ -1433,7 +1379,6 @@
     padding-inline: var(--space-md);
   }
 }
-
 
 /* Languages table — empty search row */
 .lang-empty-search {
@@ -2248,7 +2193,6 @@
 .rail-group__body .info-exe-path-container {
   margin-block: 0;
 }
-
 
 /* ============================================================================
    Activity Pulse Card

@@ -13,26 +13,6 @@
   to   { opacity: 1; }
 }
 
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes slideDown {
-  from { opacity: 0; transform: translateY(-12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes slideLeft {
-  from { opacity: 0; transform: translateX(12px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes slideRight {
-  from { opacity: 0; transform: translateX(-12px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.96); }
   to   { opacity: 1; transform: scale(1); }
@@ -71,44 +51,6 @@
   }
 }
 
-@keyframes activityFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Blur-in — for overlays and floating panels (modals, popovers):
-   a gentle focus-pull with a whisper of scale. */
-@keyframes blurIn {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-    filter: blur(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-    filter: blur(0);
-  }
-}
-
-/* ── Exit Animations ────────────────────────────────────────────────── */
-
-@keyframes fadeOut {
-  from { opacity: 1; }
-  to   { opacity: 0; }
-}
-
-@keyframes slideOutDown {
-  from { opacity: 1; transform: translateY(0); }
-  to   { opacity: 0; transform: translateY(16px); }
-}
-
 /* ── Attention Animations ───────────────────────────────────────────── */
 
 @keyframes pulse {
@@ -119,12 +61,6 @@
 @keyframes shimmer {
   0%   { background-position: -200% 0; }
   100% { background-position:  200% 0; }
-}
-
-/* Soft breathing glow — used for live/active indicators. */
-@keyframes glowPulse {
-  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 35%, transparent), 0 0 8px var(--color-accent-glow); }
-  50%      { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent), 0 0 18px var(--color-accent-glow); }
 }
 
 @keyframes runningStatusPulse {
@@ -147,15 +83,6 @@
   70% { transform: scale(1.1); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
-
-/* Unified Page / Section Enter — cohesive motion for all routes.
-   The `pageIn` / `fadeUp` keyframes live in `styles/page.css` (loaded with
-   the app shell); this file used to declare a second, heavier pair with the
-   same names, so the winner depended on CSS load order. Only the utilities
-   are kept here — the keyframe definitions stay in one place. `.page-enter`
-   is a Big Screen utility and Big Screen always mounts under the shell.
-   Both animate on the compositor and honour prefers-reduced-motion globally. */
-.page-enter { animation: pageIn var(--duration-normal) var(--ease-out) both; }
 .fade-up {
   opacity: 0;
   animation: fadeUp var(--duration-reveal, 200ms) var(--ease-out) both;
@@ -167,23 +94,7 @@
 /* ── Utility Classes ────────────────────────────────────────────────── */
 
 .animate-fade-in     { animation: fadeIn   var(--duration-normal) var(--ease-enter) both; }
-.animate-slide-up    { animation: slideUp  var(--duration-normal) var(--ease-enter) both; }
-.animate-slide-down  { animation: slideDown var(--duration-normal) var(--ease-enter) both; }
-.animate-slide-left  { animation: slideLeft var(--duration-normal) var(--ease-enter) both; }
-.animate-slide-right { animation: slideRight var(--duration-normal) var(--ease-enter) both; }
-.animate-scale-in    { animation: scaleIn  var(--duration-normal) var(--ease-enter) both; }
 .animate-scale-up    { animation: scaleUp  var(--duration-normal) var(--ease-bounce) both; }
-.animate-rise        { animation: rise     var(--duration-slow) var(--ease-out) both; }
-.animate-blur-in     { animation: blurIn   var(--duration-normal) var(--ease-out) both; }
-.animate-badge-pop   { animation: badgePopIn var(--duration-normal) var(--ease-bounce) both; }
-.animate-page-in     { animation: pageIn   var(--duration-normal) var(--ease-out) both; }
-.animate-fade-up     { animation: fadeUp   var(--duration-slow) var(--ease-out) both; }
-
-.animate-fade-out     { animation: fadeOut      var(--duration-normal) var(--ease-exit) both; }
-.animate-slide-out-down { animation: slideOutDown var(--duration-normal) var(--ease-exit) both; }
-
-.animate-glow-pulse   { animation: glowPulse 2.4s var(--ease-in-out) infinite; }
-.animate-running-pulse { animation: runningStatusPulse 1.8s var(--ease-in-out) infinite; }
 
 /* ── Staggered Animation Delays (for lists / grids) ───────────────────
    A 24ms step (was `--duration-fast` = 120ms): the old scale put the 8th

@@ -366,10 +366,6 @@
   color: var(--color-accent-hover);
 }
 
-.profile-link--inline {
-  margin-left: var(--space-xs);
-}
-
 .profile-link--danger {
   color: var(--color-danger);
 }

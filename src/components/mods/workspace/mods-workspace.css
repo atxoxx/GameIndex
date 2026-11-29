@@ -23,22 +23,6 @@
   min-width: 0;
 }
 
-/* ── Global stats strip ──────────────────────────────────────────── */
-
-.mods-global-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
-}
-
-.mods-stat-tile {
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out);
-}
-
 .mods-stat-tile[role="button"] {
   cursor: pointer;
 }
@@ -233,13 +217,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.mods-ws-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  flex: none;
 }
 
 .mods-ws-tabs.ui-subtabs {

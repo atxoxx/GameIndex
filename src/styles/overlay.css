@@ -2121,12 +2121,6 @@ body.overlay-window {
   white-space: nowrap;
 }
 
-.overlay-widget__status {
-  margin-left: auto;
-  font-size: 0.7rem;
-  color: var(--color-success);
-}
-
 .overlay-widget__empty {
   margin: 0;
   color: var(--color-text-tertiary);
@@ -2351,26 +2345,6 @@ body.overlay-window {
   stroke: var(--color-border);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
-}
-
-/* Notes input (kept with the shared widget chrome). */
-.overlay-notes__input {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  min-height: 4.5em;
-  padding: var(--space-xs);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  border: 1px solid var(--color-border);
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-}
-
-.overlay-notes__input:focus {
-  outline: none;
-  border-color: var(--color-accent-border);
 }
 
 /* ------------------------ High-contrast accessibility -------------------- */

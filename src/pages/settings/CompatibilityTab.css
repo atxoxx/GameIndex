@@ -75,19 +75,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.compat-subtab-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-}
-
-.compat-subtab-icon svg {
-  width: 100%;
-  height: 100%;
-}
-
 /* ── Active Panel Container ────────────────────────────────────────────── */
 
 .compat-panel {
@@ -244,18 +231,6 @@
   font-family: var(--font-family-mono, monospace);
   color: var(--color-text-primary);
   min-width: 0;
-}
-
-/* ── Runner List ───────────────────────────────────────────────────────── */
-
-.compat-runner-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-surface-hover);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
 }
 
 .compat-runner-item.is-active {

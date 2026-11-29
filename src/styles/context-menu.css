@@ -17,18 +17,6 @@
   flex-direction: column;
 }
 
-.context-menu-header {
-  padding: var(--space-md) var(--space-md) var(--space-xs) var(--space-md);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-bottom: 1px solid var(--color-border);
-  margin-bottom: var(--space-xs);
-}
-
 .context-menu-separator {
   height: 1px;
   background: var(--color-border);

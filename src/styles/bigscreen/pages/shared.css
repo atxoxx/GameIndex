@@ -29,12 +29,6 @@
   gap: var(--bs-space-5);
 }
 
-.bigscreen-dashboard-main-rail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-5);
-}
-
 /* Ambient art layers (BigScreenDashboardBackdrop). */
 .bigscreen-dashboard-backdrop-container {
   position: fixed;
@@ -381,11 +375,6 @@
   color: var(--bs-accent-contrast);
   background: var(--bs-accent);
   border-color: var(--bs-accent);
-}
-
-.bigscreen-filter-chip--reset {
-  color: var(--bs-danger);
-  border-color: color-mix(in srgb, var(--bs-danger) 40%, transparent);
 }
 
 /* ── Tab bar ───────────────────────────────────────────────── */
@@ -903,43 +892,14 @@
   min-height: 0;
 }
 
-.bigscreen-system-left-pane {
-  flex: 0 0 19rem;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-3);
-  padding: var(--bs-space-5) var(--bs-space-4);
-  border-right: 1px solid var(--bs-border-soft);
-  overflow-y: auto;
-}
-
 .bigscreen-system-title {
   margin: 0;
   font-size: var(--bs-title-sm);
   font-weight: var(--bs-weight-bold);
 }
 
-.bigscreen-system-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.bigscreen-system-right-pane {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .bigscreen-system-section-view {
   padding: var(--bs-space-5) var(--bs-gutter) var(--bs-space-6);
-}
-
-@media (max-width: 1000px) {
-  .bigscreen-system-left-pane {
-    flex-basis: 13rem;
-  }
 }
 
 /* ── Overlay drawer / modal ────────────────────────────────── */
@@ -1011,12 +971,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-}
-
-.bigscreen-overlay-options-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-  gap: var(--bs-space-2);
 }
 
 .bigscreen-overlay-drawer-option {

@@ -10,7 +10,6 @@
 
 @import "./kpi-tile.css";
 
-
 /* ── KPI row inside cards (InfoKpiCard hero stats) ────────────── */
 
 .kpi-row {
@@ -2026,39 +2025,6 @@
 .game-side-col .game-section:nth-child(8) { animation-delay: 320ms; }
 .game-side-col .game-section:nth-child(9) { animation-delay: 360ms; }
 
-/* Group wrapper: a labelled band that separates logical clusters
- * of side cards (e.g. "Compatibility"). The first group has no
- * top margin; later groups get a divider gap. */
-.side-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xl);
-}
-
-.side-group + .side-group {
-  margin-top: var(--space-lg);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-border);
-}
-
-.side-group__label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  padding: 0 var(--space-xs);
-}
-
-.side-group__label svg {
-  width: 14px;
-  height: 14px;
-  color: var(--color-accent);
-}
-
 /* ── Steam Features Card ─────────────────────────────────────── */
 .steam-features-card {
   padding: var(--space-xl);
@@ -2266,7 +2232,6 @@
   0%, 100% { opacity: 0.6; }
   50% { opacity: 0.25; }
 }
-
 
 /* ── Hero responsive: keep legend text from overflowing on phones. ── */
 @media (max-width: 600px) {

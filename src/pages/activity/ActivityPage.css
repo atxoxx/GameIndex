@@ -14,7 +14,6 @@
   --color-brand-blue: var(--color-info);
 }
 
-
 /* ══ Panel system ────────────────────────────────────────────────────── */
 
 .section-panel {
@@ -24,26 +23,6 @@
   padding: var(--space-lg);
   box-sizing: border-box;
   min-width: 0;
-}
-
-.section-panel__title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin: 0 0 var(--space-md) 0;
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--color-text-primary);
-  min-width: 0;
-}
-
-.section-panel__title svg {
-  width: 14px;
-  height: 14px;
-  color: var(--color-accent);
-  flex-shrink: 0;
 }
 
 .section-panel__empty {
@@ -66,11 +45,6 @@
   color: var(--color-text-muted);
   min-height: 220px;
   box-sizing: border-box;
-}
-
-.activity-empty--compact {
-  padding: var(--space-xl);
-  min-height: 0;
 }
 
 .activity-empty__icon {
@@ -114,7 +88,6 @@
   max-width: 44ch;
   line-height: 1.5;
 }
-
 
 /* ══ Timeline tab (Gantt / Chronologie) ─────────────────────────────── */
 
@@ -287,37 +260,6 @@
   background: var(--color-bg-surface);
   color: var(--color-accent);
   box-shadow: var(--shadow-sm);
-}
-
-.activity-gantt__summary {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  flex-wrap: wrap;
-}
-
-.activity-gantt__stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-}
-
-.activity-gantt__stat-val {
-  font-size: var(--text-md);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.activity-gantt__stat-lbl {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.activity-gantt__stat-sep {
-  color: var(--color-text-muted);
-  opacity: 0.5;
-  margin: 0 var(--space-3xs);
 }
 
 .activity-gantt__tools {
@@ -692,16 +634,6 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
-.activity-gantt__bar-gloss {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 35%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 100%);
-  pointer-events: none;
-}
-
 .activity-gantt__bar--dim {
   opacity: 0.15;
 }
@@ -836,76 +768,11 @@
   font-style: italic;
 }
 
-/* Session detail modal. */
-.activity-gantt__detail {
-  max-width: 460px;
-  width: calc(100% - 32px);
-}
-
-.activity-gantt__detail-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin-right: var(--space-sm);
-  vertical-align: middle;
-}
-
 .activity-gantt__detail-body {
   padding: var(--space-lg);
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
-}
-
-.activity-gantt__detail-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-md) var(--space-lg);
-}
-
-.activity-gantt__detail-grid > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
-.activity-gantt__detail-k {
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--color-text-muted);
-}
-
-.activity-gantt__detail-v {
-  font-size: var(--text-sm);
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-semibold);
-  font-variant-numeric: tabular-nums;
-}
-
-.activity-gantt__detail-note {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-/* Notes & tags editor inside the modal. */
-.activity-gantt__notes-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-border);
-}
-
-.activity-gantt__notes-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
 }
 
 .activity-gantt__notes-title {
@@ -915,103 +782,6 @@
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
-
-.activity-gantt__notes-actions {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.activity-gantt__notes-save,
-.activity-gantt__notes-cancel,
-.activity-gantt__notes-edit {
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2xs) var(--space-sm);
-  cursor: pointer;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  font-family: inherit;
-  transition: color var(--transition-fast), background var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.activity-gantt__notes-save:hover {
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-  border-color: var(--color-accent);
-}
-
-.activity-gantt__notes-cancel:hover {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.activity-gantt__notes-edit {
-  background: none;
-  border-color: transparent;
-}
-
-.activity-gantt__notes-edit:hover {
-  color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
-}
-
-.activity-gantt__notes-input,
-.activity-gantt__notes-textarea {
-  width: 100%;
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-sm) var(--space-md);
-  color: var(--color-text-primary);
-  font-size: var(--text-xs);
-  font-family: inherit;
-  outline: none;
-  box-sizing: border-box;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.activity-gantt__notes-input:focus,
-.activity-gantt__notes-textarea:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-glow);
-}
-
-.activity-gantt__notes-textarea {
-  resize: vertical;
-  min-height: 56px;
-}
-
-.activity-gantt__tags-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.activity-gantt__tag {
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, transparent);
-  border-radius: var(--radius-full);
-  padding: var(--space-3xs) var(--space-sm);
-}
-
-.activity-gantt__notes-empty {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.activity-gantt__note-text {
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-}
-
-
 
 /* ══ LinkGameModal & AddActivityGameModal ═════════════════════════ */
 .act-link-modal {

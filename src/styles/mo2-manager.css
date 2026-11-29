@@ -857,42 +857,6 @@
   gap: var(--space-sm);
 }
 
-/* Manager Engine Switcher */
-.mods-engine-switcher-bar {
-  display: flex;
-  align-items: center;
-  margin-bottom: var(--space-md);
-}
-
-.mods-engine-tabs {
-  display: flex;
-  gap: var(--space-xs);
-  background: var(--color-surface-raised);
-  padding: var(--space-2xs);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-}
-
-.mods-engine-tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: none;
-  font-size: var(--text-md);
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.mods-engine-tab-btn:hover {
-  color: var(--text-primary);
-  background: var(--color-bg-hover);
-}
-
 .mods-engine-tab-btn.active {
   background: var(--accent);
   color: var(--color-accent-contrast);
@@ -938,5 +902,4 @@
   color: var(--text-primary);
   border-color: var(--accent);
 }
-
 

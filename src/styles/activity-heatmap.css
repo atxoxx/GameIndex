@@ -172,12 +172,6 @@
   pointer-events: none;
 }
 
-.act-heatmap__legend {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3xs);
-}
-
 /* ══ Weekly Heatmap Floating Popover ══ */
 .act-heatmap__popover {
   background: color-mix(in srgb, var(--color-surface-raised, var(--color-surface)) 94%, transparent);

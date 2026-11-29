@@ -1,29 +1,4 @@
-/* Mods "Discover" browser — multi-source mod website browsing.
-   Theme tokens only; every dark style has a light counterpart via the
-   shared CSS custom properties. */
 
-.mods-discover-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-}
-
-/* ── Controls ─────────────────────────────────────────────────────── */
-
-.mods-discover-controls {
-  display: grid;
-  grid-template-columns:
-    minmax(150px, 1fr) minmax(180px, 1.1fr) minmax(200px, 1.7fr)
-    minmax(120px, 0.8fr) minmax(120px, 0.9fr);
-  gap: var(--space-md);
-  align-items: end;
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
-}
 
 .mods-discover-field {
   display: flex;
@@ -63,12 +38,6 @@
 .mods-discover-search-input:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-.mods-discover-source-row {
-  display: flex;
-  gap: var(--space-xs);
-  align-items: center;
 }
 
 .mods-discover-source-row .mods-discover-select {
@@ -126,19 +95,6 @@
   padding-left: calc(var(--space-md) * 2 + 15px);
 }
 
-.mods-discover-meta {
-  display: flex;
-  gap: var(--space-md);
-  align-items: center;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-}
-
-.mods-discover-note {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-
 /* ── Results grid ─────────────────────────────────────────────────── */
 
 .mods-discover-results {
@@ -172,11 +128,6 @@
   padding: 0;
   border: 0;
   background: transparent;
-}
-
-.mods-discover-loadmore {
-  display: flex;
-  justify-content: center;
 }
 
 .mods-discover-empty {
@@ -325,24 +276,6 @@
   color: var(--color-text-muted);
 }
 
-.mods-discover-card-external {
-  position: absolute;
-  top: var(--space-sm);
-  right: var(--space-sm);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-bg-tertiary) 70%, transparent);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--duration-normal) var(--ease-standard);
-}
-
 .mods-discover-card:hover .mods-discover-card-external,
 .mods-discover-card:focus-within .mods-discover-card-external {
   opacity: 1;
@@ -401,67 +334,6 @@
   justify-content: space-between;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
-}
-
-/* ── Recent installs ──────────────────────────────────────────────── */
-
-.mods-discover-recent {
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-}
-
-.mods-discover-recent h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin: 0 0 var(--space-md);
-  font-size: var(--text-sm);
-  color: var(--color-text-primary);
-}
-
-.mods-discover-recent ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.mods-discover-recent-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-tertiary);
-}
-
-.mods-discover-recent-info {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.mods-discover-recent-name {
-  font-size: var(--text-sm);
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mods-discover-recent-meta {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.mods-discover-recent-actions {
-  display: flex;
-  gap: var(--space-xs);
 }
 
 /* ── Source config modal ──────────────────────────────────────────── */
@@ -1233,24 +1105,6 @@
   }
 }
 
-@media (max-width: 720px) {
-  .mods-discover-controls {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ── Results footer + layout toggle ───────────────────────────────── */
-
-.mods-discover-meta {
-  justify-content: space-between;
-}
-
-.mods-discover-meta-left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
 .mods-discover-meta-right {
   display: flex;
   align-items: center;
@@ -1281,13 +1135,6 @@
 .mods-discover-viewtoggle-btn.active {
   background: var(--color-accent);
   color: var(--color-accent-contrast);
-}
-
-.mods-discover-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
 }
 
 .mods-discover-count {
@@ -1408,15 +1255,6 @@
   margin: 0 0 var(--space-xs);
   font-size: var(--text-2xl);
   color: var(--color-text-primary);
-}
-
-.mods-discover-hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-  align-items: center;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
 }
 
 .mods-discover-hero-detect {
@@ -1557,10 +1395,6 @@
 .mods-discover-field--search {
   flex: 1;
   min-width: 200px;
-}
-
-.mods-discover-field--tags {
-  min-width: 160px;
 }
 
 /* ── Card / row extras ────────────────────────────────────────────── */
@@ -1732,12 +1566,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-}
-
-/* ── Formatted description ────────────────────────────────────────── */
-
-.mods-remote-modal-description {
-  white-space: normal;
 }
 
 .mods-mod-desc {
@@ -3025,13 +2853,6 @@
   color: var(--color-text-secondary);
 }
 
-.mods-discover-key-saved-tag {
-  font-size: var(--text-2xs);
-  color: var(--color-success, #22c55e);
-  font-weight: var(--font-weight-semibold);
-  margin-left: auto;
-}
-
 .mods-discover-slug-tag {
   font-size: var(--text-2xs);
   font-family: var(--font-mono, monospace);
@@ -3399,8 +3220,6 @@
   background: var(--color-bg-secondary);
   box-shadow: var(--shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.45));
 }
-
-
 
 /* Discover tabs use the shared .ui-subtabs strip. */
 .mods-discover-tabs {

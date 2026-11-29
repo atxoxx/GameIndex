@@ -19,13 +19,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.mods-undo-bar {
-  display: flex;
-  justify-content: flex-end;
-  min-height: 0;
-  margin: 0 0 var(--space-sm);
-}
-
 /* Page-scoped brand colors for third-party/content marks (Nexus Mods,
    engine type chips). Defined once here, referenced via var() so no
    raw colors leak into rules. */
@@ -46,13 +39,6 @@
   width: 100%;
   min-height: 100%;
   /* Entrance motion comes from the shared `.route-stage` fade. */
-}
-
-.mods-page-split {
-  display: grid;
-  grid-template-columns: minmax(340px, 380px) 1fr;
-  gap: var(--space-2xl);
-  align-items: start;
 }
 
 /* ── Manager Shell ──────────────────────────────────────────────── */
@@ -77,71 +63,11 @@
   overflow: visible;
 }
 
-/* ── Toolbar & Filter Controls ──────────────────────────────────── */
-
-.mods-toolbar-container {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-md) var(--space-lg);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-/* Two stacked rows: filters + search/sort on top, action buttons below.
-   The divider keeps the "what to look at" from the "what to do" apart. */
-.mods-toolbar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  flex-wrap: wrap;
-}
-
-.mods-toolbar-row + .mods-toolbar-row,
-.mods-engines-filter-row + .mods-toolbar-row {
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-md);
-}
-
-.mods-toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-
-.mods-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  flex-wrap: nowrap;
-  margin-left: auto;
-  max-width: 100%;
-  overflow-x: auto;
-  padding: var(--space-2xs) 0;
-  margin-top: -4px;
-  margin-bottom: -4px;
-}
-
 /* Wrapper around the Scan button when it's disabled for a game without
    a local path — carries the hover hint (disabled buttons swallow
    pointer events, so the tooltip lives on the wrapper). */
 .mods-scan-wrap {
   display: inline-flex;
-}
-
-/* Quick Filter Tabs */
-.mods-quick-filters {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  background: var(--color-bg-tertiary);
-  padding: var(--space-3xs);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  flex-wrap: wrap;
 }
 
 .mods-filter-btn {
@@ -172,35 +98,6 @@
   color: var(--color-accent-contrast);
 }
 
-.mods-filter-badge {
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-bold);
-  padding: var(--space-4xs) var(--space-xs);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-accent-contrast) 25%, transparent);
-  color: inherit;
-}
-
-.mods-sort-select {
-  height: 36px;
-  padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  outline: none;
-  transition: border-color var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
-}
-
-.mods-sort-select:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-glow);
-}
-
 /* ── Engine Chips ───────────────────────────────────────────────── */
 
 .mods-engine-chip {
@@ -218,54 +115,6 @@
   gap: var(--space-2xs);
 }
 
-.mods-engine-bethesda {
-  color: var(--mods-engine-bethesda);
-  background: color-mix(in srgb, var(--mods-engine-bethesda) 10%, transparent);
-  border-color: color-mix(in srgb, var(--mods-engine-bethesda) 30%, transparent);
-}
-
-.mods-engine-bepinex {
-  color: var(--mods-engine-bepinex);
-  background: color-mix(in srgb, var(--mods-engine-bepinex) 10%, transparent);
-  border-color: color-mix(in srgb, var(--mods-engine-bepinex) 30%, transparent);
-}
-
-.mods-engine-melonloader {
-  color: var(--mods-engine-melonloader);
-  background: color-mix(in srgb, var(--mods-engine-melonloader) 10%, transparent);
-  border-color: color-mix(in srgb, var(--mods-engine-melonloader) 30%, transparent);
-}
-
-.mods-engine-unreal {
-  color: var(--mods-engine-unreal);
-  background: color-mix(in srgb, var(--mods-engine-unreal) 10%, transparent);
-  border-color: color-mix(in srgb, var(--mods-engine-unreal) 30%, transparent);
-}
-
-.mods-engine-workshop {
-  color: var(--mods-engine-workshop);
-  background: color-mix(in srgb, var(--mods-engine-workshop) 10%, transparent);
-  border-color: color-mix(in srgb, var(--mods-engine-workshop) 30%, transparent);
-}
-
-.mods-engine-generic {
-  color: var(--color-text-secondary);
-  background: var(--color-bg-tertiary);
-}
-
-/* ── Nexus Panel Drawer ─────────────────────────────────────────── */
-
-.mods-nexus-panel {
-  background: var(--color-surface-raised);
-  border: 1px solid color-mix(in srgb, var(--mods-nexus) 30%, var(--color-border));
-  border-radius: var(--radius-xl);
-  padding: var(--space-lg) var(--space-xl);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  animation: modsSlideDown var(--duration-normal) var(--ease-standard);
-}
-
 @keyframes modsSlideDown {
   from {
     opacity: 0;
@@ -275,45 +124,6 @@
     opacity: 1;
     transform: translateY(0);
   }
-}
-
-.mods-nexus-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--text-sm);
-}
-
-.mods-nexus-connected {
-  color: var(--color-success);
-  font-weight: var(--font-weight-semibold);
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.mods-nexus-disconnected {
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.mods-nexus-row {
-  display: flex;
-  gap: var(--space-sm);
-  align-items: center;
-}
-
-.mods-nexus-input {
-  flex: 1;
-  height: 36px;
-  padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  font-size: var(--text-sm);
 }
 
 .mods-nexus-hint {
@@ -830,40 +640,12 @@
   flex-wrap: wrap;
 }
 
-/* Inspector KPI Stat Grid */
-.mods-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: var(--space-sm);
-}
-
-.mods-detail-stat-card {
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-sm) var(--space-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
 .mods-detail-stat-label {
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-bold);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--color-text-muted);
-}
-
-.mods-detail-stat-val {
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
 }
 
 .mods-text-update {
@@ -1251,26 +1033,6 @@
   height: 62px;
 }
 
-/* Toolbar skeleton */
-.mods-loading-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-md) var(--space-lg);
-}
-
-.mods-loading-toolbar .mods-loading-block--btn {
-  height: 36px;
-  width: 140px;
-}
-
-.mods-loading-toolbar .mods-loading-block--btn-sm {
-  width: 96px;
-}
-
 /* Split layout skeleton */
 .mods-loading-split {
   display: grid;
@@ -1458,34 +1220,6 @@
   }
 }
 
-/* ── Engine Filter Chips ─────────────────────────────────────────── */
-
-.mods-engines-filter-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  flex-wrap: wrap;
-  padding: var(--space-3xs) 0;
-}
-
-.mods-engine-filter-chip {
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-semibold);
-  padding: var(--space-3xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-standard);
-}
-
-.mods-engine-filter-chip:hover {
-  color: var(--color-text-primary);
-  border-color: var(--color-border-light);
-  background: var(--color-bg-hover);
-}
-
 .mods-engine-filter-chip.active {
   background: var(--color-accent);
   color: var(--color-accent-contrast);
@@ -1498,54 +1232,6 @@
   border-color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
   box-shadow: 0 0 0 1px var(--color-accent);
-}
-
-.mods-stat-card--static {
-  cursor: default;
-}
-
-.mods-stat-card--static:hover {
-  transform: none;
-}
-
-.mods-stat-progress-track {
-  width: 100%;
-  height: 3px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  margin-top: var(--space-2xs);
-}
-
-.mods-stat-progress-fill {
-  height: 100%;
-  background: var(--color-success);
-  border-radius: var(--radius-full);
-  transition: width var(--duration-normal) var(--ease-standard);
-}
-
-.mods-stat-pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  display: inline-block;
-  animation: pulseDot 1.8s infinite;
-}
-
-@keyframes pulseDot {
-  0% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 70%, transparent);
-  }
-  70% {
-    transform: scale(1.1);
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 0%, transparent);
-  }
-  100% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 0%, transparent);
-  }
 }
 
 /* ── Conflict Precedence & Visualizer ────────────────────────────── */
@@ -2096,33 +1782,6 @@
   flex: 1;
 }
 
-/* ── Nexus Domain Chips in Drawer ────────────────────────────────── */
-
-.mods-nexus-domains-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-  margin-top: var(--space-xs);
-}
-
-.mods-nexus-domain-chip {
-  font-size: var(--text-2xs);
-  font-family: var(--font-mono, monospace);
-  padding: var(--space-3xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-standard);
-}
-
-.mods-nexus-domain-chip:hover {
-  color: var(--color-text-primary);
-  border-color: var(--color-border-light);
-  background: var(--color-bg-hover);
-}
-
 .mods-nexus-domain-chip.active {
   background: var(--color-accent);
   color: var(--color-accent-contrast);
@@ -2139,11 +1798,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-/* Toolbar actions — right-aligned cluster */
-.mods-toolbar-row--actions {
-  margin-left: auto;
 }
 
 /* Empty-state buttons (ModManager) — the .btn classes carry no base styles,
@@ -2238,13 +1892,4 @@
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
   color: var(--color-accent);
   border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
-}
-
-
-
-/* ── Undelimited section panels ─────────────────────────────────────── */
-.mods-toolbar-container {
-  background: var(--panel-tint);
-  border: 0;
-  border-radius: var(--radius-2xl);
 }

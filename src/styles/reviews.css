@@ -1,73 +1,4 @@
-/* ==========================================================================
-   Reviews Tab Stylesheet
-   Modern design system with theme tokens, glassmorphism, rich typography,
-   micro-interactions, Metacritic / OpenCritic styling, and responsive layout.
-   ========================================================================== */
 
-.rv-root {
-  --rv-ctl-h: 34px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-  width: 100%;
-  max-width: none;
-  animation: rvRootIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes rvRootIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* ── Header ─────────────────────────────────────────────────────────── */
-
-.rv-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-lg);
-  flex-wrap: wrap;
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.rv-header-left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.rv-header-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 32%, transparent);
-  color: var(--color-accent);
-}
-
-.rv-header-icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-.rv-header-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
 
 .rv-header-title {
   font-size: var(--text-xl);
@@ -78,59 +9,11 @@
   line-height: 1.2;
 }
 
-.rv-header-subtitle {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  margin: 0;
-}
-
-.rv-header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  flex-shrink: 0;
-}
-
-/* ── Refresh Button ─────────────────────────────────────────────────── */
-
-.rv-refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  height: var(--rv-ctl-h);
-  padding: 0 var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-semibold);
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-}
-
 .rv-refresh-btn:hover:not(:disabled) {
   color: var(--color-text-primary);
   background: var(--color-bg-hover);
   border-color: var(--color-accent);
   box-shadow: 0 0 12px color-mix(in srgb, var(--color-accent) 20%, transparent);
-}
-
-.rv-refresh-btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-
-.rv-refresh-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.rv-refresh-btn svg {
-  width: 14px;
-  height: 14px;
 }
 
 /* ── Spinner ────────────────────────────────────────────────────────── */
@@ -350,14 +233,6 @@
   color: var(--color-success);
 }
 
-/* ── Source Tabs & Segmented Trays ──────────────────────────────────── */
-
-.rv-toolbar-container {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
 .rv-source-tabs {
   display: flex;
   align-items: center;
@@ -373,15 +248,6 @@
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-}
-
-/* Segments wrap instead of forcing the toolbar wider than the panel. */
-.rv-seg {
-  flex-wrap: wrap;
-}
-
-.rv-seg > * {
-  min-width: 0;
 }
 
 .rv-source-seg-btn,
@@ -504,95 +370,10 @@
   background: var(--color-border);
 }
 
-/* ── Toolbar Panel ──────────────────────────────────────────────────── */
-
-.rv-toolbar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  padding: var(--space-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-}
-
-.rv-toolbar-segs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.rv-toolbar-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-/* ── Dropdown Popovers ──────────────────────────────────────────────── */
-
-.rv-dd {
-  position: relative;
-  display: inline-flex;
-}
-
-.rv-dd-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  height: var(--rv-ctl-h);
-  padding: 0 var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-primary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-medium);
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-}
-
 .rv-dd-trigger:hover,
 .rv-dd-trigger.active {
   border-color: var(--color-accent);
   background: var(--color-bg-hover);
-}
-
-.rv-dd-trigger:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-
-.rv-dd-chevron {
-  width: 11px;
-  height: 11px;
-  opacity: 0.6;
-  flex-shrink: 0;
-}
-
-.rv-dd-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: var(--z-popover);
-  min-width: 190px;
-  max-height: min(320px, 60vh);
-  max-height: min(320px, 60dvh);
-  max-width: calc(100vw - 24px);
-  overflow-y: auto;
-  padding: var(--space-2xs);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-light);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3xs);
 }
 
 /* The trailing dropdown in the tools row opens right-aligned so its
@@ -602,222 +383,9 @@
   left: auto;
 }
 
-.rv-dd-opt {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  padding: var(--space-sm) var(--space-sm);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-medium);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: color 120ms, background-color 120ms, opacity 120ms, transform 120ms;
-}
-
 .rv-dd-opt:hover,
 .rv-dd-opt.active {
   background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.rv-dd-flag {
-  flex-shrink: 0;
-}
-
-/* Toggle label */
-
-.rv-toggle-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  height: var(--rv-ctl-h);
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-}
-
-.rv-toggle-label input {
-  accent-color: var(--color-accent);
-  width: 14px;
-  height: 14px;
-}
-
-/* Playtime range */
-
-.rv-playtime-range {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 0 var(--space-sm);
-  height: var(--rv-ctl-h);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.rv-playtime-range-sep {
-  color: var(--color-text-muted);
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--text-sm);
-}
-
-.rv-playtime-range-hint {
-  color: var(--color-text-muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
-  text-transform: uppercase;
-}
-
-.rv-input {
-  width: 52px;
-  padding: var(--space-2xs) var(--space-xs);
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font-size: var(--text-sm);
-  font-family: inherit;
-  outline: none;
-  text-align: center;
-}
-
-.rv-input:focus {
-  border-color: var(--color-accent);
-}
-
-/* Search wrap */
-
-.rv-search-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: var(--rv-ctl-h);
-  flex: 1 1 200px;
-  min-width: 180px;
-  max-width: 320px;
-  margin-left: auto;
-  padding: 0 var(--space-sm);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-}
-
-.rv-search-wrap:focus-within {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 20%, transparent);
-}
-
-.rv-search-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--color-text-muted);
-  flex-shrink: 0;
-  margin-right: var(--space-xs);
-}
-
-.rv-search-wrap:focus-within .rv-search-icon {
-  color: var(--color-accent);
-}
-
-.rv-search {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  background: none;
-  border: none;
-  outline: none;
-  color: var(--color-text-primary);
-  font-size: var(--text-xs);
-  font-family: inherit;
-}
-
-.rv-search::placeholder {
-  color: var(--color-text-muted);
-}
-
-.rv-search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  background: transparent;
-  border: none;
-  border-radius: 50%;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.rv-search-clear:hover {
-  color: var(--color-text-primary);
-  background: var(--color-bg-hover);
-}
-
-.rv-search-clear svg {
-  width: 12px;
-  height: 12px;
-}
-
-/* ── Active Filter Chips ────────────────────────────────────────────── */
-
-.rv-filter-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.rv-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  height: 24px;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-full);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
-  color: var(--color-accent);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 120ms;
-}
-
-.rv-chip:hover {
-  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
-}
-
-.rv-match-counter {
-  font-size: var(--text-2xs);
-  color: var(--color-text-muted);
-  font-weight: var(--font-weight-medium);
-  margin-left: var(--space-2xs);
-}
-
-.rv-chip-reset {
-  background: none;
-  border: none;
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-muted);
-  cursor: pointer;
-  padding: var(--space-3xs) var(--space-xs);
-  border-radius: var(--radius-xs);
-  text-decoration: underline;
-  margin-left: var(--space-2xs);
-}
-
-.rv-chip-reset:hover {
   color: var(--color-text-primary);
 }
 
@@ -846,19 +414,9 @@
   flex-shrink: 0;
 }
 
-.rv-btn-accent {
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-}
-
 .rv-btn-accent:hover:not(:disabled) {
   background: var(--color-accent-hover, var(--color-accent));
   box-shadow: 0 2px 10px color-mix(in srgb, var(--color-accent) 35%, transparent);
-}
-
-.rv-btn-accent:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .rv-btn-ghost {
@@ -871,12 +429,6 @@
   color: var(--color-text-primary);
   background: var(--color-bg-hover);
   border-color: var(--color-border-light);
-}
-
-.rv-btn-large {
-  height: auto;
-  padding: var(--space-sm) var(--space-xl);
-  font-size: var(--text-sm);
 }
 
 /* ── Empty States ───────────────────────────────────────────────────── */
@@ -1786,13 +1338,6 @@ ol.rv-bbcode-list {
   padding: var(--space-md) 0;
 }
 
-.rv-load-more-count {
-  font-size: var(--text-2xs);
-  color: var(--color-text-muted);
-  font-weight: var(--font-weight-normal);
-  white-space: nowrap;
-}
-
 /* ── External "Critics Across the Web" Showcase ─────────────────────── */
 
 .rv-external-section {
@@ -2004,12 +1549,6 @@ ol.rv-bbcode-list {
     flex-wrap: wrap;
   }
 
-  .rv-toolbar-tools .rv-search-wrap {
-    max-width: none;
-    margin-left: 0;
-    flex-basis: 100%;
-  }
-
   .rv-external-grid {
     grid-template-columns: 1fr;
   }
@@ -2111,8 +1650,6 @@ ol.rv-bbcode-list {
 .game-page--immersive .rv-header {
   border-bottom-color: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
 }
-
-
 
 /* ── Review row detail pass ────────────────────────────────────────────
  * The tonal base landed with the bridge above; this pass sharpens the

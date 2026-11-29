@@ -675,14 +675,6 @@
   line-height: 1.25;
 }
 
-.ports-card__lang {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-2xs);
-  color: var(--color-text-muted);
-}
-
 /* -- Chips ----------------------------------------------------------------- */
 
 .ports-chip {

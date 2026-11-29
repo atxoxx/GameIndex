@@ -1042,14 +1042,6 @@
   height: 12px;
 }
 
-.docs-article__lead {
-  margin: 0;
-  font-size: var(--text-lg);
-  line-height: 1.68;
-  color: var(--color-text-primary);
-  opacity: 0.95;
-}
-
 /* ── Typography & Prose ─────────────────────────────────────────────────── */
 
 .docs-paragraph {
@@ -1943,7 +1935,6 @@
     transition: none;
   }
 }
-
 
 /* ── Undelimited docs surfaces ──────────────────────────────────────────
    The guide reads as one document instead of a wall of framed boxes: the

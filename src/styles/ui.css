@@ -248,15 +248,6 @@
   color: var(--color-text-secondary);
 }
 
-/* KPI tile variant — clean desktop numeric metric */
-.ui-card--kpi {
-  padding: var(--space-md) var(--space-lg);
-  gap: var(--space-2xs);
-  background: var(--color-surface);
-  border-color: var(--color-border);
-  border-radius: var(--radius-md);
-}
-
 .ui-card--kpi .ui-card__header {
   padding: 0;
   border-bottom: none;
@@ -326,62 +317,6 @@
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
   color: var(--color-accent);
   border-color: color-mix(in srgb, var(--color-accent) 24%, transparent);
-}
-
-/* ── Table Primitives (Dense Data Screens) ────────────────────────────── */
-
-.ui-table-container {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.ui-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-  font-size: var(--text-sm);
-}
-
-.ui-table th {
-  padding: var(--space-sm) var(--space-md);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: var(--color-surface-raised);
-  border-bottom: 1px solid var(--color-border);
-  white-space: nowrap;
-  user-select: none;
-}
-
-.ui-table td {
-  padding: var(--space-sm) var(--space-md);
-  color: var(--color-text-primary);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-  vertical-align: middle;
-  font-variant-numeric: tabular-nums;
-}
-
-.ui-table tbody tr {
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.ui-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.ui-table tbody tr:hover {
-  background: var(--color-bg-hover);
-}
-
-.ui-table--dense th,
-.ui-table--dense td {
-  padding: var(--space-xs) var(--space-sm);
-  font-size: var(--text-xs);
 }
 
 /* Dot indicator */
@@ -904,43 +839,6 @@
 .sidebar-active-filter:focus-visible { outline: none; box-shadow: var(--ring-accent); }
 .filter-pill.active,
 .sidebar-active-filter.active { color: var(--color-accent-contrast); background: var(--color-accent); border-color: var(--color-accent); box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 30%, transparent); }
-
-.filter-segment,
-.lib-segment {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-3xs);
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.filter-segment-option,
-.lib-segment-option {
-  flex: 1 1 calc(33.333% - var(--space-2xs));
-  min-width: 0;
-  box-sizing: border-box;
-  text-align: center;
-  background: transparent;
-  border: none;
-  padding: var(--space-xs) var(--space-xs);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-secondary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
-  font-family: inherit;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.filter-segment-option:hover,
-.lib-segment-option:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
-.filter-segment-option:focus-visible,
-.lib-segment-option:focus-visible { outline: none; box-shadow: var(--ring-accent); }
 .filter-segment-option.active,
 .lib-segment-option.active { background: linear-gradient(135deg, var(--color-accent), var(--brand-2, var(--color-accent-hover))); color: var(--color-accent-contrast); box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 30%, transparent); }
 
@@ -999,21 +897,6 @@
   color: var(--color-text-muted);
   min-height: 260px;
 }
-.empty-state__icon {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-full);
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  opacity: 0.9;
-}
-.empty-state__icon svg { width: 24px; height: 24px; }
-.empty-state__title { font-size: var(--text-lg); font-weight: var(--font-weight-bold); color: var(--color-text-primary); margin: 0; line-height: var(--line-height-tight); }
-.empty-state__desc { font-size: var(--text-sm); color: var(--color-text-secondary); max-width: 420px; margin: 0; line-height: var(--line-height-normal); }
-.empty-state__actions { display: flex; gap: var(--space-sm); margin-top: var(--space-sm); flex-wrap: wrap; justify-content: center; }
 
 /* Firefox scrollbar — matches the webkit whisper treatment. (Tauri's
    Windows WebView is Chromium, so the webkit rules above are the real
@@ -1022,7 +905,6 @@
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-text-muted) 22%, transparent) transparent;
 }
-
 
 /* Button label — truncates instead of pushing the button wider */
 .ui-btn__label {
@@ -1927,10 +1809,6 @@
   animation: ui-drawer-in var(--duration-normal) var(--ease-standard);
 }
 
-.ui-drawer__panel--wide {
-  width: min(880px, 94vw);
-}
-
 .ui-drawer__media {
   position: relative;
   flex: 0 0 auto;
@@ -2221,13 +2099,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ui-popover__item-meta {
-  flex: 0 0 auto;
-  font-size: var(--text-2xs);
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .ui-popover__separator {

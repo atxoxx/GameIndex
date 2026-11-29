@@ -946,7 +946,7 @@
 .settings-font-trigger-specimen {
   flex-shrink: 0;
   width: 34px;
-  font-size: 24px;
+  font-size: var(--text-2xl);
   line-height: 1;
   text-align: center;
   color: var(--color-text-primary);
@@ -1149,7 +1149,7 @@
 .settings-font-option-specimen {
   flex-shrink: 0;
   width: 30px;
-  font-size: 21px;
+  font-size: var(--text-xl);
   line-height: 1;
   text-align: center;
   color: var(--color-text-primary);
@@ -1189,7 +1189,7 @@
   flex-shrink: 0;
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
-  padding: 1px var(--space-2xs);
+  padding: var(--space-4xs) var(--space-2xs);
   border-radius: var(--radius-full);
   color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);

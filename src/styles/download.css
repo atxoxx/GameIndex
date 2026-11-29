@@ -3828,50 +3828,6 @@
   border-color: var(--color-success);
 }
 
-/* TopNav download indicator — small pill on the right side of the
- * topnav. Only visible when there are active downloads. */
-.topnav-download-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
-  margin-right: var(--space-2xs);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
-  color: var(--color-accent);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 25%, transparent);
-  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-  cursor: default;
-}
-
-.topnav-download-indicator svg {
-  width: 12px;
-  height: 12px;
-  animation: topnav-dl-pulse 1.8s ease-in-out infinite;
-}
-
-@keyframes topnav-dl-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-.topnav-download-indicator-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 var(--space-2xs);
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-  border-radius: var(--radius-md);
-}
-
 /* ===========================================================================
  * Topnav-anchored Downloads popover
  *

@@ -594,49 +594,8 @@
   }
 }
 
-/* Edit-game modal — additional executables.
-   Two-line card: the path gets the full first row (with browse + remove),
-   then label / arguments / admin share the second. */
-.edit-extra-exe-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.edit-extra-exe-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  padding: var(--space-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-text-primary) 3%, transparent);
-}
-
-.edit-extra-exe-path-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-}
-
-.edit-extra-exe-path {
-  flex: 1;
-  min-width: 0;
-}
-
-.edit-extra-exe-meta-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  flex-wrap: wrap;
-}
-
 .edit-extra-exe-meta-row .edit-input {
   flex: 1 1 140px;
   min-width: 0;
   font-size: var(--text-xs, var(--text-sm));
-}
-
-.edit-extra-exe-meta-row .companion-app-admin-toggle {
-  margin-left: auto;
 }

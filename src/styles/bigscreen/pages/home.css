@@ -1,51 +1,4 @@
-/* ============================================================
-   Big Screen — Home
-   ============================================================
-   The page frame and the actions it owns. The featured panel itself
-   lives in `pages/selection.css` (one composition per preset), so this
-   file no longer carries a hero per console — only the shelf column
-   and the Switch section that wraps the all-software wall.
 
-   Rail geometry and card shape still come from the preset tokens.
-   ============================================================ */
-
-.bs-home {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  /* The shell's ambient wash also feeds the home backdrop; presets that
-     are flat (`none`) keep a plain surface. */
-  background-color: var(--bs-bg);
-  background-image: var(--bs-ambient);
-  background-repeat: no-repeat;
-  background-size: cover;
-}
-
-.bs-home-scroll {
-  position: relative;
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: var(--bs-space-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-5);
-}
-
-.bs-home-ambient {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-/* ── Shelves ───────────────────────────────────────────────── */
-
-.bs-home-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-5);
-  padding: 0 var(--bs-gutter);
-}
 
 /* ── Switch: one row, the details line, then the wall ──────── */
 
@@ -55,36 +8,11 @@ html[data-bs-preset="switch"] .bs-home .bs-home-scroll > .bigscreen-rail {
   padding-inline: var(--bs-gutter);
 }
 
-.bs-home-featured {
-  padding: 0 var(--bs-gutter);
-}
-
-.bs-home-all {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-  gap: var(--bs-space-2);
-  min-height: 0;
-}
-
-.bs-home-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--bs-space-3);
-  padding: 0 var(--bs-gutter);
-}
-
 .bs-home-section-title {
   margin: 0;
   font-size: var(--bs-title-sm);
   font-weight: var(--bs-weight-bold);
   letter-spacing: -0.01em;
-}
-
-.bs-home-section-count {
-  color: var(--bs-text-dim);
-  font-size: var(--bs-text-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The wall owns its scroll (the grid virtualises against that box);
@@ -95,61 +23,3 @@ html[data-bs-preset="switch"] .bs-home .bs-home-scroll > .bigscreen-rail {
   min-height: 12rem;
 }
 
-/* ── Buttons ───────────────────────────────────────────────── */
-
-.bs-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0.5rem 1.35rem;
-  border: 1px solid var(--bs-border);
-  border-radius: var(--bs-radius-pill);
-  background: var(--bs-surface-2);
-  color: var(--bs-text);
-  font: inherit;
-  font-size: var(--bs-text-md);
-  font-weight: var(--bs-weight-bold);
-  cursor: pointer;
-  transition:
-    background-color var(--bs-dur-fast) var(--bs-ease),
-    border-color var(--bs-dur-fast) var(--bs-ease),
-    transform var(--bs-dur-fast) var(--bs-ease);
-}
-
-.bs-btn svg {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.bs-btn:hover {
-  background: var(--bs-surface-3);
-}
-
-.bs-btn--primary {
-  background: var(--bs-brand);
-  border-color: var(--bs-brand);
-  color: var(--bs-brand-ink);
-}
-
-.bs-btn--primary:hover {
-  background: color-mix(in srgb, var(--bs-brand) 86%, var(--bs-text));
-}
-
-.bs-btn--ghost {
-  background: color-mix(in srgb, var(--bs-bg) 45%, transparent);
-  border-color: var(--bs-border-strong);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
-}
-
-.bs-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-@media (max-width: 900px) {
-  .bs-home-scroll {
-    gap: var(--bs-space-4);
-  }
-}

@@ -557,15 +557,6 @@
   color: var(--color-text-muted);
 }
 
-.pc-community__empty {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  padding: var(--space-lg);
-  border-radius: var(--radius-xl);
-  background: var(--color-bg-tertiary);
-}
-
 .pc-card {
   display: flex;
   flex-direction: column;

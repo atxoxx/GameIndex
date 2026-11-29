@@ -125,11 +125,3 @@
   height: 15px;
 }
 
-/* ---- */
-.edit-media-browser-row {
-  display: flex;
-  gap: var(--space-md);
-  margin-top: var(--space-md);
-  flex-wrap: wrap;
-}
-

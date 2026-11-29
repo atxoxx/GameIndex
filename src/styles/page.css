@@ -89,19 +89,6 @@
   box-sizing: border-box;
 }
 
-/* Kept for the `.page-enter` / `.animate-page-in` utilities (Big Screen and
-   non-routed surfaces), which cannot use the route wrapper. */
-@keyframes pageIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* ── Header ─────────────────────────────────────────────────────────────── */
 .page-header {
   display: flex;
@@ -191,14 +178,6 @@
   .page-header__title {
     font-size: clamp(1.4rem, 4vw, 1.85rem);
   }
-}
-
-
-/* ── Section rhythm ─────────────────────────────────────────────────────── */
-.page-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
 }
 
 /* ── Entrance motion ───────────────────────────────────────────────────────

@@ -4,7 +4,7 @@ import { useSettings } from "../../context/SettingsContext";
 import { useHandheldMode } from "../../hooks/useHandheldMode";
 import type { HandheldPref } from "../../utils/handheld";
 import { useSettingsUi } from "./SettingsUiContext";
-import LayoutStudio from "./LayoutStudio";
+import LayoutStudio from "./layoutStudio/LayoutStudio";
 import InterfaceDefaults from "./InterfaceDefaults";
 import SettingsSection from "./SettingsSection";
 import SettingsToggleCard from "./SettingsToggleCard";

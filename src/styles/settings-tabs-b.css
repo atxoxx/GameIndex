@@ -3083,49 +3083,6 @@
   margin-left: var(--space-2xs);
 }
 
-.backup-note-input {
-  width: 100%;
-  max-width: 480px;
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  color: var(--color-text-primary);
-}
-
-.backup-note-input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-.backup-action-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-  margin-top: var(--space-lg);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-}
-
-.backup-footer-stats {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.backup-stat-item {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-medium);
-}
-
 /* ─── Restore Subtab: Dropzone & Comparison ──────────────────────────── */
 .backup-dropzone {
   display: flex;
@@ -3167,90 +3124,11 @@
   text-align: center;
 }
 
-.backup-dropzone-icon-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
-  color: var(--color-accent);
-  margin-bottom: var(--space-xs);
-}
-
 .backup-dropzone-title {
   margin: 0;
   font-size: var(--text-md);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
-}
-
-.backup-dropzone-hint {
-  margin: 0 0 var(--space-sm);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.backup-recent-picker-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  margin-top: var(--space-md);
-}
-
-.backup-recent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.backup-recent-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: var(--text-xs);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.backup-recent-chip:hover {
-  color: var(--color-text-primary);
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
-}
-
-.backup-chip-name {
-  font-weight: var(--font-weight-medium);
-}
-
-.backup-chip-time {
-  color: var(--color-text-muted);
-  font-size: var(--text-2xs);
-}
-
-.backup-gate-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-md);
-}
-
-.backup-gate-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.backup-archive-comparison-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
 }
 
 .backup-comparison-title {
@@ -3262,78 +3140,10 @@
   color: var(--color-text-secondary);
 }
 
-.backup-live-count {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-  padding: var(--space-3xs) var(--space-xs);
-  border-radius: var(--radius-xs);
-  background: var(--color-bg-secondary);
-}
-
-/* ─── Settings Subtab: Automation & Directory ────────────────────────── */
-.backup-folder-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-}
-
-.backup-folder-info {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.backup-folder-icon {
-  color: var(--color-accent);
-  flex-shrink: 0;
-  margin-top: var(--space-3xs);
-}
-
-.backup-folder-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
 .backup-folder-title {
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
-}
-
-.backup-folder-path {
-  font-size: var(--text-xs);
-  font-family: monospace;
-  color: var(--color-text-secondary);
-  word-break: break-all;
-}
-
-.backup-folder-hint {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.backup-folder-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  flex-shrink: 0;
-}
-
-.backup-toggles-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: var(--space-md);
-  margin-top: var(--space-md);
 }
 
 .backup-retention-card {
@@ -3342,14 +3152,6 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-}
-
-.backup-retention-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-md);
 }
 
 .backup-retention-text {
@@ -3362,11 +3164,6 @@
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
-}
-
-.backup-retention-desc {
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
 }
 
 .backup-retention-input-wrap {
@@ -3385,11 +3182,6 @@
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
   text-align: center;
-}
-
-.backup-input-unit {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
 }
 
 /* ─── Archive Toolbar ────────────────────────────────────────────────── */
@@ -4653,7 +4445,6 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
-
 
 /* ══════════════════════════════════════════════════════════════════════
    Tonal pass for the Backup & Restore suite

@@ -195,14 +195,6 @@
   cursor: default;
 }
 
-/* ── Groups ────────────────────────────────────────────────────────────── */
-
-.dsh-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-}
-
 .dsh-group-head {
   display: flex;
   align-items: center;
@@ -276,16 +268,6 @@
 
 .dsh-timeline .dl-virtual-spacer {
   flex: 0 0 auto;
-}
-
-/* ── Rows ──────────────────────────────────────────────────────────────── */
-
-.dsh-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--space-sm);
-  background: var(--panel-tint);
-  border-radius: var(--radius-2xl);
 }
 
 .dsh-row {

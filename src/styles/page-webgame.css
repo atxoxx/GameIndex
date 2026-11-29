@@ -201,11 +201,6 @@
   animation: webgame-spin 1s linear infinite;
 }
 
-.webgame-state__actions {
-  display: flex;
-  gap: var(--space-sm);
-}
-
 /* Shared by the full page and the Deals detail modal. */
 .webgame-error {
   display: flex;

@@ -1255,16 +1255,6 @@
     );
 }
 
-.deals-modal__hero-anim {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 32%;
-  opacity: 0.9;
-}
-
 .deals-modal__hero-scrim {
   position: absolute;
   inset: 0;
