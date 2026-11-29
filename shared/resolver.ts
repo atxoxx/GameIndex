@@ -12,6 +12,7 @@ export type ResolverCaptureState =
 export interface ResolverCaptureView {
   id: string;
   groupId?: string;
+  groupKey?: string;
   url: string;
   filename: string;
   host: string;
@@ -21,6 +22,9 @@ export interface ResolverCaptureView {
   totalBytes: number | null;
   mimeType?: string | null;
   retryable: boolean;
+  confirmed: boolean;
+  sourcePage?: string | null;
+  speedBytesPerSecond?: number;
   error?: string | null;
   downloadId?: string | null;
   partCount?: number;
@@ -34,6 +38,7 @@ export interface ResolverBrowserState {
   canGoForward: boolean;
   loading: boolean;
   savePath: string;
+  autoExtract: boolean;
   captures: ResolverCaptureView[];
 }
 
@@ -71,4 +76,6 @@ export interface ResolverCaptureConfirmationRequest {
 export interface ResolverCaptureListUpdate {
   sessionId: string;
   captures: ResolverCaptureView[];
+  savePath?: string;
+  autoExtract?: boolean;
 }

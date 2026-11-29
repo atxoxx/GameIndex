@@ -5,6 +5,7 @@
  * the lightweight chrome and capture tray; this module owns native session
  * downloads, staging, and the explicit handoff into GameIndex Downloads.
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -12,6 +13,7 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  shell,
   session as electronSession,
   type DownloadItem,
 } from "electron";
@@ -53,6 +55,9 @@ import type {
 export interface ResolverSessionStarted {
   sessionId: string;
   ok: boolean;
+  reused?: boolean;
+  navigated?: boolean;
+  partsCaptured?: number;
   message?: string;
 }
 
@@ -70,9 +75,11 @@ interface ResolverOptions {
 
 interface ResolverSession {
   id: string;
+  scopeKey: string;
   window: BrowserWindow;
   ownerWindow: BrowserWindow | null;
   options: ResolverOptions;
+  contentFilterInstalled: boolean;
   savePath: string;
   tempDir: string;
   captures: Map<string, ResolverCapture>;
@@ -89,6 +96,7 @@ interface ResolverSession {
 
 const sessions = new Map<string, ResolverSession>();
 const sessionsByWindow = new Map<number, ResolverSession>();
+const resolverScopeLocks = new Map<string, Promise<void>>();
 const resolverContents = new WeakSet<Electron.WebContents>();
 let creatingResolverWindow = 0;
 // Native BrowserWindow chrome cannot read renderer CSS variables.
@@ -111,6 +119,16 @@ export function isResolverWindowCreationInProgress(): boolean {
 /** True for WebContents that install the resolver's own navigation policy. */
 export function isResolverWindowContents(contents: Electron.WebContents): boolean {
   return resolverContents.has(contents);
+}
+
+function refererOrigin(sourcePage: string | null): string | null {
+  if (!sourcePage) return null;
+  try {
+    const origin = new URL(sourcePage).origin;
+    return origin === "null" ? null : origin;
+  } catch {
+    return null;
+  }
 }
 
 function formatBytes(bytes: number | null): string {
@@ -156,9 +174,13 @@ function captureViews(session: ResolverSession): ResolverCaptureView[] {
       const receivedBytes = members
         ? members.reduce((sum, member) => sum + member.receivedBytes, 0)
         : capture.receivedBytes;
+      const speedBytesPerSecond = members
+        ? members.reduce((sum, member) => sum + member.speedBytesPerSecond, 0)
+        : capture.speedBytesPerSecond;
       return {
         id: capture.id,
         groupId: capture.groupId ? capture.id : undefined,
+        groupKey: capture.groupId ?? undefined,
         url: capture.url,
         filename: capture.filename,
         host: capture.host ?? "",
@@ -167,8 +189,15 @@ function captureViews(session: ResolverSession): ResolverCaptureView[] {
         receivedBytes,
         totalBytes: totalBytes > 0 ? totalBytes : null,
         mimeType: capture.mimeType,
-        retryable: isRetryEligible(capture),
-        error: capture.lastError,
+        retryable: members
+          ? members.some((member) => isRetryEligible(member))
+          : isRetryEligible(capture),
+        confirmed: members
+          ? members.every((member) => member.confirmed)
+          : capture.confirmed,
+        sourcePage: capture.sourcePage,
+        speedBytesPerSecond,
+        error: members?.find((member) => member.lastError)?.lastError ?? capture.lastError,
         downloadId: capture.importedDownloadId,
         partCount: members?.length,
       };
@@ -184,6 +213,7 @@ function browserState(session: ResolverSession): ResolverBrowserState {
     canGoForward: session.canGoForward,
     loading: session.loading,
     savePath: session.savePath,
+    autoExtract: session.options.autoExtract,
     captures: captureViews(session),
   };
 }
@@ -192,7 +222,11 @@ function publishState(session: ResolverSession): void {
   if (session.window.isDestroyed()) return;
   const state = browserState(session);
   emitTo(session.window, "resolver-state-changed", state);
-  const snapshot = JSON.stringify(state.captures);
+  const snapshot = JSON.stringify({
+    captures: state.captures,
+    savePath: state.savePath,
+    autoExtract: state.autoExtract,
+  });
   if (
     session.ownerWindow &&
     !session.ownerWindow.isDestroyed() &&
@@ -202,6 +236,8 @@ function publishState(session: ResolverSession): void {
     emitTo(session.ownerWindow, "resolver-capture-updated", {
       sessionId: session.id,
       captures: state.captures,
+      savePath: state.savePath,
+      autoExtract: state.autoExtract,
     });
   }
 }
@@ -304,6 +340,7 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
     tempPath,
     expectedBytes: item.getTotalBytes(),
     receivedBytes: item.getReceivedBytes(),
+    speedBytesPerSecond: item.getCurrentBytesPerSecond?.(),
     retryAvailable: /^https?:/i.test(item.getURL()),
   }));
   session.downloads.set(item, capture.id);
@@ -315,6 +352,7 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
       now: Date.now(),
       receivedBytes: item.getReceivedBytes(),
       expectedBytes: item.getTotalBytes(),
+      speedBytesPerSecond: item.getCurrentBytesPerSecond?.(),
       mimeType: item.getMimeType(),
       tempPath: item.getSavePath(),
     }));
@@ -325,14 +363,18 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
     session.downloads.delete(item);
     const current = session.captures.get(capture.id);
     if (!current) return;
+    const settled = updateCaptureProgress(current, {
+      now: Date.now(),
+      speedBytesPerSecond: 0,
+    });
     if (state === "completed") {
-      const completed = transitionCapture(current, "completed", { now: Date.now() });
+      const completed = transitionCapture(settled, "completed", { now: Date.now() });
       session.captures.set(completed.id, completed);
       publishState(session);
       if (completed.confirmed) void importCapture(session, completed.id);
       return;
     }
-    const failed = transitionCapture(current, "failed", {
+    const failed = transitionCapture(settled, "failed", {
       now: Date.now(),
       error: state === "cancelled" ? "Download cancelled" : "Download interrupted",
       retryAvailable: /^https?:/i.test(current.url) && item.canResume(),
@@ -379,7 +421,11 @@ async function confirmCapture(session: ResolverSession, captureId: string): Prom
       const staging = transitionCapture(capture, "staging", { now: Date.now() });
       session.captures.set(staging.id, staging);
       publishState(session);
-      session.window.webContents.downloadURL(capture.url);
+      const referer = refererOrigin(capture.sourcePage);
+      session.window.webContents.downloadURL(
+        capture.url,
+        referer ? { headers: { Referer: referer } } : undefined,
+      );
       continue;
     }
     if (capture.state === "available" || capture.state === "completed") {
@@ -412,9 +458,11 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
         gamePoster: session.options.gamePoster,
         sourceName: session.options.sourceName,
         autoExtract: session.options.autoExtract,
-        referer: capture.sourcePage,
+        referer: refererOrigin(capture.sourcePage),
       });
-      session.captures.set(capture.id, transitionCapture(capture, "imported", {
+      const current = session.captures.get(capture.id);
+      if (!current || current.state !== "importing") return;
+      session.captures.set(current.id, transitionCapture(current, "imported", {
         now: Date.now(),
         importedDownloadId: record.id,
       }));
@@ -422,7 +470,9 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
       await handoffTorrent(session, capture);
     }
   } catch (error) {
-    session.captures.set(capture.id, transitionCapture(capture, "failed", {
+    const current = session.captures.get(capture.id);
+    if (!current || current.state !== "importing") return;
+    session.captures.set(current.id, transitionCapture(current, "failed", {
       now: Date.now(),
       error: error instanceof Error ? error.message : String(error),
     }));
@@ -440,9 +490,14 @@ async function handoffTorrent(session: ResolverSession, capture: ResolverCapture
     gamePoster: session.options.gamePoster,
     sourceName: session.options.sourceName,
     autoExtract: session.options.autoExtract,
-    referer: capture.sourcePage,
+    referer: refererOrigin(capture.sourcePage),
     listOnly: true,
   });
+  const current = session.captures.get(capture.id);
+  if (!current || current.state !== "importing") {
+    await getDownloadManager().remove(record.id, true);
+    return;
+  }
   const payload: ResolverTorrentSelectionRequest = {
     sessionId: session.id,
     captureId: capture.id,
@@ -457,50 +512,70 @@ async function handoffTorrent(session: ResolverSession, capture: ResolverCapture
     gamePoster: session.options.gamePoster,
     sourceName: session.options.sourceName,
     autoExtract: session.options.autoExtract,
-    referer: capture.sourcePage,
+    referer: refererOrigin(capture.sourcePage),
   };
   emit("resolver-torrent-selection-requested", payload);
-  session.captures.set(capture.id, transitionCapture(capture, "imported", {
+  session.captures.set(current.id, transitionCapture(current, "imported", {
     now: Date.now(),
     importedDownloadId: record.id,
   }));
 }
 
-function dismissCapture(session: ResolverSession, captureId: string): void {
-  capturesForConfirm(session, captureId).forEach((capture) => {
-    session.downloads.forEach((downloadId, item) => {
-      if (downloadId === capture.id) {
-        item.cancel();
-        session.downloads.delete(item);
-      }
-    });
-    session.captures.delete(capture.id);
-    if (capture.tempPath) void fs.promises.rm(capture.tempPath, { force: true });
+function removeCapture(session: ResolverSession, capture: ResolverCapture): void {
+  if (capture.state === "importing") return;
+  session.downloads.forEach((downloadId, item) => {
+    if (downloadId === capture.id) {
+      item.cancel();
+      session.downloads.delete(item);
+    }
   });
+  session.captures.delete(capture.id);
+  if (capture.tempPath) void fs.promises.rm(capture.tempPath, { force: true });
+}
+
+function dismissCapture(session: ResolverSession, captureId: string): void {
+  capturesForConfirm(session, captureId).forEach((capture) => removeCapture(session, capture));
   publishState(session);
 }
 
 function retryCapture(session: ResolverSession, captureId: string): ResolverCapture | null {
   const capture = session.captures.get(captureId);
-  if (!capture || !isRetryEligible(capture)) return null;
-  dismissCapture(session, capture.id);
-  const fresh = putCapture(session, createCapture({
-    id: newId("capture"),
-    url: capture.url,
-    createdAt: Date.now(),
-    initialState: "available",
-    filename: capture.filename,
-    mimeType: capture.mimeType,
-    sourcePage: capture.sourcePage,
-  }));
-  void confirmCapture(session, fresh.id);
-  return fresh;
+  if (!capture) return null;
+  const candidates = capture.groupId
+    ? capturesForConfirm(session, capture.id).filter((member) => isRetryEligible(member))
+    : isRetryEligible(capture)
+      ? [capture]
+      : [];
+  if (candidates.length === 0) return null;
+
+  candidates.forEach((member) => removeCapture(session, member));
+  let firstView: ResolverCaptureView | null = null;
+  for (const member of candidates) {
+    const fresh = putCapture(session, createCapture({
+      id: newId("capture"),
+      url: member.url,
+      createdAt: Date.now(),
+      initialState: "available",
+      filename: member.filename,
+      mimeType: member.mimeType,
+      sourcePage: member.sourcePage,
+    }));
+    firstView ??= captureView(session, fresh.id);
+    void confirmCapture(session, fresh.id);
+  }
+  publishState(session);
+  return firstView ? session.captures.get(firstView.id) ?? null : null;
 }
 
-async function chooseSavePath(session: ResolverSession, requested?: string): Promise<string> {
+async function chooseSavePath(
+  session: ResolverSession,
+  requested?: string,
+  parentWindow: BrowserWindow = session.ownerWindow ?? session.window,
+): Promise<string> {
   let next = requested?.trim();
   if (!next) {
-    const result = await dialog.showOpenDialog(session.window, {
+    const dialogParent = parentWindow.isDestroyed() ? session.window : parentWindow;
+    const result = await dialog.showOpenDialog(dialogParent, {
       title: "Choose download folder",
       properties: ["openDirectory", "createDirectory"],
     });
@@ -520,10 +595,13 @@ async function chooseSavePath(session: ResolverSession, requested?: string): Pro
  * still needs every request to reach the page: this only hides slots and
  * dismisses banners, it never cancels network traffic.
  */
-function installCosmeticFilter(window: BrowserWindow): void {
+function installCosmeticFilter(
+  window: BrowserWindow,
+  isEnabled: () => boolean,
+): void {
   const contents = window.webContents;
   const run = () => {
-    if (contents.isDestroyed()) return;
+    if (contents.isDestroyed() || !isEnabled()) return;
     contents.executeJavaScript(WEBVIEW_CONSENT_SCRIPT, true).catch(() => {
       /* navigation raced the injection */
     });
@@ -535,17 +613,24 @@ function installCosmeticFilter(window: BrowserWindow): void {
   contents.on("did-finish-load", run);
 }
 
-function installContextMenu(session: ResolverSession): void {  session.window.webContents.on("context-menu", (event, params) => {
-    if (!params.linkURL || !isCapturableUrl(params.linkURL)) return;
+function installContextMenu(session: ResolverSession): void {
+  session.window.webContents.on("context-menu", (event, params) => {
+    if (!params.linkURL || !/^(?:https?|magnet:)/i.test(params.linkURL)) return;
     event.preventDefault();
     const template = [
       {
         label: "Capture in GameIndex",
         click: () => {
-          const capture = registerLink(session, params.linkURL, params.linkText || undefined);
-          if (capture) requestCaptureConfirmation(session, capture.id);
+          requestResolverCapture(
+            session.window,
+            params.linkURL,
+            params.linkText || undefined,
+            true,
+          );
         },
       },
+      { label: "Open in external browser", click: () => void shell.openExternal(params.linkURL) },
+      { role: "copy" as const },
     ];
     Menu.buildFromTemplate(template).popup({ window: session.window });
   });
@@ -565,6 +650,22 @@ async function cleanupSession(session: ResolverSession): Promise<void> {
     ).length,
     cancelled: true,
   });
+}
+
+function resolverScopeKey(
+  ownerWindow: BrowserWindow | null,
+  gameId: unknown,
+  gameName: unknown,
+): string {
+  const gameIdentity = typeof gameId === "string" && gameId.trim()
+    ? `id:${gameId.trim()}`
+    : `name:${typeof gameName === "string" ? gameName.trim().toLowerCase() : "download"}`;
+  return `${ownerWindow?.id ?? "standalone"}:${gameIdentity}`;
+}
+
+function resolverPartition(scopeKey: string): string {
+  const digest = createHash("sha256").update(scopeKey).digest("hex").slice(0, 20);
+  return `persist:download-resolver-${digest}`;
 }
 
 /** `open_download_resolver` — returns immediately; capture updates arrive as events. */
@@ -590,13 +691,6 @@ export async function openDownloadResolver(args: {
     throw new Error("Refusing to open a non-HTTP URL in the resolver.");
   }
 
-  for (const session of sessions.values()) {
-    if (!session.window.isDestroyed()) {
-      session.window.focus();
-      return { sessionId: session.id, ok: true, message: "Focused existing browser" };
-    }
-  }
-
   const gameName =
     typeof args.gameName === "string" && args.gameName.trim()
       ? args.gameName.trim()
@@ -616,10 +710,62 @@ export async function openDownloadResolver(args: {
     // webviews. The renderer passes the current Settings toggle explicitly.
     contentFilter: args.contentFilter === undefined ? true : args.contentFilter === true,
   };
+  const scopeKey = resolverScopeKey(ownerWindow, args.gameId, gameName);
+  const previousLock = resolverScopeLocks.get(scopeKey);
+  if (previousLock) await previousLock;
+  let releaseLock!: () => void;
+  const lock = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  resolverScopeLocks.set(scopeKey, lock);
+  try {
+  const existing = Array.from(sessions.values()).find(
+    (session) => session.scopeKey === scopeKey && !session.window.isDestroyed(),
+  );
+  if (existing) {
+    existing.options = {
+      ...existing.options,
+      ...options,
+      url,
+    };
+    if (options.savePath) existing.savePath = path.resolve(options.savePath);
+    if (options.contentFilter && !existing.contentFilterInstalled) {
+      installCosmeticFilter(existing.window, () => existing.options.contentFilter);
+      existing.contentFilterInstalled = true;
+    }
+    let navigated = false;
+    try {
+      navigated = new URL(existing.lastPageUrl).toString() !== parsed.toString();
+    } catch {
+      navigated = true;
+    }
+    existing.window.show();
+    existing.window.focus();
+    publishState(existing);
+    if (navigated) {
+      void existing.window.loadURL(parsed.toString()).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes("ERR_ABORTED") || (error as { code?: string })?.code === "ERR_ABORTED") {
+          return;
+        }
+        emitTo(existing.window, "resolver-error", `Could not open the browser — ${message}`);
+      });
+    }
+    return {
+      sessionId: existing.id,
+      ok: true,
+      reused: true,
+      navigated,
+      partsCaptured: Array.from(existing.captures.values()).filter(
+        (capture) => capture.state === "imported",
+      ).length,
+      message: navigated ? "Navigated existing browser" : "Focused existing browser",
+    };
+  }
   const sessionId = newId("resolver");
   const tempDir = path.join(app.getPath("temp"), "gameindex-resolver", sessionId);
   await fs.promises.mkdir(tempDir, { recursive: true });
-  const partition = "persist:download-resolver";
+  const partition = resolverPartition(scopeKey);
   const browserSession = electronSession.fromPartition(partition, { cache: true });
   const userAgent = configureChallengeSession(browserSession);
 
@@ -655,9 +801,11 @@ export async function openDownloadResolver(args: {
   setWindowLabel(window, `download-resolver:${sessionId}`);
   const session: ResolverSession = {
     id: sessionId,
+    scopeKey,
     window,
     ownerWindow,
     options,
+    contentFilterInstalled: options.contentFilter,
     savePath: path.resolve(options.savePath || app.getPath("downloads")),
     tempDir,
     captures: new Map(),
@@ -676,7 +824,9 @@ export async function openDownloadResolver(args: {
 
   window.webContents.setUserAgent(userAgent);
   installContextMenu(session);
-  if (options.contentFilter) installCosmeticFilter(window);
+  if (options.contentFilter) {
+    installCosmeticFilter(window, () => session.options.contentFilter);
+  }
   window.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^magnet:/i.test(target)) {
       const capture = registerLink(session, target);
@@ -758,6 +908,12 @@ export async function openDownloadResolver(args: {
   });
 
   return { sessionId, ok: true };
+  } finally {
+    releaseLock();
+    if (resolverScopeLocks.get(scopeKey) === lock) {
+      resolverScopeLocks.delete(scopeKey);
+    }
+  }
 }
 
 export function getResolverState(window: BrowserWindow | null): ResolverBrowserState | null {
@@ -782,6 +938,25 @@ export async function setResolverSavePath(
   const session = sessionForWindow(window);
   if (!session) throw new Error("No GameIndex Browser session is open");
   return chooseSavePath(session, requested);
+}
+
+export async function setResolverSessionSavePath(
+  sessionId: string,
+  requested?: string,
+): Promise<string> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("The GameIndex Browser session is no longer open");
+  return chooseSavePath(session, requested);
+}
+
+export function setResolverSessionAutoExtract(
+  sessionId: string,
+  autoExtract: boolean,
+): void {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("The GameIndex Browser session is no longer open");
+  session.options.autoExtract = autoExtract;
+  publishState(session);
 }
 
 function captureView(session: ResolverSession, captureId: string): ResolverCaptureView | null {

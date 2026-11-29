@@ -5,6 +5,10 @@ import type {
 } from "../../../shared/resolver";
 import { formatBytesShort } from "../../types/download";
 import { useLanguage } from "../../context/LanguageContext";
+import {
+  resolverCaptureIsActive,
+  resolverCapturePhase,
+} from "./resolverCaptureState";
 
 function DownloadIcon() {
   return (
@@ -30,7 +34,7 @@ function FilesIcon() {
 function FolderIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
     </svg>
   );
 }
@@ -42,53 +46,81 @@ const KIND_LABEL_KEYS: Record<ResolverCaptureKind, string> = {
   multipart: "downloadModal.resolverKindMultipart",
 };
 
+function formatEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const rounded = Math.ceil(seconds);
+  if (rounded < 60) return `${rounded}s`;
+  const minutes = Math.floor(rounded / 60);
+  const remainder = rounded % 60;
+  return remainder ? `${minutes}m ${remainder}s` : `${minutes}m`;
+}
+
 export function ResolverCapturePanel({
   request,
   capture,
+  queue,
+  activeCaptureId,
+  onSelectCapture,
   commandError,
+  busy = false,
+  onChangeFolder,
+  onToggleAutoExtract,
 }: {
   request: ResolverCaptureConfirmationRequest;
   capture: ResolverCaptureView;
+  queue: ResolverCaptureView[];
+  activeCaptureId: string;
+  onSelectCapture?: (captureId: string) => void;
   commandError?: string | null;
+  busy?: boolean;
+  onChangeFolder?: () => void;
+  onToggleAutoExtract?: () => void;
 }) {
   const { t } = useLanguage();
   const isTorrent = capture.kind === "magnet" || capture.kind === "torrent";
-  const imported = capture.state === "imported";
-  const failed = capture.state === "failed";
-  const active =
-    (capture.state === "staging" || capture.state === "importing") &&
-    !request.started;
-  const awaitingConfirmation =
-    request.started || capture.state === "available" || capture.state === "completed";
-  const percent =
-    capture.totalBytes && capture.totalBytes > 0
-      ? Math.min(100, Math.round((capture.receivedBytes / capture.totalBytes) * 100))
-      : null;
+  const phase = resolverCapturePhase(capture, request);
+  const imported = phase === "imported";
+  const failed = phase === "failed";
+  const active = resolverCaptureIsActive(capture, request);
+  const awaitingConfirmation = phase === "awaiting-confirmation";
+  const knownTotal = capture.totalBytes != null && capture.totalBytes > 0;
+  const percent = knownTotal
+    ? Math.min(100, Math.round((capture.receivedBytes / capture.totalBytes!) * 100))
+    : null;
+  const speed = capture.speedBytesPerSecond ?? 0;
+  const eta =
+    active && phase === "downloading" && speed > 0 && knownTotal
+      ? formatEta(Math.max(0, capture.totalBytes! - capture.receivedBytes) / speed)
+      : "";
 
   const title = imported
     ? t("downloadModal.resolverCompleteTitle")
     : failed
       ? t("downloadModal.resolverFailedTitle")
-      : active
-        ? isTorrent
-          ? t("downloadModal.resolverPreparingTorrent")
-          : t("downloadModal.resolverDownloadingTitle")
-        : isTorrent
-          ? t("downloadModal.resolverTorrentConfirmTitle")
-          : t("downloadModal.resolverFileConfirmTitle");
+      : phase === "importing"
+        ? t("downloadModal.resolverImporting")
+        : phase === "downloading"
+          ? isTorrent
+            ? t("downloadModal.resolverPreparingTorrent")
+            : t("downloadModal.resolverDownloadingTitle")
+          : isTorrent
+            ? t("downloadModal.resolverTorrentConfirmTitle")
+            : t("downloadModal.resolverFileConfirmTitle");
 
   const description = imported
     ? t("downloadModal.resolverCompleteBody")
     : failed
-      ? commandError || capture.error || t("downloadModal.resolverFailedBody")
-      : awaitingConfirmation
-        ? request.paused
-          ? t("downloadModal.resolverPausedBody")
-          : t("downloadModal.resolverStartedBody")
-        : capture.state === "importing"
-          ? t("downloadModal.resolverImportingBody")
-          : active
-            ? t("downloadModal.resolverDownloadingBody")
+      ? capture.error || t("downloadModal.resolverFailedBody")
+      : phase === "importing"
+        ? t("downloadModal.resolverImportingBody")
+        : phase === "downloading"
+          ? t("downloadModal.resolverDownloadingBody")
+          : awaitingConfirmation
+            ? request.paused
+              ? t("downloadModal.resolverPausedBody")
+              : request.started
+                ? t("downloadModal.resolverStartedBody")
+                : t("downloadModal.resolverConfirmBody")
             : t("downloadModal.resolverConfirmBody");
 
   const tone = imported
@@ -117,6 +149,25 @@ export function ResolverCapturePanel({
         </div>
       </header>
 
+      {queue.length > 1 && (
+        <div className="dlm-resolver-queue" aria-label={t("downloadModal.queueTitle")}>
+          {queue.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="dlm-resolver-queue-item"
+              aria-pressed={item.id === activeCaptureId}
+              disabled={busy}
+              onClick={() => onSelectCapture?.(item.id)}
+              title={item.filename}
+            >
+              <span>{item.filename}</span>
+              <small>{t(KIND_LABEL_KEYS[item.kind])}</small>
+            </button>
+          ))}
+        </div>
+      )}
+
       {commandError && (
         <div className="dlm-resolver-error" role="alert">
           {commandError}
@@ -130,6 +181,11 @@ export function ResolverCapturePanel({
             {capture.filename}
           </strong>
           <span className="dlm-resolver-host">{capture.host || "—"}</span>
+          {capture.sourcePage && capture.sourcePage !== capture.url && (
+            <span className="dlm-resolver-source-page" title={capture.sourcePage}>
+              {capture.sourcePage}
+            </span>
+          )}
         </div>
 
         <div className="dlm-resolver-stats">
@@ -161,7 +217,27 @@ export function ResolverCapturePanel({
           <span className="dlm-resolver-label">{t("downloadModal.resolverDestination")}</span>
           <strong title={request.savePath}>{request.savePath}</strong>
         </span>
+        {onChangeFolder && (
+          <button
+            type="button"
+            className="dlm-resolver-destination-change"
+            onClick={onChangeFolder}
+            disabled={busy || phase === "importing"}
+          >
+            {t("downloadModal.changeFolder")}
+          </button>
+        )}
       </div>
+
+      <label className="dlm-resolver-auto-extract">
+        <input
+          type="checkbox"
+          checked={request.autoExtract}
+          onChange={onToggleAutoExtract}
+          disabled={busy || !onToggleAutoExtract || phase === "importing"}
+        />
+        <span>{t("downloadModal.autoExtract")}</span>
+      </label>
 
       {awaitingConfirmation && !failed && !imported && (
         <div className="dlm-resolver-trust">
@@ -171,22 +247,38 @@ export function ResolverCapturePanel({
       )}
 
       {active && (
-        <div className="dlm-state-progress" aria-hidden>
-          <div className="dlm-state-progress-track">
+        <div
+          className="dlm-state-progress"
+          role="progressbar"
+          aria-label={t("downloadModal.resolverDownloadingTitle")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={phase === "downloading" && percent != null ? percent : undefined}
+          aria-valuetext={
+            phase === "importing"
+              ? t("downloadModal.resolverImporting")
+              : percent != null
+                ? `${percent}%`
+                : t("download.downloading")
+          }
+        >
+          <div className={`dlm-state-progress-track${percent == null ? " indeterminate" : ""}`}>
             <span
               className="dlm-state-progress-fill"
-              style={{ width: `${capture.state === "importing" ? 100 : percent ?? 8}%` }}
+              style={percent != null ? { width: `${percent}%` } : undefined}
             />
           </div>
           <div className="dlm-state-progress-meta">
             <span>
-              {capture.state === "importing"
+              {phase === "importing"
                 ? t("downloadModal.resolverImporting")
                 : `${formatBytesShort(capture.receivedBytes)} · ${t("download.downloading")}`}
             </span>
-            {percent != null && capture.state !== "importing" && (
-              <span className="dlm-state-progress-percent">{percent}%</span>
-            )}
+            <span className="dlm-state-progress-percent">
+              {percent != null && phase !== "importing" ? `${percent}%` : ""}
+              {speed > 0 && phase === "downloading" ? ` · ${formatBytesShort(speed)}/s` : ""}
+              {eta ? ` · ${eta}` : ""}
+            </span>
           </div>
         </div>
       )}

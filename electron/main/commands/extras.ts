@@ -37,6 +37,8 @@ import {
   requestResolverCapture,
   retryResolverCapture,
   setResolverSavePath,
+  setResolverSessionSavePath,
+  setResolverSessionAutoExtract,
   confirmResolverSessionCapture,
   dismissResolverSessionCapture,
   retryResolverSessionCapture,
@@ -149,6 +151,12 @@ export function registerExtrasCommands(): void {
   }, { override: true });
   registerTypedCommand("resolver_retry_session_capture", (args) =>
     retryResolverSessionCapture(args.sessionId, args.captureId), { override: true });
+  registerTypedCommand("resolver_set_session_save_path", (args) =>
+    setResolverSessionSavePath(args.sessionId, args.path), { override: true });
+  registerTypedCommand("resolver_set_session_auto_extract", (args) => {
+    setResolverSessionAutoExtract(args.sessionId, args.autoExtract);
+    return null;
+  }, { override: true });
   registerTypedCommand("resolver_focus_session", (args) => {
     focusResolverSession(args.sessionId);
     return null;

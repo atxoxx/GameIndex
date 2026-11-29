@@ -1635,6 +1635,7 @@ export const ru: TranslationDict = {
   "downloadModal.resolverCompleteBody": "Файл теперь доступен в загрузках GameIndex.",
   "downloadModal.resolverFailedTitle": "Ошибка загрузки",
   "downloadModal.resolverFailedBody": "GameIndex не смог завершить эту загрузку.",
+  "downloadModal.resolverNotRetryable": "Этот захват нельзя повторить. Вернитесь на сайт и попробуйте снова.",
   "downloadModal.resolverFile": "Файл",
   "downloadModal.resolverType": "Тип",
   "downloadModal.resolverKindFile": "Файл",

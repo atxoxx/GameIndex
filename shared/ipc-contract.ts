@@ -138,6 +138,14 @@ export interface CommandMap {
     { sessionId: string; captureId: string },
     ResolverCaptureView | null
   >;
+  resolver_set_session_save_path: CommandSpec<
+    { sessionId: string; path?: string },
+    string
+  >;
+  resolver_set_session_auto_extract: CommandSpec<
+    { sessionId: string; autoExtract: boolean },
+    null
+  >;
   resolver_focus_session: CommandSpec<{ sessionId: string }, null>;
   resolver_close: CommandSpec<undefined, null>;
 }

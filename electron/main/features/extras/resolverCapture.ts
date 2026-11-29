@@ -55,6 +55,7 @@ export interface ResolverCapture {
   readonly isRom: boolean;
   readonly expectedBytes: number;
   readonly receivedBytes: number;
+  readonly speedBytesPerSecond: number;
   readonly state: CaptureState;
   readonly confirmed: boolean;
   readonly sourcePage: string | null;
@@ -80,6 +81,7 @@ export interface CreateCaptureInput {
   tempPath?: string | null;
   expectedBytes?: number;
   receivedBytes?: number;
+  speedBytesPerSecond?: number;
   groupId?: string | null;
   /** Override when a source is known to use one-time or non-replayable URLs. */
   retryAvailable?: boolean;
@@ -89,6 +91,7 @@ export interface CaptureProgressUpdate {
   now: number;
   receivedBytes?: number;
   expectedBytes?: number;
+  speedBytesPerSecond?: number;
   mimeType?: string | null;
   tempPath?: string | null;
 }
@@ -535,6 +538,7 @@ export function createCapture(input: CreateCaptureInput): ResolverCapture {
     isRom: classification.isRom,
     expectedBytes: normalizedBytes(input.expectedBytes),
     receivedBytes: normalizedBytes(input.receivedBytes),
+    speedBytesPerSecond: normalizedBytes(input.speedBytesPerSecond),
     state: input.initialState ?? "available",
     confirmed: false,
     sourcePage: nullableString(input.sourcePage),
@@ -563,6 +567,10 @@ export function updateCaptureProgress(
       update.receivedBytes === undefined
         ? capture.receivedBytes
         : normalizedBytes(update.receivedBytes),
+    speedBytesPerSecond:
+      update.speedBytesPerSecond === undefined
+        ? capture.speedBytesPerSecond
+        : normalizedBytes(update.speedBytesPerSecond),
     mimeType:
       update.mimeType === undefined ? capture.mimeType : nullableString(update.mimeType),
     tempPath: update.tempPath === undefined ? capture.tempPath : nullableString(update.tempPath),
@@ -687,6 +695,7 @@ function mergeCaptures(existing: ResolverCapture, incoming: ResolverCapture): Re
     isRom: existing.isRom || incoming.isRom,
     expectedBytes: Math.max(existing.expectedBytes, incoming.expectedBytes),
     receivedBytes: Math.max(existing.receivedBytes, incoming.receivedBytes),
+    speedBytesPerSecond: Math.max(existing.speedBytesPerSecond, incoming.speedBytesPerSecond),
     state,
     confirmed: existing.confirmed || incoming.confirmed,
     sourcePage: existing.sourcePage ?? incoming.sourcePage,

@@ -1635,6 +1635,7 @@ export const zhCN: TranslationDict = {
   "downloadModal.resolverCompleteBody": "该文件现已在 GameIndex 下载中可用。",
   "downloadModal.resolverFailedTitle": "下载失败",
   "downloadModal.resolverFailedBody": "GameIndex 无法完成此下载。",
+  "downloadModal.resolverNotRetryable": "此下载无法重试。请返回网站后重试。",
   "downloadModal.resolverFile": "文件",
   "downloadModal.resolverType": "类型",
   "downloadModal.resolverKindFile": "文件",

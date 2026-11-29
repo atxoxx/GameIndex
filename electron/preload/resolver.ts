@@ -67,24 +67,53 @@ function captureRows(captures: ResolverCaptureView[]): ResolverCaptureView[] {
   );
 }
 
-function renderCapture(capture: ResolverCaptureView): string {
+function captureProgress(capture: ResolverCaptureView): number {
   const total = capture.totalBytes ?? 0;
-  const progress =
-    capture.state === "staging" && total > 0
-      ? Math.min(100, (capture.receivedBytes / total) * 100)
-      : capture.state === "importing"
-        ? 100
-        : 0;
+  if (capture.state === "staging" && total > 0) {
+    return Math.min(100, (capture.receivedBytes / total) * 100);
+  }
+  return capture.state === "importing" ? 100 : 0;
+}
+
+function captureMeta(capture: ResolverCaptureView): string {
+  const total = capture.totalBytes ?? 0;
   const size =
     capture.state === "staging"
       ? `${formatBytes(capture.receivedBytes)}${total ? ` / ${formatBytes(total)}` : ""}`
       : formatBytes(capture.totalBytes);
+  const speedBytesPerSecond = capture.speedBytesPerSecond ?? 0;
+  const speed =
+    capture.state === "staging" && speedBytesPerSecond > 0
+      ? `${formatBytes(speedBytesPerSecond)}/s`
+      : "";
+  return [
+    capture.host,
+    size,
+    capture.partCount ? `${capture.partCount} parts` : "",
+    speed,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function captureActions(capture: ResolverCaptureView): {
+  canConfirm: boolean;
+  canRetry: boolean;
+  canReveal: boolean;
+} {
+  return {
+    canConfirm:
+      capture.state === "available" ||
+      capture.state === "completed",
+    canRetry: capture.state === "failed" && capture.retryable,
+    canReveal: capture.state === "imported",
+  };
+}
+
+function renderCapture(capture: ResolverCaptureView): string {
   const confirming = confirmingId === capture.id;
-  const canConfirm =
-    capture.state === "available" ||
-    capture.state === "completed" ||
-    (capture.state === "failed" && capture.kind !== "file");
-  const canRetry = capture.state === "failed" && capture.retryable;
+  const indeterminate = capture.state === "staging" && !capture.totalBytes;
+  const { canConfirm, canRetry, canReveal } = captureActions(capture);
 
   return `
     <article class="capture" data-id="${escapeHtml(capture.id)}">
@@ -94,28 +123,127 @@ function renderCapture(capture: ResolverCaptureView): string {
         <button class="icon dismiss" data-action="dismiss" title="Dismiss" aria-label="Dismiss ${escapeHtml(capture.filename)}">${ICONS.close}</button>
       </div>
       <div class="filename" title="${escapeHtml(capture.filename)}">${escapeHtml(capture.filename)}</div>
-      <div class="meta">${escapeHtml(capture.host)}${size ? ` · ${escapeHtml(size)}` : ""}${capture.partCount ? ` · ${capture.partCount} parts` : ""}</div>
-      ${capture.state === "staging" ? `<div class="progress"><span style="width:${progress}%"></span></div>` : ""}
-      ${capture.error ? `<div class="error">${escapeHtml(capture.error)}</div>` : ""}
-      ${confirming ? `
-        <div class="warning">
-          <strong>Download this file into GameIndex?</strong>
-          <span>${escapeHtml(capture.filename)} from ${escapeHtml(capture.host)}</span>
-          <div class="warning-actions">
-            <button class="secondary" data-action="cancel-confirm">Cancel</button>
-            <button class="primary" data-action="confirm">Confirm download</button>
-          </div>
-        </div>` : `
-        <div class="actions">
-          ${canConfirm ? `<button class="primary" data-action="ask-confirm">${ICONS.download}<span>Download</span></button>` : ""}
-          ${canRetry ? `<button class="secondary" data-action="retry">${ICONS.retry}<span>Retry</span></button>` : ""}
-        </div>`}
+      <div class="meta">${escapeHtml(captureMeta(capture))}</div>
+      <div class="progress${capture.state === "staging" ? indeterminate ? " indeterminate" : "" : " hidden"}"><span style="width:${captureProgress(capture)}%"></span></div>
+      <div class="error"${capture.error ? "" : " hidden"}>${escapeHtml(capture.error ?? "")}</div>
+      <div class="warning"${confirming ? "" : " hidden"}>
+        <strong>Download this file into GameIndex?</strong>
+        <span>${escapeHtml(capture.filename)} from ${escapeHtml(capture.host)}</span>
+        <div class="warning-actions">
+          <button class="secondary" data-action="cancel-confirm">Cancel</button>
+          <button class="primary" data-action="confirm">Confirm download</button>
+        </div>
+      </div>
+      <div class="actions"${confirming ? " hidden" : ""}>
+        <button class="primary" data-action="ask-confirm"${canConfirm ? "" : " hidden"}>${ICONS.download}<span>Download</span></button>
+        <button class="secondary" data-action="retry"${canRetry ? "" : " hidden"}>${ICONS.retry}<span>Retry</span></button>
+        <button class="secondary" data-action="reveal"${canReveal ? "" : " hidden"}>${ICONS.folder}<span>Show in folder</span></button>
+      </div>
     </article>`;
 }
 
-function render(): void {
+const captureElements = new Map<string, HTMLElement>();
+let renderedCaptures = new WeakMap<HTMLElement, string>();
+
+function captureRenderKey(capture: ResolverCaptureView): string {
+  return JSON.stringify([
+    capture.id,
+    capture.kind,
+    capture.state,
+    capture.filename,
+    capture.host,
+    capture.receivedBytes,
+    capture.totalBytes,
+    capture.partCount,
+    capture.error,
+    capture.retryable,
+    capture.speedBytesPerSecond,
+    confirmingId === capture.id,
+  ]);
+}
+
+function createCaptureRow(capture: ResolverCaptureView): HTMLElement {
+  const template = document.createElement("template");
+  template.innerHTML = renderCapture(capture);
+  const row = template.content.firstElementChild;
+  if (!(row instanceof HTMLElement)) throw new Error("Capture row failed to render");
+  renderedCaptures.set(row, captureRenderKey(capture));
+  return row;
+}
+
+function updateCaptureRow(row: HTMLElement, capture: ResolverCaptureView): void {
+  const key = captureRenderKey(capture);
+  if (renderedCaptures.get(row) === key) return;
+
+  const confirming = confirmingId === capture.id;
+  const { canConfirm, canRetry, canReveal } = captureActions(capture);
+  const dismiss = row.querySelector<HTMLButtonElement>(".dismiss")!;
+  const progress = row.querySelector<HTMLElement>(".progress")!;
+  const error = row.querySelector<HTMLElement>(".error")!;
+  const warning = row.querySelector<HTMLElement>(".warning")!;
+  const actions = row.querySelector<HTMLElement>(".actions")!;
+
+  row.querySelector<HTMLElement>(".badge")!.textContent = capture.kind;
+  row.querySelector<HTMLElement>(".state")!.textContent = capture.state;
+  dismiss.setAttribute("aria-label", `Dismiss ${capture.filename}`);
+  const filename = row.querySelector<HTMLElement>(".filename")!;
+  filename.textContent = capture.filename;
+  filename.title = capture.filename;
+  row.querySelector<HTMLElement>(".meta")!.textContent = captureMeta(capture);
+  progress.hidden = capture.state !== "staging";
+  progress.classList.toggle(
+    "indeterminate",
+    capture.state === "staging" && !capture.totalBytes,
+  );
+  progress.querySelector<HTMLElement>("span")!.style.width = `${captureProgress(capture)}%`;
+  error.hidden = !capture.error;
+  error.textContent = capture.error ?? "";
+  warning.hidden = !confirming;
+  warning.querySelector<HTMLElement>("span")!.textContent =
+    `${capture.filename} from ${capture.host}`;
+  actions.hidden = confirming;
+  row.querySelector<HTMLButtonElement>('[data-action="ask-confirm"]')!.hidden =
+    confirming || !canConfirm;
+  row.querySelector<HTMLButtonElement>('[data-action="retry"]')!.hidden =
+    confirming || !canRetry;
+  row.querySelector<HTMLButtonElement>('[data-action="reveal"]')!.hidden =
+    confirming || !canReveal;
+  renderedCaptures.set(row, key);
+}
+
+function renderCaptures(captures: ResolverCaptureView[]): void {
+  const list = uiShadowRoot?.querySelector<HTMLElement>(".capture-list");
+  if (!list) return;
+  const scrollTop = list.scrollTop;
+  const ids = new Set(captures.map((capture) => capture.id));
+
+  for (const [id, row] of captureElements) {
+    if (ids.has(id)) continue;
+    row.remove();
+    captureElements.delete(id);
+  }
+
+  let next = list.firstElementChild;
+  for (const capture of captures) {
+    let row = captureElements.get(capture.id);
+    if (!row) {
+      row = createCaptureRow(capture);
+      captureElements.set(capture.id, row);
+    }
+    updateCaptureRow(row, capture);
+    if (row !== next) list.insertBefore(row, next);
+    next = row.nextElementSibling;
+  }
+
+  const empty = list.querySelector<HTMLElement>(".empty")!;
+  empty.hidden = captures.length > 0;
+  if (list.lastElementChild !== empty) list.append(empty);
+  list.scrollTop = scrollTop;
+}
+
+function mountShell(): void {
   const shadow = uiShadowRoot;
-  if (!shadow || !state) return;
+  if (!shadow || !state || shadow.querySelector(".shell")) return;
 
   const host = document.createElement("div");
   host.className = "shell";
@@ -129,8 +257,7 @@ function render(): void {
       : `<button class="icon window" data-window="minimize" title="Minimize">${ICONS.minimize}</button>
          <button class="icon window" data-window="maximize" title="Maximize">${ICONS.maximize}</button>
          <button class="icon window" data-window="close" title="Close">${ICONS.close}</button>`;
-  const captures = captureRows(state.captures);
-  shadow.innerHTML = `
+  host.innerHTML = `
     <style>${STYLES}</style>
     <header class="topbar">
       ${navButtons}
@@ -139,27 +266,60 @@ function render(): void {
         <input aria-label="Address" value="${escapeHtml(state.url)}" spellcheck="false" />
       </div>
       <button class="icon" data-action="external" title="Open in external browser">${ICONS.external}</button>
-      <button class="icon tray-toggle" data-action="toggle-tray" title="Toggle capture tray">${ICONS.tray}<span>${captures.length}</span></button>
+      <button class="icon tray-toggle" data-action="toggle-tray" title="Toggle capture tray">${ICONS.tray}<span>0</span></button>
       ${windowButtons}
     </header>
     <aside class="tray ${trayOpen ? "open" : ""}">
       <div class="tray-head">
-        <div><strong>Downloads</strong><span>${captures.length} captured</span></div>
+        <div><strong>Downloads</strong><span>0 captured</span></div>
         <button class="icon" data-action="toggle-tray" title="Hide tray">${ICONS.close}</button>
       </div>
+      <button class="capture-current" data-action="capture-current">${ICONS.download}<span>Capture current URL</span></button>
       <button class="folder" data-action="folder">${ICONS.folder}<span>${escapeHtml(state.savePath)}</span></button>
-      ${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}
+      <div class="notice" hidden></div>
       <div class="capture-list">
-        ${captures.length ? captures.map(renderCapture).join("") : `<div class="empty">Downloaded files and download links will appear here.</div>`}
+        <div class="empty">Downloaded files and download links will appear here.</div>
       </div>
     </aside>`;
   shadow.append(host);
+}
+
+function render(): void {
+  const shadow = uiShadowRoot;
+  if (!shadow || !state) return;
+  mountShell();
+  const host = shadow.querySelector<HTMLElement>(".shell")!;
+  const captures = captureRows(state.captures);
+  const secure = state.url.startsWith("https:");
+  const security = host.querySelector<HTMLElement>(".security")!;
+  const address = host.querySelector<HTMLInputElement>(".address input")!;
+
+  host.querySelector<HTMLButtonElement>('[data-nav="back"]')!.disabled =
+    !state.canGoBack;
+  host.querySelector<HTMLButtonElement>('[data-nav="forward"]')!.disabled =
+    !state.canGoForward;
+  security.classList.toggle("secure", secure);
+  security.textContent = secure ? "🔒" : "⚠";
+  if (shadow.activeElement !== address) address.value = state.url;
+  host.querySelector<HTMLElement>(".tray-toggle span")!.textContent =
+    String(captures.length);
+  host.querySelector<HTMLElement>(".tray")!.classList.toggle("open", trayOpen);
+  host.querySelector<HTMLElement>(".tray-head span")!.textContent =
+    `${captures.length} captured`;
+  const folder = host.querySelector<HTMLElement>(".folder span")!;
+  folder.textContent = state.savePath;
+  folder.parentElement!.title = state.savePath;
+  const noticeElement = host.querySelector<HTMLElement>(".notice")!;
+  noticeElement.hidden = !notice;
+  noticeElement.textContent = notice ?? "";
+  renderCaptures(captures);
 }
 
 /* eslint-disable gameindex/no-hardcoded-colors -- isolated native browser chrome */
 const STYLES = `
 :host{all:initial}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 .shell{font-family:'Plus Jakarta Sans','Segoe UI',sans-serif;color:#f3f5fa;font-size:13px}
 .topbar{position:fixed;z-index:2147483647;top:0;left:0;right:0;height:48px;display:flex;align-items:center;gap:6px;padding:0 10px;background:#0e1017;border-bottom:1px solid rgba(243,245,250,.12);box-shadow:0 4px 18px rgba(0,0,0,.25);pointer-events:auto}
 button,input{font:inherit}
@@ -177,8 +337,8 @@ button{cursor:pointer}
 .tray.open{transform:translateX(0)}
 .tray-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px}
 .tray-head strong{display:block;font-size:14px}.tray-head span{display:block;color:#8e98b0;font-size:10px;margin-top:2px}
-.folder{display:flex;align-items:center;gap:8px;margin:0 12px 10px;padding:9px 10px;border:1px solid rgba(243,245,250,.12);border-radius:8px;background:#141722;color:#c8cede;text-align:left}
-.folder svg{width:15px;height:15px;flex:0 0 auto;color:#a9a4ff}.folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.folder,.capture-current{display:flex;align-items:center;gap:8px;margin:0 12px 10px;padding:9px 10px;border:1px solid rgba(243,245,250,.12);border-radius:8px;background:#141722;color:#c8cede;text-align:left}
+.folder svg,.capture-current svg{width:15px;height:15px;flex:0 0 auto;color:#a9a4ff}.folder span,.capture-current span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 .notice{margin:0 12px 10px;padding:8px 10px;border-radius:7px;background:rgba(245,185,66,.1);color:#f5cd7a;font-size:11px}
 .capture-list{flex:1;overflow:auto;padding:0 12px 14px;display:flex;flex-direction:column;gap:9px}
 .empty{padding:26px 14px;text-align:center;color:#8e98b0;font-size:12px;line-height:1.6}
@@ -186,6 +346,8 @@ button{cursor:pointer}
 .capture-top{display:flex;align-items:center;gap:7px}.badge{padding:2px 6px;border-radius:5px;background:rgba(99,91,255,.16);color:#c7c4ff;font-size:9px;font-weight:800;text-transform:uppercase}.state{margin-left:auto;color:#8e98b0;font-size:10px}.dismiss{width:22px;height:22px}.dismiss svg{width:12px;height:12px}
 .filename{margin-top:8px;font-weight:700;font-size:12px;overflow-wrap:anywhere}.meta{margin-top:4px;color:#8e98b0;font-size:10px;overflow-wrap:anywhere}
 .progress{height:4px;margin-top:9px;border-radius:3px;background:#08090c;overflow:hidden}.progress span{display:block;height:100%;background:#635bff;transition:width .15s linear}
+.progress.indeterminate span{width:35%;animation:resolver-indeterminate 1.15s ease-in-out infinite alternate}
+@keyframes resolver-indeterminate{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
 .error{margin-top:8px;color:#fda4af;font-size:10px;overflow-wrap:anywhere}
 .actions{display:flex;gap:7px;margin-top:10px}.actions button,.warning-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;border-radius:7px;padding:7px 9px;font-size:10px;font-weight:800}.actions svg{width:13px;height:13px}.primary{background:#635bff;color:#fff}.secondary{background:#1b1f2e;color:#c8cede;border-color:rgba(243,245,250,.12)!important}
 .warning{margin-top:10px;padding:9px;border:1px solid rgba(245,185,66,.35);border-radius:8px;background:rgba(245,185,66,.08)}.warning strong{display:block;color:#f5cd7a;font-size:11px}.warning span{display:block;margin-top:4px;color:#c8cede;font-size:10px;overflow-wrap:anywhere}.warning-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:9px}
@@ -202,6 +364,8 @@ function mount(): void {
   document.documentElement.append(root);
   const shadowRoot = root.attachShadow({ mode: "closed" });
   uiShadowRoot = shadowRoot;
+  captureElements.clear();
+  renderedCaptures = new WeakMap();
 
   shadowRoot.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
@@ -227,8 +391,15 @@ function mount(): void {
         kind: "openUrl",
         target: state.url,
       });
+    } else if (button.dataset.action === "capture-current" && state) {
+      void invoke("resolver_request_capture", {
+        url: state.url,
+        assumeDownload: true,
+      }).then(() => refresh());
     } else if (button.dataset.action === "folder") {
       void invoke("resolver_set_save_path", {}).then(() => refresh());
+    } else if (button.dataset.action === "reveal" && state) {
+      void invoke("open_folder", { path: state.savePath });
     } else if (button.dataset.action === "ask-confirm" && id) {
       confirmingId = id;
       render();
@@ -261,7 +432,6 @@ function mount(): void {
     (_event, message: { event?: string; payload?: unknown }) => {
       if (message?.event === "resolver-state-changed") {
         state = message.payload as ResolverBrowserState;
-        notice = null;
         render();
       } else if (message?.event === "resolver-error") {
         notice = String(message.payload ?? "Browser action failed");
@@ -282,6 +452,9 @@ function mount(): void {
   observer.observe(document.documentElement, {
     childList: true,
     subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["href", "download"],
   });
   const onDownloadClick = (event: MouseEvent) => {
     if (
@@ -311,6 +484,9 @@ function mount(): void {
   window.addEventListener("pagehide", () => {
     document.removeEventListener("click", onDownloadClick, true);
     observer.disconnect();
+    if (scanTimer) clearTimeout(scanTimer);
+    captureElements.clear();
+    renderedCaptures = new WeakMap();
     root.remove();
   }, { once: true });
 }
@@ -323,7 +499,7 @@ async function refresh(): Promise<void> {
   }
 }
 
-const seenLinks = new Set<string>();
+const seenLinks = new WeakMap<HTMLAnchorElement, string>();
 function downloadableLinkUrl(link: HTMLAnchorElement): string | null {
   try {
     const url = new URL(link.href, location.href).href;
@@ -344,12 +520,12 @@ function scanLinks(): void {
   const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"));
   for (const link of links.slice(0, 300)) {
     const url = downloadableLinkUrl(link);
-    if (!url || seenLinks.has(url)) continue;
-    seenLinks.add(url);
-    void invoke("resolver_register_link", {
-      url,
-      filename: link.download || link.textContent?.trim() || undefined,
-    });
+    if (!url) continue;
+    const filename = link.download || link.textContent?.trim() || undefined;
+    const signature = JSON.stringify([url, filename ?? null]);
+    if (seenLinks.get(link) === signature) continue;
+    seenLinks.set(link, signature);
+    void invoke("resolver_register_link", { url, filename });
   }
 }
 

@@ -154,10 +154,11 @@ export function resolveSourceUri(
   mirrorIdx = 0,
 ): string | null {
   if (!match) return null;
-  if (mirrorIdx >= 0 && mirrorIdx < match.uris.length) {
-    return match.uris[mirrorIdx];
+  const mirrors = extractMirrors(match);
+  if (mirrorIdx >= 0 && mirrorIdx < mirrors.length) {
+    return mirrors[mirrorIdx].uri;
   }
-  return match.magnet ?? match.uris[0] ?? null;
+  return mirrors[0]?.uri ?? null;
 }
 
 /**
@@ -556,7 +557,11 @@ export function extractReleaseGroups(matches: DisplayMatch[]): string[] {
 }
 
 /** Extract structured mirror options from a display match. */
-export function extractMirrors(match: DisplayMatch | null | undefined): MirrorOption[] {
+export function extractMirrors(
+  match: (Pick<DownloadSearchResult, "sourceName" | "uris" | "magnet"> & {
+    torrentUrl?: string | null;
+  }) | null | undefined,
+): MirrorOption[] {
   if (!match) return [];
   const mirrors: MirrorOption[] = [];
   const seenUris = new Set<string>();
@@ -568,7 +573,7 @@ export function extractMirrors(match: DisplayMatch | null | undefined): MirrorOp
       const { isMagnet, isTorrentFile, isDirect } = classifyUri(uri, match.torrentUrl);
       const label = hostLabelForUri(uri, idx);
       mirrors.push({
-        index: idx,
+        index: mirrors.length,
         uri,
         label,
         hostName: label,

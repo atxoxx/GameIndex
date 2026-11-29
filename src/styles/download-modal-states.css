@@ -285,6 +285,17 @@
   transition: width 320ms var(--ease-standard, ease);
 }
 
+.dlm .dlm-state-progress-track.indeterminate .dlm-state-progress-fill {
+  width: 35%;
+  min-width: 0;
+  animation: dlm-indeterminate 1.15s ease-in-out infinite alternate;
+}
+
+@keyframes dlm-indeterminate {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+
 .dlm .dlm-state-progress-meta {
   display: flex;
   align-items: center;
@@ -331,6 +342,47 @@
 
 .dlm .dlm-resolver-review--danger {
   --dlm-resolver-tone: var(--color-danger);
+}
+
+.dlm .dlm-resolver-queue {
+  display: flex;
+  gap: var(--space-xs);
+  margin-top: var(--space-lg);
+  overflow-x: auto;
+  padding-bottom: var(--space-3xs);
+}
+
+.dlm .dlm-resolver-queue-item {
+  display: flex;
+  min-width: 0;
+  max-width: 220px;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--dlm-well);
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.dlm .dlm-resolver-queue-item[aria-pressed="true"] {
+  border-color: var(--dlm-resolver-tone);
+  background: color-mix(in srgb, var(--dlm-resolver-tone) 10%, var(--dlm-well));
+}
+
+.dlm .dlm-resolver-queue-item span {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlm .dlm-resolver-queue-item small {
+  color: var(--color-text-muted);
+  font-size: var(--dlm-font-micro);
 }
 
 .dlm .dlm-resolver-review-head {
@@ -433,6 +485,15 @@
   white-space: nowrap;
 }
 
+.dlm .dlm-resolver-source-page {
+  margin-top: var(--space-2xs);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--dlm-font-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dlm .dlm-resolver-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -490,6 +551,10 @@
   min-width: 0;
 }
 
+.dlm .dlm-resolver-destination-copy {
+  flex: 1;
+}
+
 .dlm .dlm-resolver-destination-copy strong {
   margin-top: var(--space-3xs);
   overflow: hidden;
@@ -498,6 +563,25 @@
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dlm .dlm-resolver-destination-change {
+  flex: 0 0 auto;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.dlm .dlm-resolver-auto-extract {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
 }
 
 .dlm .dlm-resolver-trust {

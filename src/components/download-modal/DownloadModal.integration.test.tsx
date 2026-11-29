@@ -59,6 +59,9 @@ const { invokeMock, results, pluginResults, ctx, eventListeners, startSelectedDo
     if (cmd === "open_download_resolver") {
       return Promise.resolve({ sessionId: "resolver-test", ok: true });
     }
+    if (cmd === "resolver_set_session_save_path") {
+      return Promise.resolve("C:/Downloads");
+    }
     return Promise.resolve(null);
   });
   const pluginResults = [
@@ -272,6 +275,9 @@ function directCaptureRequest(overrides: Record<string, unknown> = {}) {
       receivedBytes: 0,
       totalBytes: 1000,
       retryable: true,
+      confirmed: false,
+      sourcePage: "https://freetp.org/po-seti/portal-2.html",
+      speedBytesPerSecond: 0,
       ...overrides,
     },
     savePath: "C:/Downloads",
@@ -488,6 +494,7 @@ describe("DownloadModal browser-gated plugin rows", () => {
         captures: [{
           ...directCaptureRequest().capture,
           state: "staging",
+          confirmed: true,
           receivedBytes: 500,
         }],
       });
@@ -506,6 +513,11 @@ describe("DownloadModal browser-gated plugin rows", () => {
     });
     expect((await screen.findAllByText("downloadModal.resolverCompleteTitle")).length).toBeGreaterThan(0);
 
+    fireEvent.click(screen.getByRole("button", { name: "settings.backup.showInFolder" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "open_folder",
+      { path: "C:/Downloads" },
+    ));
     fireEvent.click(screen.getByRole("button", { name: "downloadModal.resolverDone" }));
     expect(onClose).toHaveBeenCalledOnce();
     unmount();
@@ -556,6 +568,179 @@ describe("DownloadModal browser-gated plugin rows", () => {
     ));
   });
 
+  it("updates the resolver destination and extraction option from the confirmation panel", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", directCaptureRequest());
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.changeFolder" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_set_session_save_path",
+      { sessionId: "resolver-test" },
+    ));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "downloadModal.autoExtract" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_set_session_auto_extract",
+      { sessionId: "resolver-test", autoExtract: true },
+    ));
+  });
+
+  it("keeps simultaneous captures in a selectable queue", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", directCaptureRequest());
+      emitResolverEvent("resolver-capture-confirmation-requested", directCaptureRequest({
+        id: "capture-second",
+        filename: "Second.zip",
+      }));
+    });
+
+    expect(screen.getByRole("button", { name: /Portal2\.zip/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Second\.zip/ }));
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.startDownload" }));
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_confirm_session_capture",
+      { sessionId: "resolver-test", captureId: "capture-second" },
+    ));
+  });
+
+  it("warns before closing when another queued capture is still active", async () => {
+    const onClose = vi.fn();
+    await openBrowserResolver(onClose);
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", directCaptureRequest({
+        state: "imported",
+        confirmed: true,
+      }));
+      emitResolverEvent("resolver-capture-confirmation-requested", directCaptureRequest({
+        id: "capture-active",
+        filename: "Active.zip",
+        state: "staging",
+        confirmed: true,
+      }));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "common.close" }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("serializes ordinary actions while a resolver session is open", async () => {
+    await openBrowserResolver();
+    fireEvent.click(screen.getByRole("button", {
+      name: "downloadModal.resolverBackToWebsite",
+    }));
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_focus_session",
+      { sessionId: "resolver-test" },
+    ));
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === "download_add")).toBe(false);
+  });
+
+  it("shows importing state even when the native request already started", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", {
+        ...directCaptureRequest({ state: "importing", confirmed: true }),
+        started: true,
+        paused: false,
+      });
+    });
+
+    expect((await screen.findAllByText("downloadModal.resolverImporting")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "downloadModal.startDownload" })).toBeNull();
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      "downloadModal.resolverImporting",
+    );
+  });
+
+  it("disables retry for non-replayable failures", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", {
+        ...directCaptureRequest({ state: "failed", retryable: false }),
+        started: true,
+      });
+    });
+
+    expect(screen.getByRole("button", { name: "downloadModal.tryAgain" })).toBeDisabled();
+  });
+
+  it("reports an ineligible retry instead of silently doing nothing", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", {
+        ...directCaptureRequest({ state: "failed", retryable: true }),
+        started: true,
+      });
+    });
+    invokeMock.mockReturnValueOnce(Promise.resolve(null) as never);
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.tryAgain" }));
+
+    expect(await screen.findByText("downloadModal.resolverNotRetryable")).toBeInTheDocument();
+  });
+
+  it("keeps the retried capture when its backend ID changes before the retry resolves", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", {
+        ...directCaptureRequest({ state: "failed", retryable: true }),
+        started: true,
+      });
+    });
+    let resolveRetry!: (value: unknown) => void;
+    invokeMock.mockReturnValueOnce(new Promise((resolve) => {
+      resolveRetry = resolve;
+    }) as never);
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.tryAgain" }));
+    const retried = {
+      ...directCaptureRequest().capture,
+      id: "capture-retried",
+      state: "staging",
+      confirmed: true,
+    };
+    act(() => {
+      emitResolverEvent("resolver-capture-updated", {
+        sessionId: "resolver-test",
+        captures: [retried],
+      });
+    });
+    await act(async () => resolveRetry(retried));
+
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.queryByText("downloadModal.resolverNotRetryable")).toBeNull();
+  });
+
+  it("uses indeterminate progress when the total size is unknown", async () => {
+    await openBrowserResolver();
+    act(() => {
+      emitResolverEvent("resolver-capture-confirmation-requested", directCaptureRequest({
+        totalBytes: null,
+      }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.startDownload" }));
+    act(() => {
+      emitResolverEvent("resolver-capture-updated", {
+        sessionId: "resolver-test",
+        captures: [{
+          ...directCaptureRequest().capture,
+          state: "staging",
+          confirmed: true,
+          totalBytes: null,
+          receivedBytes: 500,
+        }],
+      });
+    });
+
+    const progress = screen.getByRole("progressbar");
+    expect(progress).not.toHaveAttribute("aria-valuenow");
+    expect(screen.queryByText("8%")).toBeNull();
+  });
+
   it("confirms torrent captures before opening file selection", async () => {
     await openBrowserResolver();
     act(() => {
@@ -596,6 +781,33 @@ describe("DownloadModal browser-gated plugin rows", () => {
       });
     });
     expect(await screen.findByText("game.bin")).toBeInTheDocument();
+  });
+
+  it("queues concurrent torrent handoffs instead of overwriting the active file picker", async () => {
+    await openBrowserResolver();
+    const handoff = (captureId: string, downloadId: string, filename: string) => ({
+      sessionId: "resolver-test",
+      captureId,
+      downloadId,
+      sourceUri: "magnet:?xt=urn:btih:" + captureId,
+      title: captureId,
+      fileSize: "1 GB",
+      files: [{ name: filename, size: 1000 }],
+      savePath: "C:/Downloads",
+      gameId: null,
+      gameName: "Portal 2",
+      sourceName: "GameIndex Browser",
+      autoExtract: false,
+    });
+    act(() => {
+      emitResolverEvent("resolver-torrent-selection-requested", handoff("first", "torrent-first", "first.bin"));
+      emitResolverEvent("resolver-torrent-selection-requested", handoff("second", "torrent-second", "second.bin"));
+    });
+
+    expect(await screen.findByText("first.bin")).toBeInTheDocument();
+    expect(screen.queryByText("second.bin")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(await screen.findByText("second.bin")).toBeInTheDocument();
   });
 
   it("closes its owned browser when the Download modal unmounts", async () => {

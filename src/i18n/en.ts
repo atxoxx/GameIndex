@@ -1635,6 +1635,7 @@ export const en: TranslationDict = {
   "downloadModal.resolverCompleteBody": "The file is now available in GameIndex Downloads.",
   "downloadModal.resolverFailedTitle": "Download failed",
   "downloadModal.resolverFailedBody": "GameIndex could not finish this download.",
+  "downloadModal.resolverNotRetryable": "This capture cannot be retried. Return to the website and try again.",
   "downloadModal.resolverFile": "File",
   "downloadModal.resolverType": "Type",
   "downloadModal.resolverKindFile": "File",

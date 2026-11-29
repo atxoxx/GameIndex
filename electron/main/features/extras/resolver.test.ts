@@ -122,6 +122,8 @@ import {
   requestResolverCapture,
   retryResolverSessionCapture,
   setResolverSavePath,
+  setResolverSessionAutoExtract,
+  setResolverSessionSavePath,
 } from "./resolver";
 
 type FakeWindow = BrowserWindow & EventEmitter & {
@@ -161,6 +163,7 @@ class FakeDownloadItem extends EventEmitter {
   getMimeType() { return this.mimeType; }
   getTotalBytes() { return this.totalBytes; }
   getReceivedBytes() { return this.receivedBytes; }
+  getCurrentBytesPerSecond() { return 0; }
   getSavePath() { return this.savePath; }
   setSavePath(value: string) { this.savePath = value; }
   pause = vi.fn();
@@ -184,6 +187,7 @@ function browserSession(): FakeBrowserSession {
 }
 
 type FakeOwnerWindow = {
+  id: number;
   isDestroyed: ReturnType<typeof vi.fn>;
   isMinimized: ReturnType<typeof vi.fn>;
   restore: ReturnType<typeof vi.fn>;
@@ -211,16 +215,20 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
   }
 }
 
-async function open(url = "https://example.com/download", contentFilter?: boolean) {
+async function open(
+  url = "https://example.com/download",
+  contentFilter?: boolean,
+  overrides: { gameName?: string; gameId?: string; ownerWindow?: unknown } = {},
+) {
   return openDownloadResolver({
     url,
-    gameName: "Test Game",
-    gameId: "game-1",
+    gameName: overrides.gameName ?? "Test Game",
+    gameId: overrides.gameId ?? "game-1",
     savePath: h.downloadsDir,
     autoExtract: false,
     sourceName: "GameIndex Browser",
     contentFilter,
-  }, h.ownerWindow as BrowserWindow);
+  }, (overrides.ownerWindow ?? h.ownerWindow) as BrowserWindow);
 }
 
 describe("GameIndex Browser capture", () => {
@@ -235,6 +243,7 @@ describe("GameIndex Browser capture", () => {
     h.nextLoadError = null;
     h.onCreate = null;
     h.ownerWindow = {
+      id: 1,
       isDestroyed: vi.fn(() => false),
       isMinimized: vi.fn(() => false),
       restore: vi.fn(),
@@ -263,9 +272,10 @@ describe("GameIndex Browser capture", () => {
   it("uses the current Chromium user agent for Cloudflare Client Hints", async () => {
     await open();
 
-    expect(h.fromPartition).toHaveBeenCalledWith("persist:download-resolver", {
-      cache: true,
-    });
+    expect(h.fromPartition).toHaveBeenCalledWith(
+      expect.stringMatching(/^persist:download-resolver-/),
+      { cache: true },
+    );
     const major = (process.versions.chrome ?? "140").split(".")[0];
     expect(browserSession().setUserAgent).toHaveBeenCalledWith(
       expect.stringContaining(`Chrome/${major}.0.0.0`),
@@ -558,6 +568,7 @@ describe("GameIndex Browser capture", () => {
     expect(fresh).toMatchObject({ state: "staging", filename: "Game.zip" });
     expect(window.webContents.downloadURL).toHaveBeenCalledWith(
       "https://example.com/files/Game.zip",
+      { headers: { Referer: "https://example.com" } },
     );
   });
 
@@ -626,7 +637,7 @@ describe("GameIndex Browser capture", () => {
   });
 
   it("starts an available file only when confirmed, then auto-imports on completion", async () => {
-    await open();
+    await open("https://example.com/download?token=secret");
     const window = latestWindow();
     const capture = registerResolverLink(
       window,
@@ -638,6 +649,7 @@ describe("GameIndex Browser capture", () => {
     await confirmResolverCapture(window, capture.id);
     expect(window.webContents.downloadURL).toHaveBeenCalledWith(
       "https://example.com/files/Game.7z",
+      { headers: { Referer: "https://example.com" } },
     );
 
     const item = new FakeDownloadItem(
@@ -666,6 +678,7 @@ describe("GameIndex Browser capture", () => {
     await confirmResolverCapture(window, capture.id);
     expect(window.webContents.downloadURL).toHaveBeenCalledWith(
       "https://example.com/Game.torrent",
+      { headers: { Referer: "https://example.com" } },
     );
 
     const item = new FakeDownloadItem(
@@ -703,6 +716,142 @@ describe("GameIndex Browser capture", () => {
         files: [{ name: "game.bin", size: 1000 }],
       }),
     );
+  });
+
+  it("reuses and navigates only the matching game session", async () => {
+    const first = await open();
+    const firstWindow = latestWindow();
+
+    const reused = await open("https://example.com/another-source");
+
+    expect(reused).toMatchObject({
+      sessionId: first.sessionId,
+      reused: true,
+      navigated: true,
+    });
+    expect(h.windows).toHaveLength(1);
+    expect(firstWindow.webContents.loadURL).toHaveBeenCalledWith(
+      "https://example.com/another-source",
+    );
+  });
+
+  it("serializes concurrent opens for the same game and owner", async () => {
+    const [first, second] = await Promise.all([
+      open(),
+      open("https://example.com/another-source"),
+    ]);
+
+    expect(second.sessionId).toBe(first.sessionId);
+    expect(h.windows).toHaveLength(1);
+    expect(h.fromPartition).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a separate resolver session for another game", async () => {
+    const first = await open();
+    const second = await open("https://example.com/download", undefined, {
+      gameName: "Another Game",
+      gameId: "game-2",
+    });
+
+    expect(second.sessionId).not.toBe(first.sessionId);
+    expect(second.reused).not.toBe(true);
+    expect(h.windows).toHaveLength(2);
+    expect(h.fromPartition).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries only failed multipart members and preserves imported parts", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    registerResolverLink(window, "https://example.com/Game.part01.rar", "Game.part01.rar");
+    registerResolverLink(window, "https://example.com/Game.part02.rar", "Game.part02.rar");
+    const group = getResolverState(window)!.captures[0];
+    expect(group.kind).toBe("multipart");
+
+    await confirmResolverSessionCapture(opened.sessionId, group.id);
+    const first = new FakeDownloadItem(
+      "https://example.com/Game.part01.rar",
+      "Game.part01.rar",
+    );
+    const second = new FakeDownloadItem(
+      "https://example.com/Game.part02.rar",
+      "Game.part02.rar",
+    );
+    window.webContents.session.emit("will-download", {}, first);
+    window.webContents.session.emit("will-download", {}, second);
+    fs.writeFileSync(first.savePath, "first-part");
+    first.emit("done", {}, "completed");
+    second.emit("done", {}, "cancelled");
+    await waitUntil(() => getResolverState(window)?.captures[0].state === "failed");
+
+    expect(getResolverState(window)!.captures[0]).toMatchObject({
+      kind: "multipart",
+      state: "failed",
+      retryable: true,
+      partCount: 2,
+    });
+    const retried = retryResolverSessionCapture(opened.sessionId, group.id);
+    expect(retried).not.toBeNull();
+    expect(window.webContents.downloadURL).toHaveBeenLastCalledWith(
+      "https://example.com/Game.part02.rar",
+      { headers: { Referer: "https://example.com" } },
+    );
+    expect(h.importCompletedFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not dismiss a capture while its import is in progress", async () => {
+    await open();
+    const window = latestWindow();
+    const item = new FakeDownloadItem(
+      "https://example.com/files/Game.zip",
+      "Game.zip",
+    );
+    window.webContents.session.emit("will-download", {}, item);
+    const capture = getResolverState(window)!.captures[0];
+    fs.writeFileSync(item.savePath, "game-data");
+    item.emit("done", {}, "completed");
+
+    let finishImport!: (value: { id: string }) => void;
+    h.importCompletedFile.mockReturnValueOnce(new Promise((resolve) => {
+      finishImport = resolve;
+    }));
+    const importing = confirmResolverCapture(window, capture.id);
+    await waitUntil(() => getResolverState(window)?.captures[0].state === "importing");
+    dismissResolverCapture(window, capture.id);
+    expect(getResolverState(window)!.captures).toHaveLength(1);
+
+    finishImport({ id: "imported-file" });
+    await importing;
+    expect(getResolverState(window)!.captures[0].state).toBe("imported");
+  });
+
+  it("returns null when a failed capture cannot be replayed", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    const item = new FakeDownloadItem(
+      "blob:https://example.com/one-time-download",
+      "Game.zip",
+    );
+    window.webContents.session.emit("will-download", {}, item);
+    const failed = getResolverState(window)!.captures[0];
+    item.emit("done", {}, "cancelled");
+
+    expect(getResolverState(window)!.captures[0].retryable).toBe(false);
+    expect(retryResolverSessionCapture(opened.sessionId, failed.id)).toBeNull();
+  });
+
+  it("updates session destination and extraction options for pending captures", async () => {
+    const opened = await open();
+    const window = latestWindow();
+    const nextFolder = path.join(h.tempRoot, "queue-destination");
+    fs.mkdirSync(nextFolder);
+
+    await setResolverSessionSavePath(opened.sessionId, nextFolder);
+    setResolverSessionAutoExtract(opened.sessionId, true);
+
+    expect(getResolverState(window)).toMatchObject({
+      savePath: nextFolder,
+      autoExtract: true,
+    });
   });
 
   it("changes the session folder and dismisses captures", async () => {
