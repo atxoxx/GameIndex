@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { httpBuffer } from "../../lib/http";
 import { clampFileProgress } from "./progress";
+import { installMseSafetyPatch } from "./mseSafety";
 
 /* Minimal structural types for the parts of WebTorrent we touch. */
 interface WtFile {
@@ -144,6 +145,7 @@ async function loadWebTorrent(): Promise<WebTorrentConstructor> {
   }
   if (!moduleLoad) {
     moduleLoad = (async () => {
+      await installMseSafetyPatch();
       const specifier = "webtorrent";
       const loaded = (await import(specifier)) as {
         default?: WebTorrentConstructor;
