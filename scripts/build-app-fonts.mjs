@@ -52,6 +52,11 @@ const FAMILIES = [
   { id: "barlow", family: "Barlow", category: "ui" },
   { id: "nunitosans", family: "Nunito Sans", category: "ui" },
   { id: "figtree", family: "Figtree", category: "ui" },
+  { id: "rubik", family: "Rubik", category: "ui" },
+  { id: "lexend", family: "Lexend", category: "ui" },
+  { id: "ibmplexsans", family: "IBM Plex Sans", category: "ui" },
+  { id: "firasans", family: "Fira Sans", category: "ui" },
+  { id: "publicsans", family: "Public Sans", category: "ui" },
   // Geometric / display
   { id: "dmsans", family: "DM Sans", category: "geometric", popular: true },
   { id: "manrope", family: "Manrope", category: "geometric", popular: true },
@@ -59,11 +64,21 @@ const FAMILIES = [
   { id: "montserrat", family: "Montserrat", category: "geometric", popular: true },
   { id: "sora", family: "Sora", category: "geometric" },
   { id: "spacegrotesk", family: "Space Grotesk", category: "geometric", popular: true, range: "300..700" },
+  { id: "urbanist", family: "Urbanist", category: "geometric" },
+  { id: "jost", family: "Jost", category: "geometric" },
+  { id: "quicksand", family: "Quicksand", category: "geometric", range: "300..700" },
+  { id: "bricolage", family: "Bricolage Grotesque", category: "geometric" },
+  { id: "syne", family: "Syne", category: "geometric" },
   // Gaming / HUD
   { id: "rajdhani", family: "Rajdhani", category: "gaming", popular: true },
   { id: "orbitron", family: "Orbitron", category: "gaming" },
   { id: "chakrapetch", family: "Chakra Petch", category: "gaming" },
   { id: "oxanium", family: "Oxanium", category: "gaming" },
+  { id: "exo2", family: "Exo 2", category: "gaming" },
+  { id: "russoone", family: "Russo One", category: "gaming" },
+  { id: "teko", family: "Teko", category: "gaming", range: "300..700" },
+  { id: "michroma", family: "Michroma", category: "gaming" },
+  { id: "sharetechmono", family: "Share Tech Mono", category: "gaming" },
 ];
 
 function stackFor(family) {

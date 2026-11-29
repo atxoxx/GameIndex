@@ -899,29 +899,104 @@
   text-wrap: pretty;
 }
 
-/* Font picker: searchable card grid where each card is drawn in the face it
-   offers, so the choice is visual instead of a wall of typeface names. */
+/* Font picker: one dropdown row; the open panel is a searchable list where
+   the trigger and every option are drawn in the face they offer, so the
+   choice stays visual instead of a wall of typeface names. */
 .settings-font-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
+  position: relative;
   margin-top: var(--space-sm);
+  max-width: 420px;
 }
 
-.settings-font-toolbar {
+.settings-font-trigger {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-md);
+  width: 100%;
+  min-height: var(--settings-ctl-h);
+  padding: var(--space-2xs) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
+
+.settings-font-trigger:hover {
+  border-color: var(--color-border-light);
+  background: var(--color-bg-secondary);
+}
+
+.settings-font-trigger:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
+  outline: none;
+}
+
+.settings-font-picker.open .settings-font-trigger {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
+}
+
+.settings-font-trigger-specimen {
+  flex-shrink: 0;
+  width: 34px;
+  font-size: 24px;
+  line-height: 1;
+  text-align: center;
+  color: var(--color-text-primary);
+}
+
+.settings-font-trigger-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4xs);
+}
+
+.settings-font-trigger-name {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-font-trigger-meta {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.settings-font-trigger-chevron {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  color: var(--color-text-secondary);
+  transition: transform var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.settings-font-picker.open .settings-font-trigger-chevron {
+  transform: rotate(180deg);
+  color: var(--color-accent);
+}
+
 
 .settings-font-search {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  flex: 1 1 200px;
-  min-width: 180px;
-  max-width: 320px;
+  width: 100%;
   padding: 0 var(--space-sm);
   height: 34px;
   border: 1px solid var(--color-border);
@@ -988,87 +1063,130 @@
   border-color: var(--color-accent);
 }
 
-.settings-font-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-  gap: var(--space-sm);
-}
-
-.settings-font-card {
+/* Raised panel — portaled to <body> and fixed to the trigger, so adjacent
+ * sections never paint over it. Scrolls internally so a long family list
+ * never pushes the rest of the settings page around. */
+.settings-font-panel {
+  position: fixed;
+  z-index: 200;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2xs);
-  padding: var(--space-sm) var(--space-md) var(--space-xs);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  transform-origin: top center;
+  animation: fontPanelIn 160ms var(--ease-standard);
+}
+
+@keyframes fontPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.settings-font-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--color-border-faint);
+}
+
+.settings-font-options {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--space-4xs);
+  padding: var(--space-2xs);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-font-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--duration-normal) var(--ease-standard),
-    box-shadow var(--duration-normal) var(--ease-standard),
-    transform var(--duration-normal) var(--ease-standard);
+  transition: background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
-.settings-font-card:hover {
-  border-color: var(--color-border-light);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
-}
-
-.settings-font-card:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.settings-font-card.active {
-  border-color: var(--color-accent);
-  box-shadow:
-    0 0 0 1px var(--color-accent),
-    0 4px 18px var(--color-accent-glow);
-}
-
-.settings-font-card-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2xs);
-}
-
-.settings-font-specimen {
-  font-size: 30px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+.settings-font-option:hover,
+.settings-font-option.is-highlighted {
+  background: var(--color-bg-hover);
   color: var(--color-text-primary);
 }
 
-.settings-font-card-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
+.settings-font-option.is-selected {
+  color: var(--color-text-primary);
+  border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.settings-font-option:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.settings-font-option-specimen {
   flex-shrink: 0;
+  width: 30px;
+  font-size: 21px;
+  line-height: 1;
+  text-align: center;
+  color: var(--color-text-primary);
 }
 
-.settings-font-card-name {
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.25;
-  overflow-wrap: break-word;
-}
-
-.settings-font-card-foot {
+.settings-font-option-info {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-height: 18px;
+  flex-direction: column;
+  gap: var(--space-4xs);
 }
 
-.settings-font-card-badge {
+.settings-font-option-name {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.settings-font-option.is-selected .settings-font-option-name {
+  font-weight: var(--font-weight-semibold);
+}
+
+.settings-font-option-meta {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.settings-font-badge {
+  flex-shrink: 0;
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   padding: 1px var(--space-2xs);
@@ -1076,22 +1194,27 @@
   color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-accent) 28%, transparent);
-  max-width: 100%;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.settings-font-card-badge.is-top {
+.settings-font-badge.is-top {
   color: var(--color-accent-contrast);
   background: var(--color-accent);
   border-color: var(--color-accent);
 }
 
+.settings-font-option-check {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  color: var(--color-accent);
+}
+
 .settings-font-empty {
   padding: var(--space-lg);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-md);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   text-align: center;

@@ -2,7 +2,7 @@
 
 export type AppFontCategory = "ui" | "geometric" | "gaming";
 
-export type GeneratedAppFontId = "inter" | "geist" | "roboto" | "opensans" | "sourcesans3" | "lato" | "worksans" | "barlow" | "nunitosans" | "figtree" | "dmsans" | "manrope" | "poppins" | "montserrat" | "sora" | "spacegrotesk" | "rajdhani" | "orbitron" | "chakrapetch" | "oxanium";
+export type GeneratedAppFontId = "inter" | "geist" | "roboto" | "opensans" | "sourcesans3" | "lato" | "worksans" | "barlow" | "nunitosans" | "figtree" | "rubik" | "lexend" | "ibmplexsans" | "firasans" | "publicsans" | "dmsans" | "manrope" | "poppins" | "montserrat" | "sora" | "spacegrotesk" | "urbanist" | "jost" | "quicksand" | "bricolage" | "syne" | "rajdhani" | "orbitron" | "chakrapetch" | "oxanium" | "exo2" | "russoone" | "teko" | "michroma" | "sharetechmono";
 
 export interface GeneratedAppFont {
   id: GeneratedAppFontId;
@@ -96,6 +96,46 @@ export const GENERATED_APP_FONTS: GeneratedAppFont[] = [
     "mostPopular": false
   },
   {
+    "id": "rubik",
+    "family": "Rubik",
+    "stack": "'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "ui",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "lexend",
+    "family": "Lexend",
+    "stack": "'Lexend', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "ui",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "ibmplexsans",
+    "family": "IBM Plex Sans",
+    "stack": "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "ui",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "firasans",
+    "family": "Fira Sans",
+    "stack": "'Fira Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "ui",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "publicsans",
+    "family": "Public Sans",
+    "stack": "'Public Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "ui",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
     "id": "dmsans",
     "family": "DM Sans",
     "stack": "'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
@@ -144,6 +184,46 @@ export const GENERATED_APP_FONTS: GeneratedAppFont[] = [
     "mostPopular": false
   },
   {
+    "id": "urbanist",
+    "family": "Urbanist",
+    "stack": "'Urbanist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "geometric",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "jost",
+    "family": "Jost",
+    "stack": "'Jost', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "geometric",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "quicksand",
+    "family": "Quicksand",
+    "stack": "'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "geometric",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "bricolage",
+    "family": "Bricolage Grotesque",
+    "stack": "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "geometric",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "syne",
+    "family": "Syne",
+    "stack": "'Syne', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "geometric",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
     "id": "rajdhani",
     "family": "Rajdhani",
     "stack": "'Rajdhani', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
@@ -171,6 +251,46 @@ export const GENERATED_APP_FONTS: GeneratedAppFont[] = [
     "id": "oxanium",
     "family": "Oxanium",
     "stack": "'Oxanium', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "gaming",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "exo2",
+    "family": "Exo 2",
+    "stack": "'Exo 2', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "gaming",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "russoone",
+    "family": "Russo One",
+    "stack": "'Russo One', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "gaming",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "teko",
+    "family": "Teko",
+    "stack": "'Teko', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "gaming",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "michroma",
+    "family": "Michroma",
+    "stack": "'Michroma', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "category": "gaming",
+    "popular": false,
+    "mostPopular": false
+  },
+  {
+    "id": "sharetechmono",
+    "family": "Share Tech Mono",
+    "stack": "'Share Tech Mono', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
     "category": "gaming",
     "popular": false,
     "mostPopular": false
