@@ -1,5 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { SPLASH_ENABLED_KEY, isSplashEnabled } from "./SplashContext";
+import {
+  MINIMIZE_ON_LAUNCH_KEY,
+  SPLASH_ENABLED_KEY,
+  isMinimizeOnLaunchEnabled,
+  isSplashEnabled,
+} from "./SplashContext";
 
 describe("isSplashEnabled", () => {
   afterEach(() => {
@@ -28,5 +33,32 @@ describe("isSplashEnabled", () => {
       },
     });
     expect(isSplashEnabled()).toBe(true);
+  });
+});
+
+describe("isMinimizeOnLaunchEnabled", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("defaults to inline (false) when nothing is stored", () => {
+    expect(isMinimizeOnLaunchEnabled()).toBe(false);
+  });
+
+  it("is enabled only for the exact stored true value", () => {
+    localStorage.setItem(MINIMIZE_ON_LAUNCH_KEY, "true");
+    expect(isMinimizeOnLaunchEnabled()).toBe(true);
+    localStorage.setItem(MINIMIZE_ON_LAUNCH_KEY, "1");
+    expect(isMinimizeOnLaunchEnabled()).toBe(false);
+  });
+
+  it("falls back to inline when storage access throws", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("storage blocked");
+      },
+    });
+    expect(isMinimizeOnLaunchEnabled()).toBe(false);
   });
 });

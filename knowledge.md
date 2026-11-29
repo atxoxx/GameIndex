@@ -212,6 +212,15 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   so a background prefetch failure cannot raise an overlay. `PerfGuard`
   observes Chromium long tasks (no polling, one breadcrumb/hint per minute) and
   never wraps or re-renders the tree.
+- **Launch splash**: render it inline in the main window whenever that window
+  stays visible for the launch (`minimize_on_launch` off). Booting a second
+  renderer for the splash on every Play click re-parsed the locale, theme and
+  font bundles while the game was starting, so the card's animation kept
+  running but its DOM and buttons stalled. The standalone always-on-top window
+  is reserved for minimize-on-launch (the main window would hide and take the
+  inline card with it); `MINIMIZE_ON_LAUNCH_KEY` mirrors that backend setting
+  synchronously for the click path, and `WindowReveal` warms the inline splash
+  chunk after the shell is up.
 - **High-frequency streams**: commit through `src/utils/coalesce.ts`
   (≤1 commit per frame, newest value wins, optional hidden-window deferral).
   Download consumers should take `useDownloadLive` / `useDownloadSettings` /

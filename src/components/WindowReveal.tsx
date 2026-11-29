@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useGamesHydrated } from "../context/GameContext";
 import { logBootReady } from "../utils/bootPerf";
 import { markShellRevealed } from "../utils/reveal";
+import { preloadOnce } from "../utils/preload";
 
 /**
  * Renderless gate that reveals the main window once the library has
@@ -36,6 +37,10 @@ export default function WindowReveal() {
         // request has settled and deferred boot work may proceed.
       } finally {
         markShellRevealed();
+        // The launch splash is now inline in this window. Warm its chunk
+        // right after the shell is up so the first Play click paints the card
+        // instead of waiting for a dynamic import.
+        preloadOnce("launch-splashscreen", () => import("./Splashscreen"));
       }
     })();
   }, []);

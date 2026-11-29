@@ -93,6 +93,25 @@ export const SplashContext = createPersistentContext<SplashContextType | null>("
  *  Exported so SettingsContext reads/writes the exact same key. */
 export const SPLASH_ENABLED_KEY = "gamelib-show-splash";
 
+/**
+ * Mirror of the backend `minimize_on_launch` setting. The launch splash is
+ * rendered inline in the already-warm main window unless the main window is
+ * about to be hidden for the launch — a standalone splash window has to be
+ * used only then, because an inline overlay would disappear with the window.
+ * SettingsContext writes this key whenever the backend value hydrates or
+ * changes, so reading it is synchronous (no IPC on the click path).
+ */
+export const MINIMIZE_ON_LAUNCH_KEY = "gamelib-minimize-on-launch";
+
+export function isMinimizeOnLaunchEnabled(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(MINIMIZE_ON_LAUNCH_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 /** Per-window user preference stored in localStorage (intentionally
  *  per-window — it's the user's own setting, not an IPC payload).
  *  Defaults to ON. */
@@ -121,11 +140,21 @@ export function SplashProvider({ children }: { children: ReactNode }) {
       const next = { ...buildSplashRecord(payload, "launching"), retry: actions?.retry };
       activeStartedAtRef.current = next.startedAt;
       setRecord(next);
+      // Keep the splash inside the main window whenever that window stays
+      // visible for the launch: it is already hydrated, so the card paints in
+      // the click frame. Booting a second renderer for the splash on every
+      // launch competes with the game's own startup and is what made the app
+      // feel wedged while the splash animation kept running.
+      if (!isMinimizeOnLaunchEnabled()) {
+        setInline(true);
+        return;
+      }
+      // Minimize-on-launch hides the main window as soon as the watcher sees
+      // the game process, so the splash must live in its own always-on-top
+      // window to survive that.
       setInline(false);
-      // The splash renders in its own always-on-top window so it survives
-      // minimize-on-launch hiding the app. Fire-and-forget: the bridge
-      // mirrors later status flips, and a failed build flips this window
-      // to the inline overlay fallback.
+      // Fire-and-forget: the bridge mirrors later status flips, and a failed
+      // window build flips this window to the inline overlay fallback.
       void invoke("open_launch_splash", {
         payload: payload.game,
         gameId: payload.game.id,

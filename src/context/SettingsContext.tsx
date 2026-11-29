@@ -36,7 +36,7 @@ import { applyAccentFamily } from "../utils/color";
 import { clampDeadzone } from "../hooks/gamepad/gamepadUtils";
 import { updateSoundConfig } from "../utils/soundEffects";
 import { afterShellRevealed } from "../utils/reveal";
-import { SPLASH_ENABLED_KEY } from "./SplashContext";
+import { MINIMIZE_ON_LAUNCH_KEY, SPLASH_ENABLED_KEY } from "./SplashContext";
 import {
   DETAIL_TABS,
   DETAIL_TOP_BAR,
@@ -949,6 +949,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setCloseToTrayState(s.closeToTrayEnabled);
         setMinimizeOnLaunchState(s.minimizeOnLaunchEnabled);
+        try {
+          // Mirror the backend value so the launch path can choose the
+          // inline splash without an IPC round-trip on the click.
+          localStorage.setItem(
+            MINIMIZE_ON_LAUNCH_KEY,
+            String(s.minimizeOnLaunchEnabled),
+          );
+        } catch {
+          /* ignore */
+        }
         setRestoreOnExitState(s.restoreOnExitEnabled);
         setDisableElevationPromptsState(s.disableElevationPrompts);
         setStartupSplashEnabledState(s.startupSplashEnabled);
@@ -988,6 +998,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setMinimizeOnLaunch = useCallback(async (next: boolean) => {
     setMinimizeOnLaunchState(next);
+    try {
+      localStorage.setItem(MINIMIZE_ON_LAUNCH_KEY, String(next));
+    } catch {
+      /* ignore */
+    }
     try {
       await invoke("set_minimize_on_launch_enabled", { enabled: next });
     } catch (err) {

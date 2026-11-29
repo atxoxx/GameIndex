@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, act, cleanup } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  MINIMIZE_ON_LAUNCH_KEY,
   SplashProvider,
   useSplash,
   type SplashContextType,
@@ -42,6 +43,35 @@ describe("SplashProvider window restore", () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.clear();
+  });
+
+  it("renders inline and never boots a second window when the main window stays visible", async () => {
+    const ctx = renderSplash();
+    await act(async () => {
+      ctx.open({ game });
+    });
+
+    expect(splash?.inline).toBe(true);
+    expect(splash?.record?.game.id).toBe("game-a");
+    expect(mockedInvoke).not.toHaveBeenCalledWith(
+      "open_launch_splash",
+      expect.anything(),
+    );
+  });
+
+  it("uses the standalone window when minimize-on-launch will hide the app", async () => {
+    localStorage.setItem(MINIMIZE_ON_LAUNCH_KEY, "true");
+    const ctx = renderSplash();
+    await act(async () => {
+      ctx.open({ game });
+    });
+
+    expect(splash?.inline).toBe(false);
+    expect(mockedInvoke).toHaveBeenCalledWith(
+      "open_launch_splash",
+      expect.objectContaining({ gameId: "game-a" }),
+    );
   });
 
   it("restores a window hidden by minimize-on-launch when the splash is dismissed before the game starts", async () => {

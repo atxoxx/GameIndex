@@ -9,13 +9,15 @@ interface RetryEvent {
 
 /**
  * Mirrors the main window's splash state machine into the standalone
- * `launch-splash` window. Opening happens in `SplashContext.open` (so the
- * window exists before `launch_game` hides the main window); this bridge
- * forwards status flips and teardown, and routes the splash window's
- * retry/closed signals back into the context.
+ * `launch-splash` window when minimize-on-launch needs one. Inline splashes
+ * (the default) have no separate window, so every IPC below is skipped.
+ * Opening happens in `SplashContext.open` (so the window exists before
+ * `launch_game` hides the main window); this bridge forwards status flips and
+ * teardown, and routes the splash window's retry/closed signals back into the
+ * context.
  */
 export default function LaunchSplashBridge() {
-  const { record, close } = useSplash();
+  const { record, close, inline } = useSplash();
 
   // Last state pushed to Rust — the effect below only fires IPC when the
   // record actually changes, and the ref survives the record going null.
@@ -28,7 +30,19 @@ export default function LaunchSplashBridge() {
   const recordRef = useRef(record);
   recordRef.current = record;
 
+  // An inline splash has no window of its own. Sweep one leftover from an
+  // earlier launch made while minimize-on-launch was enabled, once.
+  const closedInlineWindowRef = useRef(false);
+
   useEffect(() => {
+    if (inline) {
+      if (!closedInlineWindowRef.current) {
+        closedInlineWindowRef.current = true;
+        void invoke("close_launch_splash").catch(() => {});
+      }
+      return;
+    }
+    closedInlineWindowRef.current = false;
     if (!record) {
       if (syncedRef.current !== null) {
         syncedRef.current = null;
@@ -59,9 +73,10 @@ export default function LaunchSplashBridge() {
         errorMessage: record.errorMessage ?? null,
       }).catch(() => {});
     }
-  }, [record]);
+  }, [record, inline]);
 
   useEffect(() => {
+    if (inline) return;
     const retryUnlisten = listen<RetryEvent>("launch-splash-retry", (event) => {
       const current = recordRef.current;
       if (current?.retry && current.game.id === event.payload.gameId) {
@@ -75,7 +90,7 @@ export default function LaunchSplashBridge() {
       void retryUnlisten.then((unlisten) => unlisten());
       void closedUnlisten.then((unlisten) => unlisten());
     };
-  }, [close]);
+  }, [close, inline]);
 
   return null;
 }

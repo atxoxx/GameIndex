@@ -265,8 +265,11 @@ export default function Splashscreen({
   variant = "overlay",
 }: {
   /** "overlay" dims the host app behind a scrim; "window" draws only the
-   *  card because the host is a transparent always-on-top webview. */
-  variant?: "overlay" | "window";
+   *  card because the host is a transparent always-on-top webview; "inline"
+   *  is the launch card inside the already-warm main window (no full-screen
+   *  backdrop blur, which would sample the library every frame while the
+   *  game initialises). */
+  variant?: "overlay" | "window" | "inline";
 }) {
   const { record, close, updateLaunchStep } = useSplash();
   const { t } = useLanguage();
@@ -550,7 +553,7 @@ export default function Splashscreen({
     <div
       className={`splashscreen-root${
         variant === "window" ? " splashscreen-root--window" : ""
-      }`}
+      }${variant === "inline" ? " splashscreen-root--inline" : ""}`}
       style={
         {
           // Inline so the standalone window never paints the overlay scrim,

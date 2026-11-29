@@ -235,16 +235,17 @@ export function AppProviders({ children }: { children: ReactNode }) {
 }
 
 /**
- * Inline splash overlay fallback. The launch splash normally renders in its
- * own `launch-splash` window so it survives minimize-on-launch; this overlay
- * is only used when that window couldn't be created (plain `npm run dev` or a
- * window build failure).
+ * Inline launch splash. This is the default: the card renders inside the
+ * already-hydrated main window so a Play click paints feedback immediately and
+ * no second renderer has to boot while the game starts. The standalone
+ * always-on-top window is only used when minimize-on-launch will hide this
+ * window (see `SplashContext.open`).
  */
 function InlineSplashFallback() {
   const { inline } = useSplash();
   return inline ? (
     <Suspense fallback={null}>
-      <Splashscreen />
+      <Splashscreen variant="inline" />
     </Suspense>
   ) : null;
 }

@@ -76,6 +76,15 @@ body.launch-splash-window {
   display: none;
 }
 
+/* Inline launch card inside the main window. The scrim still separates the
+ * card from the library, but the full-screen backdrop blur is dropped: it
+ * resamples hundreds of cards behind it every frame while the game is starting,
+ * exactly when the GPU is busiest. */
+.splashscreen-root--inline {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* ── Immersive Ambient Artwork & Mesh Backdrop ──────────────────────────── */
 .splashscreen-ambient-layer {
   position: absolute;
