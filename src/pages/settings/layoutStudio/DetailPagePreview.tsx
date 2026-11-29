@@ -160,6 +160,7 @@ const GAME_HIDDEN_NOTE_SECTIONS: DetailSectionKey[] = [
   "releases",
   "reviews",
   "activity",
+  "gallery",
   "notes",
   "achievements",
   "mods",

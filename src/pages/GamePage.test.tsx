@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GamePage from "./GamePage";
+import { markGameGallerySeen } from "../components/game/gallery/gameGallerySession";
 import type { Game } from "../types/game";
 
 const {
@@ -11,12 +12,14 @@ const {
   updateGameMock,
   heroRenders,
   gameStore,
+  galleryState,
 } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   loadGameDetailMock: vi.fn(),
   setSelectedGameIdMock: vi.fn(),
   updateGameMock: vi.fn(),
   heroRenders: { count: 0 },
+  galleryState: { totalCaptures: 0 },
   gameStore: {
     games: [] as Game[],
     listeners: new Set<() => void>(),
@@ -87,12 +90,14 @@ vi.mock("../context/SettingsContext", () => ({
       weblinks: true,
       news: true,
       map: true,
+      gallery: true,
     },
   }),
   useDetailTabOrder: () => [
     "overview",
     "reviews",
     "activity",
+    "gallery",
     "notes",
     "achievements",
     "mods",
@@ -132,6 +137,30 @@ vi.mock("../utils/preload", () => ({
 vi.mock("../utils/preloads", () => ({
   preloadEditGameModal: vi.fn(),
   preloadGameTab: vi.fn(),
+}));
+vi.mock("./community/gallery/useGallery", () => ({
+  useGallery: () => ({
+    totalCaptures: galleryState.totalCaptures,
+    allGroups: [],
+    visibleMedia: [],
+    albums: [],
+    favorites: new Set(),
+    search: "",
+    sourceFilter: null,
+    favoritesOnly: false,
+    mediaKind: "all",
+    filtersActive: false,
+    isDetecting: false,
+    isScanning: false,
+    setSearch: vi.fn(),
+    setSourceFilter: vi.fn(),
+    setFavoritesOnly: vi.fn(),
+    setMediaKind: vi.fn(),
+    clearFilters: vi.fn(),
+    detect: vi.fn(),
+    deleteMedia: vi.fn(),
+    toggleFavorite: vi.fn(),
+  }),
 }));
 
 vi.mock("../components/ui", () => ({
@@ -301,6 +330,8 @@ function renderPage() {
 describe("GamePage narrow subscriptions and deferred rail", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
+    galleryState.totalCaptures = 0;
     gameStore.games = [selectedGame];
     gameStore.listeners.clear();
     heroRenders.count = 0;
@@ -345,6 +376,31 @@ describe("GamePage narrow subscriptions and deferred rail", () => {
     expect(invokeMock).toHaveBeenCalledWith("steam_get_game_dlcs");
     expect(invokeMock).toHaveBeenCalledWith("get_steam_page_features");
     expect(invokeMock).toHaveBeenCalledWith("get_recommended_config");
+  });
+
+  it("shows the Gallery tab when the game has captures", async () => {
+    galleryState.totalCaptures = 2;
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText("game.tab.gallery")).toBeInTheDocument(),
+    );
+  });
+
+  it("keeps Gallery visible after captures were seen this session", async () => {
+    markGameGallerySeen("game-1");
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText("game.tab.gallery")).toBeInTheDocument(),
+    );
+  });
+
+  it("hides Gallery when nothing was detected or seen", async () => {
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("game hero")).toBeInTheDocument());
+    expect(screen.queryByText("game.tab.gallery")).toBeNull();
   });
 
   it("rerenders for the selected game but not for unrelated library patches", async () => {

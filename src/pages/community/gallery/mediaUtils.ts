@@ -32,6 +32,8 @@ export function sourceLabel(source: string): string {
       return "Xbox";
     case "custom":
       return "Custom";
+    case "gameindex":
+      return "GameIndex";
     default:
       return source;
   }

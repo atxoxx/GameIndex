@@ -13,6 +13,7 @@ import {
   HardDrive,
   Heart,
   Home,
+  Image,
   LayoutDashboard,
   LayoutGrid,
   LayoutTemplate,
@@ -73,6 +74,7 @@ export const STUDIO_DETAIL_TAB_ICON: Record<DetailTabKey, LucideIcon> = {
   news: Newspaper,
   dlc: Puzzle,
   map: MapIcon,
+  gallery: Image,
 };
 
 export const STUDIO_HERO_ELEMENT_ICON: Record<HeroElementKey, LucideIcon> = {

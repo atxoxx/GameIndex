@@ -15,12 +15,30 @@ import {
   saveScreenshotCache,
 } from "../statsStorage";
 import { rangeCutoffMs } from "../statsCalculations";
-import { isVideoPath } from "./mediaUtils";
+import { fileName, isVideoPath } from "./mediaUtils";
 import { normalizeName } from "../../../hooks/useLibraryIndex";
 import { gameDisplayName } from "../../../types/game";
+import type { Clip, ReelsSnapshot } from "../../../types/reels";
 import type { Game, CustomFolder, MediaFile, ScreenshotGroup, TimeframePreset } from "../statsTypes";
+import {
+  captureGroupMatchesScope,
+  clipMatchesScope,
+  clipToMedia,
+  type GameCaptureScope,
+} from "./gameGalleryScope";
 
 export type MediaKindFilter = "all" | "images" | "videos";
+
+export interface GalleryOptions {
+  /** Game page mode: only this game's folders and recordings. */
+  scope?: GameCaptureScope;
+  /** Skip the background rescan of every saved custom folder. */
+  refreshCustomFolders?: boolean;
+  /** Let the game page paint before probing clips/folders. */
+  probeDelayMs?: number;
+  /** Leave the global Profile gallery cache untouched in game scope. */
+  persistDetection?: boolean;
+}
 
 interface SteamFolderDto {
   appId: number;
@@ -65,10 +83,18 @@ let lastDetectAt = 0;
 export function useGallery(
   games: Game[],
   range: TimeframePreset,
-  onCountChange: (count: number) => void
+  onCountChange: (count: number) => void,
+  options: GalleryOptions = {},
 ) {
   const { t } = useLanguage();
   const { showToast } = useToast();
+  const scope = options.scope;
+  const scopeGameId = scope?.gameId;
+  const scopeGameName = scope?.gameName;
+  const scopeSteamAppId = scope?.steamAppId;
+  const refreshCustomFolders = options.refreshCustomFolders !== false;
+  const probeDelayMs = Math.max(0, options.probeDelayMs ?? 0);
+  const persistDetection = options.persistDetection !== false;
 
   const gamesRef = useRef(games);
   useEffect(() => {
@@ -89,12 +115,36 @@ export function useGallery(
   );
   const [isScanning, setIsScanning] = useState(false);
   const [isAddFolderOpen, setIsAddFolderOpen] = useState(false);
+  const [scopedClips, setScopedClips] = useState<Clip[]>([]);
 
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [mediaKind, setMediaKind] = useState<MediaKindFilter>("all");
   const [selectedAlbumKey, setSelectedAlbumKey] = useState<string | null>(null);
+
+  // Recordings live in the clip registry, not in a screenshot folder. Query
+  // it only in game-page mode; the Profile gallery keeps its folder scope.
+  useEffect(() => {
+    if (!scopeGameId) {
+      setScopedClips([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<ReelsSnapshot>("reels_get_snapshot")
+        .then((snapshot) => {
+          if (!cancelled) setScopedClips(snapshot?.clips ?? []);
+        })
+        .catch(() => {
+          if (!cancelled) setScopedClips([]);
+        });
+    }, probeDelayMs);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [probeDelayMs, scopeGameId, scopeGameName, scopeSteamAppId]);
 
   const toggleFavorite = useCallback((path: string) => {
     setFavorites((previous) => {
@@ -116,7 +166,7 @@ export function useGallery(
           invoke<SystemFolderDto[]>("detect_system_screenshot_folders"),
         ]);
 
-        const enriched: ScreenshotGroup[] = steamFolders.map((folder) => {
+        const enriched: ScreenshotGroup[] = (steamFolders ?? []).map((folder) => {
           const game = gamesRef.current.find((entry) => entry.steamAppId === folder.appId);
           return {
             key: `steam-${folder.appId}`,
@@ -131,7 +181,7 @@ export function useGallery(
           };
         });
 
-        for (const folder of systemFolders) {
+        for (const folder of systemFolders ?? []) {
           enriched.push({
             key: `${folder.source}-${sanitize(folder.folderPath)}`,
             gameName: folder.gameName,
@@ -141,18 +191,21 @@ export function useGallery(
           });
         }
 
-        if (enriched.length === 0) {
+        const relevant = scope
+          ? enriched.filter((group) => captureGroupMatchesScope(group, scope))
+          : enriched;
+        if (relevant.length === 0) {
           if (!silent) showToast(t("community.noScreenshots"), "info");
           return;
         }
 
         setGroups(enriched);
-        saveScreenshotCache(enriched);
+        if (persistDetection) saveScreenshotCache(enriched);
 
         if (!silent) {
-          const total = enriched.reduce((sum, group) => sum + group.screenshots.length, 0);
+          const total = relevant.reduce((sum, group) => sum + group.screenshots.length, 0);
           showToast(
-            t("community.groupsFound", { groups: enriched.length, total, sources: "" }),
+            t("community.groupsFound", { groups: relevant.length, total, sources: "" }),
             "success"
           );
         }
@@ -163,7 +216,7 @@ export function useGallery(
         setIsDetecting(false);
       }
     },
-    [showToast, t]
+    [persistDetection, scope, showToast, t]
   );
 
   // Migrate the legacy single folder, persist lightweight counts for the
@@ -203,7 +256,7 @@ export function useGallery(
           });
         })
         .catch(() => {});
-    } else if (savedCustom.length > 0) {
+    } else if (savedCustom.length > 0 && refreshCustomFolders) {
       // Refresh saved folders in the background: captures may be new and
       // older cache entries carry no timestamp until rescanned.
       void Promise.all(
@@ -234,7 +287,10 @@ export function useGallery(
 
   useEffect(() => {
     if (Date.now() - lastDetectAt < DETECT_COOLDOWN_MS) return;
-    void detect(true);
+    const timer = window.setTimeout(() => {
+      void detect(true);
+    }, probeDelayMs);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -287,34 +343,48 @@ export function useGallery(
 
   const deleteMedia = useCallback(
     async (media: MediaFile): Promise<boolean> => {
+      const isClip =
+        Boolean(scope) &&
+        scopedClips.some(
+          (clip) => clip.path === media.path && clipMatchesScope(clip, scope!),
+        );
       try {
-        await invoke("delete_media_file", { path: media.path });
+        // Recorded clips live in their own registry and use the capture
+        // command; screenshot folders use the media-root guarded delete.
+        if (isClip) await invoke("capture_delete_clip", { path: media.path });
+        else await invoke("delete_media_file", { path: media.path });
       } catch (error) {
         console.error("[Gallery] Delete failed:", error);
         showToast(t("profile.deleteCaptureFailed"), "error");
         return false;
       }
 
-      setGroups((previous) => {
-        const next = previous
-          .map((group) => ({
-            ...group,
-            screenshots: group.screenshots.filter((file) => file.path !== media.path),
-          }))
-          .filter((group) => group.screenshots.length > 0);
-        saveScreenshotCache(next);
-        return next;
-      });
-      setCustomFolders((previous) => {
-        const next = previous
-          .map((folder) => ({
-            ...folder,
-            media: folder.media.filter((file) => file.path !== media.path),
-          }))
-          .filter((folder) => folder.media.length > 0);
-        saveCustomFolders(next);
-        return next;
-      });
+      if (isClip) {
+        setScopedClips((previous) =>
+          previous.filter((clip) => clip.path !== media.path),
+        );
+      } else {
+        setGroups((previous) => {
+          const next = previous
+            .map((group) => ({
+              ...group,
+              screenshots: group.screenshots.filter((file) => file.path !== media.path),
+            }))
+            .filter((group) => group.screenshots.length > 0);
+          saveScreenshotCache(next);
+          return next;
+        });
+        setCustomFolders((previous) => {
+          const next = previous
+            .map((folder) => ({
+              ...folder,
+              media: folder.media.filter((file) => file.path !== media.path),
+            }))
+            .filter((folder) => folder.media.length > 0);
+          saveCustomFolders(next);
+          return next;
+        });
+      }
       setFavorites((previous) => {
         if (!previous.has(media.path)) return previous;
         const next = new Set(previous);
@@ -326,7 +396,7 @@ export function useGallery(
       showToast(t("profile.deleteCaptureDone"), "success");
       return true;
     },
-    [showToast, t]
+    [scope, scopedClips, showToast, t]
   );
 
   const customGroups = useMemo<ScreenshotGroup[]>(
@@ -342,11 +412,29 @@ export function useGallery(
     [customFolders]
   );
 
+  const clipGroup = useMemo<ScreenshotGroup | null>(() => {
+    if (!scope) return null;
+    const media = scopedClips
+      .filter((clip) => clipMatchesScope(clip, scope))
+      .map(clipToMedia);
+    if (media.length === 0) return null;
+    return {
+      key: "gameindex-clips",
+      gameName: scope.gameName,
+      folderPath: "",
+      screenshots: media,
+      source: "gameindex",
+    };
+  }, [scopedClips, scope]);
+
   const allGroups = useMemo(() => {
-    const merged = [...groups, ...customGroups];
+    const merged = [...groups, ...customGroups].filter(
+      (group) => !scope || captureGroupMatchesScope(group, scope),
+    );
+    if (clipGroup) merged.push(clipGroup);
     merged.sort((a, b) => a.gameName.localeCompare(b.gameName));
     return merged;
-  }, [groups, customGroups]);
+  }, [groups, customGroups, clipGroup, scope]);
 
   // Badge count is range-independent so the tab never claims a gallery shrank
   // just because the range moved.
@@ -382,11 +470,14 @@ export function useGallery(
     const list = allGroups
       .filter((group) => {
         if (sourceFilter && group.source !== sourceFilter) return false;
-        if (query && !group.gameName.toLowerCase().includes(query)) return false;
+        // In a game view every group already belongs to that game, so search
+        // moves to file names; the Profile gallery still searches albums.
+        if (query && !scope && !group.gameName.toLowerCase().includes(query)) return false;
         return true;
       })
       .map((group) => {
         const media = group.screenshots.filter((file) => {
+          if (query && scope && !fileName(file.path).toLowerCase().includes(query)) return false;
           if (favoritesOnly && !favorites.has(file.path)) return false;
           if (mediaKind === "images" && isVideoPath(file.path)) return false;
           if (mediaKind === "videos" && !isVideoPath(file.path)) return false;
@@ -417,6 +508,7 @@ export function useGallery(
     cutoff,
     libraryByAppId,
     libraryByName,
+    scope,
   ]);
 
   const selectedAlbum = useMemo(

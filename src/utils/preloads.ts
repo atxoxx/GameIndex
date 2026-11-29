@@ -128,6 +128,7 @@ const GAME_TAB_IMPORTERS: Readonly<Record<string, () => Promise<unknown>>> = {
   notes: () => import("../components/game/notes/NotesTab"),
   dlc: () => import("../components/game/dlc/DlcTab"),
   activity: () => import("../components/game/GameActivityTab"),
+  gallery: () => import("../components/game/gallery/GameGalleryTab"),
   mods: () => import("../components/mods/ModsTab"),
   saves: () => import("../components/game/SaveBackupTab"),
 };

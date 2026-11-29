@@ -24,6 +24,7 @@ const UI_SCALE_OPTIONS: { value: UiScale; labelKey: string }[] = [
 const TAB_DETAIL_KEYS: ReadonlySet<DetailSectionKey> = new Set([
   "reviews",
   "activity",
+  "gallery",
   "notes",
   "achievements",
   "mods",

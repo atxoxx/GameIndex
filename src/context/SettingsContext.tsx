@@ -255,7 +255,8 @@ export type DetailSectionKey =
   | "news"
   | "steamFeatures"
   | "dlc"
-  | "map";
+  | "map"
+  | "gallery";
 
 export type DetailSectionVisibility = Record<DetailSectionKey, boolean>;
 
@@ -859,6 +860,7 @@ const DEFAULT_DETAIL_SECTION_VISIBILITY: DetailSectionVisibility = {
   steamFeatures: true,
   dlc: true,
   map: true,
+  gallery: true,
 };
 
 /** Detect initial platform from user agent before Tauri bridge resolves. */

@@ -70,6 +70,11 @@ import { readPersistedLookupFound } from "../components/game/mapLookupStorage";
 import { GameTabSkeleton } from "../components/game/tabs";
 import { useGameNotes } from "../hooks/useGameNotes";
 import { useGameMaps } from "../hooks/useGameMaps";
+import { useGallery } from "./community/gallery/useGallery";
+import {
+  hasSeenGameGallery,
+  markGameGallerySeen,
+} from "../components/game/gallery/gameGallerySession";
 import "../styles/game-page.css";
 import "../styles/game-tabs.css";
 
@@ -89,6 +94,7 @@ import {
   IconDlc,
   IconSave,
   IconMap,
+  IconImage,
 } from "../components/game/icons";
 
 /**
@@ -112,6 +118,12 @@ const GameActivityTab = lazy(() =>
 // (together ~200 KB of route-specific CSS); neither paints on the overview.
 const ModsTab = lazy(() => import("../components/mods/ModsTab"));
 const SaveBackupTab = lazy(() => import("../components/game/SaveBackupTab"));
+const GameGalleryTab = lazy(() =>
+  import("../components/game/gallery/GameGalleryTab").then((module) => ({
+    default: module.GameGalleryTab,
+  })),
+);
+
 // The per-game editor (154 KB: metadata, compatibility, artwork, launch
 // rules) opens only from Edit actions, so it must not ride along with the
 // detail page the user just clicked.
@@ -132,7 +144,8 @@ type GamePageTab =
   | "weblinks"
   | "news"
   | "dlc"
-  | "map";
+  | "map"
+  | "gallery";
 
 const VALID_TABS = new Set<GamePageTab>([
   "overview",
@@ -146,6 +159,7 @@ const VALID_TABS = new Set<GamePageTab>([
   "news",
   "dlc",
   "map",
+  "gallery",
 ]);
 
 /**
@@ -159,6 +173,8 @@ const EDIT_TAB_FOR_TOP_BAR: Partial<Record<DetailTopBarKey, EditGameTab>> = {
   editLaunch: "launch",
   editCompatibility: "compatibility",
 };
+
+const ignoreGalleryCount = () => {};
 
 function GameNotFound() {
   const navigate = useNavigate();
@@ -262,6 +278,40 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const urlTab = searchParams.get("tab") as GamePageTab | null;
   const activeTab: GamePageTab = urlTab && VALID_TABS.has(urlTab) ? urlTab : "overview";
 
+  // Game-scoped capture gallery. The controller hydrates from the shared
+  // gallery cache, then refreshes detected folders in the background and
+  // merges the clip registry. Its count decides whether the tab exists.
+  const galleryGames = useMemo(() => [game], [game]);
+  const galleryScope = useMemo(
+    () => ({
+      gameId: game.id,
+      gameName: game.name,
+      displayName: gameDisplayName(game),
+      steamAppId: heroSteamAppId ?? game.steamAppId ?? null,
+    }),
+    [game, heroSteamAppId],
+  );
+  const gallery = useGallery(galleryGames, "all", ignoreGalleryCount, {
+    scope: galleryScope,
+    refreshCustomFolders: false,
+    probeDelayMs: 2_000,
+    persistDetection: false,
+  });
+  const [gallerySeen, setGallerySeen] = useState(() =>
+    hasSeenGameGallery(game.id),
+  );
+
+  useEffect(() => {
+    setGallerySeen(hasSeenGameGallery(game.id));
+  }, [game.id]);
+
+  useEffect(() => {
+    if (gallery.totalCaptures > 0 && !gallerySeen) {
+      markGameGallerySeen(game.id);
+      setGallerySeen(true);
+    }
+  }, [game.id, gallery.totalCaptures, gallerySeen]);
+
   // A tab is reachable unless it's a simple-UI-only exclusion or the user
   // disabled that detail section in Settings → Appearance.
   const isTabVisible = useCallback(
@@ -272,9 +322,22 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       if (tab === "dlc") return !!heroSteamAppId && detailSectionVisible.dlc;
       if (isSimpleUi && (tab === "weblinks" || tab === "news")) return false;
       if (tab === "saves") return savesEnabled && detailSectionVisible.saves;
+      if (tab === "gallery") {
+        return (
+          detailSectionVisible.gallery !== false &&
+          (gallery.totalCaptures > 0 || gallerySeen)
+        );
+      }
       return detailSectionVisible[tab as DetailSectionKey];
     },
-    [isSimpleUi, detailSectionVisible, savesEnabled, heroSteamAppId],
+    [
+      isSimpleUi,
+      detailSectionVisible,
+      savesEnabled,
+      heroSteamAppId,
+      gallery.totalCaptures,
+      gallerySeen,
+    ],
   );
 
   const effectiveTab: GamePageTab =
@@ -430,6 +493,12 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         count: sessionCount > 0 ? sessionCount : null,
       },
       {
+        id: "gallery" as const,
+        label: t("game.tab.gallery"),
+        icon: IconImage,
+        count: gallery.totalCaptures > 0 ? gallery.totalCaptures : null,
+      },
+      {
         id: "notes" as const,
         label: t("notes.title"),
         icon: IconFileText,
@@ -484,6 +553,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     gameTabOrder,
     mapAvailable,
     mapStatusKnown,
+    gallery.totalCaptures,
   ]);
 
   // The top bar renders straight from the persisted order/visibility. Items the
@@ -658,6 +728,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               "releases",
               "reviews",
               "activity",
+              "gallery",
               "notes",
               "achievements",
               "mods",
@@ -857,6 +928,12 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       {effectiveTab === "activity" && (
         <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={220} />}>
           <GameActivityTab game={game} />
+        </AsyncSurface>
+      )}
+
+      {effectiveTab === "gallery" && (
+        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={180} />}>
+          <GameGalleryTab game={game} gallery={gallery} />
         </AsyncSurface>
       )}
 

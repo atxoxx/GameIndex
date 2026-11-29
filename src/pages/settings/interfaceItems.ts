@@ -156,6 +156,7 @@ export function buildDetailSectionItems(
     "releases",
     "reviews",
     "activity",
+    "gallery",
     "notes",
     "achievements",
     "mods",
