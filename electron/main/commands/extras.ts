@@ -105,6 +105,7 @@ export const extrasCommands: Record<string, CommandHandler> = {
       savePath: args.savePath,
       autoExtract: args.autoExtract,
       sourceName: args.sourceName,
+      contentFilter: args.contentFilter,
     }, ctx.window),
 
   // ── Overlay current-game probe ───────────────────────────────────────

@@ -4,6 +4,10 @@ import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  WEBVIEW_CONSENT_SCRIPT,
+  WEBVIEW_CONTENT_FILTER_SCRIPT,
+} from "../../surfaces/webviewScripts";
 
 const h = vi.hoisted(() => ({
   windows: [] as unknown[],
@@ -37,7 +41,9 @@ vi.mock("electron", async () => {
     canGoForward = vi.fn(() => false);
     isLoading = vi.fn(() => this.loading);
     getTitle = vi.fn(() => this.title);
+    isDestroyed = vi.fn(() => false);
     downloadURL = vi.fn();
+    executeJavaScript = vi.fn(async () => undefined);
     loadURL = vi.fn(async (url: string) => {
       this.loading = true;
       this.emit("did-start-loading");
@@ -127,6 +133,7 @@ type FakeWindow = BrowserWindow & EventEmitter & {
     windowOpenHandler: ((details: { url: string }) => { action: string }) | null;
     downloadURL: ReturnType<typeof vi.fn>;
     loadURL: ReturnType<typeof vi.fn>;
+    executeJavaScript: ReturnType<typeof vi.fn>;
   };
   isDestroyed: ReturnType<typeof vi.fn>;
   isMinimized: ReturnType<typeof vi.fn>;
@@ -204,7 +211,7 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
   }
 }
 
-async function open(url = "https://example.com/download") {
+async function open(url = "https://example.com/download", contentFilter?: boolean) {
   return openDownloadResolver({
     url,
     gameName: "Test Game",
@@ -212,6 +219,7 @@ async function open(url = "https://example.com/download") {
     savePath: h.downloadsDir,
     autoExtract: false,
     sourceName: "GameIndex Browser",
+    contentFilter,
   }, h.ownerWindow as BrowserWindow);
 }
 
@@ -290,6 +298,30 @@ describe("GameIndex Browser capture", () => {
     expect(window.show.mock.invocationCallOrder[0]).toBeLessThan(
       window.loadURL.mock.invocationCallOrder[0],
     );
+  });
+
+  it("runs the cosmetic ad and consent filter on every page load", async () => {
+    await open();
+    const contents = latestWindow().webContents;
+
+    contents.emit("dom-ready");
+    contents.emit("did-finish-load");
+
+    const scripts = contents.executeJavaScript.mock.calls.map((call) => call[0]);
+    expect(scripts.filter((script) => script === WEBVIEW_CONSENT_SCRIPT)).toHaveLength(2);
+    expect(
+      scripts.filter((script) => script === WEBVIEW_CONTENT_FILTER_SCRIPT),
+    ).toHaveLength(2);
+  });
+
+  it("leaves the browser unfiltered when the setting is off", async () => {
+    await open("https://example.com/download", false);
+    const contents = latestWindow().webContents;
+
+    contents.emit("dom-ready");
+    contents.emit("did-finish-load");
+
+    expect(contents.executeJavaScript).not.toHaveBeenCalled();
   });
 
   it("keeps the browser alive when a challenge redirect aborts the initial load", async () => {

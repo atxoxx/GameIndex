@@ -28,6 +28,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useDownloadActions, useDownloadLive, useDownloadSettings } from "../../context/DownloadContext";
+import { useWebviewContentFilterEnabled } from "../../context/SettingsContext";
 import { searchDownloadsStream } from "../../context/SourceContext";
 import "../../styles/download-modal.css";
 import { useGames } from "../../context/GameContext";
@@ -159,6 +160,7 @@ export default function DownloadModal({
   } = useDownloadActions();
   const { activeDownloads, completedDownloads } = useDownloadLive();
   const { defaultDownloadPath, debridProvider, debridApiKey } = useDownloadSettings();
+  const webviewContentFilter = useWebviewContentFilterEnabled();
   const { games } = useGames();
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -941,6 +943,7 @@ export default function DownloadModal({
             savePath: savePath ?? null,
             autoExtract,
             sourceName: selectedMatch?.sourceName || "Browser Resolver",
+            contentFilter: webviewContentFilter,
           },
         );
 
@@ -970,6 +973,7 @@ export default function DownloadModal({
       autoExtract,
       showToast,
       t,
+      webviewContentFilter,
     ],
   );
 

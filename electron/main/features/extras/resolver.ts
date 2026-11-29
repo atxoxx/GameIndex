@@ -19,6 +19,10 @@ import {
 import { emit, emitTo, setWindowLabel } from "../../ipc";
 import { resolverPreloadPath } from "../../surfaces/renderer";
 import { configureChallengeSession } from "../../surfaces/authWindow";
+import {
+  WEBVIEW_CONSENT_SCRIPT,
+  WEBVIEW_CONTENT_FILTER_SCRIPT,
+} from "../../surfaces/webviewScripts";
 import { getDownloadManager } from "../downloads/manager";
 import {
   DEFAULT_MAX_CAPTURES,
@@ -60,6 +64,8 @@ interface ResolverOptions {
   savePath: string | null;
   autoExtract: boolean;
   sourceName: string;
+  /** Run the cosmetic ad / cookie-banner filter on every page of this browser. */
+  contentFilter: boolean;
 }
 
 interface ResolverSession {
@@ -508,8 +514,28 @@ async function chooseSavePath(session: ResolverSession, requested?: string): Pro
   return session.savePath;
 }
 
-function installContextMenu(session: ResolverSession): void {
-  session.window.webContents.on("context-menu", (event, params) => {
+/**
+ * Run the same cosmetic ad / cookie-consent sweep the preview webviews use.
+ * The resolver window shares the app's vendored scripts, but its capture flow
+ * still needs every request to reach the page: this only hides slots and
+ * dismisses banners, it never cancels network traffic.
+ */
+function installCosmeticFilter(window: BrowserWindow): void {
+  const contents = window.webContents;
+  const run = () => {
+    if (contents.isDestroyed()) return;
+    contents.executeJavaScript(WEBVIEW_CONSENT_SCRIPT, true).catch(() => {
+      /* navigation raced the injection */
+    });
+    contents.executeJavaScript(WEBVIEW_CONTENT_FILTER_SCRIPT, true).catch(() => {
+      /* navigation raced the injection */
+    });
+  };
+  contents.on("dom-ready", run);
+  contents.on("did-finish-load", run);
+}
+
+function installContextMenu(session: ResolverSession): void {  session.window.webContents.on("context-menu", (event, params) => {
     if (!params.linkURL || !isCapturableUrl(params.linkURL)) return;
     event.preventDefault();
     const template = [
@@ -550,6 +576,7 @@ export async function openDownloadResolver(args: {
   savePath: unknown;
   autoExtract: unknown;
   sourceName: unknown;
+  contentFilter?: unknown;
 }, ownerWindow: BrowserWindow | null = null): Promise<ResolverSessionStarted> {
   const url = typeof args.url === "string" ? args.url.trim() : "";
   if (!url) throw new Error("A URL is required to open the browser.");
@@ -585,6 +612,9 @@ export async function openDownloadResolver(args: {
       typeof args.sourceName === "string" && args.sourceName.trim()
         ? args.sourceName.trim()
         : "GameIndex Browser",
+    // Absent flag (older callers) keeps the filter on, like the preview
+    // webviews. The renderer passes the current Settings toggle explicitly.
+    contentFilter: args.contentFilter === undefined ? true : args.contentFilter === true,
   };
   const sessionId = newId("resolver");
   const tempDir = path.join(app.getPath("temp"), "gameindex-resolver", sessionId);
@@ -646,6 +676,7 @@ export async function openDownloadResolver(args: {
 
   window.webContents.setUserAgent(userAgent);
   installContextMenu(session);
+  if (options.contentFilter) installCosmeticFilter(window);
   window.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^magnet:/i.test(target)) {
       const capture = registerLink(session, target);
