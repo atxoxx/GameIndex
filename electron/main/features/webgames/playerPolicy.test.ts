@@ -3,6 +3,7 @@ import {
   isTopLevelPopupAllowed,
   isTopLevelWebGameSource,
   shouldHandOffToBrowser,
+  supportsWebGameCreator,
   webGamePlayerKey,
 } from "./playerPolicy";
 
@@ -13,6 +14,11 @@ describe("web-game player policy", () => {
     expect(webGamePlayerKey("spawn", "abc")).toBe("spawn");
     expect(webGamePlayerKey("spawn", "other")).toBe("spawn");
     expect(webGamePlayerKey("gx", "abc")).toBe("gx:abc");
+  });
+
+  it("only exposes the hosted creator for portals that have one", () => {
+    expect(supportsWebGameCreator("spawn")).toBe(true);
+    expect(supportsWebGameCreator("gx")).toBe(false);
   });
 
   it("hands a 403 document to the system browser", () => {

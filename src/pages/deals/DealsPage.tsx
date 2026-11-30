@@ -39,6 +39,7 @@ import ItchGameDetailModal from "../../components/deals/ItchGameDetailModal";
 import WebGameDetailModal from "../../components/deals/WebGameDetailModal";
 import WebGamesPanel from "../../components/deals/WebGamesPanel";
 import WebGamesCategoryPills from "../../components/deals/WebGamesCategoryPills";
+import WebGamesCreateButton from "../../components/deals/WebGamesCreateButton";
 import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
 import WebGamesSourceHealth from "../../components/deals/WebGamesSourceHealth";
 import { WEBGAMES_FACETS } from "./webgamesConstants";
@@ -633,13 +634,16 @@ export default function DealsPage() {
             <>
               <WebGamesSourceTabs value={webSource} onChange={setWebSource} />
               {webSource !== "itch" && (
-                <WebGamesSourceHealth
-                  onRetry={controller.reloadWebPortal}
-                  onRefreshAll={controller.refreshAllWebPortals}
-                  retryable={
-                    webSource === "all" ? WEB_GAME_SOURCES : [webSource as WebGameSource]
-                  }
-                />
+                <div className="webgames-source-tools">
+                  <WebGamesSourceHealth
+                    onRetry={controller.reloadWebPortal}
+                    onRefreshAll={controller.refreshAllWebPortals}
+                    retryable={
+                      webSource === "all" ? WEB_GAME_SOURCES : [webSource as WebGameSource]
+                    }
+                  />
+                  {webSource === "spawn" && <WebGamesCreateButton source="spawn" />}
+                </div>
               )}
               {webSource === "itch" ? (
                 <ItchPanel

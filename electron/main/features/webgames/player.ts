@@ -31,10 +31,12 @@ import {
   isTopLevelPopupAllowed,
   isTopLevelWebGameSource,
   shouldHandOffToBrowser,
+  supportsWebGameCreator,
   webGamePlayerKey,
 } from "./playerPolicy";
 
 const players = new Map<string, BrowserWindow>();
+const creators = new Map<WebGameSource, BrowserWindow>();
 const volumes = new Map<WebGameSource, number>();
 /** The game currently loaded in each top-level (one-window-per-source) player. */
 const topLevelGames = new Map<WebGameSource, string>();
@@ -42,6 +44,7 @@ const topLevelGames = new Map<WebGameSource, string>();
 const blockers = new Map<string, number>();
 const DEFAULT_VOLUME = 0.7;
 const SHELL_FILE = "gi-webgame-player-v1.html";
+const CREATOR_URL = "https://www.spawn.co/create";
 
 const BOUNDS_FILE = "webgame-player-windows.json";
 const DEFAULT_WIDTH = 1280;
@@ -154,24 +157,24 @@ function visibleBounds(saved: WindowBounds): WindowBounds {
   };
 }
 
-function initialBounds(source: WebGameSource): {
+function initialBounds(key: string): {
   width: number;
   height: number;
   x?: number;
   y?: number;
 } {
-  const saved = loadSavedBounds()[source];
+  const saved = loadSavedBounds()[key];
   if (!saved) return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
   return visibleBounds(saved);
 }
 
-/** Remember bounds per source; a destroyed window is simply skipped. */
-function rememberBounds(source: WebGameSource, window: BrowserWindow): void {
+/** Remember bounds per key; a destroyed window is simply skipped. */
+function rememberBounds(key: string, window: BrowserWindow): void {
   const save = () => {
     if (window.isDestroyed()) return;
     const rect = readBounds(window.getNormalBounds());
     if (!rect) return;
-    loadSavedBounds()[source] = rect;
+    loadSavedBounds()[key] = rect;
     scheduleBoundsWrite();
   };
   window.on("resize", save);
@@ -218,6 +221,38 @@ export interface WebGamePlayerRequest {
   title: string;
   playUrl: string;
   pageUrl: string;
+}
+
+/**
+ * Popups: a browser-like top-level surface keeps portal/auth flows in the same
+ * persistent session; framed players and unknown destinations go external.
+ */
+function installPopupPolicy(
+  window: BrowserWindow,
+  source: WebGameSource,
+  inSession: boolean,
+): void {
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (inSession && isTopLevelPopupAllowed(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          parent: window,
+          autoHideMenuBar: true,
+          webPreferences: {
+            partition: `persist:webgames-${source}`,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            webviewTag: false,
+            spellcheck: false,
+          },
+        },
+      };
+    }
+    if (/^https?:/i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
 }
 
 export function openWebGamePlayer(request: WebGamePlayerRequest): null {
@@ -279,30 +314,7 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
 
   window.removeMenu();
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    // A top-level player is a browser-like surface for its portal; auth and
-    // portal popups keep the same persistent session so a login can complete
-    // and hand control back. Everything else still goes to the system browser.
-    if (topLevel && isTopLevelPopupAllowed(url)) {
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          parent: window,
-          autoHideMenuBar: true,
-          webPreferences: {
-            partition: `persist:webgames-${source}`,
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true,
-            webviewTag: false,
-            spellcheck: false,
-          },
-        },
-      };
-    }
-    if (/^https?:/i.test(url)) void shell.openExternal(url);
-    return { action: "deny" };
-  });
+  installPopupPolicy(window, source, topLevel);
 
   rememberBounds(source, window);
   keepAwake(gameKey);
@@ -395,9 +407,74 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
   return null;
 }
 
+/**
+ * Dedicated, reusable builder window for portals with a hosted creation mode.
+ * It shares the portal's player session, so signing in here also signs in for
+ * play, but never replaces a running game window.
+ */
+export function openWebGameCreator(source: WebGameSource): null {
+  if (!supportsWebGameCreator(source)) {
+    throw new Error(`This portal has no creator: ${source}`);
+  }
+
+  const existing = creators.get(source);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return null;
+  }
+
+  const boundsKey = `${source}:creator`;
+  const bounds = initialBounds(boundsKey);
+  const owner = getWindowByLabel("main");
+  const window = new BrowserWindow({
+    width: bounds.width,
+    height: bounds.height,
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    title: "Spawn — Create a game",
+    backgroundColor: "black",
+    autoHideMenuBar: true,
+    show: false,
+    parent: owner && !owner.isDestroyed() ? owner : undefined,
+    webPreferences: {
+      partition: `persist:webgames-${source}`,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+
+  window.removeMenu();
+  installPopupPolicy(window, source, true);
+
+  // The builder is a normal top-level site; only non-web schemes are blocked.
+  window.webContents.on("will-navigate", (event, url) => {
+    if (!/^https?:\/\//i.test(url) && !/^about:blank/i.test(url)) {
+      event.preventDefault();
+    }
+  });
+
+  rememberBounds(boundsKey, window);
+  window.once("ready-to-show", () => window.show());
+  window.on("closed", () => {
+    if (creators.get(source) === window) creators.delete(source);
+  });
+  creators.set(source, window);
+
+  void window.loadURL(CREATOR_URL).catch((error: unknown) => {
+    console.error(`[webgames] failed to open ${source} creator:`, error);
+  });
+
+  return null;
+}
+
 /** Guest window: no popups inside the app, only the system browser. */
-function guardGuest(contents: WebContents): void {
-  contents.setWindowOpenHandler(({ url }) => {
+function guardGuest(contents: WebContents): void {  contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });

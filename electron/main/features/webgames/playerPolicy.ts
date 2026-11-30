@@ -11,6 +11,13 @@ export function isTopLevelWebGameSource(source: WebGameSource): boolean {
   return TOP_LEVEL_SOURCES.has(source);
 }
 
+/** Portals with a hosted creation/studio page that the app can open. */
+export const CREATOR_SOURCES: ReadonlySet<WebGameSource> = new Set(["spawn"]);
+
+export function supportsWebGameCreator(source: WebGameSource): boolean {
+  return CREATOR_SOURCES.has(source);
+}
+
 /**
  * Top-level players keep one window per source and navigate it to the next
  * game; the framed players keep one window per source+game.

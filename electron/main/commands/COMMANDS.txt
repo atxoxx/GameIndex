@@ -328,6 +328,7 @@ open_folder
 open_game_detail_window
 open_launch_splash
 open_prefix_directory
+open_webgame_creator
 open_webgame_player
 overlay_capabilities
 overlay_capture_screenshot
@@ -354,6 +355,7 @@ overlay_set_collapsed
 overlay_set_corner
 overlay_set_hotkey
 overlay_set_interactive
+overlay_set_opacity
 overlay_set_window_effect
 overlay_show
 overlay_start_live_metrics

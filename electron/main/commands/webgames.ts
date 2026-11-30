@@ -13,6 +13,7 @@ import {
 import { cacheWebGameCover } from "../features/webgames/covers";
 import {
   closeWebGamePlayer,
+  openWebGameCreator,
   openWebGamePlayer,
   setWebGameVolume,
 } from "../features/webgames/player";
@@ -46,6 +47,12 @@ export const webGameCommands: Record<string, CommandHandler> = {
   },
 
   close_webgame_player: (args) => closeWebGamePlayer(args.source, args.gameId),
+
+  open_webgame_creator: (args) => {
+    const source = text(args.source) as WebGameSource;
+    if (!source) throw new Error("A web-game source is required.");
+    return openWebGameCreator(source);
+  },
 
   webgame_player_volume: (args) => setWebGameVolume(args.source, args.volume),
 

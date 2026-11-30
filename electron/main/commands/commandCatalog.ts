@@ -588,6 +588,7 @@ export const COMMAND_CATALOG = [
   "resolve_webgame_play",
   "open_webgame_player",
   "close_webgame_player",
+  "open_webgame_creator",
   "webgame_player_volume",
 ] as const;
 
