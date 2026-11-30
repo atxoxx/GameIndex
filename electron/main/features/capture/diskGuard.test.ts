@@ -18,8 +18,10 @@ describe("disk guard", () => {
       const free = freeBytesAt(dir);
       expect(free === null || free > 0).toBe(true);
       const room = hasRoomForRecording(dir);
-      expect(room.free).toBe(free);
-      expect(room.ok).toBe(free === null || free >= MIN_FREE_BYTES);
+      // The two reads can straddle a write by another process, so compare the
+      // derived verdict with the same read instead of the earlier snapshot.
+      expect(room.free === null || room.free > 0).toBe(true);
+      expect(room.ok).toBe(room.free === null || room.free >= MIN_FREE_BYTES);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
