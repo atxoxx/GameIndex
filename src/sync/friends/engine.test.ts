@@ -411,6 +411,68 @@ describe("FriendsSyncEngine", () => {
     );
   });
 
+  it("yields between peers so one snapshot fan-out cannot block the task", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    state.accepted.add(carolPub);
+    state.accepted.add(davePub);
+    const relay = new FakeRelay();
+    // Every slice exceeds PUBLISH_SLICE_MS, so one peer is processed per task.
+    let clock = Date.now();
+    const engine = new FriendsSyncEngine({
+      relay,
+      adapter,
+      now: () => (clock += 20),
+      random: () => 0,
+    });
+
+    engine.start();
+    await settle();
+
+    // The first slice built and published exactly one peer, then yielded.
+    expect(relay.stateEvents()).toHaveLength(1);
+
+    await advance(0);
+    expect(relay.stateEvents()).toHaveLength(2);
+
+    await advance(0);
+    expect(relay.stateEvents()).toHaveLength(3);
+    expect(relay.recipients(relay.stateEvents())).toEqual(
+      [bobPub, carolPub, davePub].sort()
+    );
+  });
+
+  it("slices the presence heartbeat fan-out across tasks", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    state.accepted.add(carolPub);
+    state.accepted.add(davePub);
+    const relay = new FakeRelay();
+    let clock = Date.now();
+    const engine = new FriendsSyncEngine({
+      relay,
+      adapter,
+      now: () => (clock += 20),
+      random: () => 0,
+    });
+
+    engine.start();
+    // Drive the initial sync (snapshots + presence) to completion.
+    for (let i = 0; i < 20; i += 1) await advance(0);
+    expect(relay.presenceEvents()).toHaveLength(3);
+
+    relay.published.length = 0;
+    engine.publishPresence();
+    await settle();
+    expect(relay.presenceEvents()).toHaveLength(1);
+
+    await advance(0);
+    expect(relay.presenceEvents()).toHaveLength(2);
+
+    await advance(0);
+    expect(relay.presenceEvents()).toHaveLength(3);
+  });
+
   it("rebuilds live peer coverage immediately after accepting a friend", async () => {
     const { adapter } = createFakeAdapter();
     const relay = new FakeRelay();
@@ -550,6 +612,31 @@ describe("FriendsSyncEngine", () => {
         (entry) => entry.relays.length === 1 && entry.relays[0] === RELAY_TWO
       )
     ).toBe(true);
+  });
+
+  it("drains an inbound burst in bounded slices instead of one long task", async () => {
+    const { adapter, state } = createFakeAdapter();
+    state.accepted.add(bobPub);
+    const relay = new FakeRelay();
+    const engine = startEngine(adapter, relay);
+
+    engine.start();
+    await settle();
+    state.presence.length = 0;
+
+    // A relay backlog delivered in one task: ten presence events.
+    for (let i = 0; i < 10; i += 1) {
+      relay.emit(presenceEvent(bobPriv, bobPub, alicePub, { [alicePub]: i }));
+    }
+
+    await settle();
+    expect(state.presence).toHaveLength(4);
+
+    await advance(0);
+    expect(state.presence).toHaveLength(8);
+
+    await advance(0);
+    expect(state.presence).toHaveLength(10);
   });
 
   it("ignores a duplicate event id and a stale revision", async () => {

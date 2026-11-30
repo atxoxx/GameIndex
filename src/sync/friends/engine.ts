@@ -13,6 +13,7 @@
 import type { Filter } from "nostr-tools/filter";
 import type { NostrEvent } from "nostr-tools/pure";
 
+import { yieldToEventLoop } from "../../utils/yieldToEventLoop";
 import {
   FRIENDS_SYNC_VERSION,
   buildChatEvent,
@@ -53,6 +54,19 @@ function isDocumentHidden(): boolean {
 const PUBLISH_DEBOUNCE_MS = 1500;
 /** Never publish two snapshots closer together than this. */
 const MIN_PUBLISH_GAP_MS = 5000;
+/**
+ * Building a per-peer event is secp256k1 ECDH + Schnorr signing + NIP-44
+ * encryption. The whole fan-out must never run in one task, so publish loops
+ * yield once a slice has spent this long (a single peer can exceed it).
+ */
+const PUBLISH_SLICE_MS = 12;
+/**
+ * Inbound events verify signatures and decrypt NIP-44 payloads. A burst (chat
+ * catch-up, a relay backlog) is drained in bounded slices so input and paint
+ * interleave instead of waiting for the whole batch.
+ */
+const INBOUND_SLICE_EVENTS = 4;
+const INBOUND_SLICE_MS = 8;
 /** Per-peer retry schedule after every relay refused the event. */
 const RETRY_DELAYS_MS = [2000, 8000, 30000];
 const PRESENCE_HEARTBEAT_MS = 60_000;
@@ -379,6 +393,10 @@ export class FriendsSyncEngine {
   private subscriptionPeerKey: string | null = null;
   private unsubscribeLocal: Unsubscribe | null = null;
 
+  /** Inbound relay work waits here so a burst is drained in bounded slices. */
+  private readonly inboundQueue: NostrEvent[] = [];
+  private inboundDrainPromise: Promise<void> | null = null;
+
   /** Depth counter: local-change notifications while applying a remote
    *  snapshot must not bounce straight back out as a publish. */
   private applyingRemote = 0;
@@ -458,6 +476,7 @@ export class FriendsSyncEngine {
     });
     this.relayRepairJobs.clear();
     this.snapshotQueues.clear();
+    this.inboundQueue.length = 0;
 
     this.unsubscribeLocal?.();
     this.unsubscribeLocal = null;
@@ -602,9 +621,25 @@ export class FriendsSyncEngine {
   }
 
   publishPresence(peer?: string): void {
-    if (!this.started || this.stopping) return;
+    if (!this.started) return;
     const targets = peer ? [peer] : Array.from(this.accepted);
-    targets.forEach((target) => this.enqueuePresence(target));
+    void this.fanOutPresence(targets);
+  }
+
+  /**
+   * Presence is built (and signed) per peer. Slice the fan-out so a heartbeat
+   * with many friends cannot run every ECDH/signature in one task.
+   */
+  private async fanOutPresence(targets: string[]): Promise<void> {
+    let sliceStarted = this.now();
+    for (const target of targets) {
+      if (!this.started || this.stopping) return;
+      this.enqueuePresence(target);
+      if (this.now() - sliceStarted >= PUBLISH_SLICE_MS) {
+        await yieldToEventLoop();
+        sliceStarted = this.now();
+      }
+    }
   }
 
   sendChat(peer: string, envelope: ChatEnvelopeDraft): void {
@@ -806,12 +841,20 @@ export class FriendsSyncEngine {
     await this.fetchChat({ tally });
 
     const peers = Array.from(this.accepted);
-    await Promise.allSettled(
-      peers.flatMap((peer) => [
-        this.publishSnapshotNow(peer, tally),
-        this.publishPresenceNow(peer, tally),
-      ])
-    );
+    const pending: Array<Promise<void>> = [];
+    let sliceStarted = this.now();
+    for (const peer of peers) {
+      if (!this.started || this.stopping) break;
+      const snapshotJob = this.buildSnapshotJob(peer, true);
+      if (snapshotJob) pending.push(this.publishNow(snapshotJob, tally));
+      const presenceJob = this.buildPresenceJob(peer);
+      if (presenceJob) pending.push(this.publishNow(presenceJob, tally));
+      if (this.now() - sliceStarted >= PUBLISH_SLICE_MS) {
+        await yieldToEventLoop();
+        sliceStarted = this.now();
+      }
+    }
+    await Promise.allSettled(pending);
     this.flushPendingChat();
 
     return tally.result();
@@ -853,9 +896,11 @@ export class FriendsSyncEngine {
         };
         if (options.limit) filter.limit = options.limit;
         const result = await this.queryRelays(filter, options.tally);
-        result.events.forEach((event) => this.handleEvent(event));
+        result.events.forEach((event) => this.enqueueInbound(event));
       })
     );
+    // Ordering matters: initial sync publishes after these states are applied.
+    await this.flushInbound();
   }
 
   private async fetchChat(
@@ -871,7 +916,8 @@ export class FriendsSyncEngine {
       { kinds: [CHAT_WRAP_KIND], "#p": [myPubkey], since },
       options.tally
     );
-    result.events.forEach((event) => this.handleEvent(event));
+    result.events.forEach((event) => this.enqueueInbound(event));
+    await this.flushInbound();
   }
 
   private async pollInbox(): Promise<void> {
@@ -922,7 +968,7 @@ export class FriendsSyncEngine {
             onEvent: (event) => {
               this.resubscribeAttempts = 0;
               if (!streamTagsForMe(event, myPubkey)) return;
-              this.handleEvent(event);
+              this.enqueueInbound(event);
             },
             onRelayStatus: (relay, health) =>
               this.recordRelayHealth({
@@ -947,7 +993,7 @@ export class FriendsSyncEngine {
         {
           onEvent: (event) => {
             this.resubscribeAttempts = 0;
-            this.handleEvent(event);
+            this.enqueueInbound(event);
           },
           onRelayStatus: (relay, health) =>
             this.recordRelayHealth({
@@ -993,6 +1039,63 @@ export class FriendsSyncEngine {
   }
 
   // ── internals: inbound events ──────────────────────────────────────
+
+  /**
+   * Queue one relay event. Verification and NIP-44 decryption are expensive;
+   * a backlog must not be processed inside the WebSocket/catch-up task.
+   */
+  private enqueueInbound(event: NostrEvent): void {
+    this.inboundQueue.push(event);
+    this.enqueueInboundDrain();
+  }
+
+  /** Wait until the inbound queue (including its yields) is fully applied. */
+  private async flushInbound(): Promise<void> {
+    while (this.inboundQueue.length > 0 || this.inboundDrainPromise) {
+      if (!this.inboundDrainPromise && this.inboundQueue.length > 0) {
+        this.enqueueInboundDrain();
+      }
+      await this.inboundDrainPromise;
+    }
+  }
+
+  private enqueueInboundDrain(): void {
+    if (this.inboundDrainPromise) return;
+    // Defer the start by a microtask so everything delivered in this task
+    // batches into one slice instead of opening a drain per event.
+    this.inboundDrainPromise = Promise.resolve()
+      .then(() => this.drainInbound())
+      .finally(() => {
+        this.inboundDrainPromise = null;
+        // A microtask that enqueued while the drain was settling must not be
+        // stranded now that no drain owns the queue.
+        if (this.inboundQueue.length > 0) this.enqueueInboundDrain();
+      });
+  }
+
+  private async drainInbound(): Promise<void> {
+    let processed = 0;
+    let sliceStarted = this.now();
+    while (this.inboundQueue.length > 0) {
+      if (!this.started || this.stopping) {
+        this.inboundQueue.length = 0;
+        return;
+      }
+      const event = this.inboundQueue.shift();
+      if (!event) return;
+      this.handleEvent(event);
+      processed += 1;
+      if (this.inboundQueue.length === 0) return;
+      if (
+        processed >= INBOUND_SLICE_EVENTS ||
+        this.now() - sliceStarted >= INBOUND_SLICE_MS
+      ) {
+        await yieldToEventLoop();
+        processed = 0;
+        sliceStarted = this.now();
+      }
+    }
+  }
 
   private handleEvent(event: NostrEvent): void {
     try {
@@ -1176,8 +1279,14 @@ export class FriendsSyncEngine {
 
     const peers = Array.from(this.accepted);
     let published = false;
+    let sliceStarted = this.now();
     for (const peer of peers) {
+      if (!this.started || this.stopping) return;
       published = (await this.publishSnapshotTo(peer, false)) || published;
+      if (this.now() - sliceStarted >= PUBLISH_SLICE_MS) {
+        await yieldToEventLoop();
+        sliceStarted = this.now();
+      }
     }
     if (published) this.nextSnapshotAt = this.now() + MIN_PUBLISH_GAP_MS;
   }
@@ -1315,24 +1424,6 @@ export class FriendsSyncEngine {
       attempts: 0,
       timer: null,
     };
-  }
-
-  private async publishSnapshotNow(
-    peer: string,
-    tally: RelayTally
-  ): Promise<void> {
-    const job = this.buildSnapshotJob(peer, true);
-    if (!job) return;
-    await this.publishNow(job, tally);
-  }
-
-  private async publishPresenceNow(
-    peer: string,
-    tally: RelayTally
-  ): Promise<void> {
-    const job = this.buildPresenceJob(peer);
-    if (!job) return;
-    await this.publishNow(job, tally);
   }
 
   /**

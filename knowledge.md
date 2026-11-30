@@ -227,6 +227,12 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   `useDownloadActions` / `useActiveDownloadCount` instead of the merged
   `useDownloads()`. Timers that only feed UI use `useVisibleInterval` or
   `useDeferredVisibleInterval`.
+- **Nostr/friends crypto**: verifying relay events, NIP-44 decrypting them and
+  building a snapshot/presence event per friend are secp256k1-heavy and run on
+  the renderer main thread. `FriendsSyncEngine` drains inbound events in bounded
+  slices and yields (`src/utils/yieldToEventLoop.ts`) between publish slices, so
+  a library change or a relay backlog cannot freeze a page. Do not fan out
+  `buildStateEvent`/`buildPresenceEvent` or verify a catch-up batch in one task.
 - Memoised long-list rows may ignore callback identity only when the callbacks
   read mutable state through refs or use functional updates. State-reading
   handlers must be stabilised at the source, or included in the comparator.
