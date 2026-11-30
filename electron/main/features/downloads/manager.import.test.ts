@@ -156,10 +156,13 @@ function emittedRecords(): DownloadRecord[] {
     );
 }
 
-beforeEach(() => {
-  // `os.tmpdir()` can be the 8.3 short name on Windows runners while the app
-  // resolves the long form; canonicalise once so expectations and code agree.
-  h.tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gi-manager-import-")));
+beforeEach(async () => {
+  // `os.tmpdir()` can be the 8.3 short name on Windows runners while the
+  // manager resolves the long form (it uses `fs.promises.realpath`). Canonicalise
+  // with the same call so expectations and code see one shape.
+  h.tempDir = await fs.promises.realpath(
+    fs.mkdtempSync(path.join(os.tmpdir(), "gi-manager-import-")),
+  );
   h.stagingDir = path.join(h.tempDir, "gameindex-resolver");
   h.destinationDir = path.join(h.tempDir, "downloads");
   fs.mkdirSync(h.stagingDir, { recursive: true });
