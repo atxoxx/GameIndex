@@ -71,6 +71,87 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: generate release notes
+        id: notes
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP}/release-notes.md"
+          work="${RUNNER_TEMP}/release-note-sections"
+          rm -rf "$work"
+          mkdir -p "$work"
+
+          sections=("Features" "Fixes" "Performance" "Refactors" "Tests" "Documentation" "Build & CI" "Other")
+          for section in "${sections[@]}"; do
+            : > "$work/$section"
+          done
+
+          # Highest plain semver tag reachable from the release tag's parent.
+          previous="$(git tag --merged "${TAG}^" --sort=-version:refname --list 'v[0-9]*' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          if [ -n "$previous" ]; then
+            range="${previous}..${TAG}"
+          else
+            range="$TAG"
+          fi
+
+          count=0
+          while IFS=$'\t' read -r hash subject; do
+            [ -z "$hash" ] && continue
+            count=$((count + 1))
+            type=""
+            scope=""
+            text="$subject"
+            subject_re='^([a-zA-Z]+)(\(([^)]+)\))?!?:[[:space:]]*(.*)$'
+            if [[ "$subject" =~ $subject_re ]]; then
+              type="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+              scope="${BASH_REMATCH[3]}"
+              text="${BASH_REMATCH[4]}"
+            fi
+            case "$type" in
+              feat) group="Features" ;;
+              fix) group="Fixes" ;;
+              perf) group="Performance" ;;
+              refactor) group="Refactors" ;;
+              test) group="Tests" ;;
+              docs) group="Documentation" ;;
+              ci|build|chore) group="Build & CI" ;;
+              *) group="Other" ;;
+            esac
+            prefix=""
+            [ -n "$scope" ] && prefix="**${scope}:** "
+            short="${hash:0:8}"
+            printf -- '- %s%s ([%s](https://github.com/%s/commit/%s))\n' \
+              "$prefix" "$text" "$short" "$GITHUB_REPOSITORY" "$hash" >> "$work/$group"
+          done < <(git log --no-merges --pretty=format:'%H%x09%s' "$range")
+
+          {
+            printf 'Windows installer/portable and Linux AppImage/deb builds.\n\n'
+            printf '## What'\''s Changed\n'
+            if [ -n "$previous" ]; then
+              printf '%s commits since %s.\n\n' "$count" "$previous"
+            else
+              printf '%s commits in this release.\n\n' "$count"
+            fi
+            for section in "${sections[@]}"; do
+              if [ -s "$work/$section" ]; then
+                printf '### %s\n' "$section"
+                cat "$work/$section"
+                printf '\n'
+              fi
+            done
+            printf -- '---\n'
+            if [ -n "$previous" ]; then
+              printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+                "$GITHUB_REPOSITORY" "$previous" "$TAG"
+            fi
+          } > "$notes"
+
+          echo "path=$notes" >> "$GITHUB_OUTPUT"
+          echo "Generated $(wc -l < "$notes") lines from $count commits."
+
       - name: typecheck
         run: npm run typecheck
 
@@ -105,7 +186,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: "GameIndex v${{ steps.meta.outputs.version }}"
           draft: true
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             release/*.exe
             release/*.AppImage
