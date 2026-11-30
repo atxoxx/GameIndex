@@ -1,10 +1,12 @@
 import { Fragment } from "react";
 import type { CacheCheckStatus, DisplayMatch, IsDownloaded } from "./types";
 import { ResultRow } from "./ResultRow";
+import { EntrySourceBadge } from "./EntryBadges";
 import { EmptyState } from "./StepStates";
 import { useLanguage } from "../../context/LanguageContext";
 import type { ParsedQuery } from "./searchQuery";
 import type { SourceReliability } from "./reliability";
+import type { SourceMatchGroup } from "./sourceNavigation";
 
 export function ResultsPane({
   matches,
@@ -30,6 +32,9 @@ export function ResultsPane({
   onToggleWeak,
   cacheStatuses,
   onRetrySearch,
+  groups,
+  expandedGroups,
+  onToggleGroup,
 }: {
   matches: DisplayMatch[];
   selectedId: string | null;
@@ -61,6 +66,10 @@ export function ResultsPane({
   cacheStatuses?: Map<string, CacheCheckStatus>;
   /** Re-run the source search after a completed search returned nothing. */
   onRetrySearch?: () => void;
+  /** Grouped source cards. Omitted by callers that still want the flat list. */
+  groups?: SourceMatchGroup[];
+  expandedGroups?: Set<string>;
+  onToggleGroup?: (id: string) => void;
 }) {
   const { t } = useLanguage();
 
@@ -125,6 +134,28 @@ export function ResultsPane({
     );
   }
 
+  const renderRow = (match: DisplayMatch) => (
+    <ResultRow
+      key={match.id}
+      match={match}
+      selected={selectedId === (match.id ?? null)}
+      onSelect={onSelect}
+      isDownloaded={isDownloaded}
+      installedVersion={installedVersion}
+      highlightQuery={highlightQuery}
+      reliability={reliabilityFor(match.sourceName)}
+      recommended={match.id === recommendedId}
+      batchMode={batchMode}
+      batchChecked={batchSelected.has(match.id)}
+      onToggleBatch={onToggleBatch}
+      comparePinned={compareIds.has(match.id)}
+      onToggleCompare={onToggleCompare}
+      cacheStatus={cacheStatuses?.get(match.id)}
+    />
+  );
+
+  const grouped = Boolean(groups && groups.length > 0);
+
   return (
     <div className="dl-results-scrollable-list">
       {hiddenWeakCount > 0 && (
@@ -146,44 +177,74 @@ export function ResultsPane({
           </button>
         </div>
       )}
-      {matches.map((match, index) => {
-        const prev = index > 0 ? matches[index - 1] : undefined;
-        const startsPluginBlock =
-          match.provider === "plugin" && (!prev || prev.provider !== "plugin");
+      {grouped
+        ? groups!.map((group) => {
+            const multi = group.matches.length > 1;
+            const expanded = multi && (expandedGroups?.has(group.id) ?? false);
+            const representative =
+              group.matches.find((match) => match.id === selectedId) ??
+              group.matches[0];
+            if (!representative) return null;
+            const rows = multi && expanded ? group.matches : [representative];
 
-        return (
-          <Fragment key={match.id ?? `${match.sourceId}-${index}`}>
-            {startsPluginBlock && (
-              <div className="dl-group-divider">
-                <div className="dl-group-divider-line" />
-                <span className="dl-group-divider-label">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                  </svg>
-                  {t("downloadModal.pluginResults")}
-                </span>
-                <div className="dl-group-divider-line" />
-              </div>
-            )}
-            <ResultRow
-              match={match}
-              selected={selectedId === (match.id ?? null)}
-              onSelect={onSelect}
-              isDownloaded={isDownloaded}
-              installedVersion={installedVersion}
-              highlightQuery={highlightQuery}
-              reliability={reliabilityFor(match.sourceName)}
-              recommended={match.id === recommendedId}
-              batchMode={batchMode}
-              batchChecked={batchSelected.has(match.id)}
-              onToggleBatch={onToggleBatch}
-              comparePinned={compareIds.has(match.id)}
-              onToggleCompare={onToggleCompare}
-              cacheStatus={cacheStatuses?.get(match.id)}
-            />
-          </Fragment>
-        );
-      })}
+            return (
+              <section className="dl-source-group" key={group.id}>
+                {multi && (
+                  <button
+                    type="button"
+                    className="dl-source-group-header"
+                    aria-expanded={expanded}
+                    onClick={() => onToggleGroup?.(group.id)}
+                  >
+                    <EntrySourceBadge
+                      name={group.label}
+                      isPlugin={group.provider === "plugin"}
+                      pluginTitle={t("downloadModal.pluginBadgeTitle")}
+                    />
+                    <span className="dl-source-group-count">
+                      {t("downloadModal.versionCount", { count: group.matches.length })}
+                    </span>
+                    <svg
+                      className={`dl-source-group-chevron${expanded ? " open" : ""}`}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+                )}
+                <div className="dl-source-group-rows">{rows.map(renderRow)}</div>
+              </section>
+            );
+          })
+        : matches.map((match, index) => {
+            const prev = index > 0 ? matches[index - 1] : undefined;
+            const startsPluginBlock =
+              match.provider === "plugin" && (!prev || prev.provider !== "plugin");
+
+            return (
+              <Fragment key={match.id ?? `${match.sourceId}-${index}`}>
+                {startsPluginBlock && (
+                  <div className="dl-group-divider">
+                    <div className="dl-group-divider-line" />
+                    <span className="dl-group-divider-label">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                      </svg>
+                      {t("downloadModal.pluginResults")}
+                    </span>
+                    <div className="dl-group-divider-line" />
+                  </div>
+                )}
+                {renderRow(match)}
+              </Fragment>
+            );
+          })}
 
       {showWeakMatches && weakCount > 0 && (
         <button

@@ -63,7 +63,10 @@ export function stableMatchId(
   match: Pick<
     DownloadSearchResult,
     "provider" | "sourceId" | "sourceName" | "title" | "infohash" | "uris" | "fileSize" | "uploadDate"
-  >,
+  > &
+    Partial<
+      Pick<DownloadSearchResult, "version" | "region" | "releaseGroup">
+    >,
 ): string {
   const identity = [
     match.provider ?? "source",
@@ -74,6 +77,9 @@ export function stableMatchId(
     (match.uris ?? [])[0] ?? "",
     match.fileSize ?? "",
     match.uploadDate ?? "",
+    match.version?.trim().toLowerCase() ?? "",
+    match.region?.trim().toLowerCase() ?? "",
+    match.releaseGroup?.trim().toLowerCase() ?? "",
   ].join("\u0000");
   return `m-${hashKey(identity)}`;
 }
@@ -98,10 +104,19 @@ export function mergeDuplicateResults(
   for (const result of results) {
     const infohash = result.infohash?.trim().toLowerCase() ?? "";
     const title = normalizeTitleKey(result.title);
+    // Version/region/release group identify a distinct release even when the
+    // displayed title is identical; without them the version picker would
+    // have nothing left to list for plugin rows.
+    const releaseKey = [
+      result.version?.trim().toLowerCase() ?? "",
+      result.region?.trim().toLowerCase() ?? "",
+      result.releaseGroup?.trim().toLowerCase() ?? "",
+    ].join("\u0000");
     // A one-word normalised title ("Tetris") is too collision-prone —
     // only multi-word titles participate in the title-key merge.
     const key =
-      infohash || (title.split(/\s+/).length >= 2 ? `t:${title}` : "");
+      infohash ||
+      (title.split(/\s+/).length >= 2 ? `t:${title}\u0000${releaseKey}` : "");
     if (!key) {
       out.push(result);
       continue;

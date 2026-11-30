@@ -82,6 +82,7 @@ import { DownloadToolbar } from "./DownloadToolbar";
 import { ResultsPane } from "./ResultsPane";
 import { SourceNavigator } from "./SourceNavigator";
 import type { SourceNavEntry } from "./sourceNavigation";
+import { groupMatchesBySource } from "./sourceNavigation";
 import { DetailPanel } from "./DetailPanel";
 import { CompareTray } from "./CompareTray";
 import { CompareDrawer } from "./CompareDrawer";
@@ -208,6 +209,9 @@ export default function DownloadModal({
   const [sortBy, setSortBy] = useState<SortKey>(() => loadLastFilters().sortBy);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expandedSourceGroups, setExpandedSourceGroups] = useState<Set<string>>(
+    new Set(),
+  );
   const [selectedMirrorIndex, setSelectedMirrorIndex] = useState<number>(0);
   const [savePath, setSavePath] = useState<string | null>(() => {
     return (
@@ -533,6 +537,18 @@ export default function DownloadModal({
     return base;
   }, [visibleMatches, sortBy, isSingleSourceFiltered, scoreFor, rowCacheStatuses]);
 
+  // Grouped results view: one card per source. Group order follows the sorted
+  // results so the recommended release stays first; all groups start collapsed.
+  const sourceGroups = useMemo(
+    () =>
+      groupMatchesBySource(
+        sortedMatches,
+        { plugin: t("downloadModal.pluginResults") },
+        { order: "input", pluginGroups: true },
+      ),
+    [sortedMatches, t],
+  );
+
   // Smart default: the top-ranked result is badged and auto-selected.
   // A plugin hit that explicitly flags itself `recommended` wins first.
   const recommendedId = useMemo(() => {
@@ -554,6 +570,41 @@ export default function DownloadModal({
       (browserTorrentMatch?.id === selectedId ? browserTorrentMatch : null),
     [matches, selectedId, browserTorrentMatch],
   );
+
+  const selectedSourceGroup = useMemo(
+    () =>
+      sourceGroups.find((group) =>
+        group.matches.some((match) => match.id === selectedId),
+      ) ?? null,
+    [sourceGroups, selectedId],
+  );
+  const selectedVariants = selectedSourceGroup?.matches ?? [];
+
+  // Rows actually present in the DOM, in group order. Keyboard navigation must
+  // follow collapsed groups instead of the flat `sortedMatches` list.
+  const visibleResultIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const group of sourceGroups) {
+      if (expandedSourceGroups.has(group.id) && group.matches.length > 1) {
+        for (const match of group.matches) ids.push(match.id);
+        continue;
+      }
+      const representative =
+        group.matches.find((match) => match.id === selectedId) ??
+        group.matches[0];
+      if (representative) ids.push(representative.id);
+    }
+    return ids;
+  }, [sourceGroups, expandedSourceGroups, selectedId]);
+
+  const handleToggleSourceGroup = useCallback((id: string) => {
+    setExpandedSourceGroups((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     setSelectedMirrorIndex(0);
@@ -1930,7 +1981,7 @@ export default function DownloadModal({
 
   useEffect(() => {
     if (step !== "results" && step !== "starting") return;
-    if (sortedMatches.length === 0) return;
+    if (visibleResultIds.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
       if (e.key === "Enter") {
@@ -1942,22 +1993,32 @@ export default function DownloadModal({
         }
         return;
       }
+      // Native controls (the version/mirror pickers) own their arrow keys.
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, select, textarea")) return;
       e.preventDefault();
       setSelectedId((prevId) => {
-        const baseIdx = sortedMatches.findIndex((m) => m.id === prevId);
+        const baseIdx = visibleResultIds.findIndex((id) => id === prevId);
         const base = baseIdx < 0 ? -1 : baseIdx;
         const delta = e.key === "ArrowDown" ? 1 : -1;
-        const next = Math.min(sortedMatches.length - 1, Math.max(0, base + delta));
-        const el = resultsListRef.current?.querySelectorAll(".dl-result-card")[next] as
-          | HTMLElement
-          | undefined;
+        const next = Math.min(
+          visibleResultIds.length - 1,
+          Math.max(0, base + delta),
+        );
+        const nextId = visibleResultIds[next];
+        const cards = resultsListRef.current?.querySelectorAll<HTMLElement>(
+          ".dl-result-card",
+        );
+        const el = cards
+          ? Array.from(cards).find((card) => card.dataset.dlMatchId === nextId)
+          : undefined;
         el?.scrollIntoView({ block: "nearest" });
-        return sortedMatches[next].id;
+        return nextId;
       });
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [step, sortedMatches, selectedId, handleStart]);
+  }, [step, visibleResultIds, selectedId, handleStart]);
 
   // The sequence banner's elapsed counter starts at 0 and advances after a
   // full second (deferred first tick); it stops while the window is hidden.
@@ -2337,6 +2398,9 @@ export default function DownloadModal({
                       onToggleWeak={() => setShowWeakMatches((v) => !v)}
                       cacheStatuses={rowCacheStatuses}
                       onRetrySearch={() => runSearch()}
+                      groups={sourceGroups}
+                      expandedGroups={expandedSourceGroups}
+                      onToggleGroup={handleToggleSourceGroup}
                     />
                   </div>
 
@@ -2369,6 +2433,14 @@ export default function DownloadModal({
                       onOpenBrowserResolver={handleOpenBrowserResolver}
                       resolverActive={!!resolverSession}
                       resolverPartsCaptured={resolverSession?.partsCaptured ?? 0}
+                      variants={selectedVariants}
+                      selectedVariantId={selectedId}
+                      onSelectVariant={setSelectedId}
+                      variantsDisabled={
+                        step !== "results" ||
+                        batchRunning ||
+                        Boolean(resolverSession)
+                      }
                     />
                     <QueuePreview downloads={queueDownloads} />
                   </div>

@@ -62,6 +62,10 @@ export function DetailPanel({
   onOpenBrowserResolver,
   resolverActive,
   resolverPartsCaptured,
+  variants,
+  selectedVariantId,
+  onSelectVariant,
+  variantsDisabled = false,
   className = "",
 }: {
   match: DisplayMatch | null;
@@ -89,6 +93,11 @@ export function DetailPanel({
   onOpenBrowserResolver?: (url?: string) => void;
   resolverActive: boolean;
   resolverPartsCaptured: number;
+  /** Other versions from the same source group, for the version picker. */
+  variants?: DisplayMatch[];
+  selectedVariantId?: string | null;
+  onSelectVariant?: (id: string) => void;
+  variantsDisabled?: boolean;
   className?: string;
 }) {
   const { t, language } = useLanguage();
@@ -103,6 +112,22 @@ export function DetailPanel({
   const meta = useMemo(
     () => parseReleaseMetadata(match?.title ?? "", installedVersion, match),
     [match, installedVersion],
+  );
+
+  const variantOptions = useMemo(
+    () =>
+      (variants ?? []).map((variant) => {
+        const variantMeta = parseReleaseMetadata(
+          variant.title ?? "",
+          installedVersion,
+          variant,
+        );
+        return {
+          id: variant.id,
+          label: variant.version?.trim() || variantMeta.version || variant.title,
+        };
+      }),
+    [variants, installedVersion],
   );
 
   const copyText = async (text: string, label: string) => {
@@ -512,6 +537,30 @@ export function DetailPanel({
             )}
           </div>
         </div>
+
+        {/* Version picker for the selected source group. */}
+        {variantOptions.length > 1 && (
+          <div className="dl-variant-select-wrapper">
+            <span className="dl-variant-select-label">
+              {t("downloadModal.detailVersion")}
+            </span>
+            <div className="dl-mirror-select-wrapper">
+              <select
+                className="dl-mirror-select dl-variant-select"
+                value={selectedVariantId ?? ""}
+                onChange={(event) => onSelectVariant?.(event.target.value)}
+                disabled={variantsDisabled}
+                aria-label={t("downloadModal.detailVersion")}
+              >
+                {variantOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
 
         {/* Installed vs. release version, when the library already knows one. */}
         {installedVersion && (

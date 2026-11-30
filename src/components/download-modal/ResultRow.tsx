@@ -172,6 +172,7 @@ export function ResultRow({
     <div
       role="button"
       tabIndex={0}
+      data-dl-match-id={match.id}
       className={`dl-result-card dlm-entry${selected ? " selected" : ""}${
         batchChecked ? " is-batch-checked" : ""
       }`}

@@ -13,6 +13,7 @@ vi.mock("../../context/LanguageContext", () => ({
         "downloadModal.pickResult": "Pick a source result to download from.",
         "downloadModal.configHeader": "Download Configuration",
         "downloadModal.detailSelected": "Selected source",
+        "downloadModal.detailVersion": "Version",
         "downloadModal.detailUploaded": "Uploaded",
         "downloadModal.detailPlatform": "Platform",
         "downloadModal.detailRegion": "Region",
@@ -272,5 +273,41 @@ describe("DetailPanel", () => {
     expect(props.onOpenBrowserResolver).toHaveBeenCalledWith(
       "https://host.example.com/file.zip",
     );
+  });
+
+  it("lists versions from the selected source and reports the chosen one", () => {
+    const newer = match({
+      id: "newer",
+      title: "Paint the Town Red",
+      version: "0.14.10",
+    });
+    const older = match({
+      id: "older",
+      title: "Paint the Town Red",
+      version: "0.14.7",
+    });
+    const props = {
+      ...baseProps(newer),
+      variants: [newer, older],
+      selectedVariantId: "newer",
+      onSelectVariant: vi.fn(),
+    };
+
+    render(<DetailPanel {...props} />);
+
+    const select = screen.getByRole("combobox", { name: "Version" });
+    expect(select).toHaveValue("newer");
+    expect(screen.getByRole("option", { name: "0.14.10" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "0.14.7" })).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: "older" } });
+    expect(props.onSelectVariant).toHaveBeenCalledWith("older");
+  });
+
+  it("hides the version picker when the source has only one release", () => {
+    render(<DetailPanel {...baseProps(match({}))} />);
+    expect(
+      screen.queryByRole("combobox", { name: "Version" }),
+    ).not.toBeInTheDocument();
   });
 });

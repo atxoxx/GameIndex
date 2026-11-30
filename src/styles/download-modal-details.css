@@ -92,6 +92,21 @@
   min-width: 0;
 }
 
+.dlm .dl-variant-select-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  margin-top: var(--space-2xs);
+}
+
+.dlm .dl-variant-select-label {
+  font-size: var(--dlm-font-micro);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dlm-ink-3);
+}
+
 .dlm .dl-dossier-cover {
   width: 48px;
   height: 64px;

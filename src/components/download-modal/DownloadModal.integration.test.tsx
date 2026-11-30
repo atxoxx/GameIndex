@@ -344,6 +344,67 @@ describe("DownloadModal sorting", () => {
       expect(titlesInOrder()).toEqual(["Plugin Beta", "Plugin Alpha"]);
     });
   });
+
+  it("groups versions of one source and switches them from the detail panel", async () => {
+    const versions = [
+      {
+        sourceName: "KNABEN",
+        sourceId: "knaben",
+        pluginId: "knaben",
+        title: "Paint the Town Red v0.14.10",
+        version: "0.14.10",
+        fileSize: "2.2 GB",
+        uris: ["magnet:?xt=urn:btih:newer"],
+        magnet: "magnet:?xt=urn:btih:newer",
+        uploadDate: "2021-07-17T00:00:00Z",
+        matchScore: 0.95,
+        isNew: false,
+        seeds: 0,
+        peers: 0,
+        provider: "plugin" as const,
+      },
+      {
+        sourceName: "KNABEN",
+        sourceId: "knaben",
+        pluginId: "knaben",
+        title: "Paint the Town Red v0.14.7",
+        version: "0.14.7",
+        fileSize: "2.2 GB",
+        uris: ["magnet:?xt=urn:btih:older"],
+        magnet: "magnet:?xt=urn:btih:older",
+        uploadDate: "2021-07-03T00:00:00Z",
+        matchScore: 0.9,
+        isNew: false,
+        seeds: 0,
+        peers: 0,
+        provider: "plugin" as const,
+      },
+    ];
+    emitSearch(versions);
+
+    render(<DownloadModal gameName="Paint the Town Red" onClose={() => {}} />);
+
+    // One representative row for the collapsed source group.
+    await waitFor(() => expect(titlesInOrder()).toHaveLength(1));
+    fireEvent.click(
+      screen.getByRole("button", { name: /downloadModal\.versionCount/ }),
+    );
+    await waitFor(() => expect(titlesInOrder()).toHaveLength(2));
+
+    const versionSelect = screen.getByRole("combobox", {
+      name: "downloadModal.detailVersion",
+    }) as HTMLSelectElement;
+    const olderOption = screen.getByRole("option", {
+      name: "0.14.7",
+    }) as HTMLOptionElement;
+    fireEvent.change(versionSelect, { target: { value: olderOption.value } });
+
+    await waitFor(() => {
+      expect(document.querySelector(".dl-dossier-title")?.textContent).toBe(
+        "Paint the Town Red v0.14.7",
+      );
+    });
+  });
 });
 
 describe("DownloadModal browser-gated plugin rows", () => {

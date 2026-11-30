@@ -65,6 +65,91 @@ describe("ResultsPane", () => {
     expect(onSelect).toHaveBeenCalledWith("a");
   });
 
+  it("renders one row per source group and expands the other versions", () => {
+    const newer = match({
+      id: "newer",
+      title: "Paint the Town Red v0.14.10",
+      sourceName: "KNABEN",
+      sourceId: "knaben",
+      provider: "plugin",
+      pluginId: "knaben",
+    });
+    const older = match({
+      id: "older",
+      title: "Paint the Town Red v0.14.7",
+      sourceName: "KNABEN",
+      sourceId: "knaben",
+      provider: "plugin",
+      pluginId: "knaben",
+    });
+    const other = match({
+      id: "other",
+      title: "Other Game",
+      sourceName: "FitGirl",
+      sourceId: "fitgirl",
+      provider: "plugin",
+      pluginId: "fitgirl",
+    });
+    const groups = [
+      {
+        id: "plugin:knaben",
+        label: "KNABEN",
+        provider: "plugin" as const,
+        matches: [newer, older],
+      },
+      {
+        id: "plugin:fitgirl",
+        label: "FitGirl",
+        provider: "plugin" as const,
+        matches: [other],
+      },
+    ];
+    const onToggleGroup = vi.fn();
+    const props = {
+      matches: [newer, older, other],
+      selectedId: "older",
+      onSelect: () => {},
+      isDownloaded: () => false,
+      installedVersion: null,
+      reliabilityFor: () => undefined,
+      recommendedId: "newer",
+      batchMode: false,
+      batchSelected: new Set<string>(),
+      onToggleBatch: () => {},
+      compareIds: new Set<string>(),
+      onToggleCompare: () => {},
+      totalRawMatchesCount: 3,
+      searchProgress: null,
+      hasActiveFilters: false,
+      onClearFilters: () => {},
+      weakCount: 0,
+      showWeakMatches: false,
+      onToggleWeak: () => {},
+      groups,
+      expandedGroups: new Set<string>(),
+      onToggleGroup,
+    };
+
+    const view = wrap(<ResultsPane {...props} />);
+
+    expect(screen.getByText("Versions: 2")).toBeInTheDocument();
+    // Collapsed: the selected variant represents its group.
+    expect(screen.getByText("Paint the Town Red v0.14.7")).toBeInTheDocument();
+    expect(screen.queryByText("Paint the Town Red v0.14.10")).not.toBeInTheDocument();
+    expect(screen.getByText("Other Game")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Versions: 2/ }));
+    expect(onToggleGroup).toHaveBeenCalledWith("plugin:knaben");
+
+    view.rerender(
+      <LanguageProvider>
+        <ResultsPane {...props} expandedGroups={new Set(["plugin:knaben"])} />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText("Paint the Town Red v0.14.10")).toBeInTheDocument();
+    expect(screen.getByText("Paint the Town Red v0.14.7")).toBeInTheDocument();
+  });
+
   it("explains hidden weak results above the list", () => {
     const onToggleWeak = vi.fn();
     wrap(

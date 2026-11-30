@@ -40,6 +40,12 @@ describe("stableMatchId", () => {
     expect(stableMatchId(mirror)).not.toBe(stableMatchId(base));
     expect(stableMatchId(otherSource)).not.toBe(stableMatchId(base));
   });
+
+  it("separates variants of one source that differ only by version", () => {
+    const base = match({ title: "Paint the Town Red", version: "0.14.10" });
+    const older = { ...base, version: "0.14.7" };
+    expect(stableMatchId(base)).not.toBe(stableMatchId(older));
+  });
 });
 
 describe("filterMatches token search", () => {
@@ -125,6 +131,14 @@ describe("mergeDuplicateResults", () => {
     const merged = mergeDuplicateResults([
       match({ id: "a", title: "Elden Ring" }),
       match({ id: "b", title: "Farming Simulator 22" }),
+    ]);
+    expect(merged).toHaveLength(2);
+  });
+
+  it("keeps versions of the same release apart for the version picker", () => {
+    const merged = mergeDuplicateResults([
+      match({ id: "a", title: "Paint the Town Red", version: "0.14.10" }),
+      match({ id: "b", title: "Paint the Town Red", version: "0.14.7" }),
     ]);
     expect(merged).toHaveLength(2);
   });

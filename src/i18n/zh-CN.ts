@@ -1673,6 +1673,7 @@ export const zhCN: TranslationDict = {
   "downloadModal.sourceFilterAria": "按来源筛选结果",
   "downloadModal.sourceResults": "找到 {count} 个结果{s}",
   "downloadModal.availableDownloads": "可用下载",
+  "downloadModal.versionCount": "版本：{count}",
   "downloadModal.sourceCount": "{count} 个来源",
   "downloadModal.sourceRailAria": "来源导航",
   "downloadModal.detailTechnical": "技术详情",

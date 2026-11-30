@@ -36,6 +36,16 @@ export interface SourceGroupLabels {
   sources?: Record<string, string>;
 }
 
+/** Options for the grouped results view. Defaults preserve the rail order. */
+export interface SourceGroupOptions {
+  /** `label` sorts sources alphabetically (rail order); `input` keeps the
+   *  first appearance, which is the sorted result order on the modal. */
+  order?: "label" | "input";
+  /** Emit one group per plugin instead of folding every plugin into one
+   *  bucket, so KNABEN/FitGirl/DODI stay separate cards. */
+  pluginGroups?: boolean;
+}
+
 /** Stable identity of a built-in source. Falls back to the display name
  *  for results that came in without a `sourceId`. */
 function builtInId(match: DisplayMatch): string {
@@ -44,6 +54,20 @@ function builtInId(match: DisplayMatch): string {
 
 function builtInLabel(match: DisplayMatch, id: string): string {
   return (match.sourceName || "").trim() || id;
+}
+
+function pluginGroupId(match: DisplayMatch): string {
+  const id = (match.pluginId || match.sourceId || match.sourceName || "").trim();
+  return id ? `plugin:${id}` : PLUGIN_ENTRY_ID;
+}
+
+function pluginGroupLabel(match: DisplayMatch, fallback: string): string {
+  return (
+    (match.sourceName || "").trim() ||
+    (match.pluginId || "").trim() ||
+    (match.sourceId || "").trim() ||
+    fallback
+  );
 }
 
 function compareLabels(a: string, b: string): number {
@@ -143,27 +167,33 @@ export function sourceEntryMatches(match: DisplayMatch, entryId: string): boolea
 }
 
 /**
- * Group matches by source for a grouped results view. Built-in groups
- * are ordered alphabetically by label, the plugin bucket always comes
- * last, and each group keeps the incoming match order.
+ * Group matches by source for a grouped results view. By default groups are
+ * ordered alphabetically and every plugin shares one bucket (rail order).
+ * The modal passes `order: "input"` + `pluginGroups: true` so group order
+ * follows the sorted results and each plugin is its own card.
  */
 export function groupMatchesBySource(
   matches: DisplayMatch[],
   labels: SourceGroupLabels,
+  options: SourceGroupOptions = {},
 ): SourceMatchGroup[] {
   const groups = new Map<string, SourceMatchGroup>();
+  const pluginGroups = options.pluginGroups === true;
 
   for (const match of matches) {
     if (match.provider === "plugin") {
-      let group = groups.get(PLUGIN_ENTRY_ID);
+      const id = pluginGroups ? pluginGroupId(match) : PLUGIN_ENTRY_ID;
+      let group = groups.get(id);
       if (!group) {
         group = {
-          id: PLUGIN_ENTRY_ID,
-          label: labels.plugin,
+          id,
+          label: pluginGroups
+            ? labels.sources?.[id] ?? pluginGroupLabel(match, labels.plugin)
+            : labels.plugin,
           provider: "plugin",
           matches: [],
         };
-        groups.set(PLUGIN_ENTRY_ID, group);
+        groups.set(id, group);
       }
       group.matches.push(match);
       continue;
@@ -184,14 +214,21 @@ export function groupMatchesBySource(
     group.matches.push(match);
   }
 
-  const pluginGroup = groups.get(PLUGIN_ENTRY_ID);
-  const sourceGroups = Array.from(groups.values())
+  const all = Array.from(groups.values());
+  if (options.order === "input") return all;
+
+  const sourceGroups = all
     .filter((group) => group.provider === "source")
     .sort(
       (a, b) => compareLabels(a.label, b.label) || compareText(a.id, b.id),
     );
+  const pluginEntries = all
+    .filter((group) => group.provider === "plugin")
+    .sort(
+      (a, b) => compareLabels(a.label, b.label) || compareText(a.id, b.id),
+    );
 
-  return pluginGroup ? [...sourceGroups, pluginGroup] : sourceGroups;
+  return [...sourceGroups, ...pluginEntries];
 }
 
 /**

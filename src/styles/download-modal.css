@@ -1288,6 +1288,27 @@
   height: 11px;
 }
 
+/* Source groups - one collapsible card per source in the grouped results. */
+.dlm .dl-source-group-header {
+  padding: var(--space-2xs) var(--space-xs);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.dlm .dl-source-group-header:hover {
+  background: var(--dlm-well);
+  border-color: var(--dlm-hairline);
+}
+
+.dlm .dl-source-group-count {
+  color: var(--dlm-ink-3);
+  font-size: var(--dlm-font-micro);
+}
+
+.dlm .dl-source-group-chevron {
+  color: var(--dlm-ink-3);
+}
+
 .dlm .dl-weak-matches-toggle {
   display: flex;
   align-items: center;

@@ -211,6 +211,55 @@ describe("groupMatchesBySource", () => {
 
     expect(groups.map((group) => group.id)).toEqual(["alpha"]);
   });
+
+  it("keeps input order and one group per plugin when asked", () => {
+    const matches = [
+      match({
+        id: "k1",
+        provider: "plugin",
+        pluginId: "knaben",
+        sourceId: "knaben",
+        sourceName: "KNABEN",
+      }),
+      match({ id: "z1", sourceId: "zeta", sourceName: "Zeta" }),
+      match({
+        id: "f1",
+        provider: "plugin",
+        pluginId: "fitgirl",
+        sourceId: "fitgirl",
+        sourceName: "FitGirl",
+      }),
+      match({
+        id: "k2",
+        provider: "plugin",
+        pluginId: "knaben",
+        sourceId: "knaben",
+        sourceName: "KNABEN",
+      }),
+    ];
+
+    const groups = groupMatchesBySource(
+      matches,
+      { plugin: "Plugins" },
+      { order: "input", pluginGroups: true },
+    );
+
+    expect(groups.map((group) => group.id)).toEqual([
+      "plugin:knaben",
+      "zeta",
+      "plugin:fitgirl",
+    ]);
+    expect(groups.map((group) => group.label)).toEqual([
+      "KNABEN",
+      "Zeta",
+      "FitGirl",
+    ]);
+    expect(groups[0].matches.map((groupMatch) => groupMatch.id)).toEqual([
+      "k1",
+      "k2",
+    ]);
+    expect(groups.filter((group) => group.provider === "plugin")).toHaveLength(2);
+  });
 });
 
 describe("sourceInitials", () => {

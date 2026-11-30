@@ -1673,6 +1673,7 @@ export const de: TranslationDict = {
   "downloadModal.sourceFilterAria": "Ergebnisse nach Quelle filtern",
   "downloadModal.sourceResults": "{count} Treffer{s} gefunden",
   "downloadModal.availableDownloads": "Verfügbare Downloads",
+  "downloadModal.versionCount": "Versionen: {count}",
   "downloadModal.sourceCount": "{count} Quelle(n)",
   "downloadModal.sourceRailAria": "Quellennavigation",
   "downloadModal.detailTechnical": "Technische Details",
