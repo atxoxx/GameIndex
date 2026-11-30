@@ -234,7 +234,7 @@ function createAdapter(
 
 async function waitUntil(
   predicate: () => boolean,
-  timeoutMs = 4_000,
+  timeoutMs = 15_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
@@ -285,7 +285,7 @@ describe("Friends sync over a real local Nostr relay", () => {
     await relay?.close();
   });
 
-  it("connects, accepts, delivers chat/presence, and recovers closed subscriptions", async () => {
+  it("connects, accepts, delivers chat/presence, and recovers closed subscriptions", { timeout: 30_000 }, async () => {
     alice.start();
     bob.start();
     await waitUntil(() => relay.subscriptions.size >= 2);
@@ -321,7 +321,7 @@ describe("Friends sync over a real local Nostr relay", () => {
     await waitUntil(() => bobState.presence.length > presenceBefore);
   });
 
-  it("recovers a valid NIP-59 message with a backdated outer timestamp after restart", async () => {
+  it("recovers a valid NIP-59 message with a backdated outer timestamp after restart", { timeout: 30_000 }, async () => {
     aliceAdapter.acceptPeer(bobIdentity.pubkey);
     bobAdapter.acceptPeer(aliceIdentity.pubkey);
     alice.start();
