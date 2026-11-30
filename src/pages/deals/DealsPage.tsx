@@ -38,6 +38,7 @@ import ItchPanel from "../../components/deals/ItchPanel";
 import ItchGameDetailModal from "../../components/deals/ItchGameDetailModal";
 import WebGameDetailModal from "../../components/deals/WebGameDetailModal";
 import WebGamesPanel from "../../components/deals/WebGamesPanel";
+import WebGamesCategoryPills from "../../components/deals/WebGamesCategoryPills";
 import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
 import WebGamesSourceHealth from "../../components/deals/WebGamesSourceHealth";
 import { WEBGAMES_FACETS } from "./webgamesConstants";
@@ -659,38 +660,62 @@ export default function DealsPage() {
                   onSignIn={signInToItch}
                 />
               ) : (
-                <WebGamesPanel
-                  source={webSource}
-                  games={webSource === "all" ? feeds.webAll.items : feeds.web.items}
-                  total={webSource === "all" ? feeds.webAll.total : feeds.web.total}
-                  loading={webSource === "all" ? feeds.webAll.loading : feeds.web.loading}
-                  error={webSource === "all" ? feeds.webAll.error : feeds.web.error}
-                  errorInfo={
-                    webSource === "all" ? feeds.webAll.errorInfo : feeds.web.errorInfo
-                  }
-                  stale={webSource === "all" ? feeds.webAll.stale : feeds.web.stale}
-                  fetchedAt={
-                    webSource === "all" ? feeds.webAll.fetchedAt : feeds.web.fetchedAt
-                  }
-                  density={density}
-                  hasMore={webSource === "all" ? false : feeds.web.hasMore}
-                  loadingMore={webSource === "all" ? false : feeds.web.loadingMore}
-                  capped={webSource === "all" ? false : feeds.web.capped}
-                  topOnly={
-                    webSource === "all"
-                      ? true
-                      : WEBGAMES_FACETS[webSource].topOnly === true
-                  }
-                  allView={webSource === "all"}
-                  onLoadMore={webSource === "all" ? () => undefined : feeds.web.loadMore}
-                  onOpenUrl={handleOpenUrl}
-                  onInspect={setSelectedWebGame}
-                  onPlay={handlePlayWebGame}
-                  onReload={
-                    webSource === "all" ? feeds.webAll.reload : feeds.web.reload
-                  }
-                  onResetFilters={toolbar?.onReset ?? (() => undefined)}
-                />
+                <>
+                  {webSource === "spawn" && (
+                    <WebGamesCategoryPills
+                      value={filters.web.category}
+                      onChange={(category) =>
+                        setFilters.web((prev) => ({ ...prev, category }))
+                      }
+                    />
+                  )}
+                  <WebGamesPanel
+                    source={webSource}
+                    games={webSource === "all" ? feeds.webAll.items : feeds.web.items}
+                    total={webSource === "all" ? feeds.webAll.total : feeds.web.total}
+                    loading={
+                      webSource === "all" ? feeds.webAll.loading : feeds.web.loading
+                    }
+                    error={webSource === "all" ? feeds.webAll.error : feeds.web.error}
+                    errorInfo={
+                      webSource === "all" ? feeds.webAll.errorInfo : feeds.web.errorInfo
+                    }
+                    stale={webSource === "all" ? feeds.webAll.stale : feeds.web.stale}
+                    fetchedAt={
+                      webSource === "all" ? feeds.webAll.fetchedAt : feeds.web.fetchedAt
+                    }
+                    density={density}
+                    hasMore={webSource === "all" ? false : feeds.web.hasMore}
+                    loadingMore={webSource === "all" ? false : feeds.web.loadingMore}
+                    capped={webSource === "all" ? false : feeds.web.capped}
+                    topOnly={
+                      webSource === "all"
+                        ? true
+                        : WEBGAMES_FACETS[webSource].topOnly === true
+                    }
+                    allView={webSource === "all"}
+                    onLoadMore={
+                      webSource === "all" ? () => undefined : feeds.web.loadMore
+                    }
+                    onOpenUrl={handleOpenUrl}
+                    onInspect={setSelectedWebGame}
+                    onPlay={handlePlayWebGame}
+                    onReload={
+                      webSource === "all" ? feeds.webAll.reload : feeds.web.reload
+                    }
+                    onResetFilters={toolbar?.onReset ?? (() => undefined)}
+                  />
+                  {webSource === "spawn" && (
+                    <button
+                      type="button"
+                      className="webgames-spawn-attribution"
+                      onClick={() => void handleOpenUrl("https://spawn.co")}
+                    >
+                      <Globe size={13} aria-hidden="true" />
+                      {t("webgames.spawnAttribution")}
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}

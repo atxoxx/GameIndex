@@ -15,6 +15,42 @@ vi.mock("../../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
+// ConfirmModal needs the Big Screen GamepadProvider for focus registration;
+// the page test only needs the age gate and its callbacks.
+vi.mock("../../components/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../components/ui")>();
+  return {
+    ...actual,
+    ConfirmModal: ({
+      open,
+      title,
+      message,
+      confirmLabel,
+      onConfirm,
+      onCancel,
+    }: {
+      open: boolean;
+      title: string;
+      message?: string;
+      confirmLabel: string;
+      onConfirm: () => void;
+      onCancel: () => void;
+    }) =>
+      open ? (
+        <div>
+          <h2>{title}</h2>
+          {message && <p>{message}</p>}
+          <button type="button" onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+          <button type="button" onClick={onCancel}>
+            cancel
+          </button>
+        </div>
+      ) : null,
+  };
+});
+
 const copyMock = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("../../hooks/useCopyToClipboard", () => ({
   useCopyToClipboard: () => copyMock,
@@ -26,6 +62,7 @@ const prefsMock = vi.hoisted(() => ({
 }));
 vi.mock("../../utils/webGamePrefs", () => ({
   rememberWebGamePlayed: prefsMock.rememberWebGamePlayed,
+  useRecentWebGames: () => [],
   useWebGameFavourite: () => ({ isFavourite: false, toggle: prefsMock.toggle }),
 }));
 
@@ -54,11 +91,36 @@ const DETAIL: WebGameDetail = {
   embeddable: true,
 };
 
+const SPAWN_DETAIL: WebGameDetail = {
+  source: "spawn",
+  id: "spawn-1",
+  slug: "spawn-game",
+  title: "Spawn Game",
+  author: "studio",
+  url: "https://spawn.co/@studio/spawn-game",
+  coverUrl: null,
+  blurb: "Spawn pitch",
+  genres: ["action"],
+  rating: null,
+  ratingCount: null,
+  plays: 500,
+  likes: 42,
+  minAge: 18,
+  releasedAt: "2025-01-01T00:00:00Z",
+  playable: true,
+  descriptionHtml: "<p>Spawn description</p>",
+  screenshots: [],
+  tags: ["action"],
+  playUrl: "https://spawn.co/@studio/spawn-game/play",
+  embeddable: false,
+};
+
 const invokeMock = invoke as unknown as Mock;
 
-function renderPage(path = "/webgames/gx/abc") {
+function renderPage(path = "/webgames/gx/abc", state?: unknown) {
+  const entry = state ? { pathname: path, state } : path;
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/webgames" element={<WebGamePage />} />
         <Route path="/webgames/:source/:id" element={<WebGamePage />} />
@@ -113,6 +175,42 @@ describe("WebGamePage", () => {
     );
     expect(prefsMock.rememberWebGamePlayed.mock.calls[0][0]).not.toHaveProperty(
       "descriptionHtml",
+    );
+  });
+
+  it("uses the route page URL hint for Spawn and plays the resolved /play URL", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "fetch_webgame_detail") return Promise.resolve(SPAWN_DETAIL);
+      return Promise.resolve(null);
+    });
+
+    renderPage("/webgames/spawn/spawn-1", {
+      webGameUrl: "https://spawn.co/@studio/spawn-game",
+    });
+
+    await screen.findByText("Spawn description");
+    expect(invokeMock).toHaveBeenCalledWith("fetch_webgame_detail", {
+      source: "spawn",
+      id: "spawn-1",
+      pageUrl: "https://spawn.co/@studio/spawn-game",
+    });
+    expect(screen.getByText(/42/)).toBeInTheDocument();
+    expect(screen.getByText("webgames.adultBadge")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "webgames.play" }));
+    expect(await screen.findByText("webgames.adultConfirmTitle")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "webgames.adultConfirmAction" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("open_webgame_player", {
+        source: "spawn",
+        gameId: "spawn-1",
+        title: "Spawn Game",
+        pageUrl: "https://spawn.co/@studio/spawn-game",
+        playUrl: SPAWN_DETAIL.playUrl,
+      }),
     );
   });
 

@@ -15,6 +15,43 @@ vi.mock("../../context/ToastContext", () => ({
 vi.mock("../../context/SteamGridDbContext", () => ({ useSteamGridArt: () => null }));
 vi.mock("../../context/SettingsContext", () => ({ useAnimatedMediaEnabled: () => false }));
 
+// ConfirmModal registers its buttons with the Big Screen focus registry, which
+// needs the app's GamepadProvider. The modal's behaviour under test is the gate
+// itself, so keep the real Button and swap only the confirmation dialog.
+vi.mock("../ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../ui")>();
+  return {
+    ...actual,
+    ConfirmModal: ({
+      open,
+      title,
+      message,
+      confirmLabel,
+      onConfirm,
+      onCancel,
+    }: {
+      open: boolean;
+      title: string;
+      message?: string;
+      confirmLabel: string;
+      onConfirm: () => void;
+      onCancel: () => void;
+    }) =>
+      open ? (
+        <div>
+          <h2>{title}</h2>
+          {message && <p>{message}</p>}
+          <button type="button" onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+          <button type="button" onClick={onCancel}>
+            cancel
+          </button>
+        </div>
+      ) : null,
+  };
+});
+
 const copyMock = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("../../hooks/useCopyToClipboard", () => ({
   useCopyToClipboard: () => copyMock,
@@ -56,6 +93,34 @@ const DETAIL: WebGameDetail = {
   tags: ["Cozy"],
   playUrl: null,
   embeddable: true,
+};
+
+const SPAWN_SUMMARY: WebGameSummary = {
+  source: "spawn",
+  id: "spawn-1",
+  slug: "spawn-game",
+  title: "Spawn Game",
+  author: "studio",
+  url: "https://spawn.co/@studio/spawn-game",
+  coverUrl: null,
+  blurb: "Spawn pitch",
+  genres: ["action"],
+  rating: null,
+  ratingCount: null,
+  plays: 500,
+  likes: 42,
+  minAge: 18,
+  releasedAt: "2025-01-01T00:00:00Z",
+  playable: true,
+};
+
+const SPAWN_DETAIL: WebGameDetail = {
+  ...SPAWN_SUMMARY,
+  descriptionHtml: "<p>Spawn description</p>",
+  screenshots: [],
+  tags: ["action"],
+  playUrl: "https://spawn.co/@studio/spawn-game/play",
+  embeddable: false,
 };
 
 const invokeMock = invoke as unknown as Mock;
@@ -106,6 +171,53 @@ describe("WebGameDetailModal", () => {
       }),
     );
     expect(prefsMock.rememberWebGamePlayed).toHaveBeenCalledWith(SUMMARY);
+  });
+
+  it("shows Spawn likes and 18+, fetches by page URL and confirms before playing", async () => {
+    const onOpenUrl = vi.fn();
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "fetch_webgame_detail") return Promise.resolve(SPAWN_DETAIL);
+      return Promise.resolve(null);
+    });
+
+    render(
+      <WebGameDetailModal
+        game={SPAWN_SUMMARY}
+        onClose={vi.fn()}
+        onOpenUrl={onOpenUrl}
+      />,
+    );
+
+    await screen.findByText("Spawn description");
+    expect(invokeMock).toHaveBeenCalledWith("fetch_webgame_detail", {
+      source: "spawn",
+      id: "spawn-1",
+      pageUrl: SPAWN_SUMMARY.url,
+    });
+    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText("webgames.adultBadge")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "webgames.play" }));
+    expect(await screen.findByText("webgames.adultConfirmTitle")).toBeInTheDocument();
+    expect(
+      invokeMock.mock.calls.filter((call) => call[0] === "open_webgame_player"),
+    ).toHaveLength(0);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "webgames.adultConfirmAction" }),
+    );
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("open_webgame_player", {
+        source: "spawn",
+        gameId: "spawn-1",
+        title: "Spawn Game",
+        pageUrl: SPAWN_SUMMARY.url,
+        playUrl: SPAWN_DETAIL.playUrl,
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "webgames.openInBrowser" }));
+    expect(onOpenUrl).toHaveBeenCalledWith(SPAWN_DETAIL.playUrl);
   });
 
   it("opens the portal page from the footer", async () => {

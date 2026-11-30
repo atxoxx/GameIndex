@@ -508,7 +508,9 @@ export function webgamesToolbar(
       onChange: (value) => setFilters((prev) => ({ ...prev, sort: value })),
       options: facets.sorts.map((sort) => ({ value: sort.value, label: t(sort.label) })),
     },
-    filters: [categoryFilter, ...extraFilters],
+    // Spawn shows its 35 genres as pills above the grid; a select with the same
+    // value would be a second, redundant control for one filter.
+    filters: source === "spawn" ? extraFilters : [categoryFilter, ...extraFilters],
     toggles,
     onReset: () => setFilters(defaultWebGamesFilters(source)),
   };

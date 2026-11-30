@@ -14,13 +14,30 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, powerSaveBlocker, screen, shell, type WebContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  powerSaveBlocker,
+  screen,
+  session,
+  shell,
+  type OnCompletedListenerDetails,
+  type WebContents,
+} from "electron";
 import type { WebGameSource } from "../../../../src/types/webgames";
 import { getWindowByLabel } from "../../ipc";
 import { playerShellHtml } from "./playerShell";
+import {
+  isTopLevelPopupAllowed,
+  isTopLevelWebGameSource,
+  shouldHandOffToBrowser,
+  webGamePlayerKey,
+} from "./playerPolicy";
 
 const players = new Map<string, BrowserWindow>();
 const volumes = new Map<WebGameSource, number>();
+/** The game currently loaded in each top-level (one-window-per-source) player. */
+const topLevelGames = new Map<WebGameSource, string>();
 /** One display-sleep blocker per open player window. */
 const blockers = new Map<string, number>();
 const DEFAULT_VOLUME = 0.7;
@@ -205,23 +222,29 @@ export interface WebGamePlayerRequest {
 
 export function openWebGamePlayer(request: WebGamePlayerRequest): null {
   const source = request.source;
-  const gameKey = `${source}:${request.gameId}`;
-  const existing = players.get(gameKey);
-  if (existing && !existing.isDestroyed()) {
-    if (existing.isMinimized()) existing.restore();
-    existing.focus();
-    return null;
-  }
-
+  const topLevel = isTopLevelWebGameSource(source);
+  const gameKey = webGamePlayerKey(source, request.gameId);
   const playUrl = String(request.playUrl ?? "").trim();
   if (!/^https?:\/\//i.test(playUrl)) {
     throw new Error("This game has no playable URL.");
   }
 
-  const volume = volumes.get(source) ?? DEFAULT_VOLUME;
-  volumes.set(source, volume);
-  const bounds = initialBounds(source);
+  const existing = players.get(gameKey);
+  if (existing && !existing.isDestroyed()) {
+    // Top-level sources keep one window per source; a new game navigates it.
+    if (topLevel && topLevelGames.get(source) !== request.gameId) {
+      topLevelGames.set(source, request.gameId);
+      existing.setTitle(`${request.title || "Web game"} — ${source}`);
+      void existing.loadURL(playUrl).catch((error: unknown) => {
+        console.error(`[webgames] failed to navigate ${source} player:`, error);
+      });
+    }
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return null;
+  }
 
+  const bounds = initialBounds(source);
   const owner = getWindowByLabel("main");
   const window = new BrowserWindow({
     width: bounds.width,
@@ -234,22 +257,95 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
     autoHideMenuBar: true,
     show: false,
     parent: owner && !owner.isDestroyed() ? owner : undefined,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webviewTag: true,
-      spellcheck: false,
-      backgroundThrottling: false,
-    },
+    webPreferences: topLevel
+      ? {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          webviewTag: false,
+          spellcheck: false,
+          backgroundThrottling: false,
+          partition: `persist:webgames-${source}`,
+        }
+      : {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          webviewTag: true,
+          spellcheck: false,
+          backgroundThrottling: false,
+        },
   });
 
   window.removeMenu();
 
   window.webContents.setWindowOpenHandler(({ url }) => {
+    // A top-level player is a browser-like surface for its portal; auth and
+    // portal popups keep the same persistent session so a login can complete
+    // and hand control back. Everything else still goes to the system browser.
+    if (topLevel && isTopLevelPopupAllowed(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          parent: window,
+          autoHideMenuBar: true,
+          webPreferences: {
+            partition: `persist:webgames-${source}`,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            webviewTag: false,
+            spellcheck: false,
+          },
+        },
+      };
+    }
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
+
+  rememberBounds(source, window);
+  keepAwake(gameKey);
+
+  if (topLevel) {
+    topLevelGames.set(source, request.gameId);
+    const partition = session.fromPartition(`persist:webgames-${source}`);
+    const onCompleted = (details: OnCompletedListenerDetails) => {
+      if (details.resourceType !== "mainFrame") return;
+      if (!shouldHandOffToBrowser(details.statusCode)) return;
+      // Spawn's guest fence answers 403. Detach first so closing the window
+      // cannot re-enter this handler, then hand the game to the real browser.
+      partition.webRequest.onCompleted(null);
+      if (!window.isDestroyed()) window.close();
+      void shell.openExternal(playUrl);
+    };
+    partition.webRequest.onCompleted(
+      { urls: ["https://www.spawn.co/*", "https://spawn.co/*"] },
+      onCompleted,
+    );
+
+    // Top-level pages may navigate for login/creator flows; only non-web
+    // schemes are blocked. Popups already go to the system browser above.
+    window.webContents.on("will-navigate", (event, url) => {
+      if (!/^https?:\/\//i.test(url) && !/^about:blank/i.test(url)) {
+        event.preventDefault();
+      }
+    });
+
+    window.once("ready-to-show", () => window.show());
+    window.on("closed", () => {
+      partition.webRequest.onCompleted(null);
+      releaseAwake(gameKey);
+      topLevelGames.delete(source);
+      if (players.get(gameKey) === window) players.delete(gameKey);
+    });
+    players.set(gameKey, window);
+
+    void window.loadURL(playUrl).catch((error: unknown) => {
+      console.error(`[webgames] failed to open ${source} player:`, error);
+    });
+    return null;
+  }
 
   window.webContents.on("will-attach-webview", (_event, webPreferences, params) => {
     delete webPreferences.preload;
@@ -273,9 +369,6 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
     }
   });
 
-  rememberBounds(source, window);
-  keepAwake(gameKey);
-
   window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
     releaseAwake(gameKey);
@@ -283,6 +376,8 @@ export function openWebGamePlayer(request: WebGamePlayerRequest): null {
   });
   players.set(gameKey, window);
 
+  const volume = volumes.get(source) ?? DEFAULT_VOLUME;
+  volumes.set(source, volume);
   void window
     .loadFile(playerShellPath(), {
       query: {
@@ -321,13 +416,15 @@ export function closeWebGamePlayer(rawSource?: unknown, rawGameId?: unknown): nu
       if (!window.isDestroyed()) window.close();
     }
     players.clear();
+    topLevelGames.clear();
     for (const key of Array.from(blockers.keys())) releaseAwake(key);
     return null;
   }
-  const key = `${source}:${gameId}`;
+  const key = webGamePlayerKey(source as WebGameSource, gameId);
   const window = players.get(key);
   if (window && !window.isDestroyed()) window.close();
   players.delete(key);
+  topLevelGames.delete(source as WebGameSource);
   releaseAwake(key);
   return null;
 }

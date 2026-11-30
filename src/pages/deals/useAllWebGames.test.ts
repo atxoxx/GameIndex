@@ -116,6 +116,23 @@ describe("merged web-game feed", () => {
     ).toEqual(["Alpha", "Beta", "Gamma", "Zeta"]);
   });
 
+  it("keeps a Spawn row in the merged feed and its portal filter", () => {
+    const spawn = game("s1", "spawn", {
+      title: "Spawned",
+      author: "@studio",
+      likes: 12,
+      minAge: 18,
+    });
+    const merged = mergeWebGames([spawn]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0].source).toBe("spawn");
+    expect(merged[0].likes).toBe(12);
+    expect(merged[0].minAge).toBe(18);
+    expect(filterMergedByPortal(merged, "spawn")).toHaveLength(1);
+    expect(filterMergedByPortal(merged, "gx")).toHaveLength(0);
+  });
+
   it("filters the merged list by any portal that carries the game", () => {
     const merged = mergeWebGames([
       game("a", "gx", { title: "One", author: "X" }),

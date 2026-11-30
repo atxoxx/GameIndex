@@ -1,4 +1,12 @@
-import { Compass, Flame, Gamepad2, Joystick, Layers, Telescope } from "lucide-react";
+import {
+  Compass,
+  Flame,
+  Gamepad2,
+  Joystick,
+  Layers,
+  Sparkles,
+  Telescope,
+} from "lucide-react";
 import { SubTabs } from "../ui";
 import { useLanguage } from "../../context/LanguageContext";
 import type { WebGameSource } from "../../types/webgames";
@@ -16,6 +24,7 @@ export const WEBGAMES_GROUP_SOURCES: {
   { id: "newgrounds", labelKey: "webgames.source.newgrounds", icon: Flame },
   { id: "browsercraft", labelKey: "webgames.source.browsercraft", icon: Compass },
   { id: "foundplay", labelKey: "webgames.source.foundplay", icon: Telescope },
+  { id: "spawn", labelKey: "webgames.source.spawn", icon: Sparkles },
 ];
 
 interface WebGamesSourceTabsProps {

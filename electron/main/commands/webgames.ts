@@ -25,7 +25,8 @@ function text(value: unknown): string {
 export const webGameCommands: Record<string, CommandHandler> = {
   fetch_webgames: (args) => fetchWebGames(args.source, args.query),
 
-  fetch_webgame_detail: (args) => fetchWebGameDetail(args.source, args.id),
+  fetch_webgame_detail: (args) =>
+    fetchWebGameDetail(args.source, args.id, args.pageUrl),
 
   resolve_webgame_play: (args) => resolveWebGamePlay(args.source, args.id),
 

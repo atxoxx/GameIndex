@@ -94,6 +94,18 @@ export function webGameGenreKey(...values: (string | null | undefined)[]): strin
   return null;
 }
 
+/**
+ * Display label for a genre slug: the shared key when one matches, otherwise a
+ * title-cased version of the portal's own slug.
+ */
+export function webGameGenreLabel(
+  value: string,
+  t: (key: string) => string,
+): string {
+  const key = webGameGenreKey(value);
+  return key ? t(key) : capitalize(value);
+}
+
 export interface WebGamesFacetConfig {
   /** Sort ids in toolbar order; the first is the default. */
   sorts: { value: string; label: string }[];
@@ -191,6 +203,52 @@ const FOUNDPLAY_GENRES = [
   "survival",
 ];
 
+/**
+ * Spawn's 35 public genre slugs, in the order the portal presents them.
+ *
+ * Spawn names its genres as single slugs (`arena-brawler`, `city-builder`)
+ * rather than the labels other portals use, so the pills are generated from
+ * this list. The shared `webgames.genre.*` keys cover the handful that match;
+ * the rest fall back to a title-cased slug instead of adding 35 locale keys.
+ */
+export const SPAWN_GENRES = [
+  "action",
+  "adventure",
+  "arena-brawler",
+  "automation",
+  "bullet-heaven",
+  "city-builder",
+  "colony-sim",
+  "cozy",
+  "deckbuilder",
+  "driving",
+  "extraction",
+  "farming",
+  "gacha",
+  "horror",
+  "idle",
+  "mmo",
+  "moba",
+  "party-game",
+  "platformer",
+  "puzzle",
+  "racer",
+  "rhythm",
+  "roguelite",
+  "rpg",
+  "sandbox",
+  "shooter",
+  "sim",
+  "social",
+  "sports",
+  "stealth",
+  "strategy",
+  "survivors",
+  "tactics",
+  "tools",
+  "tower-defense",
+] as const;
+
 function capitalize(value: string): string {
   return value
     .split("-")
@@ -256,6 +314,17 @@ export const WEBGAMES_FACETS: Record<WebGameSource, WebGamesFacetConfig> = {
     multiplayer: true,
     phone: true,
     topOnly: true,
+  },
+  spawn: {
+    // The adapter maps these to the portal's `hot`, `top` and `recent` sorts.
+    // `hot` is the home feed, which is the right landing view.
+    sorts: [
+      { value: "hot", label: "webgames.sort.hot" },
+      { value: "top", label: "webgames.sort.top" },
+      { value: "recent", label: "webgames.sort.newest" },
+    ],
+    categories: SPAWN_GENRES.map((value) => ({ value, label: capitalize(value) })),
+    supportsSearch: true,
   },
 };
 

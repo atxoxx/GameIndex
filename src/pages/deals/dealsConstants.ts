@@ -237,6 +237,7 @@ export function storeTint(storeName: string): string {
     Newgrounds: "#e8b21c",
     BrowserCraft: "#6aa9ff",
     FoundPlay: "#37d39a",
+    Spawn: "#b6f26b",
     Microsoft: "#107c10",
     Amazon: "#ff9900",
   };
@@ -254,6 +255,7 @@ const WEBGAME_TINT_NAME: Record<WebGameSource, string> = {
   newgrounds: "Newgrounds",
   browsercraft: "BrowserCraft",
   foundplay: "FoundPlay",
+  spawn: "Spawn",
 };
 
 export function webGameTint(source: WebGameSource): string {

@@ -3,17 +3,19 @@
  * `/webgames/:source/:id` route.
  *
  * Each portal exposes a different shape (gx.games JSON, Newgrounds HTML,
- * BrowserCraft IGDB rows, FoundPlay's recommender API), so the backend
- * normalises everything into these rows before it reaches the renderer.
+ * BrowserCraft IGDB rows, FoundPlay's recommender API, Spawn's feed JSON), so
+ * the backend normalises everything into these rows before it reaches the
+ * renderer.
  */
 
-export type WebGameSource = "gx" | "newgrounds" | "browsercraft" | "foundplay";
+export type WebGameSource = "gx" | "newgrounds" | "browsercraft" | "foundplay" | "spawn";
 
 export const WEB_GAME_SOURCES: WebGameSource[] = [
   "gx",
   "newgrounds",
   "browsercraft",
   "foundplay",
+  "spawn",
 ];
 
 export interface WebGameSummary {
@@ -33,6 +35,10 @@ export interface WebGameSummary {
   rating: number | null;
   ratingCount: number | null;
   plays: number | null;
+  /** Community likes, when the portal exposes them (Spawn). */
+  likes?: number;
+  /** Minimum age the portal marks the game for; 18 drives the adult badge. */
+  minAge?: number;
   releasedAt: string | null;
   /** False when the portal knows the game cannot be launched any more. */
   playable: boolean;
@@ -94,6 +100,8 @@ export interface WebGamesQuery {
   interval?: string;
   multiplayer?: boolean;
   phone?: boolean;
+  /** Bypass the list cache for an explicit user refresh. */
+  refresh?: boolean;
 }
 
 /** Per-source sort/facet option lists used by the toolbar. */

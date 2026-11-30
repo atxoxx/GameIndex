@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import type { WebGameSource } from "../../types/webgames";
 
@@ -62,6 +62,35 @@ describe("useWebGameFeed", () => {
       source: "gx",
       query: expect.objectContaining({ page: 2 }),
     });
+  });
+
+  it("sends refresh only on an explicit reload", async () => {
+    const { useWebGameFeed: hook } = await import("./useWebGameFeed");
+    invokeMock.mockResolvedValue(FEED);
+
+    const { result } = renderHook(() => hook("spawn", true, "failed"));
+    await waitFor(() => expect(result.current.games).toHaveLength(1));
+    expect(invokeMock).toHaveBeenCalledWith("fetch_webgames", {
+      source: "spawn",
+      query: expect.objectContaining({ sort: "hot", page: 1 }),
+    });
+    expect(invokeMock.mock.calls[0][1].query).not.toHaveProperty("refresh");
+
+    act(() => result.current.reload());
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("fetch_webgames", {
+        source: "spawn",
+        query: expect.objectContaining({ page: 1, refresh: true }),
+      }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await result.current.loadMore();
+    expect(invokeMock).toHaveBeenLastCalledWith("fetch_webgames", {
+      source: "spawn",
+      query: expect.objectContaining({ page: 2 }),
+    });
+    expect(invokeMock.mock.calls.at(-1)?.[1].query).not.toHaveProperty("refresh");
   });
 
   it("switches portals without keeping the previous portal's rows", async () => {

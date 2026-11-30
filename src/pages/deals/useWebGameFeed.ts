@@ -174,6 +174,8 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
   payloadRef.current = payload;
   const sourceRef = useRef(source);
   const requestRef = useRef(0);
+  /** Set by `reload`; consumed by the page-1 request that follows it. */
+  const refreshRef = useRef(false);
   const fallbackRef = useRef(fallbackError);
   fallbackRef.current = fallbackError;
 
@@ -189,10 +191,12 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
   }, [source]);
 
   const loadPage = useCallback(
-    async (page: number): Promise<WebGamesFeed> =>
+    async (page: number, refresh = false): Promise<WebGamesFeed> =>
       invoke<WebGamesFeed>("fetch_webgames", {
         source,
-        query: { ...payloadRef.current, page },
+        // `refresh` is only sent by an explicit reload so the backend can
+        // bypass its short list cache without making every page a fresh hit.
+        query: { ...payloadRef.current, page, ...(refresh ? { refresh: true } : {}) },
       }),
     [source],
   );
@@ -208,12 +212,14 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
     }
 
     const request = ++requestRef.current;
+    const refresh = refreshRef.current;
+    refreshRef.current = false;
     setState((prev) => ({ ...prev, loading: true, error: null, errorInfo: null }));
     setWebGamePortalStatus(source, { loading: true, error: null });
 
     void (async () => {
       try {
-        const feed = await loadPage(1);
+        const feed = await loadPage(1, refresh);
         if (request !== requestRef.current) return;
         const games = feed.games.slice(0, MAX_RETAINED_GAMES);
         const fetchedAt = feed.fetchedAt ?? Date.now();
@@ -329,6 +335,9 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
 
   const reload = useCallback(() => {
     clearSourceCache(source);
+    // Explicit reload (toolbar refresh or the health strip's retry): the next
+    // page-1 request carries `refresh: true` so the backend skips its cache.
+    refreshRef.current = true;
     setNonce((current) => current + 1);
   }, [source]);
 

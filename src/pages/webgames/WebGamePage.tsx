@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
@@ -15,11 +15,15 @@ import { WEB_GAME_SOURCES } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { Button } from "../../components/ui";
+import { Button, ConfirmModal } from "../../components/ui";
 import ImageLightbox from "../../components/game/ImageLightbox";
 import { formatNumber } from "../../utils/localeFormat";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
-import { rememberWebGamePlayed, useWebGameFavourite } from "../../utils/webGamePrefs";
+import {
+  rememberWebGamePlayed,
+  useRecentWebGames,
+  useWebGameFavourite,
+} from "../../utils/webGamePrefs";
 import "../../styles/page-webgame.css";
 
 interface Failure {
@@ -77,6 +81,8 @@ function summaryFromDetail(detail: WebGameDetail): WebGameSummary {
 export default function WebGamePage() {
   const { source = "", id = "" } = useParams<{ source: string; id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const recent = useRecentWebGames();
   const { t } = useLanguage();
   const { showToast } = useToast();
   const copyText = useCopyToClipboard();
@@ -87,6 +93,7 @@ export default function WebGamePage() {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [nonce, setNonce] = useState(0);
   const [starting, setStarting] = useState(false);
+  const [confirmingAdult, setConfirmingAdult] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   // The route always carries a known portal id in practice; fall back to a
@@ -100,6 +107,20 @@ export default function WebGamePage() {
     favouriteSource,
     id,
   );
+
+  // Spawn's detail endpoint is page-addressed. The modal passes the URL in
+  // route state; a direct visit can still match the recently played row. The
+  // ref keeps a later recent-store update (playing the game) from refetching.
+  const routePageUrl = (location.state as { webGameUrl?: unknown } | null)?.webGameUrl;
+  const matchedRecent = recent.find(
+    (entry) => entry.game.source === source && entry.game.id === id,
+  );
+  const pageUrlHint =
+    typeof routePageUrl === "string" && routePageUrl.trim()
+      ? routePageUrl
+      : matchedRecent?.game.url ?? null;
+  const pageUrlHintRef = useRef(pageUrlHint);
+  pageUrlHintRef.current = pageUrlHint;
 
   useEffect(() => {
     if (!source || !id) {
@@ -115,7 +136,13 @@ export default function WebGamePage() {
     setDetailKey(null);
     setFailure(null);
     setLightboxIndex(null);
-    invoke<WebGameDetail>("fetch_webgame_detail", { source, id })
+    setConfirmingAdult(false);
+    const hint = pageUrlHintRef.current;
+    invoke<WebGameDetail>("fetch_webgame_detail", {
+      source,
+      id,
+      ...(source === "spawn" && hint ? { pageUrl: hint } : {}),
+    })
       .then((value) => {
         if (cancelled) return;
         setDetail(value);
@@ -151,6 +178,9 @@ export default function WebGamePage() {
         gameId: detail.id,
         title: detail.title,
         pageUrl: detail.url,
+        ...(detail.source === "spawn"
+          ? { playUrl: detail.playUrl ?? `${detail.url}/play` }
+          : {}),
       });
       rememberWebGamePlayed(summaryFromDetail(detail));
     } catch (err) {
@@ -159,6 +189,15 @@ export default function WebGamePage() {
       setStarting(false);
     }
   }, [detail, showToast, t]);
+
+  const adult = (detail?.minAge ?? 0) >= 18;
+  const requestPlay = useCallback(() => {
+    if (adult) {
+      setConfirmingAdult(true);
+      return;
+    }
+    void play();
+  }, [adult, play]);
 
   const copyDiagnostics = useCallback(() => {
     if (!failure) return;
@@ -251,6 +290,11 @@ export default function WebGamePage() {
     isFavourite ? "ports.favourite.remove" : "ports.favourite.add",
   );
   const screenshots = detail.screenshots;
+  // Spawn pages cannot be framed; the player opens their `/play` URL top-level.
+  const playable =
+    detail.source === "spawn"
+      ? Boolean(detail.playUrl) || detail.playable
+      : detail.embeddable;
 
   return (
     <div className="webgame-page page">
@@ -270,6 +314,9 @@ export default function WebGamePage() {
 
         <div className="webgame-hero__body">
           <span className="webgame-hero__source">{t(`webgames.source.${detail.source}`)}</span>
+          {detail.minAge !== undefined && detail.minAge >= 18 && (
+            <span className="webgame-hero__source">{t("webgames.adultBadge")}</span>
+          )}
           <h1 className="webgame-hero__title">{detail.title}</h1>
           {detail.author && <p className="webgame-hero__author">{detail.author}</p>}
 
@@ -279,6 +326,11 @@ export default function WebGamePage() {
                 <Star size={13} aria-hidden="true" />
                 {detail.rating.toFixed(1)}
                 {detail.ratingCount ? ` (${formatNumber(detail.ratingCount)})` : ""}
+              </span>
+            )}
+            {detail.likes !== undefined && detail.likes > 0 && (
+              <span className="webgame-stat">
+                {t("webgames.likes")}: {formatNumber(detail.likes)}
               </span>
             )}
             {detail.plays !== null && detail.plays > 0 && (
@@ -309,10 +361,10 @@ export default function WebGamePage() {
               size="md"
               leftIcon={<Play size={15} />}
               isLoading={starting}
-              disabled={!detail.embeddable}
-              onClick={() => void play()}
+              disabled={!playable}
+              onClick={requestPlay}
             >
-              {detail.embeddable ? t("webgames.play") : t("webgames.notPlayable")}
+              {playable ? t("webgames.play") : t("webgames.notPlayable")}
             </Button>
             <Button
               variant="secondary"
@@ -334,7 +386,7 @@ export default function WebGamePage() {
             </Button>
           </div>
 
-          {!detail.embeddable && (
+          {!playable && (
             <p className="webgame-note">{t("webgames.notPlayableHint")}</p>
           )}
         </div>
@@ -398,6 +450,19 @@ export default function WebGamePage() {
           title={detail.title}
         />
       )}
+
+      <ConfirmModal
+        open={confirmingAdult}
+        title={t("webgames.adultConfirmTitle")}
+        message={t("webgames.adultConfirmBody", { game: detail.title })}
+        confirmLabel={t("webgames.adultConfirmAction")}
+        confirmVariant="primary"
+        onConfirm={() => {
+          setConfirmingAdult(false);
+          void play();
+        }}
+        onCancel={() => setConfirmingAdult(false)}
+      />
     </div>
   );
 }

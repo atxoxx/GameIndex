@@ -129,13 +129,22 @@ export function cachedPortal<T>(
  *
  * Without a cached hit the loader error propagates, exactly like `cached`.
  */
+/**
+ * Options for {@link cachedPortalFeed}. `force` is set by an explicit refresh:
+ * the fresh-cache fast path is skipped, but the stale fallback still applies.
+ */
+export interface CachedPortalFeedOptions {
+  force?: boolean;
+}
+
 export function cachedPortalFeed<T extends WebGamesFeed>(
   key: string,
   ttl: number,
   load: () => Promise<T>,
+  options: CachedPortalFeedOptions = {},
 ): Promise<T> {
   const hit = cacheLookup<T>(key);
-  if (hit && Date.now() - hit.at < ttl) {
+  if (!options.force && hit && Date.now() - hit.at < ttl) {
     return Promise.resolve({ ...hit.value, stale: false, fetchedAt: hit.at } as T);
   }
   return load().then(

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  Globe,
   Maximize2,
   Play,
   RefreshCw,
@@ -20,7 +21,7 @@ import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import { rememberWebGamePlayed, useWebGameFavourite } from "../../utils/webGamePrefs";
 import { webGameTint } from "../../pages/deals/dealsConstants";
 import ImageLightbox from "../game/ImageLightbox";
-import { Button } from "../ui";
+import { Button, ConfirmModal } from "../ui";
 import DealModalShell, { DealModalSection, DealModalStat } from "./DealModalShell";
 import "../../styles/page-webgame.css";
 import "./WebGameDetailModal.css";
@@ -66,18 +67,18 @@ function toFailure(error: unknown): Failure {
  * page" action stay a no-op there instead of throwing from `useNavigate`.
  */
 type RouterNavigation = {
-  navigator?: { push?: (to: string) => void };
+  navigator?: { push?: (to: string, state?: unknown) => void };
 };
 
-function useOptionalNavigate(): (to: string) => void {
+function useOptionalNavigate(): (to: string, state?: unknown) => void {
   const navigation = useContext(
     UNSAFE_NavigationContext,
   ) as unknown as RouterNavigation | null;
 
   return useCallback(
-    (to: string) => {
+    (to: string, state?: unknown) => {
       if (navigation?.navigator?.push) {
-        navigation.navigator.push(to);
+        navigation.navigator.push(to, state);
         return;
       }
       if (typeof window !== "undefined") window.location.hash = to;
@@ -110,6 +111,7 @@ export default function WebGameDetailModal({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [nonce, setNonce] = useState(0);
   const [starting, setStarting] = useState(false);
+  const [confirmingAdult, setConfirmingAdult] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const favouriteSource = game?.source ?? "gx";
@@ -126,6 +128,7 @@ export default function WebGameDetailModal({
       setFailure(null);
       setLoading(false);
       setLightboxIndex(null);
+      setConfirmingAdult(false);
       return;
     }
 
@@ -136,8 +139,15 @@ export default function WebGameDetailModal({
     setLightboxIndex(null);
     setLoading(true);
     setStarting(false);
+    setConfirmingAdult(false);
 
-    invoke<WebGameDetail>("fetch_webgame_detail", { source: game.source, id: game.id })
+    // Spawn has no id-addressable detail endpoint: the page URL learned from
+    // the feed is what tells the adapter which game page to read.
+    invoke<WebGameDetail>("fetch_webgame_detail", {
+      source: game.source,
+      id: game.id,
+      ...(game.source === "spawn" ? { pageUrl: game.url } : {}),
+    })
       .then((value) => {
         if (cancelled) return;
         setDetail(value);
@@ -178,18 +188,30 @@ export default function WebGameDetailModal({
   const readyDetail =
     detail && currentKey !== null && detailKey === currentKey ? detail : null;
   const view: WebGameSummary | null = readyDetail ?? game;
-  const playable = readyDetail ? readyDetail.embeddable : Boolean(game?.playable);
+  const isSpawn = view?.source === "spawn";
+  // Spawn's page refuses framing (`embeddable` is false) but the player window
+  // opens it top-level, so a resolved play URL is what makes it playable.
+  const playable = readyDetail
+    ? isSpawn
+      ? Boolean(readyDetail.playUrl) || readyDetail.playable
+      : readyDetail.embeddable
+    : Boolean(game?.playable);
   const detailPending = loading && !readyDetail;
+  const adult = (view?.minAge ?? 0) >= 18;
+  const spawnPlayUrl = readyDetail?.playUrl ?? (view ? `${view.url}/play` : null);
 
   const play = useCallback(async () => {
-    if (!game) return;
+    if (!game || !view) return;
     setStarting(true);
     try {
+      const resolvedPlayUrl =
+        readyDetail?.playUrl ?? `${view.url}/play`;
       await invoke("open_webgame_player", {
         source: game.source,
         gameId: game.id,
         title: game.title,
         pageUrl: game.url,
+        ...(game.source === "spawn" ? { playUrl: resolvedPlayUrl } : {}),
       });
       rememberWebGamePlayed(game);
     } catch (err) {
@@ -197,12 +219,22 @@ export default function WebGameDetailModal({
     } finally {
       setStarting(false);
     }
-  }, [game, showToast, t]);
+  }, [game, readyDetail?.playUrl, showToast, t, view]);
+
+  const requestPlay = useCallback(() => {
+    if (adult) {
+      setConfirmingAdult(true);
+      return;
+    }
+    void play();
+  }, [adult, play]);
 
   const openFullPage = useCallback(() => {
     if (!view) return;
     onClose();
-    navigate(`/webgames/${view.source}/${view.id}`);
+    // Hand the page URL to the full page so a Spawn detail visit can resolve it
+    // without having to read the feed cache first.
+    navigate(`/webgames/${view.source}/${view.id}`, { webGameUrl: view.url });
   }, [navigate, onClose, view]);
 
   const copyDiagnostics = useCallback(() => {
@@ -255,6 +287,11 @@ export default function WebGameDetailModal({
         badges={
           <>
             <span className="webgame-modal__source">{portalName}</span>
+            {view.minAge !== undefined && view.minAge >= 18 && (
+              <span className="deals-tile__badge deals-tile__badge--mature">
+                {t("webgames.adultBadge")}
+              </span>
+            )}
             {alsoOn.length > 0 && (
               <span className="webgame-modal__also">
                 {t("webgames.alsoOn", {
@@ -275,6 +312,9 @@ export default function WebGameDetailModal({
                 }
                 tone="accent"
               />
+            )}
+            {view.likes !== undefined && view.likes > 0 && (
+              <DealModalStat label={t("webgames.likes")} value={formatNumber(view.likes)} />
             )}
             {view.plays !== null && view.plays > 0 && (
               <DealModalStat label={t("webgames.playsShort")} value={formatNumber(view.plays)} />
@@ -327,6 +367,17 @@ export default function WebGameDetailModal({
               {t("webgames.openPortal")}
             </Button>
 
+            {isSpawn && spawnPlayUrl && (
+              <Button
+                variant="secondary"
+                size="md"
+                leftIcon={<Globe size={15} />}
+                onClick={() => onOpenUrl(spawnPlayUrl)}
+              >
+                {t("webgames.openInBrowser")}
+              </Button>
+            )}
+
             <Button
               variant="ghost"
               size="md"
@@ -347,7 +398,7 @@ export default function WebGameDetailModal({
             leftIcon={<Play size={15} />}
             isLoading={starting}
             disabled={!playable || detailPending}
-            onClick={() => void play()}
+            onClick={requestPlay}
           >
             {playable ? t("webgames.play") : t("webgames.notPlayable")}
           </Button>
@@ -446,6 +497,19 @@ export default function WebGameDetailModal({
           <p className="webgame-modal__note">{t("webgames.notPlayableHint")}</p>
         )}
       </DealModalShell>
+
+      <ConfirmModal
+        open={confirmingAdult}
+        title={t("webgames.adultConfirmTitle")}
+        message={t("webgames.adultConfirmBody", { game: view.title })}
+        confirmLabel={t("webgames.adultConfirmAction")}
+        confirmVariant="primary"
+        onConfirm={() => {
+          setConfirmingAdult(false);
+          void play();
+        }}
+        onCancel={() => setConfirmingAdult(false)}
+      />
 
       {screenshots.length > 0 && (
         <ImageLightbox

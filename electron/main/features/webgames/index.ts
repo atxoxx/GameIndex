@@ -19,12 +19,13 @@ import {
   resolveBrowsercraftPlay,
 } from "./browsercraft";
 import { fetchFoundplayDetail, fetchFoundplayGames, resolveFoundplayPlay } from "./foundplay";
+import { fetchSpawnDetail, fetchSpawnGames, resolveSpawnPlay } from "./spawn";
 
 const SOURCES: Record<
   WebGameSource,
   {
     list: (query: unknown) => Promise<WebGamesFeed>;
-    detail: (id: unknown) => Promise<WebGameDetail>;
+    detail: (id: unknown, pageUrl?: unknown) => Promise<WebGameDetail>;
     play: (id: unknown) => Promise<string>;
   }
 > = {
@@ -44,6 +45,11 @@ const SOURCES: Record<
     detail: fetchFoundplayDetail,
     play: resolveFoundplayPlay,
   },
+  spawn: {
+    list: fetchSpawnGames,
+    detail: fetchSpawnDetail,
+    play: resolveSpawnPlay,
+  },
 };
 
 export function isWebGameSource(value: unknown): value is WebGameSource {
@@ -59,8 +65,12 @@ export function fetchWebGames(source: unknown, query: unknown): Promise<WebGames
   return adapter(source).list(query);
 }
 
-export function fetchWebGameDetail(source: unknown, id: unknown): Promise<WebGameDetail> {
-  return adapter(source).detail(id);
+export function fetchWebGameDetail(
+  source: unknown,
+  id: unknown,
+  pageUrl?: unknown,
+): Promise<WebGameDetail> {
+  return adapter(source).detail(id, pageUrl);
 }
 
 export function resolveWebGamePlay(source: unknown, id: unknown): Promise<string> {

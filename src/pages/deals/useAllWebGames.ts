@@ -243,7 +243,7 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
     ),
   );
 
-  const fetchPortal = useCallback(async (source: WebGameSource) => {
+  const fetchPortal = useCallback(async (source: WebGameSource, refresh = false) => {
     const request = ++requestsRef.current[source];
     setResults((prev) => ({
       ...prev,
@@ -255,7 +255,11 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
       // Only the query travels; each adapter fills in its own defaults.
       const feed = await invoke<WebGamesFeed>("fetch_webgames", {
         source,
-        query: { query: queryRef.current.trim(), page: 1 },
+        query: {
+          query: queryRef.current.trim(),
+          page: 1,
+          ...(refresh ? { refresh: true } : {}),
+        },
       });
       if (request !== requestsRef.current[source]) return;
       const fetchedAt = feed.fetchedAt ?? Date.now();
@@ -315,10 +319,10 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
   const reload = useCallback(
     (source?: WebGameSource) => {
       setHasStarted(true);
-      if (source) void fetchPortal(source);
-      else fetchAll();
+      if (source) void fetchPortal(source, true);
+      else for (const item of WEB_GAME_SOURCES) void fetchPortal(item, true);
     },
-    [fetchAll, fetchPortal],
+    [fetchPortal],
   );
 
   const merged = useMemo(

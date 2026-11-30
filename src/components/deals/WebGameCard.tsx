@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Calendar, Gamepad2, History, Star } from "lucide-react";
+import { Calendar, Gamepad2, Heart, History, Star } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { WebGameSummary } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
@@ -65,6 +65,7 @@ function WebGameCard({
     alsoOn.length > 0 ? t("webgames.alsoOn", { sources: alsoOn.join(", ") }) : null;
 
   const playable = game.playable && Boolean(onPlay);
+  const adult = (game.minAge ?? 0) >= 18;
 
   return (
     <div className="webgame-card" ref={ref} data-webgame-key={key}>
@@ -83,6 +84,12 @@ function WebGameCard({
               <span className="deals-tile__meta-item">
                 <Star size={12} aria-hidden="true" />
                 {game.rating.toFixed(1)}
+              </span>
+            )}
+            {game.likes !== undefined && game.likes > 0 && (
+              <span className="deals-tile__meta-item">
+                <Heart size={12} aria-hidden="true" />
+                {formatNumber(game.likes)}
               </span>
             )}
             {game.plays !== null && game.plays > 0 && (
@@ -106,6 +113,14 @@ function WebGameCard({
         }
         topBadges={
           <>
+            {game.minAge !== undefined && game.minAge >= 18 && (
+              <span
+                className="deals-tile__badge deals-tile__badge--mature"
+                title={t("webgames.adultBadge")}
+              >
+                {t("webgames.adultBadge")}
+              </span>
+            )}
             {isContinue && (
               <span className="deals-tile__badge webgame-card__badge--continue">
                 <History size={10} aria-hidden="true" />
@@ -140,6 +155,12 @@ function WebGameCard({
             ? {
                 label: t("webgames.play"),
                 onClick: () => {
+                  // 18+ games must pass the confirmation in the detail modal;
+                  // the card's play overlay opens it instead of launching.
+                  if (adult) {
+                    onInspect(game);
+                    return;
+                  }
                   rememberWebGamePlayed(game);
                   onPlay?.(game);
                 },

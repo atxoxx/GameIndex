@@ -16,6 +16,7 @@ export const PLAYER_PARTITIONS: Record<WebGameSource, string> = {
   newgrounds: "persist:webgames-newgrounds",
   browsercraft: "persist:webgames-browsercraft",
   foundplay: "persist:webgames-foundplay",
+  spawn: "persist:webgames-spawn",
 };
 
 /**
