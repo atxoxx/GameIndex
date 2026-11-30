@@ -171,7 +171,12 @@ export async function captureThumbnailPath(filePath: string): Promise<string | n
 export async function removeCaptureThumbnails(filePath: string): Promise<void> {
   const raw = filePath?.trim();
   if (!raw || raw.includes("\0") || !path.isAbsolute(raw)) return;
-  const prefix = `${pathHash(path.resolve(raw))}-`;
+  // Prefer the real path: Windows can report the same folder through an 8.3
+  // short name and its long name, and only one of those hashes matches the
+  // derivative written from `resolveThumbnailSource`. A deleted/missing source
+  // falls back to the resolved path (the delete command passes the real one).
+  const resolved = await fsp.realpath(path.resolve(raw)).catch(() => path.resolve(raw));
+  const prefix = `${pathHash(resolved)}-`;
   let names: string[];
   try {
     names = await fsp.readdir(captureThumbRoot());

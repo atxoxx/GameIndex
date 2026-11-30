@@ -157,7 +157,9 @@ function emittedRecords(): DownloadRecord[] {
 }
 
 beforeEach(() => {
-  h.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "gi-manager-import-"));
+  // `os.tmpdir()` can be the 8.3 short name on Windows runners while the app
+  // resolves the long form; canonicalise once so expectations and code agree.
+  h.tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gi-manager-import-")));
   h.stagingDir = path.join(h.tempDir, "gameindex-resolver");
   h.destinationDir = path.join(h.tempDir, "downloads");
   fs.mkdirSync(h.stagingDir, { recursive: true });

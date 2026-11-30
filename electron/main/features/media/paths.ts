@@ -66,7 +66,10 @@ export function isInsideRoot(candidate: string, root: string): boolean {
   const parent = normalizeForCompare(root).replace(/[\\/]+$/, "");
   if (!parent) return false;
   if (child === parent) return true;
-  return child.startsWith(`${parent}${path.sep === "\\" ? "\\" : "/"}`);
+  // Use the separator of the normalised form, not the host's `path.sep`: tests
+  // (and future callers) may compare Windows-shaped paths on a POSIX host.
+  const separator = parent.includes("\\") ? "\\" : "/";
+  return child.startsWith(`${parent}${separator}`);
 }
 
 function realPathOrResolved(value: string): string {
