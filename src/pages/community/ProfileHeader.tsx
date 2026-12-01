@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Camera, Clock, Download, Flame, Gamepad2, Library, Share2, Snowflake, Trophy } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -7,6 +7,7 @@ import { formatDate, formatNumber } from "../../utils/localeFormat";
 import { captureAndSaveScreenshot } from "../../utils/screenshot";
 import { formatHours } from "./statsCalculations";
 import { PersonaIcon } from "./statsIcons";
+import { ProfileExportModal } from "./ProfileExportModal";
 import type { ProfileTotals } from "./useProfileController";
 import type {
   GamerLevelInfo,
@@ -54,6 +55,7 @@ export function ProfileHeader({
 }: ProfileHeaderProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
+  const [exportOpen, setExportOpen] = useState(false);
 
   const handleShareProfile = useCallback(async () => {
     const markdown = [
@@ -92,41 +94,6 @@ export function ProfileHeader({
       showToast(t("gameActivity.screenshotFailed", { error: String(error) }), "error");
     }
   }, [t, showToast]);
-
-  const handleExportJson = useCallback(() => {
-    const report = {
-      exportedAt: new Date().toISOString(),
-      range,
-      persona: {
-        id: persona.id,
-        level: levelInfo.level,
-        title: levelInfo.title,
-        totalXp: levelInfo.totalXp,
-      },
-      summary: {
-        playtimeMinutes: totals.playtimeMin,
-        sessions: totals.sessionCount,
-        gamesInLibrary: totals.libraryCount,
-        gamesPlayed: totals.playedGames,
-        achievementsUnlocked: totals.achievementUnlocked,
-        achievementsTotal: totals.achievementTotal,
-        currentStreak: streak.current,
-        longestStreak: streak.longest,
-      },
-      genres: genreBreakdown,
-    };
-
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `gameindex_profile_${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(url);
-    showToast(t("stats.exportSuccess") || "Report exported as JSON", "success");
-  }, [range, persona, levelInfo, totals, streak, genreBreakdown, showToast, t]);
 
   const streakText = `${streak.current} ${t("communityExtras.dayStreak")}`;
 
@@ -203,7 +170,7 @@ export function ProfileHeader({
                 leftIcon={<Download size={15} />}
                 title={t("stats.exportData")}
                 aria-label={t("stats.exportData")}
-                onClick={handleExportJson}
+                onClick={() => setExportOpen(true)}
               >
                 <span className="sr-only">{t("stats.exportData")}</span>
               </Button>
@@ -282,6 +249,17 @@ export function ProfileHeader({
                 },
               ]),
         ]}
+      />
+
+      <ProfileExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        levelInfo={levelInfo}
+        persona={persona}
+        streak={streak}
+        totals={totals}
+        genreBreakdown={genreBreakdown}
+        range={range}
       />
     </div>
   );

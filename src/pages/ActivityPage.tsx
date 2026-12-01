@@ -1,7 +1,5 @@
 import { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 import { BarChart3, History, LayoutDashboard, Sparkles } from "lucide-react";
 import { useActivity } from "../context/ActivityContext";
 import { useGames } from "../context/GameContext";
@@ -20,6 +18,7 @@ import { ActivityActions } from "../components/activity/ActivityActions";
 import { ActivityScopeBar } from "../components/activity/ActivityScopeBar";
 import { ActivitySessionDrawer } from "../components/activity/ActivitySessionDrawer";
 import { ActivityRecapModal } from "../components/activity/ActivityRecapModal";
+import { ActivityExportModal } from "../components/activity/ActivityExportModal";
 import { ManualSessionModal } from "../components/activity/ManualSessionModal";
 import { SessionComparisonModal } from "../components/activity/SessionComparisonModal";
 import { LinkGameModal } from "../components/activity/LinkGameModal";
@@ -42,11 +41,6 @@ import {
 } from "../utils/activity/scoping";
 import { buildActivityRecap } from "../utils/activity/recap";
 import { buildActivitySummaryText } from "../utils/activity/summary";
-import {
-  buildActivityCsv,
-  buildActivityExportPayload,
-  downloadTextFile,
-} from "../utils/activity/export";
 import {
   filterSessionsToRange,
   formatRangeLabel,
@@ -98,6 +92,8 @@ export default function ActivityPage() {
   const [addTarget, setAddTarget] = useState<{ id: string; name: string } | null>(null);
   const [compareTarget, setCompareTarget] = useState<{ a: GameSession; b: GameSession } | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportSessions, setExportSessions] = useState<GameSession[] | null>(null);
 
   const [aggregation, setAggregation] = usePersistedState<PlaytimeAggregation>(
     "gamelib.activity.overview.aggregation_v2",
@@ -282,49 +278,6 @@ export default function ActivityPage() {
     [gameById, launchGame],
   );
 
-  const exportCsv = useCallback(
-    (list: GameSession[], fileBase: string) => {
-      if (list.length === 0) {
-        showToast(t("activityPage.noSessionsExport"), "info");
-        return;
-      }
-      const csv = buildActivityCsv(list, games, getAllNotes());
-      downloadTextFile(
-        csv,
-        `${fileBase}_${new Date().toISOString().slice(0, 10)}.csv`,
-        "text/csv;charset=utf-8;",
-      );
-      showToast(t("activity.exportedAs", { format: "CSV" }), "success");
-    },
-    [games, getAllNotes, showToast, t],
-  );
-
-  const exportJson = useCallback(
-    async (list: GameSession[], fileBase: string) => {
-      if (list.length === 0) {
-        showToast(t("activityPage.noSessionsExport"), "info");
-        return;
-      }
-      try {
-        const payload = buildActivityExportPayload(list, games, getAllNotes(), range);
-        const filePath = await save({
-          defaultPath: `${fileBase}_${new Date().toISOString().slice(0, 10)}.json`,
-          filters: [{ name: t("activity.jsonFile"), extensions: ["json"] }],
-        });
-        if (!filePath) return;
-        await invoke("save_text_file", {
-          filePath,
-          contents: JSON.stringify(payload, null, 2),
-        });
-        showToast(t("activity.exportedAs", { format: "JSON" }), "success");
-      } catch (error) {
-        console.error("JSON export failed:", error);
-        showToast(t("activity.exportFailed", { error: String(error) }), "error");
-      }
-    },
-    [games, getAllNotes, range, showToast, t],
-  );
-
   const capturePage = useCallback(async () => {
     const element = document.querySelector<HTMLElement>(".activity-page");
     if (!element) return;
@@ -429,8 +382,10 @@ export default function ActivityPage() {
             actions={
               <ActivityActions
                 onLogSession={() => setManualSessionOpen(true)}
-                onExportCsv={() => exportCsv(scopedSessions, "gameindex_activity")}
-                onExportJson={() => void exportJson(scopedSessions, "gameindex_activity")}
+                onExport={() => {
+                  setExportSessions(null);
+                  setExportOpen(true);
+                }}
                 onShareRecap={() => setRecapOpen(true)}
                 onCapturePage={() => void capturePage()}
                 onCopySummary={() => void copySummary()}
@@ -541,11 +496,10 @@ export default function ActivityPage() {
             onOpenGame={openGame}
             onCompare={(a, b) => setCompareTarget({ a, b })}
             onBatchDelete={(list) => setPendingBatchDelete(list)}
-            onExportSelected={(list, format) =>
-              format === "csv"
-                ? exportCsv(list, "gameindex_sessions")
-                : void exportJson(list, "gameindex_sessions")
-            }
+            onExportSelected={(list) => {
+              setExportSessions(list);
+              setExportOpen(true);
+            }}
           />
         )}
 
@@ -612,6 +566,19 @@ export default function ActivityPage() {
         games={games}
         range={range}
         rangeLabel={rangeLabel}
+      />
+
+      <ActivityExportModal
+        open={exportOpen}
+        onClose={() => {
+          setExportOpen(false);
+          setExportSessions(null);
+        }}
+        sessions={exportSessions ?? scopedSessions}
+        games={games}
+        notes={getAllNotes()}
+        range={range}
+        fileBase={exportSessions ? "sessions" : "activity"}
       />
 
       <ConfirmModal

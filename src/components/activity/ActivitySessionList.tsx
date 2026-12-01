@@ -63,7 +63,7 @@ export interface ActivitySessionListProps {
   goal?: { percent: number; minutes: number; target: number };
   onCompare?: (a: GameSession, b: GameSession) => void;
   onBatchDelete?: (sessions: GameSession[]) => void;
-  onExportSelected?: (sessions: GameSession[], format: "csv" | "json") => void;
+  onExportSelected?: (sessions: GameSession[]) => void;
 }
 
 const SORT_KEYS: Record<SessionSortField, string> = {
@@ -399,24 +399,14 @@ export function ActivitySessionList({
               </Button>
             )}
             {onExportSelected && (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Icons.Download size={13} />}
-                  onClick={() => onExportSelected(selectedSessions, "csv")}
-                >
-                  CSV
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Icons.FileText size={13} />}
-                  onClick={() => onExportSelected(selectedSessions, "json")}
-                >
-                  JSON
-                </Button>
-              </>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Icons.Download size={13} />}
+                onClick={() => onExportSelected(selectedSessions)}
+              >
+                {t("activity.exportBtn")}
+              </Button>
             )}
             {onBatchDelete && (
               <Button

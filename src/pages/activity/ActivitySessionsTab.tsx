@@ -32,7 +32,7 @@ export interface ActivitySessionsTabProps {
   onOpenGame?: (gameId: string) => void;
   onCompare: (a: GameSession, b: GameSession) => void;
   onBatchDelete: (sessions: GameSession[]) => void;
-  onExportSelected: (sessions: GameSession[], format: "csv" | "json") => void;
+  onExportSelected: (sessions: GameSession[]) => void;
 }
 
 /**

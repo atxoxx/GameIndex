@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 import {
   BarChart3,
   Calendar,
@@ -35,6 +33,7 @@ import {
 import { ConfirmModal, Button, type StatBandItem } from "../ui";
 import { ActivityActions } from "../activity/ActivityActions";
 import { ActivityRecapModal } from "../activity/ActivityRecapModal";
+import { ActivityExportModal } from "../activity/ActivityExportModal";
 import { ActivityScopeBar } from "../activity/ActivityScopeBar";
 import { ActivitySessionList } from "../activity/ActivitySessionList";
 import { ManualSessionModal } from "../activity/ManualSessionModal";
@@ -68,11 +67,6 @@ import {
 } from "../../utils/activity/sessionTime";
 import { buildActivityRecap } from "../../utils/activity/recap";
 import { buildActivitySummaryText } from "../../utils/activity/summary";
-import {
-  buildActivityCsv,
-  buildActivityExportPayload,
-  downloadTextFile,
-} from "../../utils/activity/export";
 import type { PlaytimeAggregation } from "../../utils/activity/chartSeries";
 import { recommendedAggregation } from "../../utils/activity/chartSeries";
 import type {
@@ -159,6 +153,7 @@ export function GameActivityTab({ game }: { game: Game }) {
   const [manualOpen, setManualOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<GameSession | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+const [exportOpen, setExportOpen] = useState(false);
 
   const allSessions = useMemo(() => getGameSessions(game.id), [game.id, getGameSessions]);
   const range = useMemo(
@@ -323,43 +318,6 @@ export function GameActivityTab({ game }: { game: Game }) {
     },
   ];
 
-  const exportCsv = useCallback(() => {
-    if (sessions.length === 0) {
-      showToast(t("activityPage.noSessionsExport"), "info");
-      return;
-    }
-    const csv = buildActivityCsv(sessions, [game], getAllNotes());
-    downloadTextFile(
-      csv,
-      `${game.name.toLowerCase().replace(/[^a-z0-9]/g, "_")}_activity_${range.startDate}.csv`,
-      "text/csv;charset=utf-8;",
-    );
-    showToast(t("activity.exportedAs", { format: "CSV" }), "success");
-  }, [sessions, game, getAllNotes, range, showToast, t]);
-
-  const exportJson = useCallback(async () => {
-    if (sessions.length === 0) {
-      showToast(t("activityPage.noSessionsExport"), "info");
-      return;
-    }
-    try {
-      const payload = buildActivityExportPayload(sessions, [game], getAllNotes(), range);
-      const filePath = await save({
-        defaultPath: `${game.name.toLowerCase().replace(/[^a-z0-9]/g, "_")}_activity_${range.startDate}.json`,
-        filters: [{ name: "JSON File", extensions: ["json"] }],
-      });
-      if (!filePath) return;
-      await invoke("save_text_file", {
-        filePath,
-        contents: JSON.stringify(payload, null, 2),
-      });
-      showToast(t("activity.exportedAs", { format: "JSON" }), "success");
-    } catch (error) {
-      console.error("Game activity JSON export failed:", error);
-      showToast(t("activity.exportFailed", { error: String(error) }), "error");
-    }
-  }, [sessions, game, getAllNotes, range, showToast, t]);
-
   const capturePage = useCallback(async () => {
     const element = document.querySelector<HTMLElement>(".game-activity-tab");
     if (!element) return;
@@ -498,8 +456,7 @@ export function GameActivityTab({ game }: { game: Game }) {
           <ActivityActions
             compact
             onLogSession={() => setManualOpen(true)}
-            onExportCsv={exportCsv}
-            onExportJson={() => void exportJson()}
+            onExport={() => setExportOpen(true)}
             onShareRecap={() => setRecapOpen(true)}
             onCapturePage={() => void capturePage()}
             onCopySummary={() => void copySummary()}
@@ -569,6 +526,16 @@ export function GameActivityTab({ game }: { game: Game }) {
         games={[game]}
         range={range}
         rangeLabel={rangeLabel}
+      />
+
+      <ActivityExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        sessions={sessions}
+        games={[game]}
+        notes={getAllNotes()}
+        range={range}
+        fileBase={`activity-${game.name}`}
       />
 
       <ConfirmModal

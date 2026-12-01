@@ -1029,57 +1029,12 @@
   flex-shrink: 0;
 }
 
-.dsm-export {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.dsm-export-label {
-  font-size: var(--dsm-micro);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-}
-
-.dsm-seg {
-  display: flex;
-  gap: var(--space-3xs);
-  padding: var(--space-3xs);
-  border-radius: var(--radius-md);
-  background: var(--dsm-soft);
-}
-
-.dsm-seg-btn {
-  height: 24px;
-  padding: 0 var(--space-xs);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-
-.dsm-seg-btn:hover {
-  color: var(--color-text-primary);
-}
-
-.dsm-seg-btn.is-active {
-  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
-  color: var(--color-text-primary);
-}
-
 .dsm-footer-actions {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 /* ── Responsive ────────────────────────────────────────────────────────── */

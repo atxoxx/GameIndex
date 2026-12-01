@@ -19,12 +19,8 @@ import {
   getRegionalFeeds,
   ALL_MANAGED_FEEDS,
 } from "../../utils/news/catalogues";
-import {
-  buildOpml,
-  discoverFeedUrl,
-  exportSavedArticlesMarkdown,
-  parseOpml,
-} from "../../utils/news/feed";
+import { discoverFeedUrl, parseOpml } from "../../utils/news/feed";
+import { NewsExportModal } from "./NewsExportModal";
 
 interface NewsSourcesDrawerProps {
   open: boolean;
@@ -52,6 +48,7 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
   const [category, setCategory] = useState("general");
   const [formError, setFormError] = useState<string | null>(null);
   const [discovering, setDiscovering] = useState(false);
+  const [exportMode, setExportMode] = useState<"feeds" | "saved" | null>(null);
   const opmlInputRef = useRef<HTMLInputElement>(null);
 
   const regionalFeeds = useMemo(() => getRegionalFeeds(language), [language]);
@@ -59,7 +56,8 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      // The export dialog handles its own Escape; don't tear down the drawer.
+      if (event.key === "Escape" && !exportMode) onClose();
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -67,7 +65,7 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
     };
-  }, [open, onClose]);
+  }, [open, onClose, exportMode]);
 
   const matches = useCallback(
     (feed: NewsFeed) => {
@@ -146,18 +144,6 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
     }
   };
 
-  const handleExportOpml = () => {
-    const enabled = news.feeds.filter((feed) => feed.enabled);
-    const blob = new Blob([buildOpml(enabled)], { type: "text/xml" });
-    const href = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = "gameindex-news-feeds.opml";
-    anchor.click();
-    URL.revokeObjectURL(href);
-    showToast(t("news.opmlExportSuccess"), "success");
-  };
-
   const handleImportOpml = async (file: File) => {
     try {
       const parsed = parseOpml(await file.text());
@@ -170,21 +156,6 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
     } catch {
       showToast(t("newsPage.opmlReadFailed"), "error");
     }
-  };
-
-  const handleExportSaved = () => {
-    if (news.saved.length === 0) {
-      showToast(t("news.noSavedArticles"), "warning");
-      return;
-    }
-    const blob = new Blob([exportSavedArticlesMarkdown(news.saved, language)], { type: "text/markdown" });
-    const href = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = "gameindex-saved-news.md";
-    anchor.click();
-    URL.revokeObjectURL(href);
-    showToast(t("news.markdownExportSuccess"), "success");
   };
 
   const handleTestHealth = async () => {
@@ -413,7 +384,11 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
             <h3>{t("news.opmlTitle")}</h3>
             <p className="news-drawer__hint">{t("news.opmlHint")}</p>
             <div className="news-drawer__actions">
-              <button type="button" className="news-button" onClick={handleExportOpml}>
+              <button
+                type="button"
+                className="news-button"
+                onClick={() => setExportMode("feeds")}
+              >
                 <Download size={14} />
                 {t("newsPage.exportOpml")}
               </button>
@@ -421,7 +396,11 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
                 <Upload size={14} />
                 {t("newsPage.importOpml")}
               </button>
-              <button type="button" className="news-button" onClick={handleExportSaved}>
+              <button
+                type="button"
+                className="news-button"
+                onClick={() => setExportMode("saved")}
+              >
                 {t("news.exportBookmarksMd")}
               </button>
               <input
@@ -466,6 +445,14 @@ export default function NewsSourcesDrawer({ open, onClose }: NewsSourcesDrawerPr
           </button>
         </footer>
       </aside>
+
+      <NewsExportModal
+        open={exportMode !== null}
+        mode={exportMode ?? "feeds"}
+        feeds={news.feeds.filter((feed) => feed.enabled)}
+        saved={news.saved}
+        onClose={() => setExportMode(null)}
+      />
     </div>,
     document.body,
   );

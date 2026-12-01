@@ -35,6 +35,7 @@ import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
 import { usePersistedState } from "../../../hooks/usePersistedState";
 import { TagInput } from "../../ui/TagInput";
+import { NoteExportModal } from "./NoteExportModal";
 import Markdown from "./markdown";
 
 /**
@@ -92,6 +93,7 @@ export default function NoteEditor({
   const [mode, setMode] = usePersistedState<EditorMode>("gamelib.game_notes.editor_mode_v1", "write", ["write", "preview", "split"]);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [copied, setCopied] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const timerRef = useRef<number | null>(null);
@@ -227,17 +229,7 @@ export default function NoteEditor({
 
   const handleExport = () => {
     flush();
-    const body = `# ${title.trim() || t("notes.untitled")}\n\n${content}`;
-    const blob = new Blob([body], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = noteFileName(title, gameName);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast(t("notes.exported"), "success");
+    setExportOpen(true);
   };
 
   const words = noteWordCount(content);
@@ -397,6 +389,17 @@ export default function NoteEditor({
           {saveState === "error" && t("notes.saveError")}
         </span>
       </div>
+
+      <NoteExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        note={note}
+        gameName={gameName}
+        title={title}
+        content={content}
+        tags={tags}
+        filenameBase={noteFileName(title, gameName).replace(/\.md$/, "")}
+      />
     </div>
   );
 }

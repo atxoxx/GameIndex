@@ -1,7 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 import { Search } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -9,7 +8,16 @@ import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import type { TorrentDownload, DownloadHistory, DownloadStatus } from "../../types/download";
 import { formatBytesShort, formatBytesPerSecond, formatProgress } from "../../types/download";
-import { Button, ConfirmModal } from "../ui";
+import { Button, ConfirmModal, ExportModal } from "../ui";
+import { defaultExportBase, type ExportFormatId } from "../../export/types";
+import {
+  toCsv,
+  toHtmlTable,
+  toPlainText,
+  toPrettyJson,
+  type ExportColumn,
+  type ExportRow,
+} from "../../export/serialize";
 import "../../styles/download.css";
 
 interface DownloadStatsModalProps {
@@ -25,7 +33,6 @@ interface DownloadStatsModalProps {
 }
 
 type StatsTab = "overview" | "sources" | "records" | "diagnostics";
-type ExportFormat = "json" | "csv" | "markdown";
 
 /**
  * A download as shown inside this modal. Live rows come straight from
@@ -100,19 +107,6 @@ const ExportIcon = () => (
   </svg>
 );
 
-const CopyIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ width: 14, height: 14 }}>
-    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-  </svg>
-);
-
-const CheckIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ width: 14, height: 14 }}>
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-);
-
 const TorrentIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ width: 14, height: 14 }}>
     <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
@@ -157,9 +151,7 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
   const { unit: speedUnit } = useSpeedUnit();
 
   const [activeTab, setActiveTab] = useState<StatsTab>("overview");
-  const [exportFormat, setExportFormat] = useState<ExportFormat>("json");
-  const [exporting, setExporting] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [diagSearch, setDiagSearch] = useState("");
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -168,13 +160,13 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent) {
-      // Don't close the stats modal while the reset confirmation is up —
-      // the ConfirmModal handles Escape itself.
-      if (e.key === "Escape" && !resetConfirmOpen) onClose();
+      // Don't close the stats modal while the reset confirmation or the
+      // export dialog is up — each handles Escape itself.
+      if (e.key === "Escape" && !resetConfirmOpen && !exportOpen) onClose();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, resetConfirmOpen]);
+  }, [open, onClose, resetConfirmOpen, exportOpen]);
 
   /**
    * Wipe the persistent download-history ledger. Runs after the user
@@ -405,10 +397,42 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
     );
   }, [mergedDownloads, diagSearch]);
 
-  // ── Build Export Payloads ────────────────────────────────────────────────
-  const generateExportContent = (format: ExportFormat): { content: string; filename: string; mime: string } => {
-    const timestamp = new Date().toISOString().slice(0, 10);
+  // ── Export builders ─────────────────────────────────────────────────────
+  const exportColumns: ExportColumn[] = [
+    { key: "id", label: "ID" },
+    { key: "name", label: "Name" },
+    { key: "protocol", label: "Protocol" },
+    { key: "status", label: "Status" },
+    { key: "source", label: "Source" },
+    { key: "size", label: "Size" },
+    { key: "progress", label: "Progress" },
+    { key: "speed", label: "Speed" },
+    { key: "avgSpeed", label: "Avg speed" },
+    { key: "peers", label: "Peers / Seeds" },
+    { key: "savePath", label: "Save path" },
+    { key: "added", label: "Added" },
+    { key: "history", label: "From history" },
+  ];
+  const exportRows: ExportRow[] = mergedDownloads.map((d) => ({
+    id: d.id,
+    name: d.name,
+    protocol: d.kind,
+    status: d.status.kind,
+    source: d.sourceName,
+    size: formatBytesShort(d.totalSize ?? d.downloaded, sizeUnit),
+    progress: formatProgress(d.progress),
+    speed: d.isHistory ? "" : formatBytesPerSecond(d.downloadSpeed, speedUnit),
+    avgSpeed:
+      d.averageSpeed && d.averageSpeed > 0
+        ? formatBytesPerSecond(d.averageSpeed, speedUnit)
+        : "",
+    peers: d.kind === "torrent" ? `${d.peers} / ${d.seeds}` : "",
+    savePath: d.savePath,
+    added: d.addedAt ? new Date(d.addedAt * 1000).toISOString() : "",
+    history: d.isHistory ? "yes" : "no",
+  }));
 
+  const buildExportContent = (format: ExportFormatId): string => {
     if (format === "json") {
       const payload = {
         exportedAt: new Date().toISOString(),
@@ -449,6 +473,7 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
           progress: d.progress,
           downloadSpeedBytesSec: d.downloadSpeed,
           uploadSpeedBytesSec: d.uploadSpeed,
+          averageSpeedBytesSec: d.averageSpeed ?? null,
           peers: d.peers,
           seeds: d.seeds,
           autoExtract: d.autoExtract ?? false,
@@ -458,66 +483,25 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
           addedAt: d.addedAt ? new Date(d.addedAt * 1000).toISOString() : null,
         })),
       };
-      return {
-        content: JSON.stringify(payload, null, 2),
-        filename: `gamelib_download_stats_${timestamp}.json`,
-        mime: "application/json",
-      };
+      return toPrettyJson(payload);
     }
 
     if (format === "csv") {
-      const headers = [
-        "ID",
-        "Name",
-        "Protocol",
-        "Status",
-        "Source",
-        "Total Size (Bytes)",
-        "Downloaded (Bytes)",
-        "Progress (%)",
-        "Download Speed (B/s)",
-        "Upload Speed (B/s)",
-        "Peers",
-        "Seeds",
-        "AutoExtract",
-        "Save Path",
-        "Date Added",
-        "From History",
-      ];
-      const rows = mergedDownloads.map((d) => {
-        const escapeCsv = (str: string | number | null | undefined) => {
-          if (str === null || str === undefined) return '""';
-          const s = String(str).replace(/"/g, '""');
-          return `"${s}"`;
-        };
-        return [
-          escapeCsv(d.id),
-          escapeCsv(d.name),
-          escapeCsv(d.kind),
-          escapeCsv(d.status.kind),
-          escapeCsv(d.sourceName),
-          escapeCsv(d.totalSize ?? ""),
-          escapeCsv(d.downloaded),
-          escapeCsv(d.progress !== null && d.progress !== undefined ? `${(d.progress * 100).toFixed(1)}%` : ""),
-          escapeCsv(d.downloadSpeed),
-          escapeCsv(d.uploadSpeed),
-          escapeCsv(d.peers),
-          escapeCsv(d.seeds),
-          escapeCsv(d.autoExtract ? "Yes" : "No"),
-          escapeCsv(d.savePath),
-          escapeCsv(d.addedAt ? new Date(d.addedAt * 1000).toISOString() : ""),
-          escapeCsv(d.isHistory ? "Yes" : "No"),
-        ].join(",");
-      });
-      return {
-        content: [headers.join(","), ...rows].join("\r\n"),
-        filename: `gamelib_download_stats_${timestamp}.csv`,
-        mime: "text/csv",
-      };
+      return toCsv({ columns: exportColumns, rows: exportRows });
     }
 
-    // Markdown summary
-    const md = [
+    if (format === "html") {
+      return toHtmlTable(
+        { columns: exportColumns, rows: exportRows },
+        t("downloadStats.title"),
+      );
+    }
+
+    if (format === "text") {
+      return toPlainText({ columns: exportColumns, rows: exportRows });
+    }
+
+    return [
       `# 📊 GameIndex Download Statistics Report`,
       `*Generated on ${new Date().toLocaleString()}*`,
       "",
@@ -536,7 +520,12 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
       `- **Real-Debrid**: ${stats.debridCount} downloads (Cache Hit Rate: ${stats.debridCacheRate.toFixed(0)}%)`,
       "",
       `## 💾 Top Sources by Volume`,
-      ...stats.sourcesList.slice(0, 8).map((s, idx) => `${idx + 1}. **${s.name}**: ${s.count} items (${formatBytesShort(s.bytes, sizeUnit)})`),
+      ...stats.sourcesList
+        .slice(0, 8)
+        .map(
+          (s, idx) =>
+            `${idx + 1}. **${s.name}**: ${s.count} items (${formatBytesShort(s.bytes, sizeUnit)})`,
+        ),
       "",
       `## 📦 Download Items (${mergedDownloads.length})`,
       "| Name | Protocol | Status | Size | Downloaded | Progress |",
@@ -548,59 +537,6 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
       "",
       `*Report created via GameIndex Engine*`,
     ].join("\n");
-
-    return {
-      content: md,
-      filename: `gamelib_download_report_${timestamp}.md`,
-      mime: "text/markdown",
-    };
-  };
-
-  // ── Actions: Save File & Copy Clipboard ───────────────────────────────────
-  const handleSaveExport = async () => {
-    const { content, filename } = generateExportContent(exportFormat);
-    setExporting(true);
-    try {
-      const ext = exportFormat === "json" ? "json" : exportFormat === "csv" ? "csv" : "md";
-      const filePath = await save({
-        title: t("downloadStats.exportSaveTitle"),
-        defaultPath: filename,
-        filters: [{ name: `${exportFormat.toUpperCase()} File`, extensions: [ext] }],
-      });
-
-      if (filePath) {
-        await invoke("save_text_file", { filePath, contents: content });
-        showToast(t("downloadStats.exportedSuccess", { format: exportFormat.toUpperCase() }), "success");
-      }
-    } catch {
-      // Browser environment fallback
-      try {
-        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast(t("downloadStats.exportedSuccess", { format: exportFormat.toUpperCase() }), "success");
-      } catch (e) {
-        showToast(t("downloadStats.exportFailed", { error: String(e) }), "error");
-      }
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const handleCopyClipboard = async () => {
-    const { content } = generateExportContent(exportFormat);
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopied(true);
-      showToast(t("downloadStats.copiedToClipboard"), "success");
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      showToast(t("common.copyFailed"), "error");
-    }
   };
 
   if (!open) return null;
@@ -1295,51 +1231,11 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
         </div>
 
         <footer className="dsm-footer">
-          <div className="dsm-export">
-            <span className="dsm-export-label">{t("downloadStats.exportAs")}</span>
-            <div className="dsm-seg">
-              <button
-                type="button"
-                className={`dsm-seg-btn${exportFormat === "json" ? " is-active" : ""}`}
-                onClick={() => setExportFormat("json")}
-              >
-                JSON
-              </button>
-              <button
-                type="button"
-                className={`dsm-seg-btn${exportFormat === "csv" ? " is-active" : ""}`}
-                onClick={() => setExportFormat("csv")}
-              >
-                CSV
-              </button>
-              <button
-                type="button"
-                className={`dsm-seg-btn${exportFormat === "markdown" ? " is-active" : ""}`}
-                onClick={() => setExportFormat("markdown")}
-              >
-                Markdown
-              </button>
-            </div>
-          </div>
-
           <div className="dsm-footer-actions">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleCopyClipboard}
-              leftIcon={copied ? <CheckIcon /> : <CopyIcon />}
-              title={t("downloadStats.copyTooltip")}
-            >
-              {copied
-                ? t("common.copiedToClipboard", { label: exportFormat.toUpperCase() })
-                : t("downloadStats.copySummary")}
-            </Button>
-
             <Button
               variant="primary"
               size="sm"
-              onClick={handleSaveExport}
-              isLoading={exporting}
+              onClick={() => setExportOpen(true)}
               leftIcon={<ExportIcon />}
               title={t("downloadStats.saveTooltip")}
             >
@@ -1348,6 +1244,18 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
           </div>
         </footer>
       </div>
+
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title={t("downloadStats.title")}
+        subtitle={t("downloadStats.subtitle")}
+        defaultFormat="json"
+        filenameBase={defaultExportBase("download-stats")}
+        count={mergedDownloads.length}
+        countLabel={t("downloadStats.totalCount", { count: stats.total })}
+        onBuild={buildExportContent}
+      />
 
       {/* Reset stats confirmation (destructive) */}
       <ConfirmModal

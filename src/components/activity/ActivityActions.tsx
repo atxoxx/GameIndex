@@ -2,8 +2,6 @@ import {
   Camera,
   Copy,
   Download,
-  FileJson,
-  FileSpreadsheet,
   Image,
   MoreHorizontal,
   Plus,
@@ -15,8 +13,7 @@ import { useLanguage } from "../../context/LanguageContext";
 
 export interface ActivityActionsProps {
   onLogSession: () => void;
-  onExportCsv: () => void;
-  onExportJson: () => void;
+  onExport: () => void;
   onShareRecap: () => void;
   onCapturePage: () => void;
   onCopySummary: () => void;
@@ -32,8 +29,7 @@ export interface ActivityActionsProps {
  */
 export function ActivityActions({
   onLogSession,
-  onExportCsv,
-  onExportJson,
+  onExport,
   onShareRecap,
   onCapturePage,
   onCopySummary,
@@ -77,27 +73,13 @@ export function ActivityActions({
               className="ui-popover__item"
               onClick={() => {
                 close();
-                onExportCsv();
+                onExport();
               }}
             >
               <span className="ui-popover__item-icon">
-                <FileSpreadsheet size={15} />
+                <Download size={15} />
               </span>
-              <span className="ui-popover__item-label">{t("activityWs.export.csv")}</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="ui-popover__item"
-              onClick={() => {
-                close();
-                onExportJson();
-              }}
-            >
-              <span className="ui-popover__item-icon">
-                <FileJson size={15} />
-              </span>
-              <span className="ui-popover__item-label">{t("activityWs.export.json")}</span>
+              <span className="ui-popover__item-label">{t("activity.exportBtn")}</span>
             </button>
             <div className="ui-popover__separator" role="separator" />
             <button

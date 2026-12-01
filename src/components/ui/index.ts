@@ -1,6 +1,12 @@
 export { Button } from "./Button";
 export type { ButtonProps } from "./Button";
 
+export { ExportModal } from "./ExportModal";
+export type { ExportModalProps } from "./ExportModal";
+
+export { SegmentedControl } from "./SegmentedControl";
+export type { SegmentedOption } from "./SegmentedControl";
+
 export { Card } from "./Card";
 export type { CardProps } from "./Card";
 

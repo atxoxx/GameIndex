@@ -30,6 +30,9 @@ const COLOR_DATA_FILES = [
   "src/pages/deals/dealsConstants.ts",
   "src/components/weblinks/sources.ts",
   "src/utils/libraryExportHtml.ts",
+  // The shared export serializers emit standalone HTML documents that open
+  // outside the app, so their palette cannot come from the running theme.
+  "src/export/serialize.ts",
   "src/utils/adaptiveTheme.ts",
   "src/utils/screenshot.ts",
   "src/pages/friendsStorage.ts",

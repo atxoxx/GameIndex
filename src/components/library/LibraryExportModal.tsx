@@ -1,314 +1,316 @@
-import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
-import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { useMemo, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
-import { useToast } from "../../context/ToastContext";
 import type { Game } from "../../types/game";
-import { Button } from "../ui";
+import { parsePlayTime } from "../../types/game";
+import { ExportModal } from "../ui/ExportModal";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import {
   buildLibraryExportHtml,
   type LibraryExportOptions,
   type LibraryExportSort,
   type LibraryExportTheme,
 } from "../../utils/libraryExportHtml";
+import {
+  defaultExportBase,
+  type ExportFormatId,
+} from "../../export/types";
+import {
+  toCsv,
+  toHtmlTable,
+  toMarkdownTable,
+  toPlainText,
+  toPrettyJson,
+  type ExportColumn,
+  type ExportRow,
+} from "../../export/serialize";
 
 interface LibraryExportModalProps {
-  /** The entire library (used by the "Entire library" scope). */
   games: Game[];
-  /** The currently filtered/sorted view (used by the "Current view" scope). */
   filteredGames: Game[];
   onClose: () => void;
 }
 
-interface SegOption<T extends string> {
-  value: T;
-  label: string;
+function releaseYear(game: Game): number | null {
+  const match = game.releaseDate?.match(/\b(19\d{2}|20\d{2})\b/);
+  if (!match) return null;
+  const year = Number.parseInt(match[1], 10);
+  return year >= 1970 && year <= 2100 ? year : null;
 }
 
-/** Tiny segmented control used for scope / sort / theme choices. */
-function Segmented<T extends string>({
-  options,
-  value,
-  onChange,
-  ariaLabel,
-}: {
-  options: SegOption<T>[];
-  value: T;
-  onChange: (v: T) => void;
-  ariaLabel: string;
-}) {
-  return (
-    <div className="lib-export-seg" role="radiogroup" aria-label={ariaLabel}>
-      {options.map((opt) => (
-        <button
-          key={opt.value}
-          type="button"
-          role="radio"
-          aria-checked={opt.value === value}
-          className={`lib-export-seg-btn${opt.value === value ? " active" : ""}`}
-          onClick={() => onChange(opt.value)}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
-  );
+function ratingLabel(game: Game): string {
+  if (game.rating != null) return `${game.rating}/5`;
+  if (game.igdbRating != null) return `${Math.round(game.igdbRating)}`;
+  return "";
 }
 
-/** Download/share glyph used on the toolbar trigger + export button. */
-const ExportIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M12 3v12" />
-    <path d="m7 8 5-5 5 5" />
-    <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
-  </svg>
-);
-
-/**
- * LibraryExportModal — configure + write a standalone HTML showcase of
- * the library. The user picks what to embed (covers, playtime, badges,
- * genres, ratings, year), the sort order, the scope (current filtered
- * view vs. the whole library) and the exported page's theme, then the
- * modal opens the native save dialog and writes the file via the
- * existing `save_text_file` Tauri command.
- */
 export default function LibraryExportModal({
   games,
   filteredGames,
   onClose,
 }: LibraryExportModalProps) {
-  const { t } = useLanguage();
-  const { showToast } = useToast();
-
+  const { t, language } = useLanguage();
+  const [scope, setScope] = useState<"current" | "all">("current");
+  const [sort, setSort] = useState<LibraryExportSort>("name");
+  const [theme, setTheme] = useState<LibraryExportTheme>("dark");
+  const [groupByPlatform, setGroupByPlatform] = useState(true);
   const [includeCovers, setIncludeCovers] = useState(true);
   const [includePlaytime, setIncludePlaytime] = useState(true);
   const [includePlatforms, setIncludePlatforms] = useState(true);
   const [includeGenres, setIncludeGenres] = useState(true);
   const [includeRating, setIncludeRating] = useState(false);
   const [includeYear, setIncludeYear] = useState(false);
-  const [groupByPlatform, setGroupByPlatform] = useState(true);
-  const [sort, setSort] = useState<LibraryExportSort>("name");
-  const [scope, setScope] = useState<"current" | "all">("current");
-  const [theme, setTheme] = useState<LibraryExportTheme>("dark");
-  const [exporting, setExporting] = useState(false);
 
-  // Close on Escape, mirroring the emulator editor modal pattern.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+  const targetGames = useMemo(() => {
+    const list = scope === "current" ? filteredGames : games;
+    const sorted = [...list];
+    if (sort === "recent") sorted.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
+    else if (sort === "played")
+      sorted.sort((a, b) => parsePlayTime(b.playTime) - parsePlayTime(a.playTime));
+    else sorted.sort((a, b) => a.name.localeCompare(b.name, language));
+    return sorted;
+  }, [scope, filteredGames, games, sort, language]);
+
+  const columns = useMemo<ExportColumn[]>(() => {
+    const list: ExportColumn[] = [
+      { key: "name", label: t("libraryExport.colName") },
+    ];
+    if (includePlatforms) list.push({ key: "platform", label: t("libraryExport.includePlatforms") });
+    if (includeGenres) list.push({ key: "genres", label: t("libraryExport.includeGenres") });
+    if (includePlaytime) list.push({ key: "playTime", label: t("libraryExport.includePlaytime") });
+    if (includeRating) list.push({ key: "rating", label: t("libraryExport.includeRating") });
+    if (includeYear) list.push({ key: "year", label: t("libraryExport.includeYear") });
+    return list;
+  }, [t, includePlatforms, includeGenres, includePlaytime, includeRating, includeYear]);
+
+  const rows = useMemo<ExportRow[]>(
+    () =>
+      targetGames.map((game) => ({
+        name: game.name,
+        platform: game.platform,
+        genres: (game.genres ?? []).join(", "),
+        playTime: game.playTime,
+        rating: ratingLabel(game),
+        year: releaseYear(game) ?? "",
+      })),
+    [targetGames],
+  );
+
+  const htmlOptions: LibraryExportOptions = {
+    includeCovers,
+    includePlaytime,
+    includePlatforms,
+    includeGenres,
+    includeRating,
+    includeYear,
+    groupByPlatform,
+    sort,
+    theme,
+  };
+
+  const buildContent = (format: ExportFormatId): string => {
+    if (format === "html") {
+      return buildLibraryExportHtml(targetGames, htmlOptions);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const targetGames = scope === "current" ? filteredGames : games;
-  const targetCount = targetGames.length;
-
-  const sortOptions = useMemo<SegOption<LibraryExportSort>[]>(
-    () => [
-      { value: "name", label: t("libraryExport.sortName") },
-      { value: "recent", label: t("libraryExport.sortRecent") },
-      { value: "played", label: t("libraryExport.sortPlayed") },
-    ],
-    [t]
-  );
-
-  const scopeOptions = useMemo<SegOption<"current" | "all">[]>(
-    () => [
-      { value: "current", label: t("libraryExport.scopeCurrent") },
-      { value: "all", label: t("libraryExport.scopeAll") },
-    ],
-    [t]
-  );
-
-  const themeOptions = useMemo<SegOption<LibraryExportTheme>[]>(
-    () => [
-      { value: "dark", label: t("libraryExport.themeDark") },
-      { value: "light", label: t("libraryExport.themeLight") },
-    ],
-    [t]
-  );
-
-  async function handleExport() {
-    if (targetCount === 0) return;
-    setExporting(true);
-    try {
-      const filePath = await save({
-        title: t("libraryExport.saveTitle"),
-        defaultPath: `gamelib-library-${new Date().toISOString().slice(0, 10)}.html`,
-        filters: [{ name: t("libraryExport.htmlFile"), extensions: ["html"] }],
-      });
-      if (!filePath) return; // user cancelled the save dialog
-
-      const options: LibraryExportOptions = {
-        includeCovers,
-        includePlaytime,
-        includePlatforms,
-        includeGenres,
-        includeRating,
-        includeYear,
-        groupByPlatform,
+    if (format === "json") {
+      return toPrettyJson({
+        exportedAt: new Date().toISOString(),
+        scope,
         sort,
-        theme,
-      };
-      const html = buildLibraryExportHtml(targetGames, options);
-      await invoke("save_text_file", { filePath, contents: html });
-      showToast(t("libraryExport.exported"), "success");
-      onClose();
-    } catch (error) {
-      console.error("Library export error:", error);
-      showToast(t("libraryExport.exportFailed", { error: String(error) }), "error");
-    } finally {
-      setExporting(false);
+        total: targetGames.length,
+        games: targetGames.map((game) => ({
+          name: game.name,
+          ...(includePlatforms ? { platform: game.platform } : {}),
+          ...(includeGenres ? { genres: game.genres ?? [] } : {}),
+          ...(includePlaytime ? { playTime: game.playTime } : {}),
+          ...(includeRating
+            ? { rating: game.rating ?? null, igdbRating: game.igdbRating ?? null }
+            : {}),
+          ...(includeYear ? { releaseYear: releaseYear(game) } : {}),
+          ...(includeCovers && game.coverArtUrl
+            ? { coverUrl: game.coverArtUrl }
+            : {}),
+        })),
+      });
     }
-  }
+    const table = { columns, rows };
+    if (format === "csv") return toCsv(table);
+    if (format === "markdown") return toMarkdownTable(table);
+    if (format === "text") return toPlainText(table);
+    return toHtmlTable(table, t("libraryExport.title"));
+  };
 
-  return createPortal(
-    <div className="modal-overlay lib-export-overlay" onMouseDown={onClose}>
-      <div
-        className="modal lib-export-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("libraryExport.title")}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div className="lib-export-head">
-            <div className="lib-export-head-icon" aria-hidden>
-              <ExportIcon />
-            </div>
-            <div className="modal-header-text">
-              <h2 className="modal-title">{t("libraryExport.title")}</h2>
-              <p className="modal-subtitle">{t("libraryExport.subtitle")}</p>
-            </div>
-          </div>
-          <Button variant="ghost" size="sm" iconOnly  aria-label={t("common.close")} onClick={onClose} className="modal-close"> × </Button>
-        </div>
+  const renderOptions = (format: ExportFormatId) => (
+    <>
+      <section className="export-modal__section">
+        <span className="export-modal__label">{t("libraryExport.scope")}</span>
+        <SegmentedControl
+          options={[
+            { value: "current", label: t("libraryExport.scopeCurrent") },
+            { value: "all", label: t("libraryExport.scopeAll") },
+          ]}
+          value={scope}
+          onChange={setScope}
+          ariaLabel={t("libraryExport.scope")}
+        />
+      </section>
 
-        <div className="modal-body lib-export-body">
-          {/* Export scope */}
-          <section className="lib-export-section">
-            <h3 className="lib-export-section-title">{t("libraryExport.scope")}</h3>
-            <Segmented options={scopeOptions} value={scope} onChange={setScope} ariaLabel={t("libraryExport.scope")} />
-            <p className="lib-export-scope-count">
-              {t("libraryExport.count", { count: targetCount })}
-            </p>
+      <section className="export-modal__section">
+        <span className="export-modal__label">{t("libraryExport.sort")}</span>
+        <SegmentedControl
+          options={[
+            { value: "name", label: t("libraryExport.sortName") },
+            { value: "recent", label: t("libraryExport.sortRecent") },
+            { value: "played", label: t("libraryExport.sortPlayed") },
+          ]}
+          value={sort}
+          onChange={setSort}
+          ariaLabel={t("libraryExport.sort")}
+        />
+      </section>
+
+      {format === "html" && (
+        <>
+          <section className="export-modal__section">
+            <span className="export-modal__label">{t("libraryExport.theme")}</span>
+            <SegmentedControl
+              options={[
+                { value: "dark", label: t("libraryExport.themeDark") },
+                { value: "light", label: t("libraryExport.themeLight") },
+              ]}
+              value={theme}
+              onChange={setTheme}
+              ariaLabel={t("libraryExport.theme")}
+            />
           </section>
+          <label className="export-modal__check">
+            <input
+              type="checkbox"
+              checked={groupByPlatform}
+              onChange={(event) => setGroupByPlatform(event.target.checked)}
+            />
+            <span className="export-modal__check-text">
+              <span className="export-modal__check-title">
+                {t("libraryExport.groupByPlatform")}
+              </span>
+              <span className="export-modal__check-desc">
+                {t("libraryExport.groupByPlatformDesc")}
+              </span>
+            </span>
+          </label>
+        </>
+      )}
 
-          {/* Sort order */}
-          <section className="lib-export-section">
-            <h3 className="lib-export-section-title">{t("libraryExport.sort")}</h3>
-            <Segmented options={sortOptions} value={sort} onChange={setSort} ariaLabel={t("libraryExport.sort")} />
-          </section>
-
-          {/* Theme */}
-          <section className="lib-export-section">
-            <h3 className="lib-export-section-title">{t("libraryExport.theme")}</h3>
-            <Segmented options={themeOptions} value={theme} onChange={setTheme} ariaLabel={t("libraryExport.theme")} />
-          </section>
-
-          {/* Layout */}
-          <section className="lib-export-section">
-            <h3 className="lib-export-section-title">{t("libraryExport.layout")}</h3>
-            <div className="lib-export-checks">
-              <label className="lib-export-check">
-                <input
-                  type="checkbox"
-                  checked={groupByPlatform}
-                  onChange={(e) => setGroupByPlatform(e.target.checked)}
-                />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.groupByPlatform")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.groupByPlatformDesc")}</span>
+      <section className="export-modal__section">
+        <span className="export-modal__label">{t("libraryExport.include")}</span>
+        <div className="export-modal__checks">
+          {format === "html" && (
+            <label className="export-modal__check">
+              <input
+                type="checkbox"
+                checked={includeCovers}
+                onChange={(event) => setIncludeCovers(event.target.checked)}
+              />
+              <span className="export-modal__check-text">
+                <span className="export-modal__check-title">
+                  {t("libraryExport.includeCovers")}
                 </span>
-              </label>
-            </div>
-          </section>
-
-          {/* Content toggles */}
-          <section className="lib-export-section">
-            <h3 className="lib-export-section-title">{t("libraryExport.include")}</h3>
-            <div className="lib-export-checks">
-              <label className="lib-export-check">
-                <input type="checkbox" checked={includeCovers} onChange={(e) => setIncludeCovers(e.target.checked)} />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.includeCovers")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.includeCoversDesc")}</span>
+                <span className="export-modal__check-desc">
+                  {t("libraryExport.includeCoversDesc")}
                 </span>
-              </label>
-              <label className="lib-export-check">
-                <input type="checkbox" checked={includePlaytime} onChange={(e) => setIncludePlaytime(e.target.checked)} />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.includePlaytime")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.includePlaytimeDesc")}</span>
-                </span>
-              </label>
-              <label className="lib-export-check">
-                <input type="checkbox" checked={includePlatforms} onChange={(e) => setIncludePlatforms(e.target.checked)} />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.includePlatforms")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.includePlatformsDesc")}</span>
-                </span>
-              </label>
-              <label className="lib-export-check">
-                <input type="checkbox" checked={includeGenres} onChange={(e) => setIncludeGenres(e.target.checked)} />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.includeGenres")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.includeGenresDesc")}</span>
-                </span>
-              </label>
-              <label className="lib-export-check">
-                <input type="checkbox" checked={includeRating} onChange={(e) => setIncludeRating(e.target.checked)} />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.includeRating")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.includeRatingDesc")}</span>
-                </span>
-              </label>
-              <label className="lib-export-check">
-                <input type="checkbox" checked={includeYear} onChange={(e) => setIncludeYear(e.target.checked)} />
-                <span className="lib-export-check-text">
-                  <span className="lib-export-check-title">{t("libraryExport.includeYear")}</span>
-                  <span className="lib-export-check-desc">{t("libraryExport.includeYearDesc")}</span>
-                </span>
-              </label>
-            </div>
-          </section>
-
-          {targetCount === 0 && (
-            <p className="lib-export-empty-hint">{t("libraryExport.emptyHint")}</p>
+              </span>
+            </label>
           )}
+          <label className="export-modal__check">
+            <input
+              type="checkbox"
+              checked={includePlaytime}
+              onChange={(event) => setIncludePlaytime(event.target.checked)}
+            />
+            <span className="export-modal__check-text">
+              <span className="export-modal__check-title">
+                {t("libraryExport.includePlaytime")}
+              </span>
+              <span className="export-modal__check-desc">
+                {t("libraryExport.includePlaytimeDesc")}
+              </span>
+            </span>
+          </label>
+          <label className="export-modal__check">
+            <input
+              type="checkbox"
+              checked={includePlatforms}
+              onChange={(event) => setIncludePlatforms(event.target.checked)}
+            />
+            <span className="export-modal__check-text">
+              <span className="export-modal__check-title">
+                {t("libraryExport.includePlatforms")}
+              </span>
+              <span className="export-modal__check-desc">
+                {t("libraryExport.includePlatformsDesc")}
+              </span>
+            </span>
+          </label>
+          <label className="export-modal__check">
+            <input
+              type="checkbox"
+              checked={includeGenres}
+              onChange={(event) => setIncludeGenres(event.target.checked)}
+            />
+            <span className="export-modal__check-text">
+              <span className="export-modal__check-title">
+                {t("libraryExport.includeGenres")}
+              </span>
+              <span className="export-modal__check-desc">
+                {t("libraryExport.includeGenresDesc")}
+              </span>
+            </span>
+          </label>
+          <label className="export-modal__check">
+            <input
+              type="checkbox"
+              checked={includeRating}
+              onChange={(event) => setIncludeRating(event.target.checked)}
+            />
+            <span className="export-modal__check-text">
+              <span className="export-modal__check-title">
+                {t("libraryExport.includeRating")}
+              </span>
+              <span className="export-modal__check-desc">
+                {t("libraryExport.includeRatingDesc")}
+              </span>
+            </span>
+          </label>
+          <label className="export-modal__check">
+            <input
+              type="checkbox"
+              checked={includeYear}
+              onChange={(event) => setIncludeYear(event.target.checked)}
+            />
+            <span className="export-modal__check-text">
+              <span className="export-modal__check-title">
+                {t("libraryExport.includeYear")}
+              </span>
+              <span className="export-modal__check-desc">
+                {t("libraryExport.includeYearDesc")}
+              </span>
+            </span>
+          </label>
         </div>
+      </section>
+    </>
+  );
 
-        <div className="modal-footer">
-          <span className="modal-footer-count">
-            {t("libraryExport.count", { count: targetCount })}
-          </span>
-          <div className="modal-footer-actions">
-            <Button variant="ghost" onClick={onClose}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleExport}
-              isLoading={exporting}
-              disabled={targetCount === 0}
-              leftIcon={<ExportIcon />}
-            >
-              {t("libraryExport.exportButton")}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body
+  return (
+    <ExportModal
+      open
+      onClose={onClose}
+      title={t("libraryExport.title")}
+      subtitle={t("libraryExport.subtitle")}
+      filenameBase={defaultExportBase("library")}
+      count={targetGames.length}
+      countLabel={t("libraryExport.count", { count: targetGames.length })}
+      renderOptions={renderOptions}
+      onBuild={buildContent}
+    />
   );
 }

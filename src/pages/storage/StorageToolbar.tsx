@@ -3,8 +3,6 @@ import {
   Check,
   Columns3,
   Download,
-  FileJson,
-  FileSpreadsheet,
   RefreshCw,
   Search,
   X,
@@ -37,8 +35,7 @@ interface Props {
   isRefreshing: boolean;
   onRefreshPaths: () => void;
 
-  onExportCsv: () => void;
-  onExportJson: () => void;
+  onExport: () => void;
 }
 
 /** The five chips that answer real questions. Size tiers stay available
@@ -72,15 +69,12 @@ export function StorageToolbar({
   onToggleSelectMode,
   isRefreshing,
   onRefreshPaths,
-  onExportCsv,
-  onExportJson,
+  onExport,
 }: Props) {
   const { t } = useLanguage();
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
   const columnsRef = useRef<HTMLDivElement | null>(null);
-  const exportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -95,15 +89,14 @@ export function StorageToolbar({
   }, []);
 
   useEffect(() => {
-    if (!columnsOpen && !exportOpen) return;
+    if (!columnsOpen) return;
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (columnsOpen && !columnsRef.current?.contains(target)) setColumnsOpen(false);
-      if (exportOpen && !exportRef.current?.contains(target)) setExportOpen(false);
+      if (!columnsRef.current?.contains(target)) setColumnsOpen(false);
     };
     document.addEventListener("mousedown", onPointerDown);
     return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [columnsOpen, exportOpen]);
+  }, [columnsOpen]);
 
   const narrowing = filteredCount !== totalCount;
 
@@ -162,7 +155,6 @@ export function StorageToolbar({
             size="sm"
             onClick={() => {
               setColumnsOpen((open) => !open);
-              setExportOpen(false);
             }}
             active={columnsOpen}
             leftIcon={<Columns3 />}
@@ -214,47 +206,15 @@ export function StorageToolbar({
           {t("storage.select")}
         </Button>
 
-        <div className="storage-toolbar__popover-wrap" ref={exportRef}>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setExportOpen((open) => !open);
-              setColumnsOpen(false);
-            }}
-            active={exportOpen}
-            leftIcon={<Download />}
-            title={t("storage.batch.exportReport")}
-          >
-            {t("storage.export")}
-          </Button>
-          {exportOpen && (
-            <div className="storage-popover storage-popover--end" role="menu">
-              <button
-                type="button"
-                className="storage-popover__item"
-                onClick={() => {
-                  onExportCsv();
-                  setExportOpen(false);
-                }}
-              >
-                <FileSpreadsheet aria-hidden="true" />
-                {t("storage.batch.exportCsv")}
-              </button>
-              <button
-                type="button"
-                className="storage-popover__item"
-                onClick={() => {
-                  onExportJson();
-                  setExportOpen(false);
-                }}
-              >
-                <FileJson aria-hidden="true" />
-                {t("storage.batch.exportJson")}
-              </button>
-            </div>
-          )}
-        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onExport}
+          leftIcon={<Download />}
+          title={t("storage.batch.exportReport")}
+        >
+          {t("storage.export")}
+        </Button>
       </div>
     </div>
   );

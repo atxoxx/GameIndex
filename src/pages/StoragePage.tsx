@@ -24,8 +24,6 @@ import {
   STORAGE_TABS,
   driveBuckets,
   driveOf,
-  exportStorageReportCsv,
-  exportStorageReportJson,
   gameTotalBytes,
   matchesStorageFilter,
   nextSort,
@@ -61,6 +59,7 @@ import { RecommendationStrip } from "./storage/RecommendationStrip";
 import { StorageEmulatorsTab } from "./storage/StorageEmulatorsTab";
 import { StorageBatchBar } from "./storage/StorageBatchBar";
 import { MoveGameDialog } from "./storage/MoveGameDialog";
+import { StorageExportModal } from "./storage/StorageExportModal";
 import { LibraryHealthCenter } from "./storage/LibraryHealthCenter";
 import "./StoragePage.css";
 
@@ -146,6 +145,7 @@ export default function StoragePage() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moveGames, setMoveGames] = useState<Game[] | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [uninstallGames, setUninstallGames] = useState<Game[] | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
   const [batchRemeasuring, setBatchRemeasuring] = useState(false);
@@ -507,26 +507,6 @@ export default function StoragePage() {
     [setTab, driveUsage, leftover],
   );
 
-  const handleExportCsv = useCallback(async () => {
-    const csv = exportStorageReportCsv(sortedGames, unit);
-    try {
-      await navigator.clipboard.writeText(csv);
-      showToast(t("storage.batch.copiedReport"), "success");
-    } catch {
-      showToast(t("storage.exportFailedCsv"), "error");
-    }
-  }, [sortedGames, unit, showToast, t]);
-
-  const handleExportJson = useCallback(async () => {
-    const json = exportStorageReportJson(sortedGames);
-    try {
-      await navigator.clipboard.writeText(json);
-      showToast(t("storage.batch.copiedReport"), "success");
-    } catch {
-      showToast(t("storage.exportFailedJson"), "error");
-    }
-  }, [sortedGames, showToast, t]);
-
   const toggleColumn = useCallback((column: TableColumn) => {
     setColumns((prev) => {
       const next = new Set(prev);
@@ -704,8 +684,7 @@ export default function StoragePage() {
                   onToggleSelectMode={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
                   isRefreshing={checkingPaths}
                   onRefreshPaths={refreshAll}
-                  onExportCsv={handleExportCsv}
-                  onExportJson={handleExportJson}
+                  onExport={() => setExportOpen(true)}
                 />
 
                 <GamesTable
@@ -800,6 +779,13 @@ export default function StoragePage() {
         busy={uninstalling}
         onConfirm={confirmUninstall}
         onCancel={() => !uninstalling && setUninstallGames(null)}
+      />
+
+      <StorageExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        games={sortedGames}
+        unit={unit}
       />
     </div>
   );

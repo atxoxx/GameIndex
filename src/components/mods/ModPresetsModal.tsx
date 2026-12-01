@@ -8,6 +8,7 @@ import type { Game } from "../../types/game";
 import type { GameMod } from "../../types/mods";
 import type { useMo2 } from "../../hooks/useMo2";
 import { formatDate } from "../../utils/localeFormat";
+import { ModPresetExportModal } from "./ModPresetExportModal";
 
 export interface ModPreset {
   id: string;
@@ -57,6 +58,7 @@ export default function ModPresetsModal({
   const [presets, setPresets] = useState<ModPreset[]>([]);
   const [nameInput, setNameInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exportPreset, setExportPreset] = useState<ModPreset | null>(null);
 
   const hasMo2 = !!(mo2 && mo2.instances.length > 0 && mo2.selectedInstance);
   const [activeTab, setActiveTab] = useState<"mo2" | "standard">("standard");
@@ -152,10 +154,7 @@ export default function ModPresetsModal({
   };
 
   const handleExport = (preset: ModPreset) => {
-    navigator.clipboard
-      .writeText(JSON.stringify(preset, null, 2))
-      .then(() => showToast(t("mods.export.copied"), "info"))
-      .catch(() => showToast(t("mods.copyFailed"), "error"));
+    setExportPreset(preset);
   };
 
   const handleImport = () => {
@@ -225,7 +224,9 @@ export default function ModPresetsModal({
     }
   };
 
-  return createPortal(
+  return (
+    <>
+      {createPortal(
     <div className="mods-modal-backdrop" onClick={onClose}>
       <div
         className="mods-modal-card"
@@ -488,5 +489,14 @@ export default function ModPresetsModal({
       </div>
     </div>,
     document.body
+      )}
+
+      <ModPresetExportModal
+        open={exportPreset !== null}
+        onClose={() => setExportPreset(null)}
+        preset={exportPreset}
+        gameName={game.name}
+      />
+    </>
   );
 }
