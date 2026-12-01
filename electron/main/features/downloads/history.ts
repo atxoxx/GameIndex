@@ -29,6 +29,13 @@ function toRow(id: number, d: DownloadRecord): DownloadHistoryRow {
     addedAt: d.addedAt ?? 0,
     completedAt: d.completedAt ?? null,
     peakSpeed: d.peakSpeed ?? 0,
+    averageSpeed:
+      d.averageSpeed ??
+      (d.activeMs && d.activeMs > 0
+        ? Math.round(d.downloaded / (d.activeMs / 1000))
+        : d.peakSpeed ?? 0),
+    peers: d.peers ?? 0,
+    seeds: d.seeds ?? 0,
   };
 }
 
@@ -43,7 +50,16 @@ export function recordHistory(record: DownloadRecord): void {
     const index = doc.rows.findIndex((row) => row.downloadId === record.id);
     if (index >= 0) {
       const existing = doc.rows[index];
-      doc.rows[index] = toRow(existing.id, record);
+      const next = toRow(existing.id, record);
+      // Keep transfer stats captured at completion when a later re-record
+      // (e.g. removal after a restart) no longer has them in memory.
+      if (!next.averageSpeed && existing.averageSpeed) {
+        next.averageSpeed = existing.averageSpeed;
+      }
+      if (!next.peakSpeed && existing.peakSpeed) next.peakSpeed = existing.peakSpeed;
+      if (!next.peers && existing.peers) next.peers = existing.peers;
+      if (!next.seeds && existing.seeds) next.seeds = existing.seeds;
+      doc.rows[index] = next;
     } else {
       doc.rows.push(toRow(doc.nextId, record));
       doc.nextId += 1;

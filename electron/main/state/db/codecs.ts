@@ -1072,11 +1072,58 @@ export const compatibilityCodec: SqliteDocumentCodec = {
 
 // ── downloads.db ────────────────────────────────────────────────────────────
 
+/** `download_history.status` — a DownloadStatus object stored as JSON. */
+export function encodeDownloadStatus(value: unknown): string {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return "";
+    return trimmed.startsWith("{") ? trimmed : JSON.stringify({ kind: trimmed });
+  }
+  if (value && typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+/**
+ * Decode a persisted status. Older rows stored the object through `asText()`
+ * and came back as "", so infer the terminal state from `completed_at` instead
+ * of handing the renderer a status-less row.
+ */
+export function decodeDownloadStatus(
+  value: unknown,
+  completedAt: number | null,
+): { kind: string; message?: string } {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (parsed && typeof parsed === "object" && typeof (parsed as Row).kind === "string") {
+          return parsed as { kind: string };
+        }
+      } catch {
+        /* fall through to the inference below */
+      }
+    } else if (trimmed) {
+      return { kind: trimmed };
+    }
+  } else if (value && typeof value === "object" && typeof (value as Row).kind === "string") {
+    return value as { kind: string };
+  }
+  return { kind: completedAt != null ? "completed" : "removed" };
+}
+
 /** `download_history` — append-only ledger behind `downloads-history.json`. */
 export const downloadHistoryCodec: SqliteDocumentCodec = {
   load() {
     const rows = all("downloads", "SELECT * FROM download_history ORDER BY id").map(
       (row) => {
+        const completedAt = optionalNum(row.completed_at) ?? null;
         const entry: Row = {
           id: num(row.id),
           downloadId: text(row.download_id),
@@ -1086,13 +1133,16 @@ export const downloadHistoryCodec: SqliteDocumentCodec = {
           savePath: text(row.save_path),
           downloaded: num(row.downloaded),
           totalSize: optionalNum(row.total_size) ?? null,
-          status: text(row.status),
+          status: decodeDownloadStatus(row.status, completedAt),
           debridCached: row.debrid_cached === null ? null : flag(row.debrid_cached),
           autoExtract: row.auto_extract === null ? null : flag(row.auto_extract),
           extracted: row.extracted === null ? null : flag(row.extracted),
           addedAt: num(row.added_at),
-          completedAt: optionalNum(row.completed_at) ?? null,
+          completedAt,
           peakSpeed: num(row.peak_speed),
+          averageSpeed: num(row.average_speed),
+          peers: num(row.peers),
+          seeds: num(row.seeds),
         };
         return entry;
       },
@@ -1110,8 +1160,8 @@ export const downloadHistoryCodec: SqliteDocumentCodec = {
         "downloads",
         `INSERT INTO download_history(id, download_id, kind, name, source_name, save_path,
            downloaded, total_size, status, debrid_cached, auto_extract, extracted, added_at,
-           completed_at, peak_speed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           completed_at, peak_speed, average_speed, peers, seeds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const row of doc.rows ?? []) {
         insert.run(
@@ -1123,13 +1173,16 @@ export const downloadHistoryCodec: SqliteDocumentCodec = {
           text(row.savePath),
           Math.trunc(num(row.downloaded)),
           optionalNum(row.totalSize) ?? null,
-          text(row.status),
+          encodeDownloadStatus(row.status),
           nullableFlag(row.debridCached),
           nullableFlag(row.autoExtract),
           nullableFlag(row.extracted),
           Math.trunc(num(row.addedAt)),
           optionalNum(row.completedAt) ?? null,
           Math.trunc(num(row.peakSpeed)),
+          Math.trunc(num(row.averageSpeed)),
+          Math.trunc(num(row.peers)),
+          Math.trunc(num(row.seeds)),
         );
       }
     });

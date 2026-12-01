@@ -11485,4 +11485,6 @@ export const en: TranslationDict = {
   "mods.nexus.noKey": "Connect Nexus in Settings → Mods to load the mod page.",
   "mods.conflictNoWinner": "No enabled provider",
   "mods.conflictDisabled": "disabled",
+  "downloadStats.colAvgSpeed": "Avg speed",
+  "downloadStats.loadingHistory": "Loading download history…",
 };

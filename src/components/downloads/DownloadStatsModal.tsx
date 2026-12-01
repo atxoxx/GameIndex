@@ -7,7 +7,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
-import type { TorrentDownload, DownloadHistory } from "../../types/download";
+import type { TorrentDownload, DownloadHistory, DownloadStatus } from "../../types/download";
 import { formatBytesShort, formatBytesPerSecond, formatProgress } from "../../types/download";
 import { Button, ConfirmModal } from "../ui";
 import "../../styles/download.css";
@@ -18,6 +18,8 @@ interface DownloadStatsModalProps {
   downloads: TorrentDownload[];
   /** Persistent history of completed/removed downloads (newest first). */
   history: DownloadHistory[];
+  /** True while the persistent ledger is being (re)loaded. */
+  historyLoading?: boolean;
   /** Called after the persistent history ledger has been cleared. */
   onResetStats: () => void;
 }
@@ -40,6 +42,16 @@ type MergedDownload = TorrentDownload & { isHistory?: boolean };
  * has them for finished/removed downloads.
  */
 function historyToDownload(h: DownloadHistory): MergedDownload {
+  // Older persisted rows could carry a missing/blank status; treat them as
+  // completed instead of letting status-based stats silently collapse.
+  const rawStatus = h.status as unknown;
+  const status =
+    rawStatus &&
+    typeof rawStatus === "object" &&
+    typeof (rawStatus as { kind?: unknown }).kind === "string"
+      ? (rawStatus as DownloadStatus)
+      : ({ kind: "completed" } as DownloadStatus);
+
   return {
     id: h.downloadId,
     kind: h.kind,
@@ -48,20 +60,24 @@ function historyToDownload(h: DownloadHistory): MergedDownload {
     savePath: h.savePath,
     downloaded: h.downloaded,
     totalSize: h.totalSize,
-    status: h.status,
+    status,
     debridCached: h.debridCached ?? undefined,
     autoExtract: h.autoExtract ?? undefined,
     extracted: h.extracted ?? undefined,
     addedAt: h.addedAt,
     completedAt: h.completedAt ?? undefined,
     peakSpeed: h.peakSpeed,
+    averageSpeed: (h.averageSpeed ?? 0) > 0 ? h.averageSpeed : h.peakSpeed,
     downloadSpeed: 0,
     uploadSpeed: 0,
-    peers: 0,
-    seeds: 0,
+    peers: h.peers ?? 0,
+    seeds: h.seeds ?? 0,
     files: [],
     sourceUri: "",
-    progress: null,
+    progress:
+      h.totalSize && h.totalSize > 0
+        ? Math.min(1, h.downloaded / h.totalSize)
+        : null,
     gameId: null,
     isHistory: true,
   };
@@ -134,7 +150,7 @@ const DebridIcon = () => (
   </svg>
 );
 
-export default function DownloadStatsModal({ open, onClose, downloads, history, onResetStats }: DownloadStatsModalProps) {
+export default function DownloadStatsModal({ open, onClose, downloads, history, historyLoading = false, onResetStats }: DownloadStatsModalProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const { unit: sizeUnit } = useSizeUnit();
@@ -670,7 +686,7 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
           >
             <TorrentIcon />
             <span>{t("downloadStats.tabDiagnostics")}</span>
-            <span className="dsm-tab-count">{downloads.length}</span>
+            <span className="dsm-tab-count">{mergedDownloads.length}</span>
           </button>
         </div>
 
@@ -1196,7 +1212,7 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
                   )}
                 </div>
                 <span className="dsm-diag-count">
-                  {filteredDiagnostics.length} / {downloads.length} {t("downloadStats.items")}
+                  {filteredDiagnostics.length} / {mergedDownloads.length} {t("downloadStats.items")}
                 </span>
               </div>
 
@@ -1210,13 +1226,20 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
                       <th>{t("downloadStats.colSize")}</th>
                       <th>{t("downloadStats.colProgress")}</th>
                       <th>{t("downloadStats.colSpeed")}</th>
+                      <th>{t("downloadStats.colAvgSpeed")}</th>
                       <th>{t("downloadStats.colPeers")}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredDiagnostics.length === 0 ? (
+                    {historyLoading && mergedDownloads.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="dsm-table-empty">
+                        <td colSpan={8} className="dsm-table-empty">
+                          {t("downloadStats.loadingHistory")}
+                        </td>
+                      </tr>
+                    ) : filteredDiagnostics.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="dsm-table-empty">
                           {t("downloadStats.noMatches")}
                         </td>
                       </tr>
@@ -1247,10 +1270,19 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
                           </td>
                           <td className="dsm-num">{formatProgress(d.progress)}</td>
                           <td className="dsm-num">
-                            {formatBytesPerSecond(d.downloadSpeed, speedUnit)}
+                            {d.isHistory
+                              ? "—"
+                              : formatBytesPerSecond(d.downloadSpeed, speedUnit)}
                           </td>
                           <td className="dsm-num">
-                            {d.kind === "torrent" ? `${d.peers} / ${d.seeds}` : "—"}
+                            {d.averageSpeed && d.averageSpeed > 0
+                              ? formatBytesPerSecond(d.averageSpeed, speedUnit)
+                              : "—"}
+                          </td>
+                          <td className="dsm-num">
+                            {d.kind === "torrent" && (d.peers > 0 || d.seeds > 0)
+                              ? `${d.peers} / ${d.seeds}`
+                              : "—"}
                           </td>
                         </tr>
                       ))

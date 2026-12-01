@@ -660,6 +660,14 @@ CREATE TABLE IF NOT EXISTS download_history (
 );
 `;
 
+/** v2 keeps the transfer statistics the diagnostics table shows after a
+ *  download leaves the live queue: average speed and last known swarm size. */
+const DOWNLOADS_V2 = `
+ALTER TABLE download_history ADD COLUMN average_speed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE download_history ADD COLUMN peers INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE download_history ADD COLUMN seeds INTEGER NOT NULL DEFAULT 0;
+`;
+
 
 /** Ordered migrations per domain (append-only). */
 export const MIGRATIONS: Record<DbDomain, Migration[]> = {
@@ -697,7 +705,10 @@ export const MIGRATIONS: Record<DbDomain, Migration[]> = {
   compatibility: [
     { version: 1, statements: [DOCUMENTS_V1, COMPATIBILITY_V1] },
   ],
-  downloads: [{ version: 1, statements: [DOCUMENTS_V1, DOWNLOADS_V1] }],
+  downloads: [
+    { version: 1, statements: [DOCUMENTS_V1, DOWNLOADS_V1] },
+    { version: 2, statements: [DOWNLOADS_V2] },
+  ],
 };
 
 /** Highest version a domain will reach after every migration is applied. */

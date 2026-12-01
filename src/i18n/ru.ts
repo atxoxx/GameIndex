@@ -11485,4 +11485,6 @@ export const ru: TranslationDict = {
   "mods.nexus.noKey": "Подключите Nexus в Настройках → Моды, чтобы загрузить страницу мода.",
   "mods.conflictNoWinner": "Нет активного поставщика",
   "mods.conflictDisabled": "отключён",
+  "downloadStats.colAvgSpeed": "Ср. скорость",
+  "downloadStats.loadingHistory": "Загрузка истории загрузок…",
 };

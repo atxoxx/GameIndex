@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Copy,
@@ -57,6 +57,12 @@ export default function DownloadsHistoryTab() {
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
+
+  // The ledger is also written by completions while this tab is unmounted;
+  // refresh on open instead of trusting the boot-time snapshot only.
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
 
   const counts = useMemo<Record<HistoryFilter, number>>(() => {
     const next: Record<HistoryFilter, number> = {

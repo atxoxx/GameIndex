@@ -117,6 +117,8 @@ interface DownloadContextValue {
    * `download_history` table via `refreshHistory`.
    */
   history: DownloadHistory[];
+  /** True while a `download_history_get` round trip is in flight. */
+  historyLoading: boolean;
   /** Number of downloads in `activeDownloads`. */
   activeCount: number;
   /** True until the initial `torrent_get_all` resolves. */
@@ -335,7 +337,13 @@ const DownloadActionsContext =
 /** The progress-driven slice: everything that changes on an engine tick. */
 export type DownloadLiveValue = Pick<
   DownloadContextValue,
-  "downloads" | "activeDownloads" | "completedDownloads" | "history" | "activeCount" | "loading"
+  | "downloads"
+  | "activeDownloads"
+  | "completedDownloads"
+  | "history"
+  | "historyLoading"
+  | "activeCount"
+  | "loading"
 >;
 
 /** User preferences; changes only when a setting is edited. */
@@ -701,6 +709,7 @@ function smoothSnapshot(
 export function DownloadProvider({ children }: { children: ReactNode }) {
   const [downloads, setDownloads] = useState<TorrentDownload[]>(EMPTY_DOWNLOADS);
   const [history, setHistory] = useState<DownloadHistory[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   // ── Settings ownership ────────────────────────────────────────────────
   // The main process (SQLite, via `state.ts`) is the SINGLE authoritative
@@ -837,6 +846,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
    * won't notify again unless it leaves and re-enters the completed
    * state.
    */
+  const refreshHistoryRef = useRef<() => Promise<void>>(async () => {});
   const notifyCompletions = useCallback(
     (incoming: TorrentDownload[]) => {
       const prev = statusKindsRef.current;
@@ -861,6 +871,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
               fireOsNotification(t("download.completeTitle"), d.name);
             }
           }
+          void refreshHistoryRef.current();
         }
         prev.set(d.id, now);
       }
@@ -1164,6 +1175,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshHistory = useCallback(async () => {
+    setHistoryLoading(true);
     try {
       const rows = await invoke<DownloadHistory[]>("download_history_get");
       if (Array.isArray(rows)) setHistory(rows);
@@ -1172,6 +1184,8 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       // backend creates it lazily). Non-fatal — the modal just shows
       // live downloads until the next refresh.
       console.error("[DownloadContext] download_history_get failed:", err);
+    } finally {
+      setHistoryLoading(false);
     }
   }, []);
 
@@ -1180,7 +1194,6 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   // for memoized completed and paused rows as the live list changes.
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
-  const refreshHistoryRef = useRef(refreshHistory);
   refreshHistoryRef.current = refreshHistory;
 
   // One-shot startup hydration, constructed once per provider instance. The
@@ -1640,10 +1653,11 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       activeDownloads,
       completedDownloads,
       history,
+      historyLoading,
       activeCount,
       loading,
     }),
-    [sorted, activeDownloads, completedDownloads, history, activeCount, loading],
+    [sorted, activeDownloads, completedDownloads, history, historyLoading, activeCount, loading],
   );
 
   const settingsValue = useMemo<DownloadSettingsValue>(

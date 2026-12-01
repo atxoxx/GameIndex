@@ -104,6 +104,10 @@ export interface DownloadRecord {
   addedAt: number;
   completedAt?: number;
   peakSpeed?: number;
+  /** Milliseconds spent actively transferring (excludes queue/pause). */
+  activeMs?: number;
+  /** Running average download speed in bytes/sec over `activeMs`. */
+  averageSpeed?: number;
   files: DownloadFile[];
   autoExtract?: boolean;
   extracted?: boolean;
@@ -151,7 +155,14 @@ export interface DownloadHistoryRow {
   extracted: boolean | null;
   addedAt: number;
   completedAt: number | null;
+  /** Highest observed download speed in bytes/sec. */
   peakSpeed: number;
+  /** Average download speed over the active transfer time. */
+  averageSpeed: number;
+  /** Last known connected peers (torrents). */
+  peers: number;
+  /** Last known connected seeds (torrents). */
+  seeds: number;
 }
 
 export interface TorrentPeerBreakdown {

@@ -67,7 +67,7 @@ import "../styles/download.css";
 
 export default function DownloadsPage() {
   const { t } = useLanguage();
-  const { downloads, activeDownloads, history, loading } = useDownloadLive();
+  const { downloads, activeDownloads, history, loading, historyLoading } = useDownloadLive();
   const { refreshHistory, pauseDownload, resumeDownload, removeDownload } =
     useDownloadActions();
   const { schedulerConfig } = useDownloadSettings();
@@ -470,7 +470,14 @@ export default function DownloadsPage() {
       {/* Hero Control Center (persistent across tabs) */}
       <PageWidget page="downloads" widget="downloadsHero">
       <div className="ui-item-downloadsHero" {...statsIntent}>
-        <BandwidthHero onOpenStats={() => setStatsModalOpen(true)} />
+        <BandwidthHero
+          onOpenStats={() => {
+            setStatsModalOpen(true);
+            // Pick up rows written by completions/removals since hydration,
+            // and show the loading state instead of an empty table meanwhile.
+            void refreshHistory();
+          }}
+        />
       </div>
       </PageWidget>
 
@@ -802,6 +809,7 @@ export default function DownloadsPage() {
             onClose={() => setStatsModalOpen(false)}
             downloads={downloads}
             history={history}
+            historyLoading={historyLoading}
             onResetStats={refreshHistory}
           />
         </AsyncSurface>

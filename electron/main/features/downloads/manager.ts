@@ -253,6 +253,7 @@ export class DownloadManager {
   /** Cadence currently armed; prevents progress chunks from postponing ticks. */
   private tickDelay: number | null = null;
   private tickCount = 0;
+  private lastTickAt = 0;
   private lastEmit = 0;
   private lastSignature = "";
   private lastPersist = 0;
@@ -439,6 +440,18 @@ export class DownloadManager {
     if (this.disposed) return;
     this.tickCount += 1;
     try {
+      // Attribute wall time to actively transferring downloads only, so the
+      // persisted average speed excludes queue/pause time.
+      const now = nowMs();
+      const elapsed = this.lastTickAt > 0 ? Math.max(0, now - this.lastTickAt) : 0;
+      this.lastTickAt = now;
+      for (const record of this.records.values()) {
+        if (record.status.kind !== "downloading") continue;
+        const active = (record.activeMs ?? 0) + elapsed;
+        record.activeMs = active;
+        record.averageSpeed = active > 0 ? Math.round(record.downloaded / (active / 1000)) : 0;
+      }
+
       this.refreshTorrentStats();
       this.refreshTransferSpeeds();
       this.enforceSeedLimits();
@@ -953,6 +966,9 @@ export class DownloadManager {
     record.status = { kind: "error", message };
     record.downloadSpeed = 0;
     record.uploadSpeed = 0;
+    // Persist the failure so Diagnostics still has it after the live row is
+    // removed or the app restarts.
+    recordHistory(record);
     this.markDirty();
     this.persistNow();
     this.emitProgress(true);
@@ -1813,7 +1829,11 @@ export class DownloadManager {
     forgetFileRevision(this.fileRevisions, record.id);
 
     const historyRecord: DownloadRecord = { ...record };
-    if (record.status.kind !== "completed" && record.status.kind !== "seeding") {
+    if (
+      record.status.kind !== "completed" &&
+      record.status.kind !== "seeding" &&
+      record.status.kind !== "error"
+    ) {
       historyRecord.status = { kind: "removed" };
     }
     recordHistory(historyRecord);
@@ -2036,6 +2056,7 @@ export class DownloadManager {
       record.status = { kind: "completed" };
       record.shouldSeed = false;
       record.uploadSpeed = 0;
+      recordHistory(record);
       await this.torrent.stop(record.id);
       this.markDirty();
       this.persistNow();
@@ -2086,6 +2107,7 @@ export class DownloadManager {
       record.status = { kind: "completed" };
       record.shouldSeed = false;
       record.uploadSpeed = 0;
+      recordHistory(record);
       void this.torrent.stop(record.id);
       changed = true;
     }

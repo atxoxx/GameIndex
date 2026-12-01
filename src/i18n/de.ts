@@ -11484,4 +11484,6 @@ export const de: TranslationDict = {
   "mods.nexus.noKey": "Verbinde Nexus unter Einstellungen → Mods, um die Mod-Seite zu laden.",
   "mods.conflictNoWinner": "Kein aktiver Anbieter",
   "mods.conflictDisabled": "deaktiviert",
+  "downloadStats.colAvgSpeed": "Ø-Geschw.",
+  "downloadStats.loadingHistory": "Download-Verlauf wird geladen…",
 };

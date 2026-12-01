@@ -117,6 +117,8 @@ export interface TorrentDownload {
   completedAt?: number;
   /** Highest observed download speed in bytes/sec (only set once completed). */
   peakSpeed?: number;
+  /** Average download speed over active transfer time, in bytes/sec. */
+  averageSpeed?: number;
   /** Per-file breakdown. Omitted on summary-only `download-progress` rows (see {@link DownloadProgressRow}). */
   files: TorrentFile[];
   autoExtract?: boolean;
@@ -287,6 +289,12 @@ export interface DownloadHistory {
   completedAt: number | null;
   /** Highest observed download speed in bytes/sec. */
   peakSpeed: number;
+  /** Average download speed over the active transfer time. */
+  averageSpeed?: number;
+  /** Last known connected peers (torrents). */
+  peers?: number;
+  /** Last known connected seeds (torrents). */
+  seeds?: number;
 }
 
 // ─── Post-download actions & engine preferences ─────────────────────────────

@@ -11484,4 +11484,6 @@ export const zhCN: TranslationDict = {
   "mods.nexus.noKey": "请在 设置 → 模组 中连接 Nexus 以加载模组页面。",
   "mods.conflictNoWinner": "没有启用的提供者",
   "mods.conflictDisabled": "已禁用",
+  "downloadStats.colAvgSpeed": "平均速度",
+  "downloadStats.loadingHistory": "正在加载下载历史…",
 };
