@@ -118,12 +118,30 @@ async function apiGet<T>(path: string, key: string): Promise<T | null> {
   }
 }
 
+/**
+ * Strict variant for artwork lookups: a transport/auth/rate-limit failure must
+ * be distinguishable from an authoritative "this game has no art" response,
+ * otherwise a single 429 poisons the on-disk negative cache for days.
+ */
+async function apiGetStrict<T>(path: string, key: string): Promise<T> {
+  await throttle();
+  const response = await httpText(`${API}/${path}`, {
+    headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+    timeoutMs: 15_000,
+    retries: 1,
+  });
+  if (!response.ok) throw new Error(`sgdb_http_${response.status}`);
+  return JSON.parse(response.text) as T;
+}
+
 function targetPath(target: Target, kind: Kind): string {
   return `${kind}/${target.kind}/${target.id}`;
 }
 
 function cacheKey(prefix: string, target: Target): string {
-  return `${prefix}:${target.kind}:${target.id}`;
+  // v2 invalidates negatives that older builds wrote after transient
+  // SteamGridDB failures (they looked like "no art" for 7 days).
+  return `${prefix}:v2:${target.kind}:${target.id}`;
 }
 
 function isRenderableMime(mime: string | undefined): boolean {
@@ -174,13 +192,18 @@ async function fetchKind(
   target: Target,
   kind: Kind,
   types: "animated" | "static",
-): Promise<RawArtwork | null> {
-  const response = await apiGet<SgdbApiResponse>(
-    `${targetPath(target, kind)}?types=${types}&nsfw=false&humor=false&epilepsy=false`,
-    key,
-  );
-  if (!response?.success || !response.data?.length) return null;
-  return pickBest(response.data);
+): Promise<RawArtwork | null | undefined> {
+  try {
+    const response = await apiGetStrict<SgdbApiResponse>(
+      `${targetPath(target, kind)}?types=${types}&nsfw=false&humor=false&epilepsy=false`,
+      key,
+    );
+    if (!response?.success || !response.data?.length) return null;
+    return pickBest(response.data);
+  } catch {
+    // undefined = request failed (do not treat as "no art" in the cache).
+    return undefined;
+  }
 }
 
 async function fetchAllPages(
@@ -267,8 +290,11 @@ function hasAnyAllAssets(assets: SgdbAllAssets): boolean {
   );
 }
 
-async function fetchAssets(key: string, target: Target): Promise<SgdbAssets> {
-  const [gridAnimated, gridStatic, heroAnimated, heroStatic, icon, logo] = await Promise.all([
+async function fetchAssets(
+  key: string,
+  target: Target,
+): Promise<{ assets: SgdbAssets; complete: boolean }> {
+  const results = await Promise.all([
     fetchKind(key, target, "grids", "animated"),
     fetchKind(key, target, "grids", "static"),
     fetchKind(key, target, "heroes", "animated"),
@@ -276,20 +302,25 @@ async function fetchAssets(key: string, target: Target): Promise<SgdbAssets> {
     fetchKind(key, target, "icons", "static"),
     fetchKind(key, target, "logos", "static"),
   ]);
+  const [gridAnimated, gridStatic, heroAnimated, heroStatic, icon, logo] = results;
   return {
-    gridUrl: gridStatic?.url ?? null,
-    gridMime: gridStatic?.mime ?? null,
-    gridThumbUrl: gridStatic?.thumb ?? null,
-    gridAnimatedUrl: gridAnimated?.url ?? null,
-    gridAnimatedMime: gridAnimated?.mime ?? null,
-    heroUrl: heroStatic?.url ?? null,
-    heroMime: heroStatic?.mime ?? null,
-    heroAnimatedUrl: heroAnimated?.url ?? null,
-    heroAnimatedMime: heroAnimated?.mime ?? null,
-    iconUrl: icon?.url ?? null,
-    iconMime: icon?.mime ?? null,
-    logoUrl: logo?.url ?? null,
-    logoMime: logo?.mime ?? null,
+    assets: {
+      gridUrl: gridStatic?.url ?? null,
+      gridMime: gridStatic?.mime ?? null,
+      gridThumbUrl: gridStatic?.thumb ?? null,
+      gridAnimatedUrl: gridAnimated?.url ?? null,
+      gridAnimatedMime: gridAnimated?.mime ?? null,
+      heroUrl: heroStatic?.url ?? null,
+      heroMime: heroStatic?.mime ?? null,
+      heroAnimatedUrl: heroAnimated?.url ?? null,
+      heroAnimatedMime: heroAnimated?.mime ?? null,
+      iconUrl: icon?.url ?? null,
+      iconMime: icon?.mime ?? null,
+      logoUrl: logo?.url ?? null,
+      logoMime: logo?.mime ?? null,
+    },
+    // A failed request must not be written as "this game has no art".
+    complete: results.every((entry) => entry !== undefined),
   };
 }
 
@@ -347,8 +378,8 @@ export async function sgdbGetAssets(
     if (hit !== undefined) {
       if (hit && hasArt(hit)) return hit;
     } else {
-      const assets = await fetchAssets(key, target);
-      cacheSet("sgdb", cacheName, assets);
+      const { assets, complete } = await fetchAssets(key, target);
+      if (complete) cacheSet("sgdb", cacheName, assets);
       if (hasArt(assets)) return assets;
     }
   }
@@ -361,8 +392,8 @@ export async function sgdbGetAssets(
   const cacheName = cacheKey("assets", target);
   const hit = cacheGet<SgdbAssets | null>("sgdb", cacheName, TTL.sgdb);
   if (hit !== undefined) return hit && hasArt(hit) ? hit : null;
-  const assets = await fetchAssets(key, target);
-  cacheSet("sgdb", cacheName, assets);
+  const { assets, complete } = await fetchAssets(key, target);
+  if (complete) cacheSet("sgdb", cacheName, assets);
   return hasArt(assets) ? assets : null;
 }
 
@@ -393,13 +424,103 @@ export async function sgdbGetAssetsBatch(
       const appId = cold[index];
       index += 1;
       const target: Target = { kind: "steam", id: appId };
-      const assets = await fetchAssets(key, target);
-      cacheSet("sgdb", cacheKey("assets", target), assets);
+      const { assets, complete } = await fetchAssets(key, target);
+      if (complete) cacheSet("sgdb", cacheKey("assets", target), assets);
       if (hasArt(assets)) resolved[String(appId)] = assets;
     }
   });
   await Promise.all(workers);
   return resolved;
+}
+
+/**
+ * Hover-only animated grid lookup. One request per app id (plus one name
+ * search only when the Steam target has no animated art), cached separately
+ * from the six-kind asset record so a failed static/icon request can never
+ * hide the animation. Transport errors are never cached.
+ */
+export async function sgdbGetAnimatedGrid(
+  steamAppId: number | null | undefined,
+  gameName: string | null | undefined,
+): Promise<string | null> {
+  const key = sgdbKey();
+  if (!key) return null;
+  const appId = typeof steamAppId === "number" && steamAppId > 0 ? steamAppId : null;
+  const name = gameName?.trim() ?? "";
+
+  const readCached = (cacheName: string) =>
+    cacheGet<string | null>("sgdb", cacheName, TTL.sgdb);
+  const writeCached = (cacheName: string, url: string | null) =>
+    cacheSet("sgdb", cacheName, url);
+
+  const fetchFor = async (
+    target: Target,
+  ): Promise<{ failed: boolean; url: string | null }> => {
+    try {
+      const response = await apiGetStrict<SgdbApiResponse>(
+        `${targetPath(target, "grids")}?types=animated&nsfw=false&humor=false&epilepsy=false`,
+        key,
+      );
+      if (!response?.success || !response.data?.length) {
+        return { failed: false, url: null };
+      }
+      const best = pickBest(response.data);
+      const url = best?.url && isRenderableArt(best) ? best.url : null;
+      return { failed: false, url };
+    } catch {
+      return { failed: true, url: null };
+    }
+  };
+
+  let steamEmpty = false;
+  if (appId) {
+    const cacheName = `animated:v1:steam:${appId}`;
+    const hit = readCached(cacheName);
+    if (hit !== undefined) return hit;
+    const result = await fetchFor({ kind: "steam", id: appId });
+    if (result.failed) return null;
+    if (result.url) {
+      writeCached(cacheName, result.url);
+      return result.url;
+    }
+    steamEmpty = true;
+  }
+
+  if (!name) {
+    if (appId && steamEmpty) writeCached(`animated:v1:steam:${appId}`, null);
+    return null;
+  }
+
+  const nameCache = `animated:v1:name:${normalizeTitle(name)}`;
+  const nameHit = readCached(nameCache);
+  if (nameHit !== undefined) {
+    if (appId && steamEmpty) writeCached(`animated:v1:steam:${appId}`, nameHit);
+    return nameHit;
+  }
+
+  let gameId: number | null = null;
+  try {
+    const response = await apiGetStrict<SearchResponse>(
+      `search/autocomplete/${encodeURIComponent(name)}`,
+      key,
+    );
+    const hits = response?.success && Array.isArray(response.data) ? response.data : [];
+    gameId = bestMatch(hits, name)?.id ?? null;
+  } catch {
+    return null;
+  }
+
+  if (!gameId) {
+    writeCached(nameCache, null);
+    if (appId && steamEmpty) writeCached(`animated:v1:steam:${appId}`, null);
+    return null;
+  }
+
+  const result = await fetchFor({ kind: "game", id: gameId });
+  if (result.failed) return null;
+  writeCached(nameCache, result.url);
+  if (appId && steamEmpty) writeCached(`animated:v1:steam:${appId}`, result.url);
+  return result.url;
 }
 
 /** Every upload for the edit modal's media picker. */

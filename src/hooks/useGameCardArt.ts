@@ -1,6 +1,7 @@
-import { useState, useMemo, useCallback, useEffect, type SyntheticEvent } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef, type SyntheticEvent } from "react";
 import { useSteamGridArt } from "../context/SteamGridDbContext";
 import { useAnimatedMediaEnabled } from "../context/SettingsContext";
+import { useAnimatedGridArt } from "./useAnimatedGridArt";
 import { thumbVariantUrl } from "../utils/artworkUrl";
 import {
   extractSteamAppId,
@@ -30,6 +31,12 @@ export interface UseGameCardArtOptions {
   isHovered?: boolean;
   isFocused?: boolean;
   isListOrSmall?: boolean;
+  /**
+   * Skip the six-kind batched SGDB lookup; resolve only the animated grid when
+   * the preview activates. Used by the store grid so a page of cards does not
+   * queue hundreds of throttled requests.
+   */
+  lazySgdb?: boolean;
 }
 
 export interface UseGameCardArtResult {
@@ -102,6 +109,7 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     isHovered = false,
     isFocused = false,
     isListOrSmall = false,
+    lazySgdb = false,
   } = options;
 
   const [sgdbAnimatedFailed, setSgdbAnimatedFailed] = useState(false);
@@ -127,12 +135,22 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     setIconFailed(false);
   }, [steamAppId, game]);
 
-  const sgdb = useSteamGridArt(steamAppId);
+  const sgdb = useSteamGridArt(lazySgdb && !isListOrSmall ? null : steamAppId);
 
   // Animated covers honor the Settings → Appearance → Motion master switch.
   // When off we resolve to the static poster only, so no animated asset is
   // requested or rendered anywhere a card is shown.
   const animatedMediaEnabled = useAnimatedMediaEnabled();
+  const isActive = isHovered || isFocused;
+  const gameName =
+    game && "name" in game && typeof game.name === "string" ? game.name : null;
+  // Store cards resolve only this one asset once the hover preview activates;
+  // the 140 ms hover delay already filters out pointer sweeps.
+  const onDemandAnimated = useAnimatedGridArt(
+    steamAppId,
+    gameName,
+    Boolean(lazySgdb && !isListOrSmall && animatedMediaEnabled && isActive),
+  );
 
   // Extract base assets
   const ownCoverFull = useMemo(() => {
@@ -169,11 +187,20 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     !sgdbStaticThumbFailed && sgdb?.gridThumbUrl ? sgdb.gridThumbUrl : null;
   const sgdbStatic = sgdbStaticThumb ?? sgdbStaticFull;
   const sgdbAnimated =
-    animatedMediaEnabled && sgdb?.gridAnimatedUrl && !sgdbAnimatedFailed
-      ? sgdb.gridAnimatedUrl
+    animatedMediaEnabled && !sgdbAnimatedFailed
+      ? onDemandAnimated ?? sgdb?.gridAnimatedUrl ?? null
       : null;
   const sgdbIcon = sgdb?.iconUrl && !sgdbIconFailed ? sgdb.iconUrl : null;
-  const isActive = isHovered || isFocused;
+  const animatedFailureAtRef = useRef(0);
+
+  // A later hover may retry an animated image that failed earlier (transient
+  // CDN/decoder errors) instead of disabling the card for the whole session.
+  useEffect(() => {
+    if (!isActive || !sgdbAnimatedFailed) return;
+    if (Date.now() - animatedFailureAtRef.current > 30_000) {
+      setSgdbAnimatedFailed(false);
+    }
+  }, [isActive, sgdbAnimatedFailed]);
 
   // Do not prefetch animated artwork. Decoding animated WebP/APNG files for
   // cards before they are visible can allocate several large frame buffers.
@@ -222,6 +249,7 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
       const src = img.src;
 
       if (sgdbAnimated && (src === sgdbAnimated || src.includes(sgdbAnimated))) {
+        animatedFailureAtRef.current = Date.now();
         setSgdbAnimatedFailed(true);
         return;
       }

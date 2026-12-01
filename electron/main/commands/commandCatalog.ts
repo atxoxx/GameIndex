@@ -485,6 +485,7 @@ export const COMMAND_CATALOG = [
   "setup_get_state",
   "setup_set_state",
   "sgdb_get_all_assets",
+  "sgdb_get_animated_grid",
   "sgdb_get_assets",
   "sgdb_get_assets_batch",
   "sgdb_search_games",

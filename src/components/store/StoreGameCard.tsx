@@ -214,14 +214,22 @@ function StoreGameCardBase({
     // Warm the store-detail chunk while the pointer is over the card so the
     // click that follows navigates instantly (deduped by the preloader).
     preloadStoreDetail();
-    if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
     // Never start decoding an animated poster while the page is still moving.
-    if (isStoreScrolling()) return;
-    previewTimerRef.current = setTimeout(() => {
-      previewTimerRef.current = null;
-      if (isStoreScrolling()) return;
-      setPreviewActive(true);
-    }, ANIMATED_PREVIEW_DELAY_MS);
+    // If the pointer lands during a scroll, wait for the wheel to settle and
+    // then start the preview; dropping the hover made the next card the user
+    // looked at appear to have no animation until they re-entered it.
+    const schedulePreview = () => {
+      if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = setTimeout(() => {
+        previewTimerRef.current = null;
+        if (isStoreScrolling()) {
+          schedulePreview();
+          return;
+        }
+        setPreviewActive(true);
+      }, ANIMATED_PREVIEW_DELAY_MS);
+    };
+    schedulePreview();
   };
 
   const handleMouseLeave = (e: MouseEvent) => {
@@ -241,6 +249,7 @@ function StoreGameCardBase({
     defaultCoverUrl: coverUrl,
     isHovered: previewActive,
     isListOrSmall: isList,
+    lazySgdb: true,
   });
 
   const showBody = density !== "compact";

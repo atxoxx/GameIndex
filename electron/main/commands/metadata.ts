@@ -38,7 +38,7 @@ import { fetchProtonDbStatus } from "../features/metadata/protondb";
 import { fetchExternalReviews, fetchMetacriticScore } from "../features/metadata/reviews";
 import * as quotes from "../features/metadata/reviewQuotes";
 import { getIgdbGameById, searchGameMetadata } from "../features/metadata/search";
-import { sgdbGetAllAssets, sgdbGetAssets, sgdbGetAssetsBatch, sgdbSearchGames } from "../features/metadata/steamgriddb";
+import { sgdbGetAllAssets, sgdbGetAnimatedGrid, sgdbGetAssets, sgdbGetAssetsBatch, sgdbSearchGames } from "../features/metadata/steamgriddb";
 import {
   fetchUrlText,
   loadSourceCache,
@@ -116,6 +116,11 @@ export const metadataCommands: Record<string, CommandHandler> = {
       : [];
     return sgdbGetAssetsBatch(ids);
   },
+  sgdb_get_animated_grid: (args) =>
+    sgdbGetAnimatedGrid(
+      num(args, "steamAppId") ?? null,
+      str(args, "gameName") ?? null,
+    ),
   sgdb_search_games: (args) => sgdbSearchGames(str(args, "query") ?? ""),
 
   artwork_asset_url: (args) => artworkAssetUrl(str(args, "relativePath") ?? ""),
