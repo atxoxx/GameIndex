@@ -15,6 +15,9 @@ import {
   mergeSessions,
   mergeSuggestions,
   loadUserProfile,
+  loadFriendsCached,
+  loadSessionsCached,
+  setActiveProfileName,
   visibleMessages,
   dmThreadId,
   startDmThreadId,
@@ -195,6 +198,38 @@ async function ensureIdentityReady() {
       : null;
   await initNostrKeys();
 }
+
+describe("cached friends/session reads", () => {
+  it("reuses the parsed value until the stored payload changes", () => {
+    localStorage.setItem(LS_FRIENDS_A, JSON.stringify([{ id: "f1", name: "One" }]));
+    localStorage.setItem("gamelib.friends.sessions.A", JSON.stringify([{ id: "s1" }]));
+
+    const first = loadFriendsCached();
+    expect(loadFriendsCached()).toBe(first);
+    expect(first[0].name).toBe("One");
+
+    localStorage.setItem(LS_FRIENDS_A, JSON.stringify([{ id: "f2", name: "Two" }]));
+    const updated = loadFriendsCached();
+    expect(updated).not.toBe(first);
+    expect(updated[0].name).toBe("Two");
+
+    const sessions = loadSessionsCached();
+    expect(loadSessionsCached()).toBe(sessions);
+  });
+
+  it("does not reuse the parsed value across profiles", () => {
+    localStorage.setItem(LS_FRIENDS_A, JSON.stringify([{ id: "a" }]));
+    expect(loadFriendsCached()).toHaveLength(1);
+
+    setActiveProfileName("B");
+    localStorage.setItem(
+      "gamelib.friends.list.B",
+      JSON.stringify([{ id: "b" }, { id: "c" }]),
+    );
+    expect(loadFriendsCached()).toHaveLength(2);
+    setActiveProfileName("A");
+  });
+});
 
 describe("NOSTR_RELAYS", () => {
   it("exposes the public relay list once, as a readonly array", () => {

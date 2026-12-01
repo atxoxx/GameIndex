@@ -266,6 +266,14 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   packs cannot re-enable large-surface backdrop blur. Hidden detail windows use
   soft purge only, full HTTP purge skips sessions shared with a visible window,
   and resolver/auth/preview listeners must be removed when their surface closes.
+- **Cold boot:** Discord presence starts only after `getSurfaces().boot()`. Its
+  opt-in read would otherwise bootstrap the `kv` SQLite domain (legacy JSON
+  parking + import) before any splash or window existed, making a first launch
+  look dead. Do not move it ahead of surface creation.
+- **Game-page hot reads:** a game-scoped `useGallery` skips the library-wide
+  id/name maps (the Profile gallery is the only consumer of `album.game`), and
+  the hero friends strip reads friends/sessions through the raw-value memos in
+  `friendsStorage` so mounting a game page does not re-parse those documents.
 
 ### State and storage
 

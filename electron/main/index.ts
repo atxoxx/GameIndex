@@ -69,9 +69,6 @@ if (!singleInstance) {
       // Suspend/lock purge: hidden windows should not carry decoded caches
       // across a sleep.
       installSystemMemoryHooks();
-      // Discord Rich Presence owns the IPC pipe to the desktop client; the
-      // renderer only decides what to advertise.
-      startDiscordPresence();
 
       // Internal helper used by the preload shim in every build.
       registerCommand("__app_version", () => app.getVersion(), { override: true });
@@ -84,6 +81,13 @@ if (!singleInstance) {
       // by a session, the visible HUD or a diagnostics read. Warming them at
       // boot kept ~200 MB of helper processes alive for the whole idle day.
       await getSurfaces().boot();
+      // Discord Rich Presence owns the IPC pipe to the desktop client; the
+      // renderer only decides what to advertise. Its opt-in read goes through
+      // `getAppSetting`, which on a first launch bootstraps the `kv` database
+      // (legacy JSON parking + import) synchronously. Starting it before the
+      // splash/window existed put that whole cost ahead of any visible paint;
+      // once the shell is up the same work is hidden behind a live window.
+      startDiscordPresence();
     })
     .catch((error: unknown) => {
       console.error("[main] failed to start:", error);

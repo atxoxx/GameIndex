@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { decode as nip19Decode } from "nostr-tools/nip19";
-import { readJson, writeJson } from "../utils/persistedJson";
+import { parseJson, readJson, writeJson } from "../utils/persistedJson";
 import type {
   NostrPrivkeyLoadResult,
   NostrPrivkeySaveResult,
@@ -989,6 +989,31 @@ export function saveUserProfile(profile: UserProfile): void {
   persistLocalStorageToDisk();
 }
 
+/**
+ * Raw-value memo for the game hero's friends strip. `loadFriends` parses the
+ * whole friends document on every call, and a hero is mounted on each game
+ * page open (often several times in one navigation). Cache the parsed value
+ * against the exact stored string so any write through `saveFriends` — or a
+ * different profile — invalidates it automatically.
+ */
+let friendsSnapshot: { key: string; raw: string | null; value: Friend[] } | null = null;
+
+export function loadFriendsCached(): Friend[] {
+  const key = `${LS_FRIENDS_PREFIX}${getActiveProfileName()}`;
+  let raw: string | null = null;
+  try {
+    raw = typeof localStorage === "undefined" ? null : localStorage.getItem(key);
+  } catch {
+    raw = null;
+  }
+  if (friendsSnapshot && friendsSnapshot.key === key && friendsSnapshot.raw === raw) {
+    return friendsSnapshot.value;
+  }
+  const value = parseJson<Friend[]>(raw, []);
+  friendsSnapshot = { key, raw, value };
+  return value;
+}
+
 export function loadFriends(): Friend[] {
   const profileName = getActiveProfileName();
   return readJson<Friend[]>(`${LS_FRIENDS_PREFIX}${profileName}`, []);
@@ -998,6 +1023,25 @@ export function saveFriends(friends: Friend[]): void {
   const profileName = getActiveProfileName();
   writeJson(`${LS_FRIENDS_PREFIX}${profileName}`, friends);
   persistLocalStorageToDisk();
+}
+
+/** Raw-value memo counterpart of `loadFriendsCached`, for session chats. */
+let sessionsSnapshot: { key: string; raw: string | null; value: GameSession[] } | null = null;
+
+export function loadSessionsCached(): GameSession[] {
+  const key = `${LS_SESSIONS_PREFIX}${getActiveProfileName()}`;
+  let raw: string | null = null;
+  try {
+    raw = typeof localStorage === "undefined" ? null : localStorage.getItem(key);
+  } catch {
+    raw = null;
+  }
+  if (sessionsSnapshot && sessionsSnapshot.key === key && sessionsSnapshot.raw === raw) {
+    return sessionsSnapshot.value;
+  }
+  const value = parseJson<GameSession[]>(raw, []);
+  sessionsSnapshot = { key, raw, value };
+  return value;
 }
 
 export function loadSessions(): GameSession[] {

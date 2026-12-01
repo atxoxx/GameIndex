@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import {
-  loadFriends,
-  loadSessions,
+  loadFriendsCached,
+  loadSessionsCached,
   isAppBlacklisted,
   safeCurrentlyPlaying,
   type Friend,
@@ -18,8 +18,9 @@ import {
  *
  * Matching is normalized (case-insensitive, collapsed whitespace) so
  * IGDB/Steam name variants still line up with a friend's free-text
- * `currentlyPlaying` string. Reads from localStorage-backed helpers
- * (synchronous) — cheap enough to run on every hero mount.
+ * `currentlyPlaying` string. The localStorage reads are raw-value memoized in
+ * `friendsStorage` (see `loadFriendsCached` / `loadSessionsCached`), so mounting
+ * a hero on every game page does not re-parse the friends/session documents.
  */
 
 function normalizeName(s?: string | null): string {
@@ -47,12 +48,12 @@ export function useFriendsPlaying(
       return { playingNow: [], sessions: [], avatars: [], count: 0 };
     }
 
-    const friends = loadFriends();
+    const friends = loadFriendsCached();
     const playingNow = friends.filter(
       (f) => !f.blocked && normalizeName(safeCurrentlyPlaying(f.currentlyPlaying)) === target
     );
 
-    const sessions = loadSessions().filter(
+    const sessions = loadSessionsCached().filter(
       (s) =>
         !s.deleted &&
         !isAppBlacklisted(s.gameName, s.gameId) &&

@@ -487,22 +487,28 @@ export function useGallery(
   const cutoff = rangeCutoffMs(range);
   const query = search.trim().toLowerCase();
 
+  // Album `game` links are only rendered by the Profile gallery. A game-scoped
+  // controller already knows its one game, so walking the whole library (two
+  // normalized maps, rebuilt on every render) was pure work on the frame the
+  // game page opened. Keep the maps empty in that scope.
   const libraryByAppId = useMemo(() => {
     const map = new Map<number, Game>();
+    if (scoped) return map;
     for (const game of games) {
       if (game.steamAppId) map.set(game.steamAppId, game);
     }
     return map;
-  }, [games]);
+  }, [games, scoped]);
 
   const libraryByName = useMemo(() => {
     const map = new Map<string, Game>();
+    if (scoped) return map;
     for (const game of games) {
       map.set(normalizeName(gameDisplayName(game)), game);
       map.set(normalizeName(game.name), game);
     }
     return map;
-  }, [games]);
+  }, [games, scoped]);
 
   const albums = useMemo<GalleryAlbum[]>(() => {
     const list = allGroups
