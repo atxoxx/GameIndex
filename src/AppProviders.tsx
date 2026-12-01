@@ -25,6 +25,7 @@ import { PresenceProvider } from "./context/PresenceContext";
 import { SetupWizardProvider, useSetupWizard } from "./context/SetupWizardContext";
 import { ServiceHealthProvider } from "./context/ServiceHealthContext";
 import { FriendsSyncProvider } from "./sync/friends/FriendsSyncProvider";
+import FriendsActivityNotifier from "./sync/friends/FriendsActivityNotifier";
 import { StoreSyncProvider } from "./sync/stores/StoreSyncContext";
 
 import WindowReveal from "./components/WindowReveal";
@@ -146,6 +147,7 @@ export function FeatureDataProviders({ children }: { children: ReactNode }) {
   return (
     <SavesProvider>
       <SettingsProvider>
+        <FriendsActivityNotifier />
         <StoreSyncProvider>
           <SessionNotesProvider>
             {/* CrackWatch / Price / SteamGridDB are module-level stores now. */}

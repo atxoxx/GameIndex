@@ -31,6 +31,7 @@ const AREA_KEYS: Record<string, string> = {
   import: "entryDetail.area.import",
   emulators: "entryDetail.area.emulators",
   downloads: "entryDetail.area.downloads",
+  friends: "entryDetail.area.friends",
 };
 
 const TONE_KEYS: Record<string, string> = {
