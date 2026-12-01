@@ -48,6 +48,9 @@
   gap: var(--space-md);
   padding: var(--space-lg) var(--space-xl) var(--space-md);
   border-bottom: 1px solid var(--dsm-hairline);
+  /* Only the body may shrink: a tall Diagnostics table used to crush the
+     header and the section tabs against the modal's max-height. */
+  flex-shrink: 0;
 }
 
 .dsm-head-icon {
@@ -138,6 +141,8 @@
   border-bottom: 1px solid var(--dsm-hairline);
   overflow-x: auto;
   scrollbar-width: none;
+  /* Keep the 42px tab row intact while the body scrolls. */
+  flex-shrink: 0;
 }
 
 .dsm-tabs::-webkit-scrollbar {
@@ -1021,6 +1026,7 @@
   gap: var(--space-md);
   padding: var(--space-md) var(--space-xl);
   border-top: 1px solid var(--dsm-hairline);
+  flex-shrink: 0;
 }
 
 .dsm-export {
