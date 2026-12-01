@@ -189,10 +189,7 @@ export default function ModWorkshopDetail({
               {stats.map((stat) => {
                 const Icon = stat.icon;
                 return (
-                  <div
-                    className={`mods-workshop-stat${stat.key === "author" ? " is-wide" : ""}`}
-                    key={stat.key}
-                  >
+                  <div className="mods-workshop-stat" key={stat.key}>
                     <span className="mods-workshop-stat-label">
                       <Icon size={12} />
                       {stat.label}

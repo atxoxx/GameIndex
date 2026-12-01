@@ -151,7 +151,7 @@
   display: grid;
   grid-template-columns: var(--mods-left) 14px 1fr;
   gap: 0;
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
 }
 
@@ -256,6 +256,10 @@
   border-radius: var(--radius-xl);
   overflow: hidden;
   min-width: 0;
+  /* Fill the split row so the inspector can share its height exactly. */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .mods-list-header {
@@ -295,6 +299,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* Rows are measured by the virtualizer, so neither a row nor the spacers that
@@ -575,6 +581,30 @@
   min-width: 0;
 }
 
+/* The inspector lives in the same grid row as the mod list: the slot mirrors
+   the list's height, and the pane scrolls inside it instead of growing the
+   page with a long description. */
+.mods-detail-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (min-width: 1101px) {
+  /* A very short list should not squeeze the inspector to nothing. */
+  .mods-detail-slot {
+    min-height: 420px;
+  }
+
+  .mods-detail-slot > .mods-detail-pane {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 .mods-detail-header {
   display: flex;
   flex-direction: column;
@@ -799,7 +829,7 @@
   left: var(--space-sm);
   bottom: var(--space-sm);
   z-index: 1;
-  padding: 1px var(--space-sm);
+  padding: var(--space-4xs) var(--space-sm);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
   background: color-mix(in srgb, var(--color-bg-primary) 72%, transparent);
@@ -812,25 +842,23 @@
 }
 
 .mods-workshop-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
 }
 
 .mods-workshop-stat {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  gap: var(--space-3xs);
+  /* Size to the label/value instead of clipping long labels into the next
+     card; the row wraps when it runs out of width. */
+  min-width: max-content;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface) 70%, transparent);
-}
-
-/* The creator is a 17-digit SteamID; give it room instead of an ellipsis. */
-.mods-workshop-stat.is-wide {
-  grid-column: span 2;
 }
 
 .mods-workshop-stat-label {
@@ -867,7 +895,7 @@
 }
 
 .mods-workshop-tag {
-  padding: 1px var(--space-sm);
+  padding: var(--space-4xs) var(--space-sm);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
@@ -922,7 +950,7 @@
 
 .mods-workshop-dep-state {
   flex-shrink: 0;
-  padding: 1px var(--space-xs);
+  padding: var(--space-4xs) var(--space-xs);
   border-radius: var(--radius-full);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-bold);

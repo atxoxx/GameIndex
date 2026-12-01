@@ -974,16 +974,18 @@ export default function ModManager({
                 </span>
               </div>
 
-              <ModDetailPane
-                selected={selected}
-                mods={mods}
-                workshopTitles={workshopTitles}
-                conflicts={conflicts}
-                nexusDomain={payload?.settings?.nexusDomain}
-                onToggleEnabled={handleToggle}
-                onDeleteRequest={setDeleteTarget}
-                onOpenFolder={handleOpenFolder}
-              />
+              <div className="mods-detail-slot">
+                <ModDetailPane
+                  selected={selected}
+                  mods={mods}
+                  workshopTitles={workshopTitles}
+                  conflicts={conflicts}
+                  nexusDomain={payload?.settings?.nexusDomain}
+                  onToggleEnabled={handleToggle}
+                  onDeleteRequest={setDeleteTarget}
+                  onOpenFolder={handleOpenFolder}
+                />
+              </div>
             </div>
           )}
         </>
