@@ -15,6 +15,7 @@ import {
   saveScreenshotCache,
 } from "../statsStorage";
 import { rangeCutoffMs } from "../statsCalculations";
+import { deferToIdle } from "../../../utils/idle";
 import { fileName, isVideoPath } from "./mediaUtils";
 import { normalizeName } from "../../../hooks/useLibraryIndex";
 import { gameDisplayName } from "../../../types/game";
@@ -38,6 +39,12 @@ export interface GalleryOptions {
   probeDelayMs?: number;
   /** Leave the global Profile gallery cache untouched in game scope. */
   persistDetection?: boolean;
+  /**
+   * Run the full folder detector automatically after mount. Game pages turn
+   * this off: their controller is scoped to one game, and scanning every
+   * screenshot folder on each game open is what made the page stutter.
+   */
+  autoDetect?: boolean;
 }
 
 interface SteamFolderDto {
@@ -95,19 +102,25 @@ export function useGallery(
   const refreshCustomFolders = options.refreshCustomFolders !== false;
   const probeDelayMs = Math.max(0, options.probeDelayMs ?? 0);
   const persistDetection = options.persistDetection !== false;
+  const autoDetect = options.autoDetect !== false;
+  const scoped = Boolean(scope);
 
   const gamesRef = useRef(games);
   useEffect(() => {
     gamesRef.current = games;
   }, [games]);
 
-  // Gallery is the only surface that parses the full media caches. Hydrate
-  // synchronously so cached albums are present on its very first paint.
+  // The Profile gallery hydrates synchronously so cached albums are present on
+  // its very first paint. Game pages must not: parsing the library-wide cache
+  // blocked the game hero, so a scoped controller starts empty and loads the
+  // cache in the first idle slice instead.
   const [groups, setGroups] = useState<ScreenshotGroup[]>(() =>
-    loadScreenshotCache().filter((group) => !group.key.startsWith("manual-"))
+    scoped
+      ? []
+      : loadScreenshotCache().filter((group) => !group.key.startsWith("manual-"))
   );
   const [customFolders, setCustomFolders] = useState<CustomFolder[]>(() =>
-    loadCustomFolders()
+    scoped ? [] : loadCustomFolders()
   );
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [isDetecting, setIsDetecting] = useState(
@@ -219,9 +232,25 @@ export function useGallery(
     [persistDetection, scope, showToast, t]
   );
 
+  // Game scope: parse the shared cache after the page has painted instead of
+  // in the render pass.
+  useEffect(() => {
+    if (!scoped) return;
+    return deferToIdle(() => {
+      setGroups(
+        loadScreenshotCache().filter((group) => !group.key.startsWith("manual-")),
+      );
+      setCustomFolders(loadCustomFolders());
+    }, 300);
+    // One-shot per mounted controller; the cache only changes through save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Migrate the legacy single folder, persist lightweight counts for the
   // profile badge, then refresh saved folders without blocking first paint.
+  // Scoped controllers skip all of it: they never own the global caches.
   useEffect(() => {
+    if (scoped) return;
     let cancelled = false;
     saveCaptureCounts({
       screenshots: groups.reduce((sum, group) => sum + group.screenshots.length, 0),
@@ -286,6 +315,7 @@ export function useGallery(
   }, []);
 
   useEffect(() => {
+    if (!autoDetect) return;
     if (Date.now() - lastDetectAt < DETECT_COOLDOWN_MS) return;
     const timer = window.setTimeout(() => {
       void detect(true);
@@ -293,6 +323,14 @@ export function useGallery(
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const ensureDetected = useCallback(
+    (silent = true) => {
+      if (Date.now() - lastDetectAt < DETECT_COOLDOWN_MS) return;
+      void detect(silent);
+    },
+    [detect],
+  );
 
   const addFolder = useCallback(
     async (name: string, folderPath: string) => {
@@ -559,6 +597,7 @@ export function useGallery(
     removeFolder,
     deleteMedia,
     detect,
+    ensureDetected,
     search,
     setSearch,
     sourceFilter,

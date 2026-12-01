@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useGallery } from "./useGallery";
 import {
@@ -117,8 +117,8 @@ describe("useGallery game scope", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       await Promise.resolve();
     });
+    await waitFor(() => expect(result.current.totalCaptures).toBe(3));
 
-    expect(result.current.totalCaptures).toBe(3);
     expect(result.current.visibleMedia.map((item) => item.media.path).sort()).toEqual([
       "C:/Clips/Elden.mp4",
       "C:/Steam/Elden Ring/one.png",
@@ -126,6 +126,33 @@ describe("useGallery game scope", () => {
     ]);
     expect(result.current.allGroups.some((group) => group.source === "gameindex")).toBe(
       true,
+    );
+  });
+
+  it("does not scan every screenshot folder unless asked", async () => {
+    renderHook(() =>
+      useGallery([game], "all", () => {}, {
+        scope: {
+          gameId: game.id,
+          gameName: game.name,
+          displayName: game.name,
+          steamAppId: game.steamAppId,
+        },
+        refreshCustomFolders: false,
+        probeDelayMs: 0,
+        autoDetect: false,
+      }),
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockedInvoke).not.toHaveBeenCalledWith(
+      "detect_steam_screenshot_folders",
+    );
+    expect(mockedInvoke).not.toHaveBeenCalledWith(
+      "detect_system_screenshot_folders",
     );
   });
 
@@ -147,6 +174,7 @@ describe("useGallery game scope", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       await Promise.resolve();
     });
+    await waitFor(() => expect(result.current.totalCaptures).toBe(3));
 
     let deleted = false;
     await act(async () => {

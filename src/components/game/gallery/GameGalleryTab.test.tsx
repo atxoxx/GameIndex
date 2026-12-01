@@ -68,6 +68,7 @@ function galleryValue(): GalleryController {
     setMediaKind: vi.fn(),
     clearFilters: vi.fn(),
     detect: vi.fn(),
+    ensureDetected: vi.fn(),
     deleteMedia: vi.fn(),
     toggleFavorite: vi.fn(),
   } as unknown as GalleryController;

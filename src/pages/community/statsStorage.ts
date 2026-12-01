@@ -7,7 +7,7 @@ import type {
   StatsSubtab,
   TimeframePreset,
 } from "./statsTypes";
-import { readJson, writeJson } from "../../utils/persistedJson";
+import { parseJson, readJson, writeJson } from "../../utils/persistedJson";
 
 const LS_FAVORITES = "gamelib.community.favorites";
 const LS_GOAL_MIN = "gamelib.community.monthly_goal_min";
@@ -124,19 +124,39 @@ export function loadRecentCaptures(): MediaFile[] | null {
 }
 
 // ── Screenshot Cache ──────────────────────────────────────────────
+// Parsed once per stored payload: opening several game pages or returning to
+// the Profile gallery must not re-parse a multi-megabyte cache every time.
+let screenshotCacheRaw: string | null | undefined;
+let screenshotCacheGroups: ScreenshotGroup[] = [];
+
 export function loadScreenshotCache(): ScreenshotGroup[] {
-  const cached = readJson<unknown[]>(LS_SCREENSHOT_CACHE, []);
-  if (!Array.isArray(cached)) return [];
-  return cached.flatMap((entry) => {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(LS_SCREENSHOT_CACHE);
+  } catch {
+    raw = null;
+  }
+  if (raw === screenshotCacheRaw) return screenshotCacheGroups;
+  screenshotCacheRaw = raw;
+
+  const cached = parseJson<unknown[]>(raw, []);
+  if (!Array.isArray(cached)) {
+    screenshotCacheGroups = [];
+    return screenshotCacheGroups;
+  }
+  screenshotCacheGroups = cached.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
     const group = entry as ScreenshotGroup & { screenshots?: unknown };
     if (typeof group.key !== "string" || typeof group.gameName !== "string") return [];
     return [{ ...group, screenshots: normalizeMedia(group.screenshots) }];
   });
+  return screenshotCacheGroups;
 }
 
 export function saveScreenshotCache(groups: ScreenshotGroup[]): void {
   writeJson(LS_SCREENSHOT_CACHE, groups);
+  screenshotCacheRaw = JSON.stringify(groups);
+  screenshotCacheGroups = groups;
   const screenshots = groups.flatMap((group) => group.screenshots);
   saveCaptureCounts({ screenshots: screenshots.length });
   saveRecentCaptures([

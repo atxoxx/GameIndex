@@ -296,6 +296,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     refreshCustomFolders: false,
     probeDelayMs: 2_000,
     persistDetection: false,
+    autoDetect: false,
   });
   const [gallerySeen, setGallerySeen] = useState(() =>
     hasSeenGameGallery(game.id),

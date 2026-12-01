@@ -52,6 +52,12 @@ export function GameGalleryTab({ game, gallery }: GameGalleryTabProps) {
   }, [media]);
 
   useEffect(() => {
+    // The page intentionally skips the global folder scan on mount; scanning
+    // once when the user actually opens the gallery keeps that work here.
+    gallery.ensureDetected(true);
+  }, [gallery.ensureDetected]);
+
+  useEffect(() => {
     if (lightboxIndex === null) return;
     if (lightboxIndex >= media.length) setLightboxIndex(null);
   }, [lightboxIndex, media.length]);
