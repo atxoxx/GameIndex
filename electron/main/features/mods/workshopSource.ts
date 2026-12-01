@@ -8,7 +8,13 @@
  */
 import { formBody, httpJson, httpText } from "../../lib/http";
 import { loadSteamSession } from "../stores/steamSession";
-import type { RemoteModDetail, RemoteModFile, RemoteModSearch, RemoteModSummary } from "./types";
+import type {
+  RemoteModDependency,
+  RemoteModDetail,
+  RemoteModFile,
+  RemoteModSearch,
+  RemoteModSummary,
+} from "./types";
 
 const QUERY_URL = "https://api.steampowered.com/IPublishedFileService/QueryFiles/v1/";
 const DETAILS_URL = "https://api.steampowered.com/IPublishedFileService/GetDetails/v1/";
@@ -223,15 +229,42 @@ export async function workshopTitles(ids: string[]): Promise<Record<string, stri
   return titles;
 }
 
+/** How long a workshop detail payload stays warm for the detail pane. */
+const WORKSHOP_DETAIL_TTL_MS = 5 * 60_000;
+const workshopDetailCache = new Map<string, { at: number; value: RemoteModDetail }>();
+const workshopDetailInflight = new Map<string, Promise<RemoteModDetail>>();
+
 export async function detailWorkshop(_appId: string, modId: string): Promise<RemoteModDetail> {
-  const details = responseDetails(await fetchDetailPayload(modId));
-  const record = details[0];
-  const result = num(record, "result");
-  if (result !== undefined && result !== 1) {
-    throw new Error("Workshop item not found or no longer public");
+  const cached = workshopDetailCache.get(modId);
+  if (cached && Date.now() - cached.at < WORKSHOP_DETAIL_TTL_MS) {
+    return cached.value;
   }
+  const pending = workshopDetailInflight.get(modId);
+  if (pending) return pending;
+
+  const task = loadWorkshopDetail(modId)
+    .then((value) => {
+      workshopDetailCache.set(modId, { at: Date.now(), value });
+      return value;
+    })
+    .finally(() => {
+      workshopDetailInflight.delete(modId);
+    });
+  workshopDetailInflight.set(modId, task);
+  return task;
+}
+
+/**
+ * Build the detail payload from a GetDetails/GetPublishedFileDetails record.
+ * Kept pure so the tag/children parsing can be tested without the network.
+ */
+export function workshopDetailFrom(
+  record: unknown,
+  childTitles: Record<string, string> = {},
+): RemoteModDetail {
   const summaryEntry = summaryFrom(record);
   if (!summaryEntry) throw new Error("Workshop item not found");
+
   const gallery: string[] = [];
   const push = (url: string | undefined) => {
     if (url && !gallery.includes(url)) gallery.push(url);
@@ -241,6 +274,21 @@ export async function detailWorkshop(_appId: string, modId: string): Promise<Rem
     for (const image of list(record, key)) push(str(image, "url", "preview_url"));
   }
   for (const video of list(record, "videos")) push(str(video, "url"));
+
+  const tags: string[] = [];
+  for (const entry of list(record, "tags")) {
+    const tag =
+      typeof entry === "string" || typeof entry === "number"
+        ? String(entry).trim()
+        : str(entry, "tag", "name");
+    if (tag && !tags.includes(tag)) tags.push(tag);
+  }
+
+  const dependencies: RemoteModDependency[] = [];
+  for (const id of workshopChildIds(record)) {
+    dependencies.push({ id, title: childTitles[id], url: workshopUrl(id) });
+  }
+
   const fileName = str(record, "filename") ?? summaryEntry.name;
   const files: RemoteModFile[] = [
     {
@@ -263,6 +311,35 @@ export async function detailWorkshop(_appId: string, modId: string): Promise<Rem
       summaryEntry.summary,
     gallery,
     files,
-    links: [{ label: "Steam Workshop", url: workshopUrl(modId) }],
+    links: [{ label: "Steam Workshop", url: workshopUrl(summaryEntry.id) }],
+    ...(tags.length > 0 ? { tags } : {}),
+    ...(dependencies.length > 0 ? { dependencies } : {}),
   };
+}
+
+/** Published-file ids of the author-declared required items. */
+function workshopChildIds(record: unknown): string[] {
+  const ids: string[] = [];
+  for (const child of list(record, "children")) {
+    const id =
+      typeof child === "string" || typeof child === "number"
+        ? String(child).trim()
+        : str(child, "publishedfileid", "published_file_id", "id");
+    if (id && /^\d+$/.test(id) && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+async function loadWorkshopDetail(modId: string): Promise<RemoteModDetail> {
+  const details = responseDetails(await fetchDetailPayload(modId));
+  const record = details[0];
+  const result = num(record, "result");
+  if (result !== undefined && result !== 1) {
+    throw new Error("Workshop item not found or no longer public");
+  }
+  const childIds = workshopChildIds(record);
+  // The legacy endpoint returns dependency ids without titles; the cached
+  // keyless title lookup fills them in so the detail pane can name them.
+  const childTitles = childIds.length > 0 ? await workshopTitles(childIds) : {};
+  return workshopDetailFrom(record, childTitles);
 }

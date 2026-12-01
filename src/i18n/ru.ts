@@ -11470,4 +11470,12 @@ export const ru: TranslationDict = {
   "bigscreen.gestures.back": "Смахните от левого края, чтобы вернуться назад",
   "bigscreen.gestures.more": "Удерживайте игру для других действий",
   "bigscreen.layouts.homeStyle.deck": "Компактные полки",
+  "mods.workshop.section": "Детали мастерской",
+  "mods.workshop.requiredItems": "Требуемые элементы",
+  "mods.workshop.installedEnabled": "Установлен",
+  "mods.workshop.installedDisabled": "Установлен, отключён",
+  "mods.workshop.missing": "Отсутствует",
+  "mods.workshop.subscribers": "Подписчики",
+  "mods.workshop.favourites": "В избранном",
+  "mods.workshop.loadError": "Steam не вернул сведения об этом элементе.",
 };

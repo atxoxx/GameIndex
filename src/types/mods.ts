@@ -168,6 +168,13 @@ export interface RemoteModLink {
   url: string;
 }
 
+/** Author-declared requirement on a browse source (Steam Workshop children). */
+export interface RemoteModDependency {
+  id: string;
+  title?: string;
+  url: string;
+}
+
 export interface RemoteModDetail {
   summary: RemoteModSummary;
   description?: string;
@@ -175,6 +182,10 @@ export interface RemoteModDetail {
   files: RemoteModFile[];
   /** Omitted by the backend when empty. */
   links?: RemoteModLink[];
+  /** Site tags (Steam Workshop tags when the API key is connected). */
+  tags?: string[];
+  /** Required items, with resolved titles where the source can name them. */
+  dependencies?: RemoteModDependency[];
 }
 
 export interface RemoteModSearch {

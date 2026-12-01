@@ -11470,4 +11470,12 @@ export const en: TranslationDict = {
   "bigscreen.gestures.back": "Swipe from the left edge to go back",
   "bigscreen.gestures.more": "Hold a game for more actions",
   "bigscreen.layouts.homeStyle.deck": "Compact shelves",
+  "mods.workshop.section": "Workshop details",
+  "mods.workshop.requiredItems": "Required items",
+  "mods.workshop.installedEnabled": "Installed",
+  "mods.workshop.installedDisabled": "Installed, disabled",
+  "mods.workshop.missing": "Missing",
+  "mods.workshop.subscribers": "Subscribers",
+  "mods.workshop.favourites": "Favourites",
+  "mods.workshop.loadError": "Steam did not return details for this item.",
 };

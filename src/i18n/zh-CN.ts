@@ -11469,4 +11469,12 @@ export const zhCN: TranslationDict = {
   "bigscreen.gestures.back": "从左边缘滑动以返回",
   "bigscreen.gestures.more": "长按游戏以显示更多操作",
   "bigscreen.layouts.homeStyle.deck": "紧凑货架",
+  "mods.workshop.section": "创意工坊详情",
+  "mods.workshop.requiredItems": "所需项目",
+  "mods.workshop.installedEnabled": "已安装",
+  "mods.workshop.installedDisabled": "已安装，已禁用",
+  "mods.workshop.missing": "缺少",
+  "mods.workshop.subscribers": "订阅者",
+  "mods.workshop.favourites": "收藏",
+  "mods.workshop.loadError": "Steam 未返回此条目的详情。",
 };

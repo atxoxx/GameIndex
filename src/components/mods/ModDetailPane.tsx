@@ -7,7 +7,8 @@ import { Button } from "../ui";
 import { ENGINE_LABELS, type GameMod, type ModConflict, type ModEngine } from "../../types/mods";
 import ModConflictVisualizer from "./ModConflictVisualizer";
 import ModFileInspector from "./ModFileInspector";
-import { modDisplayName } from "./modNames";
+import ModWorkshopDetail from "./ModWorkshopDetail";
+import { modDisplayName, workshopItemId } from "./modNames";
 import { sourceLabel } from "./discover/format";
 import { buildModOrderIndex, modOrderPosition } from "./modOrder";
 
@@ -69,21 +70,7 @@ export default function ModDetailPane({
     setCopiedPath(false);
   }, [selected?.id, selected, getCleanUserNotes]);
 
-  const workshopItemId = useMemo(() => {
-    if (!selected || selected.engine !== "workshop") return null;
-    if (selected.notes) {
-      const match = selected.notes.match(/workshop:(\d+)/);
-      if (match) return match[1];
-    }
-    const match = selected.path.match(/(\d+)(?:\.disabled)?$/);
-    return match ? match[1] : null;
-  }, [selected]);
-
-  const workshopPreviewUrl = useMemo(() => {
-    if (!selected?.notes) return null;
-    const match = selected.notes.match(/preview:(https?:\/\/[^\s|]+)/);
-    return match ? match[1] : null;
-  }, [selected]);
+  const workshopItemIdForSelected = selected ? workshopItemId(selected) : null;
 
   const nexusUrl = useMemo(() => {
     if (!selected) return null;
@@ -197,10 +184,13 @@ export default function ModDetailPane({
         </div>
       </div>
 
-      {workshopPreviewUrl && (
-        <div className="mods-workshop-preview">
-          <img src={workshopPreviewUrl} alt={displayName} />
-        </div>
+      {selected.engine === "workshop" && (
+        <ModWorkshopDetail
+          key={selected.id}
+          mod={selected}
+          mods={mods}
+          workshopTitles={workshopTitles}
+        />
       )}
 
       {selected.engine === "workshop" && (
@@ -251,17 +241,17 @@ export default function ModDetailPane({
         </button>
       </div>
 
-      {workshopItemId && (
+      {workshopItemIdForSelected && (
         <button
           type="button"
           className="mods-nexus-link mods-nexus-link--workshop"
           onClick={() =>
             void openUrl(
-              `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopItemId}`
+              `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopItemIdForSelected}`
             )
           }
         >
-          {t("mods.viewOnWorkshop")} ({t("mods.workshopItem", { id: workshopItemId })})
+          {t("mods.viewOnWorkshop")} ({t("mods.workshopItem", { id: workshopItemIdForSelected })})
         </button>
       )}
 

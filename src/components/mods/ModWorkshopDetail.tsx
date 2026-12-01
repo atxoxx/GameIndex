@@ -1,0 +1,307 @@
+// Steam Workshop detail block for the installed-mods inspector: hero image,
+// stats, description, gallery, tags and author-declared required items.
+
+import { useMemo, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  Clock,
+  ExternalLink,
+  HardDrive,
+  Heart,
+  Package,
+  User,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { Button, Skeleton } from "../ui";
+import { useLanguage } from "../../context/LanguageContext";
+import type { GameMod } from "../../types/mods";
+import { useWorkshopItemDetail } from "../../hooks/useWorkshopItemDetail";
+import { modDisplayName, workshopItemId } from "./modNames";
+import {
+  formatBytes,
+  formatCount,
+  relativeTime,
+  sourceLabel,
+} from "./discover/format";
+import {
+  buildMediaItem,
+  parseDescription,
+  type MediaItem,
+} from "./discover/description";
+import ModMediaLightbox from "./discover/ModMediaLightbox";
+import "./discover/mods-discover.css";
+import "../../styles/page-mods.css";
+
+interface ModWorkshopDetailProps {
+  mod: GameMod;
+  mods: GameMod[];
+  workshopTitles?: Record<string, string>;
+}
+
+interface Stat {
+  key: string;
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  title?: string;
+}
+
+export default function ModWorkshopDetail({
+  mod,
+  mods,
+  workshopTitles = {},
+}: ModWorkshopDetailProps) {
+  const { t, language } = useLanguage();
+  const itemId = workshopItemId(mod);
+  const { detail, loading, error, retry } = useWorkshopItemDetail(itemId);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [heroFailed, setHeroFailed] = useState(false);
+
+  const legacyPreview = useMemo(() => {
+    const match = mod.notes?.match(/preview:(https?:\/\/[^\s|]+)/);
+    return match ? match[1] : null;
+  }, [mod.notes]);
+
+  const descriptionText =
+    detail?.description?.trim() || detail?.summary.summary?.trim() || "";
+  const parsed = useMemo(
+    () =>
+      descriptionText
+        ? parseDescription(
+            descriptionText,
+            setLightboxIndex,
+            t("mods.discover.spoiler"),
+            (url) => void openUrl(url),
+          )
+        : null,
+    [descriptionText, t],
+  );
+
+  const galleryMedia: MediaItem[] = useMemo(() => {
+    // The hero already shows the preview, so don't repeat it as a tile.
+    const preview = detail?.summary.thumbnailUrl;
+    return (detail?.gallery ?? [])
+      .filter((url) => url !== preview)
+      .map(buildMediaItem);
+  }, [detail]);
+  const descMedia = parsed?.media ?? [];
+  const allMedia = [...descMedia, ...galleryMedia];
+
+  const installedByWorkshop = useMemo(() => {
+    const map = new Map<string, GameMod>();
+    for (const installed of mods) {
+      const id = workshopItemId(installed);
+      if (id) map.set(id, installed);
+    }
+    return map;
+  }, [mods]);
+
+  if (!itemId) return null;
+
+  const primaryFile = detail?.files.find((file) => file.isPrimary) ?? detail?.files[0];
+  const author = detail?.summary.author?.trim();
+  const updated = relativeTime(detail?.summary.updatedAt, language);
+  const heroUrl = heroFailed
+    ? null
+    : detail?.summary.thumbnailUrl ?? detail?.gallery[0] ?? legacyPreview;
+
+  const stats: Stat[] = [];
+  if (author) {
+    stats.push({
+      key: "author",
+      icon: User,
+      label: t("mods.author"),
+      value: author,
+      title: author,
+    });
+  }
+  if (detail?.summary.downloads != null) {
+    stats.push({
+      key: "subscribers",
+      icon: Users,
+      label: t("mods.workshop.subscribers"),
+      value: formatCount(detail.summary.downloads),
+    });
+  }
+  if (detail?.summary.endorsements != null) {
+    stats.push({
+      key: "favourites",
+      icon: Heart,
+      label: t("mods.workshop.favourites"),
+      value: formatCount(detail.summary.endorsements),
+    });
+  }
+  if (updated) {
+    stats.push({
+      key: "updated",
+      icon: Clock,
+      label: t("mods.discover.updatedLabel"),
+      value: updated,
+      title: detail?.summary.updatedAt,
+    });
+  }
+  if (primaryFile?.sizeBytes != null && primaryFile.sizeBytes > 0) {
+    stats.push({
+      key: "size",
+      icon: HardDrive,
+      label: t("mods.size"),
+      value: formatBytes(primaryFile.sizeBytes),
+    });
+  }
+
+  const tags = detail?.tags ?? [];
+  const dependencies = detail?.dependencies ?? [];
+
+  return (
+    <div className="mods-workshop-detail" role="group" aria-label={t("mods.workshop.section")}>
+      {heroUrl ? (
+        <div className="mods-workshop-hero">
+          <img
+            src={heroUrl}
+            alt=""
+            loading="lazy"
+            onError={() => setHeroFailed(true)}
+          />
+          <span className="mods-workshop-hero-chip">{sourceLabel("workshop")}</span>
+        </div>
+      ) : loading ? (
+        <Skeleton width="100%" height="150px" />
+      ) : null}
+
+      {loading && !detail ? (
+        <div className="mods-workshop-loading">
+          <Skeleton width="70%" height="14px" />
+          <Skeleton width="92%" height="14px" />
+          <Skeleton width="80%" height="14px" />
+        </div>
+      ) : error && !detail ? (
+        <div className="mods-workshop-error">
+          <p>{t("mods.workshop.loadError")}</p>
+          <Button variant="secondary" size="sm" onClick={retry}>
+            {t("mods.discover.retry")}
+          </Button>
+        </div>
+      ) : detail ? (
+        <>
+          {stats.length > 0 && (
+            <div className="mods-workshop-stats">
+              {stats.map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <div
+                    className={`mods-workshop-stat${stat.key === "author" ? " is-wide" : ""}`}
+                    key={stat.key}
+                  >
+                    <span className="mods-workshop-stat-label">
+                      <Icon size={12} />
+                      {stat.label}
+                    </span>
+                    <span className="mods-workshop-stat-value" title={stat.title}>
+                      {stat.value}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {tags.length > 0 && (
+            <div className="mods-workshop-tags">
+              {tags.map((tag) => (
+                <span className="mods-workshop-tag" key={tag}>
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {parsed?.node ? (
+            <div className="mods-workshop-description">{parsed.node}</div>
+          ) : (
+            <p className="mods-nexus-hint">{t("about.empty")}</p>
+          )}
+
+          {galleryMedia.length > 0 && (
+            <div className="mods-workshop-gallery">
+              <div className="mods-workshop-gallery-grid">
+                {galleryMedia.map((media, index) => (
+                  <button
+                    key={`${media.url}-${index}`}
+                    type="button"
+                    className="mods-discover-gallery-item"
+                    onClick={() => setLightboxIndex(descMedia.length + index)}
+                  >
+                    {media.type === "video" && media.poster ? (
+                      <img src={media.poster} alt="" loading="lazy" />
+                    ) : (
+                      <img src={media.url} alt="" loading="lazy" />
+                    )}
+                    {media.type === "video" && (
+                      <span className="mods-discover-video-badge">▶</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {dependencies.length > 0 && (
+            <div className="mods-workshop-deps-block">
+              <div className="mods-detail-section-title">
+                <Package size={13} /> {t("mods.workshop.requiredItems")}
+              </div>
+              <ul className="mods-workshop-deps">
+                {dependencies.map((dependency) => {
+                  const installed = installedByWorkshop.get(dependency.id);
+                  const state = installed
+                    ? installed.enabled
+                      ? "enabled"
+                      : "disabled"
+                    : "missing";
+                  const title =
+                    dependency.title?.trim() ||
+                    (installed
+                      ? modDisplayName(installed, workshopTitles)
+                      : t("mods.workshopItem", { id: dependency.id }));
+                  return (
+                    <li className="mods-workshop-dep" key={dependency.id}>
+                      <span className="mods-workshop-dep-title" title={title}>
+                        {title}
+                      </span>
+                      <span className={`mods-workshop-dep-state ${state}`}>
+                        {state === "enabled"
+                          ? t("mods.workshop.installedEnabled")
+                          : state === "disabled"
+                            ? t("mods.workshop.installedDisabled")
+                            : t("mods.workshop.missing")}
+                      </span>
+                      <button
+                        type="button"
+                        className="mods-workshop-dep-open"
+                        title={t("mods.viewOnWorkshop")}
+                        aria-label={t("mods.viewOnWorkshop")}
+                        onClick={() => void openUrl(dependency.url)}
+                      >
+                        <ExternalLink size={12} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {lightboxIndex != null && allMedia.length > 0 && (
+        <ModMediaLightbox
+          items={allMedia}
+          index={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+          onIndexChange={setLightboxIndex}
+        />
+      )}
+    </div>
+  );
+}

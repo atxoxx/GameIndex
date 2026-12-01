@@ -11469,4 +11469,12 @@ export const de: TranslationDict = {
   "bigscreen.gestures.back": "Vom linken Rand wischen, um zurückzugehen",
   "bigscreen.gestures.more": "Spiel gedrückt halten für weitere Aktionen",
   "bigscreen.layouts.homeStyle.deck": "Kompakte Regale",
+  "mods.workshop.section": "Workshop-Details",
+  "mods.workshop.requiredItems": "Benötigte Elemente",
+  "mods.workshop.installedEnabled": "Installiert",
+  "mods.workshop.installedDisabled": "Installiert, deaktiviert",
+  "mods.workshop.missing": "Fehlt",
+  "mods.workshop.subscribers": "Abonnenten",
+  "mods.workshop.favourites": "Favoriten",
+  "mods.workshop.loadError": "Steam hat keine Details zu diesem Element geliefert.",
 };
