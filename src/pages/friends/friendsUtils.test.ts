@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   coverForSharedGame,
+  friendLibraryTotals,
   libraryCoverMap,
   normalizeQrColor,
 } from "./friendsUtils";
 import type { Game } from "../../types/game";
+import type { Friend } from "./friendsTypes";
 
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),
@@ -75,5 +77,53 @@ describe("shared game covers", () => {
     expect(
       coverForSharedGame({ name: "Balatro", coverUrl: "giasset://local/cover.png" }),
     ).toBeNull();
+  });
+});
+
+describe("friendLibraryTotals", () => {
+  const friend: Friend = {
+    id: "f1",
+    name: "Bob",
+    avatar: "procedural",
+    status: "Offline",
+    addedAt: 0,
+    syncId: "abc",
+    libStats: { gamesCount: 12, playtimeMinutes: 900, achievementsCount: 0 },
+    games: [
+      {
+        id: "g1",
+        name: "Hades",
+        playTimeMin: 600,
+        achievementPercent: 50,
+        achievementsUnlocked: 20,
+        achievementsTotal: 40,
+        genres: [],
+      },
+      {
+        id: "g2",
+        name: "Balatro",
+        playTimeMin: 300,
+        achievementPercent: 10,
+        achievementsUnlocked: 5,
+        achievementsTotal: 50,
+        genres: [],
+      },
+    ],
+  };
+
+  it("fills a zeroed achievements total from the shared games", () => {
+    expect(friendLibraryTotals(friend)).toEqual({
+      gamesCount: 12,
+      playtimeMinutes: 900,
+      achievementsCount: 25,
+    });
+  });
+
+  it("derives everything when libStats is missing", () => {
+    expect(friendLibraryTotals({ ...friend, libStats: undefined })).toEqual({
+      gamesCount: 2,
+      playtimeMinutes: 900,
+      achievementsCount: 25,
+    });
   });
 });

@@ -309,6 +309,19 @@ describe("createFriendsSyncAdapter", () => {
     adapter.setSharedGames(() =>
       toSharedGameInputs(library, { g1: { unlocked: 10, total: 40 } })
     );
+    saveSessions([
+      {
+        id: "s1",
+        gameId: "g1",
+        gameName: "Hades",
+        scheduledAt: "2026-12-01T20:00",
+        maxPlayers: 4,
+        description: "",
+        creatorName: "Alice",
+        attendees: [],
+        updatedAt: 1,
+      },
+    ]);
 
     const payload = adapter.buildSnapshot(bobPub);
     expect(
@@ -339,6 +352,8 @@ describe("createFriendsSyncAdapter", () => {
       playtimeMinutes: 795,
       achievementsCount: 10,
     });
+    // Sessions inherit the shared cover so friends see art, not initials.
+    expect(payload.sessions?.[0]?.coverUrl).toBe("https://cdn.example.com/hades.jpg");
 
     // Standard (core) shares the same capped library: it powers the Compare
     // tab and the achievement race, so it is not a "full only" field.

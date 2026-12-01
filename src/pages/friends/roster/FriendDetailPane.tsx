@@ -28,6 +28,7 @@ import {
   formatFriendsSince,
   formatHours,
   formatLastSeen,
+  friendLibraryTotals,
   libraryCoverMap,
   ownsSharedGame,
   presenceLabel,
@@ -123,18 +124,7 @@ export function FriendDetailPane({
       .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())[0];
   }, [sessions, friend.name]);
 
-  const stats = useMemo(() => {
-    if (friend.libStats && friend.libStats.gamesCount > 0) return friend.libStats;
-    const games = friend.games ?? [];
-    return {
-      gamesCount: games.length,
-      playtimeMinutes: games.reduce((total, game) => total + game.playTimeMin, 0),
-      achievementsCount: games.reduce(
-        (total, game) => total + (game.achievementsUnlocked ?? 0),
-        0,
-      ),
-    };
-  }, [friend.libStats, friend.games]);
+  const stats = useMemo(() => friendLibraryTotals(friend), [friend]);
 
   return (
     <section className="friend-detail" aria-label={t("friendsPage.friendDetail", { name })}>

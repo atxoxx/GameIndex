@@ -13,6 +13,8 @@ import {
   PlusIcon,
   StarIcon,
   XIcon,
+  coverForSharedGame,
+  libraryCoverMap,
 } from "../friendsUtils";
 import { Button, Select } from "../../../components/ui";
 
@@ -131,13 +133,7 @@ export default function FriendsRecsTab({
     return list;
   }, [activeRecs, searchQuery, filterMode, topGameFilter, profile.name]);
 
-  const libraryCoverMap = useMemo(() => {
-    const map = new Map<string, string>();
-    libraryGames.forEach((g) => {
-      if (g.coverArtUrl) map.set(String(g.id), g.coverArtUrl);
-    });
-    return map;
-  }, [libraryGames]);
+  const localCovers = useMemo(() => libraryCoverMap(libraryGames), [libraryGames]);
 
   // Wishlist entries carry IGDB cover urls — a fallback for recommendations
   // made before covers were captured on the rec itself.
@@ -148,6 +144,8 @@ export default function FriendsRecsTab({
       if (g.id != null) map.set(String(g.id), g.coverUrl);
       if (g.slug) map.set(String(g.slug), g.coverUrl);
       if (g.id != null) map.set(`store_${g.id}`, g.coverUrl);
+      const name = String(g.name ?? "").trim().toLowerCase();
+      if (name) map.set(`name:${name}`, g.coverUrl);
     });
     return map;
   }, [wishlistGames]);
@@ -164,7 +162,10 @@ export default function FriendsRecsTab({
       const gameId = r.gameId || r.gameName;
       if (coverOverrides[gameId]) return;
       if (coverLookupAttemptedRef.current.has(gameId)) return;
-      if (r.coverUrl || libraryCoverMap.get(r.gameId) || wishlistCoverMap.get(r.gameId)) return;
+      if (r.coverUrl) return;
+      if (coverForSharedGame({ id: r.gameId, name: r.gameName }, localCovers)) return;
+      if (wishlistCoverMap.get(r.gameId)) return;
+      if (wishlistCoverMap.get(`name:${r.gameName.trim().toLowerCase()}`)) return;
       if (!r.gameName.trim()) return;
       coverLookupAttemptedRef.current.add(gameId);
       invoke<StoreGameSummary[]>("search_store_games", {
@@ -182,12 +183,15 @@ export default function FriendsRecsTab({
           /* keep placeholder */
         });
     });
-  }, [activeRecs, coverOverrides, libraryCoverMap, wishlistCoverMap]);
+  }, [activeRecs, coverOverrides, localCovers, wishlistCoverMap]);
 
   const getCover = (r: GameRecommendation) =>
-    r.coverUrl ||
-    libraryCoverMap.get(r.gameId) ||
-    wishlistCoverMap.get(r.gameId) ||
+    coverForSharedGame(
+      { id: r.gameId, name: r.gameName, coverUrl: r.coverUrl },
+      localCovers,
+    ) ??
+    wishlistCoverMap.get(r.gameId) ??
+    wishlistCoverMap.get(`name:${r.gameName.trim().toLowerCase()}`) ??
     coverOverrides[r.gameId || r.gameName];
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -197,7 +201,10 @@ export default function FriendsRecsTab({
     onCreateRec({
       gameId: gameId || `custom_${Date.now()}`,
       gameName: gameName.trim(),
-      coverUrl: gameCoverUrl || undefined,
+      coverUrl:
+        gameCoverUrl ||
+        coverForSharedGame({ id: gameId, name: gameName }, localCovers) ||
+        undefined,
       slug: gameSlug || undefined,
       recommendedBy: profile.name,
       recommendedTo: targetFriend,

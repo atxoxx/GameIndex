@@ -52,6 +52,8 @@ export type SharedSession = {
   participants?: unknown[];
   messages?: unknown[];
   rsvps?: unknown[];
+  /** Public art for the session's game, so friends see more than initials. */
+  coverUrl?: string;
 };
 
 export type SharedRecommendation = {

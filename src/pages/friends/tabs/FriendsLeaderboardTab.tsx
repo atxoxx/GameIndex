@@ -8,6 +8,7 @@ import {
   getProceduralAvatarStyle,
   isOnline,
   formatHours,
+  friendLibraryTotals,
   LeaderboardIcon,
   TrophyIcon,
   GamepadIcon,
@@ -86,11 +87,7 @@ export default function FriendsLeaderboardTab({
     friends
       .filter((f) => !f.blocked)
       .forEach((f) => {
-        const stats = f.libStats || {
-          gamesCount: 0,
-          playtimeMinutes: 0,
-          achievementsCount: 0,
-        };
+        const stats = friendLibraryTotals(f);
 
         const games = f.games || [];
         const completionRate =

@@ -9,6 +9,8 @@ import {
   SuggestionIcon,
   PlusIcon,
   XIcon,
+  coverForSharedGame,
+  libraryCoverMap,
 } from "../friendsUtils";
 import { Button, Select } from "../../../components/ui";
 
@@ -16,6 +18,7 @@ interface FriendsSuggestionsTabProps {
   suggestions: GameSuggestion[];
   profile: UserProfile;
   friends: Friend[];
+  libraryGames?: any[];
   wishlistGames: any[];
   /** Game requested from the Wishlist page's "share with friends" action. */
   prefillShare?: PendingSuggestion | null;
@@ -33,6 +36,7 @@ export default function FriendsSuggestionsTab({
   suggestions,
   profile,
   friends,
+  libraryGames = [],
   wishlistGames,
   prefillShare,
   onPrefillConsumed,
@@ -56,6 +60,28 @@ export default function FriendsSuggestionsTab({
   const activeSuggestions = useMemo(() => {
     return suggestions.filter((s) => !s.deleted);
   }, [suggestions]);
+
+  const localCovers = useMemo(() => libraryCoverMap(libraryGames), [libraryGames]);
+
+  const wishlistCovers = useMemo(() => {
+    const map = new Map<string, string>();
+    wishlistGames.forEach((g) => {
+      if (!g?.coverUrl) return;
+      if (g.id != null) map.set(String(g.id), g.coverUrl);
+      if (g.slug) map.set(String(g.slug), g.coverUrl);
+      const name = String(g.name ?? "").trim().toLowerCase();
+      if (name) map.set(`name:${name}`, g.coverUrl);
+    });
+    return map;
+  }, [wishlistGames]);
+
+  const coverFor = (sug: GameSuggestion): string | undefined =>
+    coverForSharedGame(
+      { id: sug.gameId, name: sug.gameName, coverUrl: sug.coverUrl },
+      localCovers,
+    ) ??
+    wishlistCovers.get(sug.gameId) ??
+    wishlistCovers.get(`name:${sug.gameName.trim().toLowerCase()}`);
 
   // A "share with friends" request from the Wishlist page opens this tab with
   // the dialog already primed on that game.
@@ -185,7 +211,7 @@ export default function FriendsSuggestionsTab({
           {filteredSuggestions.map((sug) => (
             <SuggestionCard
               key={sug.id}
-              suggestion={sug}
+              suggestion={{ ...sug, coverUrl: coverFor(sug) }}
               currentUserName={profile.name}
               inMyWishlist={myWishlistGameIds.has(sug.gameId)}
               onReact={onReact}

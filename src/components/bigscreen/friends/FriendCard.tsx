@@ -18,7 +18,7 @@ import {
   isPeerOnline,
   peerCurrentlyPlaying,
 } from "../../../pages/friends/friendsSyncPresentation";
-import { FriendAvatar, Icons, formatFriendsSince, formatHours, isOnline, presenceLabel, sharedGamesCount, useOverlayEscape } from "./friendsUtils";
+import { FriendAvatar, Icons, formatFriendsSince, formatHours, friendLibraryTotals, isOnline, presenceLabel, sharedGamesCount, useOverlayEscape } from "./friendsUtils";
 
 export interface FriendCardProps {
   friend: Friend;
@@ -48,6 +48,8 @@ export default function FriendCard(props: FriendCardProps) {
   const playing = peerCurrentlyPlaying(peerState) ?? safeCurrentlyPlaying(friend.currentlyPlaying);
   const online = peerState ? isPeerOnline(peerState) || !!playing : isOnline(friend);
   const shared = sharedGamesCount(friend, props.myGameKeys);
+  const totals = friendLibraryTotals(friend);
+  const hasStats = !!(friend.libStats || (friend.games && friend.games.length > 0));
 
   return (
     <>
@@ -82,14 +84,14 @@ export default function FriendCard(props: FriendCardProps) {
           )}
         </div>
 
-        {friend.libStats && (
+        {hasStats && (
           <div className="bigscreen-friend-stats">
             {t("bigscreen.friends.friendStats", {
-              games: friend.libStats.gamesCount,
-              trophies: friend.libStats.achievementsCount,
+              games: totals.gamesCount,
+              trophies: totals.achievementsCount,
             })}
             <span className="bigscreen-friend-stats-dot" aria-hidden />
-            <span className="bigscreen-friend-stats-time">{formatHours(friend.libStats.playtimeMinutes, t)}</span>
+            <span className="bigscreen-friend-stats-time">{formatHours(totals.playtimeMinutes, t)}</span>
           </div>
         )}
 

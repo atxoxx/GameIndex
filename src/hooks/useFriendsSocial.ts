@@ -1395,16 +1395,26 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
       },
       ...friends
         .filter((f) => !f.blocked)
-        .map((f) => ({
-          key: f.id,
-          name: displayName(f),
-          avatar: f.avatar,
-          isYou: false,
-          currentlyPlaying: safeCurrentlyPlaying(f.currentlyPlaying),
-          gamesCount: f.libStats?.gamesCount || 0,
-          playtimeMinutes: f.libStats?.playtimeMinutes || 0,
-          achievementsCount: f.libStats?.achievementsCount || 0,
-        })),
+        .map((f) => {
+          const games = f.games ?? [];
+          return {
+            key: f.id,
+            name: displayName(f),
+            avatar: f.avatar,
+            isYou: false,
+            currentlyPlaying: safeCurrentlyPlaying(f.currentlyPlaying),
+            gamesCount: f.libStats?.gamesCount || games.length,
+            playtimeMinutes:
+              f.libStats?.playtimeMinutes ||
+              games.reduce((total, game) => total + game.playTimeMin, 0),
+            achievementsCount:
+              f.libStats?.achievementsCount ||
+              games.reduce(
+                (total, game) => total + (game.achievementsUnlocked ?? 0),
+                0,
+              ),
+          };
+        }),
     ];
     const scoreOf = (p: (typeof players)[number]) =>
       leaderboardMetric === "playtime"

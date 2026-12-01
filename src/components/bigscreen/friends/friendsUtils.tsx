@@ -137,6 +137,25 @@ export function sharedGamesCount(friend: Friend, myGameKeys: Set<string>): numbe
   return count;
 }
 
+/** Friend totals, filling zero/missing figures from the shared games block. */
+export function friendLibraryTotals(friend: Friend): {
+  gamesCount: number;
+  playtimeMinutes: number;
+  achievementsCount: number;
+} {
+  const games = friend.games ?? [];
+  const stats = friend.libStats;
+  return {
+    gamesCount: stats?.gamesCount || games.length,
+    playtimeMinutes:
+      stats?.playtimeMinutes ||
+      games.reduce((total, game) => total + game.playTimeMin, 0),
+    achievementsCount:
+      stats?.achievementsCount ||
+      games.reduce((total, game) => total + (game.achievementsUnlocked ?? 0), 0),
+  };
+}
+
 /** Two sessions conflict when their time windows overlap. */
 export function sessionsConflict(
   a: { id?: string; scheduledAt: string; durationMin?: number },

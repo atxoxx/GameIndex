@@ -469,6 +469,8 @@ export interface GameSession {
   recurrence?: SessionRecurrence;
   /** Open scheduling poll (no fixed time until the host finalizes one). */
   poll?: SessionPoll;
+  /** Public cover shared with friends (a local path is resolved separately). */
+  coverUrl?: string;
 }
 
 export interface RecommendationComment {
@@ -1308,6 +1310,7 @@ export function mergeSessions(local: GameSession[], remote: GameSession[]): Game
         durationMin: remoteSession.durationMin ?? localSession.durationMin,
         poll: poll && poll.options && poll.options.length > 0 ? poll : undefined,
         recurrence: keepRemote ? remoteSession.recurrence ?? localSession.recurrence : localSession.recurrence ?? remoteSession.recurrence,
+        coverUrl: remoteSession.coverUrl ?? localSession.coverUrl,
       });
     }
   });

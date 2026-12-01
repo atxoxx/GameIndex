@@ -587,6 +587,7 @@ export default function FriendsPage() {
                   suggestions={controller.suggestions}
                   profile={controller.profile}
                   friends={controller.friends}
+                  libraryGames={games}
                   wishlistGames={controller.wishlist}
                   prefillShare={pendingShare}
                   onPrefillConsumed={() => setPendingShare(null)}

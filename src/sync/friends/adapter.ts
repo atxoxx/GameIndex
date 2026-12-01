@@ -44,6 +44,7 @@ import {
   type UserProfile,
 } from "../../pages/friendsStorage";
 import { FRIENDS_SYNC_VERSION, fitSnapshot } from "./protocol";
+import { sharedGameIdentityKeys } from "../../utils/gameIdentity";
 import type {
   FriendsSyncAdapter,
   FriendsSyncIdentity,
@@ -114,7 +115,10 @@ function toSharedGameStat(game: LocalSharedGameStat): SharedGameStat {
   };
 }
 
-function toSharedSession(session: GameSession): SharedSession {
+function toSharedSession(
+  session: GameSession,
+  coverUrl?: string
+): SharedSession {
   return {
     id: session.id,
     title: session.gameName,
@@ -129,6 +133,7 @@ function toSharedSession(session: GameSession): SharedSession {
     // The wire type declares an array but this field is a name -> status map;
     // the protocol only validates that each session is an object.
     rsvps: session.rsvps as unknown as unknown[],
+    coverUrl,
   };
 }
 
@@ -162,6 +167,7 @@ function fromSharedSession(
     durationMin: session.durationMinutes ?? local?.durationMin,
     poll: local?.poll,
     recurrence: local?.recurrence,
+    coverUrl: session.coverUrl ?? local?.coverUrl,
   };
 }
 
@@ -431,6 +437,36 @@ export function createFriendsSyncAdapter(
     // omitted field as an empty value would wipe what we already cached, so
     // every shared field falls back to the cached friend record instead.
     const cached = friendRecord(peerPubkey);
+    const sharedGames = payload.games ?? [];
+    const derivedStats = {
+      gamesCount: sharedGames.length,
+      playtimeMinutes: sharedGames.reduce(
+        (total, game) => total + game.minutes,
+        0
+      ),
+      achievementsCount: sharedGames.reduce(
+        (total, game) => total + (game.achievementsUnlocked ?? 0),
+        0
+      ),
+    };
+    const incomingStats = payload.profile.libStats;
+    const resolvedStats = {
+      gamesCount:
+        incomingStats?.gamesCount ||
+        derivedStats.gamesCount ||
+        cached?.libStats?.gamesCount ||
+        0,
+      playtimeMinutes:
+        incomingStats?.playtimeMinutes ||
+        derivedStats.playtimeMinutes ||
+        cached?.libStats?.playtimeMinutes ||
+        0,
+      achievementsCount:
+        incomingStats?.achievementsCount ||
+        derivedStats.achievementsCount ||
+        cached?.libStats?.achievementsCount ||
+        0,
+    };
     return {
       profile: {
         name: peerName,
@@ -446,7 +482,7 @@ export function createFriendsSyncAdapter(
         bio: payload.profile.bio || cached?.bio,
         region: payload.profile.region || cached?.region,
         lastActive: payload.profile.lastActive ?? cached?.lastActive,
-        libStats: payload.profile.libStats ?? cached?.libStats,
+        libStats: resolvedStats,
       } satisfies UserProfile,
       // The friend graph in a snapshot is informational only: friendship is
       // established by consent, never by someone else's list.
@@ -603,6 +639,18 @@ export function createFriendsSyncAdapter(
       const stats =
         sharedGames.length > 0 ? computedStats : (localProfile.libStats ?? computedStats);
 
+      const sharedCovers = new Map<string, string>();
+      for (const game of sharedGames) {
+        if (!game.coverUrl) continue;
+        for (const key of sharedGameIdentityKeys(game)) {
+          if (!sharedCovers.has(key)) sharedCovers.set(key, game.coverUrl);
+        }
+      }
+      const coverForSession = (session: GameSession): string | undefined =>
+        sharedGameIdentityKeys({ id: session.gameId, name: session.gameName })
+          .map((key) => sharedCovers.get(key))
+          .find((cover) => cover !== undefined) ?? session.coverUrl;
+
       const outbox = buildNostrOutboxPayload(
         localProfile,
         stats,
@@ -633,7 +681,9 @@ export function createFriendsSyncAdapter(
         },
         friends: scoped.friends,
         games: scoped.games?.map(toSharedGameStat),
-        sessions: scoped.sessions.map(toSharedSession),
+        sessions: scoped.sessions.map((session) =>
+          toSharedSession(session, coverForSession(session))
+        ),
         recommendations: scoped.recommendations.map((rec) =>
           toSharedRecommendation(rec, me.pubkey, localProfile.name)
         ),

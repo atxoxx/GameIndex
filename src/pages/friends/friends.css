@@ -6083,6 +6083,13 @@ textarea.profile-input {
   width: 100%;
 }
 
+.game-search-input:focus,
+.game-search-input:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent-soft);
+}
+
 .game-search-clear-btn {
   position: absolute;
   right: 8px;

@@ -260,6 +260,33 @@ export function libraryCoverMap(games: Game[]): Map<string, string> {
 }
 
 /**
+ * Totals for a friend, filling any missing figure from their shared games.
+ * Old snapshots carried a zeroed `libStats` next to a real games list, so a
+ * single zero must not hide the values the per-game block already has.
+ */
+export function friendLibraryTotals(friend: Friend): {
+  gamesCount: number;
+  playtimeMinutes: number;
+  achievementsCount: number;
+} {
+  const games = friend.games ?? [];
+  const derived = {
+    gamesCount: games.length,
+    playtimeMinutes: games.reduce((total, game) => total + game.playTimeMin, 0),
+    achievementsCount: games.reduce(
+      (total, game) => total + (game.achievementsUnlocked ?? 0),
+      0,
+    ),
+  };
+  const stats = friend.libStats;
+  return {
+    gamesCount: stats?.gamesCount || derived.gamesCount,
+    playtimeMinutes: stats?.playtimeMinutes || derived.playtimeMinutes,
+    achievementsCount: stats?.achievementsCount || derived.achievementsCount,
+  };
+}
+
+/**
  * Best cover for a shared game: our own copy first (works offline), then the
  * public URL the peer sent, then the Steam CDN using the shared app id.
  */
@@ -522,8 +549,18 @@ export function GamePicker({
 
   const baseList =
     mode === "friend"
-      ? friendLibGames.map((g) => ({ id: g.id, name: g.name }))
-      : libraryGames.map((g) => ({ id: g.id, name: g.name }));
+      ? friendLibGames.map((g) => ({
+          id: g.id,
+          name: g.name,
+          coverUrl: g.coverUrl,
+          steamAppId: g.steamAppId,
+        }))
+      : libraryGames.map((g) => ({
+          id: g.id,
+          name: g.name,
+          coverUrl: g.coverArtUrl || g.coverSourceUrl,
+          steamAppId: g.steamAppId,
+        }));
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -550,19 +587,24 @@ export function GamePicker({
 
   const coverFor = (id: string): string | undefined => libraryCoverById.get(id) || storeCoverById.get(id);
 
-  const GameCover = ({ id, name, className }: { id: string; name: string; className?: string }) => {
-    const cover = coverFor(id);
-    if (cover) {
-      return <img src={cover} alt={name} className={className} loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />;
+  const GameCover = ({ id, name, cover, className }: { id: string; name: string; cover?: string; className?: string }) => {
+    const resolved = cover || coverFor(id);
+    if (resolved) {
+      return <img src={resolved} alt={name} className={className} loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />;
     }
     return <div className={className}>{name.slice(0, 2).toUpperCase()}</div>;
   };
 
   if (selectedGameId) {
+    const selected =
+      baseList.find((g) => String(g.id) === String(selectedGameId)) ??
+      baseList.find(
+        (g) => g.name.trim().toLowerCase() === selectedGameName.trim().toLowerCase(),
+      );
     return (
       <div className="selected-game-display-card">
         <div className="selected-game-details">
-          <GameCover id={selectedGameId} name={selectedGameName} className="selected-game-thumb" />
+          <GameCover id={selectedGameId} name={selectedGameName} cover={selected?.coverUrl} className="selected-game-thumb" />
           <span className="selected-game-title">{selectedGameName}</span>
         </div>
         <Button variant="secondary" size="sm" type="button"  onClick={() => onSelect({ id: "", name: "" })}> {t("common.change")} </Button>
@@ -614,8 +656,8 @@ export function GamePicker({
               <div className="game-search-no-results">{search.trim() ? t("friends.noStoreMatches") : t("friendsPage.noStoreMatches")}</div>
             ) : (
               storeResults.map((g) => (
-                <button key={g.id} type="button" className="game-search-item" onClick={() => { onSelect({ id: `store_${g.id}`, name: g.name, coverUrl: coverFor(`store_${g.id}`), slug: g.slug }); setSearch(""); setIsOpen(false); }}>
-                  <GameCover id={`store_${g.id}`} name={g.name} className="game-search-item-thumb" />
+                <button key={g.id} type="button" className="game-search-item" onClick={() => { onSelect({ id: `store_${g.id}`, name: g.name, coverUrl: coverFor(`store_${g.id}`) ?? g.coverUrl ?? undefined, slug: g.slug }); setSearch(""); setIsOpen(false); }}>
+                  <GameCover id={`store_${g.id}`} name={g.name} cover={g.coverUrl ?? undefined} className="game-search-item-thumb" />
                   <span className="game-search-item-name">{g.name}</span>
                 </button>
               ))
@@ -624,8 +666,8 @@ export function GamePicker({
             <div className="game-search-no-results">{mode === "friend" && !friendId ? t("friends.pickFriendFirst") : t("friendsPage.noMatchesFound")}</div>
           ) : (
             filtered.map((g) => (
-              <button key={g.id} type="button" className="game-search-item" onClick={() => { onSelect({ id: g.id, name: g.name, coverUrl: coverFor(g.id) }); setSearch(""); setIsOpen(false); }}>
-                <GameCover id={g.id} name={g.name} className="game-search-item-thumb" />
+              <button key={g.id} type="button" className="game-search-item" onClick={() => { onSelect({ id: g.id, name: g.name, coverUrl: g.coverUrl || coverFor(g.id) }); setSearch(""); setIsOpen(false); }}>
+                <GameCover id={g.id} name={g.name} cover={g.coverUrl} className="game-search-item-thumb" />
                 <span className="game-search-item-name">{g.name}</span>
               </button>
             ))

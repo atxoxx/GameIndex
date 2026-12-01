@@ -22,6 +22,8 @@ import {
   PlusIcon,
   ClockIcon,
   XIcon,
+  libraryCoverMap,
+  coverForSharedGame,
 } from "../friendsUtils";
 import { Button, Select } from "../../../components/ui";
 import { formatDate, formatTime } from "../../../utils/localeFormat";
@@ -204,17 +206,13 @@ export default function FriendsSessionsTab({
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [upcomingSessions]);
 
-  const libraryCoverMap = useMemo(() => {
-    const map = new Map<string, string>();
-    libraryGames.forEach((g) => {
-      if (g.coverArtUrl) map.set(String(g.id), g.coverArtUrl);
-    });
-    return map;
-  }, [libraryGames]);
+  const localCovers = useMemo(() => libraryCoverMap(libraryGames), [libraryGames]);
 
-  const getCoverForSession = (s: GameSession) => {
-    return libraryCoverMap.get(s.gameId);
-  };
+  const getCoverForSession = (s: GameSession) =>
+    coverForSharedGame(
+      { id: s.gameId, name: s.gameName, coverUrl: s.coverUrl },
+      localCovers,
+    ) ?? undefined;
 
   const resetForm = () => {
     setGameId("");
@@ -336,6 +334,10 @@ export default function FriendsSessionsTab({
       messages: [],
       poll,
       recurrence: recurrenceRule(),
+      coverUrl: coverForSharedGame(
+        { id: gameId, name: gameName.trim() },
+        localCovers,
+      ) ?? undefined,
     });
 
     setShowCreateModal(false);
@@ -364,6 +366,11 @@ export default function FriendsSessionsTab({
       messages: editingSession.messages || [],
       poll: buildPoll(editingSession.poll),
       recurrence: recurrenceRule(),
+      coverUrl:
+        coverForSharedGame(
+          { id: gameId, name: gameName.trim() },
+          localCovers,
+        ) ?? editingSession.coverUrl,
     });
 
     setShowCreateModal(false);
