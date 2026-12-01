@@ -1,7 +1,9 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
-import { gameDisplayName, type StoreGameSummary } from "../../types/game";
+import { gameDisplayName, type Game, type StoreGameSummary } from "../../types/game";
+import { safeArtworkUrl } from "../../utils/artworkUrl";
+import { sharedGameIdentityKeys, type SharedGameIdentity } from "../../utils/gameIdentity";
 import type { Friend } from "./friendsTypes";
 import {
   displayName,
@@ -10,7 +12,7 @@ import {
   isAppBlacklisted,
   safeCurrentlyPlaying,
 } from "../../pages/friendsStorage";
-import { Button } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 
 export {
   displayName,
@@ -237,14 +239,45 @@ export function presenceLabel(friend: Friend, t: (key: string, vars?: Record<str
   return "";
 }
 
-export function sharedGamesCount(friend: Friend, myGameIds: Set<string>): number {
-  if (!friend.games || friend.games.length === 0) return 0;
-  let count = 0;
-  for (const g of friend.games) {
-    if (isAppBlacklisted(g.name, g.id)) continue;
-    if (myGameIds.has(g.id)) count++;
+/** Identity keys a shared game can be matched on across devices. */
+export {
+  libraryGameKeys,
+  ownsSharedGame,
+  sharedGameCanonicalKey,
+  sharedGameIdentityKeys,
+  type SharedGameIdentity,
+} from "../../utils/gameIdentity";
+
+/** Local artwork keyed by every identity a shared game can match on. */
+export function libraryCoverMap(games: Game[]): Map<string, string> {
+  const covers = new Map<string, string>();
+  for (const game of games) {
+    const cover = game.coverArtUrl ? safeArtworkUrl(game.coverArtUrl) : null;
+    if (!cover) continue;
+    for (const key of sharedGameIdentityKeys(game)) covers.set(key, cover);
   }
-  return count;
+  return covers;
+}
+
+/**
+ * Best cover for a shared game: our own copy first (works offline), then the
+ * public URL the peer sent, then the Steam CDN using the shared app id.
+ */
+export function coverForSharedGame(
+  game: SharedGameIdentity & { coverUrl?: string },
+  localCovers?: Map<string, string>,
+): string | null {
+  if (localCovers) {
+    for (const key of sharedGameIdentityKeys(game)) {
+      const local = localCovers.get(key);
+      if (local) return local;
+    }
+  }
+  if (game.coverUrl && /^https?:\/\//i.test(game.coverUrl)) return game.coverUrl;
+  if (game.steamAppId) {
+    return `https://cdn.akamai.steamstatic.com/steam/apps/${game.steamAppId}/library_600x900.jpg`;
+  }
+  return null;
 }
 
 // ── QR Code Component ───────────────────────────────────────────────
@@ -546,12 +579,16 @@ export function GamePicker({
       </div>
 
       {mode === "friend" && (
-        <select className="profile-input" value={friendId} onChange={(e) => setFriendId(e.target.value)}>
-          <option value="">{t("friends.selectFriend")}</option>
-          {friends.map((f) => (
-            <option key={f.id} value={f.id}>{displayName(f)}</option>
-          ))}
-        </select>
+        <Select
+          className="ui-select--block"
+          value={friendId}
+          onChange={(e) => setFriendId(e.target.value)}
+          placeholder={t("friends.selectFriend")}
+          options={friends.map((f) => ({
+            value: f.id,
+            label: displayName(f),
+          }))}
+        />
       )}
 
       <div className="game-search-input-wrapper">

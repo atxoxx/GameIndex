@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useLanguage } from "../../../context/LanguageContext";
+import { Select } from "../../../components/ui";
 import type { Friend, UserProfile, SharedGameStat } from "../friendsTypes";
 import {
   displayName,
@@ -43,16 +44,19 @@ export default function FriendsRaceTab({
     return (activeFriend?.games || []).filter((g) => !isAppBlacklisted(g.name, g.id));
   }, [activeFriend]);
 
-  // Find all games both own
+  // Find all games both own (Steam id when known, name otherwise).
   const mutualGames = useMemo(() => {
     if (!activeFriend) return [];
-    const friendMap = new Map(friendGames.map((g) => [g.name.toLowerCase().trim(), g]));
+    const keyOf = (g: SharedGameStat) =>
+      g.steamAppId ? `steam:${g.steamAppId}` : g.name.toLowerCase().trim();
+    const friendMap = new Map(friendGames.map((g) => [keyOf(g), g]));
     return myGames
-      .filter((g) => friendMap.has(g.name.toLowerCase().trim()))
+      .filter((g) => friendMap.has(keyOf(g)))
       .map((g) => {
-        const frG = friendMap.get(g.name.toLowerCase().trim())!;
+        const key = keyOf(g);
+        const frG = friendMap.get(key)!;
         return {
-          key: g.name.toLowerCase().trim(),
+          key,
           name: g.name,
           myGame: g,
           friendGame: frG,
@@ -69,16 +73,24 @@ export default function FriendsRaceTab({
     return mutualGames[0] || null;
   }, [mutualGames, selectedGameKey]);
 
-  // Resolve cover for the active game
-  const libraryCoverMap = useMemo(() => {
+  // Resolve cover for the active game from our own library when possible.
+  const localCovers = useMemo(() => {
     const map = new Map<string, string>();
     libraryGames.forEach((g) => {
-      if (g.coverArtUrl) map.set(g.name.toLowerCase().trim(), g.coverArtUrl);
+      if (!g.coverArtUrl) return;
+      map.set(g.name.toLowerCase().trim(), g.coverArtUrl);
+      if (g.steamAppId) map.set(`steam:${g.steamAppId}`, g.coverArtUrl);
     });
     return map;
   }, [libraryGames]);
 
-  const activeCover = activeMutualGame ? libraryCoverMap.get(activeMutualGame.key) : undefined;
+  const activeCover = activeMutualGame
+    ? localCovers.get(activeMutualGame.key) ??
+      activeMutualGame.friendGame.coverUrl ??
+      (activeMutualGame.friendGame.steamAppId
+        ? `https://cdn.akamai.steamstatic.com/steam/apps/${activeMutualGame.friendGame.steamAppId}/library_600x900.jpg`
+        : undefined)
+    : undefined;
 
   const friendName = activeFriend ? displayName(activeFriend) : "";
   const myPercent = activeMutualGame?.myGame.achievementPercent || 0;
@@ -93,38 +105,37 @@ export default function FriendsRaceTab({
       <div className="race-toolbar">
         <div className="race-setup-controls">
           <div className="race-select-group">
-            <label className="race-select-label">{t("friendsPage.rivalFriend")}:</label>
-            <select
-              className="profile-input race-select"
+            <label className="race-select-label" htmlFor="race-rival-select">
+              {t("friendsPage.rivalFriend")}:
+            </label>
+            <Select
+              id="race-rival-select"
+              className="race-select"
               value={activeFriend?.id || ""}
               onChange={(e) => setSelectedFriendId(e.target.value)}
-            >
-              {validFriends.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {displayName(f)}
-                </option>
-              ))}
-            </select>
+              options={validFriends.map((f) => ({
+                value: f.id,
+                label: displayName(f),
+              }))}
+            />
           </div>
 
           <div className="race-select-group">
-            <label className="race-select-label">{t("friendsPage.raceGame")}:</label>
-            <select
-              className="profile-input race-select"
+            <label className="race-select-label" htmlFor="race-game-select">
+              {t("friendsPage.raceGame")}:
+            </label>
+            <Select
+              id="race-game-select"
+              className="race-select"
               value={activeMutualGame?.key || ""}
               onChange={(e) => setSelectedGameKey(e.target.value)}
               disabled={mutualGames.length === 0}
-            >
-              {mutualGames.length === 0 ? (
-                <option value="">{t("friendsPage.noMutualGamesToRace")}</option>
-              ) : (
-                mutualGames.map((g) => (
-                  <option key={g.key} value={g.key}>
-                    {g.name}
-                  </option>
-                ))
-              )}
-            </select>
+              options={
+                mutualGames.length === 0
+                  ? [{ value: "", label: t("friendsPage.noMutualGamesToRace") }]
+                  : mutualGames.map((g) => ({ value: g.key, label: g.name }))
+              }
+            />
           </div>
         </div>
       </div>

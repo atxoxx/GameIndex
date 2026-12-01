@@ -292,12 +292,23 @@ describe("createFriendsSyncAdapter", () => {
     localStorage.setItem("gamelib.friends.nostr_share_scope", "full");
     saveFriends([friendRecord()]);
     const library = [
-      { id: "g1", name: "Hades", playTime: "12h 30m" },
+      {
+        id: "g1",
+        name: "Hades",
+        playTime: "12h 30m",
+        steamAppId: 1145360,
+        platform: "Steam",
+        genres: ["Roguelike"],
+        coverSourceUrl: "https://cdn.example.com/hades.jpg",
+        lastPlayed: 1_700_000_000_000,
+      },
       { id: "g2", name: "Balatro", playTime: "45m" },
     ] as unknown as Game[];
 
     const adapter = createFriendsSyncAdapter();
-    adapter.setSharedGames(() => toSharedGameInputs(library));
+    adapter.setSharedGames(() =>
+      toSharedGameInputs(library, { g1: { unlocked: 10, total: 40 } })
+    );
 
     const payload = adapter.buildSnapshot(bobPub);
     expect(
@@ -310,6 +321,24 @@ describe("createFriendsSyncAdapter", () => {
       { id: "g1", name: "Hades", minutes: 750 },
       { id: "g2", name: "Balatro", minutes: 45 },
     ]);
+    // Artwork, completion and store identity must survive the wire so the
+    // receiver can render the game and compare achievement progress.
+    expect(payload.games?.[0]).toMatchObject({
+      achievementPercent: 25,
+      achievementsUnlocked: 10,
+      achievementsTotal: 40,
+      genres: ["Roguelike"],
+      platform: "Steam",
+      steamAppId: 1145360,
+      coverUrl: "https://cdn.example.com/hades.jpg",
+      lastPlayed: 1_700_000_000_000,
+    });
+    // Totals travel on the profile instead of a zeroed stub.
+    expect(payload.profile.libStats).toEqual({
+      gamesCount: 2,
+      playtimeMinutes: 795,
+      achievementsCount: 10,
+    });
 
     // Standard (core) shares the same capped library: it powers the Compare
     // tab and the achievement race, so it is not a "full only" field.
@@ -320,6 +349,91 @@ describe("createFriendsSyncAdapter", () => {
     localStorage.setItem("gamelib.friends.nostr_share_scope", "full");
     adapter.setSharedGames(null);
     expect(adapter.buildSnapshot(bobPub).games).toEqual([]);
+  });
+
+  it("applies shared game art, achievements and Steam identity from a snapshot", async () => {
+    saveFriends([friendRecord()]);
+    const adapter = createFriendsSyncAdapter();
+
+    await adapter.applySnapshot(
+      bobPub,
+      snapshot({
+        games: [
+          {
+            gameId: "bob-game-1",
+            name: "Hades",
+            minutes: 600,
+            lastPlayed: 1_700_000_000_000,
+            coverUrl: "https://cdn.example.com/hades.jpg",
+            achievementPercent: 60,
+            achievementsUnlocked: 24,
+            achievementsTotal: 40,
+            genres: ["Roguelike"],
+            platform: "Steam",
+            steamAppId: 1145360,
+          },
+        ],
+      })
+    );
+
+    const friend = loadFriends().find((candidate) => candidate.syncId === bobPub);
+    expect(friend?.games?.[0]).toMatchObject({
+      id: "bob-game-1",
+      name: "Hades",
+      playTimeMin: 600,
+      achievementPercent: 60,
+      achievementsUnlocked: 24,
+      achievementsTotal: 40,
+      genres: ["Roguelike"],
+      platform: "Steam",
+      steamAppId: 1145360,
+      coverUrl: "https://cdn.example.com/hades.jpg",
+    });
+  });
+
+  it("does not let a zeroed libStats stub erase cached totals", async () => {
+    const libStats = { gamesCount: 42, playtimeMinutes: 1234, achievementsCount: 7 };
+    saveFriends([friendRecord({ libStats })]);
+    const adapter = createFriendsSyncAdapter();
+
+    await adapter.applySnapshot(
+      bobPub,
+      snapshot({ profile: { name: "Bob", libStats: { gamesCount: 0, playtimeMinutes: 0, achievementsCount: 0 } } })
+    );
+
+    const friend = loadFriends().find((candidate) => candidate.syncId === bobPub);
+    expect(friend?.libStats).toEqual(libStats);
+  });
+
+  it("does not erase cached games when an empty list contradicts the totals", async () => {
+    saveFriends([
+      friendRecord({
+        games: [
+          {
+            id: "cached-1",
+            name: "Hades",
+            playTimeMin: 100,
+            achievementPercent: 10,
+            genres: [],
+          },
+        ],
+      }),
+    ]);
+    const adapter = createFriendsSyncAdapter();
+
+    await adapter.applySnapshot(
+      bobPub,
+      snapshot({
+        games: [],
+        profile: {
+          name: "Bob",
+          libStats: { gamesCount: 5, playtimeMinutes: 500, achievementsCount: 2 },
+        },
+      })
+    );
+
+    const friend = loadFriends().find((candidate) => candidate.syncId === bobPub);
+    expect(friend?.games?.map((game) => game.id)).toEqual(["cached-1"]);
   });
 
   it("keeps every cached profile field a core snapshot omits", async () => {

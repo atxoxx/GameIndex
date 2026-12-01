@@ -23,7 +23,7 @@ import {
   SmileIcon,
   XIcon,
 } from "../friendsUtils";
-import { Button } from "../../../components/ui";
+import { Button, Select } from "../../../components/ui";
 
 const DM_EMOJI = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 
@@ -204,8 +204,8 @@ export default function FriendsDmsTab({
           </h3>
 
           <div className="dms-new-chat-picker">
-            <select
-              className="profile-input dms-new-chat-select"
+            <Select
+              className="dms-new-chat-select ui-select--block"
               value={newChatFriendId}
               aria-label={t("friendsPage.newConversation")}
               onChange={(e) => {
@@ -213,16 +213,13 @@ export default function FriendsDmsTab({
                 setNewChatFriendId(val);
                 if (val) handleStartNewChat(val);
               }}
-            >
-              <option value="">+ {t("friendsPage.newConversation")}</option>
-              {friends
-                .filter((f) => !f.blocked)
-                .map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {displayName(f)}
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: "", label: `+ ${t("friendsPage.newConversation")}` },
+                ...friends
+                  .filter((f) => !f.blocked)
+                  .map((f) => ({ value: f.id, label: displayName(f) })),
+              ]}
+            />
           </div>
         </div>
 

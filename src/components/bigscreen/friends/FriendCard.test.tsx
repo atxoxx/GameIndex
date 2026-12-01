@@ -29,7 +29,7 @@ function renderCard(friend = makeFriend()) {
     <FriendCard
       friend={friend}
       circles={[]}
-      myGameIds={new Set<string>()}
+      myGameKeys={new Set<string>()}
       onPin={noop}
       onBlock={noop}
       onDelete={noop}

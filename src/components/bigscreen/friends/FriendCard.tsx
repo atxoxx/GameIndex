@@ -23,7 +23,7 @@ import { FriendAvatar, Icons, formatFriendsSince, formatHours, isOnline, presenc
 export interface FriendCardProps {
   friend: Friend;
   circles: FriendCircle[];
-  myGameIds: Set<string>;
+  myGameKeys: Set<string>;
   /** Engine state for this peer; presence comes from here when present. */
   peerState?: PeerSyncState;
   onPin: () => void;
@@ -47,7 +47,7 @@ export default function FriendCard(props: FriendCardProps) {
   // record so the card still reads sensibly.
   const playing = peerCurrentlyPlaying(peerState) ?? safeCurrentlyPlaying(friend.currentlyPlaying);
   const online = peerState ? isPeerOnline(peerState) || !!playing : isOnline(friend);
-  const shared = sharedGamesCount(friend, props.myGameIds);
+  const shared = sharedGamesCount(friend, props.myGameKeys);
 
   return (
     <>

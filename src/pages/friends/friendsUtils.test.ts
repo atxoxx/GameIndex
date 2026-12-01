@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { normalizeQrColor } from "./friendsUtils";
+import {
+  coverForSharedGame,
+  libraryCoverMap,
+  normalizeQrColor,
+} from "./friendsUtils";
+import type { Game } from "../../types/game";
 
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),
@@ -21,5 +26,54 @@ describe("normalizeQrColor", () => {
     // jsdom has no canvas, so unparseable values exercise the fallback path.
     expect(normalizeQrColor("", "black")).toBe("black");
     expect(normalizeQrColor("not-a-color", "white")).toBe("white");
+  });
+});
+
+function game(overrides: Partial<Game> = {}): Game {
+  return {
+    id: "game-1",
+    name: "Hades",
+    path: "",
+    platform: "Steam",
+    installed: true,
+    playTime: "10h",
+    addedAt: 0,
+    ...overrides,
+  };
+}
+
+describe("shared game covers", () => {
+  it("prefers our own copy so the list works offline", () => {
+    const covers = libraryCoverMap([
+      game({ coverArtUrl: "data:image/png;base64,local" }),
+    ]);
+    expect(
+      coverForSharedGame(
+        { id: "peer-id", name: "Hades", coverUrl: "https://cdn.example.com/hades.jpg" },
+        covers,
+      ),
+    ).toBe("data:image/png;base64,local");
+  });
+
+  it("uses the peer cover when we do not own the game", () => {
+    expect(
+      coverForSharedGame({
+        id: "peer-id",
+        name: "Balatro",
+        coverUrl: "https://cdn.example.com/balatro.jpg",
+      }),
+    ).toBe("https://cdn.example.com/balatro.jpg");
+  });
+
+  it("falls back to the Steam CDN by app id", () => {
+    expect(
+      coverForSharedGame({ id: "peer-id", name: "Hades", steamAppId: 1145360 }),
+    ).toContain("/steam/apps/1145360/");
+  });
+
+  it("ignores non-http covers", () => {
+    expect(
+      coverForSharedGame({ name: "Balatro", coverUrl: "giasset://local/cover.png" }),
+    ).toBeNull();
   });
 });

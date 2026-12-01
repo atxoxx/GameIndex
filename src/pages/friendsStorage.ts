@@ -509,6 +509,14 @@ export interface SharedGameStat {
   playTimeMin: number;
   achievementPercent: number;
   genres: string[];
+  /** Transferable cover URL (public https), never a local path or data URL. */
+  coverUrl?: string;
+  platform?: string;
+  steamAppId?: number;
+  lastPlayed?: number;
+  /** Unlocked / total achievements, so friends see real completion totals. */
+  achievementsUnlocked?: number;
+  achievementsTotal?: number;
 }
 
 /**
@@ -1669,6 +1677,22 @@ export {
 /**
  * Merges local database with a remote database received from P2P sync.
  */
+/**
+ * A zeroed `libStats` object used to be sent by every client, and it is
+ * truthy, so merging it unconditionally erased a friend's real cached totals.
+ * Only accept a payload when it carries at least one non-zero figure.
+ */
+function usefulLibStats(
+  stats: Friend["libStats"] | undefined
+): stats is NonNullable<Friend["libStats"]> {
+  if (!stats) return false;
+  return (
+    stats.gamesCount > 0 ||
+    stats.playtimeMinutes > 0 ||
+    stats.achievementsCount > 0
+  );
+}
+
 export function mergeDatabases(local: FriendsDatabase, remote: FriendsDatabase): FriendsDatabase {
   const mergedFriendsMap = new Map<string, Friend>();
   local.friends.forEach((f) => mergedFriendsMap.set(f.syncId, f));
@@ -1692,7 +1716,9 @@ export function mergeDatabases(local: FriendsDatabase, remote: FriendsDatabase):
           currentlyPlaying: remoteFriend.currentlyPlaying ?? localFriend.currentlyPlaying,
           bio: remoteFriend.bio || localFriend.bio,
           region: remoteFriend.region || localFriend.region,
-          libStats: remoteFriend.libStats || localFriend.libStats,
+          libStats: usefulLibStats(remoteFriend.libStats)
+            ? remoteFriend.libStats
+            : localFriend.libStats,
           games: remoteFriend.games || localFriend.games,
           lastActive: remoteFriend.lastActive || localFriend.lastActive,
         });
@@ -1720,8 +1746,11 @@ export function mergeDatabases(local: FriendsDatabase, remote: FriendsDatabase):
         remoteFavoriteGameRaw ?? (remoteIsCore ? rf.favoriteGame : undefined);
       const remoteBio = (rp.bio as string | undefined) ?? (remoteIsCore ? rf.bio : undefined);
       const remoteRegion = (rp.region as string | undefined) ?? (remoteIsCore ? rf.region : undefined);
-      const remoteLibStats =
-        (rp.libStats as Friend["libStats"] | undefined) ?? (remoteIsCore ? rf.libStats : undefined);
+      const remoteLibStats = usefulLibStats(
+        rp.libStats as Friend["libStats"] | undefined
+      )
+        ? (rp.libStats as Friend["libStats"])
+        : rf.libStats;
       const remoteGames = rf.games;
       const remoteCurrentlyPlaying =
         rp.currentlyPlaying === undefined

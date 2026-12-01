@@ -55,10 +55,10 @@ const Splashscreen = lazy(() => import("./components/Splashscreen"));
  *
  *   HashRouter
  *     CoreUiProviders          Theme → Language → Toast → Update → Splash
- *                              → Game → FriendsSync
- *     LibraryProviders         Activity → Achievement → Density
- *                              → LibraryFilter → Shelf → Wishlist → News
- *                              → Source → Download
+ *                              → Game
+ *     LibraryProviders         Activity → Achievement → FriendsSync
+ *                              → Density → LibraryFilter → Shelf → Wishlist
+ *                              → News → Source → Download
  *     FeatureDataProviders     Saves → Settings → StoreSync → SessionNotes
  *                              → BigScreen → BigScreenPrefs → Presence
  *     ShellProviders           SetupWizard → ServiceHealth
@@ -68,8 +68,9 @@ const Splashscreen = lazy(() => import("./components/Splashscreen"));
  *  - Language sits above Toast (toast close-button labels are translated).
  *  - Splash wraps Game: GameProvider reads `useSplash()` when launching.
  *  - FriendsSync MUST be inside GameProvider (it reads the library for the
- *    shared per-game stats block). WindowReveal is inside it too, and reads
- *    `gamesHydrated` from GameContext.
+ *    shared per-game stats block) and AchievementProvider (completion
+ *    percentages and achievement counts). WindowReveal only needs the library
+ *    and stays directly under GameProvider.
  *  - StoreSync owns the Steam/Epic/GOG hooks and their background scheduler, so
  *    it needs Settings (interval), Game/Achievement, Toast and Language above
  *    it, and sits above SessionNotes only so its lifetime is the whole shell.
@@ -93,12 +94,9 @@ export function CoreUiProviders({ children }: { children: ReactNode }) {
           <UpdateProvider>
             <SplashProvider>
               <GameProvider>
-                {/* Inside GameProvider so FriendsSync can read the library. */}
-                <FriendsSyncProvider>
-                  {/* Reveals the hidden main window once the library hydrated. */}
-                  <WindowReveal />
-                  {children}
-                </FriendsSyncProvider>
+                {/* Reveals the hidden main window once the library hydrated. */}
+                <WindowReveal />
+                {children}
               </GameProvider>
               {/* Splash-only bridges are siblings of GameProvider, as in the
                   original App.tsx tree — they must not re-render with library
@@ -118,22 +116,26 @@ export function LibraryProviders({ children }: { children: ReactNode }) {
   return (
     <ActivityProvider>
       <AchievementProvider>
-        <DensityProvider>
-          <LibraryFilterProvider>
-            <ShelfProvider>
-              <WishlistProvider>
-                <NewsProvider>
-                  <SourceProvider>
-                    <DownloadProvider>
-                      <BandwidthRecorder />
-                      {children}
-                    </DownloadProvider>
-                  </SourceProvider>
-                </NewsProvider>
-              </WishlistProvider>
-            </ShelfProvider>
-          </LibraryFilterProvider>
-        </DensityProvider>
+        {/* Inside Game + Achievement so a snapshot carries real library and
+            completion stats instead of zeroed stubs. */}
+        <FriendsSyncProvider>
+          <DensityProvider>
+            <LibraryFilterProvider>
+              <ShelfProvider>
+                <WishlistProvider>
+                  <NewsProvider>
+                    <SourceProvider>
+                      <DownloadProvider>
+                        <BandwidthRecorder />
+                        {children}
+                      </DownloadProvider>
+                    </SourceProvider>
+                  </NewsProvider>
+                </WishlistProvider>
+              </ShelfProvider>
+            </LibraryFilterProvider>
+          </DensityProvider>
+        </FriendsSyncProvider>
       </AchievementProvider>
     </ActivityProvider>
   );

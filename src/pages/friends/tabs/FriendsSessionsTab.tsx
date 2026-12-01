@@ -23,7 +23,7 @@ import {
   ClockIcon,
   XIcon,
 } from "../friendsUtils";
-import { Button } from "../../../components/ui";
+import { Button, Select } from "../../../components/ui";
 import { formatDate, formatTime } from "../../../utils/localeFormat";
 
 interface FriendsSessionsTabProps {
@@ -424,16 +424,18 @@ export default function FriendsSessionsTab({
           />
 
           <div className="friends-sort-wrapper">
-            <select
+            <Select
               className="friends-sort-select"
+              size="sm"
               value={filterMode}
               onChange={(e) => setFilterMode(e.target.value as any)}
               aria-label={t("library.filter.status")}
-            >
-              <option value="all">{t("friends.all")}</option>
-              <option value="mine">{t("friendsPage.hostedByMe")}</option>
-              <option value="going">{t("friendsPage.confirmedGoing")}</option>
-            </select>
+              options={[
+                { value: "all", label: t("friends.all") },
+                { value: "mine", label: t("friendsPage.hostedByMe") },
+                { value: "going", label: t("friendsPage.confirmedGoing") },
+              ]}
+            />
           </div>
 
           <Button variant="primary" size="sm" leftIcon={<PlusIcon />}
@@ -717,18 +719,22 @@ export default function FriendsSessionsTab({
                 )}
 
                 <div className="form-group">
-                  <label className="form-label">{t("friendsPage.repeatLabel")}</label>
+                  <label className="form-label" htmlFor="sessions-recurrence">
+                    {t("friendsPage.repeatLabel")}
+                  </label>
                   <div className="session-recurrence-row">
-                    <select
-                      className="profile-input"
+                    <Select
+                      id="sessions-recurrence"
+                      className="session-recurrence-select"
                       value={recurrenceFreq}
                       onChange={(e) => setRecurrenceFreq(e.target.value as any)}
-                    >
-                      <option value="none">{t("friendsPage.repeatNone")}</option>
-                      <option value="daily">{t("friendsPage.recurrence.daily")}</option>
-                      <option value="weekly">{t("friendsPage.recurrence.weekly")}</option>
-                      <option value="monthly">{t("friendsPage.recurrence.monthly")}</option>
-                    </select>
+                      options={[
+                        { value: "none", label: t("friendsPage.repeatNone") },
+                        { value: "daily", label: t("friendsPage.recurrence.daily") },
+                        { value: "weekly", label: t("friendsPage.recurrence.weekly") },
+                        { value: "monthly", label: t("friendsPage.recurrence.monthly") },
+                      ]}
+                    />
                     {recurrenceFreq !== "none" && (
                       <input
                         type="date"

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
+import { Select } from "../../../components/ui";
 import { usePersistedState } from "../../../hooks/usePersistedState";
 import type { Friend, FriendCircle, FriendInvitation } from "../friendsTypes";
 import { classifyFriendsByConsent } from "../friendsSyncHelpers";
@@ -291,17 +292,19 @@ export function FriendsRoster({
       </div>
 
       <div className="friends-roster__tools">
-        <select
+        <Select
           className="friends-select"
+          size="sm"
           value={sort}
           onChange={(event) => setSort(event.target.value as SortOption)}
           aria-label={t("friendsPage.sortBy")}
-        >
-          <option value="default">{t("friendsPage.sortDefault")}</option>
-          <option value="name">{t("friendsPage.sortName")}</option>
-          <option value="recent">{t("friendsPage.sortRecentlyAdded")}</option>
-          <option value="online">{t("friendsPage.sortOnline")}</option>
-        </select>
+          options={[
+            { value: "default", label: t("friendsPage.sortDefault") },
+            { value: "name", label: t("friendsPage.sortName") },
+            { value: "recent", label: t("friendsPage.sortRecentlyAdded") },
+            { value: "online", label: t("friendsPage.sortOnline") },
+          ]}
+        />
 
         <div className="friends-density" role="group" aria-label={t("friendsPage.rowDensity")}>
           <button

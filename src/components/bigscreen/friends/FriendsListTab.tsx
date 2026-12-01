@@ -61,7 +61,7 @@ export default function FriendsListTab({
   const [selectedCircleId, setSelectedCircleId] = useState("all");
   const [showCirclesModal, setShowCirclesModal] = useState(false);
 
-  const { friends, circles, invitations, outgoingRequests, playingNow, myGameIds } = social;
+  const { friends, circles, invitations, outgoingRequests, playingNow, myGameKeys } = social;
 
   // Requests are not friends yet: they get their own rows and never reach the
   // grid, the counts or the circle membership list.
@@ -262,7 +262,7 @@ export default function FriendsListTab({
                   key={friend.id}
                   friend={friend}
                   circles={circles}
-                  myGameIds={myGameIds}
+                  myGameKeys={myGameKeys}
                   peerState={peerStateFor(friend)}
                   onPin={() => social.handleTogglePin(friend.id)}
                   onBlock={() => social.handleToggleBlock(friend.id, displayName(friend))}

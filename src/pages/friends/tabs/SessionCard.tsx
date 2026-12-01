@@ -21,7 +21,7 @@ import {
   VoteIcon,
   CheckIcon,
 } from "../friendsUtils";
-import { Button } from "../../../components/ui";
+import { Button, Select } from "../../../components/ui";
 
 const SESSION_ROLE_ORDER: SessionRole[] = ["host", "cohost", "player"];
 
@@ -382,16 +382,20 @@ export default function SessionCard({
               </span>
 
               {canManage && p.name !== profile.name ? (
-                <select
-                  className={`roster-role-select role-${p.role}`}
+                <Select
+                  className="roster-role-select"
+                  selectClassName={`role-${p.role}`}
+                  size="sm"
                   value={p.role}
                   onChange={(e) => onSetRole(session.id, p.name, e.target.value as SessionRole)}
                   title={t("friends.changeRole")}
-                >
-                  <option value="player">{t("friends.player")}</option>
-                  <option value="cohost">{t("friends.cohost")}</option>
-                  <option value="host">{t("friends.host")}</option>
-                </select>
+                  aria-label={t("friends.changeRole")}
+                  options={[
+                    { value: "player", label: t("friends.player") },
+                    { value: "cohost", label: t("friends.cohost") },
+                    { value: "host", label: t("friends.host") },
+                  ]}
+                />
               ) : (
                 <span className={`roster-role role-${p.role}`}>{t(`friends.${p.role}`)}</span>
               )}

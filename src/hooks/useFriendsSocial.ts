@@ -26,9 +26,11 @@ import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import { useSettings } from "../context/SettingsContext";
 import { parsePlayTime, type Game } from "../types/game";
+import { sharedGameIdentityKeys, sharedGameCanonicalKey, libraryGameKeys } from "../utils/gameIdentity";
 import type { UseFriendsDataResult } from "./useFriendsData";
 import { useFriendsSync } from "../sync/friends/FriendsSyncProvider";
 import { dmThreadIdForPeer } from "../sync/friends/adapter";
+import { transferableCoverUrl } from "../sync/friends/sharedGames";
 import {
   type Friend,
   type GameSession,
@@ -210,7 +212,7 @@ export interface UseFriendsSocialResult {
   playingNow: PlayingNowEntry[];
   leaderboardPlayers: LeaderboardPlayer[];
   achievementRaces: RaceEntry[];
-  myGameIds: Set<string>;
+  myGameKeys: Set<string>;
   gameCoverForSession: (session: GameSession) => string | undefined;
   /** Pubkey of the friend behind a DM thread, when it is unambiguous. */
   peerForThread: (threadId: string) => string | null;
@@ -495,6 +497,10 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
         playTimeMin: parsePlayTime(game.playTime),
         achievementPercent,
         genres: (game as { genres?: string[] }).genres || [],
+        coverUrl: transferableCoverUrl(game),
+        platform: game.platform || undefined,
+        steamAppId: game.steamAppId,
+        lastPlayed: game.lastPlayed,
       };
     });
   }, [games, summaries]);
@@ -1271,7 +1277,7 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
 
   // ── Derived feeds ───────────────────────────────────────────────
 
-  const myGameIds = useMemo(() => new Set(games.map((g) => g.id)), [games]);
+  const myGameKeys = useMemo(() => libraryGameKeys(games), [games]);
 
   const activityFeed = useMemo<ActivityItem[]>(() => {
     const items: ActivityItem[] = [];
@@ -1413,14 +1419,18 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
 
   const achievementRaces = useMemo<RaceEntry[]>(() => {
     const selfPercent = new Map<string, number>();
-    selfSharedGames.forEach((g) => selfPercent.set(g.id, g.achievementPercent));
+    selfSharedGames.forEach((g) => {
+      for (const key of sharedGameIdentityKeys(g)) selfPercent.set(key, g.achievementPercent);
+    });
     const races: RaceEntry[] = [];
     friends
       .filter((f) => !f.blocked && f.games && f.games.length > 0)
       .forEach((f) => {
         (f.games || []).forEach((g) => {
           if (isAppBlacklisted(g.name, g.id)) return;
-          const me = selfPercent.get(g.id);
+          const me = sharedGameIdentityKeys(g)
+            .map((key) => selfPercent.get(key))
+            .find((value) => value !== undefined);
           if (me === undefined) return;
           races.push({
             key: `${f.id}_${g.id}`,
@@ -1459,56 +1469,63 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
   const comparisonData = useMemo<CompareItem[]>(() => {
     if (!compareFriend) return [];
     const friendGames = (compareFriend.games || []).filter((g) => !isAppBlacklisted(g.name, g.id));
-    const friendGameMap = new Map(friendGames.map((g) => [g.id, g]));
-    const friendName = compareFriend.name;
-    let hash = 0;
-    for (let i = 0; i < friendName.length; i++) {
-      hash = friendName.charCodeAt(i) + ((hash << 5) - hash);
+    const selfGames = games.filter((g) => !isAppBlacklisted(g.name, g.id));
+
+    // Local ids are device-specific; match on Steam id or normalized name so
+    // the same title is one row, not a "me only" plus a "friend only".
+    const friendByKey = new Map<string, SharedGameStat>();
+    for (const game of friendGames) {
+      for (const key of sharedGameIdentityKeys(game)) {
+        if (!friendByKey.has(key)) friendByKey.set(key, game);
+      }
     }
-    let seed = Math.abs(hash);
-    const prng = () => {
-      const x = Math.sin(seed++) * 10000;
-      return x - Math.floor(x);
-    };
+    const selfByKey = new Map<string, Game>();
+    for (const game of selfGames) {
+      for (const key of sharedGameIdentityKeys(game)) {
+        if (!selfByKey.has(key)) selfByKey.set(key, game);
+      }
+    }
+
     const compareList: CompareItem[] = [];
-    const selfById = new Map(games.map((g) => [g.id, g]));
-    const ids = new Set<string>([
-      ...games.filter((g) => !isAppBlacklisted(g.name, g.id)).map((g) => g.id),
-      ...friendGames.map((g) => g.id),
-    ]);
-    ids.forEach((id) => {
-      const myGame = selfById.get(id);
-      const friendGame = friendGameMap.get(id);
+    const matchedFriendGames = new Set<string>();
+
+    const push = (myGame: Game | undefined, friendGame: SharedGameStat | undefined) => {
       const selfAchData = myGame ? summaries[myGame.id] : undefined;
       const selfAchTotal = selfAchData?.total || 0;
       const selfAchUnlocked = selfAchData?.unlocked || 0;
-      const selfAchPercent = selfAchTotal > 0 ? Math.round((selfAchUnlocked / selfAchTotal) * 100) : 0;
-      const name = myGame?.name || friendGame?.name || id;
-      const legacyOwned = friendGames.length === 0 ? prng() > 0.45 : false;
-      const ownedByFriend = friendGame ? true : legacyOwned;
-      const playTimeFriend = friendGame
-        ? friendGame.playTimeMin
-        : legacyOwned
-          ? Math.floor(prng() * 12000) + 120
-          : 0;
-      const achievementFriend = friendGame
-        ? friendGame.achievementPercent
-        : legacyOwned
-          ? Math.floor(prng() * 100)
-          : 0;
+      const selfAchPercent =
+        selfAchTotal > 0 ? Math.round((selfAchUnlocked / selfAchTotal) * 100) : 0;
+      const identity = myGame ?? friendGame;
+      if (!identity) return;
+      const id = sharedGameCanonicalKey(identity) ?? identity.name;
       compareList.push({
         id,
-        name,
+        name: myGame?.name || friendGame?.name || id,
         ownedByMe: !!myGame,
-        ownedByFriend,
+        ownedByFriend: !!friendGame,
         playTimeMe: myGame ? parsePlayTime(myGame.playTime) : 0,
-        playTimeFriend,
+        playTimeFriend: friendGame ? friendGame.playTimeMin : 0,
         achievementMe: selfAchPercent,
-        achievementFriend,
-        genres: (myGame as { genres?: string[] })?.genres || friendGame?.genres || [],
-        estimated: friendGames.length === 0,
+        achievementFriend: friendGame?.achievementPercent ?? 0,
+        genres: myGame?.genres || friendGame?.genres || [],
+        estimated: false,
       });
-    });
+    };
+
+    for (const myGame of selfGames) {
+      const friendGame = sharedGameIdentityKeys(myGame)
+        .map((key) => friendByKey.get(key))
+        .find((value) => value !== undefined);
+      if (friendGame) matchedFriendGames.add(friendGame.id);
+      push(myGame, friendGame);
+    }
+    for (const friendGame of friendGames) {
+      if (matchedFriendGames.has(friendGame.id)) continue;
+      const myGame = sharedGameIdentityKeys(friendGame)
+        .map((key) => selfByKey.get(key))
+        .find((value) => value !== undefined);
+      push(myGame, friendGame);
+    }
     return compareList;
   }, [games, summaries, compareFriend]);
 
@@ -1646,7 +1663,7 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
     playingNow,
     leaderboardPlayers,
     achievementRaces,
-    myGameIds,
+    myGameKeys,
     gameCoverForSession,
     peerForThread,
     selectedCompareFriendId,

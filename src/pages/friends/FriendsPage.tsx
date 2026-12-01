@@ -371,7 +371,7 @@ export default function FriendsPage() {
           <FriendsHeroBand
             friends={acceptedFriends}
             sessions={controller.sessions}
-            myGameIds={controller.myGameIds}
+            myGameKeys={controller.myGameKeys}
             onFilter={(filter) => {
               setRosterFilter(filter);
               go("friends");
@@ -432,7 +432,8 @@ export default function FriendsPage() {
                   <FriendDetailPane
                     friend={selectedFriend}
                     circles={controller.circles}
-                    myGameIds={controller.myGameIds}
+                    myGameKeys={controller.myGameKeys}
+                    libraryGames={games}
                     sessions={controller.sessions}
                     onBack={() => setSelectedFriendId(null)}
                     onMessage={() => handleMessageFriend(selectedFriend)}

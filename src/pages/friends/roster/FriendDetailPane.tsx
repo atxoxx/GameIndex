@@ -21,11 +21,15 @@ import {
 import { useLanguage } from "../../../context/LanguageContext";
 import { formatDate, formatTime } from "../../../utils/localeFormat";
 import type { Friend, FriendCircle, GameSession } from "../friendsTypes";
+import type { Game } from "../../../types/game";
 import {
+  coverForSharedGame,
   displayName,
   formatFriendsSince,
   formatHours,
   formatLastSeen,
+  libraryCoverMap,
+  ownsSharedGame,
   presenceLabel,
   safeCurrentlyPlaying,
 } from "../friendsUtils";
@@ -34,7 +38,8 @@ import { FriendAvatar } from "../shared/FriendAvatar";
 interface FriendDetailPaneProps {
   friend: Friend;
   circles: FriendCircle[];
-  myGameIds: Set<string>;
+  myGameKeys: Set<string>;
+  libraryGames: Game[];
   sessions: GameSession[];
   onBack: () => void;
   onMessage: () => void;
@@ -51,7 +56,8 @@ interface FriendDetailPaneProps {
 export function FriendDetailPane({
   friend,
   circles,
-  myGameIds,
+  myGameKeys,
+  libraryGames,
   sessions,
   onBack,
   onMessage,
@@ -91,11 +97,13 @@ export function FriendDetailPane({
     .map((id) => circles.find((circle) => circle.id === id))
     .filter((circle): circle is FriendCircle => !!circle);
 
+  const localCovers = useMemo(() => libraryCoverMap(libraryGames), [libraryGames]);
+
   const sharedGamesAll = useMemo(() => {
     return (friend.games || [])
-      .filter((game) => myGameIds.has(game.id))
+      .filter((game) => ownsSharedGame(game, myGameKeys))
       .sort((a, b) => b.playTimeMin - a.playTimeMin);
-  }, [friend.games, myGameIds]);
+  }, [friend.games, myGameKeys]);
   const sharedGames = sharedGamesAll.slice(0, 6);
 
   const nextSession = useMemo(() => {
@@ -115,7 +123,18 @@ export function FriendDetailPane({
       .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())[0];
   }, [sessions, friend.name]);
 
-  const stats = friend.libStats || { gamesCount: 0, playtimeMinutes: 0, achievementsCount: 0 };
+  const stats = useMemo(() => {
+    if (friend.libStats && friend.libStats.gamesCount > 0) return friend.libStats;
+    const games = friend.games ?? [];
+    return {
+      gamesCount: games.length,
+      playtimeMinutes: games.reduce((total, game) => total + game.playTimeMin, 0),
+      achievementsCount: games.reduce(
+        (total, game) => total + (game.achievementsUnlocked ?? 0),
+        0,
+      ),
+    };
+  }, [friend.libStats, friend.games]);
 
   return (
     <section className="friend-detail" aria-label={t("friendsPage.friendDetail", { name })}>
@@ -253,10 +272,23 @@ export function FriendDetailPane({
             <p className="friend-detail__empty">{t("friendsPage.noSharedGames")}</p>
           ) : (
             <ul className="friend-detail__games">
-              {sharedGames.map((game) => (
+              {sharedGames.map((game) => {
+                const cover = coverForSharedGame(game, localCovers);
+                return (
                 <li key={game.id}>
                   <span className="friend-detail__game-mark" aria-hidden="true">
                     {game.name.slice(0, 2).toUpperCase()}
+                    {cover && (
+                      <img
+                        className="friend-detail__game-cover"
+                        src={cover}
+                        alt=""
+                        loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.style.display = "none";
+                        }}
+                      />
+                    )}
                   </span>
                   <span className="friend-detail__game-main">
                     <span className="friend-detail__game-name">{game.name}</span>
@@ -268,7 +300,8 @@ export function FriendDetailPane({
                     </span>
                   </span>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>

@@ -17,6 +17,7 @@ import {
   isAppBlacklisted,
   safeCurrentlyPlaying,
 } from "../../../pages/friendsStorage";
+import { ownsSharedGame } from "../../../utils/gameIdentity";
 
 // ── Formatting ───────────────────────────────────────────────────
 
@@ -126,12 +127,12 @@ export function presenceLabel(friend: Friend, t: (key: string, vars?: Record<str
 }
 
 /** Number of games the friend and the viewer both own (from shared stats). */
-export function sharedGamesCount(friend: Friend, myGameIds: Set<string>): number {
+export function sharedGamesCount(friend: Friend, myGameKeys: Set<string>): number {
   if (!friend.games || friend.games.length === 0) return 0;
   let count = 0;
   for (const g of friend.games) {
     if (isAppBlacklisted(g.name, g.id)) continue;
-    if (myGameIds.has(g.id)) count++;
+    if (ownsSharedGame(g, myGameKeys)) count++;
   }
   return count;
 }

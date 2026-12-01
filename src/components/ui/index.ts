@@ -7,6 +7,9 @@ export type { ExportModalProps } from "./ExportModal";
 export { SegmentedControl } from "./SegmentedControl";
 export type { SegmentedOption } from "./SegmentedControl";
 
+export { Select } from "./Select";
+export type { SelectOption, SelectProps } from "./Select";
+
 export { Card } from "./Card";
 export type { CardProps } from "./Card";
 

@@ -51,8 +51,9 @@ import {
   addUnseenTabItems,
   clearUnseenTabItems,
 } from "../friendsStorage";
-import { nextOccurrence, detectTimezone } from "./friendsUtils";
+import { nextOccurrence, detectTimezone, libraryGameKeys } from "./friendsUtils";
 import { formatTime } from "../../utils/localeFormat";
+import { transferableCoverUrl } from "../../sync/friends/sharedGames";
 import {
   asPeerPubkey,
   classifyFriendsByConsent,
@@ -159,11 +160,15 @@ export function useFriendsPageController() {
         playTimeMin: parsePlayTime(game.playTime),
         achievementPercent,
         genres: (game as { genres?: string[] }).genres || [],
+        coverUrl: transferableCoverUrl(game),
+        platform: game.platform || undefined,
+        steamAppId: game.steamAppId,
+        lastPlayed: game.lastPlayed,
       };
     });
   }, [games, summaries]);
 
-  const myGameIds = useMemo(() => new Set(games.map((g) => g.id)), [games]);
+  const myGameKeys = useMemo(() => libraryGameKeys(games), [games]);
 
   const generatedFriendCode = useMemo(
     () => encodeFriendCode(profile, selfStats, profile.favoriteGameName),
@@ -1209,7 +1214,7 @@ export function useFriendsPageController() {
     // derived
     selfStats,
     selfSharedGames,
-    myGameIds,
+    myGameKeys,
     generatedFriendCode,
     currentlyPlaying,
     // sync

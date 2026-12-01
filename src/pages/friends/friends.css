@@ -927,14 +927,6 @@
 .friends-select {
   flex: 1;
   min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-xs);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
-  color: var(--color-text-secondary);
-  font-family: inherit;
-  font-size: var(--text-xs);
 }
 
 .friends-density {
@@ -1721,17 +1713,27 @@
 }
 
 .friend-detail__game-mark {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+  width: var(--space-2xl);
+  height: calc(var(--space-2xl) + var(--space-sm));
+  flex: 0 0 var(--space-2xl);
+  overflow: hidden;
   border-radius: var(--radius-sm);
   background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-semibold);
+}
+
+.friend-detail__game-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .friend-detail__game-main {
@@ -2387,8 +2389,7 @@
   padding: var(--space-xs) var(--space-md) var(--space-xs);
 }
 
-.dms-search-input,
-.dms-new-chat-select {
+.dms-search-input {
   width: 100%;
   height: 32px;
   border: 1px solid var(--color-border);
@@ -2398,6 +2399,10 @@
   font-family: inherit;
   font-size: var(--text-xs);
   padding: 0 var(--space-xs);
+}
+
+.dms-new-chat-select {
+  width: 100%;
 }
 
 .dms-threads-list {
@@ -2954,14 +2959,7 @@
 }
 
 .friends-sort-select {
-  height: 28px;
-  padding: 0 var(--space-xs);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
-  color: var(--color-text-secondary);
-  font-family: inherit;
-  font-size: var(--text-xs);
+  max-width: 100%;
 }
 
 .sessions-view-pills {
@@ -3523,27 +3521,27 @@
   border: 1px solid var(--color-border);
 }
 
-.roster-role-select {
-  height: 22px;
-  font-size: var(--text-2xs);
-  font-weight: 700;
-  padding: 0 var(--space-xs);
+.roster-role-select .ui-select__control {
+  height: calc(var(--space-xl) + var(--space-3xs));
+  padding: 0 var(--space-lg) 0 var(--space-xs);
   border-radius: var(--radius-full);
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  cursor: pointer;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
   text-transform: capitalize;
-  outline: none;
 }
 
-.roster-role-select.role-host {
+.roster-role-select .ui-select__chevron {
+  right: var(--space-3xs);
+}
+
+.roster-role-select .ui-select__control.role-host {
   color: var(--color-warning);
   border-color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface));
 }
 
-.roster-role-select.role-cohost {
+.roster-role-select .ui-select__control.role-cohost {
   color: var(--color-ingame);
   border-color: var(--color-ingame);
   background: color-mix(in srgb, var(--color-ingame) 10%, var(--color-surface));
@@ -4518,10 +4516,7 @@
 
 .compare-genre-select,
 .compare-sort-select {
-  height: 28px;
-  font-size: var(--text-xs);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-md);
+  max-width: 100%;
 }
 
 .compare-table-wrapper {
@@ -4562,6 +4557,14 @@
 .compare-game-name {
   font-weight: 700;
   color: var(--color-text-primary);
+}
+
+.compare-game-cover {
+  width: var(--space-xl);
+  height: var(--space-2xl);
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
 }
 
 .compare-achievement-dual-cell {
@@ -6664,6 +6667,11 @@ textarea.profile-input {
 
 .session-recurrence-row .profile-input {
   flex: 1;
+}
+
+.session-recurrence-select {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ── Recs: view toggle + top picks ─────────────────────────────────── */

@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
 vi.mock("../../context/GameContext", () => ({
   useGames: () => ({ games: [] }),
 }));
+vi.mock("../../context/AchievementContext", () => ({
+  useAchievementOverview: () => ({ summaries: {} }),
+}));
 vi.mock("../../utils/reveal", () => ({
   afterShellRevealed: (task: () => void) => {
     h.revealTasks.add(task);

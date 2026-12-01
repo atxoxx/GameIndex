@@ -9,8 +9,8 @@
  * Everything under `src/sync/friends` — and `friendsStorage`, which pulls in
  * nostr-tools — is imported dynamically. Mounting the provider must not put
  * the Nostr stack in the boot bundle, exactly like the friends page chunk.
- * `useGames()` is the one static dependency: it is already part of the shell
- * (GameProvider), so reading the library here costs nothing extra.
+ * `useGames()` and `useAchievementOverview()` are the only static dependencies:
+ * both are already part of the shell, so reading them here costs nothing extra.
  */
 
 import {
@@ -26,6 +26,7 @@ import {
 } from "react";
 
 import { useGames } from "../../context/GameContext";
+import { useAchievementOverview } from "../../context/AchievementContext";
 import { afterShellRevealed } from "../../utils/reveal";
 import { createCommitCoalescer, type CommitCoalescer } from "../../utils/coalesce";
 import type {
@@ -95,6 +96,7 @@ let warnedMissingProvider = false;
 
 export function FriendsSyncProvider({ children }: { children: ReactNode }) {
   const { games } = useGames();
+  const { summaries } = useAchievementOverview();
   const engineRef = useRef<FriendsSyncEngine | null>(null);
   const activateRef = useRef<() => void>(() => {});
   const activate = useCallback(() => activateRef.current(), []);
@@ -105,8 +107,8 @@ export function FriendsSyncProvider({ children }: { children: ReactNode }) {
   // engine gets a getter instead of a value: a snapshot published later must
   // read the newest stats without the provider re-registering.
   const sharedGames = useMemo<SharedGameStatInput[]>(
-    () => toSharedGameInputs(games),
-    [games]
+    () => toSharedGameInputs(games, summaries),
+    [games, summaries]
   );
   const sharedGamesRef = useRef(sharedGames);
   useEffect(() => {

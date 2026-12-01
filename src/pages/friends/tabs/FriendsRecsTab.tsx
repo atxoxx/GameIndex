@@ -14,7 +14,7 @@ import {
   StarIcon,
   XIcon,
 } from "../friendsUtils";
-import { Button } from "../../../components/ui";
+import { Button, Select } from "../../../components/ui";
 
 interface FriendsRecsTabProps {
   recommendations: GameRecommendation[];
@@ -252,20 +252,22 @@ export default function FriendsRecsTab({
         </div>
 
         <div className="friends-sort-wrapper">
-          <select
+          <Select
             className="friends-sort-select"
+            size="sm"
             value={filterMode}
             onChange={(e) => {
               setFilterMode(e.target.value as any);
               setTopGameFilter(null);
             }}
             aria-label={t("library.filter.status")}
-          >
-            <option value="all">{t("friends.all")}</option>
-            <option value="to_me">{t("friendsPage.forYou")}</option>
-            <option value="by_me">{t("friendsPage.byYou")}</option>
-            <option value="want">{t("friendsPage.backlog")}</option>
-          </select>
+            options={[
+              { value: "all", label: t("friends.all") },
+              { value: "to_me", label: t("friendsPage.forYou") },
+              { value: "by_me", label: t("friendsPage.byYou") },
+              { value: "want", label: t("friendsPage.backlog") },
+            ]}
+          />
         </div>
 
         <Button variant="primary" size="sm" leftIcon={<PlusIcon />}
@@ -435,19 +437,19 @@ export default function FriendsRecsTab({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">{t("friendsPage.recommendToFriend")}</label>
-                  <select
-                    className="profile-input"
+                  <label className="form-label" htmlFor="recs-target-friend">
+                    {t("friendsPage.recommendToFriend")}
+                  </label>
+                  <Select
+                    id="recs-target-friend"
+                    className="ui-select--block"
                     value={targetFriend}
                     onChange={(e) => setTargetFriend(e.target.value)}
-                  >
-                    <option value="All Friends">{t("friendsPage.allFriends")}</option>
-                    {friends.map((f) => (
-                      <option key={f.id} value={f.name}>
-                        {displayName(f)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "All Friends", label: t("friendsPage.allFriends") },
+                      ...friends.map((f) => ({ value: f.name, label: displayName(f) })),
+                    ]}
+                  />
                 </div>
 
                 <div className="form-group">

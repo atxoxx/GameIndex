@@ -2,7 +2,8 @@ import { CalendarPlus, Gamepad2, MessageCircle, Users } from "lucide-react";
 import { StatBand, type StatBandItem } from "../../../components/ui/StatBand";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { Friend, GameSession } from "../friendsTypes";
-import { safeCurrentlyPlaying } from "../friendsUtils";
+import { safeCurrentlyPlaying, sharedGameIdentityKeys, ownsSharedGame } from "../friendsUtils";
+import { isAppBlacklisted } from "../../../pages/friendsStorage";
 import { FriendAvatar } from "./FriendAvatar";
 
 export type FriendsRosterFilter = "all" | "online" | "ingame" | "pinned" | "blocked";
@@ -10,7 +11,7 @@ export type FriendsRosterFilter = "all" | "online" | "ingame" | "pinned" | "bloc
 interface FriendsHeroBandProps {
   friends: Friend[];
   sessions: GameSession[];
-  myGameIds: Set<string>;
+  myGameKeys: Set<string>;
   onFilter: (filter: FriendsRosterFilter) => void;
   onOpenSessions: () => void;
   onOpenCompare: () => void;
@@ -27,7 +28,7 @@ interface FriendsHeroBandProps {
 export function FriendsHeroBand({
   friends,
   sessions,
-  myGameIds,
+  myGameKeys,
   onFilter,
   onOpenSessions,
   onOpenCompare,
@@ -50,10 +51,14 @@ export function FriendsHeroBand({
   const playingFriends = visibleFriends.filter((f) => !!safeCurrentlyPlaying(f.currentlyPlaying));
   const upcoming = sessions.filter((s) => !s.deleted && new Date(s.scheduledAt).getTime() > Date.now());
 
-  const sharedGameIds = new Set<string>();
+  const sharedGameKeys = new Set<string>();
   visibleFriends.forEach((friend) => {
     (friend.games || []).forEach((game) => {
-      if (myGameIds.has(game.id)) sharedGameIds.add(game.id);
+      if (isAppBlacklisted(game.name, game.id)) return;
+      if (!ownsSharedGame(game, myGameKeys)) return;
+      const [canonical] =
+        sharedGameIdentityKeys(game).filter((key) => !key.startsWith("id:")) ?? [];
+      if (canonical) sharedGameKeys.add(canonical);
     });
   });
 
@@ -93,7 +98,7 @@ export function FriendsHeroBand({
     {
       id: "shared",
       label: t("friendsPage.sharedGames"),
-      value: sharedGameIds.size,
+      value: sharedGameKeys.size,
       tone: "info",
       onClick: onOpenCompare,
       hint: t("friendsPage.openCompareHint"),

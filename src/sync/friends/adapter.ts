@@ -103,7 +103,14 @@ function toSharedGameStat(game: LocalSharedGameStat): SharedGameStat {
     gameId: game.id,
     name: game.name,
     minutes: game.playTimeMin,
-    lastPlayed: 0,
+    lastPlayed: game.lastPlayed ?? 0,
+    coverUrl: game.coverUrl,
+    achievementPercent: game.achievementPercent,
+    achievementsUnlocked: game.achievementsUnlocked,
+    achievementsTotal: game.achievementsTotal,
+    genres: game.genres,
+    platform: game.platform,
+    steamAppId: game.steamAppId,
   };
 }
 
@@ -174,6 +181,10 @@ function toSharedRecommendation(
     deleted: rec.deleted,
     reactions: rec.reactions,
     comments: rec.comments,
+    gameId: rec.gameId || undefined,
+    coverUrl: rec.coverUrl,
+    slug: rec.slug,
+    rating: rec.rating,
   };
 }
 
@@ -183,12 +194,14 @@ function fromSharedRecommendation(
 ): GameRecommendation {
   return {
     id: item.id,
-    gameId: "",
+    gameId: item.gameId ?? "",
     gameName: item.gameName,
+    coverUrl: item.coverUrl,
+    slug: item.slug,
     recommendedBy: item.fromName || peerName,
     recommendedTo: "All Friends",
     reason: item.note ?? "",
-    rating: 0,
+    rating: item.rating ?? 0,
     comments: (item.comments as GameRecommendation["comments"]) ?? [],
     reactions: (item.reactions as Record<string, ReactionKind>) ?? {},
     createdAt: item.createdAt,
@@ -213,6 +226,9 @@ function toSharedSuggestion(
     deleted: suggestion.deleted,
     reactions: suggestion.reactions,
     comments: suggestion.comments,
+    gameId: suggestion.gameId || undefined,
+    coverUrl: suggestion.coverUrl,
+    slug: suggestion.slug,
   };
 }
 
@@ -222,8 +238,10 @@ function fromSharedSuggestion(
 ): GameSuggestion {
   return {
     id: item.id,
-    gameId: "",
+    gameId: item.gameId ?? "",
     gameName: item.gameName,
+    coverUrl: item.coverUrl,
+    slug: item.slug,
     note: item.note ?? "",
     suggestedBy: item.fromName || peerName,
     suggestedTo: "All Friends",
@@ -452,6 +470,15 @@ export function createFriendsSyncAdapter(
     payload: SnapshotEnvelope
   ): Friend[] => {
     if (!payload.games) return friends;
+    // An empty array next to a non-zero games count means the sender's
+    // snapshot was truncated or its library was not registered yet — do not
+    // erase a good cached library on that basis.
+    if (
+      payload.games.length === 0 &&
+      (payload.profile.libStats?.gamesCount ?? 0) > 0
+    ) {
+      return friends;
+    }
     return friends.map((friend) => {
       if (asPubkey(friend.syncId) !== peerPubkey) return friend;
       const previous = new Map(
@@ -459,14 +486,24 @@ export function createFriendsSyncAdapter(
       );
       return {
         ...friend,
-        games: payload.games!.map((game) => ({
-          id: game.gameId,
-          name: game.name,
-          playTimeMin: game.minutes,
-          achievementPercent:
-            previous.get(game.gameId)?.achievementPercent ?? 0,
-          genres: previous.get(game.gameId)?.genres ?? [],
-        })),
+        games: payload.games!.map((game) => {
+          const cached = previous.get(game.gameId);
+          return {
+            id: game.gameId,
+            name: game.name,
+            playTimeMin: game.minutes,
+            achievementPercent:
+              game.achievementPercent ?? cached?.achievementPercent ?? 0,
+            genres: game.genres ?? cached?.genres ?? [],
+            coverUrl: game.coverUrl ?? cached?.coverUrl,
+            platform: game.platform ?? cached?.platform,
+            steamAppId: game.steamAppId ?? cached?.steamAppId,
+            lastPlayed: game.lastPlayed || cached?.lastPlayed,
+            achievementsUnlocked:
+              game.achievementsUnlocked ?? cached?.achievementsUnlocked,
+            achievementsTotal: game.achievementsTotal ?? cached?.achievementsTotal,
+          };
+        }),
       };
     });
   };
@@ -527,11 +564,6 @@ export function createFriendsSyncAdapter(
       if (!me) throw new Error("friends sync identity is not ready");
 
       const localProfile = loadUserProfile();
-      const stats = localProfile.libStats ?? {
-        gamesCount: 0,
-        playtimeMinutes: 0,
-        achievementsCount: 0,
-      };
       // "off" is the retired opt-in; sync is always on now, so it degrades to
       // the privacy-reduced payload rather than a full one.
       const scope = getNostrShareScope() === "full" ? "full" : "core";
@@ -540,13 +572,36 @@ export function createFriendsSyncAdapter(
         friends.filter((friend) => friend.blocked).map((friend) => friend.syncId)
       );
 
-      const sharedGames = (sharedGamesProvider?.() ?? []).map((game) => ({
+      const inputs = sharedGamesProvider?.() ?? [];
+      const sharedGames: LocalSharedGameStat[] = inputs.map((game) => ({
         id: game.id,
         name: game.name,
         playTimeMin: game.playTimeMin,
-        achievementPercent: 0,
-        genres: [],
+        achievementPercent: game.achievementPercent ?? 0,
+        genres: game.genres ?? [],
+        platform: game.platform,
+        steamAppId: game.steamAppId,
+        coverUrl: game.coverUrl,
+        lastPlayed: game.lastPlayed,
+        achievementsUnlocked: game.achievementsUnlocked,
+        achievementsTotal: game.achievementsTotal,
       }));
+      // Totals travel with the snapshot so a friend's cards never read zero.
+      // Older clients only stored them on the profile, so fall back to that
+      // when the page has not registered the library yet.
+      const computedStats = {
+        gamesCount: sharedGames.length,
+        playtimeMinutes: sharedGames.reduce(
+          (total, game) => total + game.playTimeMin,
+          0
+        ),
+        achievementsCount: inputs.reduce(
+          (total, game) => total + (game.achievementsUnlocked ?? 0),
+          0
+        ),
+      };
+      const stats =
+        sharedGames.length > 0 ? computedStats : (localProfile.libStats ?? computedStats);
 
       const outbox = buildNostrOutboxPayload(
         localProfile,

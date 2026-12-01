@@ -27,6 +27,17 @@ export type SharedGameStat = {
   minutes: number;
   lastPlayed: number;
   coverUrl?: string;
+  /** Completion percentage, 0–100. */
+  achievementPercent?: number;
+  /** Unlocked / total achievements, for friend library totals. */
+  achievementsUnlocked?: number;
+  achievementsTotal?: number;
+  /** Genres used by compare/race surfaces. */
+  genres?: string[];
+  /** Store platform ("Steam", "GOG", …) for badges and matching. */
+  platform?: string;
+  /** Canonical Steam app id so the same game matches across devices. */
+  steamAppId?: number;
 };
 
 export type SharedSession = {
@@ -54,6 +65,11 @@ export type SharedRecommendation = {
   deleted?: boolean;
   reactions?: unknown;
   comments?: unknown;
+  /** Transferable store identity so the receiver can render art/links. */
+  gameId?: string;
+  coverUrl?: string;
+  slug?: string;
+  rating?: number;
 };
 
 export type SharedSuggestion = SharedRecommendation;

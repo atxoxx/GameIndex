@@ -220,6 +220,14 @@ export type SharedGameStatInput = {
   id: string;
   name: string;
   playTimeMin: number;
+  achievementPercent?: number;
+  achievementsUnlocked?: number;
+  achievementsTotal?: number;
+  genres?: string[];
+  platform?: string;
+  steamAppId?: number;
+  coverUrl?: string;
+  lastPlayed?: number;
 };
 
 export type FriendsSyncEngineOptions = {

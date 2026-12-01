@@ -6,6 +6,7 @@ import {
   displayName,
   formatHours,
   isAppBlacklisted,
+  coverForSharedGame,
   CompareIcon,
   BarChartIcon,
   TagIcon,
@@ -13,7 +14,7 @@ import {
   HandshakeIcon,
   GamepadIcon,
 } from "../friendsUtils";
-import { Button, SubTabs } from "../../../components/ui";
+import { Button, Select, SubTabs } from "../../../components/ui";
 
 interface FriendsCompareTabProps {
   friends: Friend[];
@@ -59,8 +60,10 @@ export default function FriendsCompareTab({
   const comparisonData = useMemo(() => {
     if (!activeFriend) return [];
 
-    const myMap = new Map(myGames.map((g) => [g.name.toLowerCase().trim(), g]));
-    const friendMap = new Map(friendGames.map((g) => [g.name.toLowerCase().trim(), g]));
+    const canonical = (g: SharedGameStat) =>
+      g.steamAppId ? `steam:${g.steamAppId}` : `name:${g.name.toLowerCase().trim()}`;
+    const myMap = new Map(myGames.map((g) => [canonical(g), g]));
+    const friendMap = new Map(friendGames.map((g) => [canonical(g), g]));
 
     const allKeys = new Set([...myMap.keys(), ...friendMap.keys()]);
     const list: {
@@ -212,17 +215,16 @@ export default function FriendsCompareTab({
       <div className="compare-header-selector">
         <div className="compare-friend-pick">
           <label className="compare-friend-label">{t("friendsPage.comparingWith")}:</label>
-          <select
-            className="profile-input compare-friend-select"
+          <Select
+            className="compare-friend-select"
             value={activeFriend.id}
             onChange={(e) => onSelectFriendId(e.target.value)}
-          >
-            {validFriends.map((f) => (
-              <option key={f.id} value={f.id}>
-                {displayName(f)}
-              </option>
-            ))}
-          </select>
+            aria-label={t("friendsPage.comparingWith")}
+            options={validFriends.map((f) => ({
+              value: f.id,
+              label: displayName(f),
+            }))}
+          />
         </div>
 
         <div className="compare-subtabs-row">
@@ -339,41 +341,48 @@ export default function FriendsCompareTab({
               onChange={(e) => setSearchQuery(e.target.value)}
             />
 
-            <select
-              className="profile-input compare-genre-select"
+            <Select
+              className="compare-genre-select"
+              size="sm"
               value={ownershipFilter}
               onChange={(e) => setOwnershipFilter(e.target.value as any)}
               aria-label={t("library.filter.status")}
-            >
-              <option value="all">{t("friends.all")} ({comparisonData.length})</option>
-              <option value="shared">{t("friendsPage.bothOwn")} ({stats.sharedCount})</option>
-              <option value="me_only">{t("friendsPage.onlyYouOwn")}</option>
-              <option value="friend_only">{t("friendsPage.onlyFriendOwns", { name: friendDisplayName })}</option>
-            </select>
+              options={[
+                { value: "all", label: `${t("friends.all")} (${comparisonData.length})` },
+                { value: "shared", label: `${t("friendsPage.bothOwn")} (${stats.sharedCount})` },
+                { value: "me_only", label: t("friendsPage.onlyYouOwn") },
+                {
+                  value: "friend_only",
+                  label: t("friendsPage.onlyFriendOwns", { name: friendDisplayName }),
+                },
+              ]}
+            />
 
-            <select
-              className="profile-input compare-genre-select"
+            <Select
+              className="compare-genre-select"
+              size="sm"
               value={genreFilter}
               onChange={(e) => setGenreFilter(e.target.value)}
-            >
-              <option value="all">{t("friendsPage.allGenres")}</option>
-              {allGenres.map((gen) => (
-                <option key={gen} value={gen}>
-                  {gen}
-                </option>
-              ))}
-            </select>
+              aria-label={t("friendsPage.allGenres")}
+              options={[
+                { value: "all", label: t("friendsPage.allGenres") },
+                ...allGenres.map((gen) => ({ value: gen, label: gen })),
+              ]}
+            />
 
-            <select
-              className="profile-input compare-sort-select"
+            <Select
+              className="compare-sort-select"
+              size="sm"
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value as any)}
-            >
-              <option value="name">{t("friendsPage.sortName")}</option>
-              <option value="myPlaytime">{t("friendsPage.sortYourPlaytime")}</option>
-              <option value="friendPlaytime">{t("friendsPage.sortFriendPlaytime")}</option>
-              <option value="achievement">{t("friendsPage.sortAchievementRate")}</option>
-            </select>
+              aria-label={t("friendsPage.sortBy")}
+              options={[
+                { value: "name", label: t("friendsPage.sortName") },
+                { value: "myPlaytime", label: t("friendsPage.sortYourPlaytime") },
+                { value: "friendPlaytime", label: t("friendsPage.sortFriendPlaytime") },
+                { value: "achievement", label: t("friendsPage.sortAchievementRate") },
+              ]}
+            />
           </div>
 
           <div className="compare-table-wrapper">
@@ -389,9 +398,22 @@ export default function FriendsCompareTab({
                 </tr>
               </thead>
               <tbody>
-                {filteredGames.map((g) => (
+                {filteredGames.map((g) => {
+                  const cover = coverForSharedGame(g.myGame ?? g.friendGame ?? { name: g.name });
+                  return (
                   <tr key={g.key}>
                     <td className="compare-game-cell">
+                      {cover && (
+                        <img
+                          className="compare-game-cover"
+                          src={cover}
+                          alt=""
+                          loading="lazy"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
+                      )}
                       <span className="compare-game-name">{g.name}</span>
                     </td>
                     <td>
@@ -424,7 +446,8 @@ export default function FriendsCompareTab({
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

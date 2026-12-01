@@ -10,7 +10,7 @@ import {
   PlusIcon,
   XIcon,
 } from "../friendsUtils";
-import { Button } from "../../../components/ui";
+import { Button, Select } from "../../../components/ui";
 
 interface FriendsSuggestionsTabProps {
   suggestions: GameSuggestion[];
@@ -140,17 +140,19 @@ export default function FriendsSuggestionsTab({
         </div>
 
         <div className="friends-sort-wrapper">
-          <select
+          <Select
             className="friends-sort-select"
+            size="sm"
             value={filterMode}
             onChange={(e) => setFilterMode(e.target.value as any)}
             aria-label={t("library.filter.status")}
-          >
-            <option value="all">{t("friends.all")}</option>
-            <option value="to_me">{t("friendsPage.sharedWithYou")}</option>
-            <option value="by_me">{t("friendsPage.sharedByYou")}</option>
-            <option value="added">{t("friendsPage.inWishlist")}</option>
-          </select>
+            options={[
+              { value: "all", label: t("friends.all") },
+              { value: "to_me", label: t("friendsPage.sharedWithYou") },
+              { value: "by_me", label: t("friendsPage.sharedByYou") },
+              { value: "added", label: t("friendsPage.inWishlist") },
+            ]}
+          />
         </div>
 
         <Button variant="primary" size="sm" leftIcon={<PlusIcon />}
@@ -216,36 +218,37 @@ export default function FriendsSuggestionsTab({
             <form onSubmit={handleCreateSubmit}>
               <div className="friends-modal-body">
                 <div className="form-group">
-                  <label className="form-label">{t("friendsPage.selectWishlistGame")}</label>
-                  <select
-                    className="profile-input"
+                  <label className="form-label" htmlFor="suggestion-wishlist-game">
+                    {t("friendsPage.selectWishlistGame")}
+                  </label>
+                  <Select
+                    id="suggestion-wishlist-game"
+                    className="ui-select--block"
                     value={selectedWishlistGameId}
                     onChange={(e) => setSelectedWishlistGameId(e.target.value)}
                     required
-                  >
-                    <option value="">{t("friendsPage.chooseFromWishlist")}</option>
-                    {wishlistGames.map((g) => (
-                      <option key={String(g.id || g.slug || g.name)} value={String(g.id || g.slug || g.name)}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder={t("friendsPage.chooseFromWishlist")}
+                    options={wishlistGames.map((g) => ({
+                      value: String(g.id || g.slug || g.name),
+                      label: g.name,
+                    }))}
+                  />
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">{t("friendsPage.shareWithFriend")}</label>
-                  <select
-                    className="profile-input"
+                  <label className="form-label" htmlFor="suggestion-target-friend">
+                    {t("friendsPage.shareWithFriend")}
+                  </label>
+                  <Select
+                    id="suggestion-target-friend"
+                    className="ui-select--block"
                     value={targetFriend}
                     onChange={(e) => setTargetFriend(e.target.value)}
-                  >
-                    <option value="All Friends">{t("friendsPage.allFriends")}</option>
-                    {friends.map((f) => (
-                      <option key={f.id} value={f.name}>
-                        {displayName(f)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "All Friends", label: t("friendsPage.allFriends") },
+                      ...friends.map((f) => ({ value: f.name, label: displayName(f) })),
+                    ]}
+                  />
                 </div>
 
                 <div className="form-group">
