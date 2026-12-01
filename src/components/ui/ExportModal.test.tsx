@@ -99,6 +99,21 @@ describe("ExportModal", () => {
     expect(screen.getByRole("button", { name: "export.copy" })).toBeDisabled();
   });
 
+  it("shows a live preview of the content for the active format", async () => {
+    const onBuild = vi.fn((format: string) => `preview:${format}`);
+    render(
+      <ExportModal
+        open
+        onClose={vi.fn()}
+        title="Export"
+        onBuild={onBuild}
+      />,
+    );
+    expect(await screen.findByText("preview:json")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "export.format.markdown" }));
+    expect(await screen.findByText("preview:markdown")).toBeInTheDocument();
+  });
+
   it("re-renders the option controls for the active format", () => {
     const renderOptions = vi.fn(() => null);
     renderModal({ renderOptions, defaultFormat: "json" });

@@ -63,9 +63,34 @@ export function ExportModal({
     filenameBase ?? defaultExportBase("export"),
   );
   const [busy, setBusy] = useState(false);
+  const [autoPreview, setAutoPreview] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
+  const onBuildRef = useRef(onBuild);
+  onBuildRef.current = onBuild;
 
   const spec = EXPORT_FORMATS[format];
+
+  // Surfaces rarely need a bespoke preview: build the real content for the
+  // selected format so the dialog always shows what will be written.
+  useEffect(() => {
+    if (!open || preview) {
+      setAutoPreview(null);
+      return;
+    }
+    let cancelled = false;
+    setAutoPreview(null);
+    Promise.resolve()
+      .then(() => onBuildRef.current(format))
+      .then((content) => {
+        if (!cancelled) setAutoPreview(content);
+      })
+      .catch(() => {
+        if (!cancelled) setAutoPreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, format, preview]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,13 +116,20 @@ export function ExportModal({
   }, [open, busy, onClose]);
 
   const previewText = useMemo(() => {
-    if (!preview) return null;
-    try {
-      return preview(format);
-    } catch {
-      return null;
+    let raw: string | null = null;
+    if (preview) {
+      try {
+        raw = preview(format);
+      } catch {
+        raw = null;
+      }
+    } else {
+      raw = autoPreview;
     }
-  }, [preview, format]);
+    if (raw == null) return null;
+    const limit = 12_000;
+    return raw.length > limit ? `${raw.slice(0, limit)}\n…` : raw;
+  }, [preview, format, autoPreview]);
 
   if (!open) return null;
 
@@ -238,7 +270,7 @@ export function ExportModal({
 
           {renderOptions?.(format)}
 
-          {previewText != null && (
+          {previewText != null && previewText.trim() !== "" && (
             <section className="export-modal__section">
               <span className="export-modal__label">{t("export.preview")}</span>
               <pre className="export-modal__preview" tabIndex={0}>

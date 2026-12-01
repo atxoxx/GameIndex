@@ -1,4 +1,5 @@
 import { gameDisplayName, type Game, type GameSession } from "../../types/game";
+import { formatDateTime } from "../localeFormat";
 import type { ActivityRange } from "./range";
 
 export interface ActivityNoteLike {
@@ -33,6 +34,7 @@ export function buildActivityCsv(
   sessions: GameSession[],
   games: Game[],
   notes: Record<string, ActivityNoteLike | undefined> = {},
+  locale?: string,
 ): string {
   const gameById = new Map(games.map((game) => [game.id, game]));
   const rows = sessions.map((session) => {
@@ -41,7 +43,7 @@ export function buildActivityCsv(
       session.id,
       game ? gameDisplayName(game) : session.gameName,
       session.gameId,
-      session.date,
+      formatDateTime(session.date, locale) || session.date,
       session.durationMin,
       game?.platform || "Local",
       session.metrics?.avgFps ?? "",

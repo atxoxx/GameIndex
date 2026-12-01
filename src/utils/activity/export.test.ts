@@ -40,6 +40,12 @@ describe("buildActivityCsv", () => {
     expect(buildActivityCsv([], [])).toContain("session_id");
     expect(buildActivityCsv([], []).split("\n")).toHaveLength(1);
   });
+
+  it("formats the played-at column for the chosen locale", () => {
+    const csv = buildActivityCsv([session()], [game()], {}, "en");
+    expect(csv).toContain('"Aug 30, 2026');
+    expect(csv).not.toContain("2026-08-30T23:10:00");
+  });
 });
 
 describe("buildActivityExportPayload", () => {

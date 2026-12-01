@@ -13,6 +13,7 @@ import {
   type ExportRow,
 } from "../../export/serialize";
 import type { ActivityRange } from "../../utils/activity/range";
+import { formatDateTime } from "../../utils/localeFormat";
 import {
   buildActivityCsv,
   buildActivityExportPayload,
@@ -39,7 +40,7 @@ export function ActivityExportModal({
   range,
   fileBase,
 }: ActivityExportModalProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const columns = useMemo<ExportColumn[]>(
     () => [
@@ -66,7 +67,7 @@ export function ActivityExportModal({
       const game = gameById.get(session.gameId);
       return {
         game: game ? gameDisplayName(game) : session.gameName,
-        date: session.date,
+        date: formatDateTime(session.date, language),
         duration: session.durationMin,
         platform: game?.platform ?? "Local",
         avgFps: session.metrics?.avgFps ?? "",
@@ -88,7 +89,7 @@ export function ActivityExportModal({
         buildActivityExportPayload(sessions, games, notes, range),
       );
     }
-    if (format === "csv") return buildActivityCsv(sessions, games, notes);
+    if (format === "csv") return buildActivityCsv(sessions, games, notes, language);
     if (format === "markdown") return toMarkdownTable({ columns, rows });
     if (format === "html")
       return toHtmlTable(

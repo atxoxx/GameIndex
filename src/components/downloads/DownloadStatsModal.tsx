@@ -8,6 +8,7 @@ import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import type { TorrentDownload, DownloadHistory, DownloadStatus } from "../../types/download";
 import { formatBytesShort, formatBytesPerSecond, formatProgress } from "../../types/download";
+import { formatDateTime } from "../../utils/localeFormat";
 import { Button, ConfirmModal, ExportModal } from "../ui";
 import { defaultExportBase, type ExportFormatId } from "../../export/types";
 import {
@@ -145,7 +146,7 @@ const DebridIcon = () => (
 );
 
 export default function DownloadStatsModal({ open, onClose, downloads, history, historyLoading = false, onResetStats }: DownloadStatsModalProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { unit: sizeUnit } = useSizeUnit();
   const { unit: speedUnit } = useSpeedUnit();
@@ -428,7 +429,7 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
         : "",
     peers: d.kind === "torrent" ? `${d.peers} / ${d.seeds}` : "",
     savePath: d.savePath,
-    added: d.addedAt ? new Date(d.addedAt * 1000).toISOString() : "",
+    added: d.addedAt ? formatDateTime(d.addedAt * 1000, language) : "",
     history: d.isHistory ? "yes" : "no",
   }));
 

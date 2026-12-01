@@ -13,6 +13,7 @@ import {
   type ExportRow,
 } from "../../export/serialize";
 import { buildOpml, exportSavedArticlesMarkdown } from "../../utils/news/feed";
+import { formatDateTime } from "../../utils/localeFormat";
 
 interface NewsExportModalProps {
   open: boolean;
@@ -40,7 +41,7 @@ export function NewsExportModal({
       saved.map((article) => ({
         title: article.title,
         source: article.sourceName,
-        published: article.pubDate,
+        published: formatDateTime(article.pubDate, language) || article.pubDate,
         link: article.link,
       })),
     [saved],

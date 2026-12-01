@@ -1,6 +1,7 @@
 import type { GameNote } from "../../../types/gameNote";
 import { useLanguage } from "../../../context/LanguageContext";
 import { ExportModal } from "../../ui/ExportModal";
+import { formatDateTime } from "../../../utils/localeFormat";
 import type { ExportFormatId } from "../../../export/types";
 import {
   escapeHtml,
@@ -37,7 +38,7 @@ export function NoteExportModal({
   tags,
   filenameBase,
 }: NoteExportModalProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const heading = title.trim() || t("notes.untitled");
   const columns: ExportColumn[] = [
     { key: "title", label: "Title" },
@@ -51,7 +52,7 @@ export function NoteExportModal({
     game: gameName,
     tags: tags.join(", "),
     content,
-    updated: new Date(note.updatedAt).toISOString(),
+    updated: formatDateTime(note.updatedAt, language),
   };
 
   const build = (format: ExportFormatId): string => {
@@ -78,7 +79,7 @@ export function NoteExportModal({
 </head>
 <body>
 <h1>${escapeHtml(heading)}</h1>
-<p>${escapeHtml(gameName)} · ${escapeHtml(new Date(note.updatedAt).toISOString())}</p>
+<p>${escapeHtml(gameName)} · ${escapeHtml(formatDateTime(note.updatedAt, language))}</p>
 <pre>${escapeHtml(content)}</pre>
 </body>
 </html>

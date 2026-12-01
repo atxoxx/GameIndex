@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { Game, SizeUnit } from "../../types/game";
 import { formatSize } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
+import { formatDateTime } from "../../utils/localeFormat";
 import { ExportModal } from "../../components/ui/ExportModal";
 import { defaultExportBase, type ExportFormatId } from "../../export/types";
 import {
@@ -43,7 +44,7 @@ export function StorageExportModal({
   games,
   unit,
 }: StorageExportModalProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const rows = useMemo<ExportRow[]>(
     () =>
@@ -57,7 +58,7 @@ export function StorageExportModal({
         installPath: game.sizeRootPath || game.path || "",
         modsPath: game.modsFolder ?? "",
         detected: game.sizeDetectedAt
-          ? new Date(game.sizeDetectedAt).toLocaleString()
+          ? formatDateTime(game.sizeDetectedAt, language)
           : "",
       })),
     [games, unit],
