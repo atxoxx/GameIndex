@@ -11480,4 +11480,9 @@ export const en: TranslationDict = {
   "mods.workshop.showMore": "Show more",
   "mods.workshop.showLess": "Show less",
   "mods.workshop.loadError": "Steam did not return details for this item.",
+  "mods.nexus.section": "Nexus details",
+  "mods.nexus.loadError": "Nexus did not return details for this mod.",
+  "mods.nexus.noKey": "Connect Nexus in Settings → Mods to load the mod page.",
+  "mods.conflictNoWinner": "No enabled provider",
+  "mods.conflictDisabled": "disabled",
 };

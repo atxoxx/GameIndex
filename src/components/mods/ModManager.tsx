@@ -941,7 +941,10 @@ export default function ModManager({
                 onToggleSelectAll={handleToggleSelectAll}
                 allSelected={allSelected}
                 onToggleEnabled={handleToggle}
-                onReorder={reorder}
+                onReorder={async (orderedIds) => {
+                  await reorder(orderedIds);
+                  onChanged?.();
+                }}
                 conflictsByMod={conflictsByMod}
                 engines={engines}
                 supportsReorder={supportsReorder}

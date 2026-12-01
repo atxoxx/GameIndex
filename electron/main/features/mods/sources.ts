@@ -135,9 +135,12 @@ export function setSourceLink(
   });
   if (source === NEXUS_SOURCE) {
     const settings = getSettings(gameId);
-    if (settings) {
-      upsertSettings({ ...settings, gameId, nexusDomain: id, updatedAt: nowSecs() });
-    }
+    upsertSettings({
+      ...(settings ?? { gameId, updatedAt: nowSecs() }),
+      gameId,
+      nexusDomain: id,
+      updatedAt: nowSecs(),
+    });
   }
 }
 
@@ -171,6 +174,15 @@ async function resolveNexusDomain(gameId: string): Promise<string | null> {
       source: NEXUS_SOURCE,
       externalId: best.domain,
       displayName: best.domain,
+      updatedAt: nowSecs(),
+    });
+    // Mirrored into settings so the renderer can build detail targets without
+    // a separate source-status round trip.
+    const settings = getSettings(gameId);
+    upsertSettings({
+      ...(settings ?? { gameId, updatedAt: nowSecs() }),
+      gameId,
+      nexusDomain: best.domain,
       updatedAt: nowSecs(),
     });
     return best.domain;
@@ -576,8 +588,16 @@ export async function downloadSource(args: DownloadArgs): Promise<RemoteInstallR
   });
 
   let installedFiles = 0;
+  let createdTopLevel: string[] = [];
   try {
+    // Remember the top-level entry the archive created so a later scan can
+    // link the resulting mod row(s) back to this source page.
+    const before = new Set(fs.readdirSync(destination));
     installedFiles = await installArchive(archive, destination);
+    createdTopLevel = fs
+      .readdirSync(destination)
+      .filter((name) => !before.has(name))
+      .map((name) => path.join(destination, name));
   } catch (error) {
     // A conflict or unsupported format keeps the archive for the manual modal.
     insertRemoteInstall({
@@ -612,7 +632,9 @@ export async function downloadSource(args: DownloadArgs): Promise<RemoteInstallR
     ...(args.author ? { author: args.author } : {}),
     ...(args.version ? { version: args.version } : {}),
     remoteUrl: args.remoteUrl ?? plan.url,
-    installedPath: destination,
+    // One top-level entry (the usual archive wrapper) identifies the mod row;
+    // a multi-root or merged install falls back to the shared destination.
+    installedPath: createdTopLevel.length === 1 ? createdTopLevel[0] : destination,
     installedAt: nowSecs(),
   });
 

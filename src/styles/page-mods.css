@@ -780,20 +780,25 @@
   border-color: color-mix(in srgb, var(--mods-engine-workshop) 50%, transparent);
 }
 
-/* Workshop detail block inside the inspector */
+/* Workshop/Nexus detail block inside the inspector */
 .mods-workshop-detail {
+  --mods-source-accent: var(--mods-engine-workshop);
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
   padding: var(--space-md);
   border: 1px solid
-    color-mix(in srgb, var(--mods-engine-workshop) 30%, var(--color-border));
+    color-mix(in srgb, var(--mods-source-accent) 30%, var(--color-border));
   border-radius: var(--radius-lg);
   background: color-mix(
     in srgb,
-    var(--mods-engine-workshop) 5%,
+    var(--mods-source-accent) 5%,
     var(--color-bg-tertiary)
   );
+}
+
+.mods-workshop-detail.is-nexus {
+  --mods-source-accent: var(--mods-nexus);
 }
 
 .mods-workshop-hero {
@@ -931,7 +936,7 @@
   background: linear-gradient(
     to bottom,
     transparent,
-    color-mix(in srgb, var(--mods-engine-workshop) 5%, var(--color-bg-tertiary))
+    color-mix(in srgb, var(--mods-source-accent) 5%, var(--color-bg-tertiary))
   );
 }
 
@@ -1617,6 +1622,12 @@
   border-radius: var(--radius-sm);
   padding: var(--space-4xs) var(--space-xs);
   color: var(--color-text-primary);
+}
+
+/* A disabled provider stays listed for diagnostics but takes no precedence. */
+.mods-conflict-mod-chip.is-disabled {
+  opacity: 0.55;
+  text-decoration: line-through;
 }
 
 .mods-conflict-more {

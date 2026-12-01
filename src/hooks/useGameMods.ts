@@ -18,15 +18,27 @@ export function useGameMods(game: Game | null) {
   const [scanProgress, setScanProgress] = useState({ phase: "", filesExamined: 0, modsFound: 0, complete: false });
   const gameIdRef = useRef<string | null>(null);
   gameIdRef.current = game?.id ?? null;
+  const conflictReqRef = useRef(0);
+  const conflictTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const refreshConflicts = useCallback(async (gameId: string) => {
-    try {
-      const list = await invoke<ModConflict[]>("mods_conflicts", { gameId });
-      if (gameIdRef.current === gameId) setConflicts(list);
-    } catch {
-      // Conflict detection is best-effort decoration; never surface
-      // a scan-blocking error for it.
-    }
+  // Debounced so a bulk toggle or a preset apply collapses into one walk, and
+  // sequenced so an older snapshot can never overwrite a newer one.
+  const refreshConflicts = useCallback((gameId: string) => {
+    if (conflictTimerRef.current) clearTimeout(conflictTimerRef.current);
+    conflictTimerRef.current = setTimeout(() => {
+      conflictTimerRef.current = null;
+      const request = ++conflictReqRef.current;
+      void invoke<ModConflict[]>("mods_conflicts", { gameId })
+        .then((list) => {
+          if (conflictReqRef.current === request && gameIdRef.current === gameId) {
+            setConflicts(list);
+          }
+        })
+        .catch(() => {
+          // Conflict detection is best-effort decoration; never surface
+          // a scan-blocking error for it.
+        });
+    }, 150);
   }, []);
 
   // Load cached rows on mount / game switch, then kick a background
@@ -35,6 +47,7 @@ export function useGameMods(game: Game | null) {
     if (!game) {
       setPayload(null);
       setConflicts([]);
+      if (conflictTimerRef.current) clearTimeout(conflictTimerRef.current);
       return;
     }
     const gameId = game.id;
@@ -74,6 +87,10 @@ export function useGameMods(game: Game | null) {
       cancelled = true;
       disposed = true;
       unlisten?.();
+      if (conflictTimerRef.current) {
+        clearTimeout(conflictTimerRef.current);
+        conflictTimerRef.current = null;
+      }
     };
   }, [game?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -161,9 +178,13 @@ export function useGameMods(game: Game | null) {
         gameId,
         orderedIds,
       });
-      if (gameIdRef.current === gameId) setPayload(p);
+      if (gameIdRef.current === gameId) {
+        setPayload(p);
+        // Precedence changed: the winner for every shared path changed too.
+        refreshConflicts(gameId);
+      }
     },
-    [game?.id] // eslint-disable-line react-hooks/exhaustive-deps
+    [game?.id, refreshConflicts] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const remove = useCallback(async (modId: string) => {
@@ -178,7 +199,9 @@ export function useGameMods(game: Game | null) {
         .map((c) => ({ ...c, modIds: c.modIds.filter((id) => id !== modId) }))
         .filter((c) => c.modIds.length > 1)
     );
-  }, []);
+    const gameId = gameIdRef.current;
+    if (gameId) refreshConflicts(gameId);
+  }, [refreshConflicts]);
 
   const checkUpdates = useCallback(async () => {
     if (!game) return;

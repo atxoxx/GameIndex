@@ -11480,4 +11480,9 @@ export const es: TranslationDict = {
   "mods.workshop.showMore": "Mostrar más",
   "mods.workshop.showLess": "Mostrar menos",
   "mods.workshop.loadError": "Steam no devolvió detalles de este elemento.",
+  "mods.nexus.section": "Detalles de Nexus",
+  "mods.nexus.loadError": "Nexus no devolvió detalles de este mod.",
+  "mods.nexus.noKey": "Conecta Nexus en Ajustes → Mods para cargar la página del mod.",
+  "mods.conflictNoWinner": "Ningún proveedor activo",
+  "mods.conflictDisabled": "desactivado",
 };

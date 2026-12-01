@@ -11479,4 +11479,9 @@ export const fr: TranslationDict = {
   "mods.workshop.loadError": "Steam n'a pas renvoyé les détails de cet élément.",
   "mods.workshop.showMore": "Afficher la suite",
   "mods.workshop.showLess": "Afficher moins",
+  "mods.nexus.section": "Détails Nexus",
+  "mods.nexus.loadError": "Nexus n'a pas renvoyé les détails de ce mod.",
+  "mods.nexus.noKey": "Connectez Nexus dans Paramètres → Mods pour charger la page du mod.",
+  "mods.conflictNoWinner": "Aucun fournisseur actif",
+  "mods.conflictDisabled": "désactivé",
 };

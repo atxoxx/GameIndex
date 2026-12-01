@@ -263,7 +263,10 @@ interface RawNexusMod extends Record<string, unknown> {
   summary?: string;
   version?: string;
   downloads?: number;
+  mod_downloads?: number;
+  mod_unique_downloads?: number;
   endorsements?: number;
+  endorsement_count?: number;
   picture_url?: string;
   category_name?: string;
   created_timestamp?: number;
@@ -294,8 +297,16 @@ function summaryFromItem(domain: string, item: Record<string, unknown>): RemoteM
     ...(typeof inner.author === "string" ? { author: inner.author } : {}),
     ...(typeof inner.summary === "string" ? { summary: inner.summary } : {}),
     ...(typeof inner.version === "string" ? { version: inner.version } : {}),
-    ...(typeof inner.downloads === "number" ? { downloads: inner.downloads } : {}),
-    ...(typeof inner.endorsements === "number" ? { endorsements: inner.endorsements } : {}),
+    ...(typeof inner.downloads === "number"
+      ? { downloads: inner.downloads }
+      : typeof inner.mod_downloads === "number"
+        ? { downloads: inner.mod_downloads }
+        : {}),
+    ...(typeof inner.endorsements === "number"
+      ? { endorsements: inner.endorsements }
+      : typeof inner.endorsement_count === "number"
+        ? { endorsements: inner.endorsement_count }
+        : {}),
     ...(created ? { createdAt: created } : {}),
     ...(updated ? { updatedAt: updated } : {}),
     ...(typeof inner.picture_url === "string" ? { thumbnailUrl: inner.picture_url } : {}),

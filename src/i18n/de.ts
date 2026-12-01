@@ -11479,4 +11479,9 @@ export const de: TranslationDict = {
   "mods.workshop.loadError": "Steam hat keine Details zu diesem Element geliefert.",
   "mods.workshop.showMore": "Mehr anzeigen",
   "mods.workshop.showLess": "Weniger anzeigen",
+  "mods.nexus.section": "Nexus-Details",
+  "mods.nexus.loadError": "Nexus hat keine Details zu diesem Mod geliefert.",
+  "mods.nexus.noKey": "Verbinde Nexus unter Einstellungen → Mods, um die Mod-Seite zu laden.",
+  "mods.conflictNoWinner": "Kein aktiver Anbieter",
+  "mods.conflictDisabled": "deaktiviert",
 };

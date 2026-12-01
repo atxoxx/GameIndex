@@ -92,12 +92,13 @@ export async function dirStats(root: string, cap = 20_000): Promise<DirStats> {
 }
 
 /** Every file under `root` as a `/`-separated relative path (capped). */
-export async function walkRelative(root: string, cap = 5_000): Promise<string[]> {
+export async function walkRelative(root: string, cap = 5_000, sort = false): Promise<string[]> {
   const out: string[] = [];
   let budget = cap;
 
   await walk(root, {
     maxDepth: 21,
+    sort,
     onEntry: async (entry) => {
       if (budget <= 0) return "stop";
       if (entry.isFile) {

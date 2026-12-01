@@ -7,7 +7,8 @@ import { Button } from "../ui";
 import { ENGINE_LABELS, type GameMod, type ModConflict, type ModEngine } from "../../types/mods";
 import ModConflictVisualizer from "./ModConflictVisualizer";
 import ModFileInspector from "./ModFileInspector";
-import ModWorkshopDetail from "./ModWorkshopDetail";
+import ModSourceDetail from "./ModSourceDetail";
+import { modDetailTarget } from "./modDetailTarget";
 import { modDisplayName, workshopItemId } from "./modNames";
 import { sourceLabel } from "./discover/format";
 import { buildModOrderIndex, modOrderPosition } from "./modOrder";
@@ -80,6 +81,10 @@ export default function ModDetailPane({
   }, [selected, nexusDomain]);
 
   const orderByModId = useMemo(() => buildModOrderIndex(mods), [mods]);
+  const detailTarget = useMemo(
+    () => (selected ? modDetailTarget(selected, nexusDomain) : null),
+    [selected, nexusDomain],
+  );
 
   if (!selected) {
     return (
@@ -184,11 +189,12 @@ export default function ModDetailPane({
         </div>
       </div>
 
-      {selected.engine === "workshop" && (
-        <ModWorkshopDetail
-          key={selected.id}
+      {detailTarget && (
+        <ModSourceDetail
+          key={`${detailTarget.source}:${detailTarget.modId}`}
           mod={selected}
           mods={mods}
+          target={detailTarget}
           workshopTitles={workshopTitles}
         />
       )}

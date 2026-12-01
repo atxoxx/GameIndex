@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { GameMod, RemoteModDetail } from "../../types/mods";
-import ModWorkshopDetail from "./ModWorkshopDetail";
+import ModSourceDetail from "./ModSourceDetail";
+import { modDetailTarget } from "./modDetailTarget";
 
 const { invokeMock, openUrlMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -30,6 +31,21 @@ function makeMod(overrides: Partial<GameMod> = {}): GameMod {
     updatedAt: 0,
     ...overrides,
   };
+}
+
+function makeNexusMod(overrides: Partial<GameMod> = {}): GameMod {
+  return makeMod({
+    engine: "generic",
+    kind: "folder",
+    name: "Nexus Mod",
+    path: "C:/mods/NexusMod",
+    notes: undefined,
+    source: "nexus",
+    sourceModId: "12604",
+    nexusModId: 12604,
+    nexusDomain: "skyrimspecialedition",
+    ...overrides,
+  });
 }
 
 function makeDetail(overrides: Partial<RemoteModDetail> = {}): RemoteModDetail {
@@ -74,10 +90,17 @@ function makeDetail(overrides: Partial<RemoteModDetail> = {}): RemoteModDetail {
 }
 
 function renderBlock(mod: GameMod, mods: GameMod[] = [mod]) {
-  return render(<ModWorkshopDetail mod={mod} mods={mods} workshopTitles={{}} />);
+  const target = modDetailTarget(mod) ?? {
+    source: "workshop" as const,
+    externalId: "",
+    modId: "123",
+  };
+  return render(
+    <ModSourceDetail mod={mod} mods={mods} target={target} workshopTitles={{}} />,
+  );
 }
 
-describe("ModWorkshopDetail", () => {
+describe("ModSourceDetail", () => {
   beforeEach(() => {
     invokeMock.mockReset();
     openUrlMock.mockReset();
@@ -127,6 +150,41 @@ describe("ModWorkshopDetail", () => {
     ).toHaveLength(2);
   });
 
+  it("loads a linked Nexus mod with Nexus labels and no workshop dependencies", async () => {
+    invokeMock.mockResolvedValue(
+      makeDetail({
+        summary: {
+          ...makeDetail().summary,
+          source: "nexus",
+          id: "12604",
+          name: "Nexus Item",
+          downloads: 5000,
+          endorsements: 12,
+          url: "https://www.nexusmods.com/skyrimspecialedition/mods/12604",
+        },
+      }),
+    );
+
+    renderBlock(makeNexusMod());
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("mods_source_detail", {
+        source: "nexus",
+        externalId: "skyrimspecialedition",
+        modId: "12604",
+      }),
+    );
+
+    expect(await screen.findByText("Nexus Mods")).toBeInTheDocument();
+    expect(screen.getByText("mods.discover.downloads")).toBeInTheDocument();
+    expect(screen.getByText("mods.discover.endorsements")).toBeInTheDocument();
+    expect(screen.queryByText("mods.workshop.subscribers")).toBeNull();
+    expect(screen.getByText("5.0k")).toBeInTheDocument();
+    // Required items are a Workshop concept; a Nexus payload must not show them.
+    expect(screen.queryByText("mods.workshop.requiredItems")).toBeNull();
+    expect(screen.queryByText("Required Base")).toBeNull();
+  });
+
   it("collapses a long overview behind a show-more toggle", async () => {
     invokeMock.mockResolvedValue(
       makeDetail({
@@ -148,8 +206,7 @@ describe("ModWorkshopDetail", () => {
 
   it("keeps the pane usable when Steam returns no detail, and retries", async () => {
     invokeMock.mockRejectedValueOnce("Workshop item not found or no longer public");
-    const mod = makeMod();
-    renderBlock(mod);
+    renderBlock(makeMod());
 
     expect(await screen.findByText("mods.workshop.loadError")).toBeInTheDocument();
 
@@ -160,12 +217,12 @@ describe("ModWorkshopDetail", () => {
     expect(await screen.findByText("Maps")).toBeInTheDocument();
   });
 
-  it("does nothing for non-workshop mods", () => {
-    const { container } = renderBlock(
-      makeMod({ engine: "generic", notes: undefined, path: "C:/mods/base" }),
+  it("shows the Nexus key hint when the API key is missing", async () => {
+    invokeMock.mockRejectedValue(
+      "Nexus Mods API key not set — add it in Settings → Mods to browse",
     );
+    renderBlock(makeNexusMod());
 
-    expect(container).toBeEmptyDOMElement();
-    expect(invokeMock).not.toHaveBeenCalled();
+    expect(await screen.findByText("mods.nexus.noKey")).toBeInTheDocument();
   });
 });

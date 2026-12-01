@@ -37,21 +37,17 @@ export default function ModConflictVisualizer({
       <div className="mods-conflict-panel">
         <ul className="mods-conflict-list">
           {conflicts.slice(0, 50).map((c) => {
-            // Find highest order index among all conflicting mods
             const conflictingMods = c.modIds
               .map((id) => modMap.get(id))
               .filter((m): m is GameMod => m !== undefined);
 
-            const highestOrderMod = conflictingMods.reduce((highest, curr) => {
-              const order = orderByModId.get(curr.id) ?? -1;
-              const highestIdx = orderByModId.get(highest.id) ?? -1;
-              return order > highestIdx ? curr : highest;
-            }, selectedMod);
-
-            const isWinner = c.winnerModId
-              ? c.winnerModId === selectedMod.id
-              : highestOrderMod.id === selectedMod.id;
-            const highestOrder = (orderByModId.get(highestOrderMod.id) ?? -1) + 1;
+            // The backend only reports a winner when an enabled provider
+            // exists; a disabled provider must never look like it wins.
+            const winner = c.winnerModId ? modMap.get(c.winnerModId) : undefined;
+            const winnerOrder = winner
+              ? (orderByModId.get(winner.id) ?? -1) + 1
+              : null;
+            const isWinner = winner?.id === selectedMod.id;
 
             return (
               <li key={c.relativePath} className="mods-conflict-item">
@@ -64,23 +60,30 @@ export default function ModConflictVisualizer({
                   >
                     {isWinner
                       ? t("mods.precedenceWinner", { order: String(currentOrder + 1) })
-                      : t("mods.precedenceLoser", { order: String(highestOrder) })}
+                      : winnerOrder != null
+                        ? t("mods.precedenceLoser", { order: String(winnerOrder) })
+                        : t("mods.conflictNoWinner")}
                   </span>
                 </div>
                 <div className="mods-conflict-mods-row">
                   <span className="mods-conflict-label">{t("mods.filter.conflicts")}:</span>
-                  {c.winnerModId && (
+                  {winner && (
                     <span className="mods-conflict-mod-chip winner">
-                      {t("mods.conflictWinner", { name: modMap.get(c.winnerModId)?.name ?? "" })}
+                      {t("mods.conflictWinner", { name: winner.name })}
                     </span>
                   )}
                   {conflictingMods
                     .filter((m) => m.id !== selectedMod.id)
                     .map((m) => {
                       const order = (orderByModId.get(m.id) ?? -1) + 1;
+                      const disabled = c.disabledModIds?.includes(m.id) ?? false;
                       return (
-                        <span key={m.id} className="mods-conflict-mod-chip">
+                        <span
+                          key={m.id}
+                          className={`mods-conflict-mod-chip${disabled ? " is-disabled" : ""}`}
+                        >
                           #{order} {m.name}
+                          {disabled ? ` · ${t("mods.conflictDisabled")}` : ""}
                         </span>
                       );
                     })}

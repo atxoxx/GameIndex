@@ -30,6 +30,7 @@ import type {
   ModRow,
 } from "./types";
 import { scanPluginsTxtStarFormat } from "./pluginsFormat";
+import { computeConflicts } from "./conflicts";
 import {
   atomicWrite,
   backupDirFor,
@@ -272,38 +273,9 @@ export function undoLast(): void {
 // ── Conflicts & health ──────────────────────────────────────────────
 
 export async function detectConflicts(gameId: string): Promise<ModConflict[]> {
-  const mods = listModsForGame(gameId);
-  const byPath = new Map<string, string[]>();
-
-  for (const mod of mods.filter((row) => row.kind === "folder")) {
-    if (!isDir(mod.path)) continue;
-    const files = await walkRelative(mod.path, 5_000);
-    for (const file of files) {
-      const key = file.toLowerCase();
-      const providers = byPath.get(key);
-      if (providers) providers.push(mod.id);
-      else byPath.set(key, [mod.id]);
-    }
-  }
-
-  const byId = new Map(mods.map((row) => [row.id, row]));
-  const out: ModConflict[] = [];
-  for (const [relativePath, modIds] of byPath) {
-    if (modIds.length <= 1) continue;
-    const providers = modIds
-      .map((id) => byId.get(id))
-      .filter((row): row is ModRow => row !== undefined)
-      .sort((a, b) => a.loadOrder - b.loadOrder);
-    const winner = [...providers].reverse().find((row) => row.enabled);
-    out.push({
-      relativePath,
-      modIds,
-      ...(winner ? { winnerModId: winner.id } : {}),
-      disabledModIds: providers.filter((row) => !row.enabled).map((row) => row.id),
-    });
-  }
-  out.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-  return out.slice(0, 500);
+  // Folder trees plus single-file providers; see conflicts.ts for the
+  // deployment-prefix normalisation and metadata ignores.
+  return computeConflicts(listModsForGame(gameId));
 }
 
 export function healthCheck(gameId: string): ModHealthReport {

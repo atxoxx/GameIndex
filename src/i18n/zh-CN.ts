@@ -11479,4 +11479,9 @@ export const zhCN: TranslationDict = {
   "mods.workshop.loadError": "Steam 未返回此条目的详情。",
   "mods.workshop.showMore": "显示更多",
   "mods.workshop.showLess": "显示更少",
+  "mods.nexus.section": "Nexus 详情",
+  "mods.nexus.loadError": "Nexus 未返回此模组的详情。",
+  "mods.nexus.noKey": "请在 设置 → 模组 中连接 Nexus 以加载模组页面。",
+  "mods.conflictNoWinner": "没有启用的提供者",
+  "mods.conflictDisabled": "已禁用",
 };

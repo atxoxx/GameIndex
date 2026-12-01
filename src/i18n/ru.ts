@@ -11480,4 +11480,9 @@ export const ru: TranslationDict = {
   "mods.workshop.loadError": "Steam не вернул сведения об этом элементе.",
   "mods.workshop.showMore": "Показать полностью",
   "mods.workshop.showLess": "Свернуть",
+  "mods.nexus.section": "Детали Nexus",
+  "mods.nexus.loadError": "Nexus не вернул сведения об этом моде.",
+  "mods.nexus.noKey": "Подключите Nexus в Настройках → Моды, чтобы загрузить страницу мода.",
+  "mods.conflictNoWinner": "Нет активного поставщика",
+  "mods.conflictDisabled": "отключён",
 };

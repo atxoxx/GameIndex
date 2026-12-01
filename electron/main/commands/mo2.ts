@@ -183,6 +183,35 @@ async function scanGameCommand(args: CommandArgs): Promise<ReturnType<typeof pay
       if (prev.sizeBytes === row.sizeBytes) row.md5 = prev.md5;
     }
 
+    // A fresh install has no previous row to inherit from: match the scanned
+    // path to the remote-install history recorded by mods_source_download.
+    const remoteInstalls = listRemoteInstalls(gameId);
+    if (remoteInstalls.length > 0) {
+      const pathKey = (value: string) => value.replace(/\\/g, "/").toLowerCase();
+      const installByPath = new Map(
+        remoteInstalls
+          .filter((install) => !!install.installedPath)
+          .map((install) => [pathKey(install.installedPath as string), install]),
+      );
+      const fallbackDomain =
+        getSettings(gameId)?.nexusDomain ?? outcome.nexusDomain ?? undefined;
+      for (const row of outcome.mods) {
+        if (row.source) continue;
+        const install = installByPath.get(pathKey(row.path));
+        if (!install) continue;
+        row.source = install.source;
+        row.sourceModId = install.sourceModId;
+        if (install.sourceFileId) row.sourceFileId = install.sourceFileId;
+        if (install.remoteUrl) row.remoteUrl = install.remoteUrl;
+        if (!row.version && install.version) row.version = install.version;
+        if (!row.author && install.author) row.author = install.author;
+        if (install.source === "nexus" && /^\d+$/.test(install.sourceModId)) {
+          row.nexusModId = Number(install.sourceModId);
+          if (!row.nexusDomain && fallbackDomain) row.nexusDomain = fallbackDomain;
+        }
+      }
+    }
+
     replaceModsForGame(gameId, outcome.mods);
 
     const prevSettings = getSettings(gameId);

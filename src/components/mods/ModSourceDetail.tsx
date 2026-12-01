@@ -17,7 +17,8 @@ import {
 import { Button, Skeleton } from "../ui";
 import { useLanguage } from "../../context/LanguageContext";
 import type { GameMod } from "../../types/mods";
-import { useWorkshopItemDetail } from "../../hooks/useWorkshopItemDetail";
+import { useModSourceDetail } from "../../hooks/useModSourceDetail";
+import type { ModDetailTarget } from "./modDetailTarget";
 import { modDisplayName, workshopItemId } from "./modNames";
 import {
   formatBytes,
@@ -34,9 +35,10 @@ import ModMediaLightbox from "./discover/ModMediaLightbox";
 import "./discover/mods-discover.css";
 import "../../styles/page-mods.css";
 
-interface ModWorkshopDetailProps {
+interface ModSourceDetailProps {
   mod: GameMod;
   mods: GameMod[];
+  target: ModDetailTarget;
   workshopTitles?: Record<string, string>;
 }
 
@@ -48,19 +50,20 @@ interface Stat {
   title?: string;
 }
 
-export default function ModWorkshopDetail({
+export default function ModSourceDetail({
   mod,
   mods,
+  target,
   workshopTitles = {},
-}: ModWorkshopDetailProps) {
+}: ModSourceDetailProps) {
   const { t, language } = useLanguage();
-  const itemId = workshopItemId(mod);
-  const { detail, loading, error, retry } = useWorkshopItemDetail(itemId);
+  const { detail, loading, error, retry } = useModSourceDetail(target);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [heroFailed, setHeroFailed] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [descOverflow, setDescOverflow] = useState(false);
   const descBodyRef = useRef<HTMLDivElement | null>(null);
+  const isNexus = target.source === "nexus";
 
   const legacyPreview = useMemo(() => {
     const match = mod.notes?.match(/preview:(https?:\/\/[^\s|]+)/);
@@ -117,8 +120,6 @@ export default function ModWorkshopDetail({
     return () => observer.disconnect();
   }, [descriptionText, descExpanded]);
 
-  if (!itemId) return null;
-
   const primaryFile = detail?.files.find((file) => file.isPrimary) ?? detail?.files[0];
   const author = detail?.summary.author?.trim();
   const updated = relativeTime(detail?.summary.updatedAt, language);
@@ -138,17 +139,21 @@ export default function ModWorkshopDetail({
   }
   if (detail?.summary.downloads != null) {
     stats.push({
-      key: "subscribers",
+      key: isNexus ? "downloads" : "subscribers",
       icon: Users,
-      label: t("mods.workshop.subscribers"),
+      label: isNexus
+        ? t("mods.discover.downloads")
+        : t("mods.workshop.subscribers"),
       value: formatCount(detail.summary.downloads),
     });
   }
   if (detail?.summary.endorsements != null) {
     stats.push({
-      key: "favourites",
+      key: isNexus ? "endorsements" : "favourites",
       icon: Heart,
-      label: t("mods.workshop.favourites"),
+      label: isNexus
+        ? t("mods.discover.endorsements")
+        : t("mods.workshop.favourites"),
       value: formatCount(detail.summary.endorsements),
     });
   }
@@ -171,13 +176,18 @@ export default function ModWorkshopDetail({
   }
 
   const tags = detail?.tags ?? [];
-  const dependencies = detail?.dependencies ?? [];
+  const dependencies = target.source === "workshop" ? detail?.dependencies ?? [] : [];
+  const missingNexusKey = isNexus && Boolean(error && /api key/i.test(error));
   // The clamp only shortens a genuinely long overview; the length check keeps
   // the toggle available when layout measurement is unavailable.
   const canCollapse = descriptionText.length > 1200 || descOverflow;
 
   return (
-    <div className="mods-workshop-detail" role="group" aria-label={t("mods.workshop.section")}>
+    <div
+      className={`mods-workshop-detail${isNexus ? " is-nexus" : ""}`}
+      role="group"
+      aria-label={t(isNexus ? "mods.nexus.section" : "mods.workshop.section")}
+    >
       {heroUrl ? (
         <div className="mods-workshop-hero">
           <img
@@ -186,7 +196,7 @@ export default function ModWorkshopDetail({
             loading="lazy"
             onError={() => setHeroFailed(true)}
           />
-          <span className="mods-workshop-hero-chip">{sourceLabel("workshop")}</span>
+          <span className="mods-workshop-hero-chip">{sourceLabel(target.source)}</span>
         </div>
       ) : loading ? (
         <Skeleton width="100%" height="150px" />
@@ -200,7 +210,13 @@ export default function ModWorkshopDetail({
         </div>
       ) : error && !detail ? (
         <div className="mods-workshop-error">
-          <p>{t("mods.workshop.loadError")}</p>
+          <p>
+            {isNexus
+              ? missingNexusKey
+                ? t("mods.nexus.noKey")
+                : t("mods.nexus.loadError")
+              : t("mods.workshop.loadError")}
+          </p>
           <Button variant="secondary" size="sm" onClick={retry}>
             {t("mods.discover.retry")}
           </Button>
