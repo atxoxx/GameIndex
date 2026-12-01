@@ -105,6 +105,12 @@ export default function StoreFeaturedHero({
   const [metadata, setMetadata] = useState<GameMetadataResult | null>(null);
   const [aboutBundle, setAboutBundle] = useState<AboutBundle | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
+  // Natural ratio of the poster artwork, keyed by src so the frame is only
+  // matched to the artwork that actually loaded.
+  const [posterRatio, setPosterRatio] = useState<{
+    src: string;
+    ratio: number;
+  } | null>(null);
 
   const cacheRef = useRef<Partial<Record<HeroCategory, StoreGameSummary[]>>>({});
   const reqRef = useRef(0);
@@ -439,6 +445,10 @@ export default function StoreFeaturedHero({
     ? `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamAppId}/library_hero.jpg`
     : null;
   const posterSrc = coverUrl ?? sgdb?.gridUrl ?? null;
+  // Only honour a measured ratio for the artwork currently shown: a slide
+  // change falls back to the 2:3 frame until the new image reports its size.
+  const posterAspect =
+    posterSrc && posterRatio?.src === posterSrc ? posterRatio.ratio : null;
   const staticBackdrop =
     steamCdnHero ?? sgdb?.heroUrl ?? backdropLoadedUrl ?? coverUrl;
   const spotlightBackdrop = pauseMotion
@@ -784,9 +794,37 @@ export default function StoreFeaturedHero({
 
           {/* Right Showcase 3D Poster / Preview */}
           <div className="store-spotlight-media" onClick={() => onPickGame(activeGame)}>
-            <div className="store-spotlight-card-wrap">
+            <div
+              className="store-spotlight-card-wrap"
+              style={
+                posterAspect
+                  ? ({ "--poster-aspect": String(posterAspect) } as CSSProperties)
+                  : undefined
+              }
+            >
               {posterSrc ? (
-                <img src={posterSrc} alt={activeGame.name} className="store-spotlight-poster" />
+                <img
+                  src={posterSrc}
+                  alt={activeGame.name}
+                  className="store-spotlight-poster"
+                  onLoad={(event) => {
+                    const img = event.currentTarget;
+                    if (!img.naturalWidth || !img.naturalHeight) return;
+                    const src = img.getAttribute("src");
+                    if (!src) return;
+                    // Clamp so a stray landscape asset cannot flatten the
+                    // poster slot into a banner.
+                    const ratio = Math.min(
+                      1,
+                      Math.max(0.5, img.naturalWidth / img.naturalHeight)
+                    );
+                    setPosterRatio((prev) =>
+                      prev && prev.src === src && Math.abs(prev.ratio - ratio) < 0.001
+                        ? prev
+                        : { src, ratio }
+                    );
+                  }}
+                />
               ) : (
                 <div className="store-spotlight-poster-placeholder" />
               )}

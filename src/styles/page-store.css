@@ -2662,14 +2662,24 @@
   scroll-margin-top: var(--space-md);
 }
 
-.store-page .store-spotlight {
-  gap: var(--space-sm);
+/* One left edge for the whole hero: the tab strip, the stage content and the
+   slide dots all start at the stage's inline padding. */
+.store-page .store-spotlight-top {
+  padding-inline: var(--space-2xl);
+}
+
+/* The strip's tab padding is part of the label's hit area, so pull the strip
+   back by exactly that amount instead of removing the padding: the first
+   label lands on the content edge and hover pills still breathe. */
+.store-page .store-spotlight-subtabs .ui-subtabs__strip {
+  margin-inline-start: calc(-1 * var(--space-sm));
 }
 
 .store-page .store-spotlight-stage {
   min-height: clamp(260px, 30vh, 320px);
   padding: var(--space-xl) var(--space-2xl);
-  border-radius: var(--radius-2xl);
+  /* No radius here: the card clips the artwork to its own radius. Rounding
+     the stage left dark notches beside the tab strip and the dots. */
 }
 
 .store-page .store-spotlight-body {
@@ -2698,6 +2708,10 @@
 
 .store-page .store-spotlight-card-wrap {
   width: 158px;
+  /* `--poster-aspect` comes from the loaded artwork's natural size, so the
+     frame matches the cover instead of cropping its sides. 2/3 is the
+     fallback while the image decodes. */
+  aspect-ratio: var(--poster-aspect, 2 / 3);
 }
 
 .store-page .store-spotlight-meta-row {
@@ -2709,13 +2723,18 @@
 }
 
 /* Slide dots replace the old thumbnail dock: same navigation, a fraction of
-   the vertical budget, and no second horizontal scroller to fight with. */
+   the vertical budget, and no second horizontal scroller to fight with.
+   They sit in the card's footer, on the same dark band as the tab strip
+   above the stage, so they read as part of the hero instead of floating on
+   the page underneath it. */
 .store-spotlight-dots {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
-  padding: var(--space-2xs) var(--space-2xs) 0;
+  padding: var(--space-sm) var(--space-2xl);
   min-height: 12px;
+  border-top: 1px solid var(--scrim-border);
+  background: var(--scrim-dark);
 }
 
 .store-spotlight-dot {
@@ -3652,6 +3671,11 @@
     gap: var(--space-xl);
   }
 
+  .store-page .store-spotlight-top,
+  .store-page .store-spotlight-dots {
+    padding-inline: var(--space-xl);
+  }
+
   .store-page .store-spotlight-media {
     margin-left: 0;
   }
@@ -3665,6 +3689,11 @@
   .store-page .store-spotlight-stage {
     min-height: 240px;
     padding: var(--space-lg);
+  }
+
+  .store-page .store-spotlight-top,
+  .store-page .store-spotlight-dots {
+    padding-inline: var(--space-lg);
   }
 
   .store-page .store-spotlight-card-wrap {
