@@ -11477,4 +11477,6 @@ export const fr: TranslationDict = {
   "mods.workshop.subscribers": "Abonnés",
   "mods.workshop.favourites": "Favoris",
   "mods.workshop.loadError": "Steam n'a pas renvoyé les détails de cet élément.",
+  "mods.workshop.showMore": "Afficher la suite",
+  "mods.workshop.showLess": "Afficher moins",
 };

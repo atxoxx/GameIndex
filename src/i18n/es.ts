@@ -11477,5 +11477,7 @@ export const es: TranslationDict = {
   "mods.workshop.missing": "Falta",
   "mods.workshop.subscribers": "Suscriptores",
   "mods.workshop.favourites": "Favoritos",
+  "mods.workshop.showMore": "Mostrar más",
+  "mods.workshop.showLess": "Mostrar menos",
   "mods.workshop.loadError": "Steam no devolvió detalles de este elemento.",
 };

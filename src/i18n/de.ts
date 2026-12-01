@@ -11477,4 +11477,6 @@ export const de: TranslationDict = {
   "mods.workshop.subscribers": "Abonnenten",
   "mods.workshop.favourites": "Favoriten",
   "mods.workshop.loadError": "Steam hat keine Details zu diesem Element geliefert.",
+  "mods.workshop.showMore": "Mehr anzeigen",
+  "mods.workshop.showLess": "Weniger anzeigen",
 };

@@ -127,6 +127,25 @@ describe("ModWorkshopDetail", () => {
     ).toHaveLength(2);
   });
 
+  it("collapses a long overview behind a show-more toggle", async () => {
+    invokeMock.mockResolvedValue(
+      makeDetail({
+        description: "A long workshop overview sentence. ".repeat(60),
+      }),
+    );
+    renderBlock(makeMod());
+
+    const more = await screen.findByText("mods.workshop.showMore");
+    expect(more).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(more);
+    const less = await screen.findByText("mods.workshop.showLess");
+    expect(less).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(less);
+    expect(await screen.findByText("mods.workshop.showMore")).toBeInTheDocument();
+  });
+
   it("keeps the pane usable when Steam returns no detail, and retries", async () => {
     invokeMock.mockRejectedValueOnce("Workshop item not found or no longer public");
     const mod = makeMod();

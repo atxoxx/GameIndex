@@ -11477,4 +11477,6 @@ export const zhCN: TranslationDict = {
   "mods.workshop.subscribers": "订阅者",
   "mods.workshop.favourites": "收藏",
   "mods.workshop.loadError": "Steam 未返回此条目的详情。",
+  "mods.workshop.showMore": "显示更多",
+  "mods.workshop.showLess": "显示更少",
 };

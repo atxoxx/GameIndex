@@ -1,9 +1,10 @@
 // Steam Workshop detail block for the installed-mods inspector: hero image,
 // stats, description, gallery, tags and author-declared required items.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  ChevronDown,
   Clock,
   ExternalLink,
   HardDrive,
@@ -57,6 +58,9 @@ export default function ModWorkshopDetail({
   const { detail, loading, error, retry } = useWorkshopItemDetail(itemId);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [heroFailed, setHeroFailed] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [descOverflow, setDescOverflow] = useState(false);
+  const descBodyRef = useRef<HTMLDivElement | null>(null);
 
   const legacyPreview = useMemo(() => {
     const match = mod.notes?.match(/preview:(https?:\/\/[^\s|]+)/);
@@ -96,6 +100,22 @@ export default function ModWorkshopDetail({
     }
     return map;
   }, [mods]);
+
+  useEffect(() => {
+    const body = descBodyRef.current;
+    if (!body) return;
+    const measure = () => {
+      // Once expanded the body is unclamped; keep the known state.
+      if (!descExpanded) {
+        setDescOverflow(body.scrollHeight > body.clientHeight + 1);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [descriptionText, descExpanded]);
 
   if (!itemId) return null;
 
@@ -152,6 +172,9 @@ export default function ModWorkshopDetail({
 
   const tags = detail?.tags ?? [];
   const dependencies = detail?.dependencies ?? [];
+  // The clamp only shortens a genuinely long overview; the length check keeps
+  // the toggle available when layout measurement is unavailable.
+  const canCollapse = descriptionText.length > 1200 || descOverflow;
 
   return (
     <div className="mods-workshop-detail" role="group" aria-label={t("mods.workshop.section")}>
@@ -214,7 +237,29 @@ export default function ModWorkshopDetail({
           )}
 
           {parsed?.node ? (
-            <div className="mods-workshop-description">{parsed.node}</div>
+            <div
+              className={`mods-workshop-description${descExpanded ? " is-expanded" : ""}`}
+            >
+              <div className="mods-workshop-description-body" ref={descBodyRef}>
+                {parsed.node}
+                {canCollapse && !descExpanded && (
+                  <span className="mods-workshop-description-fade" aria-hidden="true" />
+                )}
+              </div>
+              {canCollapse && (
+                <button
+                  type="button"
+                  className="mods-workshop-description-toggle"
+                  aria-expanded={descExpanded}
+                  onClick={() => setDescExpanded((value) => !value)}
+                >
+                  {descExpanded
+                    ? t("mods.workshop.showLess")
+                    : t("mods.workshop.showMore")}
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           ) : (
             <p className="mods-nexus-hint">{t("about.empty")}</p>
           )}

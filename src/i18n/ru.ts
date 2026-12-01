@@ -11478,4 +11478,6 @@ export const ru: TranslationDict = {
   "mods.workshop.subscribers": "Подписчики",
   "mods.workshop.favourites": "В избранном",
   "mods.workshop.loadError": "Steam не вернул сведения об этом элементе.",
+  "mods.workshop.showMore": "Показать полностью",
+  "mods.workshop.showLess": "Свернуть",
 };
