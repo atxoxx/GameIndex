@@ -5562,6 +5562,8 @@ export const ru: TranslationDict = {
   "settings.font.outfit": "Outfit",
   "settings.font.system": "Системный шрифт",
   "settings.font.previewLabel": "Предпросмотр",
+  "settings.font.previewTitle": "Каждая игра для ПК в вашей библиотеке.",
+  "settings.font.previewBody": "GameIndex — Съешь же ещё этих мягких французских булок да выпей чаю. 0123456789",
   "settings.font.hint": "Шрифты входят в сборку приложения и работают без интернета.",
   "settings.font.search": "Поиск шрифтов",
   "settings.font.category.all": "Все",

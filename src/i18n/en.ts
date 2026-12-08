@@ -5568,6 +5568,8 @@ export const en: TranslationDict = {
   "settings.font.outfit": "Outfit",
   "settings.font.system": "System",
   "settings.font.previewLabel": "Preview",
+  "settings.font.previewTitle": "Every PC game you own.",
+  "settings.font.previewBody": "GameIndex — The quick brown fox jumps over the lazy dog. 0123456789",
   "settings.font.hint": "Fonts are bundled with the app, so every choice works offline.",
   "settings.font.search": "Search fonts",
   "settings.font.category.all": "All",

@@ -5562,6 +5562,8 @@ export const de: TranslationDict = {
   "settings.font.outfit": "Outfit",
   "settings.font.system": "System",
   "settings.font.previewLabel": "Vorschau",
+  "settings.font.previewTitle": "Jedes PC-Spiel, das du besitzt.",
+  "settings.font.previewBody": "GameIndex — Victor jagt zwölf Boxkämpfer quer über den großen Sylter Deich. 0123456789",
   "settings.font.hint": "Die Schriften sind in der App enthalten und funktionieren daher offline.",
   "settings.font.search": "Schriften suchen",
   "settings.font.category.all": "Alle",

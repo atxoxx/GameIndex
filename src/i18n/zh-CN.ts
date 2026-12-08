@@ -5562,6 +5562,8 @@ export const zhCN: TranslationDict = {
   "settings.font.outfit": "Outfit",
   "settings.font.system": "系统",
   "settings.font.previewLabel": "预览",
+  "settings.font.previewTitle": "你拥有的每一款电脑游戏。",
+  "settings.font.previewBody": "GameIndex — 敏捷的棕色狐狸跃过懒狗。0123456789",
   "settings.font.hint": "字体已内置于应用中，所有选择都可离线使用。",
   "settings.font.search": "搜索字体",
   "settings.font.category.all": "全部",

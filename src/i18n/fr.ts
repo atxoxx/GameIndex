@@ -5557,6 +5557,8 @@ export const fr: TranslationDict = {
   "settings.font.outfit": "Outfit",
   "settings.font.system": "Système",
   "settings.font.previewLabel": "Aperçu",
+  "settings.font.previewTitle": "Chaque jeu PC que vous possédez.",
+  "settings.font.previewBody": "GameIndex — Portez ce vieux whisky au juge blond qui fume. 0123456789",
   "settings.font.hint": "Les polices sont incluses dans l'application : chaque choix fonctionne hors ligne.",
   "settings.font.search": "Rechercher une police",
   "settings.font.category.all": "Toutes",

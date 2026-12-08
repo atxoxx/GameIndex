@@ -5562,6 +5562,8 @@ export const es: TranslationDict = {
   "settings.font.outfit": "Outfit",
   "settings.font.system": "Sistema",
   "settings.font.previewLabel": "Vista previa",
+  "settings.font.previewTitle": "Cada juego de PC que posees.",
+  "settings.font.previewBody": "GameIndex — El veloz murciélago hindú comía feliz cardillo y kiwi. 0123456789",
   "settings.font.hint": "Las fuentes van incluidas en la aplicación, así que funcionan sin conexión.",
   "settings.font.search": "Buscar fuentes",
   "settings.font.category.all": "Todas",
