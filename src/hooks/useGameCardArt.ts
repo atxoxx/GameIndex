@@ -37,6 +37,13 @@ export interface UseGameCardArtOptions {
    * queue hundreds of throttled requests.
    */
   lazySgdb?: boolean;
+  /**
+   * Decode the full-resolution cover instead of the downscaled `_thumb` and
+   * SGDB `thumb` renditions. Used by Big Screen, where a card is drawn at
+   * several times the desktop grid size and the thumbnails would be upscaled
+   * into visible pixelation.
+   */
+  fullResolution?: boolean;
 }
 
 export interface UseGameCardArtResult {
@@ -110,6 +117,7 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     isFocused = false,
     isListOrSmall = false,
     lazySgdb = false,
+    fullResolution = false,
   } = options;
 
   const [sgdbAnimatedFailed, setSgdbAnimatedFailed] = useState(false);
@@ -166,8 +174,8 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
   // full-resolution field directly. A missing thumbnail falls back to the
   // original via `handleError`.
   const ownCoverThumb = useMemo(
-    () => (coverThumbFailed ? null : thumbVariantUrl(ownCoverFull)),
-    [ownCoverFull, coverThumbFailed]
+    () => (fullResolution || coverThumbFailed ? null : thumbVariantUrl(ownCoverFull)),
+    [ownCoverFull, coverThumbFailed, fullResolution]
   );
   const ownCover = ownCoverThumb ?? ownCoverFull;
 
@@ -184,7 +192,7 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
   // own-cover path prefers `*_thumb`); a broken thumb falls back to the
   // full grid instead of a placeholder.
   const sgdbStaticThumb =
-    !sgdbStaticThumbFailed && sgdb?.gridThumbUrl ? sgdb.gridThumbUrl : null;
+    !fullResolution && !sgdbStaticThumbFailed && sgdb?.gridThumbUrl ? sgdb.gridThumbUrl : null;
   const sgdbStatic = sgdbStaticThumb ?? sgdbStaticFull;
   const sgdbAnimated =
     animatedMediaEnabled && !sgdbAnimatedFailed
