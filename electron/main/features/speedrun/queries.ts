@@ -574,7 +574,7 @@ export async function getSpeedrunSummary(
 
     let records: SpeedrunRecordGroup[] = [];
     try {
-      records = await getRecords(resolved.gameId, options.refresh, platforms);
+      records = await getRecords(resolved.gameId, Boolean(options.refresh), platforms);
     } catch {
       // The bundle still makes a useful card without records.
       records = [];

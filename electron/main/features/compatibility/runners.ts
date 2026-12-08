@@ -16,7 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type AdmZip from "adm-zip";
 import { createZip } from "../../lib/lazyDeps";
-import { walk } from "../../lib/fsWalk";
+import { walk, type WalkDecision } from "../../lib/fsWalk";
 import { emit } from "../../ipc";
 import { downloadToFile, httpJson } from "../../lib/http";
 import { isSafeArchiveEntry } from "../emulators/naming";
@@ -192,7 +192,7 @@ export async function ensureRunnerPermissions(root: string): Promise<void> {
   // only files directly named as a runner or living under a `bin` folder.
   await walk(root, {
     maxDepth: 9,
-    onEntry: async (entry) => {
+    onEntry: async (entry): Promise<WalkDecision> => {
       if (!entry.isFile || entry.isSymbolicLink) return "continue";
       const inBin = entry.path.split(path.sep).includes("bin");
       if (!inBin && !binaries.has(entry.name)) return "continue";

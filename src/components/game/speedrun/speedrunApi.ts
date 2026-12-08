@@ -46,7 +46,7 @@ export interface SpeedrunHistoryArgs {
 }
 
 export function getSpeedrunSummary(args: SpeedrunSummaryArgs): Promise<SpeedrunSummary> {
-  return invoke<SpeedrunSummary>("get_speedrun_summary", args);
+  return invoke<SpeedrunSummary>("get_speedrun_summary", { ...args });
 }
 
 export function getSpeedrunBundle(
@@ -62,11 +62,11 @@ export function getSpeedrunBundle(
 export function getSpeedrunLeaderboard(
   args: SpeedrunLeaderboardArgs,
 ): Promise<SpeedrunLeaderboard> {
-  return invoke<SpeedrunLeaderboard>("get_speedrun_leaderboard", args);
+  return invoke<SpeedrunLeaderboard>("get_speedrun_leaderboard", { ...args });
 }
 
 export function getSpeedrunHistory(args: SpeedrunHistoryArgs): Promise<SpeedrunHistory> {
-  return invoke<SpeedrunHistory>("get_speedrun_history", args);
+  return invoke<SpeedrunHistory>("get_speedrun_history", { ...args });
 }
 
 export function getSpeedrunPersonalBests(
