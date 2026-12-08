@@ -10,10 +10,10 @@
 // header strip so these stay reachable), and A activates them like any
 // card.
 
-import { useEffect, useState } from "react";
 import { useGamepad } from "../../../hooks/GamepadProvider";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useFocusable } from "../../../hooks/useFocusable";
+import { useWallClock } from "../../../hooks/bigscreen/useWallClock";
 
 interface BigScreenTopBarProps {
   onOpenSearch: () => void;
@@ -30,49 +30,12 @@ export default function BigScreenTopBar({
 }: BigScreenTopBarProps) {
   const { t, language } = useLanguage();
   const gamepad = useGamepad();
-  const [time, setTime] = useState("");
+  const time = useWallClock(language);
   const searchProps = useFocusable(onOpenSearch);
   const guideProps = useFocusable(onOpenGuide);
   const layoutProps = useFocusable(onOpenLayout);
   const pointerProps = useFocusable(gamepad.toggleVirtualMouse);
   const exitProps = useFocusable(onRequestExit);
-
-  useEffect(() => {
-    const update = () =>
-      setTime(
-        new Intl.DateTimeFormat(language, {
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(new Date()),
-      );
-    update();
-    // A wall clock only needs refreshing while it is on screen; resume with
-    // an immediate update so the first visible frame is never stale.
-    let timer: number | undefined;
-    const start = () => {
-      if (timer === undefined) timer = window.setInterval(update, 30_000);
-    };
-    const stop = () => {
-      if (timer !== undefined) {
-        window.clearInterval(timer);
-        timer = undefined;
-      }
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else {
-        update();
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [language]);
 
   return (
     <header className="bs-topbar">
