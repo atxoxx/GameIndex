@@ -17,7 +17,7 @@ import { net, protocol } from "electron";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { filePathFromAssetUrl } from "./lib/assetPath";
-import { findArtworkThumbnailFallback } from "./lib/assetThumbFallback";
+import { findArtworkThumbnailFallbackAsync } from "./lib/assetThumbFallback";
 
 export const ASSET_SCHEME = "giasset";
 
@@ -38,6 +38,15 @@ export function registerAssetScheme(): void {
   ]);
 }
 
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.promises.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Install the request handler (after the app is ready). */
 export function installAssetProtocol(): void {
   protocol.handle(ASSET_SCHEME, async (request) => {
@@ -47,8 +56,8 @@ export function installAssetProtocol(): void {
         return new Response("Missing asset path", { status: 400 });
       }
       let servedPath = filePath;
-      if (/_thumb\.[a-z0-9]+$/i.test(filePath) && !fs.existsSync(filePath)) {
-        servedPath = findArtworkThumbnailFallback(filePath) ?? filePath;
+      if (/_thumb\.[a-z0-9]+$/i.test(filePath) && !(await pathExists(filePath))) {
+        servedPath = (await findArtworkThumbnailFallbackAsync(filePath)) ?? filePath;
       }
       const fileUrl = pathToFileURL(servedPath).toString();
       return await net.fetch(fileUrl, {

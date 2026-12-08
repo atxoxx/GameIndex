@@ -21,8 +21,21 @@ function isFile(filePath: string): boolean {
   }
 }
 
-/** Original or legacy derivative for a missing current thumbnail, if present. */
-export function findArtworkThumbnailFallback(filePath: string): string | null {
+async function isFileAsync(filePath: string): Promise<boolean> {
+  try {
+    return (await fs.promises.stat(filePath)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Candidate paths in priority order, or `null` when the request is not a
+ * thumbnail name. Prefers the full-size source: it is guaranteed to be a valid
+ * image in a format the renderer already supports; old `_thumb.webp` files may
+ * contain PNG bytes from the pre-backfill era.
+ */
+function fallbackCandidates(filePath: string): string[] | null {
   const fileName = path.basename(filePath);
   const match = THUMB.exec(fileName);
   if (!match) return null;
@@ -31,18 +44,34 @@ export function findArtworkThumbnailFallback(filePath: string): string | null {
   const aliases = stem === "hero" ? ["hero", "banner"] : stem === "banner" ? ["banner", "hero"] : [stem];
   const directory = path.dirname(filePath);
 
-  // Prefer the full-size source. It is guaranteed to be a valid image in a
-  // format the renderer already supports; old `_thumb.webp` files may contain
-  // PNG bytes from the pre-backfill era.
+  const candidates: string[] = [];
   for (const alias of aliases) {
     for (const extension of SOURCE_EXTENSIONS) {
-      const candidate = path.join(directory, `${alias}.${extension}`);
-      if (isFile(candidate)) return candidate;
+      candidates.push(path.join(directory, `${alias}.${extension}`));
     }
   }
   for (const alias of aliases) {
-    const candidate = path.join(directory, `${alias}_thumb.webp`);
-    if (isFile(candidate)) return candidate;
+    candidates.push(path.join(directory, `${alias}_thumb.webp`));
   }
-  return null;
+  return candidates;
+}
+
+/** Original or legacy derivative for a missing current thumbnail, if present. */
+export function findArtworkThumbnailFallback(filePath: string): string | null {
+  const candidates = fallbackCandidates(filePath);
+  if (!candidates) return null;
+  return candidates.find(isFile) ?? null;
+}
+
+/**
+ * Non-blocking variant for the asset protocol: probes every candidate in
+ * parallel on the libuv pool so the main thread never waits on a stat chain,
+ * then picks the first hit in the same priority order as the sync lookup.
+ */
+export async function findArtworkThumbnailFallbackAsync(filePath: string): Promise<string | null> {
+  const candidates = fallbackCandidates(filePath);
+  if (!candidates) return null;
+  const hits = await Promise.all(candidates.map(isFileAsync));
+  const index = hits.indexOf(true);
+  return index === -1 ? null : candidates[index];
 }
