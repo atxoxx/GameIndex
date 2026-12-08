@@ -1,652 +1,361 @@
 /* =============================================================================
-   4. UI Style: Material You (M3 Expressive — Tonal Containers & Shape Morph)
+   UI Style: Material You 3 — Tonal Expressive
    ─────────────────────────────────────────────────────────────────────────────
-   A floating, accent-tinted shell with generous margin. Surfaces are *tonal
-   containers* — accent mixed deep into a theme surface, never flat neutral —
-   lifted by soft, wide elevation. Controls round to capsules and cards to hard
-   expressive squircles. This layer commits hard to **M3 Expressive**: the tonal
-   ladder is stronger, the radius ladder is bigger and more varied, primary
-   actions wear a two-tone accent gradient, and interactive tiles **morph their
-   corner radius** on hover (large → medium) as they rise — the shape language
-   doing the talking, not a border.
+   Identity in one sentence: surfaces are tones, not outlines. Containers are
+   large soft squircles with no hairlines, hierarchy comes from stepped tonal
+   containers and a filled pill indicator, and motion overshoots gently.
 
-   Signature: the full-capsule pill FAB, the oversized radial tonal halo behind
-   the shell, and the springy overshoot in the M3 emphasized motion scheme.
-   Token-driven only (`--color-*` / `--color-surface*` + color-mix of those), so
-   every theme reskins it for free; the radius ladder is the one place raw px
-   lives. Every rule is `!important`, every resting property restates its
-   hover/active/focus quartet, and runtime variants (game-accent chrome,
-   docked-right sidebar, running cards, card density, warn cards, confirm
-   dialogs, list store cards) are re-asserted after their generic rule.
-   Responsive size / padding / font-size is never forced.
+   Signatures: the **filled-tonal pill** (active tab, primary action, the
+   selected sidebar row), **tonal containers** that replace every border, and a
+   round **FAB** nub on the library card action.
 
-   App-wide propagation: the token block also redefines the elevation ladder
-   (soft, wide, low-alpha tonal depth) and the motion tokens (M3 "emphasized"
-   easing with a gentle overshoot), which every feature page reads, plus an
-   identical app-wide label-typography layer and a high-contrast guard.
+   Colour stays token-driven: tones are derived from the accent with
+   `color-mix()`, so light, high-contrast and user palettes all re-tint.
    ============================================================================= */
+
 [data-ui-style="materialyou"] {
-  /* Canonical M3 Expressive radius ladder — hard, varied rounding. */
-  --radius-xs: 10px; --radius-sm: 16px; --radius-md: 22px; --radius-lg: 30px; --radius-xl: 38px; --radius-2xl: 50px; --radius-3xl: 64px;
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-2xl: 32px;
+  --radius-3xl: 36px;
 
-  /* Tonal strength ladder — the light theme raises it below, because the same
-     accent mix that reads on a dark surface vanishes over pure white. */
-  --m3-strength-low: 6%; --m3-strength-mid: 11%; --m3-strength-high: 19%;
+  --my-tone-1: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface-raised));
+  --my-tone-2: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface-raised));
+  --my-tone-3: color-mix(in srgb, var(--color-accent) 26%, var(--color-surface-raised));
+  --my-tone-on: color-mix(in srgb, var(--color-accent) 58%, var(--color-text-primary));
+  --my-soft: 0 2px 10px color-mix(in srgb, var(--color-scrim) 22%, transparent);
+  --my-lift: 0 10px 28px color-mix(in srgb, var(--color-scrim) 30%, transparent);
+  --my-spring: var(--duration-slow) var(--ease-bounce);
 
-  /* Internal aliases — referenced only inside this layer. */
-  --m3-outline: color-mix(in srgb, var(--color-text-primary) 12%, transparent); --m3-outline-strong: color-mix(in srgb, var(--color-text-primary) 20%, transparent);
-  --m3-tonal-low: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-surface));
-  --m3-tonal: color-mix(in srgb, var(--color-accent) var(--m3-strength-mid), var(--color-surface-raised));
-  --m3-tonal-high: color-mix(in srgb, var(--color-accent) var(--m3-strength-high), var(--color-surface-raised));
-  --m3-bevel: inset 0 1px 0 var(--color-border-highlight);
-  /* One local focus ring — every :focus-visible in this layer reads from it. */
-  --m3-ring: 0 0 0 3px var(--color-focus-ring);
-  --m3-control: color var(--duration-normal) var(--ease-standard), background-color var(--duration-normal) var(--ease-standard),
-    border-color var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard),
-    filter var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard), border-radius var(--duration-normal) var(--ease-standard);
-  --m3-surface: background-color var(--duration-slow) var(--ease-standard), border-color var(--duration-slow) var(--ease-standard),
-    box-shadow var(--duration-slow) var(--ease-standard), transform var(--duration-slow) var(--ease-standard), border-radius var(--duration-slow) var(--ease-standard);
-
-  /* ── App-wide propagation: elevation + motion ──────────────────────────────
-     Every feature surface reads this ladder, so redefining it restyles the
-     whole app, not just chrome. Shadows use the mode-agnostic scrim ink (dark
-     ink on white AND on OLED) — never --color-text-primary, which flips light. */
-  --elevation-1: 0 1px 2px color-mix(in srgb, var(--color-scrim) 10%, transparent);
-  --elevation-2: 0 2px 7px color-mix(in srgb, var(--color-scrim) 14%, transparent), 0 10px 28px color-mix(in srgb, var(--color-scrim) 11%, transparent);
-  --elevation-3: 0 5px 14px color-mix(in srgb, var(--color-scrim) 16%, transparent), 0 18px 46px color-mix(in srgb, var(--color-scrim) 13%, transparent);
-  --elevation-4: 0 8px 22px color-mix(in srgb, var(--color-scrim) 18%, transparent), 0 28px 64px color-mix(in srgb, var(--color-scrim) 15%, transparent);
-  --elevation-5: 0 12px 34px color-mix(in srgb, var(--color-scrim) 22%, transparent), 0 46px 100px color-mix(in srgb, var(--color-scrim) 18%, transparent);
-  --shadow-xs: var(--elevation-1);
-  --shadow-sm: var(--elevation-2);
-  --shadow-md: var(--elevation-3);
-  --shadow-lg: var(--elevation-4);
-  --shadow-xl: var(--elevation-5);
-
-  /* M3 "emphasized" motion — expressive decelerate on entry, with a gentle
-     spring overshoot so key interactions feel alive rather than mechanical. */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-enter: cubic-bezier(0.2, 1.35, 0.35, 1);
-  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
-  --ease-out: cubic-bezier(0.05, 0.7, 0.1, 1);
-  --ease-in-out: cubic-bezier(0.2, 0, 0, 1);
-  --duration-instant: 100ms;
-  --duration-fast: 180ms;
-  --duration-normal: 300ms;
-  --duration-slow: 440ms;
-  --duration-slower: 640ms;
+  --elevation-2: var(--my-soft);
+  --elevation-3: var(--my-lift);
+  --shadow-glow: 0 0 0 1px var(--color-accent-border), 0 6px 18px var(--color-accent-glow);
 }
 
-/* Light surfaces swallow a low accent mix, so the tonal ladder steps up before
-   the M3 containers read as toned rather than generic white. */
-[data-theme="light"][data-ui-style="materialyou"] {
-  --m3-strength-low: 10%; --m3-strength-mid: 16%; --m3-strength-high: 25%;
-}
-
-/* ── Canvas ─────────────────────────────────────────────────────────────── */
-[data-ui-style="materialyou"] .app-layout {
-  padding: var(--space-sm) !important; background-color: var(--color-bg-primary) !important;
-  background-image:
-    radial-gradient(ellipse 96% 62% at 50% -14%, color-mix(in srgb, var(--color-accent) 20%, transparent) 0%, transparent 66%),
-    radial-gradient(ellipse 74% 52% at 104% 104%, color-mix(in srgb, var(--color-accent-2, var(--color-accent)) 13%, transparent) 0%, transparent 70%),
-    var(--color-bg-gradient) !important;
-}
-[data-ui-style="materialyou"] .app-main {
-  margin: var(--space-xs) !important; border-radius: var(--radius-xl) !important; border: 1px solid var(--m3-outline) !important; background-color: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-bg-secondary)) !important;
-  background-image: var(--mesh-gradient) !important; box-shadow: var(--m3-bevel), var(--elevation-4) !important;
-}
-
-/* ── Top navigation ─────────────────────────────────────────────────────── */
+/* ── Top navigation: a tonal bar with no rule; tabs become one pill track ── */
 [data-ui-style="materialyou"] .topnav {
-  background: color-mix(in srgb, var(--color-bg-primary) 84%, transparent) !important; backdrop-filter: blur(var(--blur-md)) !important; -webkit-backdrop-filter: blur(var(--blur-md)) !important;
-  border-bottom: 1px solid var(--m3-outline) !important; border-radius: var(--radius-lg) var(--radius-lg) 0 0 !important;
-  box-shadow: var(--m3-bevel) !important;
+  background: var(--my-tone-1) !important;
+  border-bottom: none !important;
+  box-shadow: var(--my-soft) !important;
 }
-/* Preserve the runtime per-game accent chrome wash (ordered after the generic bar). */
+
 [data-ui-style="materialyou"][data-game-accent] .topnav {
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-bg-primary)) !important; border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 26%, transparent) !important;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent) 24%, transparent) !important;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-raised)) !important;
+  box-shadow: var(--my-soft) !important;
 }
-[data-ui-style="materialyou"] .topnav-logo__word { color: var(--color-accent) !important; font-family: var(--font-display) !important; font-weight: var(--font-weight-extrabold) !important; letter-spacing: -0.03em !important; }
+
+[data-ui-style="materialyou"] .topnav-logo__word {
+  color: var(--my-tone-on) !important;
+  font-family: var(--font-display) !important;
+  font-weight: var(--font-weight-bold) !important;
+  letter-spacing: -0.02em !important;
+}
+
 [data-ui-style="materialyou"] .topnav-logo__version {
-  border-radius: var(--radius-full) !important; color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface-raised)) !important;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, transparent) !important;
-  font-weight: var(--font-weight-semibold) !important; font-variant-numeric: tabular-nums !important;
-}
-[data-ui-style="materialyou"] .topnav-tabs {
-  border-radius: var(--radius-full) !important; border: 1px solid var(--m3-outline) !important; box-shadow: var(--m3-bevel) !important; background: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-surface-raised)) !important;
-}
-[data-ui-style="materialyou"] .topnav-tab { border-radius: var(--radius-full) !important; color: var(--color-text-secondary) !important; font-weight: var(--font-weight-medium) !important; transition: var(--m3-control) !important; }
-[data-ui-style="materialyou"] .topnav-tab:not(.active):hover { color: var(--color-text-primary) !important; background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; }
-[data-ui-style="materialyou"] .topnav-tab.active {
-  color: var(--color-accent-contrast) !important; background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; font-weight: var(--font-weight-semibold) !important; box-shadow: 0 3px 16px var(--color-accent-glow), inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 26%, transparent) !important;
-}
-[data-ui-style="materialyou"] .topnav-tab:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .topnav-btn--cmd {
-  border-radius: var(--radius-full) !important; border: 1px solid var(--m3-outline) !important; background: var(--m3-tonal) !important; color: var(--color-text-secondary) !important; box-shadow: var(--m3-bevel) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .topnav-btn--cmd:hover {
-  color: var(--color-accent) !important; background: var(--m3-tonal-high) !important; border-color: var(--color-accent-border) !important; box-shadow: var(--m3-bevel), 0 0 16px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .topnav-btn--cmd:active { background: color-mix(in srgb, var(--color-accent) 22%, var(--color-surface-raised)) !important; transform: translateY(1px) !important; }
-[data-ui-style="materialyou"] .topnav-now-playing-chip {
-  border-radius: var(--radius-full) !important; border: 1px solid color-mix(in srgb, var(--color-success) 34%, transparent) !important; background: color-mix(in srgb, var(--color-success) 13%, var(--color-surface-raised)) !important;
-  box-shadow: var(--m3-bevel), 0 0 12px color-mix(in srgb, var(--color-success) 22%, transparent) !important;
-  transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .topnav-now-playing-chip:hover {
-  background: color-mix(in srgb, var(--color-success) 20%, var(--color-surface-raised)) !important; border-color: var(--color-success) !important; box-shadow: var(--m3-bevel), 0 0 18px color-mix(in srgb, var(--color-success) 36%, transparent) !important;
-}
-[data-ui-style="materialyou"] .topnav-now-playing-chip:active { transform: translateY(1px) !important; }
-[data-ui-style="materialyou"] .topnav-now-playing-chip:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-
-/* ── Sidebar ────────────────────────────────────────────────────────────── */
-/* A tonal navigation rail: no hard divider, just a hairline and a wash. */
-[data-ui-style="materialyou"] .sidebar { border: none !important; border-radius: 0 !important; background: var(--m3-tonal-low) !important; box-shadow: var(--m3-bevel), inset -1px 0 0 var(--m3-outline) !important; }
-/* Preserve the runtime per-game accent wash. */
-[data-ui-style="materialyou"][data-game-accent] .sidebar {
-  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg-secondary)) !important; box-shadow: var(--m3-bevel), inset -1px 0 0 color-mix(in srgb, var(--color-accent) 24%, transparent) !important;
-}
-/* Docked-right flips the hairline edge to the sidebar's left side. */
-[data-ui-style="materialyou"][data-sidebar-position="right"] .sidebar { box-shadow: var(--m3-bevel), inset 1px 0 0 var(--m3-outline) !important; }
-[data-ui-style="materialyou"][data-sidebar-position="right"][data-game-accent] .sidebar { box-shadow: var(--m3-bevel), inset 1px 0 0 color-mix(in srgb, var(--color-accent) 24%, transparent) !important; }
-[data-ui-style="materialyou"] .sidebar-search {
-  border-radius: var(--radius-full) !important; background: var(--m3-tonal) !important; border: 1px solid var(--m3-outline) !important; box-shadow: var(--m3-bevel) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .sidebar-search:hover { border-color: var(--m3-outline-strong) !important; background: var(--m3-tonal-high) !important; }
-[data-ui-style="materialyou"] .sidebar-search:focus-within { border-color: var(--color-accent) !important; background: var(--m3-tonal-high) !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .sidebar-game-item { border-radius: var(--radius-full) !important; transition: var(--m3-control) !important; }
-[data-ui-style="materialyou"] .sidebar-game-item:hover:not(.active) { background: var(--m3-tonal) !important; box-shadow: var(--m3-bevel) !important; }
-[data-ui-style="materialyou"] .sidebar-game-item:active:not(.active) { background: var(--m3-tonal-high) !important; }
-[data-ui-style="materialyou"] .sidebar-game-item.active {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 24%, var(--color-surface-raised)) 0%, color-mix(in srgb, var(--color-accent) 16%, var(--color-surface-raised)) 100%) !important; box-shadow: 0 3px 16px color-mix(in srgb, var(--color-accent) 28%, transparent), var(--m3-bevel) !important;
-}
-[data-ui-style="materialyou"] .sidebar-game-item.active:hover { background: color-mix(in srgb, var(--color-accent) 30%, var(--color-surface-raised)) !important; }
-[data-ui-style="materialyou"] .sidebar-game-item.bulk-selected,
-[data-ui-style="materialyou"] .sidebar-game-item.bulk-selected:hover { background: color-mix(in srgb, var(--color-accent) 20%, var(--color-surface-raised)) !important; }
-[data-ui-style="materialyou"] .sidebar-game-item:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-/* M3 pill navigation has no left rail indicator. */
-[data-ui-style="materialyou"] .sidebar-game-item::after { display: none !important; }
-/* Full-width rows round to --radius-sm; 4K intentionally widens to --radius-md. */
-[data-ui-style="materialyou"] .app-sidebar:not(.sidebar-icon-rail) .sidebar-game-icon { border-radius: var(--radius-sm) !important; }
-@media (min-width: 2561px) {
-  [data-ui-style="materialyou"] .app-sidebar:not(.sidebar-icon-rail) .sidebar-game-icon { border-radius: var(--radius-md) !important; }
-}
-/* M3 type is sentence-case, medium weight, no tracking — the accent keeps the
-   hierarchy the uppercase treatment used to carry. The base sidebar tracks the
-   inner title text separately, so both nodes are re-set here. */
-[data-ui-style="materialyou"] .sidebar-section-header,
-[data-ui-style="materialyou"] .sidebar-section-header .sidebar-section-title-text { text-transform: none !important; letter-spacing: normal !important; }
-[data-ui-style="materialyou"] .sidebar-section-header { color: var(--color-accent) !important; font-family: var(--font-display) !important; font-weight: var(--font-weight-semibold) !important; }
-[data-ui-style="materialyou"] .sidebar-filter-btn {
-  border-radius: var(--radius-full) !important; background: var(--m3-tonal) !important; border: 1px solid var(--m3-outline) !important; color: var(--color-text-secondary) !important; box-shadow: var(--m3-bevel) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .sidebar-filter-btn:hover { color: var(--color-text-primary) !important; background: var(--m3-tonal-high) !important; border-color: color-mix(in srgb, var(--color-accent) 40%, transparent) !important; }
-[data-ui-style="materialyou"] .sidebar-filter-btn.active {
-  color: var(--color-accent-contrast) !important; background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; border-color: var(--color-accent) !important; box-shadow: 0 3px 14px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .sidebar-filter-btn:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .sidebar-section-toggle {
-  border-radius: var(--radius-full) !important; color: var(--color-text-muted) !important; font-weight: var(--font-weight-medium) !important; text-transform: none !important; letter-spacing: normal !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .sidebar-section-toggle:hover { color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 12%, transparent) !important; }
-[data-ui-style="materialyou"] .sidebar-section-toggle:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .sidebar-filter-popover {
-  background: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-surface-raised)) !important; border: 1px solid var(--m3-outline) !important; border-radius: var(--radius-lg) !important;
-  box-shadow: var(--elevation-5), 0 0 0 1px color-mix(in srgb, var(--color-accent) 14%, transparent) !important;
-}
-[data-ui-style="materialyou"] .sidebar-view-options-menu {
-  background: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-surface-raised)) !important; border: 1px solid var(--m3-outline) !important; border-radius: var(--radius-lg) !important; box-shadow: var(--elevation-4) !important;
-}
-
-/* ── Buttons ────────────────────────────────────────────────────────────── */
-[data-ui-style="materialyou"] .ui-btn { border-radius: var(--radius-full) !important; font-weight: var(--font-weight-semibold) !important; transition: var(--m3-control) !important; }
-[data-ui-style="materialyou"] .ui-btn--sm,
-[data-ui-style="materialyou"] .ui-btn--lg { border-radius: var(--radius-full) !important; }
-/* Expressive primary: a two-tone accent gradient that grows on hover. */
-[data-ui-style="materialyou"] .ui-btn--primary {
-  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; color: var(--color-accent-contrast) !important; border-color: transparent !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 28%, transparent), 0 5px 20px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.08) !important; transform: scale(1.02) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 36%, transparent), 0 10px 30px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--primary:active:not(:disabled) {
-  filter: brightness(0.96) !important; transform: scale(0.98) !important; box-shadow: inset 0 2px 8px color-mix(in srgb, var(--color-scrim) 30%, transparent), 0 3px 12px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--secondary {
-  background: var(--m3-tonal) !important; color: var(--color-accent) !important; border-color: color-mix(in srgb, var(--color-accent) 22%, transparent) !important; box-shadow: var(--m3-bevel) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--secondary:hover:not(:disabled) {
-  background: var(--m3-tonal-high) !important; border-color: color-mix(in srgb, var(--color-accent) 42%, transparent) !important; transform: translateY(-2px) !important; box-shadow: var(--m3-bevel), 0 6px 18px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--secondary:active:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 22%, var(--color-surface-raised)) !important; transform: translateY(0) !important; box-shadow: var(--m3-bevel) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--ghost { background: transparent !important; color: var(--color-text-secondary) !important; border-color: transparent !important; }
-[data-ui-style="materialyou"] .ui-btn--ghost:hover:not(:disabled) { background: var(--m3-tonal) !important; color: var(--color-text-primary) !important; border-color: transparent !important; transform: translateY(-1px) !important; }
-[data-ui-style="materialyou"] .ui-btn--ghost:active:not(:disabled) { background: var(--m3-tonal-high) !important; transform: translateY(0) !important; }
-[data-ui-style="materialyou"] .ui-btn--danger {
-  background: var(--color-danger) !important; color: var(--color-accent-contrast) !important; border-color: transparent !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 20%, transparent), 0 5px 20px color-mix(in srgb, var(--color-danger) 34%, transparent) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--danger:hover:not(:disabled) {
-  filter: brightness(1.08) !important; transform: scale(1.02) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 26%, transparent), 0 10px 28px color-mix(in srgb, var(--color-danger) 46%, transparent) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--danger:active:not(:disabled) { filter: brightness(0.96) !important; transform: scale(0.98) !important; }
-[data-ui-style="materialyou"] .ui-btn:focus-visible,
-[data-ui-style="materialyou"] .ui-btn--primary:focus-visible,
-[data-ui-style="materialyou"] .ui-btn--secondary:focus-visible,
-[data-ui-style="materialyou"] .ui-btn--ghost:focus-visible,
-[data-ui-style="materialyou"] .ui-btn--danger:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .ui-btn__icon { display: inline-flex !important; align-items: center !important; flex-shrink: 0 !important; }
-[data-ui-style="materialyou"] .ui-btn__label { display: inline-flex !important; align-items: center !important; min-width: 0 !important; }
-[data-ui-style="materialyou"] .lib-card-list-play-btn {
-  border-radius: var(--radius-full) !important; background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; color: var(--color-accent-contrast) !important; font-weight: var(--font-weight-semibold) !important; box-shadow: 0 4px 18px var(--color-accent-glow) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .lib-card-list-play-btn:hover { transform: scale(1.07) !important; box-shadow: 0 8px 24px var(--color-accent-glow) !important; }
-[data-ui-style="materialyou"] .lib-card-list-play-btn:active { transform: scale(0.98) !important; }
-[data-ui-style="materialyou"] .lib-card-list-play-btn:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .lib-card-list-play-btn.running { background: var(--color-success) !important; box-shadow: 0 4px 18px color-mix(in srgb, var(--color-success) 34%, transparent) !important; }
-
-/* ── Cards & surfaces ───────────────────────────────────────────────────── */
-/* Generic card chrome excludes the tonal variants and the flat list rows,
-   which carry their own geometry. */
-[data-ui-style="materialyou"] .ui-card:not(.ui-card--surface):not(.ui-card--glass):not(.ui-card--raised),
-[data-ui-style="materialyou"] .lib-card:not(.lib-card--list),
-[data-ui-style="materialyou"] .kpi-tile,
-[data-ui-style="materialyou"] .store-game-card:not(.store-game-card-list) {
-  border-radius: var(--radius-lg) !important; border: 1px solid var(--m3-outline) !important; background: var(--m3-tonal-low) !important; box-shadow: var(--m3-bevel), var(--elevation-2) !important; overflow: hidden !important; transition: var(--m3-surface) !important;
-}
-[data-ui-style="materialyou"] .ui-card__header { border-bottom: 1px solid var(--m3-outline) !important; color: var(--color-text-primary) !important; font-family: var(--font-display) !important; font-weight: var(--font-weight-semibold) !important; }
-[data-ui-style="materialyou"] .ui-card__body { color: var(--color-text-secondary) !important; line-height: var(--line-height-relaxed) !important; }
-/* Signature shape-morph: the tile rises and its squircle tightens (lg → md). */
-[data-ui-style="materialyou"] .lib-card:not(.lib-card--list):hover,
-[data-ui-style="materialyou"] .store-game-card:not(.store-game-card-list):hover,
-[data-ui-style="materialyou"] .kpi-tile--clickable:hover {
-  transform: translateY(-6px) scale(1.012) !important; border-radius: var(--radius-md) !important; background: var(--m3-tonal-high) !important; border-color: color-mix(in srgb, var(--color-accent) 48%, transparent) !important;
-  box-shadow: 0 14px 40px var(--color-accent-glow), var(--m3-bevel) !important;
-}
-/* Running cards re-assert their success frame after the generic hover. */
-[data-ui-style="materialyou"] .lib-card.running:not(.lib-card--list),
-[data-ui-style="materialyou"] .lib-card.running:not(.lib-card--list):hover {
-  border-color: var(--color-success) !important;
-  box-shadow: 0 0 30px color-mix(in srgb, var(--color-success) 44%, transparent), inset 0 0 12px color-mix(in srgb, var(--color-success) 20%, transparent) !important;
-}
-[data-ui-style="materialyou"] .lib-card:not(.lib-card--list):focus-visible,
-[data-ui-style="materialyou"] .store-game-card:not(.store-game-card-list):focus-visible,
-[data-ui-style="materialyou"] .kpi-tile--clickable:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .lib-card-cover { border-radius: var(--radius-md) !important; margin: var(--space-2xs) var(--space-2xs) 0 !important; background: var(--color-surface) !important; overflow: hidden !important; transition: border-radius var(--duration-slow) var(--ease-standard) !important; }
-/* The animated crossfade owns its own opacity/visibility transition. */
-[data-ui-style="materialyou"] .lib-card-cover img:not(.lib-card-cover-animated) {
-  display: block !important; width: 100% !important; height: 100% !important; object-fit: cover !important; transition: transform var(--duration-slow) var(--ease-standard) !important;
-}
-/* Signature: the full-capsule pill FAB. */
-[data-ui-style="materialyou"] .lib-card-fab {
-  display: inline-flex !important; align-items: center !important; justify-content: center !important; padding: 0 var(--space-md) !important; min-width: calc(var(--space-3xl) + var(--space-sm)) !important; min-height: calc(var(--space-3xl) - var(--space-sm)) !important;
-  border-radius: var(--radius-full) !important; border: 1px solid color-mix(in srgb, var(--color-accent-contrast) 24%, transparent) !important;
-  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; color: var(--color-accent-contrast) !important;
-  box-shadow: var(--m3-bevel), 0 8px 26px var(--color-accent-glow) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .lib-card-fab:hover { filter: brightness(1.08) !important; transform: scale(1.06) !important; box-shadow: var(--m3-bevel), 0 12px 34px var(--color-accent-glow) !important; }
-[data-ui-style="materialyou"] .lib-card-fab:active { filter: brightness(0.96) !important; transform: scale(0.98) !important; }
-[data-ui-style="materialyou"] .lib-card-fab:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .lib-hero { border-radius: var(--radius-xl) !important; border: 1px solid var(--m3-outline) !important; background: var(--m3-tonal-low) !important; box-shadow: var(--m3-bevel), var(--elevation-3) !important; }
-/* The list-layout store card stays a flat row, only lightly re-toned. */
-[data-ui-style="materialyou"] .store-game-card.store-game-card-list { border-radius: var(--radius-md) !important; border: 1px solid var(--m3-outline) !important; background: var(--color-surface) !important; }
-[data-ui-style="materialyou"] .store-game-card.store-game-card-list:hover { background: var(--m3-tonal) !important; border-color: var(--color-accent-border) !important; box-shadow: 0 2px 14px var(--color-accent-glow) !important; }
-[data-ui-style="materialyou"] .store-game-card.store-game-card-list.selected { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface)) !important; }
-
-/* ── Density ────────────────────────────────────────────────────────────── */
-/* M3 is airy by identity. The cue stays bounded and never touches chrome the
-   responsive breakpoints already resize (topnav tabs, sidebar rows/icons,
-   window controls, settings grids). */
-[data-ui-style="materialyou"] .ui-card__body { padding: var(--space-xl) var(--space-2xl) !important; }
-[data-ui-style="materialyou"] .ui-btn:not(.ui-btn--sm) { min-height: calc(var(--space-3xl) - var(--space-md)) !important; }
-[data-ui-style="materialyou"] .settings-behavior-card { min-height: calc(var(--space-3xl) + var(--space-lg)) !important; }
-
-/* ── Badges · chips · pills ─────────────────────────────────────────────── */
-[data-ui-style="materialyou"] .ui-badge { border-radius: var(--radius-full) !important; font-weight: var(--font-weight-bold) !important; box-shadow: none !important; }
-[data-ui-style="materialyou"] .ui-badge--default {
-  background: color-mix(in srgb, var(--color-text-primary) 8%, var(--color-surface-raised)) !important; color: var(--color-text-secondary) !important; border-color: var(--m3-outline) !important;
-}
-[data-ui-style="materialyou"] .ui-badge--success {
-  background: color-mix(in srgb, var(--color-success) 16%, var(--color-surface-raised)) !important; color: var(--color-success) !important; border-color: color-mix(in srgb, var(--color-success) 32%, transparent) !important;
-}
-[data-ui-style="materialyou"] .ui-badge--warning {
-  background: color-mix(in srgb, var(--color-warning) 16%, var(--color-surface-raised)) !important; color: var(--color-warning) !important; border-color: color-mix(in srgb, var(--color-warning) 32%, transparent) !important;
-}
-[data-ui-style="materialyou"] .ui-badge--danger {
-  background: color-mix(in srgb, var(--color-danger) 16%, var(--color-surface-raised)) !important; color: var(--color-danger) !important; border-color: color-mix(in srgb, var(--color-danger) 32%, transparent) !important;
-}
-[data-ui-style="materialyou"] .ui-badge--info {
-  background: color-mix(in srgb, var(--color-info) 16%, var(--color-surface-raised)) !important; color: var(--color-info) !important; border-color: color-mix(in srgb, var(--color-info) 32%, transparent) !important;
-}
-[data-ui-style="materialyou"] .ui-badge--accent {
-  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface-raised)) !important; color: var(--color-accent) !important; border-color: color-mix(in srgb, var(--color-accent) 32%, transparent) !important;
-}
-[data-ui-style="materialyou"] .lib-card-badge,
-[data-ui-style="materialyou"] .lib-card-platform { border-radius: var(--radius-full) !important; font-weight: var(--font-weight-bold) !important; }
-[data-ui-style="materialyou"] .lib-card-platform {
-  color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface-raised)) !important; border-color: color-mix(in srgb, var(--color-accent) 30%, transparent) !important;
-}
-/* Cinematic density deliberately neutralises the platform pill. */
-[data-ui-style="materialyou"] .lib-card.density-cinematic .lib-card-platform {
-  color: var(--color-text-primary) !important; background: color-mix(in srgb, var(--color-text-primary) 16%, transparent) !important; border-color: transparent !important;
-}
-[data-ui-style="materialyou"] .filter-pill,
-[data-ui-style="materialyou"] .sidebar-active-filter {
-  border-radius: var(--radius-full) !important; color: var(--color-text-secondary) !important; background: var(--m3-tonal) !important; border: 1px solid var(--m3-outline) !important; font-weight: var(--font-weight-medium) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .filter-pill:hover,
-[data-ui-style="materialyou"] .sidebar-active-filter:hover { color: var(--color-text-primary) !important; background: var(--m3-tonal-high) !important; border-color: color-mix(in srgb, var(--color-accent) 42%, transparent) !important; }
-[data-ui-style="materialyou"] .filter-pill.active,
-[data-ui-style="materialyou"] .sidebar-active-filter.active {
-  color: var(--color-accent-contrast) !important; background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; border-color: var(--color-accent) !important; box-shadow: 0 3px 12px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .filter-pill:focus-visible,
-[data-ui-style="materialyou"] .sidebar-active-filter:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .spec-pill {
-  border-radius: var(--radius-full) !important; color: var(--color-text-secondary) !important; background: var(--m3-tonal) !important; border: 1px solid var(--m3-outline) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .spec-pill:hover {
-  color: var(--color-accent) !important; background: var(--m3-tonal-high) !important; border-color: color-mix(in srgb, var(--color-accent) 40%, transparent) !important; transform: translateY(-1px) !important;
-}
-
-/* ── Settings ───────────────────────────────────────────────────────────── */
-[data-ui-style="materialyou"] .settings-section {
-  border-radius: var(--radius-lg) !important; border: 1px solid var(--m3-outline) !important; background: var(--m3-tonal-low) !important; box-shadow: var(--m3-bevel), var(--elevation-2) !important;
-}
-[data-ui-style="materialyou"] .settings-row { display: flex !important; flex-direction: column !important; gap: var(--space-md) !important; }
-[data-ui-style="materialyou"] .settings-label { color: var(--color-text-secondary) !important; font-weight: var(--font-weight-medium) !important; text-transform: none !important; letter-spacing: normal !important; }
-[data-ui-style="materialyou"] .settings-control { display: flex !important; flex-direction: column !important; gap: var(--space-xs) !important; }
-[data-ui-style="materialyou"] .settings-input,
-[data-ui-style="materialyou"] .settings-select {
-  border-radius: var(--radius-md) !important; border: 1px solid var(--m3-outline) !important; background-color: var(--m3-tonal) !important; color: var(--color-text-primary) !important; box-shadow: var(--m3-bevel) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .settings-input:hover,
-[data-ui-style="materialyou"] .settings-select:hover { border-color: var(--m3-outline-strong) !important; background-color: var(--m3-tonal-high) !important; }
-[data-ui-style="materialyou"] .settings-input:focus,
-[data-ui-style="materialyou"] .settings-select:focus { border-color: var(--color-accent) !important; background-color: var(--m3-tonal-high) !important; box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .settings-checkbox-label { color: var(--color-text-secondary) !important; }
-[data-ui-style="materialyou"] .settings-checkbox-label:hover { color: var(--color-text-primary) !important; }
-[data-ui-style="materialyou"] .settings-checkbox-label input[type="checkbox"] { border: 1px solid var(--color-border-light) !important; border-radius: var(--radius-xs) !important; background-color: var(--m3-tonal) !important; }
-[data-ui-style="materialyou"] .settings-checkbox-label input[type="checkbox"]:hover { border-color: var(--color-text-muted) !important; }
-[data-ui-style="materialyou"] .settings-checkbox-label input[type="checkbox"]:checked { background-color: var(--color-accent) !important; border-color: var(--color-accent) !important; }
-[data-ui-style="materialyou"] .settings-checkbox-label input[type="checkbox"]:focus-visible { box-shadow: var(--m3-ring) !important; }
-[data-ui-style="materialyou"] .settings-behavior-card { border-radius: var(--radius-lg) !important; border: 1px solid var(--m3-outline) !important; background: var(--m3-tonal) !important; }
-[data-ui-style="materialyou"] .settings-behavior-card:hover { border-color: color-mix(in srgb, var(--color-accent) 38%, transparent) !important; background: var(--m3-tonal-high) !important; }
-/* Warning variant keeps its hazard tint (re-asserted after the hover rule). */
-[data-ui-style="materialyou"] .settings-behavior-card--warn {
-  border-color: color-mix(in srgb, var(--color-warning) 40%, var(--color-border)) !important; background: color-mix(in srgb, var(--color-warning) 6%, var(--color-surface-raised)) !important;
-}
-[data-ui-style="materialyou"] .settings-behavior-card--warn:hover {
-  border-color: color-mix(in srgb, var(--color-warning) 62%, var(--color-border)) !important; background: color-mix(in srgb, var(--color-warning) 11%, var(--color-surface-raised)) !important;
-}
-[data-ui-style="materialyou"] .settings-subtabs-bar { gap: var(--space-xs) !important; }
-[data-ui-style="materialyou"] .settings-subtab-item {
-  border-radius: var(--radius-full) !important; background: var(--m3-tonal) !important; border: 1px solid var(--m3-outline) !important; color: var(--color-text-secondary) !important; font-weight: var(--font-weight-medium) !important; transition: var(--m3-control) !important;
-}
-[data-ui-style="materialyou"] .settings-subtab-item:hover { background: var(--m3-tonal-high) !important; color: var(--color-text-primary) !important; border-color: color-mix(in srgb, var(--color-accent) 38%, transparent) !important; }
-[data-ui-style="materialyou"] .settings-subtab-item.active {
-  color: var(--color-accent-contrast) !important; background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; border-color: var(--color-accent) !important; box-shadow: 0 4px 16px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .settings-subtab-item:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-
-/* ── Page headers ───────────────────────────────────────────────────────── */
-[data-ui-style="materialyou"] .page-header { border-bottom: 1px solid var(--m3-outline) !important; }
-[data-ui-style="materialyou"] .page-header::after {
-  width: var(--space-3xl) !important; height: 4px !important; border-radius: var(--radius-full) !important; background: linear-gradient(90deg, var(--color-accent) 0%, var(--color-accent-2, var(--color-accent)) 100%) !important; box-shadow: 0 0 18px var(--color-accent-glow) !important;
-}
-[data-ui-style="materialyou"] .page-header__eyebrow { display: block !important; }
-[data-ui-style="materialyou"] .page-header__title { color: var(--color-text-primary) !important; font-family: var(--font-display) !important; font-weight: var(--font-weight-extrabold) !important; letter-spacing: -0.025em !important; }
-[data-ui-style="materialyou"] .page-header__icon { border-radius: var(--radius-lg) !important; color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface-raised)) !important; }
-[data-ui-style="materialyou"] .page-header__description { color: var(--color-text-secondary) !important; line-height: var(--line-height-relaxed) !important; }
-[data-ui-style="materialyou"] .page-header__actions { gap: var(--space-sm) !important; }
-
-/* ── Overlays · menus · tooltips ────────────────────────────────────────── */
-[data-ui-style="materialyou"] .modal-backdrop { background: var(--color-scrim) !important; backdrop-filter: var(--blur-scrim) !important; -webkit-backdrop-filter: var(--blur-scrim) !important; }
-[data-ui-style="materialyou"] .modal {
-  border-radius: var(--radius-xl) !important; border: 1px solid var(--m3-outline) !important; background-color: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-bg-secondary)) !important;
-  box-shadow: var(--m3-bevel), var(--elevation-5) !important;
-}
-[data-ui-style="materialyou"] .modal-header { border-bottom: 1px solid var(--m3-outline) !important; }
-[data-ui-style="materialyou"] .modal-body { overflow-y: auto !important; }
-[data-ui-style="materialyou"] .modal-footer { border-top: 1px solid var(--m3-outline) !important; }
-[data-ui-style="materialyou"] .modal-title { color: var(--color-text-primary) !important; font-family: var(--font-display) !important; font-weight: var(--font-weight-bold) !important; }
-/* Confirm dialogs keep their danger-tinted frame (re-asserted after .modal). */
-[data-ui-style="materialyou"] .confirm-modal {
-  border: 1px solid color-mix(in srgb, var(--color-danger) 30%, var(--color-border)) !important; box-shadow: var(--elevation-5), 0 0 32px color-mix(in srgb, var(--color-danger) 18%, transparent) !important;
-}
-[data-ui-style="materialyou"] .confirm-modal .modal-header {
-  background: color-mix(in srgb, var(--color-danger) 5%, var(--color-surface-raised)) !important; border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent) !important;
-}
-[data-ui-style="materialyou"] .confirm-modal .modal-footer {
-  background: color-mix(in srgb, var(--color-danger) 4%, var(--color-surface-raised)) !important; border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent) !important;
-}
-[data-ui-style="materialyou"] .context-menu {
-  border-radius: var(--radius-md) !important; border: 1px solid var(--m3-outline) !important; background: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-surface-raised)) !important;
-  box-shadow: var(--elevation-4) !important; padding: var(--space-2xs) !important;
-}
-[data-ui-style="materialyou"] .context-menu-item { border-radius: var(--radius-sm) !important; color: var(--color-text-primary) !important; transition: var(--m3-control) !important; }
-[data-ui-style="materialyou"] .context-menu-item:hover { background: var(--m3-tonal) !important; }
-[data-ui-style="materialyou"] .context-menu-item:active { background: var(--m3-tonal-high) !important; }
-[data-ui-style="materialyou"] .context-menu-item:focus-visible { outline: none !important; box-shadow: var(--m3-ring) !important; }
-/* Action-tinted rows keep their semantic hues. */
-[data-ui-style="materialyou"] .context-menu-item.play-action { color: var(--color-accent) !important; }
-[data-ui-style="materialyou"] .context-menu-item.play-action:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; }
-[data-ui-style="materialyou"] .context-menu-item.remove-action { color: var(--color-danger) !important; }
-[data-ui-style="materialyou"] .context-menu-item.remove-action:hover { background: color-mix(in srgb, var(--color-danger) 12%, transparent) !important; }
-[data-ui-style="materialyou"] .context-menu-separator { height: 1px !important; background: var(--m3-outline) !important; }
-[data-ui-style="materialyou"] .ui-tooltip { animation-duration: var(--duration-fast) !important; }
-[data-ui-style="materialyou"] .ui-tooltip__content {
-  border-radius: var(--radius-md) !important; border: 1px solid var(--m3-outline) !important; background: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-surface-raised)) !important;
-  color: var(--color-text-primary) !important; box-shadow: var(--elevation-3) !important;
-}
-[data-ui-style="materialyou"] .ui-tooltip__arrow { background: color-mix(in srgb, var(--color-accent) var(--m3-strength-low), var(--color-surface-raised)) !important; border-color: var(--m3-outline) !important; }
-
-/* ── Primitives ─────────────────────────────────────────────────────────── */
-[data-ui-style="materialyou"] .ui-skeleton { border-radius: var(--radius-md) !important; background: var(--m3-tonal) !important; }
-[data-ui-style="materialyou"] .ui-skeleton--text { border-radius: var(--radius-xs) !important; }
-[data-ui-style="materialyou"] .ui-skeleton--circle { border-radius: 50% !important; }
-[data-ui-style="materialyou"] .ui-skeleton--rect { border-radius: var(--radius-md) !important; }
-[data-ui-style="materialyou"] .empty-state { color: var(--color-text-muted) !important; }
-[data-ui-style="materialyou"] .filter-slider { background: var(--m3-outline) !important; border-radius: var(--radius-full) !important; accent-color: var(--color-accent) !important; }
-[data-ui-style="materialyou"] .filter-slider::-webkit-slider-thumb,
-[data-ui-style="materialyou"] .filter-slider::-moz-range-thumb { background: var(--color-accent) !important; border: 2px solid var(--color-surface-raised) !important; border-radius: 50% !important; }
-
-/* ── Scrollbars (capsule thumb, transparent track) ──────────────────────── */
-/* 8px rail (--space-sm); the thumb insets itself with a transparent border
-   rather than a heavy bordered track. */
-[data-ui-style="materialyou"] ::-webkit-scrollbar { width: var(--space-sm) !important; height: var(--space-sm) !important; }
-[data-ui-style="materialyou"] ::-webkit-scrollbar-track { background: transparent !important; border: none !important; }
-[data-ui-style="materialyou"] ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-muted) 10%, transparent) !important; border-radius: var(--radius-full) !important; border: 2px solid transparent !important; background-clip: padding-box !important;
-}
-[data-ui-style="materialyou"] ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--color-text-muted) 48%, transparent) !important; background-clip: padding-box !important; }
-[data-ui-style="materialyou"] .sidebar-list::-webkit-scrollbar { width: var(--space-xs) !important; }
-[data-ui-style="materialyou"] .sidebar-list::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-border) 90%, transparent) !important; border: 1px solid transparent !important; border-radius: var(--radius-full) !important; background-clip: padding-box !important;
-}
-[data-ui-style="materialyou"] .sidebar-list::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--color-text-muted) 55%, transparent) !important; background-clip: padding-box !important; }
-/* Firefox fallback — matches the webkit capsule treatment. */
-[data-ui-style="materialyou"] * { scrollbar-width: thin !important; scrollbar-color: color-mix(in srgb, var(--color-text-muted) 24%, transparent) transparent !important; }
-
-/* Motion safety: M3 states read through tonal fill + glow, never motion alone. */
-@media (prefers-reduced-motion: reduce) {
-  [data-ui-style="materialyou"] *, [data-ui-style="materialyou"] *::before, [data-ui-style="materialyou"] *::after {
-    transition-duration: 0.01ms !important; animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important; scroll-behavior: auto !important;
-  }
-}
-
-/* High-contrast theme: flatten decorative shadow/glow and lean on a single
-   hard focus outline so state never depends on low-opacity effects. */
-[data-theme="highcontrast"][data-ui-style="materialyou"] .lib-card:hover,
-[data-theme="highcontrast"][data-ui-style="materialyou"] .store-game-card:hover { box-shadow: none !important; }
-[data-theme="highcontrast"][data-ui-style="materialyou"] :focus-visible {
-  outline: 3px solid var(--color-accent) !important; outline-offset: 2px !important; box-shadow: none !important;
-}
-
-/* ── App-wide labels (shared selector map across the five styled UI styles) ──
-   Identical selectors in every styled file; only the declared values differ.
-   `:where()` keeps this layer at ZERO specificity, so it can never outrank the
-   per-style primitive rules; `!important` still lets it reach feature CSS the
-   primitives do not cover (feature CSS is non-important). Typography only — no
-   colour, shape, layout, padding or size. The guard chain excludes prose and
-   structural containers (tables, tab bars, plural badge/chip wrappers,
-   rows/lists/groups) and the picker's own previews. */
-[data-ui-style="materialyou"] :where(
-  [class*="-badge"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-chip"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-pill"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-tag"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-eyebrow"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-kicker"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  .ui-badge,
-  .filter-pill,
-  .spec-pill
-) {
-  text-transform: none !important;
-  letter-spacing: normal !important;
-  font-weight: var(--font-weight-semibold) !important;
-  font-variant-numeric: tabular-nums !important;
-}
-
-/* ── High-contrast guard for the app-wide token overrides ─────────────────
-   ui-styles/index.css loads after themes.css, so a `[data-ui-style]` token
-   block would otherwise clobber the high-contrast theme's shadow removal.
-   This compound (0,2,0) outranks both the theme block and the style block. */
-[data-theme="highcontrast"][data-ui-style="materialyou"] {
-  --elevation-1: 0 0 transparent;
-  --elevation-2: 0 0 transparent;
-  --elevation-3: 0 0 transparent;
-  --elevation-4: 0 0 transparent;
-  --elevation-5: 0 0 transparent;
-  --shadow-xs: 0 0 transparent;
-  --shadow-sm: 0 0 transparent;
-  --shadow-md: 0 0 transparent;
-  --shadow-lg: 0 0 transparent;
-  --shadow-xl: 0 0 transparent;
-  --color-accent-glow: transparent;
-}
-
-/* Reduced motion: per-element transition shorthands (with !important) outrank
-   the universal 0.01ms reset above, so zero the motion tokens they read from. */
-@media (prefers-reduced-motion: reduce) {
-  [data-ui-style="materialyou"] {
-    --duration-instant: 0.01ms;
-    --duration-fast: 0.01ms;
-    --duration-normal: 0.01ms;
-    --duration-slow: 0.01ms;
-    --duration-slower: 0.01ms;
-  }
-}
-
-/* =============================================================================
-   Wave 2 — Expressive dial: pills, springs, tonal containers
-   ─────────────────────────────────────────────────────────────────────────────
-   Turns the screw the base layer only hints at: every interactive atom becomes
-   a pill, every container a generous tile, and every transform rides a spring.
-   Colour tokens untouched — the identity here is geometry + kinetics. Matches
-   the "Expressive tonal containers, shape-morphing tiles, springy M3 motion"
-   promise on the settings card.
-   ============================================================================= */
-
-[data-ui-style="materialyou"] {
-  /* M3 emphasized easing everywhere; --ease-spring is reserved for transforms. */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
-  --transition-instant: var(--duration-instant) var(--ease-standard);
-  --transition-fast: var(--duration-fast) var(--ease-standard);
-  --transition-normal: var(--duration-normal) var(--ease-standard);
-  --transition-slow: var(--duration-slow) var(--ease-standard);
-  /* Tonal, diffuse depth — M3 elevation never reads as a hard drop shadow. */
-  --shadow-xs: 0 1px 2px color-mix(in srgb, var(--color-scrim) 18%, transparent);
-  --shadow-sm: 0 2px 4px color-mix(in srgb, var(--color-scrim) 16%, transparent);
-  --shadow-md: 0 4px 12px color-mix(in srgb, var(--color-scrim) 16%, transparent);
-  --shadow-lg: 0 12px 30px color-mix(in srgb, var(--color-scrim) 18%, transparent);
-  --shadow-xl: 0 20px 50px color-mix(in srgb, var(--color-scrim) 22%, transparent);
-}
-
-/* Buttons: the pill IS the control. Hover swells (spring), press squeezes. */
-[data-ui-style="materialyou"] .ui-btn {
   border-radius: var(--radius-full) !important;
-  transition: background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-normal) var(--ease-standard),
-    transform var(--duration-normal) var(--ease-spring) !important;
-}
-[data-ui-style="materialyou"] .ui-btn--sm,
-[data-ui-style="materialyou"] .ui-btn--lg { border-radius: var(--radius-full) !important; }
-[data-ui-style="materialyou"] .ui-btn:hover:not(:disabled) { transform: scale(1.02) !important; }
-[data-ui-style="materialyou"] .ui-btn:active:not(:disabled) {
-  transform: scale(0.95) !important;
-  transition-duration: var(--duration-fast) !important;
-}
-/* Secondary becomes a tonal container: accent-tinted fill, no border, no lip. */
-[data-ui-style="materialyou"] .ui-btn--secondary {
-  background: color-mix(in srgb, var(--color-accent) 13%, var(--color-surface)) !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-[data-ui-style="materialyou"] .ui-btn--secondary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 20%, var(--color-surface)) !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-[data-ui-style="materialyou"] .ui-btn--secondary:active:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 26%, var(--color-surface)) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+  color: var(--my-tone-on) !important;
+  font-weight: var(--font-weight-semibold) !important;
 }
 
-/* Top nav: a floating pill rail — no tray, no border, just capsules on a field. */
 [data-ui-style="materialyou"] .topnav-tabs {
-  background: transparent !important;
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-surface-raised) 60%, transparent) !important;
+  border: none !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 10%, transparent) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-tab {
+  border-radius: var(--radius-full) !important;
+  color: var(--color-text-secondary) !important;
+  font-weight: var(--font-weight-medium) !important;
+  transition: background var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-tab:not(.active):hover {
+  background: var(--my-tone-2) !important;
+  color: var(--color-text-primary) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-tab.active {
+  background: var(--my-tone-3) !important;
+  color: var(--my-tone-on) !important;
+  font-weight: var(--font-weight-bold) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+[data-ui-style="materialyou"] .topnav-btn--cmd {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+  color: var(--my-tone-on) !important;
+  transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-btn--cmd:hover {
+  background: var(--my-tone-3) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-btn--cmd:active {
+  transform: scale(0.94) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-btn--cmd:focus-visible {
+  outline: none !important;
+  box-shadow: var(--ring-accent-soft) !important;
+}
+
+[data-ui-style="materialyou"] .topnav-now-playing-chip {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-2) !important;
   border: none !important;
   box-shadow: none !important;
 }
-[data-ui-style="materialyou"] .topnav-tab {
-  border-radius: var(--radius-full) !important;
-  border: 1px solid transparent !important;
-}
-[data-ui-style="materialyou"] .topnav-tab:not(.active):hover {
-  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent) !important;
-  border-color: transparent !important;
+
+/* ── Sidebar: a tonal panel; the selected game is a filled tonal container ── */
+[data-ui-style="materialyou"] .sidebar {
+  background: var(--my-tone-1) !important;
+  border-right: none !important;
+  box-shadow: none !important;
 }
 
-/* Sidebar rows shape-morph: rectangle at rest, stadium when selected. */
+[data-ui-style="materialyou"][data-sidebar-position="right"] .sidebar {
+  border-left: none !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-search {
+  border-radius: var(--radius-full) !important;
+  background: var(--color-surface-raised) !important;
+  border: none !important;
+  box-shadow: var(--my-soft) !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-search:focus-within {
+  box-shadow: var(--ring-accent-soft), var(--my-soft) !important;
+}
+
 [data-ui-style="materialyou"] .sidebar-game-item {
-  border-radius: var(--radius-md) !important;
-  transition: background-color var(--duration-normal) var(--ease-standard),
-    box-shadow var(--duration-normal) var(--ease-standard),
-    border-radius var(--duration-slow) var(--ease-spring) !important;
-}
-[data-ui-style="materialyou"] .sidebar-game-item:hover:not(.active) {
   border-radius: var(--radius-lg) !important;
+  transition: background var(--duration-normal) var(--ease-standard) !important;
 }
+
+[data-ui-style="materialyou"] .sidebar-game-item:hover:not(.active) {
+  background: var(--my-tone-2) !important;
+}
+
 [data-ui-style="materialyou"] .sidebar-game-item.active,
-[data-ui-style="materialyou"] .sidebar-game-item.active:hover,
-[data-ui-style="materialyou"] .sidebar-game-item.bulk-selected,
-[data-ui-style="materialyou"] .sidebar-game-item.bulk-selected:hover {
+[data-ui-style="materialyou"] .sidebar-game-item.bulk-selected {
+  background: var(--my-tone-3) !important;
+  box-shadow: none !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-game-item::after {
+  border-radius: var(--radius-full) !important;
+  background: transparent !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-game-item.active::after {
+  background: var(--my-tone-on) !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-game-icon {
+  border: none !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: var(--my-soft) !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-section-header {
+  color: var(--my-tone-on) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  letter-spacing: 0.02em !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-filter-btn {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+  color: var(--my-tone-on) !important;
+}
+
+[data-ui-style="materialyou"] .sidebar-filter-btn.active {
+  background: var(--color-accent) !important;
+  color: var(--color-accent-contrast) !important;
+}
+
+/* ── Buttons: primary is a filled pill, secondary a tonal pill, ghost text ── */
+[data-ui-style="materialyou"] .ui-btn {
+  border-radius: var(--radius-full) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  letter-spacing: 0.01em !important;
+  transition: background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--sm,
+[data-ui-style="materialyou"] .ui-btn--lg {
   border-radius: var(--radius-full) !important;
 }
 
-/* Containers: generous radii and a slow springy hover lift. */
-[data-ui-style="materialyou"] .ui-card,
-[data-ui-style="materialyou"] .kpi-tile,
-[data-ui-style="materialyou"] .lib-hero,
-[data-ui-style="materialyou"] .settings-section {
+[data-ui-style="materialyou"] .ui-btn--primary {
+  background: var(--color-accent) !important;
+  color: var(--color-accent-contrast) !important;
+  border: none !important;
+  box-shadow: var(--my-soft) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--primary:hover:not(:disabled) {
+  box-shadow: var(--my-lift) !important;
+  transform: translateY(-1px) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--primary:active:not(:disabled) {
+  transform: scale(0.97) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--secondary {
+  background: var(--my-tone-2) !important;
+  color: var(--my-tone-on) !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--secondary:hover:not(:disabled) {
+  background: var(--my-tone-3) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--ghost {
+  background: transparent !important;
+  color: var(--my-tone-on) !important;
+  border: none !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--ghost:hover:not(:disabled) {
+  background: var(--my-tone-1) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn--danger {
+  border: none !important;
+  border-radius: var(--radius-full) !important;
+}
+
+[data-ui-style="materialyou"] .ui-btn:focus-visible {
+  outline: none !important;
+  box-shadow: var(--ring-accent-soft) !important;
+}
+
+/* ── Library cards: big tonal tiles, the play action is a round FAB ── */
+[data-ui-style="materialyou"] .lib-card:not(.lib-card--list) {
+  border-radius: var(--radius-xl) !important;
+  background: var(--my-tone-1) !important;
+  border: none !important;
+  box-shadow: var(--my-soft) !important;
+  overflow: hidden;
+  transition: transform var(--my-spring), box-shadow var(--duration-normal) var(--ease-standard) !important;
+}
+
+[data-ui-style="materialyou"] .lib-card:not(.lib-card--list):hover {
+  box-shadow: var(--my-lift) !important;
+  transform: translateY(-3px) !important;
+}
+
+[data-ui-style="materialyou"] .lib-card.running {
+  box-shadow: inset 0 0 0 2px var(--color-accent), var(--my-soft) !important;
+}
+
+[data-ui-style="materialyou"] .lib-card-cover {
+  border-radius: var(--radius-xl) var(--radius-xl) var(--radius-lg) var(--radius-lg) !important;
+}
+
+[data-ui-style="materialyou"] .lib-card-fab {
+  border-radius: var(--radius-full) !important;
+  background: var(--color-accent) !important;
+  color: var(--color-accent-contrast) !important;
+  box-shadow: var(--my-lift) !important;
+  border: none !important;
+}
+
+[data-ui-style="materialyou"] .lib-card-list-play-btn {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-2) !important;
+  color: var(--my-tone-on) !important;
+  border: none !important;
+}
+
+[data-ui-style="materialyou"] .lib-hero {
   border-radius: var(--radius-2xl) !important;
+  box-shadow: var(--my-lift) !important;
 }
-[data-ui-style="materialyou"] .ui-card {
-  transition: border-color var(--duration-normal) var(--ease-standard),
-    box-shadow var(--duration-slow) var(--ease-spring),
-    transform var(--duration-slow) var(--ease-spring),
-    background-color var(--duration-normal) var(--ease-standard) !important;
+
+[data-ui-style="materialyou"] .store-game-card:not(.store-game-card-list) {
+  border-radius: var(--radius-xl) !important;
+  background: var(--my-tone-1) !important;
+  border: none !important;
+  box-shadow: var(--my-soft) !important;
 }
-[data-ui-style="materialyou"] .ui-card:hover {
-  transform: translateY(-2px) !important;
-  box-shadow: 0 14px 36px color-mix(in srgb, var(--color-scrim) 20%, transparent) !important;
+
+/* ── Badges and settings controls: tonal, borderless, pill-shaped ── */
+[data-ui-style="materialyou"] .ui-badge {
+  border-radius: var(--radius-full) !important;
+  border: none !important;
+  font-weight: var(--font-weight-semibold) !important;
 }
-/* Voice: friendly semibold, no tracking games — M3 talks plain. */
-[data-ui-style="materialyou"] .sidebar-section-header {
-  font-weight: var(--font-weight-bold) !important;
-  letter-spacing: normal !important;
+
+[data-ui-style="materialyou"] .ui-badge--default {
+  background: var(--my-tone-2) !important;
+  color: var(--my-tone-on) !important;
+}
+
+[data-ui-style="materialyou"] .settings-select {
+  border-radius: var(--radius-md) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+  color: var(--color-text-primary) !important;
+}
+
+[data-ui-style="materialyou"] .settings-checkbox-label input[type="checkbox"] {
+  border-radius: var(--radius-sm) !important;
+  accent-color: var(--color-accent);
+}
+
+[data-ui-style="materialyou"] .context-menu-item {
+  border-radius: var(--radius-full) !important;
+}
+
+[data-ui-style="materialyou"] .ui-tooltip {
+  border-radius: var(--radius-md) !important;
+  border: none !important;
+  background: var(--color-surface-raised) !important;
+  box-shadow: var(--my-lift) !important;
+}
+
+/* ── Scrollbars: thin tonal thumbs ── */
+[data-ui-style="materialyou"] ::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-3) !important;
+}
+
+[data-ui-style="materialyou"] ::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+/* ── Motion & contrast guards ── */
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-style="materialyou"] .lib-card:not(.lib-card--list):hover {
+    transform: none !important;
+  }
+}
+
+[data-theme="highcontrast"][data-ui-style="materialyou"] .lib-card:not(.lib-card--list),
+[data-theme="highcontrast"][data-ui-style="materialyou"] .topnav-tab.active,
+[data-theme="highcontrast"][data-ui-style="materialyou"] .ui-btn--secondary {
+  border: 1px solid var(--color-border-light) !important;
+}
+
+[data-theme="highcontrast"][data-ui-style="materialyou"] :focus-visible {
+  outline: 2px solid var(--color-focus-ring) !important;
+  outline-offset: 2px;
 }
