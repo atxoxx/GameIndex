@@ -31,8 +31,6 @@ export default function LauncherTab() {
     disableElevationPrompts,
     setDisableElevationPrompts,
     isWindowsHost,
-    autoStartEnabled,
-    setAutoStartEnabled,
     landingPage,
     setLandingPage,
     ready,
@@ -79,34 +77,6 @@ export default function LauncherTab() {
               <option value="news">{t("nav.news")}</option>
               <option value="community">{t("nav.community")}</option>
             </select>
-          }
-        />
-
-        <SettingsRow
-          id="setting-autostart"
-          title={t("settings.launcher.autostartTitle")}
-          desc={t("settings.launcher.autostartDesc")}
-          disabledHint={loadingHint}
-          control={
-            <SettingsSwitch
-              label={t("settings.launcher.autostartTitle")}
-              checked={autoStartEnabled}
-              disabled={!ready}
-              onChange={(v) => {
-                showToast(
-                  v
-                    ? t("settings.launcher.enablingAutoLaunch")
-                    : t("settings.launcher.disablingAutoLaunch"),
-                  "info",
-                );
-                setAutoStartEnabled(v).catch((err) => {
-                  showToast(
-                    t("settings.launcher.autostartFailed", { error: err }),
-                    "error",
-                  );
-                });
-              }}
-            />
           }
         />
       </SettingsSection>

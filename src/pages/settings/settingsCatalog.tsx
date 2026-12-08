@@ -141,7 +141,7 @@ export function buildSettingsCatalog(
       labelKey: "settings.nav.general",
       descKey: "settings.general.desc",
       keywords:
-        "language locale interface display update controller gamepad linux proton steam deck wine setup wizard",
+        "language locale interface display update controller gamepad linux proton steam deck wine setup wizard startup autostart boot login sign in",
       icon: <GlobeIcon />,
       sections: [
         {
@@ -151,6 +151,15 @@ export function buildSettingsCatalog(
             "language locale interface display english deutsch francais espanol russian chinese",
           settings: [
             { id: "setting-language", labelKey: "settings.language" },
+          ],
+        },
+        {
+          id: "general-startup",
+          labelKey: "settings.launcher.groupStartup",
+          keywords:
+            "startup start boot login sign in autostart auto-start launch at login windows registry macos login item linux desktop",
+          settings: [
+            { id: "setting-autostart", labelKey: "settings.launcher.autostartTitle" },
           ],
         },
         {
@@ -555,7 +564,6 @@ export function buildSettingsCatalog(
           keywords: "landing page boot start home page autostart sign in",
           settings: [
             { id: "setting-landing-page", labelKey: "settings.launcher.landingTitle" },
-            { id: "setting-autostart", labelKey: "settings.launcher.autostartTitle" },
           ],
         },
         {

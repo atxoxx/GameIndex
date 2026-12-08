@@ -14,7 +14,7 @@ import { FlagIcon, Button, ChangelogModal } from "../../components/ui";
 import SettingsSection from "./SettingsSection";
 import SettingsRow from "./SettingsRow";
 import SettingsSwitch from "./SettingsSwitch";
-import { CompatibilityIcon, GamepadIcon, GlobeIcon, RefreshIcon } from "./settingsIcons";
+import { CompatibilityIcon, GamepadIcon, GlobeIcon, RefreshIcon, RocketIcon } from "./settingsIcons";
 
 /**
  * GeneralTab — app-wide preferences. Hosts the display
@@ -46,6 +46,9 @@ export default function GeneralTab() {
     isLinuxHost,
     linuxSupportLevel,
     setLinuxSupportLevel,
+    autoStartEnabled,
+    setAutoStartEnabled,
+    ready,
   } = useSettings();
 
   // Custom-language-picker state. The native <select> was replaced with
@@ -294,6 +297,41 @@ export default function GeneralTab() {
                 </div>
               )}
             </div>
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection
+        id="general-startup"
+        icon={<RocketIcon />}
+        title={t("settings.launcher.groupStartup")}
+        desc={t("settingsPage.bootBehaviour")}
+      >
+        <SettingsRow
+          id="setting-autostart"
+          title={t("settings.launcher.autostartTitle")}
+          desc={t("settings.launcher.autostartDesc")}
+          disabledHint={ready ? undefined : t("common.loading")}
+          control={
+            <SettingsSwitch
+              label={t("settings.launcher.autostartTitle")}
+              checked={autoStartEnabled}
+              disabled={!ready}
+              onChange={(v) => {
+                showToast(
+                  v
+                    ? t("settings.launcher.enablingAutoLaunch")
+                    : t("settings.launcher.disablingAutoLaunch"),
+                  "info",
+                );
+                setAutoStartEnabled(v).catch((err) => {
+                  showToast(
+                    t("settings.launcher.autostartFailed", { error: String(err) }),
+                    "error",
+                  );
+                });
+              }}
+            />
           }
         />
       </SettingsSection>
