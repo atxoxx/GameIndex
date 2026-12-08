@@ -21,6 +21,7 @@ export default function BigScreenStoreGameCard({
     game,
     isHovered: hovered,
     isFocused: focused,
+    fullResolution: true,
   });
 
   const isActive = hovered || focused;

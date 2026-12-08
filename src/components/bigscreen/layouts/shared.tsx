@@ -88,6 +88,7 @@ export function GameTile({
       game,
       isHovered: hovered,
       isFocused: focused,
+      fullResolution: true,
     });
 
   const isActive = hovered || focused;

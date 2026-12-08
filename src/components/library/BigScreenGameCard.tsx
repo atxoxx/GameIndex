@@ -52,6 +52,7 @@ export default function BigScreenGameCard({
     game,
     isHovered: hovered,
     isFocused: focused,
+    fullResolution: true,
   });
 
   const isActive = hovered || focused;
