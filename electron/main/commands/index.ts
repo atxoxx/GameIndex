@@ -50,6 +50,7 @@ import { registerWebGameCommands } from "./webgames";
 import { registerPortCommands } from "./ports";
 import { registerVrModCommands } from "./vrMods";
 import { registerUpdaterCommands } from "./updater";
+import { registerSpeedrunCommands } from "./speedrun";
 
 export function registerCommandHandlers(): void {
   registerCommands(settingsCommands, { override: true });
@@ -89,6 +90,7 @@ export function registerCommandHandlers(): void {
   registerPortCommands();
   registerVrModCommands();
   registerUpdaterCommands();
+  registerSpeedrunCommands();
   registerStubCommands();
 }
 

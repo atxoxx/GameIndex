@@ -332,12 +332,18 @@ fallback, so protect the app data directory there.
 
 `electron/main/features/<area>/` holds the real implementations behind the thin
 command registrars in `commands/<area>.ts`: `launch`, `stores`, `metadata`,
-`downloads`, `savesEngine`, `backup`, `capture`, `compatibility`, `achievements`,
-`friends`, `mods`, `emulators`, `plugins`, `ports`, `webgames`, `vrMods`,
-`telemetry`, `hardware`, `extras`, `discord`, `updater`, `diagnostics`.
+`speedrun`, `downloads`, `savesEngine`, `backup`, `capture`, `compatibility`,
+`achievements`, `friends`, `mods`, `emulators`, `plugins`, `ports`, `webgames`,
+`vrMods`, `telemetry`, `hardware`, `extras`, `discord`, `updater`, `diagnostics`.
 `electron/main/lib/` has shared HTTP with cookie jars (`http.ts`), build-time
 and `.env` secrets (`secrets.ts`), path helpers (`paths.ts`), autostart,
 asset URLs, KWin integration and memory purge helpers.
+
+- `features/speedrun/` uses the keyless public speedrun.com API. Requests are
+  paced at ~650 ms (100/min limit) and results live in the metadata cache's
+  `speedrun` namespace: auto-match 7 days, game bundle 24 hours, records and
+  history 6 hours, personal bests/search 1 hour. A manual `Game.speedrunGameId`
+  always wins over automatic title/year matching.
 
 ### Build and packaging
 
@@ -371,6 +377,13 @@ in CI. `scripts/check-electron-artifacts.mjs` validates packaged output.
   `--accent*`. Never hardcode hex/rgb.
 - **Components:** one component per file under `src/components/<area>/`,
   co-located styles under `src/styles/`, prefer classes over CSS modules.
+- **Layout Studio widgets:** a detail-rail card is registered in
+  `src/context/interfaceLayout.ts` (`PageWidgetKey`, `PAGE_WIDGET_KEYS`,
+  `WIDGET_CLASS` `ui-item-<key>`, `WIDGET_LABEL_KEY`, the page's `items` order),
+  plus `WIDGET_ICON` in `layoutStudio/widgetIcons.ts` and its rail group in
+  `components/game/detailRailGroups.ts`. Saved layouts gain a newly added key
+  through `NEW_PAGE_WIDGET_ANCHORS`; `gameSpeedrun` is a `PageWidgetKey` and the
+  matching `speedrun` is a `DetailSectionKey`, anchored after `gameTimeToBeat`.
 - **Icons:** `lucide-react`, imported selectively.
 - **Tests:** add a happy-path and an error-path test for new behavior.
 - **Do not commit** `.env` files, API keys, personal screenshots or local

@@ -62,6 +62,7 @@ export type PageWidgetKey =
   | "gameSteamFeatures"
   | "gameRatings"
   | "gameTimeToBeat"
+  | "gameSpeedrun"
   | "gameSpecsCard"
   | "gameProtonDb"
   | "gameCrackwatch"
@@ -189,6 +190,7 @@ export const PAGE_WIDGET_KEYS: PageWidgetKey[] = [
   "gameSteamFeatures",
   "gameRatings",
   "gameTimeToBeat",
+  "gameSpeedrun",
   "gameSpecsCard",
   "gameProtonDb",
   "gameCrackwatch",
@@ -318,6 +320,7 @@ export const WIDGET_CLASS: Record<PageWidgetKey, string> = {
   gameSteamFeatures: "ui-item-gameSteamFeatures",
   gameRatings: "ui-item-gameRatings",
   gameTimeToBeat: "ui-item-gameTimeToBeat",
+  gameSpeedrun: "ui-item-gameSpeedrun",
   gameSpecsCard: "ui-item-gameSpecsCard",
   gameProtonDb: "ui-item-gameProtonDb",
   gameCrackwatch: "ui-item-gameCrackwatch",
@@ -447,6 +450,7 @@ export const WIDGET_LABEL_KEY: Record<PageWidgetKey, string> = {
   gameSteamFeatures: "settings.interface.widgetGameSteamFeatures",
   gameRatings: "settings.interface.widgetGameRatings",
   gameTimeToBeat: "settings.interface.widgetGameTimeToBeat",
+  gameSpeedrun: "settings.interface.widgetGameSpeedrun",
   gameSpecsCard: "settings.interface.widgetGameSpecsCard",
   gameProtonDb: "settings.interface.widgetGameProtonDb",
   gameCrackwatch: "settings.interface.widgetGameCrackwatch",
@@ -625,6 +629,7 @@ export const INTERFACE_PAGES: InterfacePageDef[] = [
       "gameSaveBackup",
       "gameRatings",
       "gameTimeToBeat",
+      "gameSpeedrun",
       "gameValue",
       "gameDlcCard",
       "gameSteamFeatures",
@@ -880,7 +885,7 @@ const RETIRED_PAGE_WIDGET_EXPANSION: Partial<
 const NEW_PAGE_WIDGET_ANCHORS: Partial<
   Record<InterfacePageKey, Record<string, PageWidgetKey>>
 > = {
-  game: { gameValue: "gameDlcCard", gameSaveBackup: "gamePulse" },
+  game: { gameValue: "gameDlcCard", gameSaveBackup: "gamePulse", gameSpeedrun: "gameTimeToBeat" },
   // The store's filter trigger lives inside the sticky command bar, so a saved
   // layout that predates the key should gain it there, not at the tail.
   store: { filters: "storeToolbar" },

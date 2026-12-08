@@ -95,6 +95,7 @@ export const WIDGET_ICON: Record<PageWidgetKey, LucideIcon> = {
   gameSteamFeatures: Gamepad2,
   gameRatings: Star,
   gameTimeToBeat: Clock,
+  gameSpeedrun: Trophy,
   gameSpecsCard: List,
   gameProtonDb: ShieldCheck,
   gameCrackwatch: ShieldCheck,

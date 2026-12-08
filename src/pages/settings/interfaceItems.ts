@@ -151,6 +151,7 @@ export function buildDetailSectionItems(
     "systemRequirements",
     "gameRelations",
     "timeToBeat",
+    "speedrun",
   ];
   const trailing: DetailSectionKey[] = [
     "releases",

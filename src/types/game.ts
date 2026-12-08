@@ -265,6 +265,10 @@ export interface Game {
    *  GameContext.enrichGameMetadata after an IGDB enrichment and copied
    *  by GameContext.addStoreGame. */
   igdbId?: number;
+  /** speedrun.com game id (e.g. `o1y9j9v6`) for the game-detail Speedrun
+   *  card. Set by the user's manual link to override automatic title/year
+   *  matching; `null`/absent means "auto-match". Persisted via `extra_json`. */
+  speedrunGameId?: string | null;
   /**
    * Virtual-reality flag. Persisted (games v14 `is_vr` column) and set
    * by metadata sync (Steam VR categories/tags, IGDB VR platforms, or a

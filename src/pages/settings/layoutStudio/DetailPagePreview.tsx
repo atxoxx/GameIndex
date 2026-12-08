@@ -127,6 +127,7 @@ const GAME_SIDE_WIDGETS: PageWidgetKey[] = [
   "gameSaveBackup",
   "gameRatings",
   "gameTimeToBeat",
+  "gameSpeedrun",
   "gameValue",
   "gameDlcCard",
   "gameSteamFeatures",
@@ -156,6 +157,7 @@ const GAME_HIDDEN_NOTE_SECTIONS: DetailSectionKey[] = [
   "systemRequirements",
   "gameRelations",
   "timeToBeat",
+  "speedrun",
   "protonDb",
   "releases",
   "reviews",
@@ -508,6 +510,28 @@ function TimeToBeatBody() {
   );
 }
 
+/** Speedrun: split tiles over a run-progress track and its footer summary. */
+function SpeedrunBody() {
+  return (
+    <span className="studio-detail-mini-body">
+      <span className="studio-detail-kpi-tiles">
+        {[0, 1, 2].map((i) => (
+          <MiniTile key={i} />
+        ))}
+      </span>
+      <span className="studio-detail-row studio-detail-row--flush">
+        <Line w={28} />
+        <Line w={12} />
+      </span>
+      <Track value={42} />
+      <span className="studio-detail-row studio-detail-row--flush">
+        <Line w={24} />
+        <Line w={20} />
+      </span>
+    </span>
+  );
+}
+
 /** Specs card: pill groups for modes / themes / perspectives. */
 function SpecsBody() {
   return (
@@ -641,6 +665,8 @@ function WidgetBody({ widget, scope }: { widget: PageWidgetKey; scope: DetailTab
       return <RatingsBody />;
     case "gameTimeToBeat":
       return <TimeToBeatBody />;
+    case "gameSpeedrun":
+      return <SpeedrunBody />;
     case "gameSpecsCard":
       return <SpecsBody />;
     case "gameProtonDb":

@@ -54,6 +54,7 @@ import InfoKpiCard from "../components/game/InfoKpiCard";
 import RatingsKpiCard from "../components/game/RatingsKpiCard";
 import SpecsCard from "../components/game/SpecsCard";
 import TimeToBeatCard from "../components/game/TimeToBeatCard";
+import SpeedrunCard from "../components/game/speedrun/SpeedrunCard";
 import ReleasesCard from "../components/game/ReleasesCard";
 import LanguagesSection from "../components/game/LanguagesSection";
 import AboutSection from "../components/game/AboutSection";
@@ -760,6 +761,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               "systemRequirements",
               "gameRelations",
               "timeToBeat",
+              "speedrun",
               "protonDb",
               "releases",
               "reviews",
@@ -933,6 +935,12 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                         game={game}
                         onRefresh={() => fetchGameHltb(game.id, game.name)}
                       />
+                    ) : null;
+                  case "gameSpeedrun":
+                    return detailSectionVisible.speedrun ? (
+                      <DeferredMount rootMargin="200px" idleTimeout={null}>
+                        <SpeedrunCard game={game} />
+                      </DeferredMount>
                     ) : null;
                   case "gameProtonDb":
                     return showDeckVerified && detailSectionVisible.protonDb ? (

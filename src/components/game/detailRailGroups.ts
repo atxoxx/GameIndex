@@ -71,6 +71,7 @@ export const GAME_RAIL_GROUPS: DetailRailGroupDef[] = [
     widgets: [
       "gameRatings",
       "gameTimeToBeat",
+      "gameSpeedrun",
       "gameValue",
       "gameDlcCard",
       "gameSteamFeatures",

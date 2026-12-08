@@ -243,6 +243,7 @@ export type DetailSectionKey =
   | "systemRequirements"
   | "gameRelations"
   | "timeToBeat"
+  | "speedrun"
   | "protonDb"
   | "releases"
   | "reviews"
@@ -847,6 +848,7 @@ const DEFAULT_DETAIL_SECTION_VISIBILITY: DetailSectionVisibility = {
   systemRequirements: true,
   gameRelations: true,
   timeToBeat: true,
+  speedrun: true,
   protonDb: true,
   releases: true,
   reviews: true,

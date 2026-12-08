@@ -6,8 +6,11 @@ interface DeferredMountProps {
   children: ReactNode;
   /** Start mounting shortly before the card enters the viewport. */
   rootMargin?: string;
-  /** Upper bound before idle work is allowed to mount the card. */
-  idleTimeout?: number;
+  /**
+   * Upper bound before idle work is allowed to mount the card. `null` skips the
+   * idle fallback entirely, so the card mounts only when it nears the viewport.
+   */
+  idleTimeout?: number | null;
 }
 
 interface MountJob {
@@ -61,6 +64,8 @@ function cancelMount(job: MountJob): void {
 
 /**
  * Mount a secondary detail card at the first of: near-viewport or idle.
+ * Passing `idleTimeout={null}` removes the idle fallback and mounts only when
+ * the anchor nears the viewport.
  *
  * The anchor is absolutely positioned and takes no space in the rail. Once
  * mounted, children stay mounted for the lifetime of this wrapper, so a fast
@@ -104,7 +109,7 @@ export default function DeferredMount({
   });
 
   useEffect(() => {
-    if (mounted) return;
+    if (mounted || idleTimeout == null) return;
     return deferToIdle(mount, idleTimeout);
   }, [idleTimeout, mount, mounted]);
 
