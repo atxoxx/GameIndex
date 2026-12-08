@@ -1442,7 +1442,7 @@ async function runScreenshot(gameTitle?: string | null): Promise<ScreenshotResul
   }
 }
 
-export function recentScreenshots(gameTitle?: string | null): string[] {
+export function recentScreenshots(gameTitle?: string | null): Promise<string[]> {
   return listRecentScreenshots(getOverlaySettings(), currentGameTitle(gameTitle));
 }
 

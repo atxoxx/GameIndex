@@ -12,6 +12,7 @@
  */
 import { app, clipboard, desktopCapturer, screen, shell } from "electron";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import type { OverlaySettings } from "./overlaySettings";
 
@@ -58,26 +59,28 @@ function isImageFile(filePath: string): boolean {
 }
 
 /** Newest-first image listing for one game folder. */
-export function listRecentScreenshots(
+export async function listRecentScreenshots(
   settings: OverlaySettings,
   title: string,
-): string[] {
+): Promise<string[]> {
   const dir = captureDir(settings, title);
   let entries: Array<{ filePath: string; mtime: number }> = [];
   try {
-    entries = fs
-      .readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && isImageFile(entry.name))
-      .map((entry) => {
-        const filePath = path.join(dir, entry.name);
-        let mtime = 0;
-        try {
-          mtime = fs.statSync(filePath).mtimeMs;
-        } catch {
-          /* vanished between readdir and stat */
-        }
-        return { filePath, mtime };
-      });
+    const dirents = await fsp.readdir(dir, { withFileTypes: true });
+    entries = await Promise.all(
+      dirents
+        .filter((entry) => entry.isFile() && isImageFile(entry.name))
+        .map(async (entry) => {
+          const filePath = path.join(dir, entry.name);
+          let mtime = 0;
+          try {
+            mtime = (await fsp.stat(filePath)).mtimeMs;
+          } catch {
+            /* vanished between readdir and stat */
+          }
+          return { filePath, mtime };
+        }),
+    );
   } catch {
     return [];
   }
