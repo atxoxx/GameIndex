@@ -359,3 +359,47 @@
   outline: 2px solid var(--color-focus-ring) !important;
   outline-offset: 2px;
 }
+
+/* ── Game page & store surfaces ─────────────────────────────────────────── */
+[data-ui-style="materialyou"] .game-hero__poster {
+  border-radius: var(--radius-2xl) !important;
+  box-shadow: var(--my-lift) !important;
+}
+[data-ui-style="materialyou"] .game-section {
+  background: var(--my-tone-1) !important;
+  border: none !important;
+  border-radius: var(--radius-xl) !important;
+}
+[data-ui-style="materialyou"] .game-section-title {
+  color: var(--my-tone-on) !important;
+  font-weight: var(--font-weight-semibold) !important;
+}
+[data-ui-style="materialyou"] .game-tab-chip {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+  color: var(--my-tone-on) !important;
+}
+[data-ui-style="materialyou"] .game-tab-search__input {
+  border-radius: var(--radius-full) !important;
+  background: var(--color-surface-raised) !important;
+  border: none !important;
+  box-shadow: var(--my-soft) !important;
+}
+[data-ui-style="materialyou"] .game-tab-select {
+  border-radius: var(--radius-md) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+}
+[data-ui-style="materialyou"] .store-hero-banner {
+  border-radius: var(--radius-2xl) !important;
+  box-shadow: var(--my-lift) !important;
+}
+[data-ui-style="materialyou"] .store-chip {
+  border-radius: var(--radius-full) !important;
+  background: var(--my-tone-2) !important;
+  border: none !important;
+}
+[data-ui-style="materialyou"] .store-hero-banner-cta {
+  border-radius: var(--radius-full) !important;
+}

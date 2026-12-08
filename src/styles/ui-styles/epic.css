@@ -430,3 +430,46 @@
   outline: 2px solid var(--color-focus-ring) !important;
   outline-offset: 2px;
 }
+
+/* ── Game page & store surfaces ─────────────────────────────────────────── */
+[data-ui-style="epic"] .game-hero__poster {
+  border-radius: 0 !important;
+  background-image: var(--cd-brackets) !important;
+  box-shadow: inset 0 0 0 1px var(--color-accent-border), var(--cd-glow) !important;
+}
+[data-ui-style="epic"] .game-section {
+  background-color: color-mix(in srgb, var(--color-bg-secondary) 88%, transparent) !important;
+  background-image: var(--cd-brackets) !important;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent) !important;
+  border-radius: 0 !important;
+}
+[data-ui-style="epic"] .game-section-title {
+  color: var(--color-accent) !important;
+  font-family: var(--font-chrome) !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+}
+[data-ui-style="epic"] .game-tab-chip {
+  border-radius: 0 !important;
+  clip-path: var(--cd-notch-sm);
+  font-family: var(--font-chrome) !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+}
+[data-ui-style="epic"] .game-tab-search__input {
+  border: 1px solid var(--color-accent-border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-family: var(--font-chrome) !important;
+}
+[data-ui-style="epic"] .store-hero-banner {
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent) !important;
+  border-radius: 0 !important;
+  background-image: var(--cd-brackets) !important;
+}
+[data-ui-style="epic"] .store-chip {
+  border: 1px solid var(--color-accent-border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  clip-path: var(--cd-notch-sm);
+}

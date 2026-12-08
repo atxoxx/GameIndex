@@ -447,3 +447,43 @@
   outline: 2px solid var(--color-focus-ring) !important;
   outline-offset: 2px;
 }
+
+/* ── Game page & store surfaces ─────────────────────────────────────────── */
+[data-ui-style="steam"] .game-hero__poster {
+  border-radius: 0 !important;
+  clip-path: var(--steam-chamfer);
+  box-shadow: var(--steam-bevel) !important;
+}
+[data-ui-style="steam"] .game-section {
+  background: var(--color-bg-secondary) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-xs) !important;
+  box-shadow: var(--steam-bevel) !important;
+}
+[data-ui-style="steam"] .game-section-title {
+  color: var(--color-accent) !important;
+  font-family: var(--font-chrome) !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+}
+[data-ui-style="steam"] .game-tab-chip {
+  border-radius: var(--radius-xs) !important;
+  font-family: var(--font-chrome) !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  box-shadow: var(--steam-bevel) !important;
+}
+[data-ui-style="steam"] .game-tab-search__input {
+  border-radius: var(--radius-xs) !important;
+  background: var(--color-scrim) !important;
+  box-shadow: var(--steam-well) !important;
+}
+[data-ui-style="steam"] .store-hero-banner {
+  border-radius: var(--radius-xs) !important;
+  box-shadow: var(--steam-well), var(--steam-bevel) !important;
+}
+[data-ui-style="steam"] .store-chip {
+  border-radius: var(--radius-xs) !important;
+  clip-path: var(--steam-chamfer);
+  box-shadow: var(--steam-bevel) !important;
+}

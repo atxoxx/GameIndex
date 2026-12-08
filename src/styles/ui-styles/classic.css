@@ -737,3 +737,28 @@
     --duration-slower: 0.01ms;
   }
 }
+
+/* ── Game page & store surfaces ─────────────────────────────────────────── */
+[data-ui-style="classic"] .game-hero__poster {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: inset 0 1px 0 var(--color-border-highlight), var(--shadow-md) !important;
+}
+[data-ui-style="classic"] .game-section {
+  border-radius: var(--radius-lg) !important;
+}
+[data-ui-style="classic"] .game-tab-chip {
+  border-radius: var(--radius-full) !important;
+  box-shadow: inset 0 1px 0 var(--color-border-highlight) !important;
+}
+[data-ui-style="classic"] .game-tab-search__input {
+  border-radius: var(--radius-md) !important;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-scrim) 30%, transparent) !important;
+}
+[data-ui-style="classic"] .store-hero-banner {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: inset 0 1px 0 var(--color-border-highlight), var(--shadow-md) !important;
+}
+[data-ui-style="classic"] .store-chip {
+  border-radius: var(--radius-full) !important;
+  box-shadow: inset 0 1px 0 var(--color-border-highlight) !important;
+}

@@ -384,3 +384,40 @@
   outline: 2px solid var(--color-focus-ring) !important;
   outline-offset: 2px;
 }
+
+/* ── Game page & store surfaces ─────────────────────────────────────────── */
+[data-ui-style="modern"] .game-hero__poster {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--fl-layer) !important;
+}
+[data-ui-style="modern"] .game-section {
+  background: var(--fl-acrylic) !important;
+  border: var(--fl-edge) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--fl-layer) !important;
+}
+[data-ui-style="modern"] .game-section-title {
+  font-weight: var(--font-weight-semibold) !important;
+}
+[data-ui-style="modern"] .game-tab-chip {
+  border: var(--fl-edge) !important;
+  border-radius: var(--radius-md) !important;
+  background: transparent !important;
+}
+[data-ui-style="modern"] .game-tab-search__input {
+  border: var(--fl-edge) !important;
+  border-bottom: 2px solid color-mix(in srgb, var(--color-text-primary) 30%, transparent) !important;
+  border-radius: var(--radius-md) !important;
+}
+[data-ui-style="modern"] .game-tab-search__input:focus {
+  border-bottom-color: var(--color-accent) !important;
+}
+[data-ui-style="modern"] .store-hero-banner {
+  border-radius: var(--radius-xl) !important;
+  box-shadow: var(--fl-layer) !important;
+}
+[data-ui-style="modern"] .store-chip {
+  background: var(--fl-acrylic) !important;
+  border: var(--fl-edge) !important;
+  border-radius: var(--radius-md) !important;
+}
