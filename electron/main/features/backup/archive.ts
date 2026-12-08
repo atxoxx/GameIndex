@@ -459,6 +459,7 @@ export function listArchives(dir: string, includeLegacy = true): BackupArchiveSu
 
   const summaries: BackupArchiveSummary[] = [];
   const seenFiles = new Set<string>();
+  const liveManifestKeys = new Set<string>();
   for (const folder of dirs) {
     let entries: fs.Dirent[];
     try {
@@ -474,7 +475,10 @@ export function listArchives(dir: string, includeLegacy = true): BackupArchiveSu
       if (seenFiles.has(fileKey)) continue;
       seenFiles.add(fileKey);
       try {
-        const manifest = readManifest(filePath);
+        const stat = fs.statSync(filePath);
+        liveManifestKeys.add(filePath);
+        const manifest = cachedManifest(filePath, stat);
+        if (!manifest) continue;
         const counts = manifest.counts ?? {};
         const totalRecords = Object.values(counts).reduce(
           (sum, value) => sum + (Number.isFinite(value) ? value : 0),
@@ -483,7 +487,7 @@ export function listArchives(dir: string, includeLegacy = true): BackupArchiveSu
         summaries.push({
           filePath,
           fileName: entry.name,
-          sizeBytes: fs.statSync(filePath).size,
+          sizeBytes: stat.size,
           createdAt: Number(manifest.createdAt ?? 0),
           appVersion: String(manifest.appVersion ?? ""),
           domains: manifest.domains,
@@ -493,12 +497,43 @@ export function listArchives(dir: string, includeLegacy = true): BackupArchiveSu
           counts,
         });
       } catch {
-        // A random zip (or a truncated archive) is simply not listed.
+        // A vanished file between readdir and stat is simply not listed.
       }
     }
   }
+  for (const key of manifestCache.keys()) {
+    if (!liveManifestKeys.has(key)) manifestCache.delete(key);
+  }
   summaries.sort((a, b) => b.createdAt - a.createdAt);
   return summaries;
+}
+
+interface CachedManifest {
+  size: number;
+  mtimeMs: number;
+  manifest: ArchiveManifest | null;
+}
+
+/**
+ * Listing re-opens every archive, and a zip is read whole on the main thread,
+ * so the manifest of each file is kept until its size or mtime changes. Failed
+ * reads (random zips, truncated archives) are remembered the same way.
+ */
+const manifestCache = new Map<string, CachedManifest>();
+
+function cachedManifest(filePath: string, stat: fs.Stats): ArchiveManifest | null {
+  const cached = manifestCache.get(filePath);
+  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+    return cached.manifest;
+  }
+  let manifest: ArchiveManifest | null;
+  try {
+    manifest = readManifest(filePath);
+  } catch {
+    manifest = null;
+  }
+  manifestCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, manifest });
+  return manifest;
 }
 
 export function deleteArchive(filePath: string): boolean {
