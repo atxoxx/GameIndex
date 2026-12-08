@@ -267,6 +267,25 @@ function touchesWatcherMatchFields(updates: Partial<Game>): boolean {
 }
 
 /**
+ * Merge `updates` into the games whose id is in `ids`. Returns `prev` itself
+ * when nothing would change, so a no-op enrichment or a missing id does not
+ * copy the library or wake every subscriber.
+ */
+function mergeGameUpdates(prev: Game[], ids: ReadonlySet<string>, updates: Partial<Game>): Game[] {
+  const entries = Object.entries(updates);
+  let next: Game[] | null = null;
+  for (let i = 0; i < prev.length; i++) {
+    const game = prev[i];
+    if (!ids.has(game.id)) continue;
+    const current = game as unknown as Record<string, unknown>;
+    if (!entries.some(([key, value]) => !Object.is(current[key], value))) continue;
+    next ??= prev.slice();
+    next[i] = { ...game, ...updates };
+  }
+  return next ?? prev;
+}
+
+/**
  * Rebase a full detail response over the row that is current when the request
  * settles. Summary/evicted rows carry `undefined` heavy placeholders; those
  * accept the fetched arrays. A field changed locally while the request was in
@@ -731,9 +750,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // ── Update helper (used by enrich and library mutations) ─────────
   const updateGame = useCallback((id: string, updates: Partial<Game>) => {
-    setGames((prev) =>
-      prev.map((g) => (g.id === id ? { ...g, ...updates } : g))
-    );
+    setGames((prev) => mergeGameUpdates(prev, new Set([id]), updates));
     // Artwork/metadata responses are frequent; only process-matching fields
     // need the O(library) watcher fingerprint/rebuild pass.
     if (touchesWatcherMatchFields(updates)) scheduleWatcherIndexRebuild();
@@ -748,9 +765,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (ids: Iterable<string>, updates: Partial<Game>) => {
       const idSet = new Set(ids);
       if (idSet.size === 0) return;
-      setGames((prev) =>
-        prev.map((g) => (idSet.has(g.id) ? { ...g, ...updates } : g))
-      );
+      setGames((prev) => mergeGameUpdates(prev, idSet, updates));
       if (touchesWatcherMatchFields(updates)) scheduleWatcherIndexRebuild();
     },
     [scheduleWatcherIndexRebuild]
