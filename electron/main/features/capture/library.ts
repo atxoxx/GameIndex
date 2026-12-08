@@ -21,6 +21,7 @@
  */
 import { app, shell } from "electron";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { clipsCodec } from "../../state/db/codecs";
@@ -185,24 +186,26 @@ export function isClipFile(filePath: string): boolean {
 }
 
 /** Newest-first clip files in the configured folder, capped for IPC. */
-export function listClipFiles(): string[] {
+export async function listClipFiles(): Promise<string[]> {
   const dir = clipFolder();
   let entries: Array<{ filePath: string; mtime: number }>;
   try {
-    entries = fs
-      .readdirSync(dir, { withFileTypes: true })
-      // `.recording-*.ts` staging files belong to an in-flight recording.
-      .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && isClipFile(entry.name))
-      .map((entry) => {
-        const filePath = path.join(dir, entry.name);
-        let mtime = 0;
-        try {
-          mtime = fs.statSync(filePath).mtimeMs;
-        } catch {
-          /* vanished between readdir and stat */
-        }
-        return { filePath, mtime };
-      });
+    const dirents = await fsp.readdir(dir, { withFileTypes: true });
+    entries = await Promise.all(
+      dirents
+        // `.recording-*.ts` staging files belong to an in-flight recording.
+        .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && isClipFile(entry.name))
+        .map(async (entry) => {
+          const filePath = path.join(dir, entry.name);
+          let mtime = 0;
+          try {
+            mtime = (await fsp.stat(filePath)).mtimeMs;
+          } catch {
+            /* vanished between readdir and stat */
+          }
+          return { filePath, mtime };
+        }),
+    );
   } catch {
     return [];
   }
