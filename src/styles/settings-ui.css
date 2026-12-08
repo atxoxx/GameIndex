@@ -862,17 +862,25 @@
   width: 100%;
 }
 
-/* Live type specimen for the app-wide font picker. It inherits the active
-   font tokens, so the preview changes at the same time as the interface. */
+/* Live type specimen for the app-wide font picker. The family is set from the
+   selected face, so the specimen shows the choice itself: title, sentence,
+   full alphabet and the three weights the app actually uses. */
 .settings-font-preview {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2xs);
+  gap: var(--space-xs);
   margin-top: var(--space-sm);
   padding: var(--space-md) var(--space-lg);
   border: 1px solid var(--color-border-faint);
   border-radius: var(--radius-md);
   background: var(--color-bg-secondary);
+}
+
+.settings-font-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
 }
 
 .settings-font-preview-label {
@@ -883,9 +891,18 @@
   text-transform: uppercase;
 }
 
+.settings-font-preview-name {
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
 .settings-font-preview-title {
   color: var(--color-text-primary);
-  font-family: var(--font-display);
   font-size: var(--text-xl);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
@@ -897,6 +914,37 @@
   font-size: var(--text-sm);
   line-height: var(--line-height-normal);
   text-wrap: pretty;
+}
+
+.settings-font-preview-alphabet {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+  letter-spacing: var(--tracking-wide);
+  word-break: break-all;
+}
+
+.settings-font-preview-weights {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-lg);
+  padding-top: var(--space-2xs);
+  border-top: 1px solid var(--color-border-faint);
+  color: var(--color-text-primary);
+  font-size: var(--text-2xl);
+  line-height: 1.1;
+}
+
+.settings-font-preview-weight--regular {
+  font-weight: var(--font-weight-normal);
+}
+
+.settings-font-preview-weight--semibold {
+  font-weight: var(--font-weight-semibold);
+}
+
+.settings-font-preview-weight--bold {
+  font-weight: var(--font-weight-bold);
 }
 
 /* Font picker: one dropdown row; the open panel is a searchable list where
