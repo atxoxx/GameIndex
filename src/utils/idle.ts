@@ -32,3 +32,29 @@ export function deferToIdle(task: () => void, timeoutMs = 2000): () => void {
     window.clearTimeout(handle);
   };
 }
+
+/**
+ * Wait through an initial interaction window, then schedule non-critical work
+ * for idle time. `requestIdleCallback`'s timeout is a deadline, not a delay,
+ * so the timer is intentionally separate.
+ */
+export function deferAfterDelayToIdle(
+  task: () => void,
+  delayMs = 2000,
+  idleTimeoutMs = 3000,
+): () => void {
+  if (typeof window === "undefined") {
+    task();
+    return () => {};
+  }
+
+  let cancelIdle = () => {};
+  const timer = window.setTimeout(() => {
+    cancelIdle = deferToIdle(task, idleTimeoutMs);
+  }, Math.max(0, delayMs));
+
+  return () => {
+    window.clearTimeout(timer);
+    cancelIdle();
+  };
+}

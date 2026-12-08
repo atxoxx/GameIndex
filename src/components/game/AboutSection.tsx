@@ -8,6 +8,7 @@ import { UI_LANGUAGES, steamCodeForUi } from "../../i18n/languages";
 import { FlagIcon } from "../ui";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import { getAboutBundle } from "../../utils/aboutBundle";
+import { deferAfterDelayToIdle } from "../../utils/idle";
 
 /**
  * AboutSection
@@ -170,21 +171,32 @@ export default function AboutSection({
 
     const steam = steamAppId ?? game.steamAppId ?? null;
     const name = gameNameOverride ?? game.name ?? null;
+    if (!steam) {
+      setBundle(null);
+      setLoaded(true);
+      return;
+    }
     const myCounter = ++fetchCounter.current;
 
-    getAboutBundle(steam, name)
-      .then((result) => {
-        // Last-write-wins: ignore a stale response from a prior
-        // mount (e.g. user navigated between games quickly).
-        if (myCounter !== fetchCounter.current) return;
-        setBundle(result);
-        setLoaded(true);
-      })
-      .catch(() => {
-        if (myCounter !== fetchCounter.current) return;
-        setBundle(null);
-        setLoaded(true);
-      });
+    const cancelDeferredFetch = deferAfterDelayToIdle(() => {
+      getAboutBundle(steam, name)
+        .then((result) => {
+          // Last-write-wins: ignore a stale response from a prior
+          // mount (e.g. user navigated between games quickly).
+          if (myCounter !== fetchCounter.current) return;
+          setBundle(result);
+          setLoaded(true);
+        })
+        .catch(() => {
+          if (myCounter !== fetchCounter.current) return;
+          setBundle(null);
+          setLoaded(true);
+        });
+    }, 4_000, 4_000);
+    return () => {
+      cancelDeferredFetch();
+      if (fetchCounter.current === myCounter) fetchCounter.current += 1;
+    };
     // `identityKey` already captures `igdbSlug`; the individual
     // props are listed for clarity / lint-narrowing documentation
     // rather than as load-bearing deps.
@@ -361,4 +373,3 @@ function SourceLink({ href, source }: { href: string; source: string }) {
     </a>
   );
 }
-

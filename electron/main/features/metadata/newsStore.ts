@@ -39,7 +39,6 @@ import {
   upsertArticles,
   upsertHistory,
   upsertSaved,
-  vacuumNews,
 } from "../../state/db/news";
 import { createSqliteStore } from "../../state/sqliteStore";
 
@@ -389,10 +388,7 @@ export function previewNewsCacheOlderThan(cutoffMs: number): NewsCachePruneResul
   };
 }
 
-/**
- * Delete old non-bookmarked articles, drop stale feed payloads, keep the warm
- * snapshot in step, and compact the database file.
- */
+/** Delete old non-bookmarked articles and stale feed payloads. */
 export function pruneNewsCacheOlderThan(cutoffMs: number): NewsCachePruneResult {
   const cutoffSec = Math.floor(cutoffMs / 1000);
   const stats = deleteNewsOlderThan(cutoffSec);
@@ -405,13 +401,6 @@ export function pruneNewsCacheOlderThan(cutoffMs: number): NewsCachePruneResult 
       ),
     };
   });
-  if (stats.articles.count > 0 || stats.cache.count > 0) {
-    try {
-      vacuumNews();
-    } catch (error) {
-      console.warn("[news] vacuum after cleanup failed:", error);
-    }
-  }
   return {
     count: stats.articles.count + stats.cache.count,
     bytes: stats.articles.bytes + stats.cache.bytes,

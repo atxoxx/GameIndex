@@ -33,7 +33,6 @@ import {
   getAchievementCachePayload,
   listAchievementCacheRowSizes,
   upsertAchievementCachePayloads,
-  vacuumAchievements,
   type AchievementCacheWrite,
 } from "../../state/db/achievements";
 import { createSqliteStore } from "../../state/sqliteStore";
@@ -437,11 +436,6 @@ export function pruneOrphanedAchievementCache(
     for (const gameId of rows.ids) delete doc.games[gameId];
     return doc;
   });
-  try {
-    vacuumAchievements();
-  } catch (error) {
-    console.warn("[achievements] vacuum after cleanup failed:", error);
-  }
   return { count: rows.ids.length, bytes: rows.bytes };
 }
 

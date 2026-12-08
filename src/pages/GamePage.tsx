@@ -36,6 +36,7 @@ import {
 } from "../utils/preloads";
 import { useSizeUnit } from "../hooks/useSizeUnit";
 import { useSteamAppId } from "../hooks/useSteamAppId";
+import { deferAfterDelayToIdle } from "../utils/idle";
 import { type Game, gameDisplayName } from "../types/game";
 import CrackWatchCard from "../components/CrackWatchCard";
 import ProtonDBCard from "../components/ProtonDBCard";
@@ -211,10 +212,25 @@ function GameDetailLoader({ gameId }: { gameId: string }) {
   const { loadGameDetail } = useGameActions();
 
   useEffect(() => {
-    void loadGameDetail(gameId);
+    return deferAfterDelayToIdle(() => {
+      void loadGameDetail(gameId);
+    }, 4_000, 5_000);
   }, [gameId, loadGameDetail]);
 
   return null;
+}
+
+/**
+ * Detail-page side cards can each start IPC/network work. Keep the hero and
+ * primary facts immediate, but don't let below-the-fold cards join the cold
+ * first-page render just because they are within a large preload margin.
+ */
+function GamePageDeferredMount({ children }: { children: ReactNode }) {
+  return (
+    <DeferredMount rootMargin="96px" idleTimeout={5_000}>
+      {children}
+    </DeferredMount>
+  );
 }
 
 function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?: boolean }) {
@@ -388,9 +404,19 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   // only exception is a game marked no-match whose IGDB id later became
   // known — reaching out by id can un-gate it.
   const enrichmentStartedRef = useRef(false);
+  const enrichmentScheduledRef = useRef(false);
   useEffect(() => {
     if (enrichmentStartedRef.current) return;
+    if (enrichmentScheduledRef.current) return;
     if (!game.name) return;
+    const schedule = (task: () => void) => {
+      enrichmentScheduledRef.current = true;
+      return deferAfterDelayToIdle(() => {
+        enrichmentScheduledRef.current = false;
+        enrichmentStartedRef.current = true;
+        task();
+      }, 6_000, 4_000);
+    };
     // Rows that still carry legacy IGDB time-to-beat data (or none at
     // all) get upgraded to HowLongToBeat stats.
     const needsHltb = !game.timeToBeat?.hltb;
@@ -403,11 +429,15 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       !metadataUrlDisagreesWithName(game);
     if (alreadyEnriched) {
       if (!needsHltb) return;
-      enrichmentStartedRef.current = true;
-      fetchGameHltb(game.id, game.name).catch((err) =>
-        console.error("HLTB refresh failed:", err)
-      );
-      return;
+      const cancel = schedule(() => {
+        fetchGameHltb(game.id, game.name).catch((err) =>
+          console.error("HLTB refresh failed:", err)
+        );
+      });
+      return () => {
+        cancel();
+        enrichmentScheduledRef.current = false;
+      };
     }
 
     const hasDescription = !!game.description;
@@ -428,10 +458,15 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       return;
     }
 
-    enrichmentStartedRef.current = true;
-    enrichGameMetadata(game.id, game.name, game.steamAppId).catch((err) =>
-      console.error("Auto-enrichment failed:", err)
-    );
+    const cancel = schedule(() => {
+      enrichGameMetadata(game.id, game.name, game.steamAppId).catch((err) =>
+        console.error("Auto-enrichment failed:", err)
+      );
+    });
+    return () => {
+      cancel();
+      enrichmentScheduledRef.current = false;
+    };
   }, [
     game.id,
     game.name,
@@ -782,13 +817,13 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
               <PageWidget page="game" widget="gameMedia">
                 <div className="ui-item-gameMedia">
-                  <DeferredMount>
+                  <GamePageDeferredMount>
                     <GameMediaSpotlight
                       game={game}
                       onOpenLightbox={handleOpenScreenshot}
                       steamAppId={heroSteamAppId}
                     />
-                  </DeferredMount>
+                  </GamePageDeferredMount>
                 </div>
               </PageWidget>
 
@@ -802,7 +837,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               <PageWidget page="game" widget="gameRelations">
                 <div className="ui-complete-only ui-item-gameRelations">
                   {detailSectionVisible.gameRelations && (
-                    <DeferredMount>
+                    <GamePageDeferredMount>
                       <GameRelationsCard
                         mode="library"
                         currentGame={game}
@@ -812,7 +847,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                         collectionId={game.collectionId}
                         collectionName={game.collection}
                       />
-                    </DeferredMount>
+                    </GamePageDeferredMount>
                   )}
                 </div>
               </PageWidget>
@@ -821,9 +856,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               {detailSectionVisible.systemRequirements && (
                 <PageWidget page="game" widget="gameSysReq">
                   <div className="ui-item-gameSysReq">
-                    <DeferredMount>
+                    <GamePageDeferredMount>
                       <SystemRequirementsCard steamAppId={game.steamAppId ?? null} />
-                    </DeferredMount>
+                    </GamePageDeferredMount>
                   </div>
                 </PageWidget>
               )}
@@ -843,54 +878,54 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                     ) : null;
                   case "gameSaveBackup":
                     return (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <GameSaveBackupCard
                           gameId={game.id}
                           gameName={gameDisplayName(game)}
                           onManage={() => handleTabChange("saves")}
                         />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     );
                   case "gameInfoKpi":
                     return (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <InfoKpiCard
                           game={game}
                           sizeUnit={sizeUnit}
                           onEditSize={() => setEditTab("details")}
                         />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     );
                   case "gameDlcCard":
                     return detailSectionVisible.dlc && heroSteamAppId ? (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <GameDlcCard
                           game={game}
                           storeAppId={heroSteamAppId}
                           onViewAllDlcs={() => handleTabChange("dlc")}
                         />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     ) : null;
                   case "gameValue":
                     return (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <GameValueCard game={game} onSetCost={openCostEditor} />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     );
                   case "gameSteamFeatures":
                     return detailSectionVisible.steamFeatures ? (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <SteamFeaturesCard
                           steamAppId={game.steamAppId ?? heroSteamAppId}
                           gameName={gameDisplayName(game)}
                         />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     ) : null;
                   case "gameRatings":
                     return (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <RatingsKpiCard game={game} />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     );
                   case "gameTimeToBeat":
                     return detailSectionVisible.timeToBeat ? (
@@ -901,15 +936,15 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                     ) : null;
                   case "gameProtonDb":
                     return showDeckVerified && detailSectionVisible.protonDb ? (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <ProtonDBCard steamAppId={game.steamAppId} />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     ) : null;
                   case "gameCrackwatch":
                     return (
-                      <DeferredMount>
+                      <GamePageDeferredMount>
                         <CrackWatchCard gameName={game.name} appId={game.steamAppId} />
-                      </DeferredMount>
+                      </GamePageDeferredMount>
                     );
                   default:
                     return null;

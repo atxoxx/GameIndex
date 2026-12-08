@@ -212,6 +212,13 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   so a background prefetch failure cannot raise an overlay. `PerfGuard`
   observes Chromium long tasks (no polling, one breadcrumb/hint per minute) and
   never wraps or re-renders the tree.
+- **Game details first open**: keep the hero/about/facts synchronous, but mount
+  secondary cards with the `GamePageDeferredMount` wrapper (`rootMargin` 96px,
+  idle timeout 5s). These cards can each start IPC/network work; do not restore
+  the broad 400px/1.5s `DeferredMount` defaults on this route. The full
+  `get_game_detail` read, page-triggered metadata/HLTB enrichment and Steam
+  About/trailer bundle are also delayed at least 4–6s and then scheduled for
+  idle; the library summary remains enough for the first paint.
 - **Launch splash**: render it inline in the main window whenever that window
   stays visible for the launch (`minimize_on_launch` off). Booting a second
   renderer for the splash on every Play click re-parsed the locale, theme and
@@ -302,11 +309,14 @@ their document-shaped arguments and returns.
   orphans unreferenced for the retention window (`features/cleanup/artworkGrace.ts`
   records first-seen timestamps so a just-removed game keeps its custom art for
   the full window). Settings live in the shared
-  `app-settings` document (`cleanup_retention_days`, `cleanup_auto`,
+   `app-settings` document (`cleanup_retention_days`, `cleanup_auto`,
   `cleanup_last_run`); `features/cleanup/scheduler.ts` runs after boot and
   hourly checks for a 24h-old last run. Settings → Diagnostics exposes the
   preview/confirm UI. Live thumbnail pruning is deliberately excluded because
-  the renderer's boot backfill regenerates every missing derivative.
+  the renderer's boot backfill regenerates every missing derivative. Do not run
+  SQLite `VACUUM` in the automatic sweep: it is synchronous on the main process
+  and can stall app navigation. Compaction is reserved for a user-confirmed
+  manual cleanup.
 - `state/jsonStore.ts` — atomic JSON documents for feature-local caches.
 - `state/legacyJson.ts` — parks legacy `<userData>/*.json` files under
   `json-backup-<timestamp>/` on first access; they are **not** re-imported.

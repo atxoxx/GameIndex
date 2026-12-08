@@ -7,10 +7,13 @@
  *  • artwork is only deleted when no library row references it and it has been
  *    unreferenced for the retention window (the reference set is re-derived
  *    at delete time and `artworkGrace.ts` tracks first-seen timestamps);
- *  • databases are compacted after rows are removed so the data folder really
- *    shrinks, not just the tables.
+ *  • databases are compacted only after a user-confirmed manual cleanup;
+ *    background sweeps must not block Electron's main process in VACUUM.
  */
 import { listGameIds } from "../../state/db";
+import { vacuumAchievements } from "../../state/db/achievements";
+import { vacuumNews } from "../../state/db/news";
+import { vacuumStoreCache } from "../../state/db/storeCache";
 import { ensureLibrary } from "../../state/libraryStore";
 import { previewOrphanedAchievementCache, pruneOrphanedAchievementCache } from "../achievements/store";
 import {
@@ -215,12 +218,21 @@ export async function runCleanup(
           break;
         case "storeCache":
           results.storeCache = pruneStoreCacheOlderThan(cutoff);
+          if (trigger === "manual" && results.storeCache.count > 0) {
+            vacuumStoreCache();
+          }
           break;
         case "news":
           results.news = pruneNewsCacheOlderThan(cutoff);
+          if (trigger === "manual" && results.news.count > 0) {
+            vacuumNews();
+          }
           break;
         case "achievements":
           results.achievements = pruneOrphanedAchievementCache(libraryGameIds());
+          if (trigger === "manual" && results.achievements.count > 0) {
+            vacuumAchievements();
+          }
           break;
         case "artwork":
           results.artwork = await pruneArtwork(cutoff);

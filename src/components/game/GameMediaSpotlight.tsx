@@ -5,6 +5,7 @@ import { steamCodeForUi } from "../../i18n/languages";
 import { getVideoEmbedUrl, getVideoThumbnail } from "./video";
 import { IconImage, IconMaximize, IconVideo } from "./icons";
 import { getAboutBundle } from "../../utils/aboutBundle";
+import { deferAfterDelayToIdle } from "../../utils/idle";
 
 interface GameMediaSpotlightProps {
   game: Game;
@@ -182,31 +183,34 @@ export default function GameMediaSpotlight({
 
   // Fetch Steam trailers if available
   useEffect(() => {
-    if (!effectiveSteamAppId && !game.name) {
+    if (!effectiveSteamAppId) {
       setMovies([]);
       return;
     }
     let cancelled = false;
     const counter = ++movieFetchRef.current;
 
-    getAboutBundle(effectiveSteamAppId, game.name)
-      .then((bundle) => {
-        if (cancelled || counter !== movieFetchRef.current) return;
-        const payload =
-          bundle.byLanguage[steamCodeForUi(language)] ??
-          bundle.byLanguage[bundle.defaultLanguage] ??
-          Object.values(bundle.byLanguage)[0] ??
-          null;
-        setMovies(payload?.movies ?? []);
-      })
-      .catch(() => {
-        if (!cancelled && counter === movieFetchRef.current) {
-          setMovies([]);
-        }
-      });
+    const cancelDeferredFetch = deferAfterDelayToIdle(() => {
+      getAboutBundle(effectiveSteamAppId, game.name)
+        .then((bundle) => {
+          if (cancelled || counter !== movieFetchRef.current) return;
+          const payload =
+            bundle.byLanguage[steamCodeForUi(language)] ??
+            bundle.byLanguage[bundle.defaultLanguage] ??
+            Object.values(bundle.byLanguage)[0] ??
+            null;
+          setMovies(payload?.movies ?? []);
+        })
+        .catch(() => {
+          if (!cancelled && counter === movieFetchRef.current) {
+            setMovies([]);
+          }
+        });
+    }, 4_000, 4_000);
 
     return () => {
       cancelled = true;
+      cancelDeferredFetch();
     };
   }, [effectiveSteamAppId, game.name, language]);
 
