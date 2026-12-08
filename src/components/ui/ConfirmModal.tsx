@@ -60,6 +60,8 @@ export interface ConfirmModalProps {
   cancelLabel?: ReactNode;
   /** Disable both buttons while async work is in flight. */
   busy?: boolean;
+  /** Disable only the confirm button (e.g. nothing selected yet). */
+  confirmDisabled?: boolean;
   /** Called when the user confirms. Should resolve any pending work. */
   onConfirm: () => void;
   /** Called on cancel/backdrop/Escape. */
@@ -75,6 +77,7 @@ export function ConfirmModal({
   confirmVariant = "danger",
   cancelLabel = "common.cancel",
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
@@ -224,6 +227,7 @@ export function ConfirmModal({
               onClick={activateConfirm}
               onKeyDown={confirmKeyDown}
               isLoading={busy}
+              disabled={confirmDisabled}
             >
               {label(confirmLabel)}
             </Button>

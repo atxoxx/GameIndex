@@ -295,6 +295,18 @@ their document-shaped arguments and returns.
   restored from localStorage). `filterGames` must keep dropping hidden rows
   even when no facet is active — its no-filter fast path checks for hidden rows
   explicitly.
+- Cache housekeeping lives in `features/cleanup/`: `scan_app_cleanup` previews
+  (`features/cleanup/index.ts`) and `run_app_cleanup` deletes expired metadata
+  per-key files, aged `store_cache`/`store_detail` rows, old non-bookmarked
+  news, achievement payloads for games no longer in the library, and artwork
+  orphans unreferenced for the retention window (`features/cleanup/artworkGrace.ts`
+  records first-seen timestamps so a just-removed game keeps its custom art for
+  the full window). Settings live in the shared
+  `app-settings` document (`cleanup_retention_days`, `cleanup_auto`,
+  `cleanup_last_run`); `features/cleanup/scheduler.ts` runs after boot and
+  hourly checks for a 24h-old last run. Settings → Diagnostics exposes the
+  preview/confirm UI. Live thumbnail pruning is deliberately excluded because
+  the renderer's boot backfill regenerates every missing derivative.
 - `state/jsonStore.ts` — atomic JSON documents for feature-local caches.
 - `state/legacyJson.ts` — parks legacy `<userData>/*.json` files under
   `json-backup-<timestamp>/` on first access; they are **not** re-imported.

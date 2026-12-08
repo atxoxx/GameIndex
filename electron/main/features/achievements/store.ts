@@ -29,8 +29,11 @@ import type {
 import { achievementLinksCodec, achievementsCacheCodec } from "../../state/db/codecs";
 import {
   deleteAchievementCachePayload,
+  deleteAchievementCachePayloads,
   getAchievementCachePayload,
+  listAchievementCacheRowSizes,
   upsertAchievementCachePayloads,
+  vacuumAchievements,
   type AchievementCacheWrite,
 } from "../../state/db/achievements";
 import { createSqliteStore } from "../../state/sqliteStore";
@@ -391,6 +394,55 @@ export function deleteCachedGame(gameId: string): void {
 
 export function clearCache(): void {
   cacheStore.write({ version: 1, games: {} });
+}
+
+export interface AchievementCachePruneResult {
+  count: number;
+  bytes: number;
+}
+
+function orphanedCacheRows(knownGameIds: ReadonlySet<string>): {
+  ids: string[];
+  bytes: number;
+} {
+  const ids: string[] = [];
+  let bytes = 0;
+  for (const row of listAchievementCacheRowSizes()) {
+    if (!row.gameId || knownGameIds.has(row.gameId)) continue;
+    ids.push(row.gameId);
+    bytes += row.bytes;
+  }
+  return { ids, bytes };
+}
+
+/** Read-only preview of achievement payloads whose game row is gone. */
+export function previewOrphanedAchievementCache(
+  knownGameIds: ReadonlySet<string>,
+): AchievementCachePruneResult {
+  const rows = orphanedCacheRows(knownGameIds);
+  return { count: rows.ids.length, bytes: rows.bytes };
+}
+
+/**
+ * Delete achievement payloads for games that no longer exist in the library.
+ * Live games keep their cached achievements, so opening them stays instant.
+ */
+export function pruneOrphanedAchievementCache(
+  knownGameIds: ReadonlySet<string>,
+): AchievementCachePruneResult {
+  const rows = orphanedCacheRows(knownGameIds);
+  if (rows.ids.length === 0) return { count: 0, bytes: 0 };
+  deleteAchievementCachePayloads(rows.ids);
+  cacheStore.mutateCache((doc) => {
+    for (const gameId of rows.ids) delete doc.games[gameId];
+    return doc;
+  });
+  try {
+    vacuumAchievements();
+  } catch (error) {
+    console.warn("[achievements] vacuum after cleanup failed:", error);
+  }
+  return { count: rows.ids.length, bytes: rows.bytes };
 }
 
 // ── Achievement links ─────────────────────────────────────────────────

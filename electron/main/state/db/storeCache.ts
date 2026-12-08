@@ -148,8 +148,7 @@ export function patchStoreCacheEntries(patch: StoreCacheBatchWrite): StoreCacheB
 }
 
 /** Atomically remove category/detail keys evicted by bounded cache reads. */
-export function deleteStoreCacheEntries(evictions: StoreCacheEvictions): void {
-  const categories = evictions.categories ?? [];
+export function deleteStoreCacheEntries(evictions: StoreCacheEvictions): void {  const categories = evictions.categories ?? [];
   const details = evictions.details ?? [];
   if (categories.length === 0 && details.length === 0) return;
   const db = openDb("store_cache");
@@ -198,4 +197,62 @@ export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
       detailInsert.run(slug, payload(entry.data), fetchedAt(entry.fetchedAt));
     }
   });
+}
+
+export interface StoreCachePruneStats {
+  count: number;
+  bytes: number;
+}
+
+function olderThanStats(
+  table: "store_cache" | "store_detail",
+  cutoff: number,
+): StoreCachePruneStats {
+  const row = prepare(
+    "store_cache",
+    `SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(payload_json)), 0) AS bytes
+     FROM ${table} WHERE fetched_at < ?`,
+  ).get(cutoff) as { n?: unknown; bytes?: unknown } | undefined;
+  return {
+    count: Math.max(0, Math.trunc(Number(row?.n) || 0)),
+    bytes: Math.max(0, Math.trunc(Number(row?.bytes) || 0)),
+  };
+}
+
+/** Read-only size/count of the catalogue and detail rows a sweep would drop. */
+export function storeCacheOlderThanStats(cutoff: number): {
+  categories: StoreCachePruneStats;
+  details: StoreCachePruneStats;
+} {
+  const at = Math.trunc(cutoff);
+  return {
+    categories: olderThanStats("store_cache", at),
+    details: olderThanStats("store_detail", at),
+  };
+}
+
+/** Delete catalogue/detail rows fetched before `cutoff`. Returns what went. */
+export function deleteStoreCacheOlderThan(cutoff: number): {
+  categories: StoreCachePruneStats;
+  details: StoreCachePruneStats;
+} {
+  const at = Math.trunc(cutoff);
+  const stats = storeCacheOlderThanStats(at);
+  const db = openDb("store_cache");
+  withTransaction(db, () => {
+    prepare("store_cache", "DELETE FROM store_cache WHERE fetched_at < ?").run(at);
+    prepare("store_cache", "DELETE FROM store_detail WHERE fetched_at < ?").run(at);
+  });
+  return stats;
+}
+
+/** Reclaim the file pages left behind by deleted cache rows. */
+export function vacuumStoreCache(): void {
+  const db = openDb("store_cache");
+  db.exec("VACUUM");
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch {
+    /* checkpoint is best-effort; the quit path checkpoints anyway */
+  }
 }

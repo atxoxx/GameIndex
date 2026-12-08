@@ -74,19 +74,30 @@ export type { SqlRow, SqliteDatabase, SqliteStatement } from "./sqlite";
 
 export {
   deleteAchievementCachePayload,
+  deleteAchievementCachePayloads,
   getAchievementCachePayload,
+  listAchievementCacheRowSizes,
   replaceAchievementCachePayloads,
   upsertAchievementCachePayloads,
+  vacuumAchievements,
 } from "./achievements";
-export type { AchievementCacheWrite } from "./achievements";
+export type { AchievementCacheWrite, AchievementCacheRowSize } from "./achievements";
 
 export {
   deleteStoreCacheEntries,
+  deleteStoreCacheOlderThan,
   replaceStoreCacheEntries,
+  storeCacheOlderThanStats,
   upsertStoreCacheCategory,
   upsertStoreCacheDetail,
+  vacuumStoreCache,
 } from "./storeCache";
-export type { StoreCacheEntryWrite, StoreCacheEvictions, StoreCacheReplacement } from "./storeCache";
+export type {
+  StoreCacheEntryWrite,
+  StoreCacheEvictions,
+  StoreCachePruneStats,
+  StoreCacheReplacement,
+} from "./storeCache";
 
 export {
   DB_FILES,
@@ -150,6 +161,14 @@ export {
   upsertNote,
 } from "./notes";
 export type { GameNote } from "./notes";
+
+export {
+  clearArticleRows,
+  deleteNewsOlderThan,
+  newsOlderThanStats,
+  vacuumNews,
+} from "./news";
+export type { NewsPruneStats } from "./news";
 
 export {
   MAX_SHELVES,

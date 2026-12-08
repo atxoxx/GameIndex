@@ -1486,6 +1486,10 @@ Picking a release opens a rebuilt source browser with ranked results, a filter p
 - The **Library Health & Maintenance** center scans for missing install paths, duplicate entries, missing metadata, orphaned artwork, stale sizes and unplayed backlog.
 - Bulk actions enrich or clean up the findings you select — a scan never deletes anything until you confirm.
 
+## Cache housekeeping
+- **Settings → Diagnostics → Cache & housekeeping** reclaims expired metadata, store and news caches, achievement payloads for removed games, and unreferenced artwork older than the configured window.
+- Automatic sweeps run after launch and once a day; the manual preview lets you pick exactly which buckets to delete.
+
 > **Tip:** run a health scan after a big import or a drive shuffle to catch broken paths early.`,
       },
       {

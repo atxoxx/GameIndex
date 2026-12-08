@@ -25,10 +25,12 @@ import {
   clearArticleRows,
   clearHistory as clearHistoryRows,
   deleteHistory,
+  deleteNewsOlderThan,
   deleteSaved,
   getArticle,
   hasSaved,
   markArticlesRead,
+  newsOlderThanStats,
   replaceFeedRows,
   setArticleRead,
   setPref as writePref,
@@ -37,6 +39,7 @@ import {
   upsertArticles,
   upsertHistory,
   upsertSaved,
+  vacuumNews,
 } from "../../state/db/news";
 import { createSqliteStore } from "../../state/sqliteStore";
 
@@ -370,4 +373,47 @@ export function setPref(key: string, value: string): void {
 export function clearArticles(): void {
   clearArticleRows();
   store.mutateCache((document) => ({ ...document, articles: [] }));
+}
+
+export interface NewsCachePruneResult {
+  count: number;
+  bytes: number;
+}
+
+/** Read-only preview of old non-bookmarked articles and feed payloads. */
+export function previewNewsCacheOlderThan(cutoffMs: number): NewsCachePruneResult {
+  const stats = newsOlderThanStats(Math.floor(cutoffMs / 1000));
+  return {
+    count: stats.articles.count + stats.cache.count,
+    bytes: stats.articles.bytes + stats.cache.bytes,
+  };
+}
+
+/**
+ * Delete old non-bookmarked articles, drop stale feed payloads, keep the warm
+ * snapshot in step, and compact the database file.
+ */
+export function pruneNewsCacheOlderThan(cutoffMs: number): NewsCachePruneResult {
+  const cutoffSec = Math.floor(cutoffMs / 1000);
+  const stats = deleteNewsOlderThan(cutoffSec);
+  store.mutateCache((document) => {
+    const saved = new Set(document.saved.map((entry) => entry.link));
+    return {
+      ...document,
+      articles: document.articles.filter(
+        (article) => saved.has(article.link) || fetchedAtOf(article) >= cutoffSec,
+      ),
+    };
+  });
+  if (stats.articles.count > 0 || stats.cache.count > 0) {
+    try {
+      vacuumNews();
+    } catch (error) {
+      console.warn("[news] vacuum after cleanup failed:", error);
+    }
+  }
+  return {
+    count: stats.articles.count + stats.cache.count,
+    bytes: stats.articles.bytes + stats.cache.bytes,
+  };
 }

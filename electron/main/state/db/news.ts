@@ -401,3 +401,69 @@ export function getArticle(link: string): NewsArticleRow | null {
 export function clearArticleRows(): void {
   prepare("news", "DELETE FROM news_articles").run();
 }
+
+export interface NewsPruneStats {
+  count: number;
+  bytes: number;
+}
+
+/**
+ * Read-only preview of article bodies older than `cutoffSec` that are not
+ * bookmarked, plus the legacy feed-payload cache rows past the same cutoff.
+ */
+export function newsOlderThanStats(cutoffSec: number): {
+  articles: NewsPruneStats;
+  cache: NewsPruneStats;
+} {
+  const at = Math.trunc(cutoffSec);
+  const articleRow = prepare(
+    "news",
+    `SELECT COUNT(*) AS n,
+            COALESCE(SUM(LENGTH(content) + LENGTH(title) + LENGTH(description)), 0) AS bytes
+     FROM news_articles
+     WHERE fetched_at < ? AND link NOT IN (SELECT link FROM news_saved)`,
+  ).get(at) as { n?: unknown; bytes?: unknown } | undefined;
+  const cacheRow = prepare(
+    "news",
+    "SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(payload_json)), 0) AS bytes FROM news_cache WHERE fetched_at < ?",
+  ).get(at) as { n?: unknown; bytes?: unknown } | undefined;
+  return {
+    articles: {
+      count: Math.max(0, Math.trunc(Number(articleRow?.n) || 0)),
+      bytes: Math.max(0, Math.trunc(Number(articleRow?.bytes) || 0)),
+    },
+    cache: {
+      count: Math.max(0, Math.trunc(Number(cacheRow?.n) || 0)),
+      bytes: Math.max(0, Math.trunc(Number(cacheRow?.bytes) || 0)),
+    },
+  };
+}
+
+/** Delete old non-bookmarked articles and stale feed-payload cache rows. */
+export function deleteNewsOlderThan(cutoffSec: number): {
+  articles: NewsPruneStats;
+  cache: NewsPruneStats;
+} {
+  const at = Math.trunc(cutoffSec);
+  const stats = newsOlderThanStats(at);
+  const db = openDb("news");
+  withTransaction(db, () => {
+    prepare(
+      "news",
+      "DELETE FROM news_articles WHERE fetched_at < ? AND link NOT IN (SELECT link FROM news_saved)",
+    ).run(at);
+    prepare("news", "DELETE FROM news_cache WHERE fetched_at < ?").run(at);
+  });
+  return stats;
+}
+
+/** Reclaim the file pages left behind by deleted article/cache rows. */
+export function vacuumNews(): void {
+  const db = openDb("news");
+  db.exec("VACUUM");
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch {
+    /* checkpoint is best-effort; the quit path checkpoints anyway */
+  }
+}

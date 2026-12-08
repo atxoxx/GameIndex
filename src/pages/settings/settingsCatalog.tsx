@@ -688,6 +688,13 @@ export function buildSettingsCatalog(
       icon: <DiagnosticsIcon />,
       sections: [
         {
+          id: "diagnostics-cleanup",
+          labelKey: "settings.diagnostics.cleanup.title",
+          keywords:
+            "cleanup cache housekeeping retention storage artwork thumbnails metadata store news achievements disk space free reclaim orphaned purge",
+          icon: <TrashIcon />,
+        },
+        {
           id: "diagnostics-crash",
           labelKey: "settings.diagnostics.crashTitle",
           keywords:

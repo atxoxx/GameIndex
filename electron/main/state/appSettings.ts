@@ -30,6 +30,12 @@ export interface AppSettings {
   disable_elevation_prompts: boolean;
   discord_presence: boolean;
   local_achievements: boolean;
+  /** Cache housekeeping: days of history to keep before a sweep may delete. */
+  cleanup_retention_days: number;
+  /** Run housekeeping automatically after boot and then once per day. */
+  cleanup_auto: boolean;
+  /** Last completed sweep summary (parsed by `features/cleanup/settings.ts`). */
+  cleanup_last_run: unknown;
   [key: string]: unknown;
 }
 
@@ -45,6 +51,9 @@ const DEFAULTS: AppSettings = {
   disable_elevation_prompts: false,
   discord_presence: false,
   local_achievements: true,
+  cleanup_retention_days: 7,
+  cleanup_auto: true,
+  cleanup_last_run: null,
 };
 
 const store = createSqliteStore<AppSettings>({

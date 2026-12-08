@@ -83,6 +83,48 @@ export function deleteAchievementCachePayload(gameId: string): number {
     .changes;
 }
 
+export interface AchievementCacheRowSize {
+  gameId: string;
+  bytes: number;
+}
+
+/** Explicit `game_id` + payload size for the cleanup preview. */
+export function listAchievementCacheRowSizes(): AchievementCacheRowSize[] {
+  const rows = prepare(
+    "achievements",
+    "SELECT game_id, LENGTH(payload_json) AS bytes FROM achievements_cache",
+  ).all() as { game_id?: unknown; bytes?: unknown }[];
+  return rows.map((row) => ({
+    gameId: typeof row.game_id === "string" ? row.game_id : "",
+    bytes: Math.max(0, Math.trunc(Number(row.bytes) || 0)),
+  }));
+}
+
+/** Delete the supplied game ids in one transaction; returns rows removed. */
+export function deleteAchievementCachePayloads(gameIds: readonly string[]): number {
+  if (gameIds.length === 0) return 0;
+  const db = openDb("achievements");
+  return withTransaction(db, () => {
+    const remove = prepare("achievements", "DELETE FROM achievements_cache WHERE game_id = ?");
+    let removed = 0;
+    for (const gameId of gameIds) {
+      if (gameId) removed += remove.run(gameId).changes;
+    }
+    return removed;
+  });
+}
+
+/** Reclaim the file pages left behind by deleted cache rows. */
+export function vacuumAchievements(): void {
+  const db = openDb("achievements");
+  db.exec("VACUUM");
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch {
+    /* checkpoint is best-effort; the quit path checkpoints anyway */
+  }
+}
+
 /** Full codec save: replace every row in one transaction. */
 export function replaceAchievementCachePayloads(games: Record<string, unknown>): void {
   const db = openDb("achievements");

@@ -21,6 +21,7 @@ import { cleanChromeUserAgent } from "./surfaces/authWindow";
 import { installRendererGuard } from "./rendererGuard";
 import { registerCommandHandlers } from "./commands";
 import { startDiscordPresence } from "./features/discord/presence";
+import { startCleanupScheduler } from "./features/cleanup/scheduler";
 import { installSmokeTest } from "./smoke";
 import { installMemoryFlags } from "./lib/memoryFlags";
 import { installSystemMemoryHooks } from "./lib/memoryPurge";
@@ -88,6 +89,10 @@ if (!singleInstance) {
       // splash/window existed put that whole cost ahead of any visible paint;
       // once the shell is up the same work is hidden behind a live window.
       startDiscordPresence();
+      // Regenerable cache/artwork housekeeping: a deferred boot sweep when the
+      // last one is a day old, then an hourly due-check. Silent by design; the
+      // Settings → Diagnostics section shows the last-run summary.
+      startCleanupScheduler();
     })
     .catch((error: unknown) => {
       console.error("[main] failed to start:", error);

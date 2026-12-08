@@ -16,6 +16,7 @@ import {
   RefreshIcon,
 } from "./settingsIcons";
 import SettingsSection from "./SettingsSection";
+import CleanupSection from "./CleanupSection";
 import "../../styles/settings-diagnostics.css";
 
 interface CrashReportInfo {
@@ -276,6 +277,8 @@ export default function DiagnosticsTab() {
 
   return (
     <>
+      <CleanupSection />
+
       <SettingsSection
         id="diagnostics-crash"
         icon={<DiagnosticsIcon />}

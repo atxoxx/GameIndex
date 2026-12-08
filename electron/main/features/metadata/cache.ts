@@ -627,8 +627,7 @@ export function flushCacheSync(): void {
   }
 }
 
-export const TTL = {
-  /** Live Steam player counts. */
+export const TTL = {  /** Live Steam player counts. */
   playerCount: 60_000,
   /** Static Steam appdetails payloads. */
   steamDetails: 24 * 60 * 60_000,
@@ -667,3 +666,112 @@ export const TTL = {
   /** MMO Stats slug index parsed from its sitemap. */
   mmoSlugIndex: 24 * 60 * 60_000,
 } as const;
+
+export interface MetadataCachePruneResult {
+  count: number;
+  bytes: number;
+}
+
+/**
+ * Namespaces the user explicitly excluded from housekeeping (map indexes,
+ * LaunchBox media lists, ProtonDB summaries and the ports catalogue). They are
+ * large, re-fetched rarely and can be expensive to rebuild, so they keep their
+ * own count-based pruning instead.
+ */
+const SKIPPED_CACHE_NAMESPACES = new Set(["maps", "launchbox", "protondb", "ports"]);
+
+function cacheNamespaceOf(entryName: string): string {
+  return entryName.replace(/\.(json|migrating|tmp)$/i, "");
+}
+
+interface MetadataCacheFile {
+  file: string;
+  namespaceDir: string | null;
+  bytes: number;
+}
+
+/** One pass over `cache/metadata`, collecting files older than `cutoffMs`. */
+async function collectMetadataCacheFiles(cutoffMs: number): Promise<MetadataCacheFile[]> {
+  const root = cachePath("metadata");
+  const out: MetadataCacheFile[] = [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+
+  const inspect = async (filePath: string, namespaceDir: string | null): Promise<void> => {
+    try {
+      const stat = await fsp.stat(filePath);
+      if (!stat.isFile() || stat.mtimeMs >= cutoffMs) return;
+      out.push({ file: filePath, namespaceDir, bytes: stat.size });
+    } catch {
+      /* vanished between listing and stat */
+    }
+  };
+
+  let visited = 0;
+  for (const entry of entries) {
+    visited += 1;
+    if (visited % 200 === 0) await new Promise((resolve) => setImmediate(resolve));
+    if (SKIPPED_CACHE_NAMESPACES.has(cacheNamespaceOf(entry.name))) continue;
+    const entryPath = path.join(root, entry.name);
+    if (entry.isDirectory()) {
+      let files: fs.Dirent[];
+      try {
+        files = await fsp.readdir(entryPath, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const file of files) {
+        if (!file.isFile()) continue;
+        await inspect(path.join(entryPath, file.name), entryPath);
+      }
+    } else if (entry.isFile()) {
+      // Legacy `<namespace>.json`, `.migrating` and `.tmp` leftovers.
+      await inspect(entryPath, null);
+    }
+  }
+  return out;
+}
+
+/** Read-only size/count of metadata-cache files older than `cutoffMs`. */
+export async function previewMetadataCacheOlderThan(
+  cutoffMs: number,
+): Promise<MetadataCachePruneResult> {
+  const files = await collectMetadataCacheFiles(cutoffMs);
+  return {
+    count: files.length,
+    bytes: files.reduce((sum, file) => sum + file.bytes, 0),
+  };
+}
+
+/** Delete old per-key metadata entries, legacy files and temp leftovers. */
+export async function pruneMetadataCacheOlderThan(
+  cutoffMs: number,
+): Promise<MetadataCachePruneResult> {
+  const files = await collectMetadataCacheFiles(cutoffMs);
+  const dirs = new Set<string>();
+  let count = 0;
+  let bytes = 0;
+  for (const file of files) {
+    try {
+      await fsp.unlink(file.file);
+      count += 1;
+      bytes += file.bytes;
+    } catch {
+      continue;
+    }
+    if (file.namespaceDir) dirs.add(file.namespaceDir);
+  }
+  for (const dir of dirs) {
+    try {
+      const remaining = await fsp.readdir(dir);
+      if (remaining.length === 0) await fsp.rmdir(dir);
+    } catch {
+      /* not empty, gone, or locked */
+    }
+  }
+  return { count, bytes };
+}

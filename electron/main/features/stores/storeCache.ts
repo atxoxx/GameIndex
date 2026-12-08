@@ -14,9 +14,12 @@
 import { storeCacheCodec } from "../../state/db/codecs";
 import {
   deleteStoreCacheEntries,
+  deleteStoreCacheOlderThan,
   patchStoreCacheEntries,
+  storeCacheOlderThanStats,
   upsertStoreCacheCategory,
   upsertStoreCacheDetail,
+  vacuumStoreCache,
 } from "../../state/db/storeCache";
 import { createSqliteStore } from "../../state/sqliteStore";
 import { fetchIgdbGameBySlug, fetchIgdbStoreGames, fetchRandomIgdbStoreGames } from "../metadata/igdb";
@@ -722,4 +725,39 @@ export function storeCacheStats(): {
     details: Object.keys(document.detailCache).length,
     newestFetch,
   };
+}
+
+export interface StoreCachePruneResult {
+  count: number;
+  bytes: number;
+}
+
+/** Read-only preview of catalogue/detail rows older than `cutoffMs`. */
+export function previewStoreCacheOlderThan(cutoffMs: number): StoreCachePruneResult {
+  const stats = storeCacheOlderThanStats(cutoffMs);
+  return {
+    count: stats.categories.count + stats.details.count,
+    bytes: stats.categories.bytes + stats.details.bytes,
+  };
+}
+
+/**
+ * Delete catalogue/detail rows older than `cutoffMs`, drop the warm store copy
+ * so the next renderer read sees the pruned data, and compact the database.
+ */
+export function pruneStoreCacheOlderThan(cutoffMs: number): StoreCachePruneResult {
+  const stats = deleteStoreCacheOlderThan(cutoffMs);
+  const result = {
+    count: stats.categories.count + stats.details.count,
+    bytes: stats.categories.bytes + stats.details.bytes,
+  };
+  cacheStore.invalidate();
+  if (result.count > 0) {
+    try {
+      vacuumStoreCache();
+    } catch (error) {
+      console.warn("[store-cache] vacuum after cleanup failed:", error);
+    }
+  }
+  return result;
 }
