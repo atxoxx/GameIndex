@@ -19,10 +19,23 @@ import {
   youtubeEmbedFromUrl,
   youtubeThumbnailUrl,
   youtubeVideoId,
+  type YouTubeParam,
 } from "../../utils/youtube";
 
-export function getVideoEmbedUrl(url: string): string | null {
+/** A link that can play in a native <video> element instead of an embed. */
+const DIRECT_VIDEO_RE = /\.(?:mp4|m4v|webm|ogv|ogg)(?:$|[?#])/i;
+
+export function isDirectVideoUrl(url: string): boolean {
+  return Boolean(url) && DIRECT_VIDEO_RE.test(url.trim());
+}
+
+export function getVideoEmbedUrl(
+  url: string,
+  params: Record<string, YouTubeParam> = {},
+): string | null {
   if (!url) return null;
+
+  const autoplay = params.autoplay ? "true" : "false";
 
   const buildParents = (): string => {
     const hosts = new Set<string>(["localhost", "127.0.0.1", "tauri.localhost"]);
@@ -39,12 +52,12 @@ export function getVideoEmbedUrl(url: string): string | null {
   if (twitchVod) {
     const t = url.match(/[?&]t=([0-9hms]+)/i);
     const time = t ? `&time=${t[1]}` : "";
-    return `https://player.twitch.tv/?video=v${twitchVod[1]}${time}&${buildParents()}&autoplay=false`;
+    return `https://player.twitch.tv/?video=v${twitchVod[1]}${time}&${buildParents()}&autoplay=${autoplay}`;
   }
   // Twitch clip
   const twitchClip = url.match(/(?:clips\.twitch\.tv\/|twitch\.tv\/[^/]+\/clip\/)([A-Za-z0-9_-]+)/i);
   if (twitchClip) {
-    return `https://clips.twitch.tv/embed?clip=${twitchClip[1]}&${buildParents()}`;
+    return `https://clips.twitch.tv/embed?clip=${twitchClip[1]}&${buildParents()}&autoplay=${autoplay}`;
   }
   // Twitch live channel
   const twitchChannel = url.match(/^https?:\/\/(?:www\.)?twitch\.tv\/([a-zA-Z0-9_]+)\/?$/i);
@@ -55,11 +68,11 @@ export function getVideoEmbedUrl(url: string): string | null {
       "prime", "turbo", "login", "signup", "about",
     ]);
     if (!reserved.has(ch)) {
-      return `https://player.twitch.tv/?channel=${twitchChannel[1]}&${buildParents()}&autoplay=false`;
+      return `https://player.twitch.tv/?channel=${twitchChannel[1]}&${buildParents()}&autoplay=${autoplay}`;
     }
   }
   // YouTube — shorts/live/mobile share links are normalized to an embed id.
-  const youtubeEmbed = youtubeEmbedFromUrl(url);
+  const youtubeEmbed = youtubeEmbedFromUrl(url, params);
   if (youtubeEmbed) return youtubeEmbed;
   return null;
 }

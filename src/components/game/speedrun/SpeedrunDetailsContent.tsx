@@ -55,6 +55,8 @@ export interface SpeedrunDetailsContentProps {
   onRetryLeaderboard: () => void;
   onRetryHistory: () => void;
   onFindGame: () => void;
+  /** Play a run's video in the in-app player instead of the OS browser. */
+  onPlayVideo: (url: string, title: string) => void;
 }
 
 function openExternal(url: string): void {
@@ -142,10 +144,12 @@ function LeaderboardTable({
   leaderboard,
   bundle,
   username,
+  onPlayVideo,
 }: {
   leaderboard: SpeedrunLeaderboard;
   bundle: SpeedrunGameBundle | null;
   username: string;
+  onPlayVideo: (url: string, title: string) => void;
 }) {
   const { t, language } = useLanguage();
   const showMilliseconds = !!bundle?.game.ruleset.showMilliseconds;
@@ -189,6 +193,12 @@ function LeaderboardTable({
             const video = run.videos[0]?.uri ?? null;
             const variablesText = runVariableLabels(run, variables).join(" · ");
             const highlighted = speedrunPlayerMatchesUsername(run, username);
+            const videoTitle = [
+              formatSpeedrunTime(run.times.primary, showMilliseconds),
+              runPlayerNames(run),
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <tr
                 key={run.id}
@@ -222,7 +232,9 @@ function LeaderboardTable({
                       className="speedrun-video-btn"
                       title={t("speedrun.watchRun")}
                       aria-label={t("speedrun.watchRun")}
-                      onClick={() => openExternal(video)}
+                      onClick={() =>
+                        onPlayVideo(video, videoTitle || t("speedrun.watchRun"))
+                      }
                     >
                       <Play size={14} />
                     </button>
@@ -599,6 +611,7 @@ function LeaderboardTab({
   loading,
   error,
   onRetry,
+  onPlayVideo,
 }: {
   leaderboard: SpeedrunLeaderboard | null;
   bundle: SpeedrunGameBundle | null;
@@ -607,6 +620,7 @@ function LeaderboardTab({
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onPlayVideo: (url: string, title: string) => void;
 }) {
   const { t } = useLanguage();
   if (loading && !leaderboard) return <SkeletonRows />;
@@ -635,6 +649,7 @@ function LeaderboardTab({
         leaderboard={leaderboard}
         bundle={bundle}
         username={username}
+        onPlayVideo={onPlayVideo}
       />
       {personalBests.length > 0 && username && (
         <p className="speedrun-muted speedrun-pb-note">
@@ -661,6 +676,7 @@ export default function SpeedrunDetailsContent({
   onRetryLeaderboard,
   onRetryHistory,
   onFindGame,
+  onPlayVideo,
 }: SpeedrunDetailsContentProps) {
   const { t } = useLanguage();
 
@@ -701,6 +717,7 @@ export default function SpeedrunDetailsContent({
         loading={loading.leaderboard}
         error={errors.leaderboard}
         onRetry={onRetryLeaderboard}
+        onPlayVideo={onPlayVideo}
       />
     );
   }

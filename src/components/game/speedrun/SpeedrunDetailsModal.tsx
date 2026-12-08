@@ -31,6 +31,8 @@ import {
   User,
 } from "lucide-react";
 import SpeedrunDetailsContent from "./SpeedrunDetailsContent";
+import SpeedrunVideoPlayer from "./SpeedrunVideoPlayer";
+import { getVideoEmbedUrl, isDirectVideoUrl } from "../video";
 import {
   getSpeedrunBundle,
   getSpeedrunHistory,
@@ -150,6 +152,7 @@ export default function SpeedrunDetailsModal({
   );
   const [activeTab, setActiveTab] = useState<SpeedrunTabId>("leaderboard");
   const [relinkOpen, setRelinkOpen] = useState(initialRelink || !gameId);
+  const [video, setVideo] = useState<{ url: string; title: string } | null>(null);
 
   // The card can finish its summary after the user already pressed Details.
   // Adopt that auto-matched id so the modal does not fall back to the relink
@@ -217,15 +220,30 @@ export default function SpeedrunDetailsModal({
     };
   }, []);
 
+  // Open in the embedded player when the host supports embedding (YouTube,
+  // Twitch) or the link is a plain video file. Anything else keeps the old
+  // hand-off so a site the player cannot show is still reachable.
+  const playVideo = useCallback((url: string, title: string) => {
+    if (getVideoEmbedUrl(url, { autoplay: 1 }) || isDirectVideoUrl(url)) {
+      setVideo({ url, title });
+      return;
+    }
+    external(url);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        if (video) {
+          setVideo(null);
+          return;
+        }
         onClose();
         return;
       }
-      if (event.key !== "Tab") return;
+      if (video || event.key !== "Tab") return;
       const panel = modalRef.current;
       if (!panel) return;
       const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
@@ -245,7 +263,7 @@ export default function SpeedrunDetailsModal({
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  }, [onClose, video]);
 
   // Bundle: only fetched after the modal opens, and refetched with `refresh`
   // when the Rules view (or a relink) asks for it.
@@ -1020,6 +1038,7 @@ export default function SpeedrunDetailsModal({
             onRetryLeaderboard={() => setLeaderboardTick((value) => value + 1)}
             onRetryHistory={() => setHistoryTick((value) => value + 1)}
             onFindGame={() => setRelinkOpen(true)}
+            onPlayVideo={playVideo}
           />
         </div>
 
@@ -1056,6 +1075,14 @@ export default function SpeedrunDetailsModal({
             )}
           </div>
         </div>
+
+        {video && (
+          <SpeedrunVideoPlayer
+            url={video.url}
+            title={video.title}
+            onClose={() => setVideo(null)}
+          />
+        )}
       </div>
     </div>,
     document.body,
