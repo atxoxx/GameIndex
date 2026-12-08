@@ -16,7 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type AdmZip from "adm-zip";
 import { createZip } from "../../lib/lazyDeps";
-import { walkSync } from "../../lib/fsWalk";
+import { walk } from "../../lib/fsWalk";
 import { emit } from "../../ipc";
 import { downloadToFile, httpJson } from "../../lib/http";
 import { isSafeArchiveEntry } from "../emulators/naming";
@@ -185,19 +185,19 @@ function safeFilename(name: string): string {
 }
 
 /** Recursively mark runner binaries executable after extraction. */
-export function ensureRunnerPermissions(root: string): void {
+export async function ensureRunnerPermissions(root: string): Promise<void> {
   if (process.platform === "win32") return;
   const binaries = new Set(["proton", "wine", "wine64", "wineserver", "wineboot"]);
   // Same policy as the old local walker: nine levels, symlinks skipped,
   // only files directly named as a runner or living under a `bin` folder.
-  walkSync(root, {
+  await walk(root, {
     maxDepth: 9,
-    onEntry: (entry) => {
+    onEntry: async (entry) => {
       if (!entry.isFile || entry.isSymbolicLink) return "continue";
       const inBin = entry.path.split(path.sep).includes("bin");
       if (!inBin && !binaries.has(entry.name)) return "continue";
       try {
-        fs.chmodSync(entry.path, 0o755);
+        await fsp.chmod(entry.path, 0o755);
       } catch {
         /* best-effort on read-only images */
       }
@@ -340,7 +340,7 @@ export async function installCompatibilityRunner(input: {
     });
 
     await extractRunnerArchive(tempFile, destination);
-    ensureRunnerPermissions(destination);
+    await ensureRunnerPermissions(destination);
 
     emitProgress({
       ...base,
@@ -412,7 +412,7 @@ export async function installRunnerFromArchive(
     error: null,
   });
   await extractRunnerArchive(archive, destination);
-  ensureRunnerPermissions(destination);
+  await ensureRunnerPermissions(destination);
   const name = archiveStem(archive) || path.basename(archive);
   emitProgress({
     runnerName: name,
