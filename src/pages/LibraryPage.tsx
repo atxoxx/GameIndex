@@ -191,6 +191,8 @@ export default function LibraryPage() {
     setPlayStatus,
     setVrOnly,
     setRecompOnly,
+    setShowHidden,
+    setHiddenOnly,
     setSort,
     removeGenre,
     removePlatform,
@@ -202,6 +204,7 @@ export default function LibraryPage() {
     removeSource,
     removeVrOnly,
     removeRecompOnly,
+    removeShowHidden,
     reset,
   } = useLibraryFilters(games, { completedAtOf });
 
@@ -224,11 +227,14 @@ export default function LibraryPage() {
 
   const counts = useLibraryFacetCounts(games);
 
+  /** Library browsing surfaces (rails, resume strip) never include hidden rows. */
+  const visibleGames = useMemo(() => games.filter((game) => !game.hidden), [games]);
+
   // ── Health nudge ─────────────────────────────────────────────────────────
   // Only the pure detectors run here; stale paths and artwork still require
   // the Storage scan. Deferring the game list keeps a large import from
   // delaying the first grid paint.
-  const deferredGames = useDeferredValue(games);
+  const deferredGames = useDeferredValue(visibleGames);
   const healthSummary = useMemo(
     () => (gamesHydrated ? quickLibraryHealth(deferredGames) : NO_HEALTH_ISSUES),
     [gamesHydrated, deferredGames]
@@ -282,6 +288,11 @@ export default function LibraryPage() {
   useIdlePrefetch(preloadEditGameModal, 3000);
 
   const isLibraryEmpty = games.length === 0;
+  /** The stat band reports the whole library, hidden entries included. */
+  const installedAll = useMemo(
+    () => games.reduce((count, game) => count + (game.installed ? 1 : 0), 0),
+    [games]
+  );
 
   const activeFilterCount =
     (filters.genres.length > 0 ? 1 : 0) +
@@ -291,7 +302,8 @@ export default function LibraryPage() {
     (filters.status !== "all" ? 1 : 0) +
     (filters.playStatus !== "all" ? 1 : 0) +
     (filters.vrOnly ? 1 : 0) +
-    (filters.recompOnly ? 1 : 0);
+    (filters.recompOnly ? 1 : 0) +
+    (filters.showHidden ? 1 : 0);
 
   // ── Navigation ───────────────────────────────────────────────────────────
   const handleCardClick = useCallback(
@@ -383,10 +395,31 @@ export default function LibraryPage() {
 
   const handleBrowseStore = useCallback(() => navigate("/store"), [navigate]);
 
+  /** Ticking "Show hidden" in the filter drawer always leaves the Hidden view. */
+  const handleShowHiddenChange = useCallback(
+    (next: boolean) => {
+      setHiddenOnly(false);
+      setShowHidden(next);
+    },
+    [setHiddenOnly, setShowHidden]
+  );
+
   // ── Scopes / shelves ─────────────────────────────────────────────────────
   const applyScope = useCallback(
     (scope: LibraryScope) => {
       if (activeShelfId) setActiveShelf(null);
+
+      // The Hidden view is its own browsing mode: start from a clean filter
+      // set so it always shows every hidden game, and toggle back to the
+      // normal library when the active tab is pressed again.
+      if (scope === "hidden") {
+        const entering = !filters.hiddenOnly;
+        reset();
+        if (entering) setHiddenOnly(true);
+        return;
+      }
+      if (filters.hiddenOnly) setHiddenOnly(false);
+
       if (scope === "all") {
         setStatus("all");
         setPlayStatus("all");
@@ -400,7 +433,17 @@ export default function LibraryPage() {
       setStatus("all");
       setPlayStatus(filters.playStatus === scope ? "all" : scope);
     },
-    [activeShelfId, filters.playStatus, filters.status, setActiveShelf, setPlayStatus, setStatus]
+    [
+      activeShelfId,
+      filters.hiddenOnly,
+      filters.playStatus,
+      filters.status,
+      reset,
+      setActiveShelf,
+      setHiddenOnly,
+      setPlayStatus,
+      setStatus,
+    ]
   );
 
   // Stable so LibraryStatBand's memoised `items` holds across unrelated
@@ -516,6 +559,8 @@ export default function LibraryPage() {
         filters.playStatus,
         filters.vrOnly,
         filters.recompOnly,
+        filters.showHidden,
+        filters.hiddenOnly,
         filters.sort,
         groupBy,
         activeShelfId,
@@ -546,18 +591,18 @@ export default function LibraryPage() {
           <div className="ui-complete-only ui-item-libKpis">
             <LibraryStatBand
               games={games}
-              installedCount={counts.installed}
+              installedCount={installedAll}
               onToggleInstalled={handleToggleInstalled}
             />
           </div>
         </PageWidget>
       )}
 
-      {!isLibraryEmpty && (
+      {!isLibraryEmpty && !filters.hiddenOnly && (
         <PageWidget page="library" widget="libResume">
           <div className="ui-complete-only ui-item-libResume">
             <LibraryResumeStrip
-              games={games}
+              games={visibleGames}
               runningIds={runningGameIds}
               onOpen={handleCardClick}
               onLaunch={handleLaunch}
@@ -588,6 +633,8 @@ export default function LibraryPage() {
                     playStatusCounts={counts.playStatus}
                     status={filters.status}
                     playStatus={filters.playStatus}
+                    hiddenCount={counts.hidden}
+                    hiddenOnly={filters.hiddenOnly}
                     shelves={orderedShelves}
                     activeShelf={activeShelf}
                     shelfCount={shelfCount}
@@ -631,6 +678,7 @@ export default function LibraryPage() {
                 onRemoveSource={removeSource}
                 onRemoveVrOnly={removeVrOnly}
                 onRemoveRecompOnly={removeRecompOnly}
+                onRemoveShowHidden={removeShowHidden}
                 onClearShelf={() => setActiveShelf(null)}
                 onSaveAsShelf={openShelfBuilder}
                 onResetAll={resetAll}
@@ -641,7 +689,12 @@ export default function LibraryPage() {
           <PageWidget page="library" widget="libGrid">
             <div className="lib-main ui-item-libGrid">
               {filteredGames.length === 0 ? (
-                <LibraryFilteredEmpty onReset={resetAll} />
+                <LibraryFilteredEmpty
+                  onReset={resetAll}
+                  title={filters.hiddenOnly ? t("library.hidden.emptyTitle") : undefined}
+                  subtitle={filters.hiddenOnly ? t("library.hidden.emptySubtitle") : undefined}
+                  resetLabel={filters.hiddenOnly ? t("library.hidden.backToLibrary") : undefined}
+                />
               ) : (
                 <LibraryVirtualGrid
                   items={filteredGames}
@@ -676,6 +729,7 @@ export default function LibraryPage() {
             onSourceChange={setSource}
             onVrOnlyChange={setVrOnly}
             onRecompOnlyChange={setRecompOnly}
+            onShowHiddenChange={handleShowHiddenChange}
             onReset={resetAll}
             onSaveAsShelf={openShelfBuilder}
           />

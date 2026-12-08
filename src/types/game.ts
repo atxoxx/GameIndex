@@ -206,6 +206,13 @@ export interface Game {
   romDisc?: number;
   romArchived?: boolean;
   favorite?: boolean;
+  /**
+   * User-hidden library entry ("Hide Game" in the context menu). Hidden games
+   * stay installed and reachable from search, the game page and the dedicated
+   * Hidden view, but they are excluded from normal library grids, lists and
+   * the sidebar.
+   */
+  hidden?: boolean;
   compatNotes?: string;
   romProfile?: RomProfile;
   /** Fetched metadata fields */

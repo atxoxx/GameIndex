@@ -57,6 +57,8 @@ interface LibraryFilterContextValue {
   setPlayStatus: (ps: PlayStatus | "all") => void;
   setVrOnly: (v: boolean) => void;
   setRecompOnly: (v: boolean) => void;
+  setShowHidden: (v: boolean) => void;
+  setHiddenOnly: (v: boolean) => void;
   setSort: (s: LibrarySort) => void;
   removeGenre: (g: string) => void;
   removePlatform: (p: string) => void;
@@ -68,6 +70,8 @@ interface LibraryFilterContextValue {
   removeSource: () => void;
   removeVrOnly: () => void;
   removeRecompOnly: () => void;
+  removeShowHidden: () => void;
+  removeHiddenOnly: () => void;
   reset: () => void;
 }
 
@@ -233,6 +237,14 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     (v: boolean) => setFilters((f) => ({ ...f, recompOnly: v })),
     []
   );
+  const setHiddenOnly = useCallback(
+    (v: boolean) => setFilters((f) => ({ ...f, hiddenOnly: v })),
+    []
+  );
+  const setShowHidden = useCallback(
+    (v: boolean) => setFilters((f) => ({ ...f, showHidden: v })),
+    []
+  );
   const setSort = useCallback(
     (s: LibrarySort) => setFilters((f) => ({ ...f, sort: s })),
     []
@@ -284,6 +296,14 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     () => setFilters((f) => ({ ...f, recompOnly: false })),
     []
   );
+  const removeHiddenOnly = useCallback(
+    () => setFilters((f) => ({ ...f, hiddenOnly: false })),
+    []
+  );
+  const removeShowHidden = useCallback(
+    () => setFilters((f) => ({ ...f, showHidden: false })),
+    []
+  );
   const reset = useCallback(() => setFilters(EMPTY_LIBRARY_FILTERS), []);
 
   const value = useMemo<LibraryFilterContextValue>(
@@ -299,6 +319,8 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       setPlayStatus,
       setVrOnly,
       setRecompOnly,
+      setShowHidden,
+      setHiddenOnly,
       setSort,
       removeGenre,
       removePlatform,
@@ -310,6 +332,8 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       removeSource,
       removeVrOnly,
       removeRecompOnly,
+      removeShowHidden,
+      removeHiddenOnly,
       reset,
     }),
     [
@@ -324,6 +348,8 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       setPlayStatus,
       setVrOnly,
       setRecompOnly,
+      setShowHidden,
+      setHiddenOnly,
       setSort,
       removeGenre,
       removePlatform,
@@ -335,6 +361,8 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       removeSource,
       removeVrOnly,
       removeRecompOnly,
+      removeShowHidden,
+      removeHiddenOnly,
       reset,
     ]
   );

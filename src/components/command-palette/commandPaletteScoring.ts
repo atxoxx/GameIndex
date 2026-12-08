@@ -48,6 +48,7 @@ export function applyGameFilters(
   }
   if (filters.isRunning) list = list.filter((g) => ctx.runningGameIds.includes(g.id));
   if (filters.isUntracked) list = list.filter((g) => ctx.isGameUntracked(g.id));
+  if (filters.isHidden) list = list.filter((g) => g.hidden);
   if (filters.isModded) {
     list = list.filter((g) => g.mo2LaunchEnabled || !!g.mo2Profile || !!g.mo2InstancePath);
   }

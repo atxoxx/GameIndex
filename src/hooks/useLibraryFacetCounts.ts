@@ -13,6 +13,8 @@ export interface LibraryFacetCounts {
   genres: Record<string, number>;
   /** Per-release-year counts, keyed by the four-digit year as a string. */
   years: Record<string, number>;
+  /** Games the user hid from the library. */
+  hidden?: number;
 }
 
 const EMPTY_PLAY_STATUS: Record<PlayStatus, number> = {
@@ -29,7 +31,8 @@ const EMPTY_PLAY_STATUS: Record<PlayStatus, number> = {
  *
  * Counts are always computed against the whole library (not the current
  * result set) so the numbers stay stable while a filter is being edited
- * instead of cascading to zero as the user narrows things down.
+ * instead of cascading to zero as the user narrows things down. Hidden games
+ * are reported separately and left out of the visible-scope counts.
  */
 export function useLibraryFacetCounts(games: Game[]): LibraryFacetCounts {
   return useMemo(() => {
@@ -38,8 +41,16 @@ export function useLibraryFacetCounts(games: Game[]): LibraryFacetCounts {
     const genres: Record<string, number> = {};
     const years: Record<string, number> = {};
     let installed = 0;
+    let hidden = 0;
 
     for (const game of games) {
+      // Hidden entries live in the dedicated Hidden view only, so every
+      // visible-scope count stays consistent with the default library grid.
+      if (game.hidden) {
+        hidden += 1;
+        continue;
+      }
+
       const status = (game.playStatus ?? "backlog") as PlayStatus;
       if (status in playStatus) playStatus[status] += 1;
 
@@ -62,13 +73,14 @@ export function useLibraryFacetCounts(games: Game[]): LibraryFacetCounts {
     }
 
     return {
-      total: games.length,
+      total: games.length - hidden,
       installed,
-      notInstalled: games.length - installed,
+      notInstalled: games.length - hidden - installed,
       playStatus,
       sources,
       genres,
       years,
+      hidden,
     };
   }, [games]);
 }

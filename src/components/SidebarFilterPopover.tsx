@@ -68,6 +68,8 @@ interface SidebarFilterPopoverProps {
   vrOnly: boolean;
   /** When true the sidebar list is narrowed to recompilation/decompilation ports only. */
   recompOnly: boolean;
+  /** When true hidden games are included in the sidebar list. */
+  showHidden?: boolean;
   /** Currently selected genres (OR). */
   selectedGenres: string[];
   /** Currently selected platforms (exact match). */
@@ -92,6 +94,7 @@ interface SidebarFilterPopoverProps {
   onPlayStatusChange: (ps: PlayStatus | "all") => void;
   onVrOnlyChange: (v: boolean) => void;
   onRecompOnlyChange: (v: boolean) => void;
+  onShowHiddenChange?: (v: boolean) => void;
   onGenresChange: (g: string[]) => void;
   onPlatformsChange: (p: string[]) => void;
   onYearRangeChange: (min: number | null, max: number | null) => void;
@@ -159,6 +162,7 @@ export default function SidebarFilterPopover({
   playStatus,
   vrOnly,
   recompOnly,
+  showHidden = false,
   selectedGenres,
   selectedPlatforms,
   yearMin,
@@ -173,6 +177,7 @@ export default function SidebarFilterPopover({
   onPlayStatusChange,
   onVrOnlyChange,
   onRecompOnlyChange,
+  onShowHiddenChange,
   onGenresChange,
   onPlatformsChange,
   onYearRangeChange,
@@ -523,6 +528,21 @@ export default function SidebarFilterPopover({
               onClick={() => onRecompOnlyChange(!recompOnly)}
             >
               {t("library.filter.recompOnly")}
+            </button>
+          </div>
+        </section>
+
+        {/* ── Hidden games: include or exclude them from the list ── */}
+        <section className="sidebar-filter-popover-section">
+          <h4 className="sidebar-filter-popover-heading">{t("library.filter.hidden")}</h4>
+          <div className="sidebar-filter-popover-segmented">
+            <button
+              type="button"
+              className={`sidebar-filter-popover-segment${showHidden ? " active" : ""}`}
+              aria-pressed={showHidden}
+              onClick={() => onShowHiddenChange?.(!showHidden)}
+            >
+              {t("library.filter.showHidden")}
             </button>
           </div>
         </section>

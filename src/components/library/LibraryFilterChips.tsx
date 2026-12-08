@@ -21,6 +21,7 @@ interface LibraryFilterChipsProps {
   onRemoveSource: () => void;
   onRemoveVrOnly: () => void;
   onRemoveRecompOnly: () => void;
+  onRemoveShowHidden?: () => void;
   onClearShelf: () => void;
   onSaveAsShelf: () => void;
   onResetAll: () => void;
@@ -54,6 +55,7 @@ export default function LibraryFilterChips({
   onRemoveSource,
   onRemoveVrOnly,
   onRemoveRecompOnly,
+  onRemoveShowHidden,
   onClearShelf,
   onSaveAsShelf,
   onResetAll,
@@ -72,7 +74,8 @@ export default function LibraryFilterChips({
     filters.source !== "all" ||
     filters.playStatus !== "all" ||
     filters.vrOnly ||
-    filters.recompOnly;
+    filters.recompOnly ||
+    filters.showHidden;
 
   if (!hasAny) return null;
 
@@ -148,6 +151,9 @@ export default function LibraryFilterChips({
 
         {filters.recompOnly &&
           chip("recomp", t("library.filter.recompOnly"), onRemoveRecompOnly)}
+
+        {filters.showHidden && onRemoveShowHidden &&
+          chip("showHidden", t("library.filter.showHidden"), onRemoveShowHidden)}
       </div>
 
       <div className="library-chips-actions">

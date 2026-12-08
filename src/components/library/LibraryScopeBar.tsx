@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Layers, Plus } from "lucide-react";
+import { Check, ChevronDown, EyeOff, Layers, Plus } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { PlayStatus } from "../../types/game";
 import { shelfDisplayName, type Shelf } from "../../types/shelf";
 import { ShelfIcon } from "../shelves/ShelfIcon";
 
-export type LibraryScope = "all" | "installed" | PlayStatus;
+export type LibraryScope = "all" | "installed" | PlayStatus | "hidden";
 
 interface LibraryScopeBarProps {
   total: number;
@@ -14,6 +14,10 @@ interface LibraryScopeBarProps {
   /** Scope facet values from the shared filter state. */
   status: "all" | "installed" | "not_installed";
   playStatus: PlayStatus | "all";
+  /** How many library games the user has hidden. */
+  hiddenCount?: number;
+  /** True while the dedicated Hidden view is open. */
+  hiddenOnly?: boolean;
   /** Shelves, when the feature is enabled. */
   shelves: Shelf[];
   activeShelf: Shelf | null;
@@ -34,9 +38,10 @@ const SCOPE_ORDER: { id: LibraryScope; labelKey: string; dot?: string }[] = [
 /**
  * LibraryScopeBar — the top row of the command bar.
  *
- * Five live-count scopes cover the states people actually browse by, and the
- * Shelves menu holds the named collections rather than repeating every
- * stored shelf as a permanent tab.
+ * Five live-count scopes cover the states people actually browse by, a Hidden
+ * scope appears once the user hides something, and the Shelves menu holds the
+ * named collections rather than repeating every stored shelf as a permanent
+ * tab.
  */
 export default function LibraryScopeBar({
   total,
@@ -44,6 +49,8 @@ export default function LibraryScopeBar({
   playStatusCounts,
   status,
   playStatus,
+  hiddenCount = 0,
+  hiddenOnly = false,
   shelves,
   activeShelf,
   shelfCount,
@@ -76,10 +83,13 @@ export default function LibraryScopeBar({
   const countFor = (scope: LibraryScope): number => {
     if (scope === "all") return total;
     if (scope === "installed") return installed;
+    if (scope === "hidden") return hiddenCount;
     return playStatusCounts[scope] ?? 0;
   };
 
   const isScopeActive = (scope: LibraryScope): boolean => {
+    if (hiddenOnly) return scope === "hidden";
+    if (scope === "hidden") return false;
     if (activeShelf) return false;
     if (scope === "all") return status === "all" && playStatus === "all";
     if (scope === "installed") return status === "installed";
@@ -112,6 +122,23 @@ export default function LibraryScopeBar({
             </button>
           );
         })}
+
+        {/* Dedicated Hidden view: only offered once something is hidden (or
+            while the view is open), so it never adds noise to a clean library. */}
+        {(hiddenCount > 0 || hiddenOnly) && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={hiddenOnly}
+            tabIndex={hiddenOnly ? 0 : -1}
+            className={`library-scope library-scope--hidden${hiddenOnly ? " is-active" : ""}`}
+            onClick={() => onSelectScope("hidden")}
+          >
+            <EyeOff size={12} aria-hidden="true" />
+            <span className="library-scope-label">{t("library.hiddenScope")}</span>
+            <span className="library-scope-count">{hiddenCount}</span>
+          </button>
+        )}
       </div>
 
       {shelves.length > 0 && (

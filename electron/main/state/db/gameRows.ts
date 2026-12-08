@@ -128,6 +128,7 @@ export const GAME_COLUMNS: readonly GameColumn[] = [
   { field: "romDisc", column: "rom_disc", kind: "int" },
   { field: "romArchived", column: "rom_archived", kind: "bool" },
   { field: "favorite", column: "favorite", kind: "bool" },
+  { field: "hidden", column: "hidden", kind: "bool" },
   { field: "compatNotes", column: "compat_notes", kind: "text" },
   { field: "romProfile", column: "rom_profile", kind: "json" },
   { field: "version", column: "version", kind: "text" },

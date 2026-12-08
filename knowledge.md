@@ -288,6 +288,13 @@ their document-shaped arguments and returns.
   never open a database from a feature.
 - `state/appSettings.ts` — `app-settings.json`, read synchronously during boot
   before `app.whenReady()`.
+- Hidden library entries are a nullable `games.hidden` column (games migration
+  v3), written through the normal `updateGame`/`patch_games_batch` path.
+  `LibraryFilters.showHidden` (persisted) mixes them back into normal views;
+  `LibraryFilters.hiddenOnly` is the transient dedicated Hidden view (never
+  restored from localStorage). `filterGames` must keep dropping hidden rows
+  even when no facet is active — its no-filter fast path checks for hidden rows
+  explicitly.
 - `state/jsonStore.ts` — atomic JSON documents for feature-local caches.
 - `state/legacyJson.ts` — parks legacy `<userData>/*.json` files under
   `json-backup-<timestamp>/` on first access; they are **not** re-imported.

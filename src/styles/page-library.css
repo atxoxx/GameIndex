@@ -469,6 +469,22 @@
   background: var(--color-warning);
 }
 
+/* Dedicated Hidden view: a distinct, slightly quieter treatment so it reads as
+   a mode rather than another content filter. */
+.library-scope--hidden {
+  color: var(--color-text-secondary);
+}
+
+.library-scope--hidden.is-active {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warning) 34%, transparent);
+}
+
+.library-scope--hidden.is-active .library-scope-count {
+  color: var(--color-warning);
+}
+
 /* Shelves menu */
 
 .library-scope-shelves {
@@ -1378,6 +1394,11 @@
 .library-page .lib-card-chip--recomp {
   color: var(--color-info);
   background: color-mix(in srgb, var(--color-info) 14%, transparent);
+}
+
+.library-page .lib-card-chip--hidden {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
 }
 
 .library-page .lib-card-chip--status .lib-card-chip-dot {

@@ -203,6 +203,12 @@ ALTER TABLE games ADD COLUMN compatibility_json TEXT;
 CREATE INDEX IF NOT EXISTS ix_games_position ON games(position);
 `;
 
+/** User-hidden library entries (`Hide Game`). Kept out of every normal view. */
+const GAMES_V3 = `
+ALTER TABLE games ADD COLUMN hidden INTEGER;
+CREATE INDEX IF NOT EXISTS ix_games_hidden ON games(hidden);
+`;
+
 const SESSIONS_V1 = `
 CREATE TABLE IF NOT EXISTS sessions (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -674,6 +680,7 @@ export const MIGRATIONS: Record<DbDomain, Migration[]> = {
   games: [
     { version: 1, statements: [GAMES_V1] },
     { version: 2, statements: [GAMES_V2] },
+    { version: 3, statements: [GAMES_V3] },
   ],
   sessions: [
     { version: 1, statements: [SESSIONS_V1] },

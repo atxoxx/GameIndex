@@ -143,6 +143,8 @@ export default function Sidebar() {
     setPlayStatus,
     setVrOnly,
     setRecompOnly,
+    setShowHidden,
+    setHiddenOnly,
     setSort,
     removeGenre,
     removePlatform,
@@ -155,6 +157,15 @@ export default function Sidebar() {
     removeRecompOnly,
     reset,
   } = useLibraryFilters(games);
+
+  /** Ticking "Show hidden" always leaves the dedicated Hidden view. */
+  const handleShowHiddenChange = useCallback(
+    (next: boolean) => {
+      setHiddenOnly(false);
+      setShowHidden(next);
+    },
+    [setHiddenOnly, setShowHidden]
+  );
 
   // ── Icon-rail & Resizing Context ──────────────────────────────────
   const { isIconRail, toggle: toggleIconRail } = useSidebarCollapse();
@@ -331,7 +342,8 @@ export default function Sidebar() {
     (filterState.ratingMin != null ? 1 : 0) +
     (filterState.playStatus !== "all" ? 1 : 0) +
     (filterState.vrOnly ? 1 : 0) +
-    (filterState.recompOnly ? 1 : 0);
+    (filterState.recompOnly ? 1 : 0) +
+    (filterState.showHidden ? 1 : 0);
 
   const isFilteringActive =
     filterState.search.trim() !== "" ||
@@ -1553,6 +1565,7 @@ export default function Sidebar() {
             playStatus={filterState.playStatus}
             vrOnly={filterState.vrOnly}
             recompOnly={filterState.recompOnly}
+            showHidden={Boolean(filterState.showHidden || filterState.hiddenOnly)}
             selectedGenres={filterState.genres}
             selectedPlatforms={filterState.platforms}
             yearMin={filterState.yearMin}
@@ -1567,6 +1580,7 @@ export default function Sidebar() {
             onPlayStatusChange={setPlayStatus}
             onVrOnlyChange={setVrOnly}
             onRecompOnlyChange={setRecompOnly}
+            onShowHiddenChange={handleShowHiddenChange}
             onGenresChange={setGenres}
             onPlatformsChange={setPlatforms}
             onYearRangeChange={setYearRange}

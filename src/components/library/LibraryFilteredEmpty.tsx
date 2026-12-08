@@ -3,6 +3,10 @@ import { useLanguage } from "../../context/LanguageContext";
 
 interface LibraryFilteredEmptyProps {
   onReset: () => void;
+  /** Optional overrides for surfaces with their own empty state (Hidden view). */
+  title?: string;
+  subtitle?: string;
+  resetLabel?: string;
 }
 
 /**
@@ -11,7 +15,12 @@ interface LibraryFilteredEmptyProps {
  * searched — replaces the flat icon, with a subtle pointer parallax on
  * the tile stack (disabled under prefers-reduced-motion).
  */
-export default function LibraryFilteredEmpty({ onReset }: LibraryFilteredEmptyProps) {
+export default function LibraryFilteredEmpty({
+  onReset,
+  title,
+  subtitle,
+  resetLabel,
+}: LibraryFilteredEmptyProps) {
   const { t } = useLanguage();
   const sceneRef = useRef<HTMLDivElement | null>(null);
 
@@ -63,10 +72,14 @@ export default function LibraryFilteredEmpty({ onReset }: LibraryFilteredEmptyPr
         <span className="lfe-spark lfe-spark--2" />
         <span className="lfe-spark lfe-spark--3" />
       </div>
-      <p className="lib-filtered-empty-title">{t("page.library.noFilterResultsTitle")}</p>
-      <p className="lib-filtered-empty-subtitle">{t("page.library.noFilterResultsSubtitle")}</p>
+      <p className="lib-filtered-empty-title">
+        {title ?? t("page.library.noFilterResultsTitle")}
+      </p>
+      <p className="lib-filtered-empty-subtitle">
+        {subtitle ?? t("page.library.noFilterResultsSubtitle")}
+      </p>
       <button type="button" className="lib-filtered-empty-reset" onClick={onReset}>
-        {t("page.library.clearFilters")}
+        {resetLabel ?? t("page.library.clearFilters")}
       </button>
     </div>
   );

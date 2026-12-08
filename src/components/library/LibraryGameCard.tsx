@@ -222,6 +222,9 @@ function LibraryGameCardBase({
           {isRecomp && (
             <span className="lib-card-chip lib-card-chip--recomp">{t("library.recompBadge")}</span>
           )}
+          {game.hidden && (
+            <span className="lib-card-chip lib-card-chip--hidden">{t("library.hiddenScope")}</span>
+          )}
         </div>
 
         <div className="lib-card-list-playtime">
@@ -407,6 +410,9 @@ function LibraryGameCardBase({
             )}
             {isRecomp && (
               <span className="lib-card-chip lib-card-chip--recomp">{t("library.recompBadge")}</span>
+            )}
+            {game.hidden && (
+              <span className="lib-card-chip lib-card-chip--hidden">{t("library.hiddenScope")}</span>
             )}
           </div>
         )}

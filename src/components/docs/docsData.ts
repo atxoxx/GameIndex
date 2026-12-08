@@ -604,7 +604,7 @@ Once you have configured a set of filters (e.g. *Installed RPGs with Controller 
 ## Hidden Games
 - Own utility software, benchmark tools, or games you will never play again? Right-click the tile and select **Hide Game**.
 - Hidden games are completely removed from normal grid and list views without uninstalling any files from disk.
-- To view or unhide games, toggle **Show Hidden Games** in the sidebar filter toolbox.
+- To view or unhide games, open the **Hidden** tab in the library's scope bar, or tick **Show hidden** in the filter drawer to mix them back into normal views.
 
 ## Custom Tags & Backlog Status
 - Assign custom tags (e.g. \`Short\`, \`LAN Party\`, \`Replay\`, \`Spooky\`).
@@ -2305,7 +2305,7 @@ Configure Valve's micro-compositor directly inside GameIndex:
 
 ## Store Sync Failures
 - **Steam Sync Returns 0 Games**: Verify your Steam profile and game details privacy settings are set to **Public**.
-- **GOG Cookie Expired**: Re-open **Settings → Integrations → GOG** and click **Connect GOG** to refresh your session cookie.\n- **Epic authorization expired**: the device code is short-lived. Re-run **Authorize Epic Games** and confirm in the browser within a couple of minutes.\n- **Sync finishes but games are missing**: hidden games and platform filters can hide entries, so clear the filters and enable **Show hidden games** before assuming the sync failed.\n- **The same game appears twice**: re-run the import scan and let deduplication merge the entries, or hide the duplicate you do not want.\n- **Wrong cover or description**: use **Edit → Media → Refresh metadata**, or **Search manually** to pick the correct match. Locked artwork is never overwritten.
+- **GOG Cookie Expired**: Re-open **Settings → Integrations → GOG** and click **Connect GOG** to refresh your session cookie.\n- **Epic authorization expired**: the device code is short-lived. Re-run **Authorize Epic Games** and confirm in the browser within a couple of minutes.\n- **Sync finishes but games are missing**: hidden games and platform filters can hide entries, so clear the filters and open the **Hidden** tab before assuming the sync failed.\n- **The same game appears twice**: re-run the import scan and let deduplication merge the entries, or hide the duplicate you do not want.\n- **Wrong cover or description**: use **Edit → Media → Refresh metadata**, or **Search manually** to pick the correct match. Locked artwork is never overwritten.
 
 ## Game Launches But Fails to Start
 - **UAC Elevation Required**: If the game requires administrator rights, edit the game in GameIndex and toggle **Run as Administrator**.

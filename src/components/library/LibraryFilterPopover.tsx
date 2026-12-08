@@ -32,6 +32,7 @@ interface LibraryFilterPopoverProps {
   onSourceChange: (source: LibrarySource) => void;
   onVrOnlyChange: (vrOnly: boolean) => void;
   onRecompOnlyChange: (recompOnly: boolean) => void;
+  onShowHiddenChange?: (showHidden: boolean) => void;
   onReset: () => void;
   onSaveAsShelf: () => void;
 }
@@ -79,6 +80,7 @@ export default function LibraryFilterPopover({
   onSourceChange,
   onVrOnlyChange,
   onRecompOnlyChange,
+  onShowHiddenChange,
   onReset,
   onSaveAsShelf,
 }: LibraryFilterPopoverProps) {
@@ -433,6 +435,19 @@ export default function LibraryFilterPopover({
             <span className="library-facet-switch-knob" />
           </span>
           <span className="library-facet-switch-label">{t("library.filter.recompOnly")}</span>
+        </label>
+
+        <label className="library-facet-switch">
+          <input
+            type="checkbox"
+            checked={filters.showHidden || filters.hiddenOnly}
+            onChange={(event) => onShowHiddenChange?.(event.target.checked)}
+          />
+          <span className="library-facet-switch-track" aria-hidden="true">
+            <span className="library-facet-switch-knob" />
+          </span>
+          <span className="library-facet-switch-label">{t("library.filter.showHidden")}</span>
+          <span className="library-facet-count">{counts.hidden ?? 0}</span>
         </label>
       </div>
 

@@ -145,6 +145,18 @@ export default function GameContextMenu({
     );
   }, [game.favorite, game.id, onClose, showToast, t, updateGame]);
 
+  const handleToggleHidden = useCallback(() => {
+    const next = !game.hidden;
+    onClose();
+    updateGame(game.id, { hidden: next });
+    showToast(
+      t(next ? "library.hidden.hiddenToast" : "library.hidden.unhiddenToast", {
+        name: gameDisplayName(game),
+      }),
+      "info"
+    );
+  }, [game, onClose, showToast, t, updateGame]);
+
   const handleToggleTracking = useCallback(() => {
     onClose();
     toggleGameTracking(game.id);
@@ -251,6 +263,12 @@ export default function GameContextMenu({
         icon: <Heart size={15} fill={game.favorite ? "currentColor" : "none"} />,
         onSelect: handleToggleFavorite,
       },
+      {
+        id: "hidden",
+        label: game.hidden ? t("gameMenu.unhideGame") : t("gameMenu.hideGame"),
+        icon: game.hidden ? <Eye size={15} /> : <EyeOff size={15} />,
+        onSelect: handleToggleHidden,
+      },
       onTogglePin
         ? {
             id: "pin",
@@ -343,6 +361,7 @@ export default function GameContextMenu({
     return raw.filter((entry): entry is ContextMenuItem => entry !== null);
   }, [
     game.favorite,
+    game.hidden,
     game.id,
     game.name,
     game.path,
@@ -355,6 +374,7 @@ export default function GameContextMenu({
     handleSetStatus,
     handleShowInFolder,
     handleToggleFavorite,
+    handleToggleHidden,
     handleToggleTracking,
     isPinned,
     isRunning,

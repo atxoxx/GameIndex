@@ -90,6 +90,16 @@ export interface LibraryFilters {
   vrOnly: boolean;
   /** When true, only recompilation/decompilation port games are shown. */
   recompOnly: boolean;
+  /**
+   * When true, hidden games are mixed back into normal library views. The
+   * dedicated Hidden view (`hiddenOnly`) still shows only hidden games.
+   */
+  showHidden: boolean;
+  /**
+   * Dedicated Hidden view. When false (the default) hidden games are excluded
+   * from every library surface; when true only hidden games are shown.
+   */
+  hiddenOnly: boolean;
   /** Sort order for the filtered list. */
   sort: LibrarySort;
 }
@@ -114,6 +124,8 @@ export const EMPTY_LIBRARY_FILTERS: LibraryFilters = {
   playStatus: "all",
   vrOnly: false,
   recompOnly: false,
+  showHidden: false,
+  hiddenOnly: false,
   sort: "alphabetical",
 };
 
@@ -329,6 +341,14 @@ function tokensForQuery(query: string): string[] {
 
 /** True if `game` passes every active facet in `filters`. */
 export function gameMatchesFilters(game: Game, filters: LibraryFilters): boolean {
+  // Hidden entries never mix with the normal library unless the user ticks
+  // "Show hidden"; the dedicated Hidden view shows nothing else.
+  if (filters.hiddenOnly) {
+    if (!game.hidden) return false;
+  } else if (!filters.showHidden && game.hidden) {
+    return false;
+  }
+
   // Search: tokenized multi-field (name + developer + publisher + genres + tags + description)
   if (filters.search) {
     const tokens = tokensForQuery(filters.search);
@@ -411,7 +431,9 @@ export function hasActiveFilters(filters: LibraryFilters): boolean {
     filters.source !== "all" ||
     filters.playStatus !== "all" ||
     filters.vrOnly ||
-    filters.recompOnly
+    filters.recompOnly ||
+    filters.showHidden ||
+    filters.hiddenOnly
   );
 }
 
@@ -445,15 +467,20 @@ export function parseStoredFilters(raw: unknown): LibraryFilters {
         : "all",
     vrOnly: obj.vrOnly === true,
     recompOnly: obj.recompOnly === true,
+    showHidden: obj.showHidden === true,
+    // The Hidden view is a transient browsing mode: always reopen on the
+    // normal library after a restart rather than trapping the user there.
+    hiddenOnly: false,
     sort: parseLibrarySort(obj.sort),
   };
 }
 
 /** Narrow `games` by `filters` (skipping the sort facet). */
 export function filterGames(games: Game[], filters: LibraryFilters): Game[] {
-  return hasActiveFilters(filters)
-    ? games.filter((g) => gameMatchesFilters(g, filters))
-    : games;
+  // The hidden exclusion is on by default and therefore has to run even when
+  // no facet is active; otherwise the fast path would return hidden games.
+  const needsPass = hasActiveFilters(filters) || games.some((game) => game.hidden);
+  return needsPass ? games.filter((g) => gameMatchesFilters(g, filters)) : games;
 }
 
 /** Apply the sort facet to a (possibly narrowed) game list. */
@@ -563,6 +590,9 @@ export function parseStoredPreset(raw: unknown): FilterPreset | null {
         : "all",
     vrOnly: f.vrOnly === true,
     recompOnly: f.recompOnly === true,
+    showHidden: f.showHidden === true,
+    // Presets describe library content, never the dedicated Hidden view.
+    hiddenOnly: false,
     sort: filtersSort,
   };
 
