@@ -12,7 +12,7 @@ import SettingsSection from "./SettingsSection";
 import SettingsRow from "./SettingsRow";
 import SettingsSwitch from "./SettingsSwitch";
 import SettingsToggleCard from "./SettingsToggleCard";
-import FontPicker from "./FontPicker";
+import FontPicker, { FontPreview } from "./FontPicker";
 import AccentPreview from "./AccentPreview";
 import ThemeCreatorModal from "./ThemeCreatorModal";
 import ThemeImportModal, { type ThemeImportPreviewEntry } from "./ThemeImportModal";
@@ -364,13 +364,7 @@ export default function AppearanceTab() {
           desc={t("settings.font.hint")}
         >
           <FontPicker value={appFont} onChange={setAppFont} />
-          <div className="settings-font-preview" aria-label={t("settings.font.previewLabel")}>
-            <span className="settings-font-preview-label">{t("settings.font.previewLabel")}</span>
-            <p className="settings-font-preview-title">Every PC game you own.</p>
-            <p className="settings-font-preview-sample">
-              GameIndex — The quick brown fox jumps over the lazy dog. 0123456789
-            </p>
-          </div>
+          <FontPreview value={appFont} />
         </SettingsRow>
       </SettingsSection>
 

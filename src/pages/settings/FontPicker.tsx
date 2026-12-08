@@ -26,6 +26,40 @@ const ORDERED_FONTS = [...APP_FONTS].sort((a, b) => {
   return (CATEGORY_ORDER.get(a.category) ?? 99) - (CATEGORY_ORDER.get(b.category) ?? 99);
 });
 
+const ALPHABET_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789";
+
+/**
+ * Live specimen for the selected face. It sets the family explicitly, so it
+ * shows the choice being made even before the app-wide font has repainted.
+ */
+export function FontPreview({ value }: { value: AppFontId }) {
+  const { t } = useLanguage();
+  const font = APP_FONTS.find((entry) => entry.id === value) ?? ORDERED_FONTS[0];
+  return (
+    <div
+      className="settings-font-preview"
+      role="group"
+      aria-label={t("settings.font.previewLabel")}
+      style={{ fontFamily: font.stack }}
+    >
+      <div className="settings-font-preview-head">
+        <span className="settings-font-preview-label">{t("settings.font.previewLabel")}</span>
+        <span className="settings-font-preview-name">{t(font.nameKey)}</span>
+      </div>
+      <p className="settings-font-preview-title">{t("settings.font.previewTitle")}</p>
+      <p className="settings-font-preview-sample">{t("settings.font.previewBody")}</p>
+      <p className="settings-font-preview-alphabet" aria-hidden="true">
+        {ALPHABET_SAMPLE}
+      </p>
+      <div className="settings-font-preview-weights" aria-hidden="true">
+        <span className="settings-font-preview-weight settings-font-preview-weight--regular">Aa</span>
+        <span className="settings-font-preview-weight settings-font-preview-weight--semibold">Aa</span>
+        <span className="settings-font-preview-weight settings-font-preview-weight--bold">Aa</span>
+      </div>
+    </div>
+  );
+}
+
 interface PanelPosition {
   left: number;
   width: number;
