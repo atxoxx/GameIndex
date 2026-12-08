@@ -9,7 +9,8 @@
  *
  * Reference: `src-tauri/src/compatibility/{runners,prefixes,wine}.rs`.
  */
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -28,6 +29,8 @@ import { dirStats } from "../mods/util";
 
 export const IS_WINDOWS = process.platform === "win32";
 export const IS_LINUX = process.platform === "linux";
+
+const execFileAsync = promisify(execFile);
 
 /** Error used by every Linux-only operation on a non-Linux host. */
 export function linuxOnlyError(action: string): Error {
@@ -375,17 +378,16 @@ function looksLikeRunnerDir(dir: string): boolean {
 }
 
 /** Locate the system Wine binary and describe it as a runner. */
-export function systemWineRunner(): CompatibilityRunner | null {
+export async function systemWineRunner(): Promise<CompatibilityRunner | null> {
   const binary = systemWineBinary();
   if (!binary) return null;
   let version: string | null = null;
   try {
-    const out = execFileSync(binary, ["--version"], {
+    const { stdout } = await execFileAsync(binary, ["--version"], {
       encoding: "utf8",
       timeout: 2500,
-      stdio: ["ignore", "pipe", "ignore"],
     });
-    version = /(\d+(?:\.\d+)+)/.exec(out)?.[1] ?? null;
+    version = /(\d+(?:\.\d+)+)/.exec(stdout)?.[1] ?? null;
   } catch {
     /* `wine --version` is best-effort */
   }
@@ -475,7 +477,7 @@ export async function listRunners(): Promise<CompatibilityRunner[]> {
   // The system Wine binary is a valid launch target even when no Proton build
   // exists; surfacing it means the Settings list and default-runner picker
   // show what the launcher will actually fall back to.
-  const systemWine = systemWineRunner();
+  const systemWine = await systemWineRunner();
   if (systemWine && !seen.has(systemWine.path.toLowerCase())) {
     runners.push(systemWine);
   }

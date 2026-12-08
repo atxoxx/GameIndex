@@ -280,7 +280,7 @@ async function resolveRunner(
   // The per-game Runner selector (Default / Proton / Wine / Custom) is an
   // explicit override and must win over the global default runner.
   if (profile?.runnerType === "wine") {
-    return systemWineRunner()?.path ?? "wine";
+    return (await systemWineRunner())?.path ?? "wine";
   }
   if (profile?.runnerType === "proton") {
     try {
