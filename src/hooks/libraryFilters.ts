@@ -339,6 +339,36 @@ function tokensForQuery(query: string): string[] {
   return lastQueryTokens;
 }
 
+/** Platform name each source facet narrows to (all other sources: no check). */
+const SOURCE_PLATFORMS: Partial<Record<LibrarySource, string>> = {
+  steam: "Steam",
+  local: "Local",
+  gog: "GOG",
+  epic: "Epic",
+  humble: "Humble",
+  rockstar: "Rockstar",
+  ubisoft: "Ubisoft",
+  battlenet: "Battle.net",
+  ea: "EA",
+  xbox: "Xbox",
+  itch: "itch.io",
+};
+
+/**
+ * Lower-cased genre names per game object. `Game` objects are replaced (never
+ * mutated) on update, so identity is a safe cache key; the library filter runs
+ * this per game on every keystroke when a genre facet is active.
+ */
+const loweredGenresCache = new WeakMap<Game, string[]>();
+
+function loweredGenres(game: Game): string[] {
+  const cached = loweredGenresCache.get(game);
+  if (cached) return cached;
+  const lowered = (game.genres ?? []).map((g) => g.toLowerCase());
+  loweredGenresCache.set(game, lowered);
+  return lowered;
+}
+
 /** True if `game` passes every active facet in `filters`. */
 export function gameMatchesFilters(game: Game, filters: LibraryFilters): boolean {
   // Hidden entries never mix with the normal library unless the user ticks
@@ -367,25 +397,16 @@ export function gameMatchesFilters(game: Game, filters: LibraryFilters): boolean
 
   // Source filter
   if (filters.source !== "all") {
-    if (filters.source === "steam" && game.platform !== "Steam") return false;
-    if (filters.source === "local" && game.platform !== "Local") return false;
-    if (filters.source === "gog" && game.platform !== "GOG") return false;
-    if (filters.source === "epic" && game.platform !== "Epic") return false;
-    if (filters.source === "humble" && game.platform !== "Humble") return false;
-    if (filters.source === "rockstar" && game.platform !== "Rockstar") return false;
-    if (filters.source === "ubisoft" && game.platform !== "Ubisoft") return false;
-    if (filters.source === "battlenet" && game.platform !== "Battle.net") return false;
-    if (filters.source === "ea" && game.platform !== "EA") return false;
-    if (filters.source === "xbox" && game.platform !== "Xbox") return false;
-    if (filters.source === "itch" && game.platform !== "itch.io") return false;
+    const expectedPlatform = SOURCE_PLATFORMS[filters.source];
+    if (expectedPlatform && game.platform !== expectedPlatform) return false;
   }
 
   // Genres (OR — game must have at least one selected genre)
   if (filters.genres.length > 0) {
-    if (!game.genres || game.genres.length === 0) return false;
-    const lowerGenres = game.genres.map((g) => g.toLowerCase());
+    const gameGenres = loweredGenres(game);
+    if (gameGenres.length === 0) return false;
     const hasMatch = filters.genres.some((g) =>
-      lowerGenres.includes(g.toLowerCase())
+      gameGenres.includes(g.toLowerCase())
     );
     if (!hasMatch) return false;
   }

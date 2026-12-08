@@ -14,6 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { mapWithConcurrency } from "../../lib/concurrency";
 import { userDataPath } from "../../lib/paths";
 import { listGamesSummary } from "../../state/libraryStore";
 import { getCompatibilitySettings, customPrefixes } from "./settings";
@@ -448,7 +449,7 @@ export async function listRunners(): Promise<CompatibilityRunner[]> {
   for (const dir of thirdPartyRunnerDirs()) add(dir, false);
 
   const seen = new Set<string>();
-  const runners: CompatibilityRunner[] = [];
+  const measured: Array<{ entry: CompatibilityRunner; dir: string }> = [];
   for (const [dir, deletable] of directories) {
     if (!looksLikeRunnerDir(dir)) continue;
     const key = dir.toLowerCase();
@@ -456,14 +457,20 @@ export async function listRunners(): Promise<CompatibilityRunner[]> {
     seen.add(key);
     const entry = runnerEntry(dir, undefined, deletable);
     if (!entry) continue;
+    measured.push({ entry, dir });
+  }
+  // Size measurement walks each runner folder; a few at a time overlaps the
+  // disk waits instead of paying them one after another. Order is kept by the
+  // `measured` array, not by completion.
+  await mapWithConcurrency(measured, 3, async ({ entry, dir }) => {
     try {
       const { bytes } = await dirStats(dir, 20_000);
       entry.sizeBytes = bytes;
     } catch {
       entry.sizeBytes = null;
     }
-    runners.push(entry);
-  }
+  });
+  const runners: CompatibilityRunner[] = measured.map(({ entry }) => entry);
 
   // The system Wine binary is a valid launch target even when no Proton build
   // exists; surfacing it means the Settings list and default-runner picker
@@ -491,10 +498,13 @@ function prefixBaseDir(): string {
   return configured || defaultPrefixBase();
 }
 
-function associatedGames(prefixPath: string): Array<{ id: string; title: string }> {
+function associatedGames(
+  prefixPath: string,
+  games: ReturnType<typeof listGamesSummary>,
+): Array<{ id: string; title: string }> {
   const target = prefixPath.toLowerCase();
   const out: Array<{ id: string; title: string }> = [];
-  for (const game of listGamesSummary()) {
+  for (const game of games) {
     const custom = game.compatibility?.customWinePrefix?.trim();
     if (custom && custom.toLowerCase() === target) {
       out.push({ id: game.id, title: game.name });
@@ -528,40 +538,53 @@ export async function listPrefixes(): Promise<WinePrefixInfo[]> {
   if (!IS_LINUX) return [];
   const settings = getCompatibilitySettings();
   const base = prefixBaseDir();
+  const registeredCustomPrefixes = customPrefixes();
   const candidates = new Set<string>();
   for (const dir of listDirs(base)) candidates.add(dir);
   if (settings.defaultPrefix?.trim()) candidates.add(settings.defaultPrefix.trim());
-  for (const custom of customPrefixes()) candidates.add(custom);
+  for (const custom of registeredCustomPrefixes) candidates.add(custom);
+
+  // One library read for every prefix instead of one per prefix: the
+  // association check only needs the games list, which cannot change while
+  // this synchronous pass builds the entries.
+  const games = listGamesSummary();
 
   const out: WinePrefixInfo[] = [];
+  const sized: Array<{ info: WinePrefixInfo; dir: string }> = [];
   for (const dir of candidates) {
     if (!isDir(dir)) continue;
     const inspected = inspectPrefix(dir);
-    let sizeBytes = 0;
-    let lastModified: number | null = null;
-    try {
-      const stats = await dirStats(dir, 25_000);
-      sizeBytes = stats.bytes;
-      lastModified = fs.statSync(dir).mtimeMs;
-    } catch {
-      /* unreadable prefix */
-    }
-    out.push({
+    const info: WinePrefixInfo = {
       id: `prefix-${dir.replace(/[\\/:]/g, "-")}`,
       name: path.basename(dir),
       path: dir,
-      sizeBytes,
+      sizeBytes: 0,
       isValid: inspected.isValid,
       isProton: inspected.isProton,
       arch: inspected.arch,
       winVersion: inspected.winVersion,
       wineVersion: null,
-      associatedGames: associatedGames(dir),
-      lastModified,
+      associatedGames: associatedGames(dir, games),
+      lastModified: null,
       isDefaultBase: dir.startsWith(base),
-      isCustom: customPrefixes().includes(dir),
-    });
+      isCustom: registeredCustomPrefixes.includes(dir),
+    };
+    out.push(info);
+    sized.push({ info, dir });
   }
+
+  // Prefixes can be gigabytes; measuring a few at a time is I/O-bound and
+  // bounded so the main thread still yields between walk slices.
+  await mapWithConcurrency(sized, 3, async ({ info, dir }) => {
+    try {
+      const stats = await dirStats(dir, 25_000);
+      info.sizeBytes = stats.bytes;
+      info.lastModified = fs.statSync(dir).mtimeMs;
+    } catch {
+      /* unreadable prefix */
+    }
+  });
+
   out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   return out;
 }

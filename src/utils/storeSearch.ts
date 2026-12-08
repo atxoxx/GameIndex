@@ -1,5 +1,6 @@
 import type { StoreGameSummary } from "../types/game";
 import { foldSearchText, searchTokenMatches, tokenizeSearchQuery } from "./search";
+import { compareText } from "./textCompare";
 
 export interface StoreGameSearchIndex {
   name: string;
@@ -124,7 +125,7 @@ export function localSearchGames(
   scored.sort(
     (a, b) =>
       a.score - b.score ||
-      (a.game.name || "").localeCompare(b.game.name || "") ||
+      compareText(a.game.name || "", b.game.name || "") ||
       a.idx - b.idx
   );
   return scored.map((entry) => entry.game);

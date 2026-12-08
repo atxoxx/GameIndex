@@ -25,6 +25,7 @@ import type {
   ViewDensity,
 } from "../types/game";
 import { useDeferredStoreLocalSearch } from "./useDeferredStoreLocalSearch";
+import { compareText } from "../utils/textCompare";
 import {
   parseStoreSearchQuery,
   getStoreSearchQueryFromSearchParams,
@@ -110,9 +111,9 @@ export function sortSearchResults(
         return av - bv || a.idx - b.idx;
       }
       case "name":
-        return (a.game.name || "").localeCompare(b.game.name || "") || a.idx - b.idx;
+        return compareText(a.game.name || "", b.game.name || "") || a.idx - b.idx;
       case "name_desc":
-        return (b.game.name || "").localeCompare(a.game.name || "") || a.idx - b.idx;
+        return compareText(b.game.name || "", a.game.name || "") || a.idx - b.idx;
       default:
         return a.idx - b.idx;
     }

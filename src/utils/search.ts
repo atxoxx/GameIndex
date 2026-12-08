@@ -19,6 +19,10 @@
 const DIACRITIC_MARKS = /[\u0300-\u036f]/g;
 const APOSTROPHES = new Set(["'", "\u2019", "\u2018", "\u02bc", "\u00b4", "`"]);
 const WORD_SPLIT = /[\s]+/;
+const WHITESPACE_COLLAPSE = /\s+/g;
+const SPACES = / /g;
+const ROMAN_NUMERAL = /^[ivxlcdm]+$/;
+const LEADING_DIGITS = /^(\d+)/;
 
 /** Characters NFD/NFKC does not reduce to a plain ASCII letter. */
 const LIGATURE_FOLD: Record<string, string> = {
@@ -88,6 +92,33 @@ export function foldWithMap(input: string): FoldedText {
 
   for (let i = 0; i < input.length; i++) {
     const source = input[i];
+    // ASCII fast path: NFKC/NFD are identity and there are no diacritics or
+    // ligatures to fold, so skip three normalize() calls per character (the
+    // common case for game titles and English descriptions).
+    if (source.charCodeAt(0) < 128) {
+      if (source === "'" || source === "`") continue;
+      if (source === "&") {
+        push(" and ", i);
+        continue;
+      }
+      if (source === "+") {
+        push(" plus ", i);
+        continue;
+      }
+      if (
+        (source >= "a" && source <= "z") ||
+        (source >= "0" && source <= "9")
+      ) {
+        push(source, i);
+        continue;
+      }
+      if (source >= "A" && source <= "Z") {
+        push(source.toLowerCase(), i);
+        continue;
+      }
+      push(" ", i);
+      continue;
+    }
     const lowered = source.normalize("NFKC").toLowerCase();
     const stripped = lowered.normalize("NFD").replace(DIACRITIC_MARKS, "");
     for (const ch of stripped) {
@@ -123,7 +154,7 @@ export function foldWithMap(input: string): FoldedText {
 /** Fold a value into its canonical, whitespace-collapsed searchable form. */
 export function foldSearchText(input: string | null | undefined): string {
   if (!input) return "";
-  return foldWithMap(input).folded.replace(/\s+/g, " ").trim();
+  return foldWithMap(input).folded.replace(WHITESPACE_COLLAPSE, " ").trim();
 }
 
 /** Alias kept for readability at call sites that think in terms of "normalize". */
@@ -230,7 +261,7 @@ export function numberToRoman(n: number): string | null {
  */
 export function romanToNumber(token: string): number | null {
   const s = token.toLowerCase();
-  if (!s || !/^[ivxlcdm]+$/.test(s)) return null;
+  if (!s || !ROMAN_NUMERAL.test(s)) return null;
   let total = 0;
   for (let i = 0; i < s.length; i++) {
     const current = ROMAN_VALUES[s[i]];
@@ -268,11 +299,15 @@ export function searchTokenMatches(queryToken: string, targetToken: string): boo
 }
 
 /** Fold `fields` and decide whether a single token appears in any of them. */
-function fieldHasToken(foldedFields: string[], token: string): boolean {
+function fieldHasToken(
+  foldedFields: string[],
+  compactFields: string[],
+  token: string,
+): boolean {
   if (token.length >= 4) {
-    for (const field of foldedFields) {
-      if (field.includes(token)) return true;
-      if (field.replace(/ /g, "").includes(token)) return true;
+    for (let index = 0; index < foldedFields.length; index++) {
+      if (foldedFields[index].includes(token)) return true;
+      if (compactFields[index].includes(token)) return true;
     }
   }
   for (const field of foldedFields) {
@@ -296,13 +331,16 @@ export function searchTextMatches(
     .map((field) => foldSearchText(field))
     .filter(Boolean);
   if (foldedFields.length === 0) return false;
+  // Computed once per call instead of per token per field: the space-free form
+  // is only used by the substring check for longer tokens.
+  const compactFields = foldedFields.map((field) => field.replace(SPACES, ""));
 
   for (const phrase of parsed.phrases) {
     if (!foldedFields.some((field) => field.includes(phrase.text))) return false;
   }
 
   for (const word of parsed.words) {
-    if (fieldHasToken(foldedFields, word.text)) continue;
+    if (fieldHasToken(foldedFields, compactFields, word.text)) continue;
     if (foldedFields.some((field) => field.includes(word.text))) continue;
     return false;
   }
@@ -359,7 +397,7 @@ export function scoreFoldedSearchMatch(
 
     const numericAcronym = words
       .map((w) => {
-        const match = w.match(/^(\d+)/);
+        const match = w.match(LEADING_DIGITS);
         return match ? match[1] : w[0];
       })
       .join("");

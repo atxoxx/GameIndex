@@ -2,23 +2,41 @@ import { getActiveLocale } from "../i18n";
 import { stripExecutableExtension } from "../utils/executableTypes";
 import type { RomProfile } from "./emulator";
 
+// These helpers run per card render and per sort comparison, so their
+// regexes live at module scope instead of being re-allocated on every call.
+const SLUG_LOWER_UPPER = /([a-z])([A-Z0-9])/g;
+const SLUG_DIGIT_LETTER = /([0-9])([a-zA-Z])/g;
+const SLUG_COMBINING_MARKS = /[\u0300-\u036f]/g;
+const SLUG_TRADEMARKS = /[™®©]/g;
+const SLUG_AMPERSAND = /&/g;
+const SLUG_PLUS = /\+/g;
+const SLUG_QUOTES = /['’`]/g;
+const SLUG_NON_ALNUM = /[^a-z0-9]+/g;
+const SLUG_EDGE_DASHES = /^-+|-+$/g;
+const WORD_SPLIT = /[^a-z0-9]+/;
+const STEAM_URI = /steam:\/\/(?:run|launch|rungameid)\/(\d+)/i;
+const STEAM_STORE_APP = /store\.steampowered\.com\/app\/(\d+)/i;
+const STEAM_GAME_ID = /^steam[-:](\d+)$/i;
+const PLAY_TIME_HOURS = /(\d+)\s*h/;
+const PLAY_TIME_MINUTES = /(\d+)\s*m/;
+
 /** Generate a URL-safe slug from a game name (for store navigation and API matching). */
 export function slugify(name: string): string {
   if (!name) return "";
   const spaced = name
-    .replace(/([a-z])([A-Z0-9])/g, "$1 $2")
-    .replace(/([0-9])([a-zA-Z])/g, "$1 $2");
+    .replace(SLUG_LOWER_UPPER, "$1 $2")
+    .replace(SLUG_DIGIT_LETTER, "$1 $2");
 
   return spaced
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[™®©]/g, "")
-    .replace(/&/g, " and ")
-    .replace(/\+/g, " plus ")
-    .replace(/['’`]/g, "")
+    .replace(SLUG_COMBINING_MARKS, "")
+    .replace(SLUG_TRADEMARKS, "")
+    .replace(SLUG_AMPERSAND, " and ")
+    .replace(SLUG_PLUS, " plus ")
+    .replace(SLUG_QUOTES, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(SLUG_NON_ALNUM, "-")
+    .replace(SLUG_EDGE_DASHES, "");
 }
 
 /**
@@ -44,12 +62,12 @@ export function gameDisplayName(game: { name: string; displayName?: string }): s
 export function detectVr(game: { name: string; genres?: string[] }): boolean {
   const name = game.name?.toLowerCase() ?? "";
   if (name.includes("virtual reality")) return true;
-  if (name.split(/[^a-z0-9]+/).includes("vr")) return true;
+  if (name.split(WORD_SPLIT).includes("vr")) return true;
   if (game.genres) {
     for (const genre of game.genres) {
       const lower = genre.toLowerCase();
       if (lower.includes("virtual reality")) return true;
-      if (lower.split(/[^a-z0-9]+/).some((t) => t === "vr" || t === "vr2")) return true;
+      if (lower.split(WORD_SPLIT).some((t) => t === "vr" || t === "vr2")) return true;
     }
   }
   return false;
@@ -1953,7 +1971,7 @@ export function gameNameFromPath(filePath: string): string {
  *  local paths like `C:\…\app\12345\game.exe`. */
 export function extractSteamAppId(path: string): number | null {
   if (!path) return null;
-  const m = path.match(/steam:\/\/(?:run|launch|rungameid)\/(\d+)/i);
+  const m = path.match(STEAM_URI);
   if (m && m[1]) {
     const id = parseInt(m[1], 10);
     return Number.isFinite(id) ? id : null;
@@ -1971,7 +1989,7 @@ export function extractSteamAppIdFromWebsites(
 ): number | null {
   if (!websites) return null;
   for (const url of websites) {
-    const m = url.match(/store\.steampowered\.com\/app\/(\d+)/i);
+    const m = url.match(STEAM_STORE_APP);
     if (m && m[1]) {
       const id = parseInt(m[1], 10);
       if (Number.isFinite(id)) return id;
@@ -1997,7 +2015,7 @@ export function resolveSteamAppId(game: Game): number | null {
   if (typeof game.steamAppId === "number" && Number.isFinite(game.steamAppId)) {
     return game.steamAppId;
   }
-  const fromId = /^steam[-:](\d+)$/i.exec(game.id?.trim?.() ?? "");
+  const fromId = STEAM_GAME_ID.exec(game.id?.trim?.() ?? "");
   if (fromId) {
     const id = Number.parseInt(fromId[1], 10);
     if (Number.isFinite(id) && id > 0) return id;
@@ -2010,8 +2028,8 @@ export function resolveSteamAppId(game: Game): number | null {
 /** Parse a play-time string like "142h" or "3h 15m" into total minutes. */
 export function parsePlayTime(playTime: string): number {
   let minutes = 0;
-  const h = playTime.match(/(\d+)\s*h/);
-  const m = playTime.match(/(\d+)\s*m/);
+  const h = playTime.match(PLAY_TIME_HOURS);
+  const m = playTime.match(PLAY_TIME_MINUTES);
   if (h) minutes += parseInt(h[1], 10) * 60;
   if (m) minutes += parseInt(m[1], 10);
   return minutes;

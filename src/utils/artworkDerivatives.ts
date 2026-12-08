@@ -13,9 +13,10 @@
  */
 
 const SUPPORTED_SOURCE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const LEADING_DOT = /^\./;
 
 function normalizeExtension(sourceExtension: string): string {
-  return sourceExtension.trim().replace(/^\./, "").toLowerCase();
+  return sourceExtension.trim().replace(LEADING_DOT, "").toLowerCase();
 }
 
 /** True when the backend can produce a derivative for this source format. */
@@ -55,6 +56,8 @@ export function artworkThumbPrefix(stem: string): string {
 
 const THUMB_EXTENSION = /_thumb\.[a-z0-9]+$/i;
 const THUMB_META = /_thumb\.meta\.json$/i;
+const THUMB_META_CAPTURE = /^(.*)_thumb\.meta\.json$/i;
+const THUMB_EXTENSION_CAPTURE = /^(.*)_thumb\.[a-z0-9]+$/i;
 
 /** True when a file name is a generated thumbnail or its metadata sidecar. */
 export function isGeneratedArtworkFile(fileName: string): boolean {
@@ -66,8 +69,8 @@ export function isGeneratedArtworkFile(fileName: string): boolean {
  * or `null` when the name is not a generated artwork file.
  */
 export function generatedArtworkSourceStem(fileName: string): string | null {
-  const meta = /^(.*)_thumb\.meta\.json$/i.exec(fileName);
+  const meta = THUMB_META_CAPTURE.exec(fileName);
   if (meta?.[1]) return meta[1];
-  const thumb = /^(.*)_thumb\.[a-z0-9]+$/i.exec(fileName);
+  const thumb = THUMB_EXTENSION_CAPTURE.exec(fileName);
   return thumb?.[1] ?? null;
 }

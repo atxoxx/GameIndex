@@ -177,11 +177,15 @@ export function translate(
   const localized = requested?.[key];
   const englishValue = DICTS[DEFAULT_LANGUAGE][key];
   let str = localized ?? englishValue ?? key;
-  if (vars) {
+  // Most calls pass no vars, and most strings have no placeholder: skip the
+  // per-variable split/join allocations unless the string actually has one.
+  if (vars && str.indexOf("{") !== -1) {
     // Unsupported/not-yet-loaded locales and per-key English fallbacks render
     // English text, so the English suffix rule applies there too.
     const english = lang === DEFAULT_LANGUAGE || localized === undefined;
-    for (const [k, v] of Object.entries(vars)) {
+    for (const k in vars) {
+      if (!Object.prototype.hasOwnProperty.call(vars, k)) continue;
+      const v = vars[k];
       const value =
         !english && ENGLISH_PLURAL_SUFFIX_VARS.has(k) ? "" : String(v);
       str = str.split(`{${k}}`).join(value);

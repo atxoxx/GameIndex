@@ -2,6 +2,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { type Game, resolveSteamAppId } from "../types/game";
 import { artworkThumbExtension, supportsArtworkDerivative } from "./artworkDerivatives";
 
+/** Plain HTTP(S) URL - hoisted because these helpers run per card render. */
+const HTTP_URL = /^https?:\/\//i;
+
 /**
  * True iff a stored artwork URL can actually be rendered by the webview:
  * base64 data URLs, asset-protocol URLs, or (for legacy remote rows) a
@@ -19,7 +22,7 @@ export function isUsableImageUrl(u: string | undefined | null): boolean {
     u.startsWith("asset.localhost/") ||
     u.startsWith("http://asset.localhost/") ||
     u.startsWith("https://asset.localhost/") ||
-    /^https?:\/\//i.test(u)
+    HTTP_URL.test(u)
   );
 }
 
@@ -104,7 +107,7 @@ export function safeArtworkUrl(u: string | undefined | null): string | null {
     normalized.startsWith("giasset:") ||
     normalized.startsWith("asset:") ||
     normalized.startsWith("asset.localhost/") ||
-    /^https?:\/\//i.test(normalized)
+    HTTP_URL.test(normalized)
   ) {
     return normalized;
   }
@@ -116,6 +119,10 @@ export function safeArtworkUrl(u: string | undefined | null): string | null {
 }
 
 const THUMB_BASENAME = /^(cover|banner|hero)\.([a-z0-9]+)$/i;
+const STEAM_2X_POSTER =
+  /^https:\/\/[^/]*steamstatic\.com\/steam\/apps\/(\d+)\/library_600x900_2x\.jpg$/i;
+const WINDOWS_ABSOLUTE_PATH = /^[a-zA-Z]:[\\/]/;
+const FILE_EXTENSION = /\.[a-z0-9]+$/i;
 
 /**
  * Split a cache-busting query/hash off a URL so only its pathname is parsed.
@@ -146,10 +153,7 @@ export function thumbVariantUrl(url: string | undefined | null): string | null {
   const normalized = normalizeAssetScheme(url);
   const { pathname, suffix } = splitUrlSuffix(normalized);
 
-  const steamThumb =
-    /^https:\/\/[^/]*steamstatic\.com\/steam\/apps\/(\d+)\/library_600x900_2x\.jpg$/i.exec(
-      pathname
-    );
+  const steamThumb = STEAM_2X_POSTER.exec(pathname);
   if (steamThumb) {
     return `https://cdn.akamai.steamstatic.com/steam/apps/${steamThumb[1]}/library_600x900.jpg${suffix}`;
   }
@@ -160,7 +164,7 @@ export function thumbVariantUrl(url: string | undefined | null): string | null {
     pathname.startsWith("asset.localhost/") ||
     pathname.startsWith("http://asset.localhost/") ||
     pathname.startsWith("https://asset.localhost/") ||
-    /^[a-zA-Z]:[\\/]/.test(pathname) ||
+    WINDOWS_ABSOLUTE_PATH.test(pathname) ||
     pathname.startsWith("/");
   if (!isLocalAsset) return null;
 
@@ -176,12 +180,12 @@ export function thumbVariantUrl(url: string | undefined | null): string | null {
 
   const base = pathname.slice(sepEnd);
   if (!THUMB_BASENAME.test(base)) return null;
-  const sourceExtension = /\.[a-z0-9]+$/i.exec(base)?.[0].slice(1) ?? "";
+  const sourceExtension = FILE_EXTENSION.exec(base)?.[0].slice(1) ?? "";
   // Shared with the backend: ICO/AVIF produce no derivative on either side.
   if (!supportsArtworkDerivative(sourceExtension)) return null;
   const derivativeExtension = artworkThumbExtension(sourceExtension);
   if (!derivativeExtension) return null;
-  const derivative = base.replace(/\.[a-z0-9]+$/i, `_thumb.${derivativeExtension}`);
+  const derivative = base.replace(FILE_EXTENSION, `_thumb.${derivativeExtension}`);
   return `${pathname.slice(0, sepEnd)}${derivative}${suffix}`;
 }
 

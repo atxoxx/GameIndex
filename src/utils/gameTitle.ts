@@ -7,17 +7,21 @@
  * component.
  */
 
+const COMBINING_MARKS = /[\u0300-\u036f]/g;
+const NON_ALPHANUMERIC = /[^a-z0-9]+/g;
+const WHITESPACE = /\s+/g;
+
 /** Lowercase, accent-stripped, punctuation-free identity string. */
 export function normalizeTitle(title: string): string {
   return title
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(COMBINING_MARKS, "")
+    .replace(NON_ALPHANUMERIC, " ")
     .trim();
 }
 
 /** URL-safe slug built from the normalised title. */
 export function titleToSlug(title: string): string {
-  return normalizeTitle(title).replace(/\s+/g, "-");
+  return normalizeTitle(title).replace(WHITESPACE, "-");
 }
