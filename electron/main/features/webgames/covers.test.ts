@@ -95,6 +95,9 @@ describe("cacheWebGameCover", () => {
 
     const one = covers.cacheWebGameCover("https://cdn.example.com/same.webp");
     const two = covers.cacheWebGameCover("https://cdn.example.com/same.webp");
+    // The cache probe runs before the download starts, so wait for the HTTP
+    // call (which assigns `release`) instead of racing it.
+    await vi.waitFor(() => expect(holder.httpBuffer).toHaveBeenCalledTimes(1));
     release(Buffer.alloc(64, 2));
 
     const [a, b] = await Promise.all([one, two]);

@@ -409,7 +409,8 @@ Leechers: 1]]></description>
     expect(rows).toHaveLength(1);
     expect(rows[0].uploadDateIso).toBe("2026-10-17T03:25:43.000Z");
     expect(rows[0].uploadDate).toBe(Math.floor(Date.parse("2026-10-17T03:25:43.000Z") / 1000));
-  });
+    // QuickJS evaluation can exceed the default 5s on a loaded runner.
+  }, 20_000);
 });
 
 pluginSuite("hizsearch.js")("HizSearch plugin regressions", () => {

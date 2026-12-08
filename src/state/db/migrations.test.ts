@@ -103,9 +103,12 @@ describe("migrate()", () => {
 
     const original = [...MIGRATIONS.games];
     try {
-      // Leave a gap (versions 1, 2, 4) — MAX(version) could no longer drive
-      // pendingMigrations(), so the registry must be rejected.
-      MIGRATIONS.games.push({ version: 4, statements: ["SELECT 1"] });
+      // Leave a gap after the latest version — MAX(version) could no longer
+      // drive pendingMigrations(), so the registry must be rejected.
+      MIGRATIONS.games.push({
+        version: latestVersion("games") + 2,
+        statements: ["SELECT 1"],
+      });
       expect(() => validateMigrationRegistry()).toThrow(/contiguous/);
     } finally {
       MIGRATIONS.games.splice(0, MIGRATIONS.games.length, ...original);

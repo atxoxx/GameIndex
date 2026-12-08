@@ -29,6 +29,13 @@ vi.mock("../../context/LanguageContext", () => ({
 vi.mock("../../context/BigScreenContext", () => ({
   useBigScreen: () => ({ isBigScreen: true }),
 }));
+// The section defers its fetch to idle; run it immediately here.
+vi.mock("../../utils/idle", () => ({
+  deferAfterDelayToIdle: (task: () => void) => {
+    task();
+    return () => {};
+  },
+}));
 
 const BUNDLE: AboutBundle = {
   defaultLanguage: "english",

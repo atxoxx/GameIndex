@@ -28,6 +28,19 @@ const {
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
+// The detail loader waits for an idle window; run it immediately here while
+// keeping `deferToIdle` real so rail cards still wait for the viewport.
+vi.mock("../utils/idle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../utils/idle")>();
+  return {
+    ...actual,
+    deferAfterDelayToIdle: (task: () => void) => {
+      task();
+      return () => {};
+    },
+  };
+});
+
 vi.mock("../context/GameContext", async () => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (callback: () => void) => {

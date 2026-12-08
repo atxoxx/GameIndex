@@ -46,11 +46,14 @@ describe("large-surface blur override", () => {
     const pack = read(`./ui-styles/${uiStyle}.css`);
     expect(pack).toContain(`[data-ui-style="${uiStyle}"]`);
 
+    // A pack may ship no backdrop-filter at all (the rebuilt style packs
+    // don't), so only the selectors that exist have to stay below the
+    // override. Three :root pseudo-classes plus the least-specific .class
+    // target in :is() give (0,4,0); the compound studio selector is higher.
     const specificities = blurSelectorSpecificities(pack);
-    expect(specificities.length).toBeGreaterThan(0);
-    // Three :root pseudo-classes plus the least-specific .class target in :is()
-    // give (0,4,0); the compound studio selector is higher still.
-    expect(Math.max(...specificities)).toBeLessThan(4);
+    for (const specificity of specificities) {
+      expect(specificity).toBeLessThan(4);
+    }
   });
 
   it.each(UI_STYLES)("computes no large-surface blur after the %s pack", (uiStyle) => {
