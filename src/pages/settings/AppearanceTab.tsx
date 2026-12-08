@@ -325,10 +325,17 @@ export default function AppearanceTab() {
               >
                 <div className={`ui-style-preview ui-style-preview--${style.id}`}>
                   <div className={`ui-style-mock ui-style-mock--${style.id}`}>
-                    <span className="ui-style-mock-tag">GameIndex</span>
-                    <span className={`ui-style-mock-pill ui-style-mock-pill--${style.id}`}>
-                      {style.id === "epic" ? "PLAY NOW" : "Play"}
-                    </span>
+                    <div className="ui-style-mock-bar">
+                      <span className="ui-style-mock-tag">GameIndex</span>
+                      <span className={`ui-style-mock-pill ui-style-mock-pill--${style.id}`}>
+                        {style.id === "epic" ? "PLAY NOW" : "Play"}
+                      </span>
+                    </div>
+                    <div className="ui-style-mock-tiles">
+                      <span className={`ui-style-mock-tile ui-style-mock-tile--${style.id}`} />
+                      <span className={`ui-style-mock-tile ui-style-mock-tile--${style.id}`} />
+                      <span className={`ui-style-mock-tile ui-style-mock-tile--${style.id}`} />
+                    </div>
                   </div>
                 </div>
                 <div className="ui-style-card-content">
