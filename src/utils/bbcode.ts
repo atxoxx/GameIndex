@@ -174,12 +174,18 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const closingTagReCache = new Map<string, RegExp>();
+
 function findClosingTag(
   src: string,
   from: number,
   tag: string,
 ): { start: number; end: number } | null {
-  const re = new RegExp(`\\[\\s*\\/\\s*${escapeRegExp(tag)}\\s*\\]`, "gi");
+  let re = closingTagReCache.get(tag);
+  if (!re) {
+    re = new RegExp(`\\[\\s*\\/\\s*${escapeRegExp(tag)}\\s*\\]`, "gi");
+    closingTagReCache.set(tag, re);
+  }
   re.lastIndex = from;
   const match = re.exec(src);
   if (!match) return null;
