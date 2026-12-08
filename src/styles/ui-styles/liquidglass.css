@@ -1,43 +1,20 @@
 /* =============================================================================
-   UI Style: Liquid Glass (macOS Big Sur — Vibrancy, Squircle Panes & Aqua Gel)
+   UI Style: Liquid Glass — Vibrancy Curtain & Aqua Gel
    ─────────────────────────────────────────────────────────────────────────────
-   A vibrant curtain of colour sits behind a stack of real translucent
-   materials. Where `modern` is a structured Mica sheet, this is Apple's layered
-   vibrancy: the shell is one thick pane, the sidebar a second thinner one, and
-   every card a third — each a `backdrop-filter` pane ringed by a hairline and
-   an inset specular gloss, all rounding hard into 10–64px squircles.
+   Identity in one sentence: thick glass floating over a vivid curtain. Panes
+   are big squircles with a bright specular edge, controls are capsules, and the
+   primary action is a glossy Aqua gel with a lit upper half.
 
-   Signatures: the **Aqua gel control** — a saturated capsule with a bright top
-   specular band, a shaded base and a soft bloom, exactly like a Big Sur push
-   button — and the **vibrancy curtain**, one huge smooth multi-stop gradient
-   that tints the whole canvas rather than a neon mesh. Motion is gentle and
-   slightly springy so panes settle instead of snapping.
+   Signatures: the **vibrancy curtain** (smooth accent gradients behind the whole
+   canvas), the **gel capsule** (glossy two-tone primary button and active tab),
+   **specular panes** (sidebar and cards with an inset top gloss), and **pill
+   chrome** for every toggle and filter.
 
-   Colour-agnostic by construction: only theme tokens are referenced, so the
-   palette stays correct under light, high-contrast, OLED and user palettes.
-   The curtain is built from `color-mix()` accent translucency, which washes
-   softly over light backgrounds instead of turning into a neon field.
-
-   Deliberate restraint:
-   • Geometry / surface / glass / focus are asserted with `!important`.
-   • Every resting property is paired with restated hover + active + focus, and
-     contextual variants (game-accent chrome, docked-right sidebar, card
-     variants, `--kpi`, list rows, store list rows, `--warn`, confirm modal) are
-     re-asserted *after* the generic rule that would clobber them.
-   • One local focus ring (`--lg-focus`) serves every `:focus-visible`.
-   • Blur is a ladder: panes spend real blur; atoms (badges, pills, controls)
-     stay flat translucent so they never compound to neon.
-   • Responsive size/padding/font-size is never forced.
-
-   App-wide propagation: the token block also redefines the elevation ladder
-   (deep, diffuse, soft depth), the motion tokens (slower, springy enter) and —
-   as the one glass exception — the blur ladder and `--color-surface-glass`, so
-   every feature page floats, plus an identical app-wide label-typography layer
-   and a high-contrast guard covering all of it.
+   Colour stays token-driven, so light, high-contrast and custom palettes all
+   re-tint. Blur is spent on panes only; atoms stay flat.
    ============================================================================= */
 
 [data-ui-style="liquidglass"] {
-  /* Big Sur squircle ladder — 10 · 16 · 22 · 30 · 40 · 52 · 64. */
   --radius-xs: 10px;
   --radius-sm: 16px;
   --radius-md: 22px;
@@ -46,675 +23,420 @@
   --radius-2xl: 52px;
   --radius-3xl: 64px;
 
-  /* Local glass vocabulary. */
-  --lg-sheen: inset 0 1px 0 var(--color-border-highlight);
-  --lg-gloss: inset 0 1px 1px color-mix(in srgb, var(--color-text-primary) 34%, transparent);
-  --lg-recess: inset 0 -1px 0 var(--color-border-faint);
-  --lg-edge: 1px solid var(--color-border-light);
-  --lg-glass: color-mix(in srgb, var(--color-surface-raised) 46%, transparent);
-  --lg-glass-strong: color-mix(in srgb, var(--color-surface) 58%, transparent);
+  --lg-curtain: radial-gradient(110% 80% at 8% -8%, color-mix(in srgb, var(--color-accent) 46%, transparent) 0%, transparent 60%),
+    radial-gradient(90% 70% at 104% 12%, color-mix(in srgb, var(--color-accent-2) 36%, transparent) 0%, transparent 62%),
+    radial-gradient(110% 80% at 46% 112%, color-mix(in srgb, var(--color-accent-hover) 30%, transparent) 0%, transparent 66%),
+    var(--color-bg-primary);
+  --lg-glass: color-mix(in srgb, var(--color-surface-raised) 34%, transparent);
+  --lg-glass-strong: color-mix(in srgb, var(--color-surface-raised) 56%, transparent);
+  --lg-edge: 1px solid color-mix(in srgb, var(--color-text-primary) 24%, transparent);
+  --lg-specular: inset 0 1px 1px color-mix(in srgb, var(--color-text-primary) 36%, transparent),
+    inset 0 -2px 6px color-mix(in srgb, var(--color-scrim) 16%, transparent);
+  --lg-gel: linear-gradient(180deg,
+    color-mix(in srgb, var(--color-accent-contrast) 46%, var(--color-accent)) 0%,
+    var(--color-accent) 48%,
+    var(--color-accent-active) 52%,
+    color-mix(in srgb, var(--color-accent) 80%, var(--color-accent-hover)) 100%);
+  --lg-gel-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 60%, transparent),
+    inset 0 -2px 4px color-mix(in srgb, var(--color-scrim) 22%, transparent),
+    0 6px 18px var(--color-accent-glow);
+  --lg-blur-pane: blur(var(--blur-lg)) saturate(180%);
+  --lg-blur-atom: blur(var(--blur-sm));
+  --lg-focus: 0 0 0 3px var(--color-focus-ring);
+  --lg-spring: var(--duration-slow) var(--ease-bounce);
 
-  /* Vibrancy strength ladder — child saturation stays below the shell's so it
-     cannot compound to neon. */
-  --lg-blur-shell: blur(48px) saturate(165%);
-  --lg-blur-chrome: blur(var(--blur-lg)) saturate(150%);
-  --lg-blur-overlay: blur(56px) saturate(175%);
-  --lg-blur-menu: blur(46px) saturate(170%);
-  --lg-blur-card: blur(30px) saturate(155%);
-
-  /* One local focus ring for every `:focus-visible` in this file. */
-  --lg-focus: var(--ring-accent);
-
-  --lg-chrome-fast: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-  --lg-control: color var(--duration-normal) var(--ease-standard), background-color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard);
-
-  /* ── App-wide propagation: elevation + motion ──────────────────────────────
-     Deep, diffuse, soft depth — large blurs and long offsets so every feature
-     surface floats. Ink is the mode-agnostic scrim token (dark on white and on
-     OLED alike), never --color-text-primary. */
-  --elevation-1: 0 2px 10px color-mix(in srgb, var(--color-scrim) 12%, transparent);
-  --elevation-2: 0 3px 8px color-mix(in srgb, var(--color-scrim) 10%, transparent), 0 10px 28px color-mix(in srgb, var(--color-scrim) 14%, transparent);
-  --elevation-3: 0 6px 16px color-mix(in srgb, var(--color-scrim) 12%, transparent), 0 20px 48px color-mix(in srgb, var(--color-scrim) 18%, transparent);
-  --elevation-4: 0 10px 26px color-mix(in srgb, var(--color-scrim) 15%, transparent), 0 30px 68px color-mix(in srgb, var(--color-scrim) 22%, transparent);
-  --elevation-5: 0 16px 40px color-mix(in srgb, var(--color-scrim) 18%, transparent), 0 44px 104px color-mix(in srgb, var(--color-scrim) 28%, transparent);
-  --shadow-xs: var(--elevation-1);
-  --shadow-sm: var(--elevation-2);
-  --shadow-md: var(--elevation-3);
-  --shadow-lg: var(--elevation-4);
-  --shadow-xl: var(--elevation-5);
-
-  /* Slow, springy liquid timing — a gentle overshoot so panes settle. */
-  --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-enter: cubic-bezier(0.2, 1.35, 0.4, 1);
-  --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --duration-instant: 120ms;
-  --duration-fast: 220ms;
-  --duration-normal: 360ms;
-  --duration-slow: 480ms;
-  --duration-slower: 680ms;
-
-  /* Bounded glass extras (the one sanctioned token deviation): a deeper blur
-     ladder and a mode-agnostic glass tint. High-contrast resets both below. */
-  --blur-sm: 14px;
-  --blur-md: 26px;
-  --blur-lg: 40px;
-  --color-surface-glass: color-mix(in srgb, var(--color-bg-secondary) 56%, transparent);
+  --elevation-2: 0 6px 16px color-mix(in srgb, var(--color-scrim) 22%, transparent);
+  --elevation-3: 0 12px 32px color-mix(in srgb, var(--color-scrim) 28%, transparent);
+  --elevation-5: 0 24px 60px color-mix(in srgb, var(--color-scrim) 40%, transparent);
+  --shadow-glow: 0 0 0 1px var(--color-accent-border), 0 8px 24px var(--color-accent-glow);
 }
 
-/* ── Canvas ─────────────────────────────────────────────────────────────── */
-/* The vibrancy curtain: a few huge, smooth accent gradients rather than a busy
-   mesh, so the whole canvas reads as one continuous tinted pane. */
+/* ── Canvas: the vibrancy curtain shows through every pane ── */
 [data-ui-style="liquidglass"] .app-layout {
-  background-color: var(--color-bg-primary) !important;
-  background-image:
-    radial-gradient(120% 70% at 12% -4%, color-mix(in srgb, var(--color-accent) 30%, transparent) 0%, transparent 62%),
-    radial-gradient(90% 60% at 102% 8%, color-mix(in srgb, var(--color-accent-2) 24%, transparent) 0%, transparent 60%),
-    radial-gradient(110% 70% at 46% 108%, color-mix(in srgb, var(--color-accent-hover) 20%, transparent) 0%, transparent 64%),
-    var(--color-bg-gradient) !important;
-  background-attachment: fixed !important;
+  background: var(--lg-curtain) !important;
 }
 
-/* Light palettes get a softer wash so the curtain reads pastel, not neon. */
-[data-ui-style="liquidglass"][data-theme="light"] .app-layout {
-  background-image:
-    radial-gradient(120% 70% at 12% -4%, color-mix(in srgb, var(--color-accent) 15%, transparent) 0%, transparent 64%),
-    radial-gradient(90% 60% at 102% 8%, color-mix(in srgb, var(--color-accent-2) 12%, transparent) 0%, transparent 62%),
-    radial-gradient(110% 70% at 46% 108%, color-mix(in srgb, var(--color-accent-hover) 10%, transparent) 0%, transparent 66%),
-    var(--color-bg-gradient) !important;
+[data-ui-style="liquidglass"] .app-main {
+  border-radius: var(--radius-xl) !important;
+  margin: var(--space-md) !important;
+  background: color-mix(in srgb, var(--color-bg-secondary) 42%, transparent) !important;
+  border: var(--lg-edge) !important;
+  backdrop-filter: var(--lg-blur-pane) !important;
+  -webkit-backdrop-filter: var(--lg-blur-pane) !important;
+  box-shadow: var(--lg-specular), var(--elevation-5) !important;
 }
 
-/* One thick pane of frosted acrylic. `overflow` is left to `.app-main`'s own
-   `overflow-y: auto` — clipping here would kill the app scroll. */
-[data-ui-style="liquidglass"] .app-main { border-radius: var(--radius-xl) !important; margin: var(--space-md) !important; background: color-mix(in srgb, var(--color-bg-secondary) 42%, transparent) !important; border: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-shell) !important; -webkit-backdrop-filter: var(--lg-blur-shell) !important; box-shadow: var(--lg-sheen), var(--lg-recess), var(--elevation-5) !important; }
+/* ── Top bar: a floating glass capsule; tabs sit in a pill track ── */
+[data-ui-style="liquidglass"] .topnav {
+  background: color-mix(in srgb, var(--color-bg-primary) 34%, transparent) !important;
+  border-bottom: var(--lg-edge) !important;
+  backdrop-filter: var(--lg-blur-pane) !important;
+  -webkit-backdrop-filter: var(--lg-blur-pane) !important;
+  box-shadow: var(--lg-specular), var(--elevation-2) !important;
+}
 
-/* ── Top navigation ─────────────────────────────────────────────────────── */
-[data-ui-style="liquidglass"] .topnav { background: color-mix(in srgb, var(--color-bg-primary) 38%, transparent) !important; border-bottom: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-chrome) !important; -webkit-backdrop-filter: var(--lg-blur-chrome) !important; box-shadow: var(--lg-sheen), var(--elevation-2) !important; }
+[data-ui-style="liquidglass"][data-game-accent] .topnav {
+  background: color-mix(in srgb, var(--color-accent) 16%, color-mix(in srgb, var(--color-bg-primary) 46%, transparent)) !important;
+  border-bottom-color: color-mix(in srgb, var(--color-accent) 36%, transparent) !important;
+}
 
-/* Preserve the runtime per-game accent chrome wash. */
-[data-ui-style="liquidglass"][data-game-accent] .topnav { background: color-mix(in srgb, var(--color-accent) 15%, color-mix(in srgb, var(--color-bg-primary) 50%, transparent)) !important; border-bottom-color: color-mix(in srgb, var(--color-accent) 36%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent) 50%, transparent), var(--elevation-2) !important; }
+[data-ui-style="liquidglass"] .topnav-logo__word {
+  color: var(--color-accent) !important;
+  font-family: var(--font-display) !important;
+  font-weight: var(--font-weight-extrabold) !important;
+  letter-spacing: -0.03em !important;
+}
 
-/* Edge glow, never text glow — a text-shadow smears the wordmark under light
-   themes and fights legibility under high-contrast. */
-[data-ui-style="liquidglass"] .topnav-logo__word { color: var(--color-accent) !important; font-family: var(--font-display) !important; font-weight: var(--font-weight-extrabold) !important; letter-spacing: -0.03em !important; }
+[data-ui-style="liquidglass"] .topnav-logo__version {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  color: var(--color-text-secondary) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  box-shadow: var(--lg-specular) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-logo__version { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; border: 1px solid var(--color-border-light) !important; color: var(--color-text-secondary) !important; font-weight: var(--font-weight-semibold) !important; font-variant-numeric: tabular-nums !important; box-shadow: var(--lg-sheen) !important; }
+[data-ui-style="liquidglass"] .topnav-tabs {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--color-scrim) 22%, transparent) !important;
+}
 
-/* macOS segmented control: a recessed track the active capsule rides inside. */
-[data-ui-style="liquidglass"] .topnav-tabs { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important; border: 1px solid var(--color-border-light) !important; box-shadow: var(--lg-recess), inset 0 1px 3px color-mix(in srgb, var(--color-scrim) 20%, transparent) !important; }
+[data-ui-style="liquidglass"] .topnav-tab {
+  border-radius: var(--radius-full) !important;
+  color: var(--color-text-secondary) !important;
+  font-weight: var(--font-weight-medium) !important;
+  transition: background var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-tab { border-radius: var(--radius-full) !important; color: var(--color-text-secondary) !important; font-weight: var(--font-weight-medium) !important; transition: var(--lg-chrome-fast), transform var(--duration-fast) var(--ease-standard) !important; }
+[data-ui-style="liquidglass"] .topnav-tab:not(.active):hover {
+  color: var(--color-text-primary) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important;
+  box-shadow: var(--lg-specular) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-tab:not(.active):hover { color: var(--color-text-primary) !important; background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important; box-shadow: var(--lg-sheen) !important; }
+[data-ui-style="liquidglass"] .topnav-tab.active {
+  color: var(--color-accent-contrast) !important;
+  background: var(--lg-gel) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  box-shadow: var(--lg-gel-shadow) !important;
+  transform: translateY(-1px) !important;
+}
 
-/* The active segment is the Aqua gel capsule. */
-[data-ui-style="liquidglass"] .topnav-tab.active { color: var(--color-accent-contrast) !important; background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 82%, var(--color-accent-contrast)) 0%, var(--color-accent) 46%, var(--color-accent-active) 100%) !important; font-weight: var(--font-weight-semibold) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 58%, transparent), inset 0 -2px 6px color-mix(in srgb, var(--color-scrim) 22%, transparent), 0 4px 18px var(--color-accent-glow) !important; transform: translateY(-1px) !important; }
+[data-ui-style="liquidglass"] .topnav-btn--cmd {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  color: var(--color-text-secondary) !important;
+  box-shadow: var(--lg-specular) !important;
+  transition: var(--duration-fast) var(--ease-standard) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-btn--cmd { border-radius: var(--radius-md) !important; background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; border: 1px solid var(--color-border-light) !important; color: var(--color-text-secondary) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-chrome-fast), transform var(--duration-fast) var(--ease-standard) !important; }
+[data-ui-style="liquidglass"] .topnav-btn--cmd:hover {
+  color: var(--color-accent) !important;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent) !important;
+  border-color: var(--color-accent-border) !important;
+  box-shadow: var(--lg-specular), 0 0 18px var(--color-accent-glow) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-btn--cmd:hover { color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; border-color: var(--color-accent-border) !important; box-shadow: var(--lg-sheen), 0 0 18px var(--color-accent-glow) !important; }
+[data-ui-style="liquidglass"] .topnav-btn--cmd:active {
+  transform: scale(0.94) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-btn--cmd:active { transform: scale(0.96) !important; }
+[data-ui-style="liquidglass"] .topnav-btn--cmd:focus-visible {
+  outline: none !important;
+  box-shadow: var(--lg-focus) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-btn--cmd:focus-visible { outline: none !important; box-shadow: var(--lg-focus) !important; }
+[data-ui-style="liquidglass"] .topnav-now-playing-chip {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: var(--lg-specular) !important;
+}
 
-[data-ui-style="liquidglass"] .topnav-now-playing-chip { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; border: 1px solid var(--color-border-light) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-chrome-fast), transform var(--duration-fast) var(--ease-standard) !important; }
+/* ── Sidebar: a second, thinner glass pane with a bright leading edge ── */
+[data-ui-style="liquidglass"] .sidebar {
+  background: color-mix(in srgb, var(--color-bg-secondary) 38%, transparent) !important;
+  border-right: var(--lg-edge) !important;
+  backdrop-filter: var(--lg-blur-pane) !important;
+  -webkit-backdrop-filter: var(--lg-blur-pane) !important;
+  box-shadow: inset -1px 0 0 var(--color-border-faint) !important;
+}
 
-/* ── Sidebar ────────────────────────────────────────────────────────────── */
-/* Big Sur sidebar: a thinner, more transparent pane than the content shell. */
-[data-ui-style="liquidglass"] .sidebar { background: color-mix(in srgb, var(--color-bg-secondary) 38%, transparent) !important; border-right: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-chrome) !important; -webkit-backdrop-filter: var(--lg-blur-chrome) !important; box-shadow: inset -1px 0 0 var(--color-border-faint) !important; }
+[data-ui-style="liquidglass"][data-sidebar-position="right"] .sidebar {
+  border-right: none !important;
+  border-left: var(--lg-edge) !important;
+  box-shadow: inset 1px 0 0 var(--color-border-faint) !important;
+}
 
-/* Docked-right flips the glass edge + inset highlight to the left. */
-[data-ui-style="liquidglass"][data-sidebar-position="right"] .sidebar { border-right: none !important; border-left: var(--lg-edge) !important; box-shadow: inset 1px 0 0 var(--color-border-faint) !important; }
+[data-ui-style="liquidglass"] .sidebar-search {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-scrim) 18%, transparent) !important;
+}
 
-/* Preserve the runtime per-game accent wash (ordered after the dock flip). */
-[data-ui-style="liquidglass"][data-game-accent] .sidebar { background: color-mix(in srgb, var(--color-accent) 13%, color-mix(in srgb, var(--color-bg-secondary) 42%, transparent)) !important; border-right: 1px solid color-mix(in srgb, var(--color-accent) 32%, transparent) !important; box-shadow: inset -1px 0 0 color-mix(in srgb, var(--color-accent) 24%, transparent) !important; }
+[data-ui-style="liquidglass"] .sidebar-search:focus-within {
+  border-color: var(--color-accent-border) !important;
+  box-shadow: var(--lg-focus), var(--lg-specular) !important;
+}
 
-[data-ui-style="liquidglass"] .sidebar-search { border-radius: var(--radius-md) !important; background: color-mix(in srgb, var(--color-text-primary) 8%, transparent) !important; border: 1px solid var(--color-border-light) !important; box-shadow: var(--lg-recess), inset 0 1px 2px color-mix(in srgb, var(--color-scrim) 16%, transparent) !important; }
+[data-ui-style="liquidglass"] .sidebar-game-item {
+  border-radius: var(--radius-md) !important;
+  transition: background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard) !important;
+}
 
-[data-ui-style="liquidglass"] .sidebar-search:focus-within { border-color: var(--color-accent-border) !important; box-shadow: var(--lg-focus), var(--lg-sheen) !important; }
+[data-ui-style="liquidglass"] .sidebar-game-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important;
+  box-shadow: var(--lg-specular) !important;
+}
 
-[data-ui-style="liquidglass"] .sidebar-game-item { border-radius: var(--radius-md) !important; transition: var(--lg-control) !important; }
+[data-ui-style="liquidglass"] .sidebar-game-item.active,
+[data-ui-style="liquidglass"] .sidebar-game-item.bulk-selected {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent) !important;
+  box-shadow: inset 4px 0 12px -4px var(--color-accent-glow), var(--lg-specular) !important;
+}
 
-[data-ui-style="liquidglass"] .sidebar-game-item:hover:not(.active) { background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important; box-shadow: var(--lg-sheen) !important; }
-
-/* Selection is ONE cue: the base 3px accent rail (`::after`), restated below.
-   No second border or outer glow is layered on top of it. */
-[data-ui-style="liquidglass"] .sidebar-game-item.active { background: color-mix(in srgb, var(--color-accent) 20%, transparent) !important; box-shadow: inset 4px 0 12px -4px var(--color-accent-glow), var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-game-item.active:hover { background: color-mix(in srgb, var(--color-accent) 28%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-game-item.bulk-selected,
-[data-ui-style="liquidglass"] .sidebar-game-item.bulk-selected:hover { background: color-mix(in srgb, var(--color-accent) 20%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-game-item::after { border-radius: var(--radius-full) !important; }
+[data-ui-style="liquidglass"] .sidebar-game-item::after {
+  border-radius: var(--radius-full) !important;
+  background: transparent !important;
+}
 
 [data-ui-style="liquidglass"] .sidebar-game-item.active::after,
-[data-ui-style="liquidglass"] .sidebar-game-item.bulk-selected::after { background: var(--color-accent) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-game-item:focus-visible { outline: none !important; box-shadow: var(--lg-focus), inset 0 0 0 2px var(--color-accent) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-game-icon { border: 1px solid var(--color-border-light) !important; border-radius: var(--radius-md) !important; box-shadow: var(--lg-sheen) !important; }
-
-/* The icon rail and the 4K breakpoint own their icon widths, so rounding is
-   scoped to full-width rows and re-asserted at 4K. */
-[data-ui-style="liquidglass"] .app-sidebar:not(.sidebar-icon-rail) .sidebar-game-icon { border-radius: var(--radius-sm) !important; }
-
-@media (min-width: 2561px) {
-  [data-ui-style="liquidglass"] .app-sidebar:not(.sidebar-icon-rail) .sidebar-game-icon { border-radius: var(--radius-md) !important; }
+[data-ui-style="liquidglass"] .sidebar-game-item.bulk-selected::after {
+  background: var(--color-accent) !important;
+  box-shadow: 0 0 8px var(--color-accent-glow) !important;
 }
 
-[data-ui-style="liquidglass"] .sidebar-section-header { color: var(--color-text-secondary) !important; font-weight: var(--font-weight-semibold) !important; letter-spacing: 0.04em !important; }
-
-[data-ui-style="liquidglass"] .sidebar-filter-btn { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important; border: 1px solid var(--color-border-light) !important; color: var(--color-text-secondary) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-filter-btn:hover { color: var(--color-text-primary) !important; border-color: var(--color-accent-border) !important; background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-filter-btn.active { color: var(--color-accent-contrast) !important; background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 84%, var(--color-accent-contrast)) 0%, var(--color-accent) 100%) !important; border-color: color-mix(in srgb, var(--color-accent) 60%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 50%, transparent), 0 0 16px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-filter-btn:focus-visible { outline: none !important; box-shadow: var(--lg-focus) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-section-toggle { border-radius: var(--radius-xs) !important; color: var(--color-text-muted) !important; font-weight: var(--font-weight-bold) !important; letter-spacing: 0.05em !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-section-toggle:hover { color: var(--color-text-primary) !important; background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-section-toggle:focus-visible { outline: none !important; box-shadow: var(--lg-focus) !important; }
-
-/* Popovers + view menus share one frosted overlay treatment. */
-[data-ui-style="liquidglass"] .sidebar-filter-popover,
-[data-ui-style="liquidglass"] .sidebar-view-options-menu { border-radius: var(--radius-lg) !important; background: var(--lg-glass-strong) !important; border: 1px solid var(--color-border-light) !important; backdrop-filter: var(--lg-blur-menu) !important; -webkit-backdrop-filter: var(--lg-blur-menu) !important; box-shadow: var(--lg-sheen), var(--elevation-5) !important; }
-
-/* ── Buttons ────────────────────────────────────────────────────────────── */
-/* Atoms stay flat translucent: the resting shell already supplies the frost,
-   so a second blur + sheen + elevation on every button is redundant stacking. */
-[data-ui-style="liquidglass"] .ui-btn { border-radius: var(--radius-md) !important; font-weight: var(--font-weight-semibold) !important; border: 1px solid var(--color-border-light) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-control) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--sm { border-radius: var(--radius-full) !important; }
-[data-ui-style="liquidglass"] .ui-btn--lg { border-radius: var(--radius-full) !important; }
-
-/* Signature: the Aqua gel push button — a bright specular band riding a
-   saturated capsule over a shaded base. */
-[data-ui-style="liquidglass"] .ui-btn--primary { background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 80%, var(--color-accent-contrast)) 0%, var(--color-accent) 46%, var(--color-accent-active) 100%) !important; color: var(--color-accent-contrast) !important; border-color: color-mix(in srgb, var(--color-accent-contrast) 42%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 62%, transparent), inset 0 -3px 8px color-mix(in srgb, var(--color-scrim) 22%, transparent), 0 8px 28px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--primary:hover:not(:disabled) { transform: translateY(-2px) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 74%, transparent), inset 0 -3px 8px color-mix(in srgb, var(--color-scrim) 18%, transparent), 0 12px 36px var(--color-accent-glow), 0 0 22px color-mix(in srgb, var(--color-accent) 45%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--primary:active:not(:disabled) { transform: translateY(0) scale(0.98) !important; box-shadow: inset 0 2px 8px color-mix(in srgb, var(--color-scrim) 32%, transparent), 0 4px 16px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--primary:focus-visible { outline: none !important; box-shadow: var(--lg-focus), var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--secondary { background: color-mix(in srgb, var(--color-text-primary) 11%, transparent) !important; color: var(--color-text-primary) !important; border-color: var(--color-border-light) !important; box-shadow: var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text-primary) 16%, transparent) !important; border-color: var(--color-accent-border) !important; transform: translateY(-2px) !important; box-shadow: var(--lg-sheen), var(--elevation-3) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--ghost { background: transparent !important; color: var(--color-text-secondary) !important; border-color: transparent !important; box-shadow: none !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important; color: var(--color-text-primary) !important; border-color: var(--color-border-light) !important; box-shadow: var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--danger { background: linear-gradient(180deg, color-mix(in srgb, var(--color-danger) 80%, var(--color-accent-contrast)) 0%, var(--color-danger) 48%, color-mix(in srgb, var(--color-danger) 78%, var(--color-scrim)) 100%) !important; color: var(--color-accent-contrast) !important; border-color: color-mix(in srgb, var(--color-accent-contrast) 38%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 55%, transparent), 0 6px 22px color-mix(in srgb, var(--color-danger) 40%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn--danger:hover:not(:disabled) { transform: translateY(-2px) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 62%, transparent), 0 10px 30px color-mix(in srgb, var(--color-danger) 52%, transparent) !important; }
-
-/* One press state covers every variant; the primary keeps its own glow above. */
-[data-ui-style="liquidglass"] .ui-btn:active:not(:disabled) { transform: translateY(0) scale(0.98) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn:focus-visible { outline: none !important; box-shadow: var(--lg-focus), var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .ui-btn__icon { display: inline-flex !important; align-items: center !important; flex-shrink: 0 !important; }
-
-[data-ui-style="liquidglass"] .ui-btn__label { display: inline-flex !important; align-items: center !important; min-width: 0 !important; }
-
-[data-ui-style="liquidglass"] .lib-card-list-play-btn { border-radius: var(--radius-full) !important; background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 80%, var(--color-accent-contrast)) 0%, var(--color-accent) 50%, var(--color-accent-active) 100%) !important; color: var(--color-accent-contrast) !important; font-weight: var(--font-weight-semibold) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 55%, transparent), 0 6px 22px var(--color-accent-glow) !important; transition: var(--lg-control) !important; }
-
-[data-ui-style="liquidglass"] .lib-card-list-play-btn:hover { transform: scale(1.06) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 62%, transparent), 0 10px 30px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .lib-card-list-play-btn:active { transform: scale(0.98) !important; }
-
-[data-ui-style="liquidglass"] .lib-card-list-play-btn.running { background: color-mix(in srgb, var(--color-success) 82%, transparent) !important; border-color: color-mix(in srgb, var(--color-success) 55%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 45%, transparent), 0 6px 22px color-mix(in srgb, var(--color-success) 40%, transparent) !important; }
-
-/* ── Cards & surfaces ───────────────────────────────────────────────────── */
-/* Generic geometry/frost for every card. */
-[data-ui-style="liquidglass"] .ui-card { border-radius: var(--radius-xl) !important; border: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-card) !important; -webkit-backdrop-filter: var(--lg-blur-card) !important; box-shadow: var(--lg-sheen), var(--elevation-3) !important; overflow: hidden !important; transition: var(--lg-control) !important; }
-
-/* Variant identity: the generic fills must not flatten `surface`/`glass`/
-   `raised`, so each variant fill is restated after the group above. */
-[data-ui-style="liquidglass"] .ui-card:not(.ui-card--surface):not(.ui-card--glass):not(.ui-card--raised) { background: var(--lg-glass) !important; }
-
-[data-ui-style="liquidglass"] .ui-card--surface { background: var(--lg-glass) !important; }
-
-[data-ui-style="liquidglass"] .ui-card--glass { background: color-mix(in srgb, var(--color-surface-raised) 52%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-card--raised { background: var(--lg-glass-strong) !important; box-shadow: var(--lg-sheen), var(--elevation-4) !important; }
-
-[data-ui-style="liquidglass"] .ui-card--raised:hover { transform: translateY(-3px) !important; }
-
-[data-ui-style="liquidglass"] .ui-card:hover { border-color: color-mix(in srgb, var(--color-accent) 42%, transparent) !important; box-shadow: var(--lg-sheen), var(--elevation-4), 0 0 22px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .ui-card:focus-visible { outline: none !important; box-shadow: var(--lg-focus), var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .ui-card__header { padding: var(--space-lg) var(--space-xl) !important; border-bottom: 1px solid var(--color-border-light) !important; color: var(--color-text-primary) !important; font-weight: var(--font-weight-semibold) !important; background: color-mix(in srgb, var(--color-text-primary) 5%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-card__body { padding: var(--space-xl) !important; color: var(--color-text-secondary) !important; }
-
-/* Library tiles, store tiles and KPI tiles share one frosted shell. */
-[data-ui-style="liquidglass"] .lib-card:not(.lib-card--list),
-[data-ui-style="liquidglass"] .store-game-card,
-[data-ui-style="liquidglass"] .kpi-tile { border-radius: var(--radius-lg) !important; background: var(--lg-glass) !important; border: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-card) !important; -webkit-backdrop-filter: var(--lg-blur-card) !important; box-shadow: var(--lg-sheen), var(--elevation-3) !important; overflow: hidden !important; transition: var(--lg-control) !important; }
-
-/* Hover is edge brightening + a springy lift: text never scales, so labels
-   stay crisp instead of shimmering under the transform. */
-[data-ui-style="liquidglass"] .lib-card:not(.lib-card--list):hover,
-[data-ui-style="liquidglass"] .store-game-card:hover { transform: translateY(-4px) !important; border-color: color-mix(in srgb, var(--color-accent) 55%, transparent) !important; box-shadow: var(--lg-sheen), var(--elevation-4), 0 0 24px color-mix(in srgb, var(--color-accent) 40%, transparent) !important; }
-
-/* A live session keeps its success rail + glow, re-asserted after the hover. */
-[data-ui-style="liquidglass"] .lib-card.running,
-[data-ui-style="liquidglass"] .lib-card.running:hover { border-color: var(--color-success) !important; box-shadow: var(--lg-sheen), 0 0 28px color-mix(in srgb, var(--color-success) 42%, transparent), inset 0 0 12px color-mix(in srgb, var(--color-success) 20%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .lib-card:focus-visible,
-[data-ui-style="liquidglass"] .store-game-card:focus-visible,
-[data-ui-style="liquidglass"] .kpi-tile:focus-visible { outline: none !important; box-shadow: var(--lg-focus), var(--lg-sheen) !important; }
-
-/* List rows are flat and in-place: no frost, and the base `.lib-card:hover`
-   glow must not leak back through the generic exclusion. */
-[data-ui-style="liquidglass"] .lib-card.lib-card--list { border-radius: var(--radius-md) !important; background: color-mix(in srgb, var(--color-surface) 30%, transparent) !important; border-color: var(--color-border-faint) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
-
-[data-ui-style="liquidglass"] .lib-card.lib-card--list:hover { transform: none !important; border-color: var(--color-accent-border) !important; box-shadow: none !important; }
-
-[data-ui-style="liquidglass"] .lib-card-cover { border-radius: var(--radius-md) !important; background: color-mix(in srgb, var(--color-surface) 70%, transparent) !important; border: 1px solid var(--color-border-faint) !important; overflow: hidden !important; }
-
-/* The animated crossfade overlay owns its own opacity/visibility transition,
-   so it is excluded from the static-cover zoom timing below. */
-[data-ui-style="liquidglass"] .lib-card-cover img:not(.lib-card-cover-animated) { display: block !important; width: 100% !important; height: 100% !important; object-fit: cover !important; transition: transform var(--duration-slow) var(--ease-standard) !important; }
-
-[data-ui-style="liquidglass"] .lib-card:hover .lib-card-cover img:not(.lib-card-cover-animated) { transform: scale(1.07) !important; }
-
-[data-ui-style="liquidglass"] .lib-card-fab { border-radius: var(--radius-full) !important; background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 80%, var(--color-accent-contrast)) 0%, var(--color-accent) 48%, var(--color-accent-active) 100%) !important; color: var(--color-accent-contrast) !important; border: 1px solid color-mix(in srgb, var(--color-accent-contrast) 48%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 62%, transparent), 0 8px 26px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .lib-hero { border-radius: var(--radius-xl) !important; background: var(--lg-glass-strong) !important; border: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-card) !important; -webkit-backdrop-filter: var(--lg-blur-card) !important; box-shadow: var(--lg-sheen), var(--elevation-4) !important; }
-
-/* The list-layout store row is a flat row, not a floating tile. */
-[data-ui-style="liquidglass"] .store-game-card-list { border-radius: var(--radius-md) !important; background: color-mix(in srgb, var(--color-surface) 30%, transparent) !important; border-color: var(--color-border-faint) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
-
-[data-ui-style="liquidglass"] .store-game-card-list:hover { transform: none !important; border-color: var(--color-accent-border) !important; box-shadow: none !important; }
-
-/* Selected list row keeps the accent edge + tint, re-asserted after hover. */
-[data-ui-style="liquidglass"] .store-game-card.store-game-card-list.selected { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg-secondary)) !important; }
-
-/* ── Badges · chips · pills ─────────────────────────────────────────────── */
-[data-ui-style="liquidglass"] .ui-badge { border-radius: var(--radius-full) !important; font-weight: var(--font-weight-bold) !important; letter-spacing: 0.03em !important; box-shadow: var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .ui-badge--default { background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important; color: var(--color-text-secondary) !important; border-color: var(--color-border-light) !important; }
-
-[data-ui-style="liquidglass"] .ui-badge--success { background: color-mix(in srgb, var(--color-success) 14%, transparent) !important; color: var(--color-success) !important; border-color: color-mix(in srgb, var(--color-success) 34%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-badge--warning { background: color-mix(in srgb, var(--color-warning) 14%, transparent) !important; color: var(--color-warning) !important; border-color: color-mix(in srgb, var(--color-warning) 34%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-badge--danger { background: color-mix(in srgb, var(--color-danger) 14%, transparent) !important; color: var(--color-danger) !important; border-color: color-mix(in srgb, var(--color-danger) 34%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-badge--info { background: color-mix(in srgb, var(--color-info) 14%, transparent) !important; color: var(--color-info) !important; border-color: color-mix(in srgb, var(--color-info) 34%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .ui-badge--accent { background: color-mix(in srgb, var(--color-accent) 16%, transparent) !important; color: var(--color-accent) !important; border-color: color-mix(in srgb, var(--color-accent) 36%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .lib-card-badge,
-[data-ui-style="liquidglass"] .lib-card-platform { border-radius: var(--radius-full) !important; font-weight: var(--font-weight-bold) !important; box-shadow: var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .lib-card-platform { color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 16%, transparent) !important; border: 1px solid color-mix(in srgb, var(--color-accent) 34%, transparent) !important; }
-
-/* Cinematic density deliberately neutralises the platform pill. */
-[data-ui-style="liquidglass"] .lib-card.density-cinematic .lib-card-platform { color: var(--color-text-primary) !important; background: color-mix(in srgb, var(--color-text-primary) 16%, transparent) !important; border-color: var(--color-border-light) !important; }
-
-[data-ui-style="liquidglass"] .filter-pill,
-[data-ui-style="liquidglass"] .sidebar-active-filter { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; color: var(--color-text-secondary) !important; border: 1px solid var(--color-border-light) !important; font-weight: var(--font-weight-medium) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .filter-pill:hover,
-[data-ui-style="liquidglass"] .sidebar-active-filter:hover { color: var(--color-text-primary) !important; border-color: var(--color-accent-border) !important; background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .filter-pill.active,
-[data-ui-style="liquidglass"] .sidebar-active-filter.active { color: var(--color-accent-contrast) !important; background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 82%, var(--color-accent-contrast)) 0%, var(--color-accent) 100%) !important; border-color: color-mix(in srgb, var(--color-accent) 55%, transparent) !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 48%, transparent), 0 2px 14px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .filter-pill:focus-visible,
-[data-ui-style="liquidglass"] .sidebar-active-filter:focus-visible { outline: none !important; box-shadow: var(--lg-focus) !important; }
-
-[data-ui-style="liquidglass"] .spec-pill { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; color: var(--color-text-secondary) !important; border: 1px solid var(--color-border-light) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .spec-pill:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; border-color: var(--color-accent-border) !important; color: var(--color-accent) !important; transform: translateY(-1px) !important; }
-
-/* ── Settings ───────────────────────────────────────────────────────────── */
-[data-ui-style="liquidglass"] .settings-section { border-radius: var(--radius-lg) !important; background: color-mix(in srgb, var(--color-surface) 46%, transparent) !important; border: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-card) !important; -webkit-backdrop-filter: var(--lg-blur-card) !important; box-shadow: var(--lg-sheen), var(--elevation-3) !important; }
-
-[data-ui-style="liquidglass"] .settings-row { display: flex !important; flex-direction: column !important; gap: var(--space-md) !important; }
-
-[data-ui-style="liquidglass"] .settings-label { color: var(--color-text-secondary) !important; font-weight: var(--font-weight-semibold) !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; }
-
-[data-ui-style="liquidglass"] .settings-control { display: flex !important; flex-direction: column !important; gap: var(--space-xs) !important; }
-
-[data-ui-style="liquidglass"] .settings-input,
-[data-ui-style="liquidglass"] .settings-select { border-radius: var(--radius-md) !important; background: color-mix(in srgb, var(--color-text-primary) 7%, transparent) !important; border: 1px solid var(--color-border-light) !important; color: var(--color-text-primary) !important; box-shadow: var(--lg-recess), inset 0 1px 2px color-mix(in srgb, var(--color-scrim) 14%, transparent) !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .settings-input:hover,
-[data-ui-style="liquidglass"] .settings-select:hover { border-color: var(--color-border-highlight) !important; }
-
-[data-ui-style="liquidglass"] .settings-input:focus,
-[data-ui-style="liquidglass"] .settings-select:focus { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 8%, transparent) !important; box-shadow: var(--lg-focus), var(--lg-sheen) !important; }
-
-[data-ui-style="liquidglass"] .settings-checkbox-label { color: var(--color-text-secondary) !important; }
-
-[data-ui-style="liquidglass"] .settings-checkbox-label:hover { color: var(--color-text-primary) !important; }
-
-[data-ui-style="liquidglass"] .settings-checkbox-label input[type="checkbox"] { border: 1px solid var(--color-border-light) !important; border-radius: var(--radius-xs) !important; background-color: color-mix(in srgb, var(--color-text-primary) 8%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .settings-checkbox-label input[type="checkbox"]:checked { background-color: var(--color-accent) !important; border-color: var(--color-accent) !important; }
-
-[data-ui-style="liquidglass"] .settings-checkbox-label input[type="checkbox"]:focus-visible { outline: none !important; box-shadow: var(--lg-focus) !important; }
-
-[data-ui-style="liquidglass"] .settings-behavior-card { border-radius: var(--radius-lg) !important; background: color-mix(in srgb, var(--color-surface-raised) 48%, transparent) !important; border: var(--lg-edge) !important; backdrop-filter: var(--lg-blur-chrome) !important; -webkit-backdrop-filter: var(--lg-blur-chrome) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-control) !important; }
-
-[data-ui-style="liquidglass"] .settings-behavior-card:hover { border-color: var(--color-accent-border) !important; transform: translateY(-2px) !important; box-shadow: var(--lg-sheen), var(--elevation-3) !important; }
-
-/* Warning cards keep their tinted frame, re-asserted after the generic rule. */
-[data-ui-style="liquidglass"] .settings-behavior-card--warn { border-color: color-mix(in srgb, var(--color-warning) 42%, var(--color-border)) !important; background: color-mix(in srgb, var(--color-warning) 7%, color-mix(in srgb, var(--color-surface-raised) 48%, transparent)) !important; }
-
-[data-ui-style="liquidglass"] .settings-behavior-card--warn:hover { border-color: color-mix(in srgb, var(--color-warning) 62%, var(--color-border)) !important; }
-
-[data-ui-style="liquidglass"] .settings-subtabs-bar { gap: var(--space-xs) !important; }
-
-[data-ui-style="liquidglass"] .settings-subtab-item { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important; border: 1px solid var(--color-border-light) !important; color: var(--color-text-secondary) !important; font-weight: var(--font-weight-medium) !important; box-shadow: var(--lg-sheen) !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .settings-subtab-item:hover { background: color-mix(in srgb, var(--color-text-primary) 15%, transparent) !important; border-color: var(--color-accent-border) !important; color: var(--color-text-primary) !important; }
-
-[data-ui-style="liquidglass"] .settings-subtab-item.active { color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 18%, transparent) !important; border-color: color-mix(in srgb, var(--color-accent) 48%, transparent) !important; box-shadow: inset 0 1px 0 var(--color-border-highlight), 0 0 16px var(--color-accent-glow) !important; }
-
-/* ── Page headers ───────────────────────────────────────────────────────── */
-[data-ui-style="liquidglass"] .page-header { border-bottom: 1px solid var(--color-border-light) !important; }
-
-[data-ui-style="liquidglass"] .page-header::after { width: var(--space-2xl) !important; height: 2px !important; border-radius: var(--radius-full) !important; background: linear-gradient(90deg, var(--color-accent), color-mix(in srgb, var(--color-accent-2) 70%, transparent)) !important; box-shadow: 0 0 12px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .page-header__eyebrow { display: block !important; color: var(--color-accent) !important; font-weight: var(--font-weight-semibold) !important; letter-spacing: 0.12em !important; text-transform: uppercase !important; }
-
-[data-ui-style="liquidglass"] .page-header__title { color: var(--color-text-primary) !important; font-weight: var(--font-weight-extrabold) !important; letter-spacing: -0.025em !important; }
-
-[data-ui-style="liquidglass"] .page-header__icon { border-radius: var(--radius-lg) !important; background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; border: 1px solid color-mix(in srgb, var(--color-accent) 34%, transparent) !important; color: var(--color-accent) !important; box-shadow: inset 0 1px 0 var(--color-border-highlight), 0 0 18px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .page-header__description { color: var(--color-text-secondary) !important; line-height: var(--line-height-relaxed) !important; }
-
-[data-ui-style="liquidglass"] .page-header__actions { gap: var(--space-sm) !important; }
-
-/* ── Overlays · menus · tooltips ────────────────────────────────────────── */
-[data-ui-style="liquidglass"] .modal-backdrop { background: var(--color-scrim) !important; backdrop-filter: blur(var(--blur-md)) saturate(160%) !important; -webkit-backdrop-filter: blur(var(--blur-md)) saturate(160%) !important; }
-
-[data-ui-style="liquidglass"] .modal { border-radius: var(--radius-xl) !important; background: color-mix(in srgb, var(--color-bg-secondary) 54%, transparent) !important; border: 1px solid var(--color-border-highlight) !important; backdrop-filter: var(--lg-blur-overlay) !important; -webkit-backdrop-filter: var(--lg-blur-overlay) !important; box-shadow: inset 0 1px 0 var(--color-border-highlight), var(--lg-recess), var(--elevation-5) !important; }
-
-[data-ui-style="liquidglass"] .modal-header { border-bottom: 1px solid var(--color-border-light) !important; background: color-mix(in srgb, var(--color-text-primary) 5%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .modal-body { overflow-y: auto !important; }
-
-[data-ui-style="liquidglass"] .modal-footer { border-top: 1px solid var(--color-border-light) !important; background: color-mix(in srgb, var(--color-text-primary) 4%, transparent) !important; }
-
-/* Confirm dialogs keep their quieter hairline frame. */
-[data-ui-style="liquidglass"] .confirm-modal .modal-header { border-bottom: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .confirm-modal .modal-footer { border-top: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .modal-title { color: var(--color-text-primary) !important; font-weight: var(--font-weight-bold) !important; }
-
-[data-ui-style="liquidglass"] .context-menu { border-radius: var(--radius-md) !important; background: var(--lg-glass-strong) !important; border: 1px solid var(--color-border-light) !important; backdrop-filter: var(--lg-blur-menu) !important; -webkit-backdrop-filter: var(--lg-blur-menu) !important; box-shadow: var(--lg-sheen), var(--elevation-5) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-item { border-radius: var(--radius-sm) !important; color: var(--color-text-primary) !important; transition: var(--lg-chrome-fast) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-item:hover { background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-item.play-action { color: var(--color-accent) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-item.play-action:hover { background: color-mix(in srgb, var(--color-accent) 16%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-item.remove-action { color: var(--color-danger) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-item.remove-action:hover { background: color-mix(in srgb, var(--color-danger) 12%, transparent) !important; }
-
-[data-ui-style="liquidglass"] .context-menu-separator { height: 1px !important; background: var(--color-border) !important; }
-
-[data-ui-style="liquidglass"] .ui-tooltip { animation-duration: var(--duration-fast) !important; }
-
-[data-ui-style="liquidglass"] .ui-tooltip__content { border-radius: var(--radius-md) !important; background: var(--lg-glass-strong) !important; border: 1px solid var(--color-border-light) !important; color: var(--color-text-primary) !important; backdrop-filter: var(--lg-blur-menu) !important; -webkit-backdrop-filter: var(--lg-blur-menu) !important; box-shadow: var(--lg-sheen), var(--elevation-3) !important; }
-
-[data-ui-style="liquidglass"] .ui-tooltip__arrow { background: var(--color-surface-raised) !important; border-color: var(--color-border-light) !important; }
-
-/* ── Primitives ─────────────────────────────────────────────────────────── */
-[data-ui-style="liquidglass"] .ui-skeleton { background: color-mix(in srgb, var(--color-text-primary) 8%, transparent) !important; border-radius: var(--radius-sm) !important; }
-
-[data-ui-style="liquidglass"] .ui-skeleton--text { border-radius: var(--radius-xs) !important; }
-[data-ui-style="liquidglass"] .ui-skeleton--circle { border-radius: 50% !important; }
-[data-ui-style="liquidglass"] .ui-skeleton--rect { border-radius: var(--radius-md) !important; }
-
-[data-ui-style="liquidglass"] .empty-state { color: var(--color-text-muted) !important; }
-
-[data-ui-style="liquidglass"] .filter-slider { border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important; accent-color: var(--color-accent) !important; }
-
-/* Kept split from the `-moz` counterpart on purpose: an unknown pseudo-element
-   in a grouped selector list invalidates the whole rule in Blink/WebKit. */
-[data-ui-style="liquidglass"] .filter-slider::-webkit-slider-thumb { background: var(--color-accent) !important; border: 2px solid var(--color-surface-raised) !important; border-radius: 50% !important; box-shadow: 0 0 10px var(--color-accent-glow) !important; }
-
-[data-ui-style="liquidglass"] .filter-slider::-moz-range-thumb { background: var(--color-accent) !important; border: 2px solid var(--color-surface-raised) !important; border-radius: 50% !important; box-shadow: 0 0 10px var(--color-accent-glow) !important; }
-
-/* ── Scrollbars (flat translucent thumb) ────────────────────────────────── */
-[data-ui-style="liquidglass"] ::-webkit-scrollbar { width: var(--space-sm) !important; height: var(--space-sm) !important; }
-
-[data-ui-style="liquidglass"] ::-webkit-scrollbar-track { background: transparent !important; }
-
-[data-ui-style="liquidglass"] ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-text-primary) 18%, transparent) !important; border: 2px solid transparent !important; border-radius: var(--radius-full) !important; background-clip: padding-box !important; }
-
-[data-ui-style="liquidglass"] ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--color-accent) 45%, transparent) !important; background-clip: padding-box !important; }
-
-[data-ui-style="liquidglass"] .sidebar-list::-webkit-scrollbar { width: var(--space-xs) !important; }
-
-[data-ui-style="liquidglass"] .sidebar-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-text-primary) 14%, transparent) !important; border: 1px solid transparent !important; border-radius: var(--radius-full) !important; background-clip: padding-box !important; }
-
-[data-ui-style="liquidglass"] .sidebar-list::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--color-text-primary) 30%, transparent) !important; background-clip: padding-box !important; }
-
-/* Firefox fallback — matches the flat whisper. */
-[data-ui-style="liquidglass"] * { scrollbar-width: thin !important; scrollbar-color: color-mix(in srgb, var(--color-text-primary) 20%, transparent) transparent !important; }
-
-/* Motion safety: liquidglass reads fully with motion off, so reduced-motion
-   users get near-instant settling instead of eased lifts and blooms. */
+[data-ui-style="liquidglass"] .sidebar-game-icon {
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: var(--lg-specular) !important;
+}
+
+[data-ui-style="liquidglass"] .sidebar-section-header {
+  color: var(--color-text-secondary) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  letter-spacing: 0.04em !important;
+}
+
+[data-ui-style="liquidglass"] .sidebar-filter-btn {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  color: var(--color-text-secondary) !important;
+  box-shadow: var(--lg-specular) !important;
+}
+
+[data-ui-style="liquidglass"] .sidebar-filter-btn:hover {
+  color: var(--color-text-primary) !important;
+  border-color: var(--color-accent-border) !important;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important;
+}
+
+[data-ui-style="liquidglass"] .sidebar-filter-btn.active {
+  background: var(--lg-gel) !important;
+  border-color: transparent !important;
+  color: var(--color-accent-contrast) !important;
+  box-shadow: var(--lg-gel-shadow) !important;
+}
+
+/* ── Buttons: Aqua gel capsules; secondary is frosted glass ── */
+[data-ui-style="liquidglass"] .ui-btn {
+  border-radius: var(--radius-full) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  transition: background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--primary {
+  background: var(--lg-gel) !important;
+  color: var(--color-accent-contrast) !important;
+  border: 1px solid color-mix(in srgb, var(--color-accent-contrast) 22%, transparent) !important;
+  box-shadow: var(--lg-gel-shadow) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--primary:hover:not(:disabled) {
+  box-shadow: var(--lg-gel-shadow), 0 0 22px var(--color-accent-glow) !important;
+  transform: translateY(-1px) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--primary:active:not(:disabled) {
+  transform: scale(0.97) !important;
+  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--color-scrim) 30%, transparent) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--secondary {
+  background: var(--lg-glass-strong) !important;
+  color: var(--color-text-primary) !important;
+  border: 1px solid var(--color-border-light) !important;
+  backdrop-filter: var(--lg-blur-atom) !important;
+  -webkit-backdrop-filter: var(--lg-blur-atom) !important;
+  box-shadow: var(--lg-specular) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--lg-glass-strong)) !important;
+  border-color: var(--color-accent-border) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--secondary:active:not(:disabled) {
+  transform: scale(0.97) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--ghost {
+  background: transparent !important;
+  color: var(--color-text-secondary) !important;
+  border: 1px solid transparent !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important;
+  color: var(--color-text-primary) !important;
+  box-shadow: var(--lg-specular) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn--danger {
+  border-radius: var(--radius-full) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-btn:focus-visible {
+  outline: none !important;
+  box-shadow: var(--lg-focus) !important;
+}
+
+/* ── Library cards: glass panes with a specular top gloss ── */
+[data-ui-style="liquidglass"] .lib-card:not(.lib-card--list) {
+  border-radius: var(--radius-lg) !important;
+  background: var(--lg-glass) !important;
+  border: var(--lg-edge) !important;
+  backdrop-filter: var(--lg-blur-atom) saturate(160%) !important;
+  -webkit-backdrop-filter: var(--lg-blur-atom) saturate(160%) !important;
+  box-shadow: var(--lg-specular), var(--elevation-2) !important;
+  transition: transform var(--lg-spring), box-shadow var(--duration-normal) var(--ease-standard) !important;
+}
+
+[data-ui-style="liquidglass"] .lib-card:not(.lib-card--list):hover {
+  box-shadow: var(--lg-specular), var(--elevation-3), 0 0 24px var(--color-accent-glow) !important;
+  transform: translateY(-3px) !important;
+}
+
+[data-ui-style="liquidglass"] .lib-card.running {
+  border-color: var(--color-accent-border) !important;
+  box-shadow: var(--lg-specular), 0 0 0 2px var(--color-accent-glow) !important;
+}
+
+[data-ui-style="liquidglass"] .lib-card-cover {
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-md) var(--radius-md) !important;
+}
+
+[data-ui-style="liquidglass"] .lib-card-fab {
+  border-radius: var(--radius-full) !important;
+  background: var(--lg-gel) !important;
+  color: var(--color-accent-contrast) !important;
+  box-shadow: var(--lg-gel-shadow) !important;
+  border: 1px solid color-mix(in srgb, var(--color-accent-contrast) 22%, transparent) !important;
+}
+
+[data-ui-style="liquidglass"] .lib-card-list-play-btn {
+  border-radius: var(--radius-full) !important;
+  background: var(--lg-gel) !important;
+  color: var(--color-accent-contrast) !important;
+  box-shadow: var(--lg-gel-shadow) !important;
+}
+
+[data-ui-style="liquidglass"] .lib-hero {
+  border-radius: var(--radius-xl) !important;
+  box-shadow: var(--lg-specular), var(--elevation-5) !important;
+}
+
+[data-ui-style="liquidglass"] .store-game-card:not(.store-game-card-list) {
+  border-radius: var(--radius-lg) !important;
+  background: var(--lg-glass) !important;
+  border: var(--lg-edge) !important;
+  box-shadow: var(--lg-specular), var(--elevation-2) !important;
+}
+
+/* ── Badges and settings: translucent capsules ── */
+[data-ui-style="liquidglass"] .ui-badge {
+  border-radius: var(--radius-full) !important;
+  border: 1px solid var(--color-border-light) !important;
+  font-weight: var(--font-weight-semibold) !important;
+  box-shadow: var(--lg-specular) !important;
+}
+
+[data-ui-style="liquidglass"] .settings-label {
+  font-weight: var(--font-weight-medium) !important;
+}
+
+[data-ui-style="liquidglass"] .settings-select {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-scrim) 16%, transparent) !important;
+}
+
+[data-ui-style="liquidglass"] .settings-select:focus {
+  border-color: var(--color-accent-border) !important;
+  box-shadow: var(--lg-focus) !important;
+}
+
+[data-ui-style="liquidglass"] .settings-checkbox-label input[type="checkbox"] {
+  border-radius: var(--radius-full) !important;
+  accent-color: var(--color-accent);
+}
+
+[data-ui-style="liquidglass"] .context-menu-item {
+  border-radius: var(--radius-md) !important;
+}
+
+[data-ui-style="liquidglass"] .ui-tooltip {
+  border-radius: var(--radius-md) !important;
+  background: var(--lg-glass-strong) !important;
+  border: 1px solid var(--color-border-light) !important;
+  backdrop-filter: var(--lg-blur-pane) !important;
+  -webkit-backdrop-filter: var(--lg-blur-pane) !important;
+  box-shadow: var(--lg-specular), var(--elevation-3) !important;
+}
+
+/* ── Scrollbars: a pale, rounded glass thumb ── */
+[data-ui-style="liquidglass"] ::-webkit-scrollbar {
+  width: 10px !important;
+  height: 10px !important;
+}
+
+[data-ui-style="liquidglass"] ::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+[data-ui-style="liquidglass"] ::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-full) !important;
+  background: color-mix(in srgb, var(--color-text-primary) 22%, transparent) !important;
+  border: 2px solid transparent !important;
+  background-clip: content-box !important;
+}
+
+[data-ui-style="liquidglass"] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-accent) 46%, transparent) !important;
+  background-clip: content-box !important;
+}
+
+/* ── Motion & contrast guards ── */
 @media (prefers-reduced-motion: reduce) {
-  [data-ui-style="liquidglass"] *,
-  [data-ui-style="liquidglass"] *::before,
-  [data-ui-style="liquidglass"] *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    scroll-behavior: auto !important;
+  [data-ui-style="liquidglass"] .lib-card:not(.lib-card--list):hover,
+  [data-ui-style="liquidglass"] .ui-btn--primary:hover:not(:disabled) {
+    transform: none !important;
   }
 }
 
-/* High-contrast guard: flat borders + a real outline instead of glow. */
-[data-theme="highcontrast"][data-ui-style="liquidglass"] .lib-card:hover,
-[data-theme="highcontrast"][data-ui-style="liquidglass"] .store-game-card:hover { box-shadow: none !important; }
+[data-theme="highcontrast"][data-ui-style="liquidglass"] .lib-card:not(.lib-card--list),
+[data-theme="highcontrast"][data-ui-style="liquidglass"] .ui-btn--secondary,
+[data-theme="highcontrast"][data-ui-style="liquidglass"] .topnav-tab.active {
+  border: 2px solid var(--color-text-primary) !important;
+}
 
 [data-theme="highcontrast"][data-ui-style="liquidglass"] :focus-visible {
-  outline: 3px solid var(--color-accent) !important;
-  outline-offset: 2px !important;
-  box-shadow: none !important;
-}
-
-/* ── App-wide labels (shared selector map across the five styled UI styles) ──
-   Identical selectors in every styled file; only the declared values differ.
-   `:where()` keeps this layer at ZERO specificity, so it can never outrank the
-   per-style primitive rules; `!important` still lets it reach feature CSS the
-   primitives do not cover (feature CSS is non-important). Typography only — no
-   colour, shape, layout, padding or size. The guard chain excludes prose and
-   structural containers (tables, tab bars, plural badge/chip wrappers,
-   rows/lists/groups) and the picker's own previews. */
-[data-ui-style="liquidglass"] :where(
-  [class*="-badge"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-chip"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-pill"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-tag"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-eyebrow"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  [class*="-kicker"]:not([class*="-badges"]):not([class*="-chips"]):not([class*="-pills"]):not([class*="-tags"]):not([class*="-wrapper"]):not([class*="-wrap"]):not([class*="-container"]):not([class*="-row"]):not([class*="-group"]):not([class*="-list"]):not([class*="-body"]):not([class*="-desc"]):not([class*="-text"]):not([class*="-content"]):not([class*="-message"]):not([class*="-help"]):not([class*="-label"]):not([class*="-header"]):not([class*="-title"]):not([class*="-heading"]):not([class*="ui-style-"]),
-  .ui-badge,
-  .filter-pill,
-  .spec-pill
-) {
-  text-transform: none !important;
-  letter-spacing: normal !important;
-  font-weight: var(--font-weight-semibold) !important;
-  font-variant-numeric: tabular-nums !important;
-}
-
-/* ── High-contrast guard for the app-wide token overrides ─────────────────
-   ui-styles/index.css loads after themes.css, so a `[data-ui-style]` token
-   block would otherwise clobber the high-contrast theme's shadow removal.
-   This compound (0,2,0) outranks both the theme block and the style block.
-   Blur/glass are reverted to flat opaque so forced-contrast stays legible. */
-[data-theme="highcontrast"][data-ui-style="liquidglass"] {
-  --elevation-1: 0 0 transparent;
-  --elevation-2: 0 0 transparent;
-  --elevation-3: 0 0 transparent;
-  --elevation-4: 0 0 transparent;
-  --elevation-5: 0 0 transparent;
-  --shadow-xs: 0 0 transparent;
-  --shadow-sm: 0 0 transparent;
-  --shadow-md: 0 0 transparent;
-  --shadow-lg: 0 0 transparent;
-  --shadow-xl: 0 0 transparent;
-  --blur-sm: 0px;
-  --blur-md: 0px;
-  --blur-lg: 0px;
-  --color-surface-glass: var(--color-bg-secondary);
-  --lg-glass: var(--color-bg-secondary);
-  --lg-glass-strong: var(--color-bg-secondary);
-  --lg-blur-shell: none;
-  --lg-blur-chrome: none;
-  --lg-blur-card: none;
-  --lg-blur-menu: none;
-  --lg-blur-overlay: none;
-  --color-accent-glow: transparent;
-}
-
-/* Reduced motion: per-element transition shorthands (with !important) outrank
-   the universal 0.01ms reset above, so zero the motion tokens they read from. */
-@media (prefers-reduced-motion: reduce) {
-  [data-ui-style="liquidglass"] {
-    --duration-instant: 0.01ms;
-    --duration-fast: 0.01ms;
-    --duration-normal: 0.01ms;
-    --duration-slow: 0.01ms;
-    --duration-slower: 0.01ms;
-  }
-}
-
-/* =============================================================================
-   Wave 2 — Vibrancy dial: aurora drift, gel controls, sheen sweeps
-   ─────────────────────────────────────────────────────────────────────────────
-   The most theatrical turn of the six: two wide colour curtains drift slowly
-   behind the frosted chrome (the blur ladder turns them into living vibrancy),
-   primary controls read like backlit gel, and cards answer hover with a light
-   sheen sweeping across the pane. Squircle radii generosity is token-driven.
-   ============================================================================= */
-
-[data-ui-style="liquidglass"] {
-  /* Super-rounded continuous-feel ladder. */
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  --radius-2xl: 28px;
-  --radius-3xl: 32px;
-}
-
-/* Aurora drift: two slow curtains wander behind the glass shell (nearly full
-   viewport scale, accent-family tints only). z-index -1 keeps them behind all
-   content while remaining visible through every translucent blur pane. */
-[data-ui-style="liquidglass"] .app-layout { position: relative !important; }
-[data-ui-style="liquidglass"] .app-layout::before,
-[data-ui-style="liquidglass"] .app-layout::after {
-  content: "" !important;
-  position: absolute !important;
-  width: 58vw !important;
-  height: 58vw !important;
-  border-radius: 50% !important;
-  pointer-events: none !important;
-  z-index: -1 !important;
-}
-[data-ui-style="liquidglass"] .app-layout::before {
-  top: -20vw !important; left: -14vw !important;
-  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--brand-2, var(--color-accent-2)) 28%, transparent) 0%, transparent 68%) !important;
-}
-[data-ui-style="liquidglass"] .app-layout::after {
-  bottom: -26vw !important; right: -18vw !important;
-  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--brand-3, var(--color-accent)) 24%, transparent) 0%, transparent 68%) !important;
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-ui-style="liquidglass"] .app-layout::before {
-    animation: lgAuroraA 46s ease-in-out infinite alternate !important;
-  }
-  [data-ui-style="liquidglass"] .app-layout::after {
-    animation: lgAuroraB 58s ease-in-out infinite alternate !important;
-  }
-  @keyframes lgAuroraA {
-    from { transform: translate(0, 0) scale(1); }
-    to { transform: translate(9vw, 14vh) scale(1.15); }
-  }
-  @keyframes lgAuroraB {
-    from { transform: translate(0, 0) scale(1.1); }
-    to { transform: translate(-10vw, -12vh) scale(0.95); }
-  }
-}
-
-/* Primary controls read like backlit Aqua gel: vertical luminance ramp, a lit
-   top lip, a dark under-belly, and a letterpress on the label. */
-[data-ui-style="liquidglass"] .ui-btn--primary {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-accent) 74%, var(--color-text-primary)) 0%,
-    var(--color-accent) 52%,
-    color-mix(in srgb, var(--color-accent) 84%, var(--color-scrim)) 100%
-  ) !important;
-  border-color: color-mix(in srgb, var(--color-text-primary) 26%, transparent) !important;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 46%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--color-scrim) 42%, transparent),
-    var(--elevation-2) !important;
-  text-shadow: 0 1px 1px color-mix(in srgb, var(--color-scrim) 35%, transparent) !important;
-}
-[data-ui-style="liquidglass"] .ui-btn--primary:hover:not(:disabled) {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-accent-hover) 74%, var(--color-text-primary)) 0%,
-    var(--color-accent-hover) 52%,
-    color-mix(in srgb, var(--color-accent-hover) 84%, var(--color-scrim)) 100%
-  ) !important;
-  transform: translateY(-1px) !important;
-  border-color: color-mix(in srgb, var(--color-text-primary) 32%, transparent) !important;
-}
-[data-ui-style="liquidglass"] .ui-btn--primary:active:not(:disabled) {
-  transform: scale(0.96) !important;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 30%, transparent),
-    inset 0 2px 8px color-mix(in srgb, var(--color-scrim) 45%, transparent) !important;
-}
-
-/* Cards answer hover with a light sheen sweeping across the pane. */
-[data-ui-style="liquidglass"] .ui-card::after {
-  content: "" !important;
-  position: absolute !important;
-  top: 0 !important; bottom: 0 !important; left: 0 !important;
-  width: 48% !important;
-  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--color-text-primary) 13%, transparent) 50%, transparent 100%) !important;
-  /* The sweep is a transform, not an animated `left`: layout-free and
-     visually identical (the -125% offset places the 48%-wide band at the
-     same -60%-of-card start the old `left: -60%` produced). */
-  transform: translateX(-125%) skewX(-16deg) !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-[data-ui-style="liquidglass"] .ui-card:hover { transform: translateY(-1px) !important; }
-@media (prefers-reduced-motion: no-preference) {
-  [data-ui-style="liquidglass"] .ui-card:hover::after {
-    animation: lgSheen 0.9s var(--ease-standard) 1 !important;
-  }
-  @keyframes lgSheen {
-    from { transform: translateX(-125%) skewX(-16deg); opacity: 1; }
-    to   { transform: translateX(292%) skewX(-16deg); opacity: 0; }
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-ui-style="liquidglass"] .ui-card::after { display: none !important; }
+  outline: 2px solid var(--color-focus-ring) !important;
+  outline-offset: 2px;
 }
