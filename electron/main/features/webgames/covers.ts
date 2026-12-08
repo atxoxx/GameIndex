@@ -12,7 +12,7 @@
  * same cover fires one request.
  */
 import { createHash } from "node:crypto";
-import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { httpBuffer } from "../../lib/http";
 import { cachePath, ensureDir } from "../../lib/paths";
@@ -76,27 +76,31 @@ function webGameCoverPath(rawUrl: string): string | null {
  * a write and is throttled, so a feed of 40 cards does not stat 600 files 40
  * times. Failures (permissions, a file removed mid-scan) are ignored.
  */
-function pruneCovers(dir: string): void {
+async function pruneCovers(dir: string): Promise<void> {
   const now = Date.now();
   if (now - lastPruneAt < PRUNE_INTERVAL_MS) return;
   lastPruneAt = now;
   try {
-    const files = fs
-      .readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && !entry.name.endsWith(".part"))
-      .map((entry) => {
-        const file = path.join(dir, entry.name);
-        try {
-          return { file, at: fs.statSync(file).mtimeMs };
-        } catch {
-          return null;
-        }
-      })
+    const dirents = await fsp.readdir(dir, { withFileTypes: true });
+    const files = (
+      await Promise.all(
+        dirents
+          .filter((entry) => entry.isFile() && !entry.name.endsWith(".part"))
+          .map(async (entry) => {
+            const file = path.join(dir, entry.name);
+            try {
+              return { file, at: (await fsp.stat(file)).mtimeMs };
+            } catch {
+              return null;
+            }
+          }),
+      )
+    )
       .filter((entry): entry is { file: string; at: number } => Boolean(entry))
       .sort((a, b) => b.at - a.at);
     for (const { file } of files.slice(MAX_COVER_FILES)) {
       try {
-        fs.rmSync(file, { force: true });
+        await fsp.rm(file, { force: true });
       } catch {
         // A locked file is retried on the next prune; it is only cache.
       }
@@ -106,22 +110,31 @@ function pruneCovers(dir: string): void {
   }
 }
 
-function writeCover(file: string, bytes: Buffer): boolean {
+async function exists(file: string): Promise<boolean> {
+  try {
+    await fsp.access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeCover(file: string, bytes: Buffer): Promise<boolean> {
   // Write beside the final name and rename: a killed process never leaves a
   // truncated image at the path the renderer is about to load.
   const temp = `${file}.${process.pid}.${Date.now()}.part`;
   try {
-    fs.writeFileSync(temp, bytes);
-    fs.renameSync(temp, file);
+    await fsp.writeFile(temp, bytes);
+    await fsp.rename(temp, file);
     return true;
   } catch (error) {
     try {
-      fs.rmSync(temp, { force: true });
+      await fsp.rm(temp, { force: true });
     } catch {
       // Best effort.
     }
     // Another instance may have won the same URL race; its file is fine.
-    if (fs.existsSync(file)) return true;
+    if (await exists(file)) return true;
     console.warn("[webgames] failed to write a cover:", error);
     return false;
   }
@@ -131,7 +144,7 @@ async function downloadCover(url: string): Promise<string | null> {
   try {
     const file = webGameCoverPath(url);
     if (!file) return null;
-    if (fs.existsSync(file)) return file;
+    if (await exists(file)) return file;
 
     const bytes = await httpBuffer(url, {
       timeoutMs: COVER_TIMEOUT_MS,
@@ -141,9 +154,9 @@ async function downloadCover(url: string): Promise<string | null> {
     });
     // An empty or stub response is not worth a cache entry.
     if (bytes.length < 24) return null;
-    if (!writeCover(file, bytes)) return null;
+    if (!(await writeCover(file, bytes))) return null;
 
-    pruneCovers(path.dirname(file));
+    void pruneCovers(path.dirname(file));
     return file;
   } catch {
     return null;
