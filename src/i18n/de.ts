@@ -11621,6 +11621,7 @@ export const de: TranslationDict = {
   "speedrun.variables": "Variablen",
   "speedrun.verified": "Verifiziert",
   "speedrun.video": "Video",
+  "speedrun.loadMore": "Mehr laden",
   "speedrun.watchRun": "Run ansehen",
   "speedrun.obsolete": "Veraltet",
   "speedrun.truncated": "Es werden die letzten 200 verifizierten Runs angezeigt.",

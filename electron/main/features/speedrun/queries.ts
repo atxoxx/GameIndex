@@ -224,7 +224,9 @@ export async function getSpeedrunLeaderboard(
   if (!categoryId) throw new Error("Speedrun category id is required — pick a category");
 
   const levelId = cleanId(options.levelId);
-  const top = clamp(options.top ?? 10, 1, 100);
+  // `top` counts leaderboard places, and the modal grows it as the user
+  // scrolls. 500 is a safety cap, not an API limit.
+  const top = clamp(options.top ?? 10, 1, 500);
   const platform = cleanId(options.platform);
   const timing = cleanId(options.timing);
   const emulators = options.emulators ?? null;

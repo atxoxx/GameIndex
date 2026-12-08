@@ -11621,6 +11621,7 @@ export const zhCN: TranslationDict = {
   "speedrun.variables": "变量",
   "speedrun.verified": "已验证",
   "speedrun.video": "视频",
+  "speedrun.loadMore": "加载更多",
   "speedrun.watchRun": "观看成绩",
   "speedrun.obsolete": "已过时",
   "speedrun.truncated": "显示最近 200 个已验证成绩。",

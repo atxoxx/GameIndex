@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   SpeedrunCategory,
@@ -57,6 +57,9 @@ export interface SpeedrunDetailsContentProps {
   onFindGame: () => void;
   /** Play a run's video in the in-app player instead of the OS browser. */
   onPlayVideo: (url: string, title: string) => void;
+  /** More leaderboard places exist beyond the current page. */
+  canLoadMore: boolean;
+  onLoadMore: () => void;
 }
 
 function openExternal(url: string): void {
@@ -247,6 +250,60 @@ function LeaderboardTable({
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * Bottom-of-list trigger for the leaderboard's infinite scroll.
+ *
+ *  The intersection observer watches the same node that also carries the
+ *  manual fallback button, so keyboard users and environments without
+ *  IntersectionObserver can still ask for the next page.
+ */
+function LeaderboardLoadMore({
+  loading,
+  canLoadMore,
+  onLoadMore,
+}: {
+  loading: boolean;
+  canLoadMore: boolean;
+  onLoadMore: () => void;
+}) {
+  const { t } = useLanguage();
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!canLoadMore || loading) return;
+    const node = endRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
+      },
+      // Only once the end of the table is actually in view, so opening the
+      // modal shows the chosen page size rather than silently loading more.
+      { rootMargin: "0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canLoadMore, loading, onLoadMore]);
+
+  if (!canLoadMore) return null;
+
+  return (
+    <div ref={endRef} className="speedrun-load-more" aria-live="polite">
+      {loading ? (
+        <span className="speedrun-load-more__status">{t("speedrun.loading")}</span>
+      ) : (
+        <button
+          type="button"
+          className="speedrun-external-link"
+          onClick={onLoadMore}
+        >
+          {t("speedrun.loadMore")}
+        </button>
+      )}
     </div>
   );
 }
@@ -612,6 +669,8 @@ function LeaderboardTab({
   error,
   onRetry,
   onPlayVideo,
+  canLoadMore,
+  onLoadMore,
 }: {
   leaderboard: SpeedrunLeaderboard | null;
   bundle: SpeedrunGameBundle | null;
@@ -621,6 +680,8 @@ function LeaderboardTab({
   error: string | null;
   onRetry: () => void;
   onPlayVideo: (url: string, title: string) => void;
+  canLoadMore: boolean;
+  onLoadMore: () => void;
 }) {
   const { t } = useLanguage();
   if (loading && !leaderboard) return <SkeletonRows />;
@@ -644,12 +705,16 @@ function LeaderboardTab({
   return (
     <>
       {error && <p className="speedrun-inline-error">{t("speedrun.staleWarning")}</p>}
-      {loading && <p className="speedrun-muted">{t("speedrun.loading")}</p>}
       <LeaderboardTable
         leaderboard={leaderboard}
         bundle={bundle}
         username={username}
         onPlayVideo={onPlayVideo}
+      />
+      <LeaderboardLoadMore
+        loading={loading}
+        canLoadMore={canLoadMore}
+        onLoadMore={onLoadMore}
       />
       {personalBests.length > 0 && username && (
         <p className="speedrun-muted speedrun-pb-note">
@@ -677,6 +742,8 @@ export default function SpeedrunDetailsContent({
   onRetryHistory,
   onFindGame,
   onPlayVideo,
+  canLoadMore,
+  onLoadMore,
 }: SpeedrunDetailsContentProps) {
   const { t } = useLanguage();
 
@@ -718,6 +785,8 @@ export default function SpeedrunDetailsContent({
         error={errors.leaderboard}
         onRetry={onRetryLeaderboard}
         onPlayVideo={onPlayVideo}
+        canLoadMore={canLoadMore}
+        onLoadMore={onLoadMore}
       />
     );
   }

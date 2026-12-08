@@ -11622,6 +11622,7 @@ export const ru: TranslationDict = {
   "speedrun.variables": "Переменные",
   "speedrun.verified": "Проверено",
   "speedrun.video": "Видео",
+  "speedrun.loadMore": "Загрузить ещё",
   "speedrun.watchRun": "Смотреть забег",
   "speedrun.obsolete": "Устарел",
   "speedrun.truncated": "Показаны последние 200 проверенных забегов.",

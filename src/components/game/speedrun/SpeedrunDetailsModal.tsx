@@ -58,6 +58,11 @@ import "./Speedrun.css";
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Extra leaderboard places requested each time the list is scrolled to its end. */
+const LEADERBOARD_PAGE_SIZE = 25;
+/** Mirrors the main-process clamp in features/speedrun/queries.ts. */
+const LEADERBOARD_MAX_TOP = 500;
+
 type MatchKind = SpeedrunSummary["match"];
 
 export interface SpeedrunDetailsModalProps {
@@ -178,7 +183,11 @@ export default function SpeedrunDetailsModal({
   const [emulator, setEmulator] = useState<"all" | "emulated" | "real">("all");
   const [timing, setTiming] = useState("");
   const [videoOnly, setVideoOnly] = useState(false);
+  /** Starting page size chosen in the toolbar. */
   const [top, setTop] = useState(10);
+  /** Requested place count; grows as the user scrolls the table. */
+  const [leaderboardLimit, setLeaderboardLimit] = useState(10);
+  const [leaderboardHasMore, setLeaderboardHasMore] = useState(false);
 
   const [leaderboard, setLeaderboard] = useState<SpeedrunLeaderboard | null>(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
@@ -332,9 +341,14 @@ export default function SpeedrunDetailsModal({
 
   const showLeaderboard = activeTab === "leaderboard" || activeTab === "players";
 
-  // Changing game, category, level or a filter invalidates the visible board.
+  // Changing game, category, level, a filter or the page size invalidates the
+  // visible board and starts it back at the chosen page size. Growing the
+  // limit (infinite scroll) is deliberately not in this list so the rows
+  // already on screen stay put while the next page loads.
   useEffect(() => {
     setLeaderboard(null);
+    setLeaderboardHasMore(false);
+    setLeaderboardLimit(top);
   }, [gameId, selectedCategoryId, selectedLevelId, platformId, emulator, timing, videoOnly, top]);
 
   useEffect(() => {
@@ -353,7 +367,7 @@ export default function SpeedrunDetailsModal({
       ...(selectedCategory?.type === "per-level" && selectedLevelId
         ? { levelId: selectedLevelId }
         : {}),
-      top,
+      top: leaderboardLimit,
       ...(platformId ? { platform: platformId } : {}),
       ...(emulator === "all" ? {} : { emulators: emulator === "emulated" }),
       ...(timing || bundle?.game.ruleset.defaultTime
@@ -363,10 +377,18 @@ export default function SpeedrunDetailsModal({
       refresh: leaderboardTick > 0,
     })
       .then((result) => {
-        if (!cancelled) setLeaderboard(result);
+        if (cancelled) return;
+        setLeaderboard(result);
+        // `top` counts places, so a full response can still have more behind
+        // it. A short page means the leaderboard is exhausted.
+        setLeaderboardHasMore(result.runs.length >= leaderboardLimit);
       })
       .catch((error) => {
-        if (!cancelled) setLeaderboardError(errorMessage(error));
+        if (cancelled) return;
+        setLeaderboardError(errorMessage(error));
+        // Never leave the scroll sentinel armed after a failure: it would
+        // retry the same page forever while the user stays at the bottom.
+        setLeaderboardHasMore(false);
       })
       .finally(() => {
         if (!cancelled) setLeaderboardLoading(false);
@@ -384,7 +406,7 @@ export default function SpeedrunDetailsModal({
     emulator,
     timing,
     videoOnly,
-    top,
+    leaderboardLimit,
     leaderboardTick,
     bundle?.game.ruleset.defaultTime,
   ]);
@@ -500,6 +522,18 @@ export default function SpeedrunDetailsModal({
     setLeaderboardTick((value) => value + 1);
     if (username.trim()) setPbTick((value) => value + 1);
   };
+
+  // Infinite scroll: one more page of places, capped to what the backend
+  // accepts. The visible rows stay mounted until the larger page arrives.
+  const loadMoreLeaderboard = useCallback(() => {
+    if (leaderboardLoading || !leaderboardHasMore) return;
+    setLeaderboardLimit((current) =>
+      Math.min(current + LEADERBOARD_PAGE_SIZE, LEADERBOARD_MAX_TOP),
+    );
+  }, [leaderboardLoading, leaderboardHasMore]);
+
+  const canLoadMore =
+    leaderboardHasMore && leaderboardLimit < LEADERBOARD_MAX_TOP;
 
   const runSearch = async () => {
     const query = searchQuery.trim();
@@ -1039,6 +1073,8 @@ export default function SpeedrunDetailsModal({
             onRetryHistory={() => setHistoryTick((value) => value + 1)}
             onFindGame={() => setRelinkOpen(true)}
             onPlayVideo={playVideo}
+            canLoadMore={canLoadMore}
+            onLoadMore={loadMoreLeaderboard}
           />
         </div>
 
