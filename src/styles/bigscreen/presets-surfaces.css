@@ -1,0 +1,327 @@
+/* ============================================================
+   Big Screen — per-preset surfaces: game page, library, store
+   ============================================================
+   Each console layout draws its own game detail, library and store
+   compositions (components/bigscreen/layouts/). This sheet gives each
+   preset its identity on those surfaces, using the same token budget as
+   presets.css:
+
+   • PlayStation — cinematic: full-bleed art, centred type, a glass info
+     strip and a carousel of squares with generous spacing.
+   • Xbox       — dashboard: hard-edged tiles, large stat numerals, a brand
+     rule on every card and squared chips.
+   • Steam      — dossier: a poster-first two-column page, hairline frames,
+     tabular facts and dense poster grids under small uppercase heads.
+   • Switch     — flat grid: square icon-scale tiles, no glows, outlined
+     cards and a quiet detail header.
+   • Handheld   — deck: larger type and targets, a pinned selection card
+     and tightly packed tiles.
+   • GameIndex  — editorial: hairline rules, an inspector column and
+     landscape cards.
+
+   Focus rings and selection stay on the user accent (shell.css); only
+   furniture is preset-specific. No blur: panes keep their flat fills.
+   ============================================================ */
+
+/* ── PlayStation ───────────────────────────────────────────── */
+
+html[data-bs-preset="playstation"] .bs-shell .bstd--playstation .bstd-phero-content {
+  padding-bottom: var(--bs-space-6);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bstd--playstation .bstd-phero-description {
+  max-width: 62ch;
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-md);
+  line-height: 1.5;
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bstd--playstation .bstd-ps-overview {
+  padding: var(--bs-space-5) var(--bs-gutter);
+  border-top: 1px solid var(--bs-border-soft);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bstd--playstation .bstd-ps-prose {
+  max-width: 70ch;
+  color: var(--bs-text-dim);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bst-ps-info {
+  padding: var(--bs-space-3) var(--bs-space-4);
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-pill);
+  background: var(--bs-surface-1);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bst-ps-description {
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-sm);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bst-library-grid--ps {
+  gap: var(--bs-space-5);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bst-library-grid--ps .bigscreen-game-card[data-focused="true"] {
+  box-shadow: 0 0.8rem 2.2rem color-mix(in srgb, var(--bs-brand) 35%, transparent);
+}
+
+/* ── Xbox ──────────────────────────────────────────────────── */
+
+html[data-bs-preset="xbox"] .bs-shell .bstd--xbox .bstd-xhub {
+  border-radius: 0;
+  border-left: 3px solid var(--bs-brand);
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bstd--xbox .bstd-xhub-description {
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-sm);
+  max-width: 60ch;
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bstd--xbox .bstd-card {
+  border-radius: var(--bs-radius-sm);
+  border-top: 2px solid var(--bs-brand-line);
+  background: var(--bs-surface-1);
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bstd--xbox .bstd-stat-tile {
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-surface-2);
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bstd--xbox .bstd-stat-tile [class*="value"] {
+  font-size: var(--bs-title-lg);
+  font-weight: var(--bs-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bst-chip {
+  border-radius: var(--bs-radius-xs);
+  letter-spacing: 0.02em;
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bst-chip--brand {
+  background: var(--bs-brand-soft);
+  border-color: var(--bs-brand-line);
+  color: var(--bs-brand-strong);
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bst-library-grid {
+  gap: var(--bs-space-3);
+}
+
+/* ── Steam ─────────────────────────────────────────────────── */
+
+html[data-bs-preset="steam"] .bs-shell .bstd--steam .bstd-steam-poster {
+  border: 1px solid var(--bs-border-strong);
+  border-radius: var(--bs-radius-xs);
+  box-shadow: var(--bs-shadow-card);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bstd--steam .bstd-steam-title {
+  font-size: var(--bs-title-md);
+  font-weight: var(--bs-weight-bold);
+  letter-spacing: -0.01em;
+}
+
+html[data-bs-preset="steam"] .bs-shell .bstd--steam .bstd-steam-doc,
+html[data-bs-preset="steam"] .bs-shell .bstd--steam .bstd-facts {
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--bs-border-soft);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bstd--steam .bstd-card {
+  border-radius: var(--bs-radius-xs);
+  border: 1px solid var(--bs-border-soft);
+  background: var(--bs-surface-1);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bst-steam-dossier {
+  border-right: 1px solid var(--bs-border-soft);
+  background: var(--bs-surface-1);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bst-steam-poster {
+  border: 1px solid var(--bs-border-strong);
+  border-radius: var(--bs-radius-xs);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bst-steam-head {
+  border-bottom: 1px solid var(--bs-border-soft);
+  padding-bottom: var(--bs-space-2);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bst-steam-counts {
+  font-size: var(--bs-text-xs);
+  letter-spacing: var(--bs-tracking-wide);
+  text-transform: uppercase;
+  color: var(--bs-text-faint);
+}
+
+html[data-bs-preset="steam"] .bs-shell .bst-library-grid--steam {
+  gap: var(--bs-space-2);
+}
+
+html[data-bs-preset="steam"] .bs-shell .store-switch-head,
+html[data-bs-preset="steam"] .bs-shell .store-wishlist-head {
+  border-bottom: 1px solid var(--bs-border-soft);
+  padding-bottom: var(--bs-space-2);
+}
+
+html[data-bs-preset="steam"] .bs-shell .store-switch-title,
+html[data-bs-preset="steam"] .bs-shell .store-wishlist-title {
+  font-size: var(--bs-text-md);
+  letter-spacing: var(--bs-tracking-wide);
+  text-transform: uppercase;
+}
+
+/* ── Switch ────────────────────────────────────────────────── */
+
+html[data-bs-preset="switch"] .bs-shell .bstd--switch .bstd-nhead {
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface-1);
+  box-shadow: none;
+}
+
+html[data-bs-preset="switch"] .bs-shell .bstd--switch .bstd-nhead-art {
+  border-radius: var(--bs-radius-md);
+  box-shadow: none;
+}
+
+html[data-bs-preset="switch"] .bs-shell .bstd--switch .bstd-nfacts {
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-md);
+}
+
+html[data-bs-preset="switch"] .bs-shell .bst-ninfo {
+  border: 1px solid var(--bs-border-soft);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface-1);
+  box-shadow: none;
+}
+
+html[data-bs-preset="switch"] .bs-shell .bst-library-grid--switch {
+  gap: var(--bs-space-2);
+}
+
+html[data-bs-preset="switch"] .bs-shell .bst-library-grid--switch .bigscreen-game-card {
+  border-radius: var(--bs-radius-md);
+  box-shadow: none;
+}
+
+/* ── Handheld ──────────────────────────────────────────────── */
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-head {
+  gap: var(--bs-space-5);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-copy {
+  font-size: var(--bs-text-md);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-actions .bst-btn {
+  min-height: 3rem;
+  padding-left: var(--bs-space-5);
+  padding-right: var(--bs-space-5);
+  font-size: var(--bs-text-md);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-detail-tabs {
+  border-bottom: 1px solid var(--bs-border-soft);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface-2);
+  border: 1px solid var(--bs-border);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-selected-actions .bst-btn {
+  min-height: 3rem;
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-grid {
+  gap: var(--bs-space-2);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .bsh-lib-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--bs-text-dim);
+}
+
+/* ── GameIndex (editorial) ─────────────────────────────────── */
+
+html[data-bs-preset="gameindex"] .bs-shell .bstd--gameindex .bstd-hero-copy {
+  max-width: 60ch;
+}
+
+html[data-bs-preset="gameindex"] .bs-shell .bstd--gameindex .bstd-hero-description {
+  color: var(--bs-text-dim);
+  font-size: var(--bs-text-md);
+  line-height: 1.55;
+}
+
+html[data-bs-preset="gameindex"] .bs-shell .bstd--gameindex .bstd-workspace {
+  border-top: 1px solid var(--bs-border-soft);
+}
+
+html[data-bs-preset="gameindex"] .bs-shell .bst-inspector {
+  border-left: 1px solid var(--bs-border-soft);
+  background: var(--bs-surface-1);
+}
+
+html[data-bs-preset="gameindex"] .bs-shell .bst-inspector-art {
+  border-radius: var(--bs-radius-md);
+}
+
+html[data-bs-preset="gameindex"] .bs-shell .bst-inspector-description {
+  color: var(--bs-text-dim);
+  line-height: 1.55;
+}
+
+html[data-bs-preset="gameindex"] .bs-shell .bst-library-grid .bigscreen-game-card {
+  border-radius: var(--bs-radius-md);
+}
+
+/* ── Shared filter chips (library, all presets) ─────────────── */
+
+html[data-bs-preset] .bs-shell .bst-filter-chip {
+  border-radius: var(--bs-radius-pill);
+}
+
+html[data-bs-preset="xbox"] .bs-shell .bst-filter-chip,
+html[data-bs-preset="steam"] .bs-shell .bst-filter-chip,
+html[data-bs-preset="switch"] .bs-shell .bst-filter-chip {
+  border-radius: var(--bs-radius-xs);
+}
+
+/* ── Store (all presets) ───────────────────────────────────── */
+
+html[data-bs-preset="xbox"] .bs-shell .bigscreen-store-dashboard {
+  gap: var(--bs-space-4);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .bigscreen-store-panel-content {
+  padding-top: var(--bs-space-4);
+}
+
+html[data-bs-preset="playstation"] .bs-shell .store-switch-title,
+html[data-bs-preset="playstation"] .bs-shell .store-wishlist-title {
+  font-size: var(--bs-title-sm);
+  font-weight: var(--bs-weight-medium);
+  color: var(--bs-text-dim);
+}
+
+html[data-bs-preset="switch"] .bs-shell .store-rails-group {
+  gap: var(--bs-space-2);
+}
+
+html[data-bs-preset="handheld"] .bs-shell .store-switch-title,
+html[data-bs-preset="handheld"] .bs-shell .store-wishlist-title {
+  font-size: var(--bs-title-md);
+}
