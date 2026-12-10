@@ -26,7 +26,7 @@ import type {
   SourceDownload,
   SourceLink,
 } from "../../../../src/types/source";
-import { bestTitleSimilarity } from "../plugins/scoring";
+import { applyReleaseYearAdjustment, bestTitleSimilarity } from "../plugins/scoring";
 import { unixNow } from "./types";
 
 const NEW_SOURCE_WINDOW_SECS = 7 * 24 * 60 * 60;
@@ -358,11 +358,13 @@ interface PreparedSourceSearch {
   alternativeNames: string[];
   document: SourcesDocument;
   cached: SourceLink[];
+  releaseYear: number | null;
 }
 
 function prepareSourceSearch(
   query: string,
   aliases?: readonly string[],
+  releaseYear: number | null = null,
 ): PreparedSourceSearch | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
@@ -380,7 +382,7 @@ function prepareSourceSearch(
     );
     return null;
   }
-  return { trimmed, alternativeNames, document, cached };
+  return { trimmed, alternativeNames, document, cached, releaseYear };
 }
 
 /** Downloads scored between slice boundaries (`null` yields) in the scan below. */
@@ -396,7 +398,7 @@ const SEARCH_SLICE_DOWNLOADS = 512;
 function* scanSourceMatches(
   prepared: PreparedSourceSearch,
 ): Generator<MatchedDownload | null> {
-  const { trimmed, alternativeNames, document, cached } = prepared;
+  const { trimmed, alternativeNames, document, cached, releaseYear } = prepared;
   const now = unixNow();
   let scanned = 0;
   for (const source of cached) {
@@ -405,8 +407,14 @@ function* scanSourceMatches(
       entry.fetchedAt > 0 && now - entry.fetchedAt <= NEW_SOURCE_WINDOW_SECS;
     for (const download of entry.data.downloads) {
       // Aliases improve recall for localized / renamed titles without
-      // weakening the score: the best name wins per listing.
-      const score = bestTitleSimilarity(trimmed, alternativeNames, download.title);
+      // weakening the score: the best name wins per listing. The release
+      // year adjustment applies here too, so sources and plugins score a
+      // listing identically (plugins get it in toDownloadResult).
+      const score = applyReleaseYearAdjustment(
+        bestTitleSimilarity(trimmed, alternativeNames, download.title),
+        download.title,
+        releaseYear,
+      );
       if (score >= SEARCH_SCORE_FLOOR) {
         const uris = mergeAndPickBest(download.uris, download.magnet);
         const resolvedMagnet = uris.find((uri) => uri.startsWith("magnet:")) ?? null;
@@ -429,8 +437,12 @@ function* scanSourceMatches(
 }
 
 /** `sources_search_game`: rank cached downloads against a game name. */
-export function searchSources(query: string, aliases?: readonly string[]): MatchedDownload[] {
-  const prepared = prepareSourceSearch(query, aliases);
+export function searchSources(
+  query: string,
+  aliases?: readonly string[],
+  releaseYear: number | null = null,
+): MatchedDownload[] {
+  const prepared = prepareSourceSearch(query, aliases, releaseYear);
   if (!prepared) return [];
   const matches: MatchedDownload[] = [];
   for (const match of scanSourceMatches(prepared)) {
@@ -449,8 +461,9 @@ export function searchSources(query: string, aliases?: readonly string[]): Match
 export async function searchSourcesAsync(
   query: string,
   aliases?: readonly string[],
+  releaseYear: number | null = null,
 ): Promise<MatchedDownload[]> {
-  const prepared = prepareSourceSearch(query, aliases);
+  const prepared = prepareSourceSearch(query, aliases, releaseYear);
   if (!prepared) return [];
   const matches: MatchedDownload[] = [];
   for (const match of scanSourceMatches(prepared)) {

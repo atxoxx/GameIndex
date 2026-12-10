@@ -102,7 +102,20 @@ export function mergeDuplicateResults(
   const out: DownloadSearchResultWithMirrors[] = [];
   const index = new Map<string, number>();
   for (const result of results) {
-    const infohash = result.infohash?.trim().toLowerCase() ?? "";
+    // Identity aligns with the backend dedupe: a valid 40-hex infohash, or
+    // the btih extracted from any magnet URI (source hits carry no
+    // infohash field but their magnets name the same torrent).
+    let infohash = result.infohash?.trim().toLowerCase() ?? "";
+    if (!/^[0-9a-f]{40}$/.test(infohash)) {
+      infohash = "";
+      for (const uri of [result.magnet, ...(result.uris ?? [])]) {
+        const found = uri ? /[?&]xt=urn:btih:([0-9a-fA-F]{40})/.exec(uri) : null;
+        if (found) {
+          infohash = found[1].toLowerCase();
+          break;
+        }
+      }
+    }
     const title = normalizeTitleKey(result.title);
     // Version/region/release group identify a distinct release even when the
     // displayed title is identical; without them the version picker would
@@ -875,26 +888,14 @@ export function sortMatches<T extends { sourceName: string; matchScore: number; 
     }
   };
 
-  if (isFiltered) {
-    const copy = [...list];
-    copy.sort(comparator);
-    return copy;
-  }
-
-  const sources: T[] = [];
-  const plugins: T[] = [];
-  for (const item of list) {
-    if (item.provider === "plugin") plugins.push(item);
-    else sources.push(item);
-  }
-
-  // Sort each provider block independently. Plugins stay grouped after
-  // source results, but an explicit sort choice still reorders them —
-  // otherwise changing the sort does nothing when every visible result
-  // comes from a plugin.
-  sources.sort(comparator);
-  plugins.sort(comparator);
-  return [...sources, ...plugins];
+  // One unified ordering for every sort: the old sources-first partition
+  // made "recommended" two block-local rankings, so the badged top pick
+  // could disagree with the visible order. `isFiltered` is retained for
+  // call-site compatibility but no longer changes ordering.
+  void isFiltered;
+  const copy = [...list];
+  copy.sort(comparator);
+  return copy;
 }
 
 /** Categorize a file by its extension for selective download file browser icons. */

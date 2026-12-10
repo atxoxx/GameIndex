@@ -371,7 +371,8 @@ export function titleSimilarity(rawQuery: string, candidate: string): number {
       token.length >= 3 &&
       titleTokens.some(
         (candidateToken) =>
-          candidateToken.startsWith(token) || token.startsWith(candidateToken),
+          candidateToken.length >= 3 &&
+          (candidateToken.startsWith(token) || token.startsWith(candidateToken)),
       )
     ) {
       weightedMatch += positionWeight * 0.75;
@@ -405,7 +406,11 @@ export function titleSimilarity(rawQuery: string, candidate: string): number {
 
   // Acronyms: "GTA" ↔ "Grand Theft Auto", "COD" ↔ "Call of Duty", including
   // the sequel form ("GTA V" ↔ "Grand Theft Auto V"). Only a short leading
-  // token can be an acronym, which avoids matching ordinary words.
+  // token can be an acronym, which avoids matching ordinary words. The
+  // shortcut must not bypass the sequel-numeral conflict check below:
+  // "GTA V" against a "VI" listing scores through the normal path instead
+  // (normalizeTitle strips "v" as noise, so read numerals from the raw
+  // query/candidate words).
   if (required[0].length >= 2 && required[0].length <= 6) {
     const wanted = required[0];
     const rawWords = acronymWords(candidate);
@@ -414,11 +419,24 @@ export function titleSimilarity(rawQuery: string, candidate: string): number {
       .slice(1)
       .every((token) => matchPool.some((candidateToken) => sameTokenValue(token, candidateToken)));
     if (restMatched) {
-      const variants = [titleWords, rawWords];
-      for (const words of variants) {
-        const max = Math.min(6, words.length);
-        for (let length = 3; length <= max; length += 1) {
-          if (acronymOf(words, length) === wanted) return 0.9;
+      const sequelNumbersOf = (tokens: string[]): number[] =>
+        tokens
+          .filter((token) => !isYearToken(token))
+          .map(tokenNumber)
+          .filter((value): value is number => value !== null);
+      const querySequelNumbers = sequelNumbersOf(acronymWords(rawQuery));
+      const candidateSequelNumbers = sequelNumbersOf(rawWords);
+      const sequelConflict =
+        querySequelNumbers.length > 0 &&
+        candidateSequelNumbers.length > 0 &&
+        !querySequelNumbers.some((value) => candidateSequelNumbers.includes(value));
+      if (!sequelConflict) {
+        const variants = [titleWords, rawWords];
+        for (const words of variants) {
+          const max = Math.min(6, words.length);
+          for (let length = 3; length <= max; length += 1) {
+            if (acronymOf(words, length) === wanted) return 0.9;
+          }
         }
       }
     }
@@ -438,10 +456,15 @@ export function titleSimilarity(rawQuery: string, candidate: string): number {
   // Sequel-number conflict. "Doom 3" must not rank above "Doom 2" for a
   // "Doom 2" query. Only compare when both sides carry a number, so an
   // unnumbered listing is not punished for omitting the numeral.
+  // Year tokens are not sequel numbers: "Football Manager 2024" vs a 2023
+  // listing already takes the year penalty above and must not also take
+  // the sequel penalty for the same token.
   const queryNumbers = queryTokens
+    .filter((token) => !isYearToken(token))
     .map(tokenNumber)
     .filter((value): value is number => value !== null);
   const titleNumbers = titleTokens
+    .filter((token) => !isYearToken(token))
     .map(tokenNumber)
     .filter((value): value is number => value !== null);
   if (
@@ -496,12 +519,16 @@ export function cleanSearchQuery(query: string): string | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
   const primary = splitPrimary(trimmed).replace(TRADEMARKS, "");
-  const flattened = primary.replace(/[()[\]{}]/g, " ");
+  // Bracketed annotations ("(2022)", "[Deluxe]") drop wholesale, but a bare
+  // year is title identity ("Battlefield 2042", "Football Manager 2024")
+  // and must survive into the fallback query.
+  const flattened = primary
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/[()[\]{}]/g, " ");
   const kept = flattened
     .split(/\s+/)
     .map((token) => token.replace(/^[.-]+|[.-]+$/g, ""))
     .filter(Boolean)
-    .filter((token) => !(/^\d{4}$/.test(token) && Number(token) >= 1900))
     .filter((token) => !NOISE_TOKENS.has(token.toLowerCase()))
     .filter((token) => !/^v\d/i.test(token));
   const joined = kept.join(" ");

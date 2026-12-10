@@ -226,6 +226,9 @@ export interface DownloadSearchResult extends MatchedDownload {
   /** Set only on per-source error rows: why that source failed. The
    *  download modal partitions these into its failed-sources strip. */
   error?: string | null;
+  /** Set only on the "nothing configured" notice row, routed by the modal
+   *  to its no-sources empty state instead of rendering as a result. */
+  notice?: string | null;
 }
 
 export interface SearchProgressEvent {

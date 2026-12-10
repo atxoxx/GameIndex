@@ -93,6 +93,7 @@ import { ResolverCapturePanel } from "./ResolverCapturePanel";
 import { resolverCaptureIsActive, resolverCapturePhase } from "./resolverCaptureState";
 import {
   CheckingState,
+  EmptyState,
   ErrorState,
   FetchingMetadataState,
   StartingStatus,
@@ -211,6 +212,8 @@ export default function DownloadModal({
     Array<{ sourceName: string; error: string }>
   >([]);
   const [failedDismissed, setFailedDismissed] = useState(false);
+  /** "Nothing configured" notice row text, routed to the no-sources state. */
+  const [sourcesNotice, setSourcesNotice] = useState<string | null>(null);
 
   // Filters — seeded from the previous session so the modal reopens
   // where the user left off.
@@ -541,9 +544,8 @@ export default function DownloadModal({
     (m: DisplayMatch) =>
       recommendationScore(m, {
         reliability: reliabilityFor(m.sourceName),
-        gameYear: gameHints.releaseYear,
       }),
-    [reliabilityFor, gameHints.releaseYear],
+    [reliabilityFor],
   );
 
   const sortedMatches = useMemo(() => {
@@ -575,19 +577,21 @@ export default function DownloadModal({
   );
 
   // Smart default: the top-ranked result is badged and auto-selected.
-  // A plugin hit that explicitly flags itself `recommended` wins first.
+  // A plugin hit that explicitly flags itself `recommended` wins first;
+  // otherwise the pick is the top row of the visible sorted list, so the
+  // badge can never disagree with the order on screen.
   const recommendedId = useMemo(() => {
     if (filteredMatches.length === 0) return null;
     const pluginPick = filteredMatches.find(
       (m) => m.provider === "plugin" && m.recommended === true,
     );
     if (pluginPick) return pluginPick.id;
+    if (sortedMatches.length > 0) return sortedMatches[0].id;
     const ranked = rankByRecommendation(filteredMatches, (m) => ({
       reliability: reliabilityFor(m.sourceName),
-      gameYear: gameHints.releaseYear,
     }));
     return ranked[0]?.id ?? null;
-  }, [filteredMatches, reliabilityFor, gameHints.releaseYear]);
+  }, [filteredMatches, sortedMatches, reliabilityFor]);
 
   const selectedMatch = useMemo(
     () =>
@@ -815,6 +819,7 @@ export default function DownloadModal({
     setSearchProgress(null);
     setFailedSources([]);
     setFailedDismissed(false);
+    setSourcesNotice(null);
 
     // Several sources can hang; a terminal frame is promised, but this cap
     // guarantees the modal cannot sit on "0/N" forever if the backend wedges.
@@ -882,19 +887,28 @@ export default function DownloadModal({
             return next;
           });
         }
-        const visibleRows =
-          failures.length > 0
-            ? rows.filter((r) => !r.error && !r.id?.startsWith("error:"))
-            : rows;
+        // The "nothing configured" notice is not a result: route it to the
+        // no-sources empty state instead of rendering it as a 100% match.
+        const notices = rows.filter(
+          (r) => r.notice || r.id?.startsWith("notice:"),
+        );
+        if (notices.length > 0) {
+          setSourcesNotice(notices[0].notice ?? notices[0].description ?? "");
+        }
+        const visibleRows = rows.filter(
+          (r) =>
+            !r.error &&
+            !r.id?.startsWith("error:") &&
+            !r.notice &&
+            !r.id?.startsWith("notice:"),
+        );
         // Cross-provider dedupe: the same release listed by several
         // sources/plugins collapses into its best row (mirrors kept).
+        // Backend order is preserved as-is: display ranking (the
+        // recommendation sort) is applied downstream in one unified pass,
+        // so no sources-first partition happens here anymore.
         const merged = mergeDuplicateResults(visibleRows);
-        const sourceItems = merged.filter((r) => r.provider !== "plugin");
-        const pluginItems = merged.filter((r) => r.provider === "plugin");
-        const ordered = [
-          ...[...sourceItems].sort((a, b) => b.matchScore - a.matchScore),
-          ...pluginItems,
-        ];
+        const ordered = merged;
         const withIds: DisplayMatch[] = ordered.map((m) => ({
           ...m,
           id: stableMatchId(m),
@@ -2515,6 +2529,9 @@ export default function DownloadModal({
                         onBackendQuerySubmit={() => runSearch(backendQuery)}
                       />
                     )}
+                    {sourcesNotice && matches.length === 0 ? (
+                      <EmptyState kind="no-sources" onRetry={() => runSearch()} />
+                    ) : (
                     <ResultsPane
                       matches={sortedMatches}
                       selectedId={selectedId}
@@ -2545,6 +2562,7 @@ export default function DownloadModal({
                       expandedGroups={expandedSourceGroups}
                       onToggleGroup={handleToggleSourceGroup}
                     />
+                    )}
                   </div>
 
                   <div

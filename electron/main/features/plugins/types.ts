@@ -164,4 +164,8 @@ export interface PluginSearchOptions {
   releaseYear?: number | null;
   /** Minimum similarity score a hit must reach (default 0.2). */
   matchFloor?: number;
+  /** Query to score hits against when it differs from the fetched query
+   *  (cleaned/alias retries fetch with one query, judged against the
+   *  user's original title). */
+  scoreQuery?: string;
 }

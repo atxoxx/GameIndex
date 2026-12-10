@@ -58,6 +58,10 @@ export interface DownloadSearchResult extends MatchedDownload {
    *  reason, so the modal can surface a failed-sources strip instead of
    *  silently dropping the source. Absent on real results. */
   error?: string | null;
+  /** Set only on the "nothing configured" notice row, so the modal can
+   *  route it to its no-sources empty state instead of rendering it as a
+   *  (100%-match) result. Absent on real results. */
+  notice?: string | null;
 }
 
 /** `search-downloads-progress` payload (renderer `SearchProgressEvent`). */
@@ -97,18 +101,22 @@ export interface DownloadSearchPlugin {
 export interface DownloadSearchDeps {
   /** Every enabled plugin (disabled plugins never run). */
   listPlugins(): DownloadSearchPlugin[];
-  /** Run one plugin and return its already-scored conversion. */
+  /**
+   * Run one plugin for exactly this call and return its already-scored
+   * conversion plus the per-call error (null on success). Per-call errors
+   * replace the old shared-`lastError` reads, which raced between
+   * concurrent searches.
+   */
   searchPlugin(
     plugin: DownloadSearchPlugin,
     query: string,
     options: PluginSearchOptions,
-  ): Promise<PluginDownloadResult[]>;
-  /** The runtime's `lastError` for a plugin, or null when the last run worked. */
-  pluginError(pluginId: string): string | null;
+  ): Promise<{ rows: PluginDownloadResult[]; error: string | null }>;
   /** Cached custom-source matches (`searchSources`); may yield between slices. */
   searchSources(
     query: string,
     aliases?: readonly string[],
+    releaseYear?: number | null,
   ): MatchedDownload[] | Promise<MatchedDownload[]>;
   /** Progress sink; the host forwards it to `search-downloads-progress`. */
   emitProgress?(event: DownloadSearchProgress): void;
@@ -290,6 +298,7 @@ export function emptySetupNotice(): DownloadSearchResult {
     description: message,
     releaseGroup: null,
     recommended: null,
+    notice: message,
   };
 }
 
@@ -306,25 +315,18 @@ function isDiagnosticRow(row: DownloadSearchResult): boolean {
 // ─── Ranking ────────────────────────────────────────────────────────────────
 
 /**
- * Effective ordering score.
+ * Backend ordering score: deliberately just `matchScore`.
  *
- * `matchScore` is the primary term (both halves of the search score against
- * the same title-similarity heuristics). "Source priority" is added on top:
- * built-in cached sources sort just above plugins on a tie (the Rust build
- * listed sources first), an explicit `recommended` flag ranks next, then
- * `verified`, and a tiny per-source position term keeps the order stable and
- * deterministic across identical scores.
+ * Display ranking is owned by the renderer (`recommendationScore` in the
+ * download modal), which alone knows per-source reliability history. The
+ * old backend boosts (source +0.01, recommended +0.03, verified +0.02,
+ * position) were overwritten by the modal's re-sort anyway and could make
+ * the badged "recommended" row disagree with the visible order. What the
+ * backend still owns is a deterministic tiebreak: `compareRanked` orders
+ * equal scores by seeds, then date, then title, then arrival order.
  */
-export function rankScore(row: DownloadSearchResult, sourceOrder: number, sourceCount: number): number {
-  const positionBoost =
-    sourceCount > 1 ? ((sourceCount - sourceOrder) / (sourceCount * 1000)) : 0;
-  return (
-    row.matchScore +
-    (row.provider === "source" ? 0.01 : 0) +
-    (row.recommended === true ? 0.03 : 0) +
-    (row.verified === true ? 0.02 : 0) +
-    positionBoost
-  );
+export function rankScore(row: DownloadSearchResult): number {
+  return row.matchScore;
 }
 
 function compareRanked(
@@ -391,7 +393,15 @@ export function identityKeys(row: DownloadSearchResult): string[] {
   }
   for (const uri of urls) keys.push(normalizeUrlKey(uri));
   const title = normalizeTitle(row.title ?? "");
-  if (title.split(/\s+/).filter(Boolean).length >= 2) keys.push(`t:${title}`);
+  if (title.split(/\s+/).filter(Boolean).length >= 2) {
+    // Version/region/release group identify a distinct release even when
+    // the normalised title matches (mirrors the renderer's dedupe key), so
+    // editions of the same base game are not collapsed into one row here.
+    const releaseKey = [row.version, row.region, row.releaseGroup]
+      .map((value) => value?.trim().toLowerCase() ?? "")
+      .join("\u0000");
+    keys.push(`t:${title}\u0000${releaseKey}`);
+  }
   return keys;
 }
 
@@ -427,6 +437,16 @@ function mergeInto(kept: DownloadSearchResult, incoming: DownloadSearchResult): 
     matchTitle: pick(winner.matchTitle, loser.matchTitle),
     fileList: winner.fileList ?? loser.fileList ?? null,
     checksums: winner.checksums ?? loser.checksums ?? null,
+    // Fill-if-absent identity/detail fields the winner may lack: losing
+    // them on merge made distinct editions indistinguishable downstream.
+    version: pick(winner.version, loser.version),
+    region: pick(winner.region, loser.region),
+    releaseGroup: pick(winner.releaseGroup, loser.releaseGroup),
+    recommended: winner.recommended ?? loser.recommended ?? null,
+    coverUrl: pick(winner.coverUrl, loser.coverUrl),
+    description: pick(winner.description, loser.description),
+    platform: pick(winner.platform, loser.platform),
+    provenance: pick(winner.provenance, loser.provenance),
     matchScore: Math.max(winner.matchScore, loser.matchScore),
   });
 }
@@ -743,7 +763,7 @@ export async function runDownloadSearch(
   // ── Cached custom sources ──────────────────────────────────────────────
   const sourcesTask = (async (): Promise<SourceOutcome> => {
     try {
-      const rows = (await deps.searchSources(query, aliases))
+      const rows = (await deps.searchSources(query, aliases, options.releaseYear ?? null))
         .map(fromSourceMatch)
         .filter((row) => rowMatchesFilters(row, filters));
       return announce({ rows, sourceName: "Sources" });
@@ -762,48 +782,59 @@ export async function runDownloadSearch(
         cancelled = true;
         return { rows: [], sourceName: plugin.name };
       }
-      const results: PluginDownloadResult[] = [];
+      // Per-call results/errors: the runtime reports this call's failure
+      // directly instead of via shared registry state that concurrent
+      // searches (modal, update check, availability probes) race on.
+      let rows: PluginDownloadResult[] = [];
+      let callError: string | null = null;
       try {
-        let rows = await withTimeout(
+        const first = await withTimeout(
           deps.searchPlugin(plugin, query, pluginOptions),
           timeoutMs,
           `${plugin.name} search`,
         );
-        if (rows.length === 0) {
-          // Verbose titles miss upstream substring indexes; retry once with the
-          // cleaned short query, exactly like the Rust pipeline — but never for
-          // a plugin that just failed (timeout, block, network). It already
-          // recorded its reason, and a second sandbox only doubles the upstream
-          // traffic before the same error row is reported.
-          const recorded = deps.pluginError(plugin.id);
-          const cleaned = recorded ? null : cleanSearchQuery(query);
+        rows = first.rows;
+        callError = first.error;
+        if (rows.length === 0 && !callError && !isCancelled()) {
+          // Verbose titles miss upstream substring indexes; retry once with
+          // the cleaned short query — but never for a plugin that just
+          // failed (timeout, block, network): a second sandbox only doubles
+          // the upstream traffic before the same error row is reported.
+          // Retry hits are scored against the original query (scoreQuery),
+          // not the cleaned one that fetched them.
+          const cleaned = cleanSearchQuery(query);
           if (cleaned && cleaned !== query) {
-            const retry = await withTimeout(
-              deps.searchPlugin(plugin, cleaned, pluginOptions),
-              timeoutMs,
-              `${plugin.name} search`,
-            );
-            if (retry.length > 0) rows = retry;
-          }
-          // Still empty: a localized or renamed title may only be indexed under
-          // an alternative name. Try one alias (the first, which the metadata
-          // layer ranks highest) before declaring the plugin empty.
-          if (rows.length === 0 && !recorded && aliases.length > 0) {
-            const alias = aliases[0];
-            const cleanedAlias = cleanSearchQuery(alias) ?? alias;
             try {
-              const aliasRows = await withTimeout(
-                deps.searchPlugin(plugin, cleanedAlias, pluginOptions),
+              const retry = await withTimeout(
+                deps.searchPlugin(plugin, cleaned, { ...pluginOptions, scoreQuery: query }),
                 timeoutMs,
                 `${plugin.name} search`,
               );
-              if (aliasRows.length > 0) rows = aliasRows;
+              if (retry.rows.length > 0) rows = retry.rows;
+              else if (retry.error) callError = retry.error;
+            } catch (error) {
+              callError = errorMessage(error);
+            }
+          }
+          // Still empty: a localized or renamed title may only be indexed
+          // under an alternative name. Try one alias (the first, which the
+          // metadata layer ranks highest) before declaring the plugin empty.
+          if (rows.length === 0 && !callError && aliases.length > 0 && !isCancelled()) {
+            const alias = aliases[0];
+            const cleanedAlias = cleanSearchQuery(alias) ?? alias;
+            try {
+              const aliasResult = await withTimeout(
+                deps.searchPlugin(plugin, cleanedAlias, { ...pluginOptions, scoreQuery: query }),
+                timeoutMs,
+                `${plugin.name} search`,
+              );
+              if (aliasResult.rows.length > 0) rows = aliasResult.rows;
+              else if (aliasResult.error) callError = aliasResult.error;
             } catch {
-              /* keep the empty result; the plugin already has a recorded error */
+              /* keep the empty result; the first call's outcome stands */
             }
           }
         }
-        results.push(...rows);
       } catch (error) {
         return announce({
           rows: [
@@ -819,20 +850,17 @@ export async function runDownloadSearch(
         });
       }
 
-      // A plugin that "succeeded" with zero rows can still have recorded a
-      // runtime error (the sandbox swallows per-plugin failures by design).
-      const recorded = deps.pluginError(plugin.id);
-      if (recorded && results.length === 0) {
+      if (rows.length === 0 && callError) {
         return announce({
           rows: [
-            sourceErrorResult(plugin.name, plugin.id, "plugin", recorded, plugin.platformCategory),
+            sourceErrorResult(plugin.name, plugin.id, "plugin", callError, plugin.platformCategory),
           ],
           sourceName: plugin.name,
         });
       }
 
       return announce({
-        rows: results
+        rows: rows
           .map(fromPluginResult)
           .filter((row) => rowMatchesFilters(row, filters)),
         sourceName: plugin.name,
@@ -870,18 +898,10 @@ export async function runDownloadSearch(
   }
 
   // ── Merge, dedupe, rank ───────────────────────────────────────────────
-  const sourceOrder = new Map<string, number>();
-  for (const outcome of orderedOutcomes) {
-    if (!sourceOrder.has(outcome.sourceName)) sourceOrder.set(outcome.sourceName, sourceOrder.size);
-  }
   const ranked = dedupeResults(rows).map((row, order) => ({
     row,
     order,
-    rank: rankScore(
-      row,
-      sourceOrder.get(row.sourceName) ?? sourceOrder.size,
-      Math.max(1, sourceOrder.size),
-    ),
+    rank: rankScore(row),
   }));
   ranked.sort(compareRanked);
 

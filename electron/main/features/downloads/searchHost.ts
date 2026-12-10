@@ -13,7 +13,6 @@
  */
 import { emit } from "../../ipc";
 import { getPluginRuntime } from "../plugins";
-import type { PluginDownloadResult } from "../plugins/types";
 import { searchSourcesAsync } from "../stores/sources";
 import {
   DEFAULT_SEARCH_FILTERS,
@@ -51,26 +50,15 @@ function realDeps(): DownloadSearchDeps {
           platformCategory: plugin.platformCategory || "pc",
         }));
     },
-    searchPlugin(plugin, query, options): Promise<PluginDownloadResult[]> {
+    async searchPlugin(plugin, query, options) {
       // One plugin per call so each frame maps to exactly one source and a
-      // single failing plugin cannot blank the whole result set.
-      return runtime.searchWithPlugins(
-        query,
-        [
-          {
-            pluginId: plugin.id,
-            name: plugin.name,
-            platformCategory: plugin.platformCategory,
-          },
-        ],
-        options,
-      );
+      // single failing plugin cannot blank the whole result set. The
+      // detailed variant reports this call's own error (no shared state).
+      const detailed = await runtime.searchPluginDetailed(plugin.id, query, options);
+      return { rows: detailed.results, error: detailed.error };
     },
-    pluginError(pluginId: string): string | null {
-      return runtime.get(pluginId)?.lastError ?? null;
-    },
-    searchSources(query: string, aliases?: readonly string[]) {
-      return searchSourcesAsync(query, aliases);
+    searchSources(query: string, aliases?: readonly string[], releaseYear?: number | null) {
+      return searchSourcesAsync(query, aliases, releaseYear);
     },
   };
 }
@@ -280,6 +268,7 @@ export async function streamDownloadSearch(
       provider: "source",
       platformCategory: "pc",
       description: message,
+      error: message,
     };
     console.error("[downloads] search pipeline failed:", error);
     if (!run.superseded) progress.finish([failure], undefined, true);

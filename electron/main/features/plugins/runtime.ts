@@ -566,6 +566,46 @@ export class PluginRuntime {
     });
   }
 
+  /**
+   * Run exactly one plugin for exactly this call, reporting the outcome
+   * directly instead of through shared registry `lastError` state (which
+   * concurrent searches race on). `options.scoreQuery` scores hits against
+   * a different query than the one fetched — used by search retries, whose
+   * cleaned/alias queries fetch candidate rows that must still be judged
+   * against the user's original title.
+   */
+  async searchPluginDetailed(
+    pluginId: string,
+    query: string,
+    options: PluginSearchOptions = {},
+  ): Promise<{ results: PluginDownloadResult[]; error: string | null }> {
+    const record = this.registry.get(pluginId);
+    if (!record || !record.enabled) {
+      return { results: [], error: "Plugin is not available" };
+    }
+    const aliases = options.aliases ?? [];
+    const releaseYear = options.releaseYear ?? null;
+    try {
+      const rawResults = await this.searchRecord(record, query, aliases, releaseYear);
+      this.clearError(record.id);
+      return {
+        results: this.convertResults(
+          rawResults.map((result) => ({ record, result })),
+          options.scoreQuery ?? query,
+          aliases,
+          releaseYear,
+          options.matchFloor ?? MIN_MATCH_SCORE,
+        ),
+        error: null,
+      };
+    } catch (error) {
+      const message = messageOf(error);
+      this.logger(`[plugins] search ${record.id} failed: ${message}`);
+      this.recordError(record.id, message);
+      return { results: [], error: message };
+    }
+  }
+
   /** Invalidate cached results for one plugin (config/toggle/remove). */
   invalidate(id: string): void {
     const prefix = `${id}\u0000`;
@@ -813,6 +853,27 @@ export class PluginRuntime {
     }
   }
 
+  /** Convert raw plugin hits to scored rows (newest first), floor-filtered and deduped. */
+  private convertResults(
+    entries: Array<{ record: PluginRecord; result: PluginRawResult }>,
+    scoreQuery: string,
+    aliases: string[],
+    releaseYear: number | null,
+    matchFloor: number,
+  ): PluginDownloadResult[] {
+    const sorted = [...entries].sort(
+      (a, b) =>
+        (b.result.uploadDate ?? Number.NEGATIVE_INFINITY) -
+        (a.result.uploadDate ?? Number.NEGATIVE_INFINITY),
+    );
+    const converted: PluginDownloadResult[] = [];
+    for (const { record, result } of sorted) {
+      const row = toDownloadResult(record, result, scoreQuery, aliases, releaseYear);
+      if (row && row.matchScore >= matchFloor) converted.push(row);
+    }
+    return mergeDuplicates(converted);
+  }
+
   private async searchRecords(
     records: PluginRecord[],
     query: string,
@@ -845,19 +906,7 @@ export class PluginRuntime {
       }
     }
 
-    // Newest first by raw Unix upload date; undated rows sort last.
-    raw.sort(
-      (a, b) =>
-        (b.result.uploadDate ?? Number.NEGATIVE_INFINITY) -
-        (a.result.uploadDate ?? Number.NEGATIVE_INFINITY),
-    );
-
-    const converted: PluginDownloadResult[] = [];
-    for (const { record, result } of raw) {
-      const row = toDownloadResult(record, result, query, options.aliases, options.releaseYear);
-      if (row && row.matchScore >= options.matchFloor) converted.push(row);
-    }
-    return mergeDuplicates(converted);
+    return this.convertResults(raw, query, options.aliases, options.releaseYear, options.matchFloor);
   }
 
   private countMatches(
@@ -1034,7 +1083,13 @@ function mergeKey(row: PluginDownloadResult): string | null {
   const infohash = row.infohash?.trim().toLowerCase();
   if (infohash) return `h:${infohash}`;
   const title = normalizeTitle(row.title);
-  return title.length >= 2 ? `t:${title}` : null;
+  if (title.length < 2) return null;
+  // Version/region/group distinguish editions of the same base title,
+  // matching the backend and renderer dedupe keys.
+  const releaseKey = [row.version, row.region, row.releaseGroup]
+    .map((value) => value?.trim().toLowerCase() ?? "")
+    .join("\u0000");
+  return `t:${title}\u0000${releaseKey}`;
 }
 
 function mergeInto(kept: PluginDownloadResult, incoming: PluginDownloadResult): void {
@@ -1059,6 +1114,18 @@ function mergeInto(kept: PluginDownloadResult, incoming: PluginDownloadResult): 
     uploadDate: winner.uploadDate ?? loser.uploadDate,
     // A duplicate listing that knows its size can fill in for one that does not.
     fileSize: winner.fileSize && winner.fileSize.trim() ? winner.fileSize : loser.fileSize,
+    // Fill-if-absent identity/detail fields from the loser.
+    version: winner.version ?? loser.version,
+    region: winner.region ?? loser.region,
+    releaseGroup: winner.releaseGroup ?? loser.releaseGroup,
+    recommended: winner.recommended ?? loser.recommended,
+    coverUrl: winner.coverUrl ?? loser.coverUrl,
+    description: winner.description ?? loser.description,
+    fileList: winner.fileList ?? loser.fileList,
+    checksums: winner.checksums ?? loser.checksums,
+    platform: winner.platform ?? loser.platform,
+    provenance: winner.provenance ?? loser.provenance,
+    matchTitle: winner.matchTitle ?? loser.matchTitle,
   });
 }
 

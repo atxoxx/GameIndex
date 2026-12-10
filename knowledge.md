@@ -527,6 +527,18 @@ behind an `asset:` protocol, not inline base64.
   torrent metadata times out at 60 s, stalls re-announce once then error,
   debrid transfers fail after 5 min without progress; `autoExtract` actually
   extracts `.zip` files on finish.
+- **Search ranking ownership:** display ranking is renderer-owned
+  (`recommendationScore` in the download modal, the only place reliability
+  history exists); backend `rankScore` is just `matchScore` with a
+  deterministic seeds→date→title tiebreak, and the modal's `publish` no
+  longer re-sorts or partitions sources before plugins. Dedupe identity is
+  version/region/group-aware in all three layers (runtime, backend
+  `identityKeys`, renderer `mergeDuplicateResults`, which also extracts
+  btih from magnets). The release-year adjustment lives only in backend
+  `matchScore` (plugins and cached sources alike). Plugin search errors are
+  per-call (`searchPluginDetailed` returns `{rows, error}`), never read back
+  from shared registry `lastError`. The "nothing configured" notice carries
+  a `notice` field and routes to the no-sources empty state.
 - **Plugins:** QuickJS sandbox, 64 MB memory cap, ~20M instruction budget,
   20 s timeout, scheme-checked HTTP helpers, per-search cookie jars; raw results
   cached 15 min. A plugin can stall only its own thread until the timeout.
