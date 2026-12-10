@@ -75,7 +75,7 @@ import {
   trimArgs,
   trimmedFileName,
 } from "./media";
-import { clipFolder, ensureClipFolder, registerClip } from "./library";
+import { clipFolders, ensureClipFolder, registerClip } from "./library";
 import {
   EVENT_CAPTURE_STATE,
   EVENT_CLIP_SAVED,
@@ -399,7 +399,7 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
     systemAudio,
     container,
     videoEncoder,
-    folder: ensureClipFolder(),
+    folder: ensureClipFolder(getOverlaySession()?.name?.trim() || "GameIndex"),
     gameTitle: getOverlaySession()?.name?.trim() || "GameIndex",
   };
 }
@@ -888,7 +888,7 @@ export async function saveReplay(): Promise<ClipInfo | null> {
   if (!replay) return null;
 
   const saveRequestedAt = Date.now();
-  const folder = ensureClipFolder();
+  const folder = ensureClipFolder(replay.title);
   const outputPath = uniqueOutputPath(folder, clipFileName("replay", "mp4"));
   let result: { filePath: string; sizeBytes: number; estimatedSeconds: number };
   try {
@@ -1173,9 +1173,9 @@ export async function captureEngineStatus(): Promise<CaptureEngineStatus> {
  */
 function cleanAbandonedWork(now: number): void {
   try {
-    const folder = clipFolder();
-    if (fs.existsSync(folder)) {
-      const cutoff = now - 6 * 60 * 60 * 1_000;
+    const cutoff = now - 6 * 60 * 60 * 1_000;
+    for (const folder of clipFolders()) {
+      if (!fs.existsSync(folder)) continue;
       for (const name of fs.readdirSync(folder)) {
         if (!name.startsWith(".recording-")) continue;
         const file = path.join(folder, name);

@@ -25,8 +25,11 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 * `userData/clips.json` — `{ version: 1, clips: ClipRow[], reels: ReelRow[] }`,
   written atomically through `state/jsonStore.ts`. One document because a clip
   delete must also remove reel items in the same write.
-* Clips: `videoFolder` from the overlay settings, else
-  `Videos\GameIndex\Clips` (`app.getPath("videos")`).
+* Clips: `videoFolder` from the overlay settings, else the per-game
+  captures folder `Videos\Captures\<game>\` shared with screenshots
+  (`captureDir` in `surfaces/overlayCapture.ts`). Clips recorded before
+  this layout stay in the legacy flat `Videos\GameIndex\Clips\` and are
+  still listed alongside the per-game folders.
 * Replay buffer: `userData/capture/replay/buffer-<stamp>-<pid>/buf_*.ts`
   (deleted when the buffer stops; a crash at worst leaves that directory).
 * Manual recordings are staged as `.recording-<stamp>-<pid>.ts` next to the

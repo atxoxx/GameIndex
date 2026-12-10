@@ -27,6 +27,7 @@ import { randomUUID } from "node:crypto";
 import { clipsCodec } from "../../state/db/codecs";
 import { createSqliteStore } from "../../state/sqliteStore";
 import { getOverlaySettings } from "../../surfaces/overlay";
+import { captureDir, capturesRoot } from "../../surfaces/overlayCapture";
 import type {
   ClipRow,
   RegisterClipPayload,
@@ -158,12 +159,12 @@ function writeDocument(document: ClipsDocument): void {
 
 // ── Clips folder ────────────────────────────────────────────────────
 /**
- * Where clips live: the configured `videoFolder`, else `Videos\GameIndex\Clips`.
+ * Where clips live: the configured `videoFolder`, else the per-game
+ * captures folder (`Videos\Captures\<game>\`) shared with screenshots.
  * (`app.getPath("videos")` is the real shell Videos folder.)
  */
-export function clipFolder(): string {
-  const custom = getOverlaySettings().videoFolder?.trim();
-  if (custom) return custom;
+/** Legacy flat clips folder (clips recorded before the per-game layout). */
+export function legacyClipFolder(): string {
   try {
     return path.join(app.getPath("videos"), "GameIndex", "Clips");
   } catch {
@@ -171,10 +172,39 @@ export function clipFolder(): string {
   }
 }
 
-export function ensureClipFolder(): string {
-  const folder = clipFolder();
+/**
+ * Where a game's clips live: the configured `videoFolder`, else the same
+ * per-game folder screenshots use (`Videos\Captures\<game>\`, via
+ * `captureDir`), so a game's shots and clips sit side by side.
+ */
+export function clipFolder(gameTitle?: string | null): string {
+  const custom = getOverlaySettings().videoFolder?.trim();
+  if (custom) return custom;
+  return captureDir(getOverlaySettings(), gameTitle ?? "");
+}
+
+export function ensureClipFolder(gameTitle?: string | null): string {
+  const folder = clipFolder(gameTitle);
   fs.mkdirSync(folder, { recursive: true });
   return folder;
+}
+
+/**
+ * Every folder that may hold clip files: the configured folder, or the
+ * legacy flat folder plus each per-game captures subfolder.
+ */
+export function clipFolders(): string[] {
+  const custom = getOverlaySettings().videoFolder?.trim();
+  if (custom) return [custom];
+  const folders = [legacyClipFolder()];
+  try {
+    for (const entry of fs.readdirSync(capturesRoot(), { withFileTypes: true })) {
+      if (entry.isDirectory()) folders.push(path.join(capturesRoot(), entry.name));
+    }
+  } catch {
+    /* captures root does not exist yet */
+  }
+  return folders;
 }
 
 function clipExtension(filePath: string): string {
@@ -185,13 +215,17 @@ export function isClipFile(filePath: string): boolean {
   return CLIP_EXTENSIONS.has(clipExtension(filePath));
 }
 
-/** Newest-first clip files in the configured folder, capped for IPC. */
+/** Newest-first clip files across every clips folder, capped for IPC. */
 export async function listClipFiles(): Promise<string[]> {
-  const dir = clipFolder();
-  let entries: Array<{ filePath: string; mtime: number }>;
-  try {
-    const dirents = await fsp.readdir(dir, { withFileTypes: true });
-    entries = await Promise.all(
+  const entries: Array<{ filePath: string; mtime: number }> = [];
+  for (const dir of clipFolders()) {
+    let dirents: Awaited<ReturnType<typeof fsp.readdir>>;
+    try {
+      dirents = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const found = await Promise.all(
       dirents
         // `.recording-*.ts` staging files belong to an in-flight recording.
         .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && isClipFile(entry.name))
@@ -206,8 +240,7 @@ export async function listClipFiles(): Promise<string[]> {
           return { filePath, mtime };
         }),
     );
-  } catch {
-    return [];
+    entries.push(...found);
   }
   entries.sort((a, b) => b.mtime - a.mtime);
   return entries.slice(0, MAX_RECENT_CLIPS).map((entry) => entry.filePath);
@@ -253,7 +286,8 @@ export async function openClipLocation(target?: string | null): Promise<void> {
       return;
     }
   }
-  const folder = ensureClipFolder();
+  const folder = getOverlaySettings().videoFolder?.trim() || capturesRoot();
+  fs.mkdirSync(folder, { recursive: true });
   const error = await shell.openPath(folder);
   if (error) throw new Error(error);
 }

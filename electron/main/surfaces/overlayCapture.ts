@@ -30,7 +30,7 @@ export interface ScreenshotResult {
 }
 
 /** Videos\Captures (`app.getPath("videos")` is the real shell folder). */
-function capturesRoot(): string {
+export function capturesRoot(): string {
   try {
     return path.join(app.getPath("videos"), "Captures");
   } catch {
