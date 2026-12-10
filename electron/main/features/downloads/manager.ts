@@ -111,6 +111,68 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000] as const;
+const METADATA_TIMEOUT_MS = 60_000;
+const DEBRID_STALL_MS = 5 * 60_000;
+
+/** Transient failures worth an automatic retry: network blips, stalls that
+ *  already carry a "retry to resume" message, and 408/429/5xx host errors.
+ *  Permanent failures (other 4xx, disk full, checksum, unsafe paths) fail
+ *  immediately — retrying them would only waste the attempt budget. */
+function isTransientError(error: unknown): boolean {
+  const code = errorCode(error);
+  if (
+    code &&
+    [
+      "ECONNRESET",
+      "ECONNREFUSED",
+      "ECONNABORTED",
+      "ETIMEDOUT",
+      "EAI_AGAIN",
+      "ENOTFOUND",
+      "EPIPE",
+      "UND_ERR_CONNECT_TIMEOUT",
+      "UND_ERR_HEADERS_TIMEOUT",
+      "UND_ERR_BODY_TIMEOUT",
+      "UND_ERR_SOCKET",
+      "ERR_NETWORK",
+    ].includes(code)
+  ) {
+    return true;
+  }
+  const message = statusMessage(error);
+  if (/HTTP (408|429|500|502|503|504)\b/.test(message)) return true;
+  if (/stalled for \d+s/i.test(message)) return true;
+  if (/timed? ?out|socket|network|fetch failed/i.test(message)) return true;
+  return false;
+}
+
+function retryAfterMs(error: unknown): number | null {
+  const match = /retry[- ]after[:\s]*(\d+)/i.exec(statusMessage(error));
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, 60_000) : null;
+}
+
+/** Sleep that rejects promptly on abort (worker pause/remove). */
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("Download cancelled"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Download cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** Strict descendant check; the directory itself is not a file inside it. */
 function isPathInside(directory: string, candidate: string): boolean {
   const relative = path.relative(directory, candidate);
@@ -238,6 +300,10 @@ export class DownloadManager {
   private readonly postActionRan = new Set<string>();
   private readonly samples = new Map<string, { bytes: number; at: number; speed: number }>();
   private readonly stallSince = new Map<string, number>();
+  /** Torrent ids that already spent their one stall re-announce this stall. */
+  private readonly stallReannounced = new Set<string>();
+  /** When each record entered fetchingMetadata with no files yet (timeout). */
+  private readonly metadataSince = new Map<string, number>();
   /**
    * Per-record file-list revisions. `emitProgress` only attaches the full
    * `files` array when the structural revision differs from the one last sent;
@@ -422,16 +488,26 @@ export class DownloadManager {
     this.applySpeedLimits();
     for (const record of [...this.records.values()]) {
       const kind = record.status.kind;
+      // Scheduler-paused before the restart: re-arm the automation map and
+      // let the scheduler resume it when the window/cap allows, instead of
+      // leaving it paused forever (the flag alone was never persisted).
+      if (record.automationPaused && kind === "paused") {
+        this.automationPaused.set(record.id, "window");
+        continue;
+      }
       const shouldResume =
         kind === "downloading" || kind === "fetchingMetadata" || kind === "seeding";
       if (!shouldResume) continue;
-      if (record.kind === "torrent") {
+      if (kind === "seeding") {
         void this.startTorrent(record.id);
-      } else if (record.kind === "direct") {
-        void this.startDirect(record.id);
-      } else {
-        void this.startDebrid(record.id);
+        continue;
       }
+      // Route through requestStart so the concurrency cap and schedule
+      // window apply after a restart, instead of bypassing both (the
+      // persisted "downloading" status would make requestStart no-op, so
+      // requeue first).
+      record.status = { kind: "queued" };
+      void this.requestStart(record.id);
     }
     this.emitProgress(true);
   }
@@ -566,13 +642,53 @@ export class DownloadManager {
         record.peakSpeed = stats.downloadSpeed;
       }
 
+      if (
+        record.status.kind === "fetchingMetadata" &&
+        record.files.length === 0
+      ) {
+        // Metadata never landed: fail instead of sitting on "fetching
+        // metadata" forever (listOnly previews keep their own timeout).
+        if (!this.metadataSince.has(record.id)) {
+          this.metadataSince.set(record.id, nowMs());
+        } else if (nowMs() - this.metadataSince.get(record.id)! > METADATA_TIMEOUT_MS) {
+          this.metadataSince.delete(record.id);
+          this.fail(
+            record,
+            "Torrent metadata timed out: no peers answered — retry to try again.",
+          );
+          continue;
+        }
+      } else {
+        this.metadataSince.delete(record.id);
+      }
+
       if (record.status.kind === "paused") {
         record.downloadSpeed = 0;
         record.uploadSpeed = 0;
-      } else if (stats.peers === 0 && stats.downloadSpeed === 0) {
+      } else if (
+        record.status.kind === "downloading" &&
+        stats.peers === 0 &&
+        stats.downloadSpeed === 0
+      ) {
         if (!this.stallSince.has(record.id)) this.stallSince.set(record.id, nowMs());
+        const stalledFor = nowMs() - this.stallSince.get(record.id)!;
+        if (stalledFor >= STALL_AFTER_MS) {
+          if (!this.stallReannounced.has(record.id)) {
+            // First stall: force one tracker re-announce (resume() does it)
+            // and give the swarm another stall window to answer.
+            this.stallReannounced.add(record.id);
+            this.torrent.resume(record.id);
+          } else if (stalledFor >= STALL_AFTER_MS * 2) {
+            this.fail(
+              record,
+              "Torrent stalled: no peers or speed for over a minute — retry to try again.",
+            );
+            continue;
+          }
+        }
       } else {
         this.stallSince.delete(record.id);
+        this.stallReannounced.delete(record.id);
       }
 
       if (
@@ -659,13 +775,15 @@ export class DownloadManager {
       for (const record of [...this.records.values()]) {
         if (!isActiveRecord(record)) continue;
         this.automationPaused.set(record.id, "window");
-        void this.pause(record.id);
+        record.automationPaused = true;
+        void this.pause(record.id, true);
       }
     } else if (windowOpen && !gameRunning && this.automationPaused.size > 0) {
       for (const [id, trigger] of [...this.automationPaused.entries()]) {
         if (trigger !== "window") continue;
         this.automationPaused.delete(id);
         const record = this.records.get(id);
+        if (record) record.automationPaused = false;
         if (record && record.status.kind === "paused") void this.requestStart(id);
       }
     }
@@ -675,13 +793,15 @@ export class DownloadManager {
       for (const record of [...this.records.values()]) {
         if (!isActiveRecord(record)) continue;
         this.automationPaused.set(record.id, "game");
-        void this.pause(record.id);
+        record.automationPaused = true;
+        void this.pause(record.id, true);
       }
     } else if (windowOpen && this.automationPaused.size > 0) {
       for (const [id, trigger] of [...this.automationPaused.entries()]) {
         if (trigger !== "game") continue;
         this.automationPaused.delete(id);
         const record = this.records.get(id);
+        if (record) record.automationPaused = false;
         if (record && record.status.kind === "paused") void this.requestStart(id);
       }
     }
@@ -845,6 +965,30 @@ export class DownloadManager {
     this.workers.delete(id);
   }
 
+  /**
+   * Retry a transiently failing operation (network blip, 429/5xx, expired
+   * debrid link) up to RETRY_DELAYS_MS.length times with abortable backoff.
+   * Permanent failures and aborts propagate immediately.
+   */
+  private async withTransientRetry<T>(
+    operation: () => Promise<T>,
+    signal: AbortSignal,
+  ): Promise<T> {
+    let retries = 0;
+    for (;;) {
+      try {
+        return await operation();
+      } catch (error) {
+        if (signal.aborted) throw new Error("Download cancelled");
+        if (retries >= RETRY_DELAYS_MS.length || !isTransientError(error)) throw error;
+        const wait = retryAfterMs(error) ?? RETRY_DELAYS_MS[retries];
+        retries += 1;
+        await abortableSleep(wait, signal);
+        if (signal.aborted) throw new Error("Download cancelled");
+      }
+    }
+  }
+
   // ── Direct downloads ────────────────────────────────────────────────
 
   private async startDirect(id: string): Promise<void> {
@@ -871,7 +1015,9 @@ export class DownloadManager {
       try {
         await ensureDiskSpace(path.dirname(record.savePath), record.totalSize);
       } catch (error) {
-        if (this.isCurrent(record.id, generation)) this.fail(record, statusMessage(error));
+        if (this.isCurrent(record.id, generation) && !controller.signal.aborted) {
+          this.fail(record, statusMessage(error));
+        }
         return;
       }
 
@@ -882,14 +1028,16 @@ export class DownloadManager {
         try {
           const headers: Record<string, string> = {};
           for (const [name, value] of record.extraHeaders ?? []) headers[name] = value;
-          const result = await streamToFile({
-            url,
-            destination: record.savePath,
-            headers,
-            referer: record.referer,
-            signal: controller.signal,
-            rateLimitBps: () => this.downloadLimitBps(),
-            onProgress: (bytes, total) => {
+          const result = await this.withTransientRetry(
+            () =>
+              streamToFile({
+                url,
+                destination: record.savePath,
+                headers,
+                referer: record.referer,
+                signal: controller.signal,
+                rateLimitBps: () => this.downloadLimitBps(),
+                onProgress: (bytes, total) => {
               if (!this.isCurrent(record.id, generation)) return;
               record.downloaded = bytes;
               if (total !== null) record.totalSize = total;
@@ -906,19 +1054,20 @@ export class DownloadManager {
               record.progress = record.totalSize
                 ? Math.min(1, bytes / record.totalSize)
                 : null;
-              this.markDirty();
-              this.emitProgress();
-            },
-          });
+                  this.markDirty();
+                  this.emitProgress();
+                },
+              }),
+            controller.signal,
+          );
           if (!this.isCurrent(record.id, generation)) return;
           try {
             await verifyFileChecksum(result.path, record.checksums);
           } catch (error) {
+            // Checksum mismatch: drop the corrupt file and fall through to
+            // the next candidate mirror instead of failing the download.
             removeDownloadFile(record.savePath);
-            if (this.isCurrent(record.id, generation)) {
-              this.fail(record, statusMessage(error));
-            }
-            return;
+            throw error;
           }
           this.finishTransfer(record, result.bytes, result.total);
           return;
@@ -958,12 +1107,20 @@ export class DownloadManager {
     this.markDirty();
     this.persistNow();
     this.emitProgress(true);
+    void this.runAutoExtract(record);
     void this.runPostActions(record, true);
   }
 
   private fail(record: DownloadRecord, message: string): void {
     if (record.status.kind === "removed" || record.status.kind === "completed") return;
+    // A user pause wins over late async failures (disk checks, torrent
+    // errors racing the pause): clobbering it would resurrect the record
+    // as an error the user never asked for.
+    if (record.status.kind === "paused") return;
     record.status = { kind: "error", message };
+    // Stop the engine torrent or it keeps downloading invisibly behind the
+    // error row (stats refresh skips error records, so nothing shows it).
+    if (record.kind === "torrent") void this.torrent.stop(record.id);
     record.downloadSpeed = 0;
     record.uploadSpeed = 0;
     // Persist the failure so Diagnostics still has it after the live row is
@@ -977,9 +1134,18 @@ export class DownloadManager {
 
   // ── Debrid downloads ────────────────────────────────────────────────
 
-  private credentialsFor(id: string): DebridCredentials | null {
-    const specific = this.debridParams.get(id);
+  private credentialsFor(record: DownloadRecord): DebridCredentials | null {
+    const specific = this.debridParams.get(record.id);
     if (specific && specific.provider && specific.apikey) return specific;
+    // After a restart only the persisted provider survives; the stored key
+    // belongs to the current default provider, so reuse it only when the
+    // record's provider is that default (legacy records predate the field).
+    if (record.debridProvider) {
+      if (record.debridProvider === this.defaultDebridProvider && this.defaultDebridKey) {
+        return { provider: record.debridProvider, apikey: this.defaultDebridKey };
+      }
+      return null;
+    }
     if (this.defaultDebridProvider && this.defaultDebridKey) {
       return { provider: this.defaultDebridProvider, apikey: this.defaultDebridKey };
     }
@@ -989,7 +1155,7 @@ export class DownloadManager {
   private async startDebrid(id: string): Promise<void> {
     const record = this.record(id);
     if (!record) return;
-    const credentials = this.credentialsFor(record.id);
+    const credentials = this.credentialsFor(record);
     if (!credentials) {
       this.fail(
         record,
@@ -1041,7 +1207,10 @@ export class DownloadManager {
   ): Promise<void> {
     let transferId = record.debridTransferId ?? "";
     if (!transferId) {
-      const upload = await provider.uploadMagnet(credentials.apikey, record.magnetUri ?? record.sourceUri);
+      const upload = await this.withTransientRetry(
+        () => provider.uploadMagnet(credentials.apikey, record.magnetUri ?? record.sourceUri),
+        signal,
+      );
       transferId = upload.id;
       record.debridTransferId = transferId;
       record.debridCached = upload.cached;
@@ -1051,6 +1220,8 @@ export class DownloadManager {
 
     let status = await provider.getStatus(credentials.apikey, transferId);
     let failures = 0;
+    let lastProgressAt = nowMs();
+    let lastStatusSignature = "";
     while (status.status !== "ready") {
       if (
         !this.isCurrent(record.id, generation) ||
@@ -1062,6 +1233,18 @@ export class DownloadManager {
       }
       if (status.status === "error") {
         throw new Error(status.errorMessage || "Debrid download error");
+      }
+      // Inactivity deadline: a provider transfer that never changes state
+      // (queued forever, stuck at 0%) must not occupy a concurrency slot
+      // indefinitely. Progress/status changes reset the clock.
+      const signature = `${status.status}|${status.progress}|${status.files?.length ?? 0}`;
+      if (signature !== lastStatusSignature) {
+        lastStatusSignature = signature;
+        lastProgressAt = nowMs();
+      } else if (nowMs() - lastProgressAt > DEBRID_STALL_MS) {
+        throw new Error(
+          "Debrid transfer stalled: the provider reported no progress for 5 minutes — retry to resume.",
+        );
       }
       record.progress = status.progress > 0 ? Math.min(0.99, status.progress / 100) : record.progress;
       record.status = { kind: "downloading" };
@@ -1168,29 +1351,35 @@ export class DownloadManager {
         /* not on disk yet */
       }
 
-      const url = await resolveFileUrl(provider, credentials.apikey, transferId, file);
-      if (!this.isCurrent(record.id, generation) || signal.aborted) return;
       const seed = completedBytes;
       try {
-        const result = await streamToFile({
-          url,
-          destination: target,
-          signal,
-          rateLimitBps: () => this.downloadLimitBps(),
-          onProgress: (bytes) => {
-            if (!this.isCurrent(record.id, generation)) return;
-            record.downloaded = seed + bytes;
-            if (fileRecord) {
-              fileRecord.downloaded = bytes;
-              fileRecord.progress = fileProgress(fileRecord.size || file.size, bytes);
-            }
-            record.progress = record.totalSize
-              ? Math.min(1, record.downloaded / record.totalSize)
-              : null;
-            this.markDirty();
-            this.emitProgress();
-          },
-        });
+        // Resolve + stream as one retriable unit: a transient failure or an
+        // expired link re-resolves a fresh URL instead of reusing a dead one.
+        const result = await this.withTransientRetry(async () => {
+          const url = await resolveFileUrl(provider, credentials.apikey, transferId, file);
+          if (!this.isCurrent(record.id, generation) || signal.aborted) {
+            throw new Error("Download cancelled");
+          }
+          return streamToFile({
+            url,
+            destination: target,
+            signal,
+            rateLimitBps: () => this.downloadLimitBps(),
+            onProgress: (bytes) => {
+              if (!this.isCurrent(record.id, generation)) return;
+              record.downloaded = seed + bytes;
+              if (fileRecord) {
+                fileRecord.downloaded = bytes;
+                fileRecord.progress = fileProgress(fileRecord.size || file.size, bytes);
+              }
+              record.progress = record.totalSize
+                ? Math.min(1, record.downloaded / record.totalSize)
+                : null;
+              this.markDirty();
+              this.emitProgress();
+            },
+          });
+        }, signal);
         completedBytes += result.bytes;
         record.downloaded = completedBytes;
         if (fileRecord) {
@@ -1272,6 +1461,27 @@ export class DownloadManager {
       this.records.set(newId, record);
       this.aliases.set(oldId, newId);
       this.torrent.rekey(oldId, newId);
+      // Migrate every per-id side table, or the rekeyed record loses its
+      // generation (startTorrent's isCurrent check then mismatches and skips
+      // its status/persist step), stall/metadata tracking, automation state
+      // and worker handles.
+      const migrate = <V,>(map: Map<string, V>): void => {
+        const value = map.get(oldId);
+        if (value !== undefined) {
+          map.delete(oldId);
+          map.set(newId, value);
+        }
+      };
+      migrate(this.generations);
+      migrate(this.samples);
+      migrate(this.stallSince);
+      migrate(this.metadataSince);
+      migrate(this.automationPaused);
+      migrate(this.workers);
+      migrate(this.workerRuns);
+      if (this.stallReannounced.delete(oldId)) this.stallReannounced.add(newId);
+      if (this.requested.delete(oldId)) this.requested.add(newId);
+      if (this.postActionRan.delete(oldId)) this.postActionRan.add(newId);
     }
 
     record.name = info.name || record.name;
@@ -1338,7 +1548,62 @@ export class DownloadManager {
     this.persistNow();
     this.emitProgress(true);
     if (!seed) void this.torrent.stop(record.id);
+    void this.runAutoExtract(record);
     void this.runPostActions(record, true);
+  }
+
+  /**
+   * Extract .zip payloads for autoExtract records once they finish. .zip is
+   * the only supported archive (adm-zip via emulators/install, imported
+   * lazily to avoid a module cycle). Records without one, and failures, are
+   * marked attempted so the UI does not show "Extracting…" forever; the
+   * completed download itself stays completed either way.
+   */
+  private async runAutoExtract(record: DownloadRecord): Promise<void> {
+    if (!record.autoExtract || record.extracted) return;
+    try {
+      const { extractArchive } = await import("../emulators/install");
+      const targets: Array<{ archive: string; destination: string }> = [];
+      if (record.kind === "direct") {
+        if (record.savePath.toLowerCase().endsWith(".zip")) {
+          targets.push({
+            archive: record.savePath,
+            destination: path.dirname(record.savePath),
+          });
+        }
+      } else {
+        for (const file of record.files) {
+          if (!file.name.toLowerCase().endsWith(".zip")) continue;
+          const archive = path.resolve(record.savePath, sanitizeRelPath(file.name));
+          targets.push({ archive, destination: path.dirname(archive) });
+        }
+      }
+      for (const target of targets) {
+        await extractArchive(target.archive, target.destination);
+      }
+      record.extracted = true;
+      if (targets.length === 0) {
+        record.postActionStatus = [
+          record.postActionStatus,
+          "auto-extract skipped: no .zip archive in this download",
+        ]
+          .filter(Boolean)
+          .join("; ");
+      }
+    } catch (error) {
+      record.extracted = true;
+      record.postActionStatus = [
+        record.postActionStatus,
+        `auto-extract failed: ${statusMessage(error)}`,
+      ]
+        .filter(Boolean)
+        .join("; ");
+      console.error(`[downloads] auto-extract failed for ${record.id}:`, error);
+    }
+    if (!this.records.has(record.id)) return;
+    this.markDirty();
+    this.persistNow();
+    this.emitProgress(true);
   }
 
   // ── Post-download actions ───────────────────────────────────────────
@@ -1424,7 +1689,9 @@ export class DownloadManager {
     const filename = sanitizeFilename(path.basename(savePath) || "direct_download");
     const target = path.join(path.dirname(savePath), filename);
     const record: DownloadRecord = {
-      id: options.id,
+      id: options.id?.trim()
+        ? options.id
+        : `dd_${Math.random().toString(36).substring(2, 11)}`,
       kind: "direct",
       name: filename,
       sourceUri: options.url,
@@ -1454,7 +1721,8 @@ export class DownloadManager {
       priority: 0,
       uploaded: 0,
     };
-    this.insert(record);
+    const storedDirect = this.insert(record);
+    if (storedDirect !== record) return storedDirect;
     await this.requestStart(record.id);
     return this.record(record.id) ?? record;
   }
@@ -1628,6 +1896,7 @@ export class DownloadManager {
       autoExtract: options.autoExtract ?? false,
       extracted: false,
       magnetUri: options.magnet,
+      debridProvider: options.provider.trim() || undefined,
       onlyFiles:
         options.onlyFiles && options.onlyFiles.length > 0 ? options.onlyFiles : undefined,
       postActions: options.postActions ?? undefined,
@@ -1645,7 +1914,8 @@ export class DownloadManager {
     this.debridParams.set(record.id, { provider, apikey });
     this.defaultDebridProvider = provider;
     this.defaultDebridKey = apikey;
-    this.insert(record);
+    const storedDebrid = this.insert(record);
+    if (storedDebrid !== record) return storedDebrid;
     await this.requestStart(record.id);
     return this.record(record.id) ?? record;
   }
@@ -1738,6 +2008,8 @@ export class DownloadManager {
         }
         record.status = { kind: "paused" };
       } catch (error) {
+        // Don't leave the engine torrent swarming behind a deleted record.
+        await this.torrent.stop(record.id).catch(() => undefined);
         this.records.delete(record.id);
         this.markDirty();
         this.persistNow();
@@ -1756,19 +2028,40 @@ export class DownloadManager {
     return this.record(record.id) ?? record;
   }
 
-  private insert(record: DownloadRecord): void {
+  private insert(record: DownloadRecord): DownloadRecord {
+    const existingById = record.id ? this.records.get(record.id) : undefined;
+    if (existingById) return existingById;
+    // Direct downloads write one file path: a second active record for the
+    // same target would run two workers over one `.part`. Torrent/debrid
+    // savePaths are folders (shared legitimately); torrent identity is
+    // already deduped by infohash in createTorrent.
+    if (record.kind === "direct") {
+      for (const other of this.records.values()) {
+        if (other.kind !== "direct") continue;
+        if (other.status.kind === "completed" || other.status.kind === "removed") continue;
+        if (other.savePath === record.savePath) return other;
+      }
+    }
     this.records.set(record.id, record);
     this.markDirty();
     this.persistNow();
     this.emitProgress(true);
+    return record;
   }
 
   // ── Public API: lifecycle ───────────────────────────────────────────
 
-  async pause(id: string): Promise<void> {
+  async pause(id: string, automation = false): Promise<void> {
     const record = this.record(id);
     if (!record) throw new Error(`Download not found: ${id}`);
     if (record.status.kind === "completed") return;
+    // A manual pause clears scheduler intent: the scheduler must not later
+    // resurrect something the user deliberately parked (and vice versa, an
+    // automation pause keeps the persisted flag for restart resume).
+    if (!automation) {
+      this.automationPaused.delete(record.id);
+      record.automationPaused = false;
+    }
     if (record.status.kind === "seeding") {
       // "Seed only while downloading": pausing a seeding torrent stops the
       // uploads and drops it back to completed (the files stay on disk).
@@ -1801,6 +2094,8 @@ export class DownloadManager {
     if (record.status.kind === "completed" || record.status.kind === "seeding") {
       throw new Error("Download is already completed");
     }
+    this.automationPaused.delete(record.id);
+    record.automationPaused = false;
     await this.requestStart(record.id);
   }
 
@@ -1808,6 +2103,16 @@ export class DownloadManager {
     const record = this.record(id);
     if (!record) throw new Error(`Download not found: ${id}`);
     this.abortWorker(record.id);
+    // Wait for the aborted worker to actually unwind before deleting files:
+    // unlinking under a still-flushing write stream fails on Windows and
+    // the `.part` resurrects as a stale partial for the next download.
+    const run = this.workerRuns.get(record.id);
+    if (run) {
+      await Promise.race([
+        run.catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 5_000)),
+      ]);
+    }
     if (record.kind === "torrent") await this.torrent.stop(record.id);
     this.debridParams.delete(record.id);
     this.records.delete(record.id);
@@ -1818,6 +2123,8 @@ export class DownloadManager {
     this.aliases.delete(record.id);
     this.samples.delete(record.id);
     this.stallSince.delete(record.id);
+    this.stallReannounced.delete(record.id);
+    this.metadataSince.delete(record.id);
     this.automationPaused.delete(record.id);
     this.requested.delete(record.id);
     // Per-record bookkeeping a removed download must not leave behind: the
@@ -1886,16 +2193,28 @@ export class DownloadManager {
       record.status.kind === "downloading" || record.status.kind === "error";
     if (changed) {
       record.sourceUri = newUrl;
-      try {
-        fs.rmSync(`${record.savePath}.part`, { force: true });
-      } catch {
-        /* best effort */
-      }
     }
     if (record.status.kind === "downloading") {
       this.abortWorker(record.id);
       record.status = { kind: "paused" };
       record.downloadSpeed = 0;
+      // Let the aborted worker release the `.part` before deleting it, or
+      // the rm races the open write stream (and loses silently on Windows,
+      // leaving stale bytes for the new URL to resume from).
+      const run = this.workerRuns.get(record.id);
+      if (run) {
+        await Promise.race([
+          run.catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, 5_000)),
+        ]);
+      }
+    }
+    if (changed) {
+      try {
+        fs.rmSync(`${record.savePath}.part`, { force: true });
+      } catch {
+        /* best effort */
+      }
     }
     this.markDirty();
     this.persistNow();
@@ -1961,9 +2280,11 @@ export class DownloadManager {
     if (record.kind === "debrid" && isActiveRecord(record)) {
       await this.pause(record.id);
     }
-    record.onlyFiles = onlyFiles;
+    // Empty means "all files" (undefined), matching the engine semantics.
+    record.onlyFiles = onlyFiles.length > 0 ? onlyFiles : undefined;
     for (let index = 0; index < record.files.length; index += 1) {
-      record.files[index].selected = onlyFiles.includes(index);
+      record.files[index].selected =
+        !record.onlyFiles || record.onlyFiles.includes(index);
     }
     bumpFileRevision(this.fileRevisions, record.id);
     const selectedTotal = record.files
@@ -1994,20 +2315,31 @@ export class DownloadManager {
       this.emitProgress(true);
       throw new Error("Download has no save folder.");
     }
-    record.onlyFiles = onlyFiles;
+    // Normalize at the manager boundary: an empty list means "all files"
+    // everywhere (the engine's selectFiles agrees), and out-of-range
+    // indices are dropped — except when *only* bogus indices were sent,
+    // which is an explicit error instead of a silent eternal stall.
+    const validOnlyFiles = [...new Set(onlyFiles)].filter(
+      (index) => Number.isInteger(index) && index >= 0 && index < record.files.length,
+    );
+    if (onlyFiles.length > 0 && validOnlyFiles.length === 0) {
+      throw new Error("Selected file indices are invalid for this download.");
+    }
+    record.onlyFiles = validOnlyFiles.length > 0 ? validOnlyFiles : undefined;
     record.autoExtract = autoExtract;
     record.postActions = postActions ?? undefined;
     record.addedAt = unixNow();
     record.status = { kind: "queued" };
+    const selectedSet = record.onlyFiles ? new Set(record.onlyFiles) : null;
     for (const [index, file] of record.files.entries()) {
-      file.selected = onlyFiles.includes(index);
+      file.selected = !selectedSet || selectedSet.has(index);
     }
     bumpFileRevision(this.fileRevisions, record.id);
     const selectedTotal = record.files
       .filter((file) => file.selected)
       .reduce((sum, file) => sum + file.size, 0);
     if (selectedTotal > 0) record.totalSize = selectedTotal;
-    this.torrent.selectFiles(record.id, onlyFiles);
+    this.torrent.selectFiles(record.id, validOnlyFiles);
     this.markDirty();
     this.persistNow();
     await this.requestStart(record.id);

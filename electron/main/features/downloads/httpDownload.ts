@@ -89,7 +89,11 @@ class RateGate {
         this.windowStart = now;
         this.used = 0;
       }
-      if (this.used + bytes <= rate) {
+      // One-chunk overshoot: a chunk larger than the whole per-second rate
+      // (e.g. a 1 kbps cap vs 64 KB chunks) could never satisfy
+      // `used + bytes <= rate` even in a fresh window and parked the loop
+      // forever. An empty window always lets one chunk through.
+      if (this.used === 0 || this.used + bytes <= rate) {
         this.used += bytes;
         return;
       }
@@ -189,15 +193,33 @@ export async function streamToFile(
       throw new Error(`HTTP ${response.status} for ${url}`);
     }
 
-    const append = isPartial && existing > 0;
-    const startOffset = append ? existing : 0;
-    const total = append
+    let append = isPartial && existing > 0;
+    let startOffset = append ? existing : 0;
+    let total = append
       ? parseTotal(response.headers.get("content-range"), null)
       : parseTotal(null, response.headers.get("content-length"));
+    if (append) {
+      // Verify the server is actually continuing our `.part`: a mirror
+      // switch (or a changed file) can answer 206 for a different range,
+      // and appending would splice two different objects into garbage.
+      // Mismatch → truncate and restart this attempt from byte 0.
+      const rangeStart = /^bytes\s+(\d+)-/i.exec(
+        (response.headers.get("content-range") ?? "").trim(),
+      )?.[1];
+      if (rangeStart !== undefined && Number(rangeStart) !== existing) {
+        append = false;
+        startOffset = 0;
+        total = parseTotal(null, response.headers.get("content-length")) ?? total;
+      }
+    }
     expectedTotal = total;
     let bytes = startOffset;
 
     out = fs.createWriteStream(temp, { flags: append ? "a" : "w" });
+    let streamError: Error | null = null;
+    out.on("error", (streamErr: Error) => {
+      streamError ??= streamErr;
+    });
     const reader = response.body.getReader();
     for (;;) {
       const { done, value } = await reader.read();
@@ -210,6 +232,7 @@ export async function streamToFile(
       if (!out.write(Buffer.from(value))) {
         await new Promise<void>((resolve) => out?.once("drain", () => resolve()));
       }
+      if (streamError) throw streamError;
     }
 
     await new Promise<void>((resolve, reject) => {
@@ -245,6 +268,11 @@ export async function streamToFile(
     }
     if (internal.signal.aborted) {
       throw new Error(`Download stalled for ${Math.round(idleMs / 1000)}s — retry to resume.`);
+    }
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOSPC") {
+      throw new Error(
+        `Not enough disk space in ${path.dirname(destination)} — free some space or pick another folder.`,
+      );
     }
     throw error;
   } finally {

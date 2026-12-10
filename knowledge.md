@@ -304,6 +304,19 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   id/name maps (the Profile gallery is the only consumer of `album.game`), and
   the hero friends strip reads friends/sessions through the raw-value memos in
   `friendsStorage` so mounting a game page does not re-parse those documents.
+- **Download engine reliability:** `fail()` stops the engine torrent and never
+  clobbers a manual pause; remove/updateDirectUrl await the aborted worker
+  before touching files. Scheduler-pause intent persists as
+  `record.automationPaused` (manual pause/resume clears it) so automation-
+  paused downloads resume after restart through cap/window checks, and
+  bootstrap routes resumes through `requestStart`. Debrid records persist
+  `debridProvider` so a restarted transfer queries the right service.
+  Transient failures (network/429/5xx/stall) retry via `withTransientRetry`
+  (2s/5s/15s abortable backoff) around direct streaming and debrid
+  resolve/stream; torrent stalls get one tracker re-announce at 30s then
+  error at 60s, metadata times out at 60s, debrid polls declare stall after
+  5 min unchanged. `autoExtract` extracts .zip payloads on finish
+  (`runAutoExtract`, lazily importing `emulators/install`).
 
 ### State and storage
 
@@ -503,7 +516,17 @@ behind an `asset:` protocol, not inline base64.
   never read cookies from a webview event handler (deadlocks on Windows), only
   capture a real transfer (never a landing page), and treat a navigation
   carrying `cf-turnstile-response` as the download (cancel before it burns the
-  one-use token).
+  one-use token). Engine reliability invariants: `fail()` stops the engine
+  torrent (no zombie swarms behind error rows) and never clobbers a manual
+  pause; `remove`/`updateDirectUrl` await the aborted worker before touching
+  files; scheduler-pause intent persists as `automationPaused` on the record
+  (cleared by any manual pause/resume) so it survives restart, and bootstrap
+  resumes through `requestStart` (cap/window apply) instead of bypassing them;
+  `debridProvider` persists per record. Transient retries share
+  `withTransientRetry` (network/429/5xx only, 2s/5s/15s abortable backoff);
+  torrent metadata times out at 60 s, stalls re-announce once then error,
+  debrid transfers fail after 5 min without progress; `autoExtract` actually
+  extracts `.zip` files on finish.
 - **Plugins:** QuickJS sandbox, 64 MB memory cap, ~20M instruction budget,
   20 s timeout, scheme-checked HTTP helpers, per-search cookie jars; raw results
   cached 15 min. A plugin can stall only its own thread until the timeout.

@@ -129,6 +129,12 @@ export interface DownloadRecord {
   onlyFiles?: number[];
   /** Provider-side debrid transfer id (AllDebrid/TorBox/…) for resume. */
   debridTransferId?: string;
+  /** Debrid provider that owns `debridTransferId`, persisted so a restarted
+   *  transfer is queried on the right service even if the default changed. */
+  debridProvider?: string;
+  /** Scheduler-paused intent (persisted): resume after restart when the
+   *  window/cap allows. Cleared by any manual pause/resume. */
+  automationPaused?: boolean;
   /** Expected hashes for a direct download, verified after the transfer. */
   checksums?: ChecksumSpec[];
 }

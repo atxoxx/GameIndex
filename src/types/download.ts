@@ -156,6 +156,10 @@ export interface TorrentDownload {
   postActions?: PostAction[];
   /** Human-readable summary of the last post-action run, if any. */
   postActionStatus?: string;
+  /** Debrid provider that owns this record's provider-side transfer. */
+  debridProvider?: string;
+  /** True when the scheduler (not the user) paused this download. */
+  automationPaused?: boolean;
 }
 
 /** Compact update for one file on a summary-only progress tick. */
