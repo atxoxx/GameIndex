@@ -19,6 +19,7 @@
 import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { yieldToEventLoop } from "../../lib/concurrency";
 import { legacyAppDataDir, userDataPath } from "../../lib/paths";
 import type { SaveBackup } from "../../state/db";
 import { isArchivePath, resolveManifest, sha256 } from "./format";
@@ -196,7 +197,7 @@ const reconciledRoots = new Set<string>();
  * Returns how many rows were added. Safe to call repeatedly: rows are matched
  * by path / identity before insert and ids are deterministic.
  */
-export function reconcileLegacySnapshots(backupDir: string): number {
+function scanRootsFor(backupDir: string): string[] {
   const scanRoots = existingRoots();
   const current = path.resolve(backupDir);
   if (!scanRoots.some((root) => store.pathKey(root) === store.pathKey(current))) {
@@ -206,6 +207,11 @@ export function reconcileLegacySnapshots(backupDir: string): number {
       /* the configured directory does not exist yet */
     }
   }
+  return scanRoots;
+}
+
+export function reconcileLegacySnapshots(backupDir: string): number {
+  const scanRoots = scanRootsFor(backupDir);
 
   const cacheKey = scanRoots.map((root) => store.pathKey(root)).sort().join("|");
   if (reconciledRoots.has(cacheKey)) return 0;
@@ -234,6 +240,126 @@ export function reconcileLegacySnapshots(backupDir: string): number {
     } catch (error) {
       console.error(`[saves] could not import legacy snapshot ${snapshot.rootPath}:`, error);
     }
+  }
+  return added;
+}
+
+// ── Async discovery ─────────────────────────────────────────────────────
+//
+// The synchronous walk above ran inside `saves_list_backups`, so the first
+// list of a session blocked the main thread for the whole backup-tree scan
+// (cold boot made it seconds). These variants do the same discovery with
+// `fs.promises` and yield between snapshots, so IPC stays responsive; the
+// per-snapshot manifest read stays synchronous but is one small file (or one
+// archive) at a time.
+
+async function manifestExists(dir: string): Promise<boolean> {
+  try {
+    await fs.promises.access(path.join(dir, "manifest.json"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Async twin of {@link candidatesUnder}. */
+async function candidatesUnderAsync(root: string): Promise<string[]> {
+  const out: string[] = [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const full = path.join(root, entry.name);
+    if (entry.isFile()) {
+      if (isArchivePath(full)) out.push(full);
+      continue;
+    }
+    if (!entry.isDirectory()) continue;
+    if (await manifestExists(full)) {
+      out.push(full);
+      continue;
+    }
+    let children: fs.Dirent[];
+    try {
+      children = await fs.promises.readdir(full, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const child of children) {
+      if (child.isSymbolicLink()) continue;
+      const childFull = path.join(full, child.name);
+      if (child.isFile()) {
+        if (isArchivePath(childFull)) out.push(childFull);
+      } else if (child.isDirectory() && (await manifestExists(childFull))) {
+        out.push(childFull);
+      }
+    }
+  }
+  return out;
+}
+
+/** Async twin of {@link discoverSnapshots}; yields between snapshots. */
+export async function discoverSnapshotsAsync(roots: string[]): Promise<SaveBackup[]> {
+  const seen = new Set<string>();
+  const out: SaveBackup[] = [];
+  let scanned = 0;
+  for (const root of roots) {
+    for (const candidate of await candidatesUnderAsync(root)) {
+      const key = store.pathKey(candidate);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const snapshot = snapshotFromPath(candidate);
+        if (snapshot) out.push(snapshot);
+      } catch (error) {
+        console.error(`[saves] could not read legacy snapshot ${candidate}:`, error);
+      }
+      scanned += 1;
+      if (scanned % 8 === 0) await yieldToEventLoop();
+    }
+  }
+  return out;
+}
+
+/** Async twin of {@link reconcileLegacySnapshots} for the list-backups handler. */
+export async function reconcileLegacySnapshotsAsync(backupDir: string): Promise<number> {
+  const scanRoots = scanRootsFor(backupDir);
+
+  const cacheKey = scanRoots.map((root) => store.pathKey(root)).sort().join("|");
+  if (reconciledRoots.has(cacheKey)) return 0;
+  reconciledRoots.add(cacheKey);
+
+  const discovered = await discoverSnapshotsAsync(scanRoots);
+  if (discovered.length === 0) return 0;
+
+  const existing = store.listBackups();
+  const knownPaths = new Set(existing.map((row) => store.pathKey(row.rootPath)).filter(Boolean));
+  const knownIdentity = new Set(
+    existing.map((row) => `${row.gameId}|${row.createdAt}|${row.kind}`),
+  );
+
+  let added = 0;
+  let checked = 0;
+  for (const snapshot of discovered) {
+    const pathKey = store.pathKey(snapshot.rootPath);
+    const identity = `${snapshot.gameId}|${snapshot.createdAt}|${snapshot.kind}`;
+    if (!knownPaths.has(pathKey) && !knownIdentity.has(identity)) {
+      const id = `legacy-${sha256(Buffer.from(pathKey)).slice(0, 12)}`;
+      try {
+        store.insertBackup({ ...snapshot, id });
+        knownPaths.add(pathKey);
+        knownIdentity.add(identity);
+        added += 1;
+      } catch (error) {
+        console.error(`[saves] could not import legacy snapshot ${snapshot.rootPath}:`, error);
+      }
+    }
+    checked += 1;
+    if (checked % 16 === 0) await yieldToEventLoop();
   }
   return added;
 }

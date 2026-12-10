@@ -7,6 +7,7 @@ import {
   loadFavorites,
   loadManualFolder,
   loadScreenshotCache,
+  loadScreenshotCacheChunked,
   saveCaptureCounts,
   saveCustomFolders,
   saveFavorites,
@@ -14,8 +15,8 @@ import {
   saveRecentCaptures,
   saveScreenshotCache,
 } from "../statsStorage";
+import { deferAfterDelayToIdle } from "../../../utils/idle";
 import { rangeCutoffMs } from "../statsCalculations";
-import { deferToIdle } from "../../../utils/idle";
 import { fileName, isVideoPath } from "./mediaUtils";
 import { normalizeName } from "../../../hooks/useLibraryIndex";
 import { gameDisplayName } from "../../../types/game";
@@ -233,15 +234,27 @@ export function useGallery(
   );
 
   // Game scope: parse the shared cache after the page has painted instead of
-  // in the render pass.
+  // in the render pass, and normalize it in macrotask slices — one
+  // synchronous parse of the whole cache was a renderer long task landing
+  // right behind the first game-page paint.
   useEffect(() => {
     if (!scoped) return;
-    return deferToIdle(() => {
-      setGroups(
-        loadScreenshotCache().filter((group) => !group.key.startsWith("manual-")),
-      );
-      setCustomFolders(loadCustomFolders());
-    }, 300);
+    // Start after a real interaction window, not just the first idle frame:
+    // the cache's single JSON.parse (multi-MB on large profiles) is still one
+    // long task, and landing it behind first paint froze the freshly opened
+    // game page. The overview only needs the resulting count/badge; groups
+    // filling in a couple of seconds later is invisible there.
+    let cancelLoad: (() => void) | undefined;
+    const cancelDefer = deferAfterDelayToIdle(() => {
+      cancelLoad = loadScreenshotCacheChunked(({ groups: loaded, customFolders: folders }) => {
+        setGroups(loaded.filter((group) => !group.key.startsWith("manual-")));
+        setCustomFolders(folders);
+      });
+    }, 2_000, 5_000);
+    return () => {
+      cancelDefer();
+      cancelLoad?.();
+    };
     // One-shot per mounted controller; the cache only changes through save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

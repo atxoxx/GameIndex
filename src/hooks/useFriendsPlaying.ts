@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
+import { deferToIdle } from "../utils/idle";
 import {
   loadFriendsCached,
   loadSessionsCached,
@@ -38,11 +39,17 @@ export interface FriendsPlayingResult {
   count: number;
 }
 
-export function useFriendsPlaying(
+const EMPTY_RESULT: FriendsPlayingResult = {
+  playingNow: [],
+  sessions: [],
+  avatars: [],
+  count: 0,
+};
+
+function computeFriendsPlaying(
   gameName?: string,
   gameId?: string | number
 ): FriendsPlayingResult {
-  return useMemo(() => {
     const target = normalizeName(gameName);
     if (!target) {
       return { playingNow: [], sessions: [], avatars: [], count: 0 };
@@ -82,5 +89,33 @@ export function useFriendsPlaying(
       avatars,
       count: avatars.length,
     };
+}
+
+export function useFriendsPlaying(
+  gameName?: string,
+  gameId?: string | number
+): FriendsPlayingResult {
+  const [result, setResult] = useState<FriendsPlayingResult>(EMPTY_RESULT);
+
+  // The friends/session documents are unbounded localStorage payloads and
+  // their first parse of a session used to run inside the hero's render —
+  // on a cold first game open that blocked first paint. The strip is
+  // decorative, so resolve it in the first idle slice after paint instead;
+  // the raw-value memo in friendsStorage makes repeat mounts cheap.
+  useEffect(() => {
+    if (!normalizeName(gameName)) {
+      setResult(EMPTY_RESULT);
+      return;
+    }
+    let cancelled = false;
+    const cancel = deferToIdle(() => {
+      if (!cancelled) setResult(computeFriendsPlaying(gameName, gameId));
+    }, 3_000);
+    return () => {
+      cancelled = true;
+      cancel();
+    };
   }, [gameName, gameId]);
+
+  return result;
 }

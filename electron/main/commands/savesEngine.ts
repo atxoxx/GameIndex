@@ -17,7 +17,7 @@ import { ensureStorage, getGameRow, listGameSummaries } from "../state/db";
 import type { SaveBackup, SaveLocation } from "../state/db";
 import { detectForGame, resolveRoots, type SaveRoots } from "../features/savesEngine/detect";
 import * as engine from "../features/savesEngine/engine";
-import { reconcileLegacySnapshots, snapshotFromPath } from "../features/savesEngine/legacy";
+import { reconcileLegacySnapshotsAsync, snapshotFromPath } from "../features/savesEngine/legacy";
 import {
   beginOperation,
   cancelActiveOperation,
@@ -395,13 +395,14 @@ export const savesEngineCommands: Record<string, CommandHandler> = {
   },
 
   /** List backup snapshots, optionally scoped to a game. Newest first. */
-  saves_list_backups: (args: CommandArgs): SaveBackup[] => {
+  saves_list_backups: async (args: CommandArgs): Promise<SaveBackup[]> => {
     const gameId = asOptionalString(args.gameId ?? args.game_id);
     const settings = readSettings();
     // Pick up snapshots left in a retired profile (or dropped into the backup
     // folder by hand). Memoized per process and never duplicates an imported
-    // row, so this stays cheap on every list.
-    reconcileLegacySnapshots(settings.backupDir);
+    // row, so this stays cheap on every list. The async reconcile keeps the
+    // first-list backup-tree scan off the main thread's critical path.
+    await reconcileLegacySnapshotsAsync(settings.backupDir);
     return store.listBackups(gameId);
   },
 

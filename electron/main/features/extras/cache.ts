@@ -90,6 +90,15 @@ function scheduleWrite(): void {
 // The debounce is short, but a quit can beat it; persist what is pending.
 app.on("before-quit", flushExtrasCache);
 
+/**
+ * Parse the multi-MB cache document into memory once, off the click path.
+ * The first `cacheLookup` of a session otherwise pays the whole-document
+ * SELECT + JSON.parse inside a game-page card's handler.
+ */
+export function warmExtrasCache(): void {
+  store.read();
+}
+
 /** Any stored entry, fresh or stale. `undefined` means "never cached". */
 export function cacheLookup<T>(key: string): CacheHit<T> | undefined {
   const entry = store.read().entries[key];

@@ -23,6 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
 import { compareVersions, findLatestVersion } from "../utils/gameVersions";
 import { searchDownloads } from "../context/SourceContext";
+import { deferAfterDelayToIdle } from "../utils/idle";
 import { readJson, writeJson } from "../utils/persistedJson";
 
 export type GameUpdateStatus =
@@ -273,6 +274,7 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       latestVersion: optimisticLatest,
     });
 
+    const startCheck = (): void => {
     let promise = inflightChecks.get(gameId);
     if (!promise) {
       promise = runUpdateCheck(
@@ -322,9 +324,24 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       .finally(() => {
         inflightChecks.delete(gameId);
       });
+    };
+
+    // The check's main-process work (sync exe version read, plugin-runtime
+    // init, catalogue-wide source scoring) must not land on the game-page
+    // mount itself: on a cold first open it blocked the main thread and the
+    // window went unresponsive. Auto checks wait for the same interaction
+    // window as detail/enrichment; an explicit "Check for updates" refresh
+    // (refreshKey bump) runs immediately.
+    let cancelScheduled: (() => void) | undefined;
+    if (refreshKey > 0) {
+      startCheck();
+    } else {
+      cancelScheduled = deferAfterDelayToIdle(startCheck, 6_000, 4_000);
+    }
 
     return () => {
       cancelled = true;
+      cancelScheduled?.();
     };
     // Keyed by identity fields only — a re-render with the same game
     // must not re-run the check (and cache hits already short-circuit).

@@ -14,7 +14,7 @@
 import { emit } from "../../ipc";
 import { getPluginRuntime } from "../plugins";
 import type { PluginDownloadResult } from "../plugins/types";
-import { searchSources } from "../stores/sources";
+import { searchSourcesAsync } from "../stores/sources";
 import {
   DEFAULT_SEARCH_FILTERS,
   DownloadSearchProgress,
@@ -70,7 +70,7 @@ function realDeps(): DownloadSearchDeps {
       return runtime.get(pluginId)?.lastError ?? null;
     },
     searchSources(query: string, aliases?: readonly string[]) {
-      return searchSources(query, aliases);
+      return searchSourcesAsync(query, aliases);
     },
   };
 }

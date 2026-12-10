@@ -141,6 +141,16 @@ export function listCachedGames(): Record<string, GameAchievementData> {
   return cacheStore.read().games;
 }
 
+/**
+ * Parse the whole cache into memory once, off the click path. The first
+ * read otherwise pays the SELECT + per-game JSON.parse synchronously inside
+ * whichever command lands first (boot-idle overview, or a rushed game-page
+ * achievements read), stalling every other IPC behind it.
+ */
+export function warmAchievementsCache(): void {
+  cacheStore.read();
+}
+
 export function getCachedGame(gameId: string): GameAchievementData | null {
   return cacheStore.read().games[gameId] ?? null;
 }

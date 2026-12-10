@@ -32,7 +32,7 @@ import {
   refreshSource,
   removeSource,
   saveSourceCacheRaw,
-  searchSources,
+  searchSourcesAsync,
   toggleSource,
 } from "../features/stores/sources";
 import {
@@ -381,7 +381,7 @@ const commands: Record<string, CommandHandler> = {
   sources_search_game: (args) =>
     // `steamAppId` is accepted for signature compatibility; the local index is
     // the single source of truth for matching (Rust behaviour).
-    searchSources(argString(args, "query")),
+    searchSourcesAsync(argString(args, "query")),
   load_source_cache: () => loadSourceCacheRaw(),
   save_source_cache: (args) => {
     saveSourceCacheRaw(argString(args, "data"));

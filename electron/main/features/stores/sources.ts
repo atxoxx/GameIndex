@@ -17,6 +17,7 @@
 import { sourcesCodec } from "../../state/db/codecs";
 import { readDocumentText, writeDocumentText } from "../../state/db/documents";
 import { createSqliteStore } from "../../state/sqliteStore";
+import { yieldToEventLoop } from "../../lib/concurrency";
 import { httpText } from "../../lib/http";
 import type {
   BulkAddResult,
@@ -347,10 +348,24 @@ export function mergeAndPickBest(uris: string[], magnet: string | undefined): st
   return merged;
 }
 
-/** `sources_search_game`: rank cached downloads against a game name. */
-export function searchSources(query: string, aliases?: readonly string[]): MatchedDownload[] {
+/** Parse the cached catalogues into memory once, off the click path. */
+export function warmSourcesCache(): void {
+  sourcesStore.read();
+}
+
+interface PreparedSourceSearch {
+  trimmed: string;
+  alternativeNames: string[];
+  document: SourcesDocument;
+  cached: SourceLink[];
+}
+
+function prepareSourceSearch(
+  query: string,
+  aliases?: readonly string[],
+): PreparedSourceSearch | null {
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return null;
   const alternativeNames = searchAliases(trimmed, aliases);
 
   const document = sourcesStore.read();
@@ -363,11 +378,27 @@ export function searchSources(query: string, aliases?: readonly string[]): Match
     console.info(
       "[sources] search skipped: no cached catalogue — add a source and refresh it first",
     );
-    return [];
+    return null;
   }
+  return { trimmed, alternativeNames, document, cached };
+}
 
+/** Downloads scored between slice boundaries (`null` yields) in the scan below. */
+const SEARCH_SLICE_DOWNLOADS = 512;
+
+/**
+ * Score every cached download against the query, yielding matches and a
+ * `null` slice boundary every {@link SEARCH_SLICE_DOWNLOADS} scanned
+ * listings. The synchronous consumer drains it in one go (unchanged
+ * behaviour); the async twin awaits the event loop at each boundary so a
+ * catalogue-wide scan cannot freeze the main thread.
+ */
+function* scanSourceMatches(
+  prepared: PreparedSourceSearch,
+): Generator<MatchedDownload | null> {
+  const { trimmed, alternativeNames, document, cached } = prepared;
   const now = unixNow();
-  const matches: MatchedDownload[] = [];
+  let scanned = 0;
   for (const source of cached) {
     const entry = document.cache[source.id];
     const isNew =
@@ -376,23 +407,56 @@ export function searchSources(query: string, aliases?: readonly string[]): Match
       // Aliases improve recall for localized / renamed titles without
       // weakening the score: the best name wins per listing.
       const score = bestTitleSimilarity(trimmed, alternativeNames, download.title);
-      if (score < SEARCH_SCORE_FLOOR) continue;
-      const uris = mergeAndPickBest(download.uris, download.magnet);
-      const resolvedMagnet = uris.find((uri) => uri.startsWith("magnet:")) ?? null;
-      matches.push({
-        sourceName: source.name,
-        sourceId: source.id,
-        title: download.title,
-        fileSize: download.fileSize,
-        uris,
-        magnet: resolvedMagnet,
-        uploadDate: download.uploadDate ?? null,
-        matchScore: score,
-        isNew,
-      });
+      if (score >= SEARCH_SCORE_FLOOR) {
+        const uris = mergeAndPickBest(download.uris, download.magnet);
+        const resolvedMagnet = uris.find((uri) => uri.startsWith("magnet:")) ?? null;
+        yield {
+          sourceName: source.name,
+          sourceId: source.id,
+          title: download.title,
+          fileSize: download.fileSize,
+          uris,
+          magnet: resolvedMagnet,
+          uploadDate: download.uploadDate ?? null,
+          matchScore: score,
+          isNew,
+        };
+      }
+      scanned += 1;
+      if (scanned % SEARCH_SLICE_DOWNLOADS === 0) yield null;
     }
   }
+}
 
+/** `sources_search_game`: rank cached downloads against a game name. */
+export function searchSources(query: string, aliases?: readonly string[]): MatchedDownload[] {
+  const prepared = prepareSourceSearch(query, aliases);
+  if (!prepared) return [];
+  const matches: MatchedDownload[] = [];
+  for (const match of scanSourceMatches(prepared)) {
+    if (match) matches.push(match);
+  }
+  matches.sort((a, b) => b.matchScore - a.matchScore);
+  return matches;
+}
+
+/**
+ * Async twin of {@link searchSources} for search paths that run while the
+ * shell is interactive (the game-page update check): identical ranking, but
+ * the scan yields to the event loop between slices instead of blocking the
+ * main thread for the whole catalogue.
+ */
+export async function searchSourcesAsync(
+  query: string,
+  aliases?: readonly string[],
+): Promise<MatchedDownload[]> {
+  const prepared = prepareSourceSearch(query, aliases);
+  if (!prepared) return [];
+  const matches: MatchedDownload[] = [];
+  for (const match of scanSourceMatches(prepared)) {
+    if (match) matches.push(match);
+    else await yieldToEventLoop();
+  }
   matches.sort((a, b) => b.matchScore - a.matchScore);
   return matches;
 }

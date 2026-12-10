@@ -101,8 +101,11 @@ export interface DownloadSearchDeps {
   ): Promise<PluginDownloadResult[]>;
   /** The runtime's `lastError` for a plugin, or null when the last run worked. */
   pluginError(pluginId: string): string | null;
-  /** Cached custom-source matches (`searchSources`). */
-  searchSources(query: string, aliases?: readonly string[]): MatchedDownload[];
+  /** Cached custom-source matches (`searchSources`); may yield between slices. */
+  searchSources(
+    query: string,
+    aliases?: readonly string[],
+  ): MatchedDownload[] | Promise<MatchedDownload[]>;
   /** Progress sink; the host forwards it to `search-downloads-progress`. */
   emitProgress?(event: DownloadSearchProgress): void;
 }
@@ -735,8 +738,7 @@ export async function runDownloadSearch(
   // ── Cached custom sources ──────────────────────────────────────────────
   const sourcesTask = (async (): Promise<SourceOutcome> => {
     try {
-      const rows = deps
-        .searchSources(query, aliases)
+      const rows = (await deps.searchSources(query, aliases))
         .map(fromSourceMatch)
         .filter((row) => rowMatchesFilters(row, filters));
       return announce({ rows, sourceName: "Sources" });

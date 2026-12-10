@@ -11,7 +11,7 @@
  */
 import { getSecret } from "../../lib/secrets";
 import { httpText } from "../../lib/http";
-import { listGames } from "../../state/libraryStore";
+import { listGamesSummary } from "../../state/libraryStore";
 import type { Game } from "../../../../src/types/game";
 import { cacheLookup, cacheStore, EXTRA_TTL } from "./cache";
 
@@ -284,7 +284,10 @@ function localRelations(igdbId: number): GameRelationsResult {
     developerGames: [],
     publisherGames: [],
   };
-  const games = listGames();
+  // Summary projection only: the filters below read scalar columns
+  // (franchise/collection/developer/publisher/genres), never the heavy
+  // per-game arrays a full decode would parse for every row.
+  const games = listGamesSummary();
   const seed = games.find((game) => game.igdbId === igdbId);
   if (!seed) return empty;
   const others = games.filter((game) => game.id !== seed.id);
@@ -364,7 +367,7 @@ export async function getCollectionGames(
     cacheStore(key, games);
     return games;
   } catch {
-    const local = listGames()
+    const local = listGamesSummary()
       .filter((game) => game.collectionId === collectionId)
       .slice(0, limit)
       .map(toLocalSummary);

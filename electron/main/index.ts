@@ -22,6 +22,10 @@ import { installRendererGuard } from "./rendererGuard";
 import { registerCommandHandlers } from "./commands";
 import { startDiscordPresence } from "./features/discord/presence";
 import { startCleanupScheduler } from "./features/cleanup/scheduler";
+import { warmAchievementsCache } from "./features/achievements/store";
+import { warmExtrasCache } from "./features/extras/cache";
+import { warmSourcesCache } from "./features/stores/sources";
+import { bootstrapStorage } from "./state/db";
 import { installSmokeTest } from "./smoke";
 import { installMemoryFlags } from "./lib/memoryFlags";
 import { installSystemMemoryHooks } from "./lib/memoryPurge";
@@ -93,6 +97,7 @@ if (!singleInstance) {
       // last one is a day old, then an hourly due-check. Silent by design; the
       // Settings → Diagnostics section shows the last-run summary.
       startCleanupScheduler();
+      scheduleStoragePrewarm();
     })
     .catch((error: unknown) => {
       console.error("[main] failed to start:", error);
@@ -102,6 +107,58 @@ if (!singleInstance) {
       );
       app.quit();
     });
+}
+
+/**
+ * Pay each domain's first-open cost after the shell is already visible, one
+ * step per timer tick, instead of inside whichever command touches it first.
+ *
+ * Boot only opens `games` + `kv` (the primed `load_games_summary`); the game
+ * page then first-touches `game_notes` (immediately, on mount), `saves`,
+ * `clips`, and races the boot-idle `sessions`/`achievements` loads. Every
+ * first open runs open + migrate-check + the one-time legacy import
+ * synchronously on the main thread, so a cold first click after a cold OS
+ * boot presented as a freeze while IPC queued behind those segments. Spread
+ * across ticks the same work hides behind the user's first seconds in the
+ * shell; a step that still loses the race to a click is memoized by the
+ * bootstrap, so the click simply joins the already-paid cost. Failures are
+ * logged and never block startup — the lazy path retries on first use.
+ */
+function scheduleStoragePrewarm(): void {
+  const steps: Array<() => void> = [
+    () => bootstrapStorage("game_notes"),
+    () => {
+      bootstrapStorage("achievements");
+      warmAchievementsCache();
+    },
+    () => bootstrapStorage("saves"),
+    () => bootstrapStorage("clips"),
+    () => bootstrapStorage("sessions"),
+    () => warmExtrasCache(),
+    () => {
+      bootstrapStorage("sources");
+      warmSourcesCache();
+    },
+    () => bootstrapStorage("plugins"),
+    () => bootstrapStorage("shelves"),
+    () => bootstrapStorage("wishlist"),
+  ];
+  let index = 0;
+  const step = (): void => {
+    const run = steps[index++];
+    if (!run) return;
+    try {
+      run();
+    } catch (error) {
+      console.warn("[main] storage prewarm step failed:", error);
+    }
+    if (index < steps.length) {
+      const timer = setTimeout(step, 350);
+      timer.unref?.();
+    }
+  };
+  const first = setTimeout(step, 1_000);
+  first.unref?.();
 }
 
 // ── App lifecycle ───────────────────────────────────────────────────

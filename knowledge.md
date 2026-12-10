@@ -277,6 +277,21 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   opt-in read would otherwise bootstrap the `kv` SQLite domain (legacy JSON
   parking + import) before any splash or window existed, making a first launch
   look dead. Do not move it ahead of surface creation.
+- **First-click prewarm:** the first game open of a cold session must not pay
+  first-touch costs. `routePreload` idle-warms `/game-detail` (high tier) and
+  `/store-detail` (secondary); main's `scheduleStoragePrewarm`
+  (`electron/main/index.ts`) bootstraps the game-page domains (`game_notes`,
+  `saves`, `clips`, `sessions`, `achievements`, `shelves`, `wishlist`) one per
+  timer tick after the shell is visible and warms the achievements/extras
+  cache parses; `saves_list_backups` reconciles async with event-loop yields
+  (`reconcileLegacySnapshotsAsync`); the scoped gallery loads its cache
+  chunked (`loadScreenshotCacheChunked`) and delayed past mount in scoped
+  mode. The hero update check (`useGameUpdateCheck`) is likewise deferred
+  6 s/idle — its `search_downloads` + `detect_game_version` commands do
+  sync-heavy main work (plugin/source codec loads, catalogue-wide scoring in
+  `searchSourcesAsync`, which yields between slices) and froze the window
+  when fired on mount. Keep new first-touch work on those paths, not on
+  mount/click.
 - **Game-page hot reads:** a game-scoped `useGallery` skips the library-wide
   id/name maps (the Profile gallery is the only consumer of `album.game`), and
   the hero friends strip reads friends/sessions through the raw-value memos in

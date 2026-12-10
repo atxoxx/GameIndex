@@ -129,6 +129,13 @@ export function loadRecentCaptures(): MediaFile[] | null {
 let screenshotCacheRaw: string | null | undefined;
 let screenshotCacheGroups: ScreenshotGroup[] = [];
 
+function toScreenshotGroup(entry: unknown): ScreenshotGroup | null {
+  if (!entry || typeof entry !== "object") return null;
+  const group = entry as ScreenshotGroup & { screenshots?: unknown };
+  if (typeof group.key !== "string" || typeof group.gameName !== "string") return null;
+  return { ...group, screenshots: normalizeMedia(group.screenshots) };
+}
+
 export function loadScreenshotCache(): ScreenshotGroup[] {
   let raw: string | null = null;
   try {
@@ -145,12 +152,73 @@ export function loadScreenshotCache(): ScreenshotGroup[] {
     return screenshotCacheGroups;
   }
   screenshotCacheGroups = cached.flatMap((entry) => {
-    if (!entry || typeof entry !== "object") return [];
-    const group = entry as ScreenshotGroup & { screenshots?: unknown };
-    if (typeof group.key !== "string" || typeof group.gameName !== "string") return [];
-    return [{ ...group, screenshots: normalizeMedia(group.screenshots) }];
+    const group = toScreenshotGroup(entry);
+    return group ? [group] : [];
   });
   return screenshotCacheGroups;
+}
+
+export interface ScreenshotCacheLoad {
+  groups: ScreenshotGroup[];
+  customFolders: CustomFolder[];
+}
+
+/** Groups normalized per macrotask slice, so a multi-MB cache cannot stall the renderer thread. */
+const SCREENSHOT_CACHE_SLICE = 20;
+
+/**
+ * Chunked variant of {@link loadScreenshotCache} for surfaces that mount
+ * during a navigation (the game page): the JSON parse still happens once,
+ * but per-group normalization runs in small macrotask slices and the result
+ * is delivered once at the end, instead of one long task right after paint.
+ * Returns a cancel function; a cancelled load delivers nothing.
+ */
+export function loadScreenshotCacheChunked(
+  onDone: (load: ScreenshotCacheLoad) => void,
+): () => void {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(LS_SCREENSHOT_CACHE);
+  } catch {
+    raw = null;
+  }
+  if (raw === screenshotCacheRaw) {
+    onDone({ groups: screenshotCacheGroups, customFolders: loadCustomFolders() });
+    return () => {};
+  }
+  // The memo marker is only claimed on completion (below): a cancelled load
+  // must not leave `screenshotCacheRaw` pointing at groups that never landed.
+
+  const cached = parseJson<unknown[]>(raw, []);
+  if (!Array.isArray(cached)) {
+    screenshotCacheRaw = raw;
+    screenshotCacheGroups = [];
+    onDone({ groups: screenshotCacheGroups, customFolders: loadCustomFolders() });
+    return () => {};
+  }
+
+  const groups: ScreenshotGroup[] = [];
+  let index = 0;
+  let cancelled = false;
+  const step = (): void => {
+    if (cancelled) return;
+    const end = Math.min(index + SCREENSHOT_CACHE_SLICE, cached.length);
+    for (; index < end; index += 1) {
+      const group = toScreenshotGroup(cached[index]);
+      if (group) groups.push(group);
+    }
+    if (index < cached.length) {
+      window.setTimeout(step, 0);
+      return;
+    }
+    screenshotCacheRaw = raw;
+    screenshotCacheGroups = groups;
+    onDone({ groups, customFolders: loadCustomFolders() });
+  };
+  window.setTimeout(step, 0);
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function saveScreenshotCache(groups: ScreenshotGroup[]): void {

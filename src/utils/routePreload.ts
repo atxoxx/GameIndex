@@ -108,13 +108,20 @@ export function preloadStoreDetail(): Promise<unknown> | null {
   return preloadRoute("/store-detail");
 }
 
+// The detail chunks ride the idle tiers even though they are larger than the
+// index pages: they are the first click of almost every session, and leaving
+// them to hover intent meant a cold first click paid the full fetch + parse +
+// CSS restyle on the renderer thread before first paint (the reported
+// freeze/hang on the first game open after a cold boot).
 const HIGH_PRIORITY_KEYS = [
   "/library",
   "/home",
+  "/game-detail",
 ];
 
 const SECONDARY_KEYS = [
   "/store",
+  "/store-detail",
   "/wishlist",
   "/deals",
   "/activity",
@@ -163,7 +170,8 @@ export function scheduleIdleRoutePreloading(): () => void {
     next();
   };
 
-  // Phase 1: the two pages a session almost always opens.
+  // Phase 1: the pages a session almost always opens, plus the game-detail
+  // chunk the first card click lands on.
   later(() => warm(HIGH_PRIORITY_KEYS), 4_000);
   // Phase 2: the next most visited surfaces, once the shell has settled.
   later(() => warm(SECONDARY_KEYS), 9_000);
