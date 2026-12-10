@@ -66,15 +66,19 @@
   border-radius: var(--radius-md);
 }
 
-/* Icon-only buttons */
+/* Icon-only buttons — at least a 36px touch target on desktop. */
 .ui-btn--icon-only {
-  width: 34px;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
   flex-shrink: 0;
 }
 
 .ui-btn--icon-only.ui-btn--sm {
-  width: 30px;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
 }
 
@@ -2049,7 +2053,7 @@
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-md);
@@ -2174,8 +2178,8 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;

@@ -91,10 +91,14 @@ vi.mock("../context/LanguageContext", () => ({
   }),
 }));
 
-vi.mock("../context/SettingsContext", () => ({
-  useWidgetVisible: () => true,
-  usePageWidgetOrder: () => undefined,
-}));
+vi.mock("../context/SettingsContext", async () => {
+  const { createTestSettings } = await import("../test/settingsFixture");
+  return {
+    useSettings: () => createTestSettings(),
+    useWidgetVisible: () => true,
+    usePageWidgetOrder: () => undefined,
+  };
+});
 
 vi.mock("../hooks/useFocusable", () => ({
   useFocusable: (fn: () => void) => ({

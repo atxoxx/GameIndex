@@ -111,7 +111,14 @@ export default function DonutChart({
   const activeArc = hoveredIndex !== null ? arcs[hoveredIndex] : null;
 
   return (
-    <div className="donut-chart-container">
+    <div
+      className="donut-chart-container"
+      role="img"
+      aria-label={t("charts.ariaSummary", {
+        total: formatValue(total),
+        peak: formatValue(Math.max(0, ...slices.map((s) => s.value))),
+      })}
+    >
       <div className="donut-chart-svg-wrap" style={{ width: size, height: size }}>
         <svg
           viewBox={`0 0 ${size} ${size}`}

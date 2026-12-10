@@ -697,7 +697,7 @@ const globalSettingsObj = globalThis as unknown as {
   __gamelib_navbar_settings_context__?: React.Context<NavbarSettings>;
   __gamelib_layout_settings_context__?: React.Context<LayoutSettingsContextValue | null>;
 };
-const SettingsContext =
+export const SettingsContext =
   globalSettingsObj.__gamelib_settings_context__ ??
   (globalSettingsObj.__gamelib_settings_context__ = createContext<SettingsContextValue | null>(null));
 

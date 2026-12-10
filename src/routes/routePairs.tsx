@@ -86,6 +86,14 @@ const BigScreenLibrary = lazy(
 const BigScreenGamePage = lazy(
   () => import("../components/game/BigScreenGamePage"),
 );
+// Minimal summary variants for the itch/web-game detail routes (shared
+// fetch + primary action only; deeper parity stays desktop-side).
+const BigScreenItchGamePage = lazy(
+  () => import("../components/bigscreen/BigScreenItchGamePage"),
+);
+const BigScreenWebGamePage = lazy(
+  () => import("../components/bigscreen/BigScreenWebGamePage"),
+);
 // Controller-safe chrome for routes without a dedicated variant yet.
 const BigScreenDesktopFallback = lazy(
   () => import("../components/bigscreen/BigScreenDesktopFallback"),
@@ -114,8 +122,8 @@ export const BIGSCREEN_ROUTE_PAIRS: RoutePair[] = [
   { path: "discover", desktop: () => <Navigate to="/deals" replace />, bigscreen: () => <BigScreenDiscover /> },
   { path: "news", desktop: () => <NewsPage />, bigscreen: () => <BigScreenNews /> },
   { path: "deals", desktop: () => <DealsPage />, bigscreen: () => <BigScreenDeals /> },
-  { path: "itch/:author/:game", desktop: () => <ItchGamePage /> },
-  { path: "webgames/:source/:id", desktop: () => <WebGamePage /> },
+  { path: "itch/:author/:game", desktop: () => <ItchGamePage />, bigscreen: () => <BigScreenItchGamePage /> },
+  { path: "webgames/:source/:id", desktop: () => <WebGamePage />, bigscreen: () => <BigScreenWebGamePage /> },
   { path: "activity", desktop: () => <ActivityPage />, bigscreen: () => <BigScreenHome /> },
   { path: "achievements", desktop: () => <AchievementsPage />, bigscreen: () => <BigScreenSystem /> },
   { path: "downloads", desktop: () => <DownloadsPage />, bigscreen: () => <BigScreenSystem /> },

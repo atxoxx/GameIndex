@@ -79,12 +79,15 @@ vi.mock("../context/AchievementContext", () => ({
 vi.mock("../context/SavesContext", () => ({
   useSaves: () => ({ enabled: true }),
 }));
-vi.mock("../context/SettingsContext", () => ({
-  useSettings: () => ({
-    isSimpleUi: false,
-    showDeckVerified: true,
-    showFullLinuxUi: false,
-  }),
+vi.mock("../context/SettingsContext", async () => {
+  const { createTestSettings } = await import("../test/settingsFixture");
+  return {
+  useSettings: () =>
+    createTestSettings({
+      isSimpleUi: false,
+      showDeckVerified: true,
+      showFullLinuxUi: false,
+    }),
   useLayoutSettings: () => ({
     detailSectionVisible: {
       dlc: true,
@@ -124,7 +127,8 @@ vi.mock("../context/SettingsContext", () => ({
   useWidgetVisible: () => true,
   usePageWidgetLayout: () => ({ isVisible: () => true, orderOf: () => 0 }),
   usePageWidgetOrder: () => 0,
-}));
+  };
+});
 vi.mock("../hooks/useSizeUnit", () => ({
   useSizeUnit: () => ({ unit: "GB", formatBytes: (value: number) => `${value} GB` }),
 }));

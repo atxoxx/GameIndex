@@ -127,13 +127,18 @@
   font-weight: var(--font-weight-normal);
 }
 
-.cp-input:focus,
-.cp-input:focus-visible {
+.cp-input:focus {
   border: 0;
   border-radius: 0;
-  outline: none;
   background: transparent;
-  box-shadow: none;
+}
+
+.cp-input:focus-visible {
+  border: 0;
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  background: transparent;
 }
 
 .cp-header-scope {
@@ -198,11 +203,16 @@
     background var(--duration-fast) var(--ease-standard);
 }
 
-.cp-icon-btn:hover,
+.cp-icon-btn:hover {
+  color: var(--color-text-primary);
+  background: var(--cp-well);
+}
+
 .cp-icon-btn:focus-visible {
   color: var(--color-text-primary);
   background: var(--cp-well);
-  outline: none;
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
 }
 
 .cp-kbd {
@@ -376,7 +386,11 @@
 .cp-scope-menu-item:focus-visible {
   background: var(--cp-well);
   color: var(--color-text-primary);
-  outline: none;
+}
+
+.cp-scope-menu-item:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .cp-scope-menu-item.is-active {
@@ -492,7 +506,8 @@
 }
 
 .cp-list:focus-visible {
-  outline: none;
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .cp-group-block {
@@ -736,7 +751,11 @@
 .cp-row-action:focus-visible {
   color: var(--color-text-primary);
   background: var(--cp-well-strong);
-  outline: none;
+}
+
+.cp-row-action:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .cp-row-enter {
@@ -1305,6 +1324,12 @@
   flex-shrink: 0;
 }
 
+.cmd-drawer-search:focus-within,
+.cmd-cheatsheet-search:focus-within {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
 .cmd-drawer-search-input {
   flex: 1;
   min-width: 0;
@@ -1314,6 +1339,11 @@
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   outline: none;
+}
+
+.cmd-drawer-search-input:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .cmd-drawer-list {
@@ -1540,6 +1570,11 @@
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   outline: none;
+}
+
+.cmd-cheatsheet-search-input:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .cmd-cheatsheet-clear {

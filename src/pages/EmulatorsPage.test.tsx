@@ -102,9 +102,12 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(), openUrl: vi.fn(
 vi.mock("../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),
 }));
-vi.mock("../context/SettingsContext", () => ({
-  useSettings: () => ({ hostPlatform: "windows" }),
-}));
+vi.mock("../context/SettingsContext", async () => {
+  const { createTestSettings } = await import("../test/settingsFixture");
+  return {
+    useSettings: () => createTestSettings({ hostPlatform: "windows", isWindowsHost: true }),
+  };
+});
 vi.mock("../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));

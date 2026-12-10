@@ -5,6 +5,7 @@ import { gameNameFromPath } from "../types/game";
 import { thumbVariantUrl } from "../utils/artworkUrl";
 import { stripExecutableExtension } from "../utils/executableTypes";
 import { Button } from "./ui";
+import { useFocusTrap } from "./ui/useFocusTrap";
 import { useLanguage } from "../context/LanguageContext";
 import { requestTaskCancel, startTask } from "../state/taskStore";
 import type { GameMetadataResult, StoreGameSummary } from "../types/game";
@@ -954,16 +955,13 @@ export default function ImportModal({
   const cancelRequestedRef = useRef(false);
   const importTaskIdRef = useRef<string | null>(null);
 
-  // Escape dismisses the wizard, but never while an import is running — the
-  // progress overlay claims the modal and the operation owns the files.
-  useEffect(() => {
-    if (importing) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onCancel();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [importing, onCancel]);
+  // Focus trap + Escape dismisses the wizard, but Escape never cancels
+  // while an import is running — the progress overlay claims the modal
+  // and the operation owns the files. Focus is restored to the opener
+  // on unmount (the wizard is mount-controlled by the parent).
+  const trapRef = useFocusTrap<HTMLDivElement>(true, () => {
+    if (!importing) onCancel();
+  });
 
   const activeQuery = searchQueries[activePath] || "";
 
@@ -1336,6 +1334,7 @@ export default function ImportModal({
       }}
     >
       <div
+        ref={trapRef}
         className={`modal import-modal import-wizard${steps.length > 2 ? " batch-import-layout" : ""}`}
         role="dialog"
         aria-modal="true"

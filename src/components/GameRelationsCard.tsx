@@ -569,7 +569,9 @@ function buildLibraryGroups(
       groups.push({
         type: "shared_genres",
         title: "Similar by genre & tags",
-        subtitle: `${matches.length} game${matches.length !== 1 ? "s" : ""} with overlapping tags`,
+        // Rendered via relations.group.sharedGenresSub_* through tPlural
+        // (see RelationGroupSection); the count is group.games.length.
+        subtitle: "",
         games: matches,
       });
     }
@@ -906,7 +908,9 @@ function buildStoreGroups(
       groups.push({
         type: "shared_genres",
         title: "Similar by genre & tags",
-        subtitle: `${matches.length} game${matches.length !== 1 ? "s" : ""} with overlapping tags`,
+        // Rendered via relations.group.sharedGenresSub_* through tPlural
+        // (see RelationGroupSection); the count is group.games.length.
+        subtitle: "",
         games: matches,
       });
     }
@@ -1194,7 +1198,7 @@ function RelationGroupSection({
   group: RelationGroup;
   onCardClick: (game: RelatedGame) => void;
 }) {
-  const { t } = useLanguage();
+  const { t, tPlural } = useLanguage();
   // Every relation category starts collapsed so the card is a compact,
   // scannable list of headings; a click reveals that category's row. The
   // rows are unmounted while collapsed, which also avoids mounting (and
@@ -1227,11 +1231,16 @@ function RelationGroupSection({
               {group.games.length}
             </span>
           </h4>
-          {group.subtitle && (
+          {(group.subtitle || subtitleKey) && (
             <span className="game-relations-group-subtitle">
-              {subtitleKey
-                ? t(subtitleKey, { count: group.games.length })
-                : group.subtitle}
+              {group.type === "shared_genres"
+                ? (tPlural ?? ((key: string, count: number, vars?: Record<string, unknown>) => t(key, vars)))
+                    ("relations.group.sharedGenresSub", group.games.length, {
+                      count: group.games.length,
+                    })
+                : subtitleKey
+                  ? t(subtitleKey, { count: group.games.length })
+                  : group.subtitle}
             </span>
           )}
         </div>

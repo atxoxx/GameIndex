@@ -18,7 +18,7 @@ import {
 } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
 import { DEFAULT_LANGUAGE, isSupportedUiCode, UI_LANGUAGES } from "../i18n/languages";
-import { ensureLocaleLoaded, setActiveLocale, translate } from "../i18n";
+import { ensureLocaleLoaded, setActiveLocale, tPlural as translatePlural, translate } from "../i18n";
 
 interface LanguageContextValue {
   /** Active UI locale code (e.g. "en", "zh-CN"). */
@@ -29,6 +29,10 @@ interface LanguageContextValue {
   languages: typeof UI_LANGUAGES;
   /** Translate `key` in the active language (English fallback). */
   t: (key: string, vars?: Record<string, unknown>) => string;
+  /** Plural-aware translate: resolves `baseKey_<category>` via Intl.PluralRules.
+   *  Optional so hand-rolled test providers/mocks that only stub `t` keep
+   *  typechecking; consumers fall back to `t` when it is absent. */
+  tPlural?: (baseKey: string, count: number, vars?: Record<string, unknown>) => string;
 }
 
 const LanguageContext = createPersistentContext<LanguageContextValue | null>("__gamelib_language_context__", null);
@@ -59,6 +63,9 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   // just the English fallback. `en` is eager, so this is a no-op for it.
   useEffect(() => {
     setActiveLocale(language);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = language;
+    }
     void ensureLocaleLoaded(language).catch(() => {
       /* fallback handled inside translate() */
     });
@@ -87,12 +94,19 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     [language],
   );
 
+  const tPlural = useCallback(
+    (baseKey: string, count: number, vars?: Record<string, unknown>) =>
+      translatePlural(baseKey, count, vars, language),
+    [language],
+  );
+
   const contextValue = useMemo(() => ({
     language,
     setLanguage,
     languages: UI_LANGUAGES,
     t,
-  }), [language, setLanguage, t]);
+    tPlural,
+  }), [language, setLanguage, t, tPlural]);
 
   return (
     <LanguageContext.Provider value={contextValue}>

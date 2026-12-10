@@ -22,9 +22,10 @@
 //     who spread `useFocusable(...)` onto them (same pattern as the
 //     News reader's footer).
 
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFocusable } from "../../hooks/useFocusable";
+import { useFocusTrap } from "../ui/useFocusTrap";
 import { useLanguage } from "../../context/LanguageContext";
 
 export interface BigScreenModalProps {
@@ -58,21 +59,11 @@ export default function BigScreenModal({
   // the D-pad can land on it and A activates it.
   const closeProps = useFocusable(onClose);
 
-  // Escape closes. This fires for BOTH a physical keyboard Escape and the
-  // gamepad B button (the engine dispatches a synthetic Escape keydown
-  // when a `data-bigscreen-overlay` is mounted). Listen on `document` so
-  // the engine's `document.dispatchEvent` reaches us.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  // Focus trap + Escape closes. This fires for BOTH a physical keyboard
+  // Escape and the gamepad B button (the engine dispatches a synthetic
+  // Escape keydown on `document` when a `data-bigscreen-overlay` is
+  // mounted, which the trap's document listener receives).
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -86,6 +77,7 @@ export default function BigScreenModal({
       onMouseDown={onClose}
     >
       <div
+        ref={trapRef}
         className="bigscreen-overlay-drawer-panel bigscreen-overlay-drawer-panel--modal"
         style={{
           width,

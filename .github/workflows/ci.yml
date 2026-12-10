@@ -30,6 +30,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: i18n audit
+        run: npm run audit:i18n
+
       - name: Tests
         run: npm run test
 

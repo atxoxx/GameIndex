@@ -1167,10 +1167,10 @@ export default function PortsPage() {
             </div>
 
             <div className="ports-select">
-              <span>Language</span>
+              <span>{t("ports.facts.language")}</span>
               <MultiSelectDropdown
-                label="Language"
-                placeholder="All languages"
+                label={t("ports.facts.language")}
+                placeholder={t("ports.filter.allLanguages")}
                 options={languagesList}
                 selected={filters.languages}
                 onChange={(next) => patchFilters({ languages: next })}
@@ -1198,8 +1198,8 @@ export default function PortsPage() {
                 <option value="status">{t("ports.sort.status")}</option>
                 <option value="rating">{t("ports.sort.rating")}</option>
                 <option value="projects">{t("ports.sort.projects")}</option>
-                <option value="updated">Recently updated</option>
-                <option value="stars">Stars</option>
+                <option value="updated">{t("ports.sort.updatedRecently")}</option>
+                <option value="stars">{t("ports.sort.starsShort")}</option>
               </select>
             </label>
 
@@ -1241,39 +1241,39 @@ export default function PortsPage() {
               disabled={!hostTarget}
               title={
                 hostTarget
-                  ? `Runs on this PC (${hostTarget}) and playable`
-                  : "This PC platform is unknown"
+                  ? t("ports.filter.runsOnPlayable", { platform: hostTarget })
+                  : t("ports.filter.thisPcUnknown")
               }
               onClick={() => patchFilters({ forThisPc: !filters.forThisPc })}
             >
-              For this PC
+              {t("ports.filter.forThisPc")}
             </button>
             <button
               type="button"
               className="ports-favourites-btn"
               aria-pressed={filters.hasDownload}
-              title="Has a download / repository link"
+              title={t("ports.filter.hasDownloadLink")}
               onClick={() => patchFilters({ hasDownload: !filters.hasDownload })}
             >
-              Has download
+              {t("ports.filter.hasDownload")}
             </button>
             <button
               type="button"
               className="ports-favourites-btn"
               aria-pressed={filters.newOnly}
-              title="New since last visit"
+              title={t("ports.filter.newSinceVisit")}
               onClick={() => patchFilters({ newOnly: !filters.newOnly })}
             >
-              New only{newKeys.size > 0 ? ` (${newKeys.size})` : ""}
+              {t("ports.filter.newOnly")}{newKeys.size > 0 ? ` (${newKeys.size})` : ""}
             </button>
             <button
               type="button"
               className="ports-favourites-btn"
               aria-pressed={filters.showHidden}
-              title="Show hidden games"
+              title={t("ports.filter.showHiddenGames")}
               onClick={() => patchFilters({ showHidden: !filters.showHidden })}
             >
-              Hidden ({hiddenPorts.size})
+              {t("ports.filter.hiddenCount", { count: hiddenPorts.size })}
             </button>
           </div>
 

@@ -805,43 +805,52 @@ export interface SteamAchievement {
  *  live in `public/reactions/{type}.png` (mirrored from Steam). */
 export const STEAM_REACTIONS: Record<
   number,
-  { label: string; description: string; emoji: string }
+  {
+    label: string;
+    description: string;
+    labelKey: string;
+    descriptionKey: string;
+    emoji: string;
+  }
 > = {
-  1: { label: "Deep Thoughts", description: "Trained dolphins couldn't get to the bottom of this one.", emoji: "🤔" },
-  2: { label: "Heartwarming", description: "Makes you want to go out and show a rainbow to a kitten.", emoji: "🌈" },
-  3: { label: "Hilarious", description: "There's funny, and then there's this absolute gem.", emoji: "😂" },
-  4: { label: "Hot Take", description: "You can't start a fire without a spark, and some gasoline.", emoji: "🔥" },
-  5: { label: "Poetry", description: "Such elegant prose! A literary feast.", emoji: "📜" },
-  6: { label: "Extra Helpful", description: "If this were any more helpful I wouldn't need a brain.", emoji: "🧠" },
-  7: { label: "Gotta Have It", description: "Just hand it over, nice and easy.", emoji: "🤲" },
-  8: { label: "Michelangelo", description: "It belongs in a museum (and my inventory).", emoji: "🎨" },
-  9: { label: "Treasure", description: "We found it! We found the booty!", emoji: "💰" },
-  10: { label: "Mind Blown", description: "Human brains aren't ready for this much awesomeness.", emoji: "🤯" },
-  11: { label: "Golden Unicorn", description: "Shine on Golden Unicorn, shine on.", emoji: "🦄" },
-  12: { label: "Mad Scientist", description: "It's Alive!", emoji: "🧪" },
-  13: { label: "Clever", description: "Gold medal in mental gymnastics.", emoji: "🤸" },
-  14: { label: "Warm Blanket", description: "Oh to be a cozy blob in a blanket.", emoji: "🛌" },
-  15: { label: "Saucy", description: "Sometimes you just need to kick it up a notch.", emoji: "🌶️" },
-  16: { label: "Slow Clap", description: "Every standing ovation starts with a single clap.", emoji: "👏" },
-  17: { label: "Take My Points", description: "Shut up and take my Steam Points!", emoji: "🪙" },
-  18: { label: "Wholesome", description: "Like laying in the grass on a warm sunny day.", emoji: "🌻" },
-  19: { label: "Jester", description: "An important part of any royal court.", emoji: "🃏" },
-  20: { label: "Fancy Pants", description: "Nothing says fancy like a well tailored pair of pants.", emoji: "👖" },
-  21: { label: "Whoa", description: "There are no words.", emoji: "😮" },
-  22: { label: "Super Star", description: "Leaping through the sky, like a tiger defying the laws of gravity.", emoji: "⭐" },
-  23: { label: "Wild", description: "Can't tame this awesomeness.", emoji: "🐯" },
-  24: { label: "Winner", description: "The absolute best! Or first. At least for now.", emoji: "🏆" },
-  25: { label: "Beautiful", description: "Words cannot describe, so this award will have to do.", emoji: "💖" },
-  26: { label: "Helpful", description: "You're a credit to the team.", emoji: "🙌" },
-  27: { label: "Fire", description: "This isn't the first of great works of art, and probably won't be the last.", emoji: "🔥" },
-  28: { label: "Funny", description: "ROFL. Or LOL at the very least.", emoji: "😆" },
-  29: { label: "One Hundred", description: "Totally, absolutely, completely agree.", emoji: "💯" },
-  30: { label: "Life Saver", description: "You've saved me from my tight spot.", emoji: "🛟" },
-  31: { label: "Perfect", description: "Couldn't be more correct or on point.", emoji: "🎯" },
-  32: { label: "Plus One", description: "I agree. I think everyone should know that I agree.", emoji: "➕" },
-  33: { label: "Smart", description: "Ingenuity at its finest.", emoji: "🧠" },
-  34: { label: "Pure Gold", description: "So valuable and shiny I want to put it in a box.", emoji: "🥇" },
-  35: { label: "Wholesome", description: "So cozy, so warm.", emoji: "🤗" },
+  // label/description stay as the English fallback for plain-data
+  // consumers (ReviewRow); labelKey/descriptionKey are resolved at
+  // render time by translator-aware consumers via steamReactionText().
+  1: { label: "Deep Thoughts", labelKey: "steamReaction.1.label", description: "Trained dolphins couldn't get to the bottom of this one.", descriptionKey: "steamReaction.1.description", emoji: "🤔" },
+  2: { label: "Heartwarming", labelKey: "steamReaction.2.label", description: "Makes you want to go out and show a rainbow to a kitten.", descriptionKey: "steamReaction.2.description", emoji: "🌈" },
+  3: { label: "Hilarious", labelKey: "steamReaction.3.label", description: "There's funny, and then there's this absolute gem.", descriptionKey: "steamReaction.3.description", emoji: "😂" },
+  4: { label: "Hot Take", labelKey: "steamReaction.4.label", description: "You can't start a fire without a spark, and some gasoline.", descriptionKey: "steamReaction.4.description", emoji: "🔥" },
+  5: { label: "Poetry", labelKey: "steamReaction.5.label", description: "Such elegant prose! A literary feast.", descriptionKey: "steamReaction.5.description", emoji: "📜" },
+  6: { label: "Extra Helpful", labelKey: "steamReaction.6.label", description: "If this were any more helpful I wouldn't need a brain.", descriptionKey: "steamReaction.6.description", emoji: "🧠" },
+  7: { label: "Gotta Have It", labelKey: "steamReaction.7.label", description: "Just hand it over, nice and easy.", descriptionKey: "steamReaction.7.description", emoji: "🤲" },
+  8: { label: "Michelangelo", labelKey: "steamReaction.8.label", description: "It belongs in a museum (and my inventory).", descriptionKey: "steamReaction.8.description", emoji: "🎨" },
+  9: { label: "Treasure", labelKey: "steamReaction.9.label", description: "We found it! We found the booty!", descriptionKey: "steamReaction.9.description", emoji: "💰" },
+  10: { label: "Mind Blown", labelKey: "steamReaction.10.label", description: "Human brains aren't ready for this much awesomeness.", descriptionKey: "steamReaction.10.description", emoji: "🤯" },
+  11: { label: "Golden Unicorn", labelKey: "steamReaction.11.label", description: "Shine on Golden Unicorn, shine on.", descriptionKey: "steamReaction.11.description", emoji: "🦄" },
+  12: { label: "Mad Scientist", labelKey: "steamReaction.12.label", description: "It's Alive!", descriptionKey: "steamReaction.12.description", emoji: "🧪" },
+  13: { label: "Clever", labelKey: "steamReaction.13.label", description: "Gold medal in mental gymnastics.", descriptionKey: "steamReaction.13.description", emoji: "🤸" },
+  14: { label: "Warm Blanket", labelKey: "steamReaction.14.label", description: "Oh to be a cozy blob in a blanket.", descriptionKey: "steamReaction.14.description", emoji: "🛌" },
+  15: { label: "Saucy", labelKey: "steamReaction.15.label", description: "Sometimes you just need to kick it up a notch.", descriptionKey: "steamReaction.15.description", emoji: "🌶️" },
+  16: { label: "Slow Clap", labelKey: "steamReaction.16.label", description: "Every standing ovation starts with a single clap.", descriptionKey: "steamReaction.16.description", emoji: "👏" },
+  17: { label: "Take My Points", labelKey: "steamReaction.17.label", description: "Shut up and take my Steam Points!", descriptionKey: "steamReaction.17.description", emoji: "🪙" },
+  18: { label: "Wholesome", labelKey: "steamReaction.18.label", description: "Like laying in the grass on a warm sunny day.", descriptionKey: "steamReaction.18.description", emoji: "🌻" },
+  19: { label: "Jester", labelKey: "steamReaction.19.label", description: "An important part of any royal court.", descriptionKey: "steamReaction.19.description", emoji: "🃏" },
+  20: { label: "Fancy Pants", labelKey: "steamReaction.20.label", description: "Nothing says fancy like a well tailored pair of pants.", descriptionKey: "steamReaction.20.description", emoji: "👖" },
+  21: { label: "Whoa", labelKey: "steamReaction.21.label", description: "There are no words.", descriptionKey: "steamReaction.21.description", emoji: "😮" },
+  22: { label: "Super Star", labelKey: "steamReaction.22.label", description: "Leaping through the sky, like a tiger defying the laws of gravity.", descriptionKey: "steamReaction.22.description", emoji: "⭐" },
+  23: { label: "Wild", labelKey: "steamReaction.23.label", description: "Can't tame this awesomeness.", descriptionKey: "steamReaction.23.description", emoji: "🐯" },
+  24: { label: "Winner", labelKey: "steamReaction.24.label", description: "The absolute best! Or first. At least for now.", descriptionKey: "steamReaction.24.description", emoji: "🏆" },
+  25: { label: "Beautiful", labelKey: "steamReaction.25.label", description: "Words cannot describe, so this award will have to do.", descriptionKey: "steamReaction.25.description", emoji: "💖" },
+  26: { label: "Helpful", labelKey: "steamReaction.26.label", description: "You're a credit to the team.", descriptionKey: "steamReaction.26.description", emoji: "🙌" },
+  27: { label: "Fire", labelKey: "steamReaction.27.label", description: "This isn't the first of great works of art, and probably won't be the last.", descriptionKey: "steamReaction.27.description", emoji: "🔥" },
+  28: { label: "Funny", labelKey: "steamReaction.28.label", description: "ROFL. Or LOL at the very least.", descriptionKey: "steamReaction.28.description", emoji: "😆" },
+  29: { label: "One Hundred", labelKey: "steamReaction.29.label", description: "Totally, absolutely, completely agree.", descriptionKey: "steamReaction.29.description", emoji: "💯" },
+  30: { label: "Life Saver", labelKey: "steamReaction.30.label", description: "You've saved me from my tight spot.", descriptionKey: "steamReaction.30.description", emoji: "🛟" },
+  31: { label: "Perfect", labelKey: "steamReaction.31.label", description: "Couldn't be more correct or on point.", descriptionKey: "steamReaction.31.description", emoji: "🎯" },
+  32: { label: "Plus One", labelKey: "steamReaction.32.label", description: "I agree. I think everyone should know that I agree.", descriptionKey: "steamReaction.32.description", emoji: "➕" },
+  33: { label: "Smart", labelKey: "steamReaction.33.label", description: "Ingenuity at its finest.", descriptionKey: "steamReaction.33.description", emoji: "🧠" },
+  34: { label: "Pure Gold", labelKey: "steamReaction.34.label", description: "So valuable and shiny I want to put it in a box.", descriptionKey: "steamReaction.34.description", emoji: "🥇" },
+  35: { label: "Wholesome", labelKey: "steamReaction.35.label", description: "So cozy, so warm.", descriptionKey: "steamReaction.35.description", emoji: "🤗" },
 };
 
 /** Path to the bundled static reaction image for a Steam reaction type.
@@ -849,6 +858,23 @@ export const STEAM_REACTIONS: Record<
  *  Relative on purpose: the packaged renderer loads from `file://`, where a
  *  leading slash would point at the drive root. Render it through
  *  `resolvePublicAssetUrl`. */
+/** Resolve a reaction label/description through a translator, falling
+ *  back to the English fields when a key resolves to itself. */
+export function steamReactionText(
+  reactionType: number,
+  translate: (key: string) => string,
+): { label: string; description: string; emoji: string } | null {
+  const meta = STEAM_REACTIONS[reactionType];
+  if (!meta) return null;
+  const label = translate(meta.labelKey);
+  const description = translate(meta.descriptionKey);
+  return {
+    label: label === meta.labelKey ? meta.label : label,
+    description: description === meta.descriptionKey ? meta.description : description,
+    emoji: meta.emoji,
+  };
+}
+
 export function reactionImagePath(reactionType: number): string | null {
   return STEAM_REACTIONS[reactionType] ? `reactions/${reactionType}.png` : null;
 }
@@ -2557,7 +2583,7 @@ export function buildSessionMetricsSeries(sessions: GameSession[]): {
     .filter((s) => s.metrics !== undefined)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-  const fmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  const fmt = new Intl.DateTimeFormat(getActiveLocale(), { month: "short", day: "numeric" });
 
   return {
     fps: withMetrics.map((s) => s.metrics!.avgFps),

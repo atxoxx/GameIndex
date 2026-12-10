@@ -345,10 +345,24 @@ export default function LineChart({
     });
   };
 
+  const ariaTotal = visibleSeries.reduce(
+    (sum, s) => sum + s.data.reduce((a, b) => a + b, 0),
+    0,
+  );
+  const ariaPeak = visibleSeries.reduce(
+    (peak, s) => Math.max(peak, ...s.data, 0),
+    0,
+  );
+
   return (
     <div
       ref={containerRef}
       className="chart-line-wrapper"
+      role="img"
+      aria-label={t("charts.ariaSummary", {
+        total: formatValue(Math.round(ariaTotal)),
+        peak: formatValue(ariaPeak),
+      })}
       style={{ position: "relative", width: "100%" }}
     >
       {/* Quick summary stats strip */}
@@ -684,7 +698,7 @@ export default function LineChart({
 
       {/* Interactive Legend Bar */}
       {legend && series.length > 0 && (
-        <div className="chart-interactive-legend" role="toolbar" aria-label="Chart Series Legend">
+        <div className="chart-interactive-legend" role="toolbar" aria-label={t("charts.seriesLegend")}>
           {series.map((s, i) => {
             const isHidden = hiddenSeriesIndices.has(i);
             const latestVal = s.data.length > 0 ? s.data[s.data.length - 1] : null;

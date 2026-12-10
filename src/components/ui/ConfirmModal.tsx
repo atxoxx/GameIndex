@@ -35,6 +35,7 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
+import { useFocusTrap } from "./useFocusTrap";
 import { useLanguage } from "../../context/LanguageContext";
 import { useFocusable } from "../../hooks/useFocusable";
 
@@ -108,6 +109,23 @@ export function ConfirmModal({
     [registerCancel],
   );
 
+  // Shared focus trap: Tab cycling, Escape (unless busy) and focus
+  // restoration to the opener on close. The focusin pull-back below is
+  // kept on top because the controller D-pad moves focus geometrically
+  // (not by Tab order), so stray navigation can still land behind the
+  // backdrop; the hook alone only governs keyboard Tab.
+  const handleEscape = useCallback(() => {
+    if (!busy) onCancel();
+  }, [busy, onCancel]);
+  const trapRef = useFocusTrap<HTMLDivElement>(open, handleEscape);
+  const setDialogRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      dialogRef.current = el;
+      trapRef(el);
+    },
+    [trapRef],
+  );
+
   // Focus the Cancel button on open. Putting focus on Cancel
   // (NOT Delete) deliberately protects against activating an
   // irreversible action through muscle memory: the user has to move to
@@ -122,18 +140,10 @@ export function ConfirmModal({
     return () => window.clearTimeout(timer);
   }, [open]);
 
-  // Escape to cancel — except while busy, so an in-flight delete
-  // can't be orphaned by a stray key-press. Controller B reaches this
-  // too: the engine dispatches a synthetic Escape while a `role`
-  // dialog/alertdialog is mounted.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, busy, onCancel]);
+  // Escape-to-cancel is handled by useFocusTrap above (guarded by
+  // `busy` there, so an in-flight delete can't be orphaned by a stray
+  // key-press; controller B reaches it too via the engine's synthetic
+  // Escape while a dialog is mounted).
 
   // Focus trap. The controller's D-pad moves focus by geometry, not by DOM
   // containment, so a stray Up/Down press can land on something behind the
@@ -163,8 +173,9 @@ export function ConfirmModal({
       role="presentation"
     >
       <div
-        ref={dialogRef}
+        ref={setDialogRef}
         className="modal confirm-modal"
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
         role="alertdialog"
         aria-modal="true"

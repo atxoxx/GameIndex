@@ -12,6 +12,7 @@ import {
   formatPlayTime,
   reactionImagePath,
   STEAM_REACTIONS,
+  steamReactionText,
 } from "../../types/game";
 import { resolvePublicAssetUrl } from "../../utils/publicAsset";
 import { formatDate, formatNumber } from "../../utils/localeFormat";
@@ -51,9 +52,11 @@ function ThumbBadge({ sentiment }: { sentiment: ReviewItem["sentiment"] }) {
 }
 
 function ReactionBadge({ reactionType, count }: { reactionType: number; count: number }) {
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const [imgErr, setImgErr] = useState(false);
-  const meta = STEAM_REACTIONS[reactionType] ?? { emoji: "❓", label: `Reaction ${reactionType}`, description: "" };
+  const meta =
+    steamReactionText(reactionType, t) ??
+    STEAM_REACTIONS[reactionType] ?? { emoji: "❓", label: `Reaction ${reactionType}`, description: "" };
   const imgPath = reactionImagePath(reactionType);
   const imgSrc = resolvePublicAssetUrl(imgPath);
 

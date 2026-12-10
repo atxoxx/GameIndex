@@ -146,6 +146,11 @@ export default function BarChart({
     <div
       ref={containerRef}
       className="chart-bar-wrapper"
+      role="img"
+      aria-label={t("charts.ariaSummary", {
+        total: formatValue(Math.round(totalSum)),
+        peak: formatValue(maxValRaw),
+      })}
       style={{ position: "relative", width: "100%" }}
     >
       {/* Optional quick KPI summary */}

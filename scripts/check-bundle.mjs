@@ -13,6 +13,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // `npm run build:web` emits dist/, the Electron build emits out/renderer/.
@@ -23,24 +24,24 @@ const htmlPath = existsSync(join(root, "out", "renderer", "index.html"))
   ? join(root, "out", "renderer", "index.html")
   : join(root, "dist", "index.html");
 
+// Budgets are ~15% above the measured 2026-12 build in out/renderer/assets:
+// first-paint 1,095,997 B raw (index stub 9,826 + App 210,991 + largest
+// shared persistedJson 682,876 + react-vendor 192,304) / 312,875 B gzip;
+// total JS 11,477,989 B raw / 3,226,105 B gzip (per-file gzip summed);
+// total CSS 3,753,199 B; largest locale ru 867,118 B. The gate catches a
+// lost lazy-split or an accidental eager import, not normal churn, so keep
+// the ~15% headroom rather than recalibrating on every growth batch.
 const BUDGETS = {
-  entry: 950_000, // index-*.js — cold-boot critical path
+  firstPaint: 1_260_000,
+  firstPaintGzip: 360_000,
   // ru is the largest base dictionary (2-byte Cyrillic UTF-8; next is fr).
-  // Recalibrated 2026-11-22: the dictionaries have grown since the last
-  // 650 KB/9.5 MB calibration (ru is ~842 KB in both the Vite and
-  // electron-vite production builds), and the 850 KB budget had only ~8 KB of
-  // headroom - one translation batch would have failed CI for normal churn.
-  // The gate catches a lost lazy-split or an accidental eager import, not a
-  // few weeks of new strings, so keep real headroom here.
-  locale: 920_000,
-  // All JS combined. The VR mods catalogue and details JSON now ship as
-  // `out/renderer/data` assets fetched at runtime, so the old 16 MB ceiling
-  // keeps ample headroom (~11.5 MB now) while still failing on a lost
-  // lazy-split elsewhere.
-  total: 16_000_000,
+  locale: 1_000_000,
+  total: 13_200_000,
+  totalGzip: 3_710_000,
+  css: 4_320_000,
 };
 
-const LOCALE_PREFIXES = ["de-", "fr-", "es-", "ru-", "zh-CN-"];
+const LOCALE_PREFIXES = ["de-", "fr-", "es-", "ru-", "zh-CN-", "en-"];
 
 /**
  * Chunks that must never be linked from the startup HTML. They are split on
@@ -186,24 +187,72 @@ function main() {
   }
 
   const sizeOf = (f) => statSync(join(assetsDir, f)).size;
+  const gzipSizeOf = (f) => gzipSync(readFileSync(join(assetsDir, f))).length;
+  const largestOf = (files) =>
+    files.reduce((best, f) => (sizeOf(f) > sizeOf(best) ? f : best), files[0]);
 
-  const entryFiles = entries.filter((f) => f.startsWith("index-"));
-  const entryMax = Math.max(0, ...entryFiles.map(sizeOf));
-
+  // First-paint set, classified by filename at runtime: the index stub,
+  // the App chunk, the largest shared chunk (persistedJson, falling back
+  // to the largest remaining JS chunk), and the react-vendor chunk.
+  const entryFiles = entries.filter((f) => /^index-.*\.js$/.test(f));
+  const appFiles = entries.filter((f) => /^App-.*\.js$/.test(f));
+  const vendorFiles = entries.filter((f) => /^react-vendor-.*\.js$/.test(f));
+  const persistedFiles = entries.filter((f) => /^persistedJson-.*\.js$/.test(f));
   const localeFiles = entries.filter((f) => LOCALE_PREFIXES.some((p) => f.startsWith(p)));
+  const sharedFile = persistedFiles.length
+    ? largestOf(persistedFiles)
+    : largestOf(
+        entries.filter(
+          (f) =>
+            !entryFiles.includes(f) &&
+            !appFiles.includes(f) &&
+            !vendorFiles.includes(f) &&
+            !localeFiles.includes(f) &&
+            !/^docs/.test(f),
+        ),
+      );
+  const firstPaintFiles = [
+    ...entryFiles.map((f) => f),
+    ...(appFiles.length ? [largestOf(appFiles)] : []),
+    sharedFile,
+    ...(vendorFiles.length ? [largestOf(vendorFiles)] : []),
+  ].filter(Boolean);
+  // The index entry is a stub; if several index-*.js chunks exist, only
+  // the largest is the startup stub.
+  const stubFile = entryFiles.length ? largestOf(entryFiles) : null;
+  const firstPaintSet = [...new Set([stubFile, ...firstPaintFiles])].filter(Boolean);
+  const firstPaint = firstPaintSet.reduce((s, f) => s + sizeOf(f), 0);
+  const firstPaintGzip = firstPaintSet.reduce((s, f) => s + gzipSizeOf(f), 0);
+
   const localeMax = Math.max(0, ...localeFiles.map(sizeOf));
+  const localeSizes = LOCALE_PREFIXES.map((p) => {
+    const f = localeFiles.find((x) => x.startsWith(p));
+    return `${p.replace(/-$/, "")}: ${f ? sizeOf(f).toLocaleString() : "bundled in first-paint"}`;
+  }).join(", ");
 
   const total = entries.reduce((sum, f) => sum + sizeOf(f), 0);
+  const totalGzip = entries.reduce((sum, f) => sum + gzipSizeOf(f), 0);
+  const cssFiles = assetFiles.filter((f) => f.endsWith(".css"));
+  const cssTotal = cssFiles.reduce((sum, f) => sum + sizeOf(f), 0);
 
   const failures = [];
-  if (entryMax > BUDGETS.entry) {
-    failures.push(`entry chunk ${entryMax.toLocaleString()} B exceeds ${BUDGETS.entry.toLocaleString()} B (${entryFiles.join(", ")})`);
+  if (firstPaint > BUDGETS.firstPaint) {
+    failures.push(`first-paint JS ${firstPaint.toLocaleString()} B exceeds ${BUDGETS.firstPaint.toLocaleString()} B (${firstPaintSet.join(", ")})`);
+  }
+  if (firstPaintGzip > BUDGETS.firstPaintGzip) {
+    failures.push(`first-paint gzip ${firstPaintGzip.toLocaleString()} B exceeds ${BUDGETS.firstPaintGzip.toLocaleString()} B`);
   }
   if (localeMax > BUDGETS.locale) {
     failures.push(`largest locale chunk ${localeMax.toLocaleString()} B exceeds ${BUDGETS.locale.toLocaleString()} B`);
   }
   if (total > BUDGETS.total) {
     failures.push(`total JS ${total.toLocaleString()} B exceeds ${BUDGETS.total.toLocaleString()} B`);
+  }
+  if (totalGzip > BUDGETS.totalGzip) {
+    failures.push(`total JS gzip ${totalGzip.toLocaleString()} B exceeds ${BUDGETS.totalGzip.toLocaleString()} B`);
+  }
+  if (cssTotal > BUDGETS.css) {
+    failures.push(`total CSS ${cssTotal.toLocaleString()} B exceeds ${BUDGETS.css.toLocaleString()} B`);
   }
   failures.push(...findMissingOnDemandChunks(assetFiles));
 
@@ -218,7 +267,9 @@ function main() {
   if (html) failures.push(...findStartupCompositionViolations(html));
 
   console.log(
-    `check-bundle: entry ${entryMax.toLocaleString()} B, largest locale ${localeMax.toLocaleString()} B, total ${total.toLocaleString()} B`,
+    `check-bundle: first-paint ${firstPaint.toLocaleString()} B (${firstPaintGzip.toLocaleString()} B gzip) [${firstPaintSet.join(", ")}], ` +
+      `total JS ${total.toLocaleString()} B (${totalGzip.toLocaleString()} B gzip), total CSS ${cssTotal.toLocaleString()} B, ` +
+      `locales [${localeSizes}]`,
   );
 
   if (failures.length > 0) {

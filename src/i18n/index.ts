@@ -114,10 +114,7 @@ export function isDocsLoaded(lang: string): boolean {
  * No-op when already loaded; concurrent calls share one import. Failures are
  * rethrown so callers can decide whether to render with the English fallback.
  */
-export async function ensureDocsLoaded(lang: string): Promise<void> {
-  if (docsLoaded.has(lang)) return;
-  if (docsPending.has(lang)) return docsPending.get(lang)!;
-  const promise = (async () => {
+async function loadDocsPack(lang: string): Promise<void> {
     await ensureLocaleLoaded(lang);
     const base = DICTS[lang];
     if (!base) return;
@@ -146,6 +143,31 @@ export async function ensureDocsLoaded(lang: string): Promise<void> {
     }
     DICTS[lang] = { ...base, ...pack };
     docsLoaded.add(lang);
+}
+
+/**
+ * Ensure `lang`'s `docs.*` strings are merged into the runtime dictionary.
+ * No-op when already loaded; concurrent calls share one import. When a
+ * non-English pack fails to load, the English pack is loaded instead so
+ * `translate()`'s English fallback still resolves `docs.*` keys instead of
+ * degrading to raw key strings; the failure is then swallowed. A failure
+ * loading the English pack itself is rethrown.
+ */
+export async function ensureDocsLoaded(lang: string): Promise<void> {
+  if (docsLoaded.has(lang)) return;
+  if (docsPending.has(lang)) return docsPending.get(lang)!;
+  const promise = (async () => {
+    try {
+      await loadDocsPack(lang);
+    } catch (err) {
+      if (lang === DEFAULT_LANGUAGE) throw err;
+      try {
+        await loadDocsPack(DEFAULT_LANGUAGE);
+        docsLoaded.add(lang);
+      } catch {
+        throw err;
+      }
+    }
   })();
   docsPending.set(lang, promise);
   try {
@@ -192,6 +214,34 @@ export function translate(
     }
   }
   return str;
+}
+
+/**
+ * Plural-aware translation. Resolves `${baseKey}_${category}` where the
+ * category (`one`/`few`/`many`/`other`) comes from `Intl.PluralRules` for
+ * `lang` (defaults to the active locale), falling back to
+ * `${baseKey}_other`, then to `baseKey` itself. `count` is always available
+ * as `{count}` in the string, alongside any extra `vars`.
+ */
+export function tPlural(
+  baseKey: string,
+  count: number,
+  vars?: Record<string, unknown>,
+  lang: string = activeLocale,
+): string {
+  let category = "other";
+  try {
+    category = new Intl.PluralRules(lang).select(count);
+  } catch {
+    category = "other";
+  }
+  const merged = { count, ...vars };
+  const has = (k: string) =>
+    DICTS[lang]?.[k] !== undefined || DICTS[DEFAULT_LANGUAGE]?.[k] !== undefined;
+  for (const candidate of [`${baseKey}_${category}`, `${baseKey}_other`, baseKey]) {
+    if (has(candidate)) return translate(candidate, lang, merged);
+  }
+  return translate(baseKey, lang, merged);
 }
 
 export * from "./languages";

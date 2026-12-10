@@ -467,7 +467,7 @@ export default function WebGamePage() {
           )}
           <h1 className="webgame-hero__title">{detail.title}</h1>
           {detailExtras.stale && (
-            <p className="webgame-note">Showing cached info</p>
+            <p className="webgame-note">{t("webgames.showingCachedInfo")}</p>
           )}
           {author && (
             <p className="webgame-hero__author">
@@ -540,7 +540,7 @@ export default function WebGamePage() {
               {playMode === "none"
                 ? t("webgames.notPlayable")
                 : isExternal
-                  ? "Open page"
+                  ? t("webgames.openPageShort")
                   : t("webgames.play")}
             </Button>
             <Button
@@ -570,7 +570,7 @@ export default function WebGamePage() {
               }
               onClick={() => void copyGameLink()}
             >
-              {linkCopied ? t("common.copied") : "Copy link"}
+              {linkCopied ? t("common.copied") : t("webgames.copyLink")}
             </Button>
             <Button
               variant="ghost"
@@ -580,7 +580,7 @@ export default function WebGamePage() {
               leftIcon={<EyeOff size={15} />}
               onClick={hideThisGame}
             >
-              {isHidden ? "Unhide this game" : "Hide this game"}
+              {t(isHidden ? "webgames.unhideThisGame" : "webgames.hideThisGame")}
             </Button>
           </div>
 

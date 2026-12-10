@@ -181,7 +181,7 @@ const DownloadCard = React.memo(({
               <span
                 className="dl-progress-card-stat-dl"
                 title={t("downloads.downloadSpeed")}
-                aria-label={`Download speed: ${formatBytesPerSecond(download.downloadSpeed, speedUnit)}`}
+                aria-label={t("downloads.downloadSpeedAria", { speed: formatBytesPerSecond(download.downloadSpeed, speedUnit) })}
               >
                 <span className="dl-progress-card-stat-icon" aria-hidden>↓</span>
                 {formatBytesPerSecond(download.downloadSpeed, speedUnit)}
@@ -189,7 +189,7 @@ const DownloadCard = React.memo(({
             )}
             {isCompleted && download.totalSize != null && (
               <span className="dl-progress-card-stat-meta">
-                via {download.sourceName}
+                {t("downloads.viaSource", { source: download.sourceName })}
               </span>
             )}
           </div>
@@ -212,7 +212,7 @@ const DownloadCard = React.memo(({
                   <span
                     className="dl-progress-card-stat-ul"
                     title={t("downloads.uploadSpeed")}
-                    aria-label={`Upload speed: ${formatBytesPerSecond(download.uploadSpeed, speedUnit)}`}
+                    aria-label={t("downloads.uploadSpeedAria", { speed: formatBytesPerSecond(download.uploadSpeed, speedUnit) })}
                   >
                     <span
                       className="dl-progress-card-stat-icon"
@@ -224,7 +224,7 @@ const DownloadCard = React.memo(({
                 <span
                   className="dl-progress-card-stat-seeds"
                   title={t("downloads.knownPeersTitle")}
-                  aria-label={`${download.seeds} known peers in swarm`}
+                  aria-label={t("downloads.knownPeersAria", { count: download.seeds })}
                 >
                   <SeedsIcon className="dl-progress-card-stat-svg" />
                   {download.seeds}
@@ -232,7 +232,7 @@ const DownloadCard = React.memo(({
                 <span
                   className="dl-progress-card-stat-peers"
                   title={t("downloads.connectedPeersTitle")}
-                  aria-label={`${download.peers} peers currently connected`}
+                  aria-label={t("downloads.connectedPeersAria", { count: download.peers })}
                 >
                   <PeersIcon className="dl-progress-card-stat-svg" />
                   {download.peers}
@@ -268,7 +268,7 @@ const DownloadCard = React.memo(({
             type="button"
             className="dl-progress-card-btn danger"
             onClick={() => onRemove(download.id)}
-            title={isCompleted ? "Remove from history" : "Remove"}
+            title={t(isCompleted ? "downloads.removeFromHistoryTitle" : "downloads.removeShortTitle")}
             aria-label={t("downloads.removeAria")}
           >
             <RemoveIcon />

@@ -9,7 +9,13 @@
  *
  * Invalid dates return an empty string so a malformed remote value never
  * reaches the UI as "Invalid Date".
+ *
+ * When no locale is passed explicitly, the active UI language (kept in sync
+ * by LanguageContext via `setActiveLocale`) is used instead of the OS
+ * locale, so call sites that omit the argument still follow the UI.
  */
+
+import { getActiveLocale } from "../i18n";
 
 export type DateInput = Date | number | string;
 
@@ -30,7 +36,7 @@ export function formatDate(
 ): string {
   const date = toDate(value);
   if (!date) return "";
-  return new Intl.DateTimeFormat(locale || undefined, options).format(date);
+  return new Intl.DateTimeFormat(locale || getActiveLocale(), options).format(date);
 }
 
 /** Date + wall-clock time, e.g. "Nov 18, 2026, 2:32 PM". */
@@ -64,5 +70,5 @@ export function formatNumber(
   options?: Intl.NumberFormatOptions,
 ): string {
   if (!Number.isFinite(value)) return "";
-  return new Intl.NumberFormat(locale || undefined, options).format(value);
+  return new Intl.NumberFormat(locale || getActiveLocale(), options).format(value);
 }

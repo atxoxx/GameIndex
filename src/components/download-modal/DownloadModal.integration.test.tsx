@@ -307,17 +307,11 @@ describe("DownloadModal sorting", () => {
     // Default (recommended): Beta (recent + many seeds), then Alpha, then Gamma
     expect(titlesInOrder()).toEqual(["Beta Title", "Alpha Title", "Gamma Title"]);
 
-    // Open the filter popover
-    fireEvent.click(screen.getByText("downloadModal.filtersButton"));
-
-    const sortSelect = screen.getByLabelText(
-      "downloads.sortResultsAria",
-    ) as HTMLSelectElement;
-
-    // Sort by date (newest): Beta 2024, Gamma 2022, Alpha 2020
-    fireEvent.change(sortSelect, { target: { value: "date" } });
+    // Sort via the sticky table header (the old sort <select> is gone):
+    // the Release header sorts by name ascending.
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.columnRelease" }));
     await waitFor(() => {
-      expect(titlesInOrder()).toEqual(["Beta Title", "Gamma Title", "Alpha Title"]);
+      expect(titlesInOrder()).toEqual(["Alpha Title", "Beta Title", "Gamma Title"]);
     });
   });
 
@@ -333,13 +327,9 @@ describe("DownloadModal sorting", () => {
     // Default (recommended): Plugin Alpha scores higher.
     expect(titlesInOrder()).toEqual(["Plugin Alpha", "Plugin Beta"]);
 
-    fireEvent.click(screen.getByText("downloadModal.filtersButton"));
-    const sortSelect = screen.getByLabelText(
-      "downloads.sortResultsAria",
-    ) as HTMLSelectElement;
-
-    // Sort by size (large -> small): Plugin Beta 30, Plugin Alpha 2.
-    fireEvent.change(sortSelect, { target: { value: "size_desc" } });
+    // Sort via the sticky Size table header (large -> small):
+    // Plugin Beta 30, Plugin Alpha 2.
+    fireEvent.click(screen.getByRole("button", { name: "downloadModal.detailSize" }));
     await waitFor(() => {
       expect(titlesInOrder()).toEqual(["Plugin Beta", "Plugin Alpha"]);
     });

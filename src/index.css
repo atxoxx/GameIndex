@@ -226,7 +226,16 @@ html[data-handheld] .topnav {
 
 html[data-handheld] .topnav-btn,
 html[data-handheld] .ui-btn {
-  min-height: 34px;
+  min-height: 44px;
+}
+
+/* Icon-only buttons need a full 44px square touch target in handheld mode. */
+html[data-handheld] .ui-btn--icon-only,
+html[data-handheld] .ui-btn--icon-only.ui-btn--sm,
+html[data-handheld] .ui-btn--icon-sm,
+html[data-handheld] .ui-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 html[data-handheld] .activity__container,
