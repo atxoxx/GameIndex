@@ -428,18 +428,6 @@
   flex-shrink: 0;
 }
 
-/* Back/forward history buttons ride the same .topnav-btn shell; they must
-   never shrink in the left cluster and need a visible disabled state at
-   either end of the history stack. */
-.topnav-history-btn {
-  flex-shrink: 0;
-}
-
-.topnav-history-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .topnav-btn-badge {
   position: absolute;
   top: 4px;

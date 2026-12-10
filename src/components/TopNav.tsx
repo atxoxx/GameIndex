@@ -4,8 +4,6 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
-  ArrowLeft,
-  ArrowRight,
   BookOpen,
   ChartColumn,
   ChevronDown,
@@ -152,20 +150,6 @@ export default function TopNav() {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const [unseenCommunity, setUnseenCommunity] = useState<number>(() => getUnseenCommunityItems());
   const [moreOpen, setMoreOpen] = useState(false);
-  const [historyIdx, setHistoryIdx] = useState<number>(() =>
-    typeof window !== "undefined"
-      ? ((window.history.state?.idx as number | undefined) ?? 0)
-      : 0
-  );
-  const maxHistoryIdxRef = useRef(historyIdx);
-  useEffect(() => {
-    const next =
-      typeof window !== "undefined"
-        ? ((window.history.state?.idx as number | undefined) ?? 0)
-        : 0;
-    maxHistoryIdxRef.current = Math.max(maxHistoryIdxRef.current, next);
-    setHistoryIdx(next);
-  }, [location.key]);
 
   const downloadBtnRef = useRef<HTMLButtonElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -331,27 +315,6 @@ export default function TopNav() {
       >
         {/* Left cluster: app brand identity + nav items */}
         <div className="topnav-left" data-tauri-drag-region="false">
-          <button
-            type="button"
-            className="topnav-btn topnav-history-btn"
-            onClick={() => navigate(-1)}
-            disabled={historyIdx <= 0}
-            aria-label={t("appMenu.back")}
-            title={t("appMenu.back")}
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="topnav-btn topnav-history-btn"
-            onClick={() => navigate(1)}
-            disabled={historyIdx >= maxHistoryIdxRef.current}
-            aria-label={t("appMenu.forward")}
-            title={t("appMenu.forward")}
-          >
-            <ArrowRight size={15} aria-hidden="true" />
-          </button>
-
           <NavLink
             to="/home"
             className="topnav-logo"
