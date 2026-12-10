@@ -66,6 +66,20 @@ export interface ActiveSession {
   lastSampleAt: number;
   lastHeartbeatAt: number;
   lastWorkingSetBytes: number;
+  /**
+   * Monotonic generation for this (re)launch. Async finalization re-checks
+   * it after every await: a session replaced by a newer launch (higher
+   * generation for the same game) must not emit window signals.
+   */
+  generation: number;
+}
+
+let sessionGenerationCounter = 0;
+
+/** Allocate a fresh session generation (exported for passive sessions). */
+export function nextSessionGeneration(): number {
+  sessionGenerationCounter += 1;
+  return sessionGenerationCounter;
 }
 
 /** Every live session, keyed by game id (one session per game). */
@@ -123,12 +137,48 @@ export interface RegisterSessionInput {
  * protocol launch registers a *pending* session whose row/event wait for the
  * real process to appear in the poll loop.
  */
+/**
+ * Persist the end of a session row synchronously (ended_at + playtime +
+ * lastPlayed). Shared by the async finalize path and the synchronous
+ * replacement path in `registerLaunchedSession`.
+ */
+function finishSessionRowSync(session: ActiveSession, finishedAt: number): number {
+  const elapsed = elapsedSeconds(session);
+  if (session.sessionRowId === null) return elapsed;
+  const snapshot = session.metrics?.snapshot();
+  try {
+    finishSession(session.sessionRowId, {
+      endedAtMs: finishedAt,
+      elapsedSeconds: elapsed,
+      avgFps: snapshot?.avgFps ?? null,
+      avgCpu: snapshot?.avgCpuUsage ?? null,
+      avgGpu: snapshot?.avgGpuUsage ?? null,
+      avgRam: snapshot?.avgRamUsage ?? null,
+      metricsJson: snapshot ? JSON.stringify(snapshot) : null,
+    });
+    setLastPlayed(session.gameId, finishedAt);
+  } catch (error) {
+    console.error(`[launch] could not record session for ${session.gameId}:`, error);
+  }
+  return elapsed;
+}
+
 export function registerLaunchedSession(input: RegisterSessionInput): ActiveSession {
   const existing = activeSessions.get(input.gameId);
   if (existing) {
-    // Re-launch of a still-tracked session: drop the old one without
-    // finalizing (its process is almost certainly the same one).
+    // Re-launch while the old session is still tracked: finalize its row
+    // synchronously BEFORE replacing it (ended_at set, playtime computed),
+    // then run its post-exit script fire-and-forget. The old session's
+    // generation is now stale, so any late completion from it is
+    // generation-guarded and emits no window signals.
     activeSessions.delete(input.gameId);
+    finishSessionRowSync(existing, Date.now());
+    if (existing.postExitScript) {
+      const oldScript = existing.postExitScript;
+      void runScriptBlocking(oldScript.script, oldScript.admin).catch((error) => {
+        console.error(`[launch] post-exit script for ${input.gameId} failed:`, error);
+      });
+    }
   }
 
   const session: ActiveSession = {
@@ -148,6 +198,7 @@ export function registerLaunchedSession(input: RegisterSessionInput): ActiveSess
     lastSampleAt: 0,
     lastHeartbeatAt: 0,
     lastWorkingSetBytes: 0,
+    generation: nextSessionGeneration(),
   };
   activeSessions.set(session.gameId, session);
 
@@ -299,6 +350,7 @@ export async function finalizeSession(
 ): Promise<FinalizeResult | null> {
   const session = activeSessions.get(gameId);
   if (!session) return null;
+  const generation = session.generation;
   activeSessions.delete(gameId);
   const remainingGameName = remainingGameNameAfter(gameId);
 
@@ -310,25 +362,20 @@ export async function finalizeSession(
     }
   }
 
+  // Generation guard: a newer launch for the same game registered while the
+  // post-exit script ran. The row is still persisted below, but window
+  // signals (game-exited / game-failed, which restore the main window) are
+  // suppressed — they describe the OLD session, the window now belongs to
+  // the new one.
+  const current = activeSessions.get(gameId);
+  const staleGeneration = current !== undefined && current.generation !== generation;
+
   const finishedAt = Date.now();
-  const elapsed = elapsedSeconds(session);
+  const elapsed = finishSessionRowSync(session, finishedAt);
   const snapshot = session.metrics?.snapshot();
 
-  if (session.sessionRowId !== null) {
-    try {
-      finishSession(session.sessionRowId, {
-        endedAtMs: finishedAt,
-        elapsedSeconds: elapsed,
-        avgFps: snapshot?.avgFps ?? null,
-        avgCpu: snapshot?.avgCpuUsage ?? null,
-        avgGpu: snapshot?.avgGpuUsage ?? null,
-        avgRam: snapshot?.avgRamUsage ?? null,
-        metricsJson: snapshot ? JSON.stringify(snapshot) : null,
-      });
-      setLastPlayed(gameId, finishedAt);
-    } catch (error) {
-      console.error(`[launch] could not record session for ${gameId}:`, error);
-    }
+  if (staleGeneration) {
+    return { session, remainingGameName };
   }
 
   const payload: GameExitPayload = {

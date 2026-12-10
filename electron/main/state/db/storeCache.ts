@@ -172,30 +172,67 @@ export interface StoreCacheReplacement {
   detailCache?: Record<string, { data?: unknown; fetchedAt?: number }>;
 }
 
-/** Full codec save: replace both caches in one transaction. */
+/**
+ * Full codec save: replace both caches in one transaction — diff-based, so
+ * unchanged pages/slugs are not rewritten.
+ */
 export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
   const db = openDb("store_cache");
   withTransaction(db, () => {
-    prepare("store_cache", "DELETE FROM store_cache").run();
-    prepare("store_cache", "DELETE FROM store_detail").run();
+    type ExistingRow = { [key: string]: unknown };
+    const sync = (
+      table: "store_cache" | "store_detail",
+      keyColumn: string,
+      entries: Array<[string, StoreCacheEntryWrite]>,
+      upsertSqlText: string,
+      deleteSqlText: string,
+    ): void => {
+      const existing = new Map<string, string>();
+      const rows = prepare(
+        "store_cache",
+        `SELECT ${keyColumn}, payload_json, fetched_at FROM ${table}`,
+      ).all() as ExistingRow[];
+      for (const row of rows) {
+        const key = typeof row[keyColumn] === "string" ? (row[keyColumn] as string) : "";
+        if (!key) continue;
+        existing.set(key, JSON.stringify([row.payload_json ?? null, row.fetched_at ?? null]));
+      }
+      const upsert = prepare("store_cache", upsertSqlText);
+      const remove = prepare("store_cache", deleteSqlText);
+      const seen = new Set<string>();
+      for (const [key, entry] of entries) {
+        if (!entry || entry.data === undefined) continue;
+        seen.add(key);
+        const params: unknown[] =
+          table === "store_cache"
+            ? [key, payload(entry.data), fetchedAt(entry.fetchedAt)]
+            : [key, payload(entry.data), fetchedAt(entry.fetchedAt)];
+        const signature = JSON.stringify([params[1], params[2]]);
+        if (existing.get(key) !== signature) upsert.run(...params);
+      }
+      for (const key of existing.keys()) {
+        if (!seen.has(key)) remove.run(key);
+      }
+    };
 
-    const categoryInsert = prepare(
+    sync(
       "store_cache",
-      "INSERT INTO store_cache(category, page, payload_json, fetched_at) VALUES (?, 0, ?, ?)",
+      "category",
+      Object.entries(doc.categories ?? {}),
+      `INSERT INTO store_cache(category, page, payload_json, fetched_at) VALUES (?, 0, ?, ?)
+       ON CONFLICT(category, page) DO UPDATE SET
+         payload_json = excluded.payload_json, fetched_at = excluded.fetched_at`,
+      "DELETE FROM store_cache WHERE category = ? AND page = 0",
     );
-    for (const [key, entry] of Object.entries(doc.categories ?? {})) {
-      if (!entry || entry.data === undefined) continue;
-      categoryInsert.run(key, payload(entry.data), fetchedAt(entry.fetchedAt));
-    }
-
-    const detailInsert = prepare(
-      "store_cache",
-      "INSERT INTO store_detail(slug, payload_json, fetched_at) VALUES (?, ?, ?)",
+    sync(
+      "store_detail",
+      "slug",
+      Object.entries(doc.detailCache ?? {}),
+      `INSERT INTO store_detail(slug, payload_json, fetched_at) VALUES (?, ?, ?)
+       ON CONFLICT(slug) DO UPDATE SET
+         payload_json = excluded.payload_json, fetched_at = excluded.fetched_at`,
+      "DELETE FROM store_detail WHERE slug = ?",
     );
-    for (const [slug, entry] of Object.entries(doc.detailCache ?? {})) {
-      if (!entry || entry.data === undefined) continue;
-      detailInsert.run(slug, payload(entry.data), fetchedAt(entry.fetchedAt));
-    }
   });
 }
 

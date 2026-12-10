@@ -39,7 +39,10 @@ import {
   forgetFileRevision,
 } from "./progressPayload";
 import {
+  addPendingPartDeletes,
+  prunePendingPartDeletes,
   readDebridKey,
+  readPendingPartDeletes,
   readQueue,
   readState,
   updateState,
@@ -363,12 +366,14 @@ export class DownloadManager {
     );
 
     app.once("before-quit", () => {
+      // Synchronous in-memory disposal only. Torrent destruction is owned by
+      // the shutdown coordinator's bounded step (`shutdownForQuit`), which
+      // awaits it instead of this fire-and-forget destroy.
       this.disposed = true;
       if (this.timer) clearTimeout(this.timer);
       stopGameStarted();
       stopGameExited();
       this.persistNow();
-      void this.torrent.destroy();
     });
 
     setTimeout(() => {
@@ -485,6 +490,11 @@ export class DownloadManager {
   private async bootstrap(): Promise<void> {
     if (this.bootstrapped || this.disposed) return;
     this.bootstrapped = true;
+    try {
+      this.retryPendingPartDeletes();
+    } catch (error) {
+      console.warn("[downloads] pending .part delete retry failed:", error);
+    }
     this.applySpeedLimits();
     for (const record of [...this.records.values()]) {
       const kind = record.status.kind;
@@ -966,6 +976,61 @@ export class DownloadManager {
   }
 
   /**
+   * Wait up to 5 s for a worker run to unwind; returns whether it settled.
+   * When it does not, callers journal the `.part` paths for boot-time retry
+   * instead of proceeding blindly against a still-flushing write stream.
+   */
+  private async awaitWorkerSettled(run: Promise<void> | undefined): Promise<boolean> {
+    if (!run) return true;
+    let settled = false;
+    await Promise.race([
+      run
+        .catch(() => undefined)
+        .then(() => {
+          settled = true;
+        }),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ]);
+    return settled;
+  }
+
+  /** Files (final + `.part` siblings) a removed record may have on disk. */
+  private deletablePaths(record: DownloadRecord): string[] {
+    if (record.kind === "direct") {
+      return [record.savePath, `${record.savePath}.part`];
+    }
+    const root = path.resolve(record.savePath);
+    const paths: string[] = [];
+    for (const file of record.files) {
+      const target = path.resolve(root, sanitizeRelPath(file.name));
+      if (target.startsWith(root + path.sep)) {
+        paths.push(target, `${target}.part`);
+      }
+    }
+    return paths;
+  }
+
+  /** Retry journaled `.part` deletions from a previous remove/URL switch. */
+  private retryPendingPartDeletes(): void {
+    const pending = readPendingPartDeletes();
+    if (pending.length === 0) return;
+    const remaining: string[] = [];
+    for (const target of pending) {
+      try {
+        fs.rmSync(target, { force: true });
+        if (fs.existsSync(target)) remaining.push(target);
+      } catch {
+        remaining.push(target);
+      }
+    }
+    if (remaining.length === 0) {
+      prunePendingPartDeletes(pending);
+    } else if (remaining.length !== pending.length) {
+      prunePendingPartDeletes(pending.filter((entry) => !remaining.includes(entry)));
+    }
+  }
+
+  /**
    * Retry a transiently failing operation (network blip, 429/5xx, expired
    * debrid link) up to RETRY_DELAYS_MS.length times with abortable backoff.
    * Permanent failures and aborts propagate immediately.
@@ -1250,14 +1315,26 @@ export class DownloadManager {
       record.status = { kind: "downloading" };
       this.markDirty();
       this.emitProgress();
-      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      // Abortable sleep tied to this worker's generation: pause/remove/quit
+      // wakes the poll immediately instead of after the full interval.
+      try {
+        await abortableSleep(3_000, signal);
+      } catch {
+        return;
+      }
+      if (!this.isCurrent(record.id, generation)) return;
       try {
         status = await provider.getStatus(credentials.apikey, transferId);
         failures = 0;
       } catch (error) {
         failures += 1;
         if (failures >= 5) throw error;
-        await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 10_000 * failures)));
+        try {
+          await abortableSleep(Math.min(60_000, 10_000 * failures), signal);
+        } catch {
+          return;
+        }
+        if (!this.isCurrent(record.id, generation)) return;
       }
     }
 
@@ -2107,11 +2184,15 @@ export class DownloadManager {
     // unlinking under a still-flushing write stream fails on Windows and
     // the `.part` resurrects as a stale partial for the next download.
     const run = this.workerRuns.get(record.id);
-    if (run) {
-      await Promise.race([
-        run.catch(() => undefined),
-        new Promise((resolve) => setTimeout(resolve, 5_000)),
-      ]);
+    const settled = await this.awaitWorkerSettled(run);
+    if (!settled && deleteFiles) {
+      // The worker is still flushing its write stream: journal the `.part`
+      // paths so the next boot retries the delete instead of losing them.
+      try {
+        addPendingPartDeletes(this.deletablePaths(record));
+      } catch (error) {
+        console.warn("[downloads] could not journal pending .part deletes:", error);
+      }
     }
     if (record.kind === "torrent") await this.torrent.stop(record.id);
     this.debridParams.delete(record.id);
@@ -2148,6 +2229,23 @@ export class DownloadManager {
     if (deleteFiles) {
       try {
         this.deleteFiles(record);
+        if (settled) {
+          // Worker fully unwound before the delete: any journaled retry
+          // for these paths is now fulfilled.
+          try {
+            prunePendingPartDeletes(this.deletablePaths(record));
+          } catch {
+            /* best effort */
+          }
+        } else {
+          // Still-unwinding worker may resurrect the `.part` after this
+          // pass; re-journal so boot retries (deduped in state).
+          try {
+            addPendingPartDeletes(this.deletablePaths(record));
+          } catch {
+            /* best effort */
+          }
+        }
       } catch (error) {
         console.warn(`[downloads] failed to delete files for ${record.id}:`, error);
       }
@@ -2194,6 +2292,7 @@ export class DownloadManager {
     if (changed) {
       record.sourceUri = newUrl;
     }
+    let workerSettled = true;
     if (record.status.kind === "downloading") {
       this.abortWorker(record.id);
       record.status = { kind: "paused" };
@@ -2202,18 +2301,28 @@ export class DownloadManager {
       // the rm races the open write stream (and loses silently on Windows,
       // leaving stale bytes for the new URL to resume from).
       const run = this.workerRuns.get(record.id);
-      if (run) {
-        await Promise.race([
-          run.catch(() => undefined),
-          new Promise((resolve) => setTimeout(resolve, 5_000)),
-        ]);
+      workerSettled = await this.awaitWorkerSettled(run);
+      if (!workerSettled) {
+        // Still flushing: journal the stale `.part` for boot-time retry.
+        try {
+          addPendingPartDeletes([`${record.savePath}.part`]);
+        } catch {
+          /* best effort */
+        }
       }
     }
     if (changed) {
       try {
         fs.rmSync(`${record.savePath}.part`, { force: true });
+        if (workerSettled) {
+          try {
+            prunePendingPartDeletes([`${record.savePath}.part`]);
+          } catch {
+            /* best effort */
+          }
+        }
       } catch {
-        /* best effort */
+        /* best effort — boot retry covers journaled paths */
       }
     }
     this.markDirty();
@@ -2709,6 +2818,33 @@ export class DownloadManager {
     await this.torrent.probe();
   }
 
+  /**
+   * Shutdown-coordinator step: abort live workers, persist the queue, then
+   * destroy the torrent engine. The coordinator bounds this with its
+   * per-step timeout (≤3 s); destroy itself is idempotent.
+   */
+  async shutdownForQuit(): Promise<void> {
+    this.disposed = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    for (const worker of this.workers.values()) {
+      try {
+        worker.controller.abort();
+      } catch {
+        /* already aborted */
+      }
+    }
+    this.workers.clear();
+    try {
+      this.persistNow();
+    } catch {
+      /* persistNow logs internally */
+    }
+    await this.torrent.destroy();
+  }
+
   /** Snapshot used by the settings page / diagnostics. */
   diagnostics(): { active: number; total: number; torrentEngine: boolean } {
     let active = 0;
@@ -2726,6 +2862,11 @@ let managerInstance: DownloadManager | null = null;
 
 export function getDownloadManager(): DownloadManager {
   if (!managerInstance) managerInstance = new DownloadManager();
+  return managerInstance;
+}
+
+/** Existing instance without creating one (diagnostics peek). */
+export function peekDownloadManager(): DownloadManager | null {
   return managerInstance;
 }
 

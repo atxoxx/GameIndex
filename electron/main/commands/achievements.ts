@@ -19,6 +19,7 @@
 import { emit, registerCommands, type CommandArgs, type CommandHandler } from "../ipc";
 import { setAppSetting } from "../state/appSettings";
 import { getGame } from "../state/libraryStore";
+import { requireBool } from "../lib/args";
 import type { Achievement, ManualUnlock } from "../../../src/types/game";
 import { fetchEpicAchievements, fetchGogAchievements } from "../features/achievements/batch";
 import { syncLocalAchievementsForGame } from "../features/achievements/local";
@@ -242,7 +243,7 @@ export const achievementCommands: Record<string, CommandHandler> = {
   },
 
   set_local_achievements_enabled: (args) => {
-    const enabled = Boolean(args.enabled);
+    const enabled = requireBool(args.enabled);
     setLocalAchievementsEnabled(enabled);
     // Keep the legacy app-settings flag in step with the new document.
     setAppSetting("local_achievements", enabled);
@@ -275,7 +276,7 @@ export const achievementCommands: Record<string, CommandHandler> = {
       }));
     }
     if (Object.prototype.hasOwnProperty.call(args, "enabled")) {
-      patch.enabled = Boolean(args.enabled);
+      patch.enabled = requireBool(args.enabled);
     }
     saveRetroSettings(patch);
     return null;

@@ -55,9 +55,13 @@ export function ensureStorage(domain: DbDomain): void {
 }
 
 export {
+  checkpointAllDbs,
   closeAllDatabases,
   DatabaseOpenError,
   databasePath,
+  getDatabaseRecoveries,
+  getDbHealth,
+  listQuarantinedDatabaseFiles,
   hasTable,
   kvDelete,
   kvGet,
@@ -70,7 +74,7 @@ export {
   tableColumns,
   withTransaction,
 } from "./sqlite";
-export type { SqlRow, SqliteDatabase, SqliteStatement } from "./sqlite";
+export type { DatabaseRecovery, DbHealth, SqlRow, SqliteDatabase, SqliteStatement } from "./sqlite";
 
 export {
   deleteAchievementCachePayload,

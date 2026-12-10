@@ -177,7 +177,7 @@ export async function launchWithMo2(input: Mo2LaunchInput): Promise<string> {
   let pid = 0;
   if (runAsAdmin) {
     if (process.platform !== "win32") {
-      throw new Error("Running as administrator is only supported on Windows");
+      throw new Error("[UNSUPPORTED] Running as administrator is only supported on Windows");
     }
     emitProgress(input.gameId, "elevating");
     pid = await launchElevated(moExe, moDir, launchArgs);
@@ -187,6 +187,9 @@ export async function launchWithMo2(input: Mo2LaunchInput): Promise<string> {
       detached: true,
       stdio: "ignore",
       windowsHide: false,
+    });
+    child.on("error", (error) => {
+      console.error("[mo2] ModOrganizer spawn failed:", error);
     });
     child.unref();
     pid = child.pid ?? 0;

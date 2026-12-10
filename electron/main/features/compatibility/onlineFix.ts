@@ -148,6 +148,9 @@ export async function ensureSteamRunning(timeoutMs = 30_000): Promise<void> {
   if (steamClientRunning()) return;
   try {
     const child = spawn("steam", [], { detached: true, stdio: "ignore" });
+    child.on("error", (error) => {
+      console.error("[compatibility] steam spawn failed:", error);
+    });
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", () => resolve());
       child.once("error", reject);

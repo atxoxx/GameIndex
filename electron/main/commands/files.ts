@@ -140,7 +140,9 @@ const MAX_MEASURED_LEFTOVERS = 60;
 function normalizePathForCompare(value: string): string {
   let out = value.replace(/\\/g, "/");
   while (out.length > 1 && out.endsWith("/")) out = out.slice(0, -1);
-  return out.toLowerCase();
+  // Case folds only on win32 (case-insensitive filesystem); POSIX compares
+  // case-sensitively.
+  return process.platform === "win32" ? out.toLowerCase() : out;
 }
 
 function isClaimed(candidate: string, known: string[]): boolean {

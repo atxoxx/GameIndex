@@ -16,6 +16,7 @@ import { registerCommands, registerTypedCommand, type CommandHandler } from "../
 import {
   readCoercedString as asString,
   readFiniteNumber as asNumber,
+  requireBool,
 } from "../lib/args";
 import type { OverlaySettings } from "../surfaces/overlaySettings";
 import {
@@ -60,14 +61,14 @@ export const overlayCommands: Record<string, CommandHandler> = {
     return null;
   },
   overlay_set_interactive: (args) => {
-    setOverlayInteractive(Boolean(args.interactive));
+    setOverlayInteractive(requireBool(args.interactive, "interactive"));
     return null;
   },
   overlay_set_opacity: (args) => setOverlayOpacity(asNumber(args.opacity)),
 
   // ── Presentation / geometry ─────────────────────────────────────
   overlay_set_collapsed: (args) => {
-    setOverlayCollapsed(Boolean(args.collapsed));
+    setOverlayCollapsed(requireBool(args.collapsed, "collapsed"));
     return null;
   },
   overlay_set_corner: (args) => setOverlayCorner(asString(args.corner)),
@@ -115,7 +116,7 @@ export const overlayCommands: Record<string, CommandHandler> = {
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
   },
   overlay_set_window_effect: (args) => {
-    setOverlayWindowEffect(Boolean(args.enabled), args.color);
+    setOverlayWindowEffect(requireBool(args.enabled), args.color);
     return null;
   },
 
@@ -185,7 +186,8 @@ export function registerOverlayCommands(): void {
     (args) => {
       // The renderer always passes `collapsed`; a missing flag keeps the ticker.
       // Explicit show: force semantics bypass the settings.enabled gate.
-      const collapsed = args.collapsed === undefined ? true : Boolean(args.collapsed);
+      const collapsed =
+        args.collapsed === undefined ? true : requireBool(args.collapsed, "collapsed");
       presentOverlay(collapsed, { force: true });
       return null;
     },

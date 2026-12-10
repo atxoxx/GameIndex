@@ -26,9 +26,53 @@ export function chromeUserAgent(platform: string, major: string | number): strin
   return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
+/** Platform/arch token for the UA, from the real runtime (not hardcoded). */
+function platformToken(): string {
+  switch (process.platform) {
+    case "win32":
+      return process.arch === "arm64" ? "Windows NT 10.0; ARM64" : "Windows NT 10.0; Win64; x64";
+    case "darwin":
+      return "Macintosh; Intel Mac OS X 10_15_7";
+    case "linux":
+      return process.arch === "arm64" ? "X11; Linux aarch64" : "X11; Linux x86_64";
+    default:
+      return `${process.platform} ${process.arch}`;
+  }
+}
+
 /** The single User-Agent used by every HTTP caller and scraped BrowserWindow. */
 export const DEFAULT_USER_AGENT =
-  `${chromeUserAgent("Windows NT 10.0; Win64; x64", "126")} GameIndex/2.4`;
+  `${chromeUserAgent(platformToken(), "126")} GameIndex/2.4`;
+
+/** URL with query/fragment stripped — safe to embed in error messages. */
+export function urlForError(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return String(url).split(/[?#]/)[0];
+  }
+}
+
+const SENSITIVE_REDIRECT_HEADER =
+  /^(authorization|cookie|proxy-authorization)$|token|secret|api[-_]?key|password/i;
+
+function stripSensitiveHeadersCrossHost(headers: Record<string, string>, from: string, to: string): void {
+  let fromOrigin = from;
+  let toOrigin = to;
+  try {
+    fromOrigin = new URL(from).origin;
+    toOrigin = new URL(to).origin;
+  } catch {
+    /* unparsable: treat as cross-host and strip below */
+  }
+  if (fromOrigin === toOrigin) return;
+  for (const name of Object.keys(headers)) {
+    if (SENSITIVE_REDIRECT_HEADER.test(name)) delete headers[name];
+  }
+}
 
 export interface Cookie {
   name: string;
@@ -149,6 +193,14 @@ export interface HttpOptions {
    * `fetch()` directly, so they still get the shared UA, cookies and timeout.
    */
   raw?: boolean;
+  /**
+   * Plugin egress hook: when `redirect: "manual"` is set together with this
+   * validator, every hop (including the first) is validated before fetch and
+   * sensitive headers are stripped on cross-host redirects. Max hops are
+   * bounded by `maxRedirects` (default 5).
+   */
+  validateRedirectUrl?: (url: string) => Promise<void>;
+  maxRedirects?: number;
 }
 
 const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
@@ -210,14 +262,66 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
       signal?.removeEventListener("abort", onAbort);
     };
 
+    // Manual-redirect transport (plugin egress): validate every hop with the
+    // caller's policy, follow at most `maxRedirects`, and strip sensitive
+    // headers when a redirect crosses hosts.
+    const fetchManual = async (): Promise<Response> => {
+      const validate = options.validateRedirectUrl;
+      const maxRedirects = Math.max(0, options.maxRedirects ?? 5);
+      let currentUrl = url;
+      let currentMethod = method;
+      let currentBody = body as BodyInit | undefined;
+      const currentHeaders: Record<string, string> = { ...requestHeaders };
+      for (let hop = 0; ; hop += 1) {
+        if (validate) await validate(currentUrl);
+        const hopResponse = await doFetch(currentUrl, {
+          method: currentMethod,
+          headers: currentHeaders,
+          body: currentMethod === "GET" || currentMethod === "HEAD" ? undefined : currentBody,
+          redirect: "manual",
+          signal: controller.signal,
+        });
+        const status = hopResponse.status;
+        const location = hopResponse.headers.get("location");
+        const isRedirect = status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+        if (!isRedirect || !location) return hopResponse;
+        if (hop >= maxRedirects) {
+          await hopResponse.body?.cancel().catch(() => undefined);
+          throw new Error(
+            `Network error (${urlForError(currentUrl)}: too many redirects)`,
+          );
+        }
+        let nextUrl: string;
+        try {
+          nextUrl = new URL(location, currentUrl).toString();
+        } catch {
+          await hopResponse.body?.cancel().catch(() => undefined);
+          throw new Error(`Network error (${urlForError(currentUrl)}: invalid redirect)`);
+        }
+        await hopResponse.body?.cancel().catch(() => undefined);
+        stripSensitiveHeadersCrossHost(currentHeaders, currentUrl, nextUrl);
+        if (status === 303 || ((status === 301 || status === 302) && currentMethod === "POST")) {
+          currentMethod = "GET";
+          currentBody = undefined;
+          for (const name of Object.keys(currentHeaders)) {
+            if (name.toLowerCase() === "content-length") delete currentHeaders[name];
+          }
+        }
+        currentUrl = nextUrl;
+      }
+    };
+
     try {
-      const response = await doFetch(url, {
-        method,
-        headers: requestHeaders,
-        body: body as BodyInit | undefined,
-        redirect,
-        signal: controller.signal,
-      });
+      const response =
+        redirect === "manual" && options.validateRedirectUrl
+          ? await fetchManual()
+          : await doFetch(url, {
+              method,
+              headers: requestHeaders,
+              body: body as BodyInit | undefined,
+              redirect,
+              signal: controller.signal,
+            });
       if (jar) jar.store(response, url);
 
       if (RETRY_STATUS.has(response.status) && attempt < retries) {
@@ -244,9 +348,12 @@ async function request(url: string, options: HttpOptions = {}): Promise<Response
         // `UND_ERR_CONNECT_TIMEOUT`, …) without echoing the URL: several
         // providers carry secrets in query strings.
         const cause = (error as { cause?: { code?: string; message?: string } }).cause;
-        const detail =
+        const scrubUrls = (text: string): string =>
+          text.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, (match) => urlForError(match));
+        const detail = scrubUrls(
           [cause?.code, cause?.message].filter(Boolean).join(": ") ||
-          (error instanceof Error ? error.message : "");
+            (error instanceof Error ? error.message : ""),
+        );
         const host = (() => {
           try {
             return new URL(url).host;
@@ -353,12 +460,12 @@ export async function httpJson<T>(url: string, options: HttpOptions = {}): Promi
   const response = await request(url, options);
   const text = await readTextCapped(response, options.maxBytes);
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${url}: ${text.slice(0, 300)}`);
+    throw new Error(`HTTP ${response.status} for ${urlForError(url)}: ${text.slice(0, 300)}`);
   }
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new Error(`Invalid JSON from ${url}: ${text.slice(0, 200)}`);
+    throw new Error(`Invalid JSON from ${urlForError(url)}: ${text.slice(0, 200)}`);
   }
 }
 
@@ -404,7 +511,8 @@ async function readBufferCappedInner(response: Response, maxBytes?: number): Pro
 export async function httpBuffer(url: string, options: HttpOptions = {}): Promise<Buffer> {
   const response = await request(url, options);
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${url}`);
+    finishBody(response);
+    throw new Error(`HTTP ${response.status} for ${urlForError(url)}`);
   }
   return readBufferCapped(response, options.maxBytes);
 }
@@ -427,7 +535,8 @@ export async function downloadToFile(
 ): Promise<DownloadResult> {
   const response = await request(url, options);
   if (!response.ok || !response.body) {
-    throw new Error(`HTTP ${response.status} for ${url}`);
+    finishBody(response);
+    throw new Error(`HTTP ${response.status} for ${urlForError(url)}`);
   }
 
   const totalHeader = response.headers.get("content-length");
@@ -446,7 +555,19 @@ export async function downloadToFile(
       bytes += value.byteLength;
       options.onProgress?.(bytes, Number.isFinite(total) ? total : null);
       if (!out.write(Buffer.from(value))) {
-        await new Promise<void>((resolve) => out.once("drain", () => resolve()));
+        // Resolve on drain OR error/close: a write stream that errors while
+        // backpressured never emits "drain" again and would hang the loop.
+        await new Promise<void>((resolve) => {
+          const done = (): void => {
+            out.off("drain", done);
+            out.off("error", done);
+            out.off("close", done);
+            resolve();
+          };
+          out.once("drain", done);
+          out.once("error", done);
+          out.once("close", done);
+        });
       }
     }
   } catch (error) {

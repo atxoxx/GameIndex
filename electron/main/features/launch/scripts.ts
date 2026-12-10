@@ -71,7 +71,7 @@ export async function runScriptBlocking(script: string, admin: boolean): Promise
   }
 
   if (admin) {
-    throw new Error("Running a script as administrator is only supported on Windows");
+    throw new Error("[UNSUPPORTED] Running a script as administrator is only supported on Windows");
   }
 
   if (!fs.existsSync(script)) {

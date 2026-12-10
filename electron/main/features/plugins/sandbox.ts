@@ -37,10 +37,14 @@ import type {
   VmCallResult,
 } from "quickjs-emscripten";
 
+import dns from "node:dns/promises";
+import net from "node:net";
+
 import { normalizeManifest, type PluginManifest } from "./manifest";
 import type { PluginRawResult } from "./types";
 import { parseFeed } from "./xml";
 import { cheerioSync, loadQuickJs } from "../../lib/lazyDeps";
+import { redactErrorText, stripUrlQuery } from "../diagnostics/crashLog";
 
 export const DEFAULT_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_TIMEOUT_MS = 20_000;
@@ -92,6 +96,12 @@ export interface HttpRequestOptions {
   signal?: AbortSignal;
   /** Refuse bodies bigger than this without buffering them. */
   maxBytes?: number;
+  redirect?: RequestRedirect;
+  /**
+   * Re-validate every redirect hop (scheme + allowlist + IP floor) before
+   * the transport follows it. Set by the sandbox for plugin traffic.
+   */
+  validateRedirectUrl?: (url: string) => Promise<void>;
 }
 
 export interface HttpResponseText {
@@ -156,7 +166,11 @@ function sleep(ms: number): Promise<void> {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactErrorText(error instanceof Error ? error.message : String(error));
+}
+
+function safeUrl(url: string): string {
+  return stripUrlQuery(url);
 }
 
 function clip(value: string, max: number): string {
@@ -188,7 +202,157 @@ function isHostAllowed(host: string, allowedHosts: readonly string[]): boolean {
   });
 }
 
+// ── Hard IP floor (SSRF guard, independent of allowedHosts) ──────────────────
+// A plugin manifest can declare any allowedHosts — including none — so the
+// egress floor must hold regardless: loopback, RFC1918, link-local (incl. the
+// 169.254.169.254 cloud-metadata address), CGNAT, ULA, multicast and reserved
+// ranges are blocked for literal IPs and for hostnames resolving to them.
+
+function ipv4Parts(ip: string): number[] | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  const nums = parts.map((part) => Number(part));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return nums;
+}
+
+function isBlockedIpv4(ip: string): boolean {
+  const parts = ipv4Parts(ip);
+  if (!parts) return true;
+  const [a, b, c] = parts;
+  if (a === 0) return true; // 0.0.0.0/8 "this host"
+  if (a === 10) return true; // RFC1918
+  if (a === 127) return true; // loopback
+  if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+  if (a === 192 && b === 168) return true; // RFC1918
+  if (a === 169 && b === 254) return true; // link-local (169.254.169.254 metadata)
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 protocol assignments
+  if (a === 192 && b === 0 && c === 2) return true; // TEST-NET-1
+  if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking 198.18.0.0/15
+  if (a >= 224) return true; // multicast 224/4 + reserved 240/4 + broadcast
+  return false;
+}
+
+function expandIpv6(ip: string): number[] | null {
+  let value = ip.toLowerCase();
+  const zone = value.indexOf("%");
+  if (zone >= 0) value = value.slice(0, zone);
+  // Embedded IPv4 tail (::ffff:127.0.0.1) → two 16-bit groups.
+  const v4Tail = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(value);
+  let v4Groups: string[] = [];
+  if (v4Tail) {
+    const parts = ipv4Parts(v4Tail[1]);
+    if (!parts) return null;
+    v4Groups = [
+      ((parts[0] << 8) | parts[1]).toString(16),
+      ((parts[2] << 8) | parts[3]).toString(16),
+    ];
+    value = value.slice(0, value.length - v4Tail[1].length);
+    if (value.endsWith(":")) value = value.slice(0, -1);
+    else if (value.length === 0) value = "";
+  }
+  const halves = value.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":").filter(Boolean) : [];
+  const missing = 8 - left.length - right.length - v4Groups.length;
+  if (missing < 0) return null;
+  if (halves.length === 1 && missing !== 0) return null;
+  const groups = [...left, ...Array(Math.max(0, missing)).fill("0"), ...right, ...v4Groups];
+  if (groups.length !== 8) return null;
+  const nums = groups.map((group) => Number.parseInt(group, 16));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return null;
+  return nums;
+}
+
+function isBlockedIp(ipRaw: string): boolean {
+  const ip = ipRaw.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (net.isIPv4(ip)) return isBlockedIpv4(ip);
+  if (!net.isIPv6(ip)) return true; // not an IP at all: fail closed
+  const g = expandIpv6(ip);
+  if (!g) return true;
+  const embeddedV4 = (hi: number, lo: number): string =>
+    `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+  // ::ffff:a.b.c.d IPv4-mapped, and the deprecated ::a.b.c.d compatible form.
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
+    return isBlockedIpv4(embeddedV4(g[6], g[7]));
+  }
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    if (g[6] === 0 && g[7] === 0) return true; // :: unspecified
+    if (g[6] === 0 && g[7] === 1) return true; // ::1 loopback
+    return isBlockedIpv4(embeddedV4(g[6], g[7])); // IPv4-compatible
+  }
+  if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local (deprecated)
+  if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
+  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // 100::/64 discard
+  if (g[0] === 0x2001 && g[1] === 0x0000) {
+    // Teredo embeds an IPv4 in groups 3-4.
+    return isBlockedIpv4(embeddedV4(g[3], g[4]));
+  }
+  if (g[0] === 0x0064 && g[1] === 0xff9b) {
+    // NAT64 well-known prefix embeds the IPv4 in the low 32 bits.
+    return isBlockedIpv4(embeddedV4(g[6], g[7]));
+  }
+  if (g[0] === 0x2002) {
+    // 6to4 embeds the IPv4 in groups 1-2.
+    return isBlockedIpv4(embeddedV4(g[1], g[2]));
+  }
+  return false;
+}
+
+const dnsCache = new Map<string, { addresses: string[]; expiresAt: number }>();
+const DNS_CACHE_TTL_MS = 60_000;
+
+/**
+ * Resolve `host` and reject when any address is on the blocked floor.
+ * RESIDUAL (DNS-rebinding TOCTOU): the check runs here, but the transport
+ * (Electron `net.fetch`) resolves the name again when connecting, so an
+ * attacker-controlled resolver with a near-zero TTL could answer public on
+ * check and private on connect. Closing that fully needs a pinned-IP
+ * transport; the manual-redirect re-validation bounds the redirect variant.
+ */
+async function assertHostNotBlocked(host: string): Promise<void> {
+  const cached = dnsCache.get(host);
+  if (cached && cached.expiresAt > Date.now()) {
+    if (cached.addresses.some((address) => isBlockedIp(address))) {
+      throw new Error(`httpGet: blocked host ${host} (resolves to a non-public address)`);
+    }
+    return;
+  }
+  let addresses: Array<{ address: string }>;
+  try {
+    addresses = await dns.lookup(host, { all: true, verbatim: true });
+  } catch {
+    // The name did not resolve to any blocked address here; the transport
+    // (system resolver, like dns.lookup) will fail the same way in
+    // practice. Resolver-divergence is part of the TOCTOU residual noted
+    // above. (Failing closed here would break every plugin whose host is
+    // temporarily unresolvable — and mocked-transport tests entirely.)
+    return;
+  }
+  const list = addresses.map((entry) => entry.address).filter(Boolean);
+  dnsCache.set(host, { addresses: list, expiresAt: Date.now() + DNS_CACHE_TTL_MS });
+  if (dnsCache.size > 512) dnsCache.clear();
+  if (list.length > 0 && list.some((address) => isBlockedIp(address))) {
+    throw new Error(`httpGet: blocked host ${host} (resolves to a non-public address)`);
+  }
+}
+
+function pruneRateLimitSlots(): void {
+  const now = Date.now();
+  for (const [host, at] of rateLimitSlots) {
+    if (at <= now) rateLimitSlots.delete(host);
+  }
+}
+
 function reserveHostSlot(host: string, rateLimitMs: number): number {
+  pruneRateLimitSlots();
   if (!Number.isFinite(rateLimitMs) || rateLimitMs <= 0) return 0;
   const now = Date.now();
   const next = rateLimitSlots.get(host) ?? 0;
@@ -204,15 +368,15 @@ function describeThrown(context: QuickJSAsyncContext, thrown: QuickJSHandle): st
       try {
         if (context.typeof(messageHandle) === "string") {
           const message = context.getString(messageHandle);
-          if (message) return message;
+          if (message) return redactErrorText(message);
         }
       } finally {
         messageHandle.dispose();
       }
     }
     const dumped = context.dump(thrown);
-    if (typeof dumped === "string" && dumped.trim()) return dumped;
-    return JSON.stringify(dumped) ?? String(dumped);
+    if (typeof dumped === "string" && dumped.trim()) return redactErrorText(dumped);
+    return redactErrorText(JSON.stringify(dumped) ?? String(dumped));
   } catch {
     return "unknown plugin error";
   }
@@ -381,18 +545,38 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
     }
   };
 
-  const checkEgress = (url: string): void => {
+  const checkEgress = async (url: string): Promise<void> => {
     if (!network.allowNetwork) {
       throw new Error("httpGet is not available during import validation");
     }
     if (!/^https?:\/\//i.test(url)) {
-      throw new Error(`httpGet: blocked non-http(s) URL: ${url}`);
+      throw new Error(`httpGet: blocked non-http(s) URL: ${safeUrl(url)}`);
     }
-    const host = hostOf(url);
-    if (!host) throw new Error(`httpGet: invalid URL: ${url}`);
+    let host = hostOf(url);
+    if (!host) throw new Error(`httpGet: invalid URL: ${safeUrl(url)}`);
+    host = host.replace(/\.$/, "").toLowerCase();
+    // "localhost" names are loopback by definition — blocked even though
+    // they are not literal IPs and may not appear in DNS results.
+    if (host === "localhost" || host.endsWith(".localhost")) {
+      throw new Error(`httpGet: blocked host ${host} (localhost)`);
+    }
+    // Hard IP floor first (literal IPs need no DNS), then the manifest
+    // allowlist, then DNS resolution for names.
+    if (net.isIP(host)) {
+      if (isBlockedIp(host)) {
+        throw new Error(`httpGet: blocked host ${host} (non-public address)`);
+      }
+    } else {
+      await assertHostNotBlocked(host);
+    }
     if (allowedHosts.length > 0 && !isHostAllowed(host, allowedHosts)) {
       throw new Error(`host ${host} is not in the plugin's allowedHosts`);
     }
+  };
+
+  /** Re-run the full egress policy for one redirect hop. */
+  const validateRedirectHop = async (nextUrl: string): Promise<void> => {
+    await checkEgress(nextUrl);
   };
 
   /**
@@ -403,7 +587,7 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string; referer?: string },
   ): Promise<{ method: string; headers: Record<string, string>; body?: string }> => {
-    checkEgress(url);
+    await checkEgress(url);
     if (!options.httpText) {
       throw new Error("httpGet: no HTTP transport is configured");
     }
@@ -508,6 +692,8 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
           timeoutMs,
           signal: controller.signal,
           maxBytes: limits.maxResponseBytes,
+          redirect: "manual",
+          validateRedirectUrl: validateRedirectHop,
         });
       } catch (error) {
         if (controller.signal.aborted) throw new Error("httpGet: search cancelled");
@@ -518,7 +704,7 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
       if (response.ok) {
         if (response.text.length > limits.maxResponseBytes) {
           throw new Error(
-            `httpGet: ${url} response too large (${response.text.length} > ${limits.maxResponseBytes} bytes)`,
+            `httpGet: ${safeUrl(url)} response too large (${response.text.length} > ${limits.maxResponseBytes} bytes)`,
           );
         }
         return response;
@@ -528,12 +714,12 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
         continue;
       }
       // 4xx and other deterministic failures never retry.
-      throw new Error(`httpGet: ${url} -> HTTP ${response.status}`);
+      throw new Error(`httpGet: ${safeUrl(url)} -> HTTP ${response.status}`);
     }
     throw new Error(
-      `httpGet: ${url} failed${
+      `httpGet: ${safeUrl(url)} failed${
         attempts > 0 ? ` after ${attempts} attempt${attempts === 1 ? "" : "s"}` : ""
-      }: ${lastError || "search budget exhausted"}`,
+      }: ${redactErrorText(lastError || "search budget exhausted")}`,
     );
   };
 
@@ -669,7 +855,7 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
     guardAsync("httpGetBytes", async (...args: QuickJSHandle[]): Promise<QuickJSHandle> => {
       const url = readStringArg(context, args[0], "httpGetBytes(url)");
       const referer = optionalStringArg(context, args[1]);
-      checkEgress(url);
+      await checkEgress(url);
       if (!options.fetchBytes) throw new Error("httpGetBytes: no binary transport is configured");
       const host = hostOf(url) ?? "";
       const wait = reserveHostSlot(host, network.rateLimitMs ?? 0);
@@ -689,6 +875,8 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
         timeoutMs: Math.min(HTTP_TIMEOUT_MS, budget),
         signal: controller.signal,
         maxBytes: limits.maxResponseBytes,
+        redirect: "manual",
+        validateRedirectUrl: validateRedirectHop,
       });
       return context.newString(base64);
     }),
@@ -709,7 +897,7 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
       }
       // A magnet needs no network, so it bypasses egress/rate limiting.
       if (!/^magnet:/i.test(url)) {
-        checkEgress(url);
+        await checkEgress(url);
         const host = hostOf(url) ?? "";
         const wait = reserveHostSlot(host, network.rateLimitMs ?? 0);
         if (wait > 0) await sleep(wait);
@@ -733,6 +921,8 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
         headers,
         timeoutMs: Math.min(HTTP_TIMEOUT_MS, Math.max(HTTP_MIN_REQUEST_MS, budget)),
         signal: controller.signal,
+        redirect: "manual",
+        validateRedirectUrl: validateRedirectHop,
       });
       return context.newString(json ?? "null");
     }),
@@ -782,7 +972,7 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
           return "<unserializable>";
         }
       });
-      logger(`[plugin:${pluginId}] ${clip(parts.join(" "), MAX_CONSOLE_LINE)}`);
+      logger(`[plugin:${pluginId}] ${clip(redactErrorText(parts.join(" ")), MAX_CONSOLE_LINE)}`);
     });
     context.setProp(consoleObject, level, sink);
     sink.dispose();

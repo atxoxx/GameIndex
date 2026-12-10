@@ -14,6 +14,8 @@ const MIN_RUN_SPACING_MS = 24 * 60 * 60 * 1000;
 
 let started = false;
 let running = false;
+let bootTimer: NodeJS.Timeout | null = null;
+let intervalTimer: NodeJS.Timeout | null = null;
 
 export function cleanupDue(now: number, lastRunAt: number | undefined): boolean {
   return !lastRunAt || now - lastRunAt >= MIN_RUN_SPACING_MS;
@@ -46,16 +48,29 @@ export function startCleanupScheduler(): void {
   if (started) return;
   started = true;
   try {
-    const boot = setTimeout(() => {
+    bootTimer = setTimeout(() => {
       void runIfDue();
     }, BOOT_DELAY_MS);
-    (boot as unknown as { unref?: () => void }).unref?.();
+    (bootTimer as unknown as { unref?: () => void }).unref?.();
 
-    const interval = setInterval(() => {
+    intervalTimer = setInterval(() => {
       void runIfDue();
     }, CHECK_INTERVAL_MS);
-    (interval as unknown as { unref?: () => void }).unref?.();
+    (intervalTimer as unknown as { unref?: () => void }).unref?.();
   } catch (error) {
     console.warn("[cleanup] could not start the housekeeping timer:", error);
   }
+}
+
+/** Stop the housekeeping timers (shutdown coordinator). Idempotent. */
+export function stopCleanupScheduler(): void {
+  if (bootTimer) {
+    clearTimeout(bootTimer);
+    bootTimer = null;
+  }
+  if (intervalTimer) {
+    clearInterval(intervalTimer);
+    intervalTimer = null;
+  }
+  started = false;
 }

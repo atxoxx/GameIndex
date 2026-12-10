@@ -25,9 +25,16 @@ export function runCommand(
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     let settled = false;
+    let hardTimer: NodeJS.Timeout | null = null;
     const finish = (result: CommandResult): void => {
       if (settled) return;
       settled = true;
+      // Clear the hard-timeout timer on settle so a completed command never
+      // leaves a stray kill timer behind.
+      if (hardTimer) {
+        clearTimeout(hardTimer);
+        hardTimer = null;
+      }
       resolve(result);
     };
 
@@ -71,15 +78,23 @@ export function runCommand(
 
     // `execFile`'s timeout kills the process, but the callback can lag on a
     // wedged child; resolve independently so a scan can never hang.
-    const timer = setTimeout(() => {
+    hardTimer = setTimeout(() => {
       try {
-        child.kill();
+        child.kill("SIGTERM");
       } catch {
         /* already gone */
       }
+      const killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* already gone */
+        }
+      }, 2_000);
+      killTimer.unref?.();
       finish({ code: -1, stdout: "", stderr: "timeout", timedOut: true });
     }, timeoutMs + 500);
-    timer.unref?.();
+    hardTimer.unref?.();
   });
 }
 

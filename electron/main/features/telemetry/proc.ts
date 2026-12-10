@@ -31,24 +31,31 @@ export interface CaptureResult {
   stderr: string;
   timedOut: boolean;
   spawnError: string | null;
+  /** True when stdout/stderr was truncated at the accumulation cap. */
+  truncated?: boolean;
 }
 
 /**
- * Run a command, collect stdout/stderr and hard-kill it after `timeoutMs`.
- * Never throws: a missing binary or a timeout comes back as a result.
+ * Run a command, collect stdout/stderr and terminate it after `timeoutMs`.
+ * Timeout escalates SIGTERM → (2 s) → SIGKILL. Stdout accumulation is capped
+ * (default 1 MiB; output past the cap is dropped and flagged, but still
+ * drained so the child never blocks on a full pipe). Never throws: a missing
+ * binary or a timeout comes back as a result.
  */
 export function capture(
   file: string,
   args: string[],
   timeoutMs: number,
-  maxBytes = 8 * 1024 * 1024,
+  maxBytes = 1024 * 1024,
 ): Promise<CaptureResult> {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let truncated = false;
     let settled = false;
     let timer: NodeJS.Timeout | null = null;
+    let killTimer: NodeJS.Timeout | null = null;
 
     const finish = (code: number | null, spawnError: string | null): void => {
       if (settled) return;
@@ -57,7 +64,11 @@ export function capture(
         clearTimeout(timer);
         timer = null;
       }
-      resolve({ code, stdout, stderr, timedOut, spawnError });
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+      resolve({ code, stdout, stderr, timedOut, spawnError, truncated });
     };
 
     const child = spawn(file, args, {
@@ -69,20 +80,35 @@ export function capture(
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      if (stdout.length < maxBytes) stdout += chunk;
+      if (stdout.length + chunk.length > maxBytes) {
+        truncated = true;
+        const room = Math.max(0, maxBytes - stdout.length);
+        if (room > 0) stdout += chunk.slice(0, room);
+        return;
+      }
+      stdout += chunk;
     });
     child.stderr?.on("data", (chunk: string) => {
       if (stderr.length < 64 * 1024) stderr += chunk;
+      else truncated = true;
     });
 
     timer = setTimeout(() => {
       timedOut = true;
       try {
-        child.kill();
+        child.kill("SIGTERM");
       } catch {
         /* already gone */
       }
-      finish(null, null);
+      killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* already gone */
+        }
+        finish(null, null);
+      }, 2_000);
+      killTimer.unref?.();
     }, Math.max(500, timeoutMs));
     timer.unref?.();
 

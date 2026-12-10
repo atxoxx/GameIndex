@@ -14,7 +14,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { DEFAULT_USER_AGENT, httpRaw } from "../../lib/http";
+import { DEFAULT_USER_AGENT, httpRaw, urlForError } from "../../lib/http";
 import type { ChecksumSpec } from "./types";
 
 export type { ChecksumSpec };
@@ -188,9 +188,14 @@ export async function streamToFile(
         await fsp.rename(temp, destination);
         return { path: destination, bytes: existing, total, contentType: null };
       }
+      // Mismatch (416 but the partial is not exactly the file): report the
+      // host only — never the full URL, whose query may carry credentials.
+      throw new Error(
+        `HTTP 416 for ${urlForError(url)}: the partial file (${existing} bytes) does not match the server's range (${total ?? "unknown"} bytes) — retry to restart the download.`,
+      );
     }
     if (!response.ok || !response.body) {
-      throw new Error(`HTTP ${response.status} for ${url}`);
+      throw new Error(`HTTP ${response.status} for ${urlForError(url)}`);
     }
 
     let append = isPartial && existing > 0;
@@ -230,7 +235,24 @@ export async function streamToFile(
       bytes += value.byteLength;
       options.onProgress(bytes, total);
       if (!out.write(Buffer.from(value))) {
-        await new Promise<void>((resolve) => out?.once("drain", () => resolve()));
+        // Resolve on drain OR stream error/close (a dead write stream never
+        // drains again); the pending `streamError` throw below surfaces it.
+        await new Promise<void>((resolve) => {
+          const stream = out;
+          if (!stream) {
+            resolve();
+            return;
+          }
+          const done = (): void => {
+            stream.off("drain", done);
+            stream.off("error", done);
+            stream.off("close", done);
+            resolve();
+          };
+          stream.once("drain", done);
+          stream.once("error", done);
+          stream.once("close", done);
+        });
       }
       if (streamError) throw streamError;
     }

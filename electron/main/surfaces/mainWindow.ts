@@ -15,7 +15,7 @@ import { isQuitting } from "../quitState";
 import { getAppSetting } from "../state/appSettings";
 import { installWindowMemoryPurge } from "../lib/memoryPurge";
 import { attachWindowEvents } from "./events";
-import { isTrayAvailable } from "./tray";
+import { isTrayAvailable, refreshTrayMenu } from "./tray";
 import { loadRenderer, preloadPath } from "./renderer";
 import { RendererRecoveryGuard, recoveryBlocker } from "./rendererRecovery";
 
@@ -174,6 +174,10 @@ export function createMainWindow(): BrowserWindow {
   mainWindow = win;
   setWindowLabel(win, "main");
   attachWindowEvents(win);
+  // Tray Show/Hide must follow EVERY main window instance (recreated after
+  // a crash/close), not just the first one created at boot.
+  win.on("show", refreshTrayMenu);
+  win.on("hide", refreshTrayMenu);
   // A hung or crashed main renderer otherwise leaves an unresponsive window
   // with no recovery path (the overlay has its own; this is the main surface).
   installRendererRecovery(win);
@@ -199,7 +203,9 @@ export function createMainWindow(): BrowserWindow {
     if (mainWindow === win) mainWindow = null;
   });
 
-  void loadRenderer(win);
+  void loadRenderer(win).catch((error) =>
+    console.error("[main] initial renderer load failed:", error),
+  );
   return win;
 }
 
@@ -209,6 +215,13 @@ export function revealMainWindow(): void {
   hiddenForLaunch = false;
   if (win.isMinimized()) win.restore();
   win.show();
+  // Raise attempt (winStacking's probe is HUD-topmost-specific, so the
+  // generic z-order raise for a normal window is Electron's moveTop).
+  try {
+    win.moveTop();
+  } catch {
+    /* unsupported on this platform */
+  }
   win.focus();
 }
 
@@ -232,17 +245,34 @@ export function restoreMainWindowAfterLaunch(): void {
  * Game lifecycle wiring for the window: hide on launch, restore on exit.
  * Subscribed once from `createSurfaces()`.
  */
+let lifecycleUnsubscribes: Array<() => void> = [];
+
 export function installMainWindowLifecycle(): void {
-  onEvent("game-started", () => {
-    if (!getAppSetting("minimize_on_launch")) return;
-    hideMainWindowForLaunch();
-  });
-  onEvent("game-exited", (payload) => {
-    const value =
-      payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-    // Another session is still running: leave the window as the user left it.
-    const remaining = typeof value.remainingGameName === "string" ? value.remainingGameName : "";
-    if (remaining) return;
-    restoreMainWindowAfterLaunch();
-  });
+  if (lifecycleUnsubscribes.length > 0) return;
+  lifecycleUnsubscribes = [
+    onEvent("game-started", () => {
+      if (!getAppSetting("minimize_on_launch")) return;
+      hideMainWindowForLaunch();
+    }),
+    onEvent("game-exited", (payload) => {
+      const value =
+        payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+      // Another session is still running: leave the window as the user left it.
+      const remaining = typeof value.remainingGameName === "string" ? value.remainingGameName : "";
+      if (remaining) return;
+      restoreMainWindowAfterLaunch();
+    }),
+  ];
+}
+
+/** Remove the lifecycle listeners (resetSurfaces / tests). */
+export function uninstallMainWindowLifecycle(): void {
+  for (const unsubscribe of lifecycleUnsubscribes) {
+    try {
+      unsubscribe();
+    } catch {
+      /* already removed */
+    }
+  }
+  lifecycleUnsubscribes = [];
 }

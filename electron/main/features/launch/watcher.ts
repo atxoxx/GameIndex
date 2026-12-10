@@ -40,6 +40,7 @@ import {
   HEAL_SHORT_RUN_SECS,
   markSessionLost,
   markSessionRestored,
+  nextSessionGeneration,
   runSessionPeriodic,
   type ActiveSession,
 } from "./sessions";
@@ -294,6 +295,7 @@ export function stopWatcher(): void {
     timer = null;
   }
   started = false;
+  emptySnapshotStreaks.clear();
   setPollWakeHandler(null);
   shutdownTelemetry();
 }
@@ -495,17 +497,36 @@ function startPassiveSession(ref: GameRef, process: ProcessInfo): void {
     lastSampleAt: 0,
     lastHeartbeatAt: 0,
     lastWorkingSetBytes: 0,
+    generation: nextSessionGeneration(),
   };
   activeSessions.set(ref.gameId, session);
   attachSession(session, process);
+}
+
+/**
+ * Consecutive successful snapshots in which a session's process was not
+ * found. A session is only finalized after ≥3 of them (and after its grace
+ * window): a single failed/empty probe — WMI hiccup, AV scan pause — must
+ * never end a play session. Reset by any sighting; a null (failed)
+ * snapshot pauses the streak instead of advancing or clearing it.
+ */
+const emptySnapshotStreaks = new Map<string, number>();
+const EMPTY_SNAPSHOTS_TO_FINALIZE = 3;
+
+function noteSessionSeen(gameId: string): void {
+  emptySnapshotStreaks.delete(gameId);
 }
 
 async function trackSessions(base: ProcessInfo[]): Promise<void> {
   if (activeSessions.size === 0) return;
   const byPid = new Map(base.map((process) => [process.pid, process]));
   let detailed: ProcessInfo[] | null = null;
-  const detailedSnapshot = async (): Promise<ProcessInfo[]> => {
-    if (!detailed) detailed = await listProcessesDetailed();
+  let detailedFailed = false;
+  const detailedSnapshot = async (): Promise<ProcessInfo[] | null> => {
+    if (detailed === null && !detailedFailed) {
+      detailed = await listProcessesDetailed();
+      if (detailed === null) detailedFailed = true;
+    }
     return detailed;
   };
 
@@ -515,14 +536,20 @@ async function trackSessions(base: ProcessInfo[]): Promise<void> {
     const tracked = session.lastPid > 0 ? byPid.get(session.lastPid) : undefined;
     if (tracked && processNameMatches(tracked, session.matchedExe)) {
       if (tracked.workingSetBytes > 0) session.lastWorkingSetBytes = tracked.workingSetBytes;
+      noteSessionSeen(session.gameId);
       markSessionRestored(session);
       continue;
     }
 
     // The tracked process is gone (or never existed): look for the real game.
     const processes = await detailedSnapshot();
+    if (processes === null) {
+      // Failed snapshot: skip this cycle for the session (streak pauses).
+      continue;
+    }
     const found = findSessionProcess(processes, session);
     if (found) {
+      noteSessionSeen(session.gameId);
       markSessionRestored(session);
       attachSession(session, found);
       continue;
@@ -543,8 +570,16 @@ async function trackSessions(base: ProcessInfo[]): Promise<void> {
 
     if (session.lostAt === null) {
       markSessionLost(session);
+      emptySnapshotStreaks.set(session.gameId, 1);
     } else if (Date.now() - session.lostAt > graceMs(session)) {
-      await finalizeSession(session.gameId);
+      // Only finalize after ≥3 consecutive successful snapshots failed to
+      // find the process (null snapshots pause the streak, see above).
+      const streak = (emptySnapshotStreaks.get(session.gameId) ?? 0) + 1;
+      emptySnapshotStreaks.set(session.gameId, streak);
+      if (streak >= EMPTY_SNAPSHOTS_TO_FINALIZE) {
+        emptySnapshotStreaks.delete(session.gameId);
+        await finalizeSession(session.gameId);
+      }
     }
   }
 }
@@ -576,6 +611,7 @@ async function detectPassiveGames(base: ProcessInfo[]): Promise<void> {
   }
 
   const detailed = await listProcessesDetailed();
+  if (detailed === null) return;
   const byPid = new Map(detailed.map((process) => [process.pid, process]));
 
   for (const candidate of candidates) {
@@ -607,12 +643,13 @@ async function deepScanPassiveGames(
   if (now - lastDeepScanAt < DEEP_SCAN_INTERVAL_MS) return;
   lastDeepScanAt = now;
 
-  let processes: ProcessInfo[];
+  let processes: ProcessInfo[] | null;
   try {
     processes = await listProcessesDetailed();
   } catch {
     return;
   }
+  if (processes === null) return;
   const systemRoot = normalizePathLower(process.env.SystemRoot ?? "C:\\Windows");
   for (const process of processes) {
     if (process.pid <= 0 || claimedPids.has(process.pid)) continue;
@@ -640,6 +677,12 @@ export async function pollOnce(): Promise<void> {
     ensureWatcherStarted();
     loadPersistedIndex();
     const base = await listProcessBase();
+    if (base === null) {
+      // Failed snapshot ≠ empty desktop: skip the cycle entirely (session
+      // streaks pause) and retry on the next scheduled poll.
+      console.warn("[launch] watcher poll skipped: process snapshot failed");
+      return;
+    }
     await trackSessions(base);
     await detectPassiveGames(base);
     runSessionPeriodic(
@@ -653,6 +696,11 @@ export async function pollOnce(): Promise<void> {
     // transient WMI error must never be able to stop passive detection.
     if (started) requestPoll(nextDelayMs());
   }
+}
+
+/** Whether the poll loop is started (diagnostics). */
+export function isWatcherRunning(): boolean {
+  return started;
 }
 
 /** Snapshot of the current index, for diagnostics/tests. */

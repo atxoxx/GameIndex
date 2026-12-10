@@ -14,6 +14,10 @@
  */
 import { app } from "electron";
 import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import { emit } from "../../ipc";
+import { recordBreadcrumb } from "../../features/diagnostics/crashLog";
 import { dbPath } from "../../lib/paths";
 import {
   DB_FILES,
@@ -32,6 +36,185 @@ export type SqlRow = Record<string, unknown>;
 
 const connections = new Map<DbDomain, SqliteDatabase>();
 const statements = new WeakMap<SqliteDatabase, Map<string, SqliteStatement>>();
+
+// ── Health / recovery bookkeeping (diagnostics snapshot) ─────────────────────
+
+export interface DbHealth {
+  domain: DbDomain;
+  /** `quick_check` result cached at open ("ok", a failure string, or "unknown"). */
+  integrity: string;
+  openedAt: number;
+  bytes: number;
+  walBytes: number;
+}
+
+export interface DatabaseRecovery {
+  domain: DbDomain;
+  quarantinedTo: string;
+  integrityCheck: string;
+  at: number;
+}
+
+const dbHealth = new Map<DbDomain, DbHealth>();
+const databaseRecoveries: DatabaseRecovery[] = [];
+
+function fileSizeOrZero(file: string): number {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+
+/** Best-effort `PRAGMA integrity_check` on a fresh read-only connection. */
+function integrityCheckFile(file: string): string {
+  let probe: SqliteDatabase | null = null;
+  try {
+    probe = new Database(file, { readonly: true });
+    const rows = probe.prepare("PRAGMA integrity_check").all() as Array<
+      Record<string, unknown>
+    >;
+    const values = rows
+      .map((row) => String(Object.values(row)[0] ?? ""))
+      .filter(Boolean);
+    return values.length > 0 ? values.join("; ").slice(0, 200) : "ok";
+  } catch (error) {
+    return `unavailable: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
+  } finally {
+    try {
+      probe?.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function quickCheck(db: SqliteDatabase): string {
+  try {
+    const rows = db.pragma("quick_check") as Array<Record<string, unknown>>;
+    const values = rows
+      .map((row) => String(Object.values(row)[0] ?? ""))
+      .filter(Boolean);
+    return values.length > 0 ? values.join("; ").slice(0, 200) : "ok";
+  } catch (error) {
+    return `failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
+  }
+}
+
+function recordHealth(domain: DbDomain, file: string, integrity: string): void {
+  dbHealth.set(domain, {
+    domain,
+    integrity,
+    openedAt: Date.now(),
+    bytes: fileSizeOrZero(file),
+    walBytes: fileSizeOrZero(`${file}-wal`),
+  });
+}
+
+/** Per-domain health snapshot for diagnostics (integrity cached at open). */
+export function getDbHealth(): DbHealth[] {
+  return [...dbHealth.values()];
+}
+
+/** Recoveries performed this process lifetime (most recent last). */
+export function getDatabaseRecoveries(): DatabaseRecovery[] {
+  return [...databaseRecoveries];
+}
+
+/** Basenames of quarantined / pre-migration snapshot files in the db dir. */
+export function listQuarantinedDatabaseFiles(): string[] {
+  try {
+    const dir = path.dirname(databasePath("kv"));
+    return fs
+      .readdirSync(dir)
+      .filter((name) => name.includes(".corrupt-") || name.includes(".pre-migration-"))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** WAL-checkpoint every open domain database (shutdown + diagnostics). */
+export function checkpointAllDbs(): void {
+  for (const [domain, db] of connections) {
+    try {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+    } catch (error) {
+      console.error(`[db] checkpoint ${domain} failed:`, error);
+    }
+  }
+}
+
+const MAX_PRE_MIGRATION_SNAPSHOTS = 2;
+
+/**
+ * Snapshot `<db>` to `<db>.pre-migration-<version>-<ts>` before migrations are
+ * applied to an existing database, keeping only the newest two per domain.
+ * Best effort: a failed snapshot never blocks the migration itself.
+ */
+function snapshotBeforeMigration(db: SqliteDatabase, domain: DbDomain): void {
+  const file = (db as { name?: unknown }).name;
+  if (typeof file !== "string" || !file || file === ":memory:") return;
+  try {
+    if (!fs.existsSync(file) || fs.statSync(file).size === 0) return;
+    try {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+    } catch {
+      /* snapshot still copies the main file below */
+    }
+    if (!fs.existsSync(file) || fs.statSync(file).size === 0) return;
+    const snapshot = `${file}.pre-migration-${latestVersion(domain)}-${Date.now()}`;
+    fs.copyFileSync(file, snapshot);
+    recordBreadcrumb("db", `pre-migration snapshot for ${domain}: ${path.basename(snapshot)}`);
+    // Prune older snapshots for this domain (newest 2 by mtime win).
+    const dir = path.dirname(file);
+    const base = path.basename(file);
+    const prefix = `${base}.pre-migration-`;
+    const entries = fs
+      .readdirSync(dir)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => {
+        const full = path.join(dir, name);
+        let mtime = 0;
+        try {
+          mtime = fs.statSync(full).mtimeMs;
+        } catch {
+          /* vanished */
+        }
+        return { full, mtime };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const stale of entries.slice(MAX_PRE_MIGRATION_SNAPSHOTS)) {
+      try {
+        fs.rmSync(stale.full, { force: true });
+      } catch {
+        /* best effort */
+      }
+    }
+  } catch (error) {
+    recordBreadcrumb(
+      "db",
+      `pre-migration snapshot for ${domain} failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** Move `<db>`, `<db>-wal`, `<db>-shm` aside to `.corrupt-<ts>` siblings. */
+function quarantineDatabaseFiles(file: string, timestamp: number): string | null {
+  let main: string | null = null;
+  for (const suffix of ["", "-wal", "-shm"] as const) {
+    const source = `${file}${suffix}`;
+    const target = `${source}.corrupt-${timestamp}`;
+    try {
+      if (!fs.existsSync(source)) continue;
+      fs.renameSync(source, target);
+      if (suffix === "") main = target;
+    } catch (error) {
+      console.error(`[db] could not quarantine ${source}:`, error);
+    }
+  }
+  return main;
+}
 
 /** Absolute path of a domain's database file (creates `<userData>/db/`). */
 export function databasePath(domain: DbDomain): string {
@@ -79,6 +262,7 @@ export function migrate(db: SqliteDatabase, domain: DbDomain): void {
   );
   const pending = pendingMigrations(domain, recordedVersion(db));
   if (pending.length > 0) {
+    snapshotBeforeMigration(db, domain);
     // One transaction for the whole batch: a half-applied domain file is worse
     // than a startup error, and SQLite DDL is transactional.
     const run = db.transaction(() => {
@@ -154,14 +338,24 @@ export function openDb(domain: DbDomain): SqliteDatabase {
   }
 
   const file = databasePath(domain);
+  const configureAndMigrate = (handle: SqliteDatabase): string => {
+    handle.pragma("journal_mode = WAL");
+    handle.pragma("synchronous = NORMAL");
+    handle.pragma("busy_timeout = 5000");
+    handle.pragma("foreign_keys = ON");
+    migrate(handle, domain);
+    const integrity = quickCheck(handle);
+    if (integrity !== "ok") {
+      throw new Error(`[db] ${domain}: quick_check failed: ${integrity}`);
+    }
+    return integrity;
+  };
+
   let db: SqliteDatabase | null = null;
+  let integrity = "unknown";
   try {
     db = new Database(file);
-    db.pragma("journal_mode = WAL");
-    db.pragma("synchronous = NORMAL");
-    db.pragma("busy_timeout = 5000");
-    db.pragma("foreign_keys = ON");
-    migrate(db, domain);
+    integrity = configureAndMigrate(db);
   } catch (error) {
     // Never cache/leave a half-initialised connection: every retry would
     // otherwise hold another handle to the same locked or corrupt file.
@@ -171,13 +365,71 @@ export function openDb(domain: DbDomain): SqliteDatabase {
       } catch {
         /* the connection was already unusable */
       }
+      db = null;
     }
-    throw error instanceof DatabaseOpenError
-      ? error
-      : new DatabaseOpenError(domain, file, error);
+
+    // ── Recovery: quarantine the unreadable files and recreate fresh ──────
+    // The corrupt bytes are preserved as `.corrupt-<ts>` siblings (never
+    // deleted), a fresh migrated database takes their place, and the
+    // recovery is breadcrumbed + broadcast so the renderer can tell the
+    // user their library file was rebuilt (contract: `database:recovered`).
+    const existed = (() => {
+      try {
+        return fs.existsSync(file) && fs.statSync(file).size > 0;
+      } catch {
+        return false;
+      }
+    })();
+    const causeMessage = error instanceof Error ? error.message : String(error);
+    if (!existed) {
+      throw error instanceof DatabaseOpenError
+        ? error
+        : new DatabaseOpenError(domain, file, error);
+    }
+    const integrityResult = integrityCheckFile(file);
+    const quarantinedTo = quarantineDatabaseFiles(file, Date.now());
+    recordBreadcrumb(
+      "db",
+      `recovering ${domain} database after open/migrate failure (${causeMessage}); integrity_check: ${integrityResult}; quarantinedTo: ${quarantinedTo ?? "none"}`,
+    );
+    try {
+      db = new Database(file);
+      integrity = configureAndMigrate(db);
+    } catch (recreateError) {
+      if (db !== null) {
+        try {
+          db.close();
+        } catch {
+          /* ignore */
+        }
+        db = null;
+      }
+      throw new DatabaseOpenError(domain, file, recreateError);
+    }
+    const recovery: DatabaseRecovery = {
+      domain,
+      quarantinedTo: quarantinedTo ?? file,
+      integrityCheck: integrityResult,
+      at: Date.now(),
+    };
+    databaseRecoveries.push(recovery);
+    recordBreadcrumb(
+      "db",
+      `recovered ${domain} database (quarantinedTo: ${recovery.quarantinedTo}; integrity_check: ${integrityResult})`,
+    );
+    try {
+      emit("database:recovered", {
+        domain: recovery.domain,
+        quarantinedTo: recovery.quarantinedTo,
+      });
+    } catch (emitError) {
+      console.error(`[db] database:recovered emit for ${domain} failed:`, emitError);
+    }
+    integrity = integrityResult === "ok" ? "ok" : integrity;
   }
 
   connections.set(domain, db);
+  recordHealth(domain, file, integrity);
   runBootstrap(domain);
   return db;
 }

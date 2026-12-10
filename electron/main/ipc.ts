@@ -23,9 +23,10 @@ import type { Args, CommandName, Result } from "../../shared/ipc-contract";
 import {
   formatSlowCommand,
   isSlowCommand,
-  perfDiagnosticsEnabled,
   readClockMs,
+  recordSlowCommand,
 } from "./lib/perf";
+import { recordBreadcrumb, redactSecrets } from "./features/diagnostics/crashLog";
 
 export interface CommandContext {
   /** Window that issued the call, when it came from a renderer. */
@@ -100,6 +101,17 @@ export function listCommands(): string[] {
   return [...commands.keys()].sort();
 }
 
+/** Names answered only by the generic rejecting stub (diagnostics). */
+const stubbedCommandNames = new Set<string>();
+
+export function markCommandStubbed(name: string): void {
+  stubbedCommandNames.add(name);
+}
+
+export function getStubbedCommandNames(): string[] {
+  return [...stubbedCommandNames].sort();
+}
+
 /**
  * Resolve a registered handler and run it. This is the single funnel for
  * `gi:invoke`: the wire supplies a plain `string` name, so it always takes the
@@ -113,6 +125,113 @@ export function listCommands(): string[] {
  * evidence for fixing it, not a mitigation. Async waiting is deliberately not
  * counted: it does not block the thread.
  */
+/**
+ * Commands allowed to run past the default 15 s dispatch timeout: backup /
+ * restore, download starts, capture encode, launches, updater downloads,
+ * plugin searches and other known multi-second jobs. Everything else is a
+ * "fast" command — a renderer read/write that should answer promptly, and a
+ * hang there is worth surfacing as `[TIMEOUT]` instead of a stuck spinner.
+ */
+const LONG_RUNNING_COMMANDS = new Set([
+  "launch_game",
+  "direct_download_start",
+  "debrid_download_start",
+  "torrent_add",
+  "torrent_start_selected",
+  "backup_create",
+  "backup_quick_create",
+  "backup_restore",
+  "backup_export_archive",
+  "backup_import_archive",
+  "portable_update_download",
+  "portable_update_apply",
+  "updater_download",
+  "updater_install",
+  "updater_check",
+  "plugins_test_search",
+  "plugins_check_availability",
+  "sources_search_game",
+  "run_app_cleanup",
+  "scan_app_cleanup",
+  "download_artwork",
+  "download_image",
+  "capture_install_ffmpeg",
+  "capture_save_replay",
+  "capture_trim_clip",
+  "capture_record_test_clip",
+  "saves_backup_all",
+  "saves_backup_game",
+  "sync_local_achievements",
+]);
+
+const LONG_RUNNING_PREFIXES = [
+  "capture_start_",
+  "capture_stop_",
+  "capture_toggle_",
+  "fetch_",
+  "search_",
+  "scan_",
+  "sgdb_search",
+  "import_",
+] as const;
+
+export function isLongRunningCommand(cmd: string): boolean {
+  return (
+    LONG_RUNNING_COMMANDS.has(cmd) ||
+    LONG_RUNNING_PREFIXES.some((prefix) => cmd.startsWith(prefix))
+  );
+}
+
+/** Default wall-clock budget for fast commands (`[TIMEOUT]` past this). */
+export const FAST_COMMAND_TIMEOUT_MS = 15_000;
+
+/**
+ * Commands answered during boot before `registerCommandHandlers()` has run
+ * (the readiness gate in the `gi:invoke` handler): version probe + the
+ * splash page's theme reads.
+ */
+const BOOT_EARLY_COMMANDS = new Set([
+  "__app_version",
+  "get_theme",
+  "get_accent_color",
+  "get_adaptive_palette",
+  "get_language",
+]);
+
+let commandsReady = false;
+
+/** Called by `registerCommandHandlers()` once the full table is installed. */
+export function setCommandsReady(ready: boolean): void {
+  commandsReady = ready;
+}
+
+export function isCommandsReady(): boolean {
+  return commandsReady;
+}
+
+function assertPlainArgs(cmd: string, args: unknown): CommandArgs {
+  if (args == null) return {};
+  if (typeof args !== "object" || Array.isArray(args)) {
+    throw new Error(`[INVALID_ARG] command "${cmd}" expects an options object`);
+  }
+  return args as CommandArgs;
+}
+
+/** Arg *keys* only (values redacted away) for failure logs. */
+function argKeysSummary(args: CommandArgs): string {
+  try {
+    return redactSecrets(Object.keys(args).slice(0, 32).join(","));
+  } catch {
+    return "";
+  }
+}
+
+function logCommandFailure(cmd: string, args: CommandArgs, error: unknown): void {
+  const message = redactSecrets(error instanceof Error ? error.message : String(error));
+  console.error(`[ipc] command "${cmd}" failed (args: ${argKeysSummary(args)}): ${message}`);
+  recordBreadcrumb("ipc", `${cmd} failed (args: ${argKeysSummary(args)}): ${message}`);
+}
+
 export function dispatchCommand(
   cmd: string,
   args: CommandArgs,
@@ -122,12 +241,24 @@ export function dispatchCommand(
   if (!handler) {
     throw new Error(`[gameindex] command not implemented yet: ${cmd}`);
   }
+  // Sender check (where the context provides one): a real BrowserWindow
+  // sender must resolve to a known window. In-process callers pass no sender
+  // and are exempt; webview senders have no BrowserWindow by design.
+  if (ctx.sender && ctx.window === null) {
+    const senderType =
+      typeof ctx.sender.getType === "function" ? ctx.sender.getType() : undefined;
+    if (senderType === "window") {
+      throw new Error(`[UNAUTHORIZED] command "${cmd}" from an unknown window`);
+    }
+  }
+  const plainArgs = assertPlainArgs(cmd, args);
   const startedAt = readClockMs();
   let result: unknown;
   try {
-    result = handler(args, ctx);
+    result = handler(plainArgs, ctx);
   } catch (error) {
     reportSlowCommand(cmd, readClockMs() - startedAt, false);
+    logCommandFailure(cmd, plainArgs, error);
     throw error;
   }
   // For an async handler this measures only the segment that runs before its
@@ -136,23 +267,41 @@ export function dispatchCommand(
   // IPC, and would mislabel ordinary I/O commands as jank. A sync handler has
   // no `await`, so this is its full duration.
   reportSlowCommand(cmd, readClockMs() - startedAt, true);
-  return Promise.resolve(result);
-}
 
-/** True once `app.isPackaged` has been read (it never changes at runtime). */
-let packagedFlag: boolean | null = null;
+  const promise = Promise.resolve(result);
+  const guarded = promise.catch((error: unknown) => {
+    logCommandFailure(cmd, plainArgs, error);
+    throw error;
+  });
+  if (isLongRunningCommand(cmd)) return guarded;
+
+  // Fast-command wall-clock budget. The handler keeps running past the
+  // deadline (a main-process handler cannot be cancelled safely); the
+  // renderer gets a stable `[TIMEOUT]` instead of hanging forever.
+  let timer: NodeJS.Timeout | null = null;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(
+        `[TIMEOUT] command "${cmd}" did not finish within ${FAST_COMMAND_TIMEOUT_MS}ms`,
+      );
+      console.error(`[ipc] ${error.message} (args: ${argKeysSummary(plainArgs)})`);
+      recordBreadcrumb("ipc", `${error.message} (args: ${argKeysSummary(plainArgs)})`);
+      reject(error);
+    }, FAST_COMMAND_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  return Promise.race([guarded, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  }) as Promise<unknown>;
+}
 
 function reportSlowCommand(cmd: string, ms: number, ok: boolean): void {
   if (!isSlowCommand(ms)) return;
-  if (packagedFlag === null) {
-    try {
-      packagedFlag = app.isPackaged;
-    } catch {
-      // Very early call (before Electron exposes `app`): stay quiet.
-      packagedFlag = true;
-    }
-  }
-  if (!perfDiagnosticsEnabled(process.env, packagedFlag)) return;
+  // Always record into the diagnostics ring buffer and log in every build
+  // flavour (packaged included — it lands in the crash log file via the
+  // console tee, which is the point of reporting it there). The threshold
+  // (`isSlowCommand`) is what keeps this quiet, not the build flavour.
+  recordSlowCommand({ cmd, ms, ok });
   console.warn(formatSlowCommand({ cmd, ms, ok }));
 }
 
@@ -509,6 +658,15 @@ export function registerIpcHandlers(): void {
     }
     if (cmd === "plugin:app|name") {
       return app.getName();
+    }
+
+    // Readiness gate: `registerIpcHandlers()` runs before the command table
+    // is populated (boot order in index.ts), so an early renderer invoke
+    // would hit "not implemented" stubs. Answer with a clear `[BOOTING]`
+    // instead until `registerCommandHandlers()` flips the flag (the splash
+    // theme/version reads stay allowed — see BOOT_EARLY_COMMANDS).
+    if (!commandsReady && !BOOT_EARLY_COMMANDS.has(cmd)) {
+      throw new Error(`[BOOTING] GameIndex is still starting — retry "${cmd}" in a moment`);
     }
 
     const win = BrowserWindow.fromWebContents(event.sender);

@@ -48,6 +48,12 @@ export interface DownloadsState {
   debridProvider: string;
   /** AllDebrid probe magnets whose cleanup failed; retried by the UI. */
   allDebridProbeIds: string[];
+  /**
+   * `.part` (and target) paths whose deletion lost the race against a
+   * still-unwinding worker at remove/URL-switch time. Retried at boot and
+   * pruned on success, instead of losing track of the stale partial.
+   */
+  pendingPartDeletes?: string[];
 }
 
 export interface DownloadsQueue {
@@ -79,6 +85,7 @@ export const DEFAULT_STATE: DownloadsState = {
   transportUtp: false,
   debridProvider: "none",
   allDebridProbeIds: [],
+  pendingPartDeletes: [],
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -201,6 +208,11 @@ function normalizeState(value: unknown): DownloadsState {
     allDebridProbeIds: Array.isArray(raw.allDebridProbeIds)
       ? raw.allDebridProbeIds.filter((id): id is string => typeof id === "string")
       : [],
+    pendingPartDeletes: Array.isArray(raw.pendingPartDeletes)
+      ? raw.pendingPartDeletes.filter(
+          (entry): entry is string => typeof entry === "string" && entry.length > 0,
+        )
+      : [],
   };
 }
 
@@ -267,6 +279,36 @@ const secretStore = createSqliteStore<SecretDocument>({
 
 export function readState(): DownloadsState {
   return stateStore.read();
+}
+
+/** Paths journaled for a boot-time `.part` delete retry. */
+export function readPendingPartDeletes(): string[] {
+  return [...(readState().pendingPartDeletes ?? [])];
+}
+
+/** Journal paths for deletion retry (deduped, capped). */
+export function addPendingPartDeletes(paths: readonly string[]): void {
+  const incoming = paths.filter((entry) => typeof entry === "string" && entry.length > 0);
+  if (incoming.length === 0) return;
+  stateStore.update((state) => ({
+    ...state,
+    pendingPartDeletes: Array.from(
+      new Set([...(state.pendingPartDeletes ?? []), ...incoming]),
+    ).slice(-256),
+  }));
+  // Journal entries exist to survive a crash: persist synchronously.
+  stateStore.flush();
+}
+
+/** Drop paths from the pending-delete journal (deleted or retry succeeded). */
+export function prunePendingPartDeletes(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  const remove = new Set(paths);
+  stateStore.update((state) => ({
+    ...state,
+    pendingPartDeletes: (state.pendingPartDeletes ?? []).filter((entry) => !remove.has(entry)),
+  }));
+  stateStore.flush();
 }
 
 export function writeState(next: DownloadsState): DownloadsState {

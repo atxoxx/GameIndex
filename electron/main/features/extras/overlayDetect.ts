@@ -133,6 +133,9 @@ export async function overlayDetectGame(): Promise<DetectedGame | null> {
   const games = listGames();
   if (games.length === 0) return null;
   const processes = await listProcessesDetailed();
+  // null = snapshot failed: report "no match" rather than treating it as an
+  // empty desktop (the overlay polls, so the next probe retries).
+  if (processes === null) return null;
   const matched = matchDetectedGame(processes, games);
   if (!matched) return null;
   // The WMI snapshot exposes a path for most game processes; if it does not,

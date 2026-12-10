@@ -18,7 +18,11 @@
  */
 import { createBoundedQueue } from "../../lib/concurrency";
 
-const imageDecodeQueue = createBoundedQueue(1);
+// Concurrency 2: the FIFO start order is unchanged, and each task's
+// decode→resize→encode segment is one synchronous run, so only one decoded
+// bitmap is ever resident at a time — the second slot only overlaps the
+// async file-I/O windows around it instead of doubling peak memory.
+const imageDecodeQueue = createBoundedQueue(2);
 
 export function runImageDecode<T>(task: () => Promise<T> | T): Promise<T> {
   return imageDecodeQueue.run(task);

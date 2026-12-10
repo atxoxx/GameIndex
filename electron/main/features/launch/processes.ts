@@ -203,8 +203,12 @@ function isWindowsPathLike(value: string): boolean {
 /**
  * Fast process snapshot: PIDs + image names (+ working set on Windows).
  * `exePath` is empty — call `resolveProcessDetails` for the PIDs that matter.
+ *
+ * Returns `null` on failure (distinct from a successful empty snapshot):
+ * callers such as the watcher must skip the cycle rather than treat a
+ * failed `tasklist`/`ps` as "every game exited".
  */
-export async function listProcessBase(): Promise<ProcessInfo[]> {
+export async function listProcessBase(): Promise<ProcessInfo[] | null> {
   if (!IS_WINDOWS) return listProcessBasePosix();
   try {
     const stdout = await runCommand("tasklist", ["/FO", "CSV", "/NH"], 15_000);
@@ -229,11 +233,11 @@ export async function listProcessBase(): Promise<ProcessInfo[]> {
     return processes;
   } catch (error) {
     console.error("[launch] tasklist failed:", error);
-    return [];
+    return null;
   }
 }
 
-async function listProcessBasePosix(): Promise<ProcessInfo[]> {
+async function listProcessBasePosix(): Promise<ProcessInfo[] | null> {
   try {
     const stdout = await runCommand("ps", ["-A", "-o", "pid=,ppid=,rss=,comm="], 15_000);
     const processes: ProcessInfo[] = [];
@@ -262,7 +266,7 @@ async function listProcessBasePosix(): Promise<ProcessInfo[]> {
     return processes;
   } catch (error) {
     console.error("[launch] ps failed:", error);
-    return [];
+    return null;
   }
 }
 
@@ -387,6 +391,54 @@ function chunk<T>(values: T[], size: number): T[][] {
   return out;
 }
 
+const darwinExePathCache = new Map<number, { exePath: string; at: number }>();
+const DARWIN_EXE_CACHE_TTL_MS = 30_000;
+
+/**
+ * macOS executable path for one PID, best effort: `sysctl KERN_PROCARGS2`
+ * (argv[0] after the argc header) with an `lsof -d txt` fallback. There is
+ * no standalone `proc_pidpath` CLI on macOS, so these are the spawnable
+ * equivalents. Results are cached briefly per PID; failures yield "".
+ */
+async function darwinExePath(pid: number): Promise<string> {
+  const cached = darwinExePathCache.get(pid);
+  if (cached && Date.now() - cached.at < DARWIN_EXE_CACHE_TTL_MS) return cached.exePath;
+  let exePath = "";
+  try {
+    const stdout = await runCommand(
+      "sysctl",
+      ["-n", "KERN_PROCARGS2", String(pid)],
+      3_000,
+    );
+    const nul = stdout.indexOf("\0");
+    if (nul > 4) {
+      const candidate = stdout.slice(4, nul).trim();
+      if (candidate.startsWith("/")) exePath = candidate;
+    }
+  } catch {
+    /* fall through to lsof */
+  }
+  if (!exePath) {
+    try {
+      const stdout = await runCommand(
+        "lsof",
+        ["-a", "-p", String(pid), "-d", "txt", "-Fn"],
+        3_000,
+      );
+      for (const line of stdout.split(/\r?\n/)) {
+        if (line.startsWith("n") && line.length > 1) {
+          exePath = line.slice(1).trim();
+          break;
+        }
+      }
+    } catch {
+      /* best effort — empty on failure */
+    }
+  }
+  if (exePath) darwinExePathCache.set(pid, { exePath, at: Date.now() });
+  return exePath;
+}
+
 /**
  * Resolve full executable paths + parent PIDs for the given PIDs.
  * Unknown/dead PIDs are simply absent from the result.
@@ -396,6 +448,13 @@ export async function resolveProcessDetails(pids: number[]): Promise<Map<number,
   const details = new Map<number, ProcessDetail>();
   if (unique.length === 0) return details;
   if (!IS_WINDOWS) {
+    if (process.platform === "darwin") {
+      for (const pid of unique) {
+        const exePath = await darwinExePath(pid);
+        if (exePath) details.set(pid, { pid, ppid: 0, exePath });
+      }
+      return details;
+    }
     if (process.platform !== "linux") return details;
     for (const pid of unique) {
       const detail = linuxProcessDetail(pid);
@@ -429,9 +488,10 @@ export async function resolveProcessDetails(pids: number[]): Promise<Map<number,
  * while a session is pending or has just lost its process, so the ongoing
  * poll can search the install tree for a hand-off.
  */
-export async function listProcessesDetailed(): Promise<ProcessInfo[]> {
+export async function listProcessesDetailed(): Promise<ProcessInfo[] | null> {
   if (!IS_WINDOWS) {
     const base = await listProcessBasePosix();
+    if (base === null) return null;
     if (process.platform !== "linux") return base;
     for (const row of base) {
       const detail = linuxProcessDetail(row.pid);
@@ -474,7 +534,7 @@ export async function listProcessesDetailed(): Promise<ProcessInfo[]> {
     return processes;
   } catch (error) {
     console.error("[launch] detailed process snapshot failed:", error);
-    return [];
+    return null;
   }
 }
 
@@ -501,7 +561,7 @@ export async function pidMatchesExe(pid: number, expectedExe: string): Promise<b
     if (process.platform !== "linux") return false;
   }
   const snapshot = await listProcessBase();
-  const entry = snapshot.find((item) => item.pid === pid);
+  const entry = snapshot?.find((item) => item.pid === pid);
   if (!entry) return false;
   return processNameMatches(entry, expectedExe);
 }
@@ -553,6 +613,7 @@ export async function killMatchingProcesses(
   if (!expectedName && !dirNorm) return false;
 
   const base = await listProcessBase();
+  if (base === null) return false;
   const candidates = base.filter((entry) => {
     if (isSkipName(entry.name)) return false;
     if (expectedName) return entry.name.toLowerCase() === expectedName;
@@ -581,7 +642,12 @@ export async function killMatchingProcesses(
   return killed;
 }
 
-/** Read-only `(pid, exe path)` snapshot for the overlay's current-game probe. */
-export async function snapshotProcesses(): Promise<Array<{ pid: number; exePath: string }>> {
-  return (await listProcessBase()).map((entry) => ({ pid: entry.pid, exePath: entry.exePath }));
+/**
+ * Read-only `(pid, exe path)` snapshot for the overlay's current-game probe.
+ * `null` on snapshot failure (distinct from a successful empty snapshot).
+ */
+export async function snapshotProcesses(): Promise<Array<{ pid: number; exePath: string }> | null> {
+  const base = await listProcessBase();
+  if (base === null) return null;
+  return base.map((entry) => ({ pid: entry.pid, exePath: entry.exePath }));
 }

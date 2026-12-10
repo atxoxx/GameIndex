@@ -36,7 +36,13 @@ const updaterCommands: Record<string, CommandHandler> = {
   /** Swap the staged portable executable and relaunch. */
   portable_update_apply: async (args) => {
     const stagedPath = typeof args.stagedPath === "string" ? args.stagedPath : "";
-    await applyPortableUpdate(stagedPath, args.relaunch !== false);
+    const sha256 =
+      typeof args.sha256 === "string"
+        ? args.sha256
+        : typeof args.hash === "string"
+          ? args.hash
+          : null;
+    await applyPortableUpdate(stagedPath, args.relaunch !== false, sha256);
     return null;
   },
 };

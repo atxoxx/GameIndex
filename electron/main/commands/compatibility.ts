@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { registerCommands, type CommandArgs, type CommandHandler } from "../ipc";
+import { requireBool } from "../lib/args";
 import {
   IS_LINUX,
   clearPrefix,
@@ -154,7 +155,8 @@ export const compatibilityCommands: Record<string, CommandHandler> = {
   // ── Runner installation ───────────────────────────────────────────
   fetch_available_runners: (args) => {
     const source = text(args, "source");
-    const forceRefresh = Boolean(args.forceRefresh ?? args.force_refresh);
+    const refreshArg = args.forceRefresh ?? args.force_refresh;
+    const forceRefresh = refreshArg === undefined ? false : requireBool(refreshArg, "forceRefresh");
     if (!source) throw new Error("A runner source is required");
     return fetchAvailableRunners(source, forceRefresh);
   },

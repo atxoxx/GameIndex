@@ -9,7 +9,10 @@
  * summary/full split as the retired Rust SQLite DAO.
  */
 import fs from "node:fs";
+import path from "node:path";
 import type { CommandHandler } from "../ipc";
+import { pathInsideRoot, readIdArray } from "../lib/args";
+import { listEmulators } from "../features/emulators/store";
 import {
   deleteGames,
   getGame,
@@ -77,7 +80,7 @@ export const libraryCommands: Record<string, CommandHandler> = {
   patch_games_batch: (args) => patchGameRecords(args.patches),
 
   delete_games: (args) => {
-    const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];
+    const ids = readIdArray(args.ids);
     deleteGames(ids);
     return null;
   },
@@ -99,17 +102,43 @@ export const libraryCommands: Record<string, CommandHandler> = {
     if (!game) throw new Error(`ROM not found: ${id}`);
 
     let freed = 0;
-    const romPath = typeof game.romPath === "string" ? game.romPath : "";
-    if (romPath) {
-      try {
-        freed = fs.statSync(romPath).size;
-      } catch {
-        freed = 0;
+    const romPathRaw = typeof game.romPath === "string" ? game.romPath.trim() : "";
+    if (romPathRaw) {
+      // The stored path is renderer/library data: only delete an absolute,
+      // existing file, and only inside a known ROM/emulator root when the
+      // emulator registry provides one. `bytesFreed` is honest: 0 unless
+      // the file was actually removed, and failures surface as errors
+      // instead of silently reporting success.
+      if (!path.isAbsolute(romPathRaw)) {
+        throw new Error(`[INVALID_ARG] ROM path is not absolute: ${romPathRaw}`);
       }
+      const romPath = path.resolve(romPathRaw);
+      const roots: string[] = [];
       try {
-        fs.rmSync(romPath, { force: true });
+        for (const emulator of listEmulators()) {
+          if (emulator.romFolder?.trim()) roots.push(emulator.romFolder.trim());
+        }
+      } catch {
+        /* roots unknowable — the absolute+exists checks below still apply */
+      }
+      if (roots.length > 0 && !roots.some((root) => pathInsideRoot(root, romPath))) {
+        throw new Error(`[INVALID_ARG] ROM path is outside the configured ROM folders: ${romPath}`);
+      }
+      let size = 0;
+      try {
+        const stat = fs.statSync(romPath);
+        if (!stat.isFile()) {
+          throw new Error(`[INVALID_ARG] ROM path is not a file: ${romPath}`);
+        }
+        size = stat.size;
       } catch (error) {
-        console.warn(`[library] could not delete ROM ${romPath}:`, error);
+        if (error instanceof Error && error.message.startsWith("[INVALID_ARG]")) throw error;
+        // Missing file: nothing freed, row cleanup below still proceeds.
+        size = 0;
+      }
+      if (size > 0 || fs.existsSync(romPath)) {
+        fs.rmSync(romPath, { force: false });
+        freed = size;
       }
     }
     deleteGames([id]);

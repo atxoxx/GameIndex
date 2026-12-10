@@ -15,13 +15,16 @@ export function nowUnixMs(): number {
 }
 
 /**
- * Lower-cased, separator-normalised path for case-insensitive matching.
- * Windows folds `/` to `\`; POSIX folds `\` to `/`.
+ * Separator-normalised path for matching. Case folding is win32-only (the
+ * filesystem is case-insensitive there): POSIX paths stay case-sensitive,
+ * only `\` folds to `/`. Name-based helpers below still lowercase because
+ * they extract exe *names*, not full paths.
  */
 export function normalizePathLower(value: string): string {
   if (!value) return "";
-  const lower = value.toLowerCase();
-  return IS_WINDOWS ? lower.replace(/\//g, "\\") : lower.replace(/\\/g, "/");
+  return IS_WINDOWS
+    ? value.toLowerCase().replace(/\//g, "\\")
+    : value.replace(/\\/g, "/");
 }
 
 export function isPathSep(ch: string): boolean {
@@ -38,7 +41,7 @@ export function baseNameLower(value: string): string {
   const norm = normalizePathLower(value);
   if (!norm) return "";
   const sep = Math.max(norm.lastIndexOf("/"), norm.lastIndexOf("\\"));
-  return norm.slice(sep + 1);
+  return norm.slice(sep + 1).toLowerCase();
 }
 
 /** Lower-cased file stem of an exe path (`"C:\x\Game.exe"` → `"game"`). */

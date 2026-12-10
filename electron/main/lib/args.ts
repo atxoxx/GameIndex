@@ -11,6 +11,7 @@
  * Where two meanings were in conflict, both are exported under distinct names
  * (`readNumber` clamps, `readFiniteNumber` does not).
  */
+import path from "node:path";
 import type { CommandArgs } from "../ipc";
 
 /** `asString`: accept only real strings, otherwise the fallback. */
@@ -120,4 +121,58 @@ export function readKeyBoolean(args: CommandArgs, key: string): boolean | undefi
 /** ports/vrMods' `text(args, key)`: trimmed string from a key. */
 export function readKeyTrimmedString(args: CommandArgs, key: string): string {
   return readTrimmedString(args[key]);
+}
+
+/**
+ * Strict boolean for renderer-supplied flags: accepts a real boolean or the
+ * strings "true"/"false" only. Anything else (objects, numbers, "yes", …)
+ * throws `[INVALID_ARG]` instead of being silently coerced by `Boolean()`,
+ * which would treat `{}` or `"false"` as true.
+ */
+export function requireBool(value: unknown, label = "enabled"): boolean {
+  if (typeof value === "boolean") return value;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`[INVALID_ARG] ${label} must be a boolean`);
+}
+
+/** Require a non-empty string id (trimmed). */
+export function requireId(value: unknown, label = "id"): string {
+  const id = typeof value === "string" ? value.trim() : "";
+  if (!id) throw new Error(`[INVALID_ARG] ${label} must be a non-empty string`);
+  return id;
+}
+
+/**
+ * Filter an unknown value down to non-empty string ids. Unlike `map(String)`
+ * this drops numbers/objects/null instead of turning them into junk ids
+ * ("[object Object]", "null") that then silently miss every row.
+ */
+export function readIdArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry === "string" && entry.trim()) out.push(entry.trim());
+  }
+  return out;
+}
+
+/**
+ * True when `candidate` resolves inside `root` (both made absolute). The
+ * comparison folds case + separators only on win32, where the filesystem is
+ * case-insensitive; POSIX paths stay case-sensitive.
+ */
+export function pathInsideRoot(root: string, candidate: string): boolean {
+  if (!root || !candidate) return false;
+  const resolvedRoot = path.resolve(root);
+  const resolvedCandidate = path.resolve(candidate);
+  const rel = path.relative(resolvedRoot, resolvedCandidate);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return false;
+  }
+  if (process.platform === "win32") {
+    const fold = (value: string) => value.toLowerCase().replace(/\//g, "\\");
+    return fold(resolvedCandidate).startsWith(fold(resolvedRoot));
+  }
+  return true;
 }

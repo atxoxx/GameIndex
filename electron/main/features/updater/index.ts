@@ -24,13 +24,23 @@ import path from "node:path";
 import { emit } from "../../ipc";
 import { httpText } from "../../lib/http";
 import { loadAutoUpdater } from "../../lib/lazyDeps";
+import crypto from "node:crypto";
+import { recordBreadcrumb, redactErrorText } from "../diagnostics/crashLog";
+import { downloadPortableUpdate } from "../backup/portableUpdate";
 import {
   digestToSha256,
   isNewerVersion,
   portableVersionFromName,
 } from "./version";
 
-export type UpdaterMode = "nsis" | "portable" | "appimage" | "deb" | "dev" | "unsupported";
+export type UpdaterMode =
+  | "nsis"
+  | "portable"
+  | "appimage"
+  | "deb"
+  | "macos"
+  | "dev"
+  | "unsupported";
 
 export interface UpdaterInstallInfo {
   mode: UpdaterMode;
@@ -39,6 +49,8 @@ export interface UpdaterInstallInfo {
   currentVersion: string;
   /** Whether this build can install an update in place. */
   supported: boolean;
+  /** Honest limitation note (e.g. manual package-manager hand-off). */
+  reason?: string;
 }
 
 export interface PortableArtifact {
@@ -56,6 +68,29 @@ export interface UpdaterCheckResult {
   /** Set for the portable channel; electron-updater handles the rest. */
   portable?: PortableArtifact;
   target?: string | null;
+  /** Why no downloadable update exists for this build (honest unsupported). */
+  reason?: string;
+}
+
+/** Emit an updater failure on the existing event channel + a dedicated one. */
+export function emitUpdaterError(error: unknown): void {
+  const message = redactErrorText(error instanceof Error ? error.message : String(error));
+  console.error("[updater] error:", message);
+  try {
+    recordBreadcrumb("updater", message);
+  } catch {
+    /* best effort */
+  }
+  try {
+    emit("updater:error", { message });
+  } catch {
+    /* renderer may not be up yet */
+  }
+  try {
+    emit("updater-progress", { event: "Error", data: { message } });
+  } catch {
+    /* renderer may not be up yet */
+  }
 }
 
 const WINDOWS_PORTABLE_TARGET = "windows-x86_64";
@@ -115,10 +150,32 @@ export function getUpdaterInstallInfo(): UpdaterInstallInfo {
       mode: "deb",
       target: LINUX_DEB_TARGET,
       currentVersion: version,
+      // Functional but manual: download the .deb asset (when the release
+      // provides one) and hand it to xdg-open / the package manager — there
+      // is no silent in-place install for signed-package builds. When the
+      // release has no .deb asset, check/download report unsupported.
       supported: true,
+      reason:
+        "Downloads the .deb from the release and opens it with your package manager (no silent install).",
     };
   }
-  return { mode: "unsupported", target: null, currentVersion: version, supported: false };
+  if (process.platform === "darwin") {
+    return {
+      mode: "macos",
+      target: "darwin",
+      currentVersion: version,
+      supported: true,
+      reason:
+        "Downloads the .dmg/.zip from the release to cache and opens it (no silent install).",
+    };
+  }
+  return {
+    mode: "unsupported",
+    target: null,
+    currentVersion: version,
+    supported: false,
+    reason: "No update channel for this platform.",
+  };
 }
 
 // ── Version helpers ──────────────────────────────────────────────────────────
@@ -142,6 +199,12 @@ function releaseNotesToText(info: ElectronUpdateInfo | null | undefined): string
 // ── electron-updater (NSIS / AppImage) ──────────────────────────────────────
 
 let updaterConfigured = false;
+/** electron-updater has emitted `update-downloaded` (installUpdate gate). */
+let updateDownloaded = false;
+/** Last release artifact found by a check (deb/macOS download+open flow). */
+let lastReleaseArtifact: (PortableArtifact & { kind: "deb" | "macos" }) | null = null;
+/** Staged deb/macOS artifact path after a successful download. */
+let stagedReleaseArtifactPath: string | null = null;
 
 /**
  * Load `electron-updater` on first use and wire its progress events once.
@@ -172,10 +235,11 @@ async function configureUpdater(): Promise<AppUpdater> {
     });
   });
   autoUpdater.on("update-downloaded", () => {
+    updateDownloaded = true;
     emit("updater-progress", { event: "Finished", data: null });
   });
   autoUpdater.on("error", (error) => {
-    console.error("[updater] electron-updater error:", error);
+    emitUpdaterError(error);
   });
   return autoUpdater;
 }
@@ -299,6 +363,116 @@ async function checkPortableBuild(): Promise<UpdaterCheckResult> {
   };
 }
 
+function versionFromAssetName(name: string | undefined): string | null {
+  const match = /(\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?)/.exec(name ?? "");
+  return match ? match[1] : null;
+}
+
+/**
+ * deb/macOS channel: find the matching release asset (.deb, or .dmg/.zip for
+ * macOS) in the rolling release. Returns available:false with an honest
+ * reason when the release provides no such asset — never fake-supported.
+ */
+async function checkReleaseAssetBuild(
+  kind: "deb" | "macos",
+): Promise<UpdaterCheckResult> {
+  const target = kind === "deb" ? LINUX_DEB_TARGET : "darwin";
+  const current = app.getVersion();
+  const release = await fetchChannelRelease();
+  if (!release) {
+    return {
+      available: false,
+      target,
+      reason: "No release is published yet, so there is no update asset to download.",
+    };
+  }
+  const matches = (name: string): boolean =>
+    kind === "deb"
+      ? /\.deb$/i.test(name)
+      : /\.(dmg|zip)$/i.test(name) &&
+        (/darwin|mac|osx/i.test(name) || /\.dmg$/i.test(name));
+  const candidates = (release.assets ?? [])
+    .filter((asset) => asset.name && matches(asset.name))
+    .map((asset) => ({ asset, version: versionFromAssetName(asset.name) }))
+    .filter(
+      (entry): entry is { asset: GithubAsset; version: string } =>
+        Boolean(entry.version) && isNewerVersion(entry.version as string, current),
+    )
+    .sort((a, b) => (isNewerVersion(a.version, b.version) ? -1 : 1));
+  const newest = candidates[0];
+  if (!newest?.asset.browser_download_url) {
+    return {
+      available: false,
+      target,
+      reason:
+        kind === "deb"
+          ? "This release does not provide a .deb asset, so this build cannot self-update."
+          : "This release does not provide a macOS .dmg/.zip asset, so this build cannot self-update.",
+    };
+  }
+  const portable: PortableArtifact = {
+    url: newest.asset.browser_download_url,
+    sha256: digestToSha256(newest.asset.digest),
+    sizeBytes: typeof newest.asset.size === "number" ? newest.asset.size : null,
+    fileName: newest.asset.name ?? null,
+  };
+  lastReleaseArtifact = { ...portable, kind };
+  return {
+    available: true,
+    version: newest.version,
+    body: release.body ?? undefined,
+    date: release.published_at ?? undefined,
+    target,
+    portable,
+  };
+}
+
+async function resolveReleaseArtifact(
+  kind: "deb" | "macos",
+): Promise<PortableArtifact & { kind: "deb" | "macos" }> {
+  if (lastReleaseArtifact?.kind === kind && lastReleaseArtifact.url) {
+    return lastReleaseArtifact;
+  }
+  const result = await checkReleaseAssetBuild(kind);
+  if (!result.available || !result.portable) {
+    throw new Error(
+      result.reason ?? `No ${kind} update asset is available in the current release.`,
+    );
+  }
+  return { ...result.portable, kind };
+}
+
+function openStagedArtifact(kind: "deb" | "macos", stagedPath: string): Promise<void> {
+  const command = kind === "deb" ? "xdg-open" : "open";
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    try {
+      const child = spawn(command, [stagedPath], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.once("error", (error) => {
+        if (settled) return;
+        settled = true;
+        reject(
+          new Error(
+            `Could not hand the update to ${command}: ${redactErrorText(error.message)}. Open ${path.basename(stagedPath)} manually to install.`,
+          ),
+        );
+      });
+      child.once("spawn", () => {
+        if (settled) return;
+        settled = true;
+        child.unref();
+        resolve();
+      });
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
 // ── Public API (commands) ───────────────────────────────────────────────────
 
 export async function checkForUpdates(): Promise<UpdaterCheckResult> {
@@ -309,36 +483,97 @@ export async function checkForUpdates(): Promise<UpdaterCheckResult> {
     case "nsis":
     case "appimage":
       return checkInstalledBuild();
+    case "deb":
+      return checkReleaseAssetBuild("deb");
+    case "macos":
+      return checkReleaseAssetBuild("macos");
     default:
-      return { available: false, target: info.target };
+      return { available: false, target: info.target, reason: info.reason };
   }
 }
 
 export async function downloadUpdate(): Promise<void> {
   const info = getUpdaterInstallInfo();
-  if (info.mode !== "nsis" && info.mode !== "appimage") {
-    throw new Error(`This build updates through a different channel (${info.mode})`);
+  try {
+    if (info.mode === "deb" || info.mode === "macos") {
+      const artifact = await resolveReleaseArtifact(info.mode);
+      emit("updater-progress", {
+        event: "Started",
+        data: { contentLength: artifact.sizeBytes ?? 0 },
+      });
+      const staged = await downloadPortableUpdate(
+        {
+          url: artifact.url,
+          sha256: artifact.sha256 ?? undefined,
+          sizeBytes: artifact.sizeBytes ?? undefined,
+          fileName: artifact.fileName ?? undefined,
+        },
+        { window: null, sender: null },
+      );
+      stagedReleaseArtifactPath = staged.path;
+      emit("updater-progress", { event: "Finished", data: null });
+      return;
+    }
+    if (info.mode !== "nsis" && info.mode !== "appimage") {
+      throw new Error(`This build updates through a different channel (${info.mode})`);
+    }
+    const autoUpdater = await configureUpdater();
+    emit("updater-progress", { event: "Started", data: { contentLength: 0 } });
+    await autoUpdater.downloadUpdate();
+  } catch (error) {
+    emitUpdaterError(error);
+    throw error;
   }
-  const autoUpdater = await configureUpdater();
-  emit("updater-progress", { event: "Started", data: { contentLength: 0 } });
-  await autoUpdater.downloadUpdate();
 }
 
 export async function installUpdate(): Promise<void> {
   const info = getUpdaterInstallInfo();
-  if (info.mode !== "nsis" && info.mode !== "appimage") {
-    throw new Error(`This build updates through a different channel (${info.mode})`);
+  try {
+    if (info.mode === "deb" || info.mode === "macos") {
+      if (!stagedReleaseArtifactPath || !fs.existsSync(stagedReleaseArtifactPath)) {
+        throw new Error(
+          `No downloaded ${info.mode} update is staged yet — run updater_download first (${
+            info.reason ?? "manual hand-off required"
+          })`,
+        );
+      }
+      await openStagedArtifact(info.mode, stagedReleaseArtifactPath);
+      return;
+    }
+    if (info.mode !== "nsis" && info.mode !== "appimage") {
+      throw new Error(`This build updates through a different channel (${info.mode})`);
+    }
+    if (!updateDownloaded) {
+      throw new Error(
+        "No update has been downloaded yet — check for updates and download first, then install.",
+      );
+    }
+    const autoUpdater = await loadAutoUpdater();
+    // `isSilent = false` keeps the installer UI, `isForceRunAfter = true`
+    // relaunches GameIndex when it finishes.
+    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+  } catch (error) {
+    emitUpdaterError(error);
+    throw error;
   }
-  const autoUpdater = await loadAutoUpdater();
-  // `isSilent = false` keeps the installer UI, `isForceRunAfter = true`
-  // relaunches GameIndex when it finishes.
-  setImmediate(() => autoUpdater.quitAndInstall(false, true));
 }
 
 function escapeCmd(value: string): string {
-  // Windows paths cannot contain a quote; drop any instead of trying to
-  // escape it, which cmd would not understand anyway.
-  return value.replace(/"/g, "");
+  // The swap script is a cmd.exe batch file: a `"` would break out of the
+  // quoted `set "SRC=…"` assignment (and cannot appear in a Windows path),
+  // and `%` must be doubled or it expands as a batch variable. `$` needs no
+  // escaping in cmd.exe — there is no $-interpolation there (unlike
+  // PowerShell) — so it is left literal; the staging-dir check in
+  // applyPortableUpdate is the real injection boundary.
+  return value.replace(/"/g, "").replace(/%/g, "%%");
+}
+
+async function sha256OfFile(file: string): Promise<string> {
+  const hash = crypto.createHash("sha256");
+  for await (const chunk of fs.createReadStream(file)) {
+    hash.update(chunk as Buffer);
+  }
+  return hash.digest("hex");
 }
 
 /**
@@ -348,12 +583,53 @@ function escapeCmd(value: string): string {
  * image), retries the copy briefly, then starts the new binary. It deletes
  * itself afterwards.
  */
-export async function applyPortableUpdate(stagedPath: string, relaunch = true): Promise<void> {
+export async function applyPortableUpdate(
+  stagedPath: string,
+  relaunch = true,
+  expectedSha256?: string | null,
+): Promise<void> {
   const target = portableExecutablePath();
   if (!target) throw new Error("This build is not a portable executable");
   if (!stagedPath) throw new Error("No staged update file");
   if (!fs.existsSync(stagedPath)) throw new Error(`Staged update is missing: ${stagedPath}`);
   if (process.platform !== "win32") throw new Error("Portable updates are Windows-only");
+
+  // Verify the staged file: it must live inside the update staging dir, and
+  // when the release manifest supplied a sha256 it must match exactly. With
+  // no manifest hash the apply proceeds but logs a loud warning (the hash
+  // was optional at download time; refusing here without one would strand
+  // updates whose feed predates digests).
+  const stagingRoot = path.resolve(app.getPath("temp"), "gameindex-update");
+  const resolvedStaged = path.resolve(stagedPath);
+  const rel = path.relative(stagingRoot, resolvedStaged);
+  if (
+    rel === "" ||
+    rel === ".." ||
+    rel.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(rel)
+  ) {
+    throw new Error("Staged update is outside the update staging folder — refusing to apply it.");
+  }
+  const expected = (expectedSha256 ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^sha256:/, "");
+  if (expected) {
+    const actual = await sha256OfFile(resolvedStaged);
+    if (actual !== expected) {
+      await fsp.rm(resolvedStaged, { force: true }).catch(() => undefined);
+      throw new Error("Update verification failed: staged file hash mismatch — refusing to apply.");
+    }
+  } else {
+    console.warn(
+      "[updater] applying staged update without a manifest sha256 (unverified)",
+    );
+    try {
+      recordBreadcrumb("updater", "portable apply without manifest sha256 (unverified)");
+    } catch {
+      /* best effort */
+    }
+  }
 
   const scriptPath = path.join(path.dirname(stagedPath), "apply-gameindex-update.cmd");
   const lines = [

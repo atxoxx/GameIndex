@@ -162,33 +162,58 @@ interface CommandResult {
   stderr: string;
 }
 
+const CAPTURE_STDOUT_CAP = 1024 * 1024;
+
 function runCapture(file: string, args: string[], timeoutMs: number): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    let killTimer: NodeJS.Timeout | null = null;
+    const clearTimers = (): void => {
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+    };
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      reject(error);
+    };
     const timer = setTimeout(() => {
       try {
-        child.kill();
+        child.kill("SIGTERM");
       } catch {
         /* already gone */
       }
-      reject(new Error(`${file} timed out after ${Math.round(timeoutMs / 1000)}s`));
+      killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* already gone */
+        }
+        fail(new Error(`${file} timed out after ${Math.round(timeoutMs / 1000)}s`));
+      }, 2_000);
+      killTimer.unref?.();
     }, timeoutMs);
     timer.unref?.();
 
     child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+      if (stdout.length < CAPTURE_STDOUT_CAP) {
+        stdout = (stdout + chunk.toString("utf8")).slice(0, CAPTURE_STDOUT_CAP);
+      }
     });
     child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
+      if (stderr.length < 64 * 1024) {
+        stderr = (stderr + chunk.toString("utf8")).slice(0, 64 * 1024);
+      }
     });
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
+    child.once("error", (error) => fail(error));
     child.once("close", (code) => {
-      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      clearTimers();
       resolve({ code: code ?? 0, stdout, stderr });
     });
   });
@@ -205,7 +230,7 @@ async function launchElevated(
   launchArguments: string | null,
 ): Promise<number> {
   if (!IS_WINDOWS) {
-    throw new Error("Running as administrator is only supported on Windows");
+    throw new Error("[UNSUPPORTED] Running as administrator is only supported on Windows");
   }
   const escape = (value: string): string => value.replace(/'/g, "''");
   let command =

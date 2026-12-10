@@ -62,7 +62,10 @@ export function createBootSplash(): BrowserWindow {
   win.on("closed", () => {
     if (splashWindow === win) splashWindow = null;
   });
-  void loadSplashPage(win);
+  void loadSplashPage(win).catch((error) => {
+    console.error("[splash] boot splash page load failed:", error);
+    if (!win.isDestroyed()) win.close();
+  });
   return win;
 }
 

@@ -3,9 +3,23 @@
  * the Settings → Diagnostics tab renders.
  */
 import fs from "node:fs";
-import { Notification } from "electron";
-import type { CommandHandler } from "../ipc";
-import { DB_FILES, databasePath, ensureStorage, prepare } from "../state/db";
+import os from "node:os";
+import path from "node:path";
+import { Notification, app } from "electron";
+import { getStubbedCommandNames, type CommandHandler } from "../ipc";
+import { getRecentSlowCommands } from "../lib/perf";
+import { isWatcherRunning } from "../features/launch/watcher";
+import { peekDownloadManager } from "../features/downloads/manager";
+import { getPluginErrorCount } from "../features/plugins/runtime";
+import {
+  DB_FILES,
+  databasePath,
+  ensureStorage,
+  getDatabaseRecoveries,
+  getDbHealth,
+  listQuarantinedDatabaseFiles,
+  prepare,
+} from "../state/db";
 import { readDocumentJson } from "../state/db/documents";
 import { getAllAppSettings } from "../state/appSettings";
 import {
@@ -77,12 +91,86 @@ function diagnosticsSnapshot() {
     return { domain, documents, bytes };
   });
 
+  // Per-domain DB health: integrity verdict cached at open + file sizes.
+  // File names only (basenames) — never full user paths.
+  const healthByDomain = new Map(getDbHealth().map((entry) => [entry.domain, entry]));
+  const dbHealth = (Object.keys(DB_FILES) as Array<keyof typeof DB_FILES>).map((domain) => {
+    const health = healthByDomain.get(domain);
+    const file = databasePath(domain);
+    const sizeOrZero = (target: string): number => {
+      try {
+        return fs.statSync(target).size;
+      } catch {
+        return 0;
+      }
+    };
+    return {
+      domain,
+      integrity: health?.integrity ?? "unknown",
+      openedAt: health?.openedAt ?? null,
+      bytes: sizeOrZero(file),
+      walBytes: sizeOrZero(`${file}-wal`),
+    };
+  });
+
+  let downloads: { active: number; total: number } | null = null;
+  try {
+    const manager = peekDownloadManager();
+    if (manager) {
+      const snapshot = manager.diagnostics();
+      downloads = { active: snapshot.active, total: snapshot.total };
+    }
+  } catch {
+    downloads = null;
+  }
+
   return {
     generatedAt: Date.now(),
     appSettingsKeys,
     domains,
     dbBytes: domains.reduce((sum, entry) => sum + entry.bytes, 0),
+    // ── Additive fields (task: diagnostics expansion) ──────────────────
+    versions: {
+      app: safeVersion(() => app.getVersion()),
+      electron: safeVersion(() => process.versions.electron ?? null),
+      node: safeVersion(() => process.versions.node ?? null),
+      chrome: safeVersion(() => process.versions.chrome ?? null),
+      os: safeVersion(() => `${os.platform()} ${os.release()} ${os.arch()}`),
+    },
+    process: {
+      uptimeSeconds: Math.round(process.uptime()),
+      memory: (() => {
+        const memory = process.memoryUsage();
+        return {
+          rssBytes: memory.rss,
+          heapUsedBytes: memory.heapUsed,
+          heapTotalBytes: memory.heapTotal,
+        };
+      })(),
+    },
+    dbHealth,
+    quarantinedFiles: listQuarantinedDatabaseFiles().map((name) => path.basename(name)),
+    databaseRecoveries: getDatabaseRecoveries().map((recovery) => ({
+      domain: recovery.domain,
+      quarantinedTo: path.basename(recovery.quarantinedTo),
+      integrityCheck: recovery.integrityCheck,
+      at: recovery.at,
+    })),
+    stubbedCommands: getStubbedCommandNames(),
+    slowCommands: getRecentSlowCommands(),
+    watcher: { running: isWatcherRunning() },
+    downloads,
+    pluginErrors: { recorded: getPluginErrorCount() },
   };
+}
+
+function safeVersion(read: () => string | null | undefined): string | null {
+  try {
+    const value = read();
+    return typeof value === "string" && value ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export const diagnosticsCommands: Record<string, CommandHandler> = {

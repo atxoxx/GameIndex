@@ -10,6 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { format as utilFormat } from "node:util";
 import { ensureDir, userDataPath } from "../../lib/paths";
 
 const LOG_NAME = "gameindex.log";
@@ -79,12 +80,46 @@ export function redactDiagnosticText(value: unknown): string {
   return redactSecrets(String(value ?? ""));
 }
 
-export function appendLine(line: string): void {
+/** Strip the query string (and any fragment) from a URL for safe logging. */
+export function stripUrlQuery(value: unknown): string {
+  const raw = String(value ?? "");
+  try {
+    const parsed = new URL(raw);
+    parsed.search = "";
+    parsed.hash = "";
+    return redactSecrets(parsed.toString());
+  } catch {
+    return redactSecrets(raw.split(/[?#]/)[0]);
+  }
+}
+
+/** Redact secrets and drop URL query strings from free-form error text. */
+export function redactErrorText(value: unknown): string {
+  return redactSecrets(String(value ?? "")).replace(
+    /\bhttps?:\/\/[^\s"'<>]+/gi,
+    (match) => stripUrlQuery(match),
+  );
+}
+
+let consoleCaptureInstalled = false;
+let originalConsoleError: typeof console.error | null = null;
+
+/** Raw append with no console fallback (safe to call from a wrapped console). */
+function appendLineRaw(line: string): void {
   try {
     rotateIfNeeded();
     fs.appendFileSync(logPath(), `${redactSecrets(line)}\n`, "utf8");
+  } catch {
+    /* the tee must never recurse into itself */
+  }
+}
+
+export function appendLine(line: string): void {
+  try {
+    appendLineRaw(line);
   } catch (error) {
-    console.error("[crashlog] append failed:", error);
+    if (originalConsoleError) originalConsoleError("[crashlog] append failed:", error);
+    else console.error("[crashlog] append failed:", error);
   }
 }
 
@@ -225,4 +260,87 @@ export function crashLogStatus(): CrashLogStatus {
     hasLog: size > 0,
     reports: reports.sort((a, b) => b.modifiedAt - a.modifiedAt),
   };
+}
+
+// ── Console tee + process crash handlers ────────────────────────────────────
+// Installed once at boot from index.ts. The tee keeps the original console
+// behaviour (dev terminals still see everything) and mirrors each line into
+// the rotating log file through `appendLineRaw`, so a failed append can never
+// recurse through the wrapped console.
+
+const MAX_TEE_LINE = 8 * 1024;
+
+/** Tee console.log/warn/error into the rotating log file (idempotent). */
+export function installConsoleCapture(): void {
+  if (consoleCaptureInstalled) return;
+  consoleCaptureInstalled = true;
+  originalConsoleError = console.error.bind(console);
+  const levels = ["log", "warn", "error"] as const;
+  for (const level of levels) {
+    const original = console[level].bind(console) as (...args: unknown[]) => void;
+    const wrapped = (...args: unknown[]): void => {
+      try {
+        const line = utilFormat(...args);
+        appendLineRaw(
+          `[${stamp()}] [console:${level}] ${line.length > MAX_TEE_LINE ? `${line.slice(0, MAX_TEE_LINE)}…` : line}`,
+        );
+      } catch {
+        /* logging must never break the caller */
+      }
+      original(...args);
+    };
+    (console as unknown as Record<string, (...args: unknown[]) => void>)[level] = wrapped;
+  }
+}
+
+export function isConsoleCaptureInstalled(): boolean {
+  return consoleCaptureInstalled;
+}
+
+let processHandlersInstalled = false;
+
+function describeUnknown(error: unknown): { message: string; stack?: string } {
+  if (error instanceof Error) return { message: error.message, stack: error.stack };
+  return { message: String(error) };
+}
+
+/**
+ * Log unhandled rejections / uncaught exceptions (redacted) without exiting.
+ * The main process keeps running: a stray plugin/download rejection must not
+ * take the whole library down with it. State corruption the handlers cannot
+ * see still surfaces through the ordinary command error path.
+ */
+export function installProcessCrashHandlers(): void {
+  if (processHandlersInstalled) return;
+  processHandlersInstalled = true;
+  process.on("unhandledRejection", (reason) => {
+    const { message, stack } = describeUnknown(reason);
+    try {
+      recordCrash({
+        kind: "unhandled-rejection",
+        message: redactErrorText(message),
+        stack: stack ? redactErrorText(stack) : undefined,
+      });
+    } catch {
+      appendLineRaw(`[${stamp()}] [unhandledRejection] ${redactErrorText(message)}`);
+    }
+  });
+  process.on("uncaughtException", (error) => {
+    const { message, stack } = describeUnknown(error);
+    try {
+      recordCrash({
+        kind: "uncaught-exception",
+        message: redactErrorText(message),
+        stack: stack ? redactErrorText(stack) : undefined,
+      });
+      recordBreadcrumb(
+        "process",
+        `uncaughtException kept alive (state may be inconsistent): ${redactErrorText(message)}`,
+      );
+    } catch {
+      appendLineRaw(`[${stamp()}] [uncaughtException] ${redactErrorText(message)}`);
+    }
+    // Deliberately no process.exit(): the log + report above are the record,
+    // and the next command surfaces any real corruption as a typed error.
+  });
 }

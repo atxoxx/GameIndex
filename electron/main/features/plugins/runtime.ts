@@ -16,6 +16,7 @@
 import fs from "node:fs";
 
 import { httpBuffer, httpText } from "../../lib/http";
+import { redactErrorText, recordBreadcrumb } from "../diagnostics/crashLog";
 import {
   evaluatePluginSource,
   runPluginSearch,
@@ -109,7 +110,14 @@ interface CachedResults {
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactErrorText(error instanceof Error ? error.message : String(error));
+}
+
+let pluginErrorRecords = 0;
+
+/** Number of plugin errors recorded this process lifetime (diagnostics). */
+export function getPluginErrorCount(): number {
+  return pluginErrorRecords;
 }
 
 function pluginIdOf(source: string | PluginSearchSource | null | undefined): string | null {
@@ -671,6 +679,8 @@ export class PluginRuntime {
         signal: options.signal,
         maxBytes: MAX_TORRENT_BYTES,
         fetchImpl: this.fetchImpl,
+        redirect: options.redirect,
+        validateRedirectUrl: options.validateRedirectUrl,
       });
       input = new Uint8Array(buffer);
     }
@@ -701,6 +711,8 @@ export class PluginRuntime {
       signal: options.signal,
       maxBytes: options.maxBytes,
       fetchImpl: this.fetchImpl,
+      redirect: options.redirect,
+      validateRedirectUrl: options.validateRedirectUrl,
     });
     return buffer.toString("base64");
   }
@@ -968,9 +980,12 @@ export class PluginRuntime {
 
   private recordError(id: string, message: string): void {
     try {
+      const redacted = redactErrorText(message);
+      pluginErrorRecords += 1;
+      recordBreadcrumb("plugins", `${id}: ${redacted}`);
       const record = this.registry.get(id);
-      if (!record || record.lastError === message) return;
-      this.registry.patch(id, { lastError: message });
+      if (!record || record.lastError === redacted) return;
+      this.registry.patch(id, { lastError: redacted });
     } catch (error) {
       this.logger(`[plugins] could not record error for ${id}:`, error);
     }

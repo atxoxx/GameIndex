@@ -8,15 +8,12 @@
  *   4. backend commands (real implementations, then stubs for the rest)
  *   5. windows (boot splash + main window)
  */
-import { BrowserWindow, app, dialog, ipcMain } from "electron";
+import { BrowserWindow, app, crashReporter, dialog, ipcMain } from "electron";
 import { installAssetProtocol, registerAssetScheme } from "./assetProtocol";
-import { getYouTubeEmbedOrigin, startYouTubeEmbedHost, stopYouTubeEmbedHost } from "./youtubeEmbedHost";
+import { getYouTubeEmbedOrigin, startYouTubeEmbedHost } from "./youtubeEmbedHost";
 import { registerCommand, registerIpcHandlers } from "./ipc";
-import { markQuitting } from "./quitState";
 import { createSurfaces, getSurfaces } from "./surfaces";
-import { shutdownTelemetry } from "./features/telemetry";
 import { registerDevProbes } from "./devProbes";
-import { allowMainWindowClose } from "./surfaces/mainWindow";
 import { cleanChromeUserAgent } from "./surfaces/authWindow";
 import { installRendererGuard } from "./rendererGuard";
 import { registerCommandHandlers } from "./commands";
@@ -29,7 +26,14 @@ import { bootstrapStorage } from "./state/db";
 import { installSmokeTest } from "./smoke";
 import { installMemoryFlags } from "./lib/memoryFlags";
 import { installSystemMemoryHooks } from "./lib/memoryPurge";
-import { flushCacheSync } from "./features/metadata/cache";
+import { installShutdownCoordinator } from "./shutdown";
+import {
+  crashDir,
+  installConsoleCapture,
+  installProcessCrashHandlers,
+  recordBreadcrumb,
+  recordCrash,
+} from "./features/diagnostics/crashLog";
 
 /** Must run before the app is ready. */
 // Cloudflare Turnstile (GOG/itch logins) rejects Electron's default UA token
@@ -40,26 +44,64 @@ app.commandLine.appendSwitch("disable-blink-features", "AutomationControlled");
 installMemoryFlags();
 registerAssetScheme();
 installSmokeTest();
+// Crash visibility: tee console into the rotating log file and log (never
+// exit on) unhandled rejections / uncaught exceptions, redacted.
+installConsoleCapture();
+installProcessCrashHandlers();
+try {
+  crashReporter.start({ uploadToServer: false, compress: false });
+} catch (error) {
+  console.warn("[main] crashReporter could not start:", error);
+}
 
 app.setAppUserModelId("com.gameindex.app");
 app.setName("GameIndex");
 
 const singleInstance = app.requestSingleInstanceLock();
 
+/** Boot completion + a second-instance reveal requested before surfaces existed. */
+let bootCompleted = false;
+let pendingReveal = false;
+let bootWatchdogTimer: NodeJS.Timeout | null = null;
+let bootWatchdogFired = false;
+const BOOT_WATCHDOG_MS = 20_000;
+
 if (!singleInstance) {
   app.quit();
 } else {
   app.on("second-instance", () => {
+    if (!bootCompleted) {
+      // Surfaces do not exist yet: remember the reveal and consume it once
+      // boot completes (see the end of the whenReady flow below).
+      pendingReveal = true;
+      return;
+    }
     try {
       getSurfaces().revealMainWindow();
     } catch {
-      /* not booted yet */
+      pendingReveal = true;
     }
   });
 
   app
     .whenReady()
     .then(async () => {
+      // Boot watchdog: if the surfaces never appear, tell the user where the
+      // diagnostics live instead of leaving a silent hung process.
+      bootWatchdogTimer = setTimeout(() => {
+        if (bootCompleted || bootWatchdogFired) return;
+        bootWatchdogFired = true;
+        recordBreadcrumb("boot", "boot watchdog fired: surfaces not created within 20s");
+        try {
+          dialog.showErrorBox(
+            "GameIndex is taking too long to start",
+            `GameIndex has not finished starting after ${Math.round(BOOT_WATCHDOG_MS / 1000)} seconds.\n\nDiagnostics are saved at:\n${crashDir()}\n\nYou can safely close GameIndex and restart it.`,
+          );
+        } catch {
+          /* dialog unavailable this early */
+        }
+      }, BOOT_WATCHDOG_MS);
+      bootWatchdogTimer.unref?.();
       installAssetProtocol();
       // The packaged renderer runs from file://, where YouTube rejects embeds
       // (error 153). A loopback wrapper gives its player a real http origin;
@@ -98,12 +140,41 @@ if (!singleInstance) {
       // Settings → Diagnostics section shows the last-run summary.
       startCleanupScheduler();
       scheduleStoragePrewarm();
+      bootCompleted = true;
+      if (bootWatchdogTimer) {
+        clearTimeout(bootWatchdogTimer);
+        bootWatchdogTimer = null;
+      }
+      if (pendingReveal) {
+        pendingReveal = false;
+        try {
+          getSurfaces().revealMainWindow();
+        } catch (revealError) {
+          console.warn("[main] pending second-instance reveal failed:", revealError);
+        }
+      }
     })
     .catch((error: unknown) => {
+      if (bootWatchdogTimer) {
+        clearTimeout(bootWatchdogTimer);
+        bootWatchdogTimer = null;
+      }
       console.error("[main] failed to start:", error);
+      const detail =
+        error instanceof Error ? error.message : String(error);
+      const firstLine = detail.split(/\r?\n/)[0]?.slice(0, 300) ?? "unknown error";
+      try {
+        recordCrash({
+          kind: "boot-failure",
+          message: detail,
+          stack: error instanceof Error ? (error.stack ?? null) : null,
+        });
+      } catch {
+        /* the dialog below still carries the essentials */
+      }
       dialog.showErrorBox(
         "GameIndex failed to start",
-        error instanceof Error ? (error.stack ?? error.message) : String(error),
+        `GameIndex could not start.\n${firstLine}\n\nSend the diagnostics log (${crashDir()}) with your bug report — the full error was saved there.`,
       );
       app.quit();
     });
@@ -162,19 +233,11 @@ function scheduleStoragePrewarm(): void {
 }
 
 // ── App lifecycle ───────────────────────────────────────────────────
-app.on("before-quit", () => {
-  markQuitting();
-  allowMainWindowClose();
-  shutdownTelemetry();
-  stopYouTubeEmbedHost();
-  // Metadata writes are debounced/async; persist what is still pending so a
-  // quit does not drop the last player counts or artwork lookups.
-  try {
-    flushCacheSync();
-  } catch (error) {
-    console.warn("[main] metadata cache flush failed:", error);
-  }
-});
+// Single shutdown coordinator (shutdown.ts): first quit is intercepted,
+// bounded steps drain watchers/downloads/capture/stores, databases close
+// last, then the quit is re-issued. Module-level backstop handlers elsewhere
+// stay registered and are idempotent after the coordinator has run.
+installShutdownCoordinator();
 
 app.on("window-all-closed", () => {
   if (process.platform === "darwin") return;

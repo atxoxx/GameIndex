@@ -294,6 +294,8 @@ let readyResolve: ((ok: boolean) => void) | null = null;
 let retryTimer: NodeJS.Timeout | null = null;
 let lastActivity: Record<string, unknown> | null = null;
 let disposed = false;
+/** Unsubscribe for the discord-presence-update listener (quit/reset). */
+let unsubscribePresence: (() => void) | null = null;
 /** Last connection state announced to the renderer, to avoid event spam. */
 let reportedConnected: boolean | null = null;
 
@@ -532,13 +534,15 @@ export function startDiscordPresence(): void {
   }
   clientId = id;
 
-  onEvent("discord-presence-update", (payload) => {
+  unsubscribePresence = onEvent("discord-presence-update", (payload) => {
     if (!payload || typeof payload !== "object") return;
     applyPayload(payload as DiscordPresencePayload);
   });
 
   app.on("before-quit", () => {
     disposed = true;
+    unsubscribePresence?.();
+    unsubscribePresence = null;
     clearRetryTimer();
     if (socket) {
       try {
@@ -556,6 +560,24 @@ export function startDiscordPresence(): void {
       if (!ok) scheduleRetry();
     });
   }
+}
+
+/** Remove the presence listener + socket (teardown/tests; quit uses the same path). */
+export function stopDiscordPresence(): void {
+  disposed = true;
+  unsubscribePresence?.();
+  unsubscribePresence = null;
+  clearRetryTimer();
+  if (socket) {
+    try {
+      socket.write(encodeFrame(OP.CLOSE, {}));
+    } catch {
+      /* already gone */
+    }
+    socket.destroy();
+    socket = null;
+  }
+  started = false;
 }
 
 /**

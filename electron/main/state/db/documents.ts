@@ -10,6 +10,7 @@
  * already treats a store write as durable when it returns, which is why the
  * old JSON store wrote temp-file + rename rather than debouncing.
  */
+import { recordBreadcrumb } from "../../features/diagnostics/crashLog";
 import type { DbDomain } from "./schema";
 import { prepare } from "./sqlite";
 
@@ -31,6 +32,10 @@ export function readDocumentJson<T>(domain: DbDomain, name: string): T | null {
     return parsed === null ? null : (parsed as T);
   } catch (error) {
     console.error(`[documents] ${domain}/${name} is not valid JSON:`, error);
+    recordBreadcrumb(
+      "documents",
+      `${domain}/${name} is not valid JSON; falling back to the caller's default`,
+    );
     return null;
   }
 }

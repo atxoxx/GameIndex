@@ -48,6 +48,26 @@ export interface LaunchSplashArgs {
 
 let launchSplashWindow: BrowserWindow | null = null;
 let snapshot: LaunchSplashSnapshot | null = null;
+/** Hard cap: a launch splash that never resolves is force-closed after 30 s. */
+let hardTimeoutTimer: NodeJS.Timeout | null = null;
+const LAUNCH_SPLASH_HARD_TIMEOUT_MS = 30_000;
+
+function armHardTimeout(): void {
+  clearHardTimeout();
+  hardTimeoutTimer = setTimeout(() => {
+    hardTimeoutTimer = null;
+    console.warn("[launch-splash] hard timeout reached — force-closing splash");
+    closeLaunchSplash();
+  }, LAUNCH_SPLASH_HARD_TIMEOUT_MS);
+  hardTimeoutTimer.unref?.();
+}
+
+function clearHardTimeout(): void {
+  if (hardTimeoutTimer) {
+    clearTimeout(hardTimeoutTimer);
+    hardTimeoutTimer = null;
+  }
+}
 
 export function getLaunchSplashWindow(): BrowserWindow | null {
   return launchSplashWindow && !launchSplashWindow.isDestroyed()
@@ -99,16 +119,35 @@ function createLaunchSplashWindow(): BrowserWindow {
   setWindowLabel(win, "launch-splash");
   attachWindowEvents(win);
   win.on("closed", () => {
+    clearHardTimeout();
     if (launchSplashWindow === win) launchSplashWindow = null;
     snapshot = null;
     notifyClosed();
   });
-  void loadRenderer(win, { window: "launch-splash" });
+  // A failed/crashed splash renderer must not strand the snapshot or the
+  // window: close cleanly (the closed handler clears the snapshot and
+  // notifies the main window so its splash state resolves).
+  win.webContents.on("did-fail-load", (_event, errorCode, errorDescription) => {
+    console.error(
+      `[launch-splash] renderer failed to load (${errorCode} ${errorDescription}) — closing splash`,
+    );
+    if (!win.isDestroyed()) win.close();
+  });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason === "clean-exit") return;
+    console.error(`[launch-splash] renderer gone (${details.reason}) — closing splash`);
+    if (!win.isDestroyed()) win.close();
+  });
+  void loadRenderer(win, { window: "launch-splash" }).catch((error) => {
+    console.error("[launch-splash] renderer load failed — closing splash:", error);
+    if (!win.isDestroyed()) win.close();
+  });
   return win;
 }
 
 /** Open (or refresh) the splash window for a new launch. */
 export function openLaunchSplash(args: LaunchSplashArgs): void {
+  armHardTimeout();
   snapshot = {
     gameId: String(args.gameId ?? ""),
     status: STATUS_LAUNCHING,
@@ -191,6 +230,7 @@ export function closeLaunchSplash(): void {
   }
   // No window (inline fallback or already closed): clear and notify so the
   // main window's splash state always resolves.
+  clearHardTimeout();
   snapshot = null;
   notifyClosed();
 }

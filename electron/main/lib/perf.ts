@@ -54,3 +54,34 @@ export function formatSlowCommand(report: SlowCommandReport): string {
   const outcome = report.ok ? "" : " before failing";
   return `[perf] "${report.cmd}" took ${report.ms.toFixed(1)} ms on the main process${outcome}`;
 }
+
+// ── Recent slow-command ring (diagnostics snapshot) ──────────────────────────
+// Bounded in-memory history of the last slow commands, oldest first. Recorded
+// on every slow dispatch regardless of build flavour so the diagnostics
+// snapshot can show them; only the log line is gated elsewhere.
+
+export interface RecentSlowCommand extends SlowCommandReport {
+  at: number;
+}
+
+const RECENT_SLOW_MAX = 25;
+const recentSlowCommands: RecentSlowCommand[] = [];
+
+/** Record one slow command in the ring (no-op below the slow threshold). */
+export function recordSlowCommand(report: SlowCommandReport): void {
+  if (!isSlowCommand(report.ms)) return;
+  recentSlowCommands.push({ ...report, at: Date.now() });
+  if (recentSlowCommands.length > RECENT_SLOW_MAX) {
+    recentSlowCommands.splice(0, recentSlowCommands.length - RECENT_SLOW_MAX);
+  }
+}
+
+/** Copy of the recent slow commands, oldest first. */
+export function getRecentSlowCommands(): RecentSlowCommand[] {
+  return [...recentSlowCommands];
+}
+
+/** Test/teardown helper. */
+export function clearRecentSlowCommands(): void {
+  recentSlowCommands.length = 0;
+}

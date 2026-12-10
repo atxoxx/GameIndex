@@ -11,9 +11,11 @@
  */
 import { BrowserWindow } from "electron";
 import { emitTo, setWindowLabel } from "../ipc";
+import { isQuitting } from "../quitState";
 import { installWindowMemoryPurge } from "../lib/memoryPurge";
 import { attachWindowEvents } from "./events";
 import { loadRenderer, preloadPath } from "./renderer";
+import { RendererRecoveryGuard, recoveryBlocker } from "./rendererRecovery";
 
 export const GAME_DETAIL_WINDOW_LABEL = "game-detail";
 export const GAME_DETAIL_NAVIGATE_EVENT = "game-detail:navigate";
@@ -84,6 +86,33 @@ export function openDetailWindow(route: string, title?: string): void {
   detailWindow = win;
   setWindowLabel(win, GAME_DETAIL_WINDOW_LABEL);
   attachWindowEvents(win);
+  // Renderer recovery mirrors the main window: a crashed/hung popout reloads
+  // (bounded by the shared guard); if recovery is exhausted or fails, the
+  // window closes cleanly instead of stranding a dead frame.
+  const guard = new RendererRecoveryGuard();
+  const recoverOrClose = (reason: string): void => {
+    if (win.isDestroyed()) return;
+    const blocker = recoveryBlocker({ quitting: isQuitting() });
+    const now = Date.now();
+    if (!blocker && guard.canRecover(now)) {
+      guard.record(now);
+      console.error(`[detail] recovering renderer after ${reason}`);
+      void loadRenderer(win, { window: "detail", route: normalized }).catch((error) => {
+        console.error("[detail] renderer reload failed — closing detail window:", error);
+        if (!win.isDestroyed()) win.close();
+      });
+      return;
+    }
+    console.warn(
+      `[detail] closing detail window after ${reason} (${blocker ?? "recovery budget exhausted"})`,
+    );
+    win.close();
+  };
+  win.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason === "clean-exit") return;
+    recoverOrClose(`render-process-gone (${details.reason})`);
+  });
+  win.webContents.on("unresponsive", () => recoverOrClose("unresponsive"));
   // Detail popouts share the default HTTP session with the main window and
   // embedded previews. Hidden detail windows only drop rebuildable Blink/V8
   // caches; a visible session sibling must keep its cache and connections.
@@ -91,7 +120,10 @@ export function openDetailWindow(route: string, title?: string): void {
   win.on("closed", () => {
     if (detailWindow === win) detailWindow = null;
   });
-  void loadRenderer(win, { window: "detail", route: normalized });
+  void loadRenderer(win, { window: "detail", route: normalized }).catch((error) => {
+    console.error("[detail] initial renderer load failed — closing detail window:", error);
+    if (!win.isDestroyed()) win.close();
+  });
   win.focus();
 }
 

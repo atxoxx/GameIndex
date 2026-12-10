@@ -671,6 +671,12 @@ export async function launchWithCompatibility(
       child.once("error", onError);
     });
 
+    // The once-error handler above only covers the spawn moment; log any
+    // later runtime spawn error instead of leaving it unhandled.
+    child.on("error", (error) => {
+      console.error(`[compatibility] ${program} error:`, error);
+    });
+
     return {
       pid,
       command: [program, ...args].join(" "),

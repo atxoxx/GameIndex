@@ -25,6 +25,8 @@ type Signature = Array<[string, number, number]>;
 
 let started = false;
 let stopped = false;
+/** Pending tick timer (initial + rescheduled), cancelled by stopRomWatcher. */
+let pendingTimer: NodeJS.Timeout | null = null;
 
 async function folderSignature(folder: string): Promise<Signature | null> {
   let entries: fs.Dirent[];
@@ -125,20 +127,24 @@ export function startRomWatcher(): void {
       console.error("[emulators] ROM folder watcher failed:", error);
     } finally {
       if (!stopped) {
-        const timer = setTimeout(
+        pendingTimer = setTimeout(
           () => void tick(),
           hasTargets ? ACTIVE_INTERVAL_MS : IDLE_INTERVAL_MS,
         );
-        timer.unref();
+        pendingTimer.unref();
       }
     }
   };
 
-  const initial = setTimeout(() => void tick(), ACTIVE_INTERVAL_MS);
-  initial.unref();
+  pendingTimer = setTimeout(() => void tick(), ACTIVE_INTERVAL_MS);
+  pendingTimer.unref();
 }
 
-/** Stop the watcher (tests / app teardown). */
+/** Stop the watcher (tests / app teardown). Cancels any pending tick. */
 export function stopRomWatcher(): void {
   stopped = true;
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
 }

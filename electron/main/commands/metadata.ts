@@ -18,7 +18,9 @@ import {
   readKeyBoolean as bool,
   readKeyNumber as num,
   readKeyString as str,
+  readIdArray,
   readRecord as recordArg,
+  requireBool,
 } from "../lib/args";
 
 import { artworkAssetUrl, deleteGameArtwork, downloadArtwork, downloadImageAsDataUrl, ensureArtworkThumbnails, listGameArtwork, storeArtworkFile } from "../features/metadata/artwork";
@@ -198,11 +200,11 @@ export const metadataCommands: Record<string, CommandHandler> = {
     news.ingest(Array.isArray(args.payloads) ? (args.payloads as never) : []),
   news_article: (args) => news.readArticle(str(args, "link") ?? ""),
   news_set_read: (args) => {
-    news.setRead(str(args, "link") ?? "", Boolean(args.read));
+    news.setRead(str(args, "link") ?? "", requireBool(args.read, "read"));
     return null;
   },
   news_mark_all_read: (args) => {
-    news.markAllRead(Array.isArray(args.links) ? args.links.map((value) => String(value)) : []);
+    news.markAllRead(readIdArray(args.links));
     return null;
   },
   news_toggle_saved: (args) => news.toggleSaved(recordArg(args.article) as never),

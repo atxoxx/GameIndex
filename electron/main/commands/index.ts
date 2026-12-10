@@ -8,11 +8,20 @@
  * adding a handler here (or in a sibling module) without touching the catalog.
  */
 import { app, shell } from "electron";
-import { hasCommand, registerCommands, registerCommand, type CommandHandler } from "../ipc";
+import {
+  getStubbedCommandNames as getIpcStubbedCommandNames,
+  hasCommand,
+  markCommandStubbed,
+  registerCommands,
+  registerCommand,
+  setCommandsReady,
+  type CommandHandler,
+} from "../ipc";
 import { getAllAppSettings, setAppSetting } from "../state/appSettings";
 import { getSurfaces } from "../surfaces";
 import { setDiscordPresenceEnabled } from "../features/discord/presence";
 import { setLinuxAutostart } from "../lib/autostart";
+import { requireBool } from "../lib/args";
 import { COMMAND_CATALOG } from "./commandCatalog";
 
 /** Implemented commands, grouped by concern. Extend as features are ported. */
@@ -92,6 +101,9 @@ export function registerCommandHandlers(): void {
   registerUpdaterCommands();
   registerSpeedrunCommands();
   registerStubCommands();
+  // IPC was registered earlier in boot (index.ts); flip the readiness gate
+  // only now that the full table + stubs exist.
+  setCommandsReady(true);
 }
 
 /**
@@ -111,8 +123,20 @@ const surfaceCommands: Record<string, CommandHandler> = {
     return null;
   },
   open_url: async (args) => {
-    const url = String(args.url ?? "");
-    if (url) await shell.openExternal(url);
+    // Same http(s) allowlist as `open_deal_url`: the renderer must never be
+    // able to ask the shell to open a custom protocol / file: URL here.
+    const url = String(args.url ?? "").trim();
+    if (!url) throw new Error("[INVALID_ARG] open_url expects a non-empty `url`");
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error(`[INVALID_ARG] Invalid URL: ${url}`);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`[INVALID_ARG] Refusing to open URL with disallowed scheme: ${url}`);
+    }
+    await shell.openExternal(url);
     return null;
   },
   open_path: async (args) => {
@@ -185,37 +209,37 @@ const surfaceCommands: Record<string, CommandHandler> = {
     return null;
   },
   set_startup_splash_enabled: (args) => {
-    setAppSetting("startup_splash", Boolean(args.enabled));
+    setAppSetting("startup_splash", requireBool(args.enabled));
     return null;
   },
   set_close_to_tray_enabled: (args) => {
-    getSurfaces().setCloseToTray(Boolean(args.enabled));
+    getSurfaces().setCloseToTray(requireBool(args.enabled));
     return null;
   },
   set_minimize_on_launch_enabled: (args) => {
-    setAppSetting("minimize_on_launch", Boolean(args.enabled));
+    setAppSetting("minimize_on_launch", requireBool(args.enabled));
     return null;
   },
   set_restore_on_exit_enabled: (args) => {
-    setAppSetting("restore_on_exit", Boolean(args.enabled));
+    setAppSetting("restore_on_exit", requireBool(args.enabled));
     return null;
   },
   set_disable_elevation_prompts: (args) => {
-    setAppSetting("disable_elevation_prompts", Boolean(args.enabled));
+    setAppSetting("disable_elevation_prompts", requireBool(args.enabled));
     return null;
   },
   set_discord_presence_enabled: (args) => {
-    const enabled = Boolean(args.enabled);
+    const enabled = requireBool(args.enabled);
     setAppSetting("discord_presence", enabled);
     setDiscordPresenceEnabled(enabled);
     return null;
   },
   set_local_achievements_enabled: (args) => {
-    setAppSetting("local_achievements", Boolean(args.enabled));
+    setAppSetting("local_achievements", requireBool(args.enabled));
     return null;
   },
   set_autostart_enabled: (args) => {
-    const enabled = Boolean(args.enabled);
+    const enabled = requireBool(args.enabled);
     setAppSetting("autostart", enabled);
     if (process.platform === "linux") {
       // Electron has no login-item API on Linux; write the freedesktop
@@ -236,13 +260,17 @@ const surfaceCommands: Record<string, CommandHandler> = {
 const stubbedCommands = new Set<string>();
 
 export function getStubbedCommandNames(): string[] {
-  return [...stubbedCommands].sort();
+  // The ipc-level set is the shared source (diagnostics reads it there to
+  // avoid a circular commands/index ↔ diagnostics import).
+  const fromIpc = getIpcStubbedCommandNames();
+  return fromIpc.length > 0 ? fromIpc : [...stubbedCommands].sort();
 }
 
 function registerStubCommands(): void {
   for (const name of COMMAND_CATALOG) {
     if (hasCommand(name)) continue;
     stubbedCommands.add(name);
+    markCommandStubbed(name);
     registerCommand(name, () => {
       throw new Error(
         `[gameindex] "${name}" is not implemented in the Electron build yet`,

@@ -868,7 +868,9 @@ export function createOverlayWindow(): BrowserWindow {
     emit(EVENT_CLOSED, null);
   });
 
-  void loadRenderer(win, { window: "overlay" });
+  void loadRenderer(win, { window: "overlay" }).catch((error) =>
+    console.error("[overlay] initial renderer load failed:", error),
+  );
   return win;
 }
 
@@ -2050,6 +2052,9 @@ function onGameExited(payload: unknown): void {
 // ── Display changes ─────────────────────────────────────────────────
 let displayWatchersInstalled = false;
 let displayWatcherTimer: NodeJS.Timeout | null = null;
+let displayScheduleHandler: (() => void) | null = null;
+/** Unsubscribes for the onEvent subscriptions made by installOverlay(). */
+let overlayEventUnsubscribes: Array<() => void> = [];
 
 /**
  * Re-apply the HUD geometry when monitors are added/removed or their
@@ -2078,9 +2083,25 @@ function installDisplayWatchers(): void {
     displayWatcherTimer.unref?.();
   };
 
+  displayScheduleHandler = schedule;
   screen.on("display-added", schedule);
   screen.on("display-removed", schedule);
   screen.on("display-metrics-changed", schedule);
+}
+
+/** Remove the display listeners + pending debounce (reset/teardown). */
+function uninstallDisplayWatchers(): void {
+  if (displayWatcherTimer) {
+    clearTimeout(displayWatcherTimer);
+    displayWatcherTimer = null;
+  }
+  if (displayScheduleHandler) {
+    screen.off("display-added", displayScheduleHandler);
+    screen.off("display-removed", displayScheduleHandler);
+    screen.off("display-metrics-changed", displayScheduleHandler);
+    displayScheduleHandler = null;
+  }
+  displayWatchersInstalled = false;
 }
 
 export function installOverlay(): void {
@@ -2097,7 +2118,7 @@ export function installOverlay(): void {
     emitHotkeyError("toggle", settings.hotkey, error);
   }
 
-  onEvent("game-started", (payload) => {
+  overlayEventUnsubscribes.push(onEvent("game-started", (payload) => {
     onGameStarted(payload);
     // The global hotkey alone is not a reliable trigger (Wayland portal gaps,
     // compositor grabs, users who never learned the binding). When the overlay
@@ -2112,17 +2133,19 @@ export function installOverlay(): void {
         .then((controller) => controller.startReplay({ autoArmed: true }))
         .catch((error) => console.warn("[overlay] could not auto-arm the replay buffer:", error));
     }
-  });
-  onEvent("game-session-lost", onGameSessionLost);
-  onEvent("game-session-restored", onGameSessionRestored);
-  onEvent("game-exited", (payload) => {
-    onGameExited(payload);
-    // A take must not outlive the game (and an armed buffer has nothing left
-    // to buffer). This finalizes a recording instead of dropping it.
-    void import("../features/capture/controller")
-      .then((controller) => controller.stopForSessionEnd())
-      .catch((error) => console.warn("[overlay] could not stop capture on game exit:", error));
-  });
+  }));
+  overlayEventUnsubscribes.push(onEvent("game-session-lost", onGameSessionLost));
+  overlayEventUnsubscribes.push(onEvent("game-session-restored", onGameSessionRestored));
+  overlayEventUnsubscribes.push(
+    onEvent("game-exited", (payload) => {
+      onGameExited(payload);
+      // A take must not outlive the game (and an armed buffer has nothing left
+      // to buffer). This finalizes a recording instead of dropping it.
+      void import("../features/capture/controller")
+        .then((controller) => controller.stopForSessionEnd())
+        .catch((error) => console.warn("[overlay] could not stop capture on game exit:", error));
+    }),
+  );
 
   // Never leave an OS-wide hotkey behind after the app exits.
   app.once("will-quit", () => {
@@ -2135,6 +2158,15 @@ export function installOverlay(): void {
 
 /** Test/teardown helper. */
 export function resetOverlaySurfaces(): void {
+  for (const unsubscribe of overlayEventUnsubscribes) {
+    try {
+      unsubscribe();
+    } catch {
+      /* already removed */
+    }
+  }
+  overlayEventUnsubscribes = [];
+  uninstallDisplayWatchers();
   unregisterAllBindings();
   stopLiveMetrics();
   stopFollow();

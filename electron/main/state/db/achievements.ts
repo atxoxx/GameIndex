@@ -125,15 +125,35 @@ export function vacuumAchievements(): void {
   }
 }
 
-/** Full codec save: replace every row in one transaction. */
+/**
+ * Full codec save: replace every row in one transaction — diff-based, so
+ * unchanged payloads are not rewritten (only new/changed rows upsert and
+ * vanished game ids are deleted).
+ */
 export function replaceAchievementCachePayloads(games: Record<string, unknown>): void {
   const db = openDb("achievements");
   withTransaction(db, () => {
-    prepare("achievements", "DELETE FROM achievements_cache").run();
-    const insert = prepare("achievements", INSERT_ACHIEVEMENT);
+    const existing = new Map<string, string>();
+    const cols = ["game_id", "steam_app_id", "payload_json", "last_synced", "source", "provider_id"];
+    for (const row of prepare(
+      "achievements",
+      `SELECT ${cols.join(", ")} FROM achievements_cache`,
+    ).all() as Row[]) {
+      const gameId = typeof row.game_id === "string" ? row.game_id : "";
+      if (!gameId) continue;
+      existing.set(gameId, JSON.stringify(cols.map((col) => row[col] ?? null)));
+    }
+    const upsert = prepare("achievements", UPSERT_ACHIEVEMENT);
+    const seen = new Set<string>();
     for (const [gameId, raw] of Object.entries(games)) {
       const data = (raw ?? {}) as Row;
-      insert.run(...bindAchievement(gameId, data, raw));
+      const params = bindAchievement(gameId, data, raw);
+      seen.add(gameId);
+      if (existing.get(gameId) !== JSON.stringify(params)) upsert.run(...params);
+    }
+    const remove = prepare("achievements", "DELETE FROM achievements_cache WHERE game_id = ?");
+    for (const gameId of existing.keys()) {
+      if (!seen.has(gameId)) remove.run(gameId);
     }
   });
 }

@@ -12,6 +12,7 @@ import {
   getMainWindow,
   installMainWindowLifecycle,
   revealMainWindow,
+  uninstallMainWindowLifecycle,
 } from "./mainWindow";
 import { createBootSplash, closeBootSplash, getSplashWindow } from "./splash";
 import {
@@ -29,6 +30,7 @@ import {
   getOverlayWindow,
   hideOverlay,
   installOverlay,
+  resetOverlaySurfaces,
   showOverlay,
 } from "./overlay";
 import {
@@ -36,7 +38,6 @@ import {
   installTray,
   isCloseToTrayEnabled,
   isTrayAvailable,
-  refreshTrayMenu,
   setCloseToTray,
 } from "./tray";
 import { installEmbeddedWebviews } from "./webviews";
@@ -77,9 +78,8 @@ export async function createSurfaces(): Promise<AppSurfaces> {
       }
 
       const main = createMainWindow();
-      // Keep the tray's Show/Hide pair in step with the real window state.
-      main.on("show", refreshTrayMenu);
-      main.on("hide", refreshTrayMenu);
+      // (Tray Show/Hide refresh is attached inside createMainWindow so
+      // recreated windows get it too — not just this first one.)
 
       if (!startupSplash) {
         if (main.isVisible()) return;
@@ -140,8 +140,18 @@ export async function createSurfaces(): Promise<AppSurfaces> {
   return impl;
 }
 
-/** Test/teardown helper. */
+/** Test/teardown helper. Removes the listeners createSurfaces installed. */
 export function resetSurfaces(): void {
+  try {
+    uninstallMainWindowLifecycle();
+  } catch {
+    /* best effort */
+  }
+  try {
+    resetOverlaySurfaces();
+  } catch {
+    /* best effort */
+  }
   surfaces = null;
 }
 

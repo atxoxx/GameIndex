@@ -216,12 +216,40 @@ function readLinuxTelemetry(
   };
 }
 
+/**
+ * macOS readout: no hwmon/sysfs/nvidia-smi sources exist there, so return an
+ * honest "none" readout (CPU/mem are available via the `os` module but this
+ * shape has no fields for them — never fabricate GPU/FPS numbers).
+ */
+function readDarwinTelemetry(): TelemetryReadout {
+  return {
+    gpuPercent: null,
+    gpuTempC: null,
+    gpuClockMhz: null,
+    cpuTempC: null,
+    fps: null,
+    fpsMin: null,
+    fpsMax: null,
+    vramUsedMb: null,
+    vramTotalMb: null,
+    gpuPowerW: null,
+    cpuPowerW: null,
+    helpersRunning: false,
+    gpuAdapters: [],
+    gpuSource: "none",
+    fpsSource: "none",
+    tempSource: "none",
+    cpuTempSource: "none",
+  };
+}
+
 /** Read the cached telemetry and nudge each source to refresh if stale. */
 export function readTelemetry(
   exePath: string,
   pid: number,
   gameId?: string,
 ): TelemetryReadout {
+  if (process.platform === "darwin") return readDarwinTelemetry();
   if (!IS_WINDOWS) return readLinuxTelemetry(gameId, exePath, pid);
 
   // An active sampler keeps the shared-memory probes warm.
@@ -308,6 +336,7 @@ export function readTelemetry(
 
 /** Start the long-lived sources for a new session (idempotent). */
 export function startTelemetry(): void {
+  if (process.platform === "darwin") return; // os-module-only platform: nothing to pump
   noteDemand();
   if (IS_WINDOWS) {
     pumpGpuCounters();
@@ -354,5 +383,7 @@ export function telemetryDiagnostics(): {
     nvidia: nvidiaDiagnostics(),
     mahm: mahmDiagnostics(),
   };
-  return IS_WINDOWS ? diagnostics : { ...diagnostics, linux: linuxDiagnostics() };
+  if (IS_WINDOWS) return diagnostics;
+  if (process.platform === "darwin") return diagnostics; // no linux/hwmon sources on macOS
+  return { ...diagnostics, linux: linuxDiagnostics() };
 }

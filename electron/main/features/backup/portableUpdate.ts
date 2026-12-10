@@ -187,7 +187,15 @@ export async function downloadPortableUpdate(
       verified = true;
     } else if (expectedSize !== null) {
       verified = true;
-    } else if (asString(args.signature)) {
+    } else {
+      // No manifest hash/size at download: the artifact is staged unverified.
+      // Apply-time verification enforces the hash when the manifest has one
+      // (see applyPortableUpdate); warn loudly here so it is never silent.
+      console.warn(
+        "[updater] downloading update artifact without a manifest sha256/size — staged file is unverified",
+      );
+    }
+    if (asString(args.signature)) {
       // `latest.json` carries a minisign signature, which this build has no
       // verifier for. The download still succeeds; the caller is told it was
       // not cryptographically checked instead of pretending otherwise.

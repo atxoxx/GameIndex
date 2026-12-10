@@ -42,6 +42,67 @@ function meta<T>(domain: DbDomain, name: string): T | null {
   return readDocumentJson<T>(domain, name);
 }
 
+// ── Diff-based table sync ────────────────────────────────────────────────────
+// Whole-table DELETE+INSERT rewrites every row on every save (and defeats WAL
+// checkpointing). Instead: compare each incoming row's bound-parameter tuple
+// against the stored tuple serialized the same way, upsert only new/changed
+// rows, and delete only ids that disappeared. Callers run this inside their
+// existing transaction.
+
+interface SyncTableOptions {
+  domain: DbDomain;
+  /** SELECT of the key + compared columns. */
+  selectSql: string;
+  /** Primary-key parts of a stored row. */
+  keyOfRow: (row: Row) => unknown[];
+  /** Bound-parameter tuple of a stored row, in insert-column order. */
+  paramsOfRow: (row: Row) => unknown[];
+  /** Incoming rows: key parts + identical-order parameter tuple. */
+  incoming: Array<{ key: unknown[]; params: unknown[] }>;
+  upsertSql: string;
+  deleteSql: string;
+}
+
+function syncTable(options: SyncTableOptions): void {
+  const { domain } = options;
+  const existing = new Map<string, { key: unknown[]; signature: string }>();
+  for (const row of all(domain, options.selectSql)) {
+    const key = options.keyOfRow(row);
+    if (key.length === 0 || key.some((part) => part === "" || part == null)) continue;
+    existing.set(JSON.stringify(key), {
+      key,
+      signature: JSON.stringify(options.paramsOfRow(row)),
+    });
+  }
+  const upsert = prepare(domain, options.upsertSql);
+  const remove = prepare(domain, options.deleteSql);
+  const seen = new Set<string>();
+  for (const row of options.incoming) {
+    const id = JSON.stringify(row.key);
+    seen.add(id);
+    if (existing.get(id)?.signature !== JSON.stringify(row.params)) {
+      upsert.run(...row.params);
+    }
+  }
+  for (const [id, entry] of existing) {
+    if (!seen.has(id)) remove.run(...entry.key);
+  }
+}
+
+/** `INSERT … ON CONFLICT(keys) DO UPDATE SET col = excluded.col, …` builder. */
+function upsertSql(
+  table: string,
+  columns: readonly string[],
+  conflictKeys: readonly string[],
+): string {
+  const updates = columns
+    .filter((column) => !conflictKeys.includes(column))
+    .map((column) => `${column} = excluded.${column}`)
+    .join(", ");
+  const placeholders = columns.map(() => "?").join(", ");
+  return `INSERT INTO ${table}(${columns.join(", ")}) VALUES (${placeholders}) ON CONFLICT(${conflictKeys.join(", ")}) DO UPDATE SET ${updates}`;
+}
+
 // ── achievements.db ─────────────────────────────────────────────────────────
 
 /** `achievements_cache` — one `GameAchievementData` payload per game id. */
@@ -90,18 +151,17 @@ export const achievementLinksCodec: SqliteDocumentCodec = {
   save(_name, value) {
     const links =
       (value as { links?: Record<string, Record<string, unknown>> }).links ?? {};
-    const db = openDb("achievements");
-    withTransaction(db, () => {
-      prepare("achievements", "DELETE FROM achievement_links").run();
-      const insert = prepare(
-        "achievements",
-        `INSERT INTO achievement_links(game_id, source, provider_id, display_name, source_url, manual_unlocks_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const [gameId, bySource] of Object.entries(links)) {
-        for (const [source, raw] of Object.entries(bySource ?? {})) {
-          const link = (raw ?? {}) as Row;
-          insert.run(
+    const cols = [
+      "game_id", "source", "provider_id", "display_name", "source_url",
+      "manual_unlocks_json", "created_at", "updated_at",
+    ] as const;
+    const incoming: Array<{ key: unknown[]; params: unknown[] }> = [];
+    for (const [gameId, bySource] of Object.entries(links)) {
+      for (const [source, raw] of Object.entries(bySource ?? {})) {
+        const link = (raw ?? {}) as Row;
+        incoming.push({
+          key: [gameId, source],
+          params: [
             gameId,
             source,
             optionalText(link.providerId) ?? null,
@@ -110,9 +170,21 @@ export const achievementLinksCodec: SqliteDocumentCodec = {
             link.manualUnlocks ? JSON.stringify(link.manualUnlocks) : null,
             Math.trunc(num(link.createdAt)),
             Math.trunc(num(link.updatedAt)),
-          );
-        }
+          ],
+        });
       }
+    }
+    const db = openDb("achievements");
+    withTransaction(db, () => {
+      syncTable({
+        domain: "achievements",
+        selectSql: `SELECT ${cols.join(", ")} FROM achievement_links`,
+        keyOfRow: (row) => [text(row.game_id), text(row.source)],
+        paramsOfRow: (row) => cols.map((col) => row[col] ?? null),
+        incoming,
+        upsertSql: upsertSql("achievement_links", cols, ["game_id", "source"]),
+        deleteSql: "DELETE FROM achievement_links WHERE game_id = ? AND source = ?",
+      });
     });
   },
 };
@@ -220,100 +292,124 @@ export const newsCodec: SqliteDocumentCodec = {
     };
     const db = openDb("news");
     withTransaction(db, () => {
-      for (const table of [
-        "news_feeds",
-        "news_articles",
-        "news_saved",
-        "news_history",
-        "news_prefs",
-      ]) {
-        prepare("news", `DELETE FROM ${table}`).run();
-      }
-
-      const feed = prepare(
-        "news",
-        `INSERT INTO news_feeds(url, name, category, region, is_default, enabled, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      );
-      (doc.feeds ?? []).forEach((row, index) => {
-        feed.run(
-          text(row.url),
-          text(row.name),
-          text(row.category, "general"),
-          optionalText(row.region) ?? null,
-          flag(row.isDefault) ? 1 : 0,
-          flag(row.enabled, true) ? 1 : 0,
-          index,
-        );
+      const feedCols = ["url", "name", "category", "region", "is_default", "enabled", "position"] as const;
+      syncTable({
+        domain: "news",
+        selectSql: `SELECT ${feedCols.join(", ")} FROM news_feeds`,
+        keyOfRow: (row) => [text(row.url)],
+        paramsOfRow: (row) => feedCols.map((col) => row[col] ?? null),
+        incoming: (doc.feeds ?? []).map((row, index) => {
+          const params: unknown[] = [
+            text(row.url),
+            text(row.name),
+            text(row.category, "general"),
+            optionalText(row.region) ?? null,
+            flag(row.isDefault) ? 1 : 0,
+            flag(row.enabled, true) ? 1 : 0,
+            index,
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("news_feeds", feedCols, ["url"]),
+        deleteSql: "DELETE FROM news_feeds WHERE url = ?",
       });
 
-      const article = prepare(
-        "news",
-        `INSERT INTO news_articles(link, title, description, content, pub_date, source_name, source_url, image_url, first_seen, fetched_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.articles ?? []) {
-        article.run(
-          text(row.link),
-          text(row.title),
-          text(row.description),
-          text(row.content),
-          text(row.pubDate),
-          text(row.sourceName),
-          text(row.sourceUrl),
-          optionalText(row.imageUrl) ?? null,
-          Math.trunc(num(row.firstSeen)),
-          Math.trunc(num(row.fetchedAt ?? row.firstSeen)),
-        );
-      }
+      const articleCols = [
+        "link", "title", "description", "content", "pub_date", "source_name",
+        "source_url", "image_url", "first_seen", "fetched_at",
+      ] as const;
+      syncTable({
+        domain: "news",
+        selectSql: `SELECT ${articleCols.join(", ")} FROM news_articles`,
+        keyOfRow: (row) => [text(row.link)],
+        paramsOfRow: (row) => articleCols.map((col) => row[col] ?? null),
+        incoming: (doc.articles ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.link),
+            text(row.title),
+            text(row.description),
+            text(row.content),
+            text(row.pubDate),
+            text(row.sourceName),
+            text(row.sourceUrl),
+            optionalText(row.imageUrl) ?? null,
+            Math.trunc(num(row.firstSeen)),
+            Math.trunc(num(row.fetchedAt ?? row.firstSeen)),
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("news_articles", articleCols, ["link"]),
+        deleteSql: "DELETE FROM news_articles WHERE link = ?",
+      });
 
       // The read markers have their own targeted repository: only the delta
       // is written, so already-read links keep their original read_at.
       syncReadLinks(doc.read ?? []);
 
-      const savedInsert = prepare(
-        "news",
-        `INSERT INTO news_saved(link, saved_at, title, source_name, pub_date, image_url, description, source_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.saved ?? []) {
-        savedInsert.run(
-          text(row.link),
-          Math.trunc(num(row.savedAt)),
-          text(row.title),
-          text(row.sourceName),
-          text(row.pubDate),
-          optionalText(row.imageUrl) ?? null,
-          text(row.description),
-          text(row.sourceUrl),
-        );
-      }
+      const savedCols = [
+        "link", "saved_at", "title", "source_name", "pub_date", "image_url",
+        "description", "source_url",
+      ] as const;
+      syncTable({
+        domain: "news",
+        selectSql: `SELECT ${savedCols.join(", ")} FROM news_saved`,
+        keyOfRow: (row) => [text(row.link)],
+        paramsOfRow: (row) => savedCols.map((col) => row[col] ?? null),
+        incoming: (doc.saved ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.link),
+            Math.trunc(num(row.savedAt)),
+            text(row.title),
+            text(row.sourceName),
+            text(row.pubDate),
+            optionalText(row.imageUrl) ?? null,
+            text(row.description),
+            text(row.sourceUrl),
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("news_saved", savedCols, ["link"]),
+        deleteSql: "DELETE FROM news_saved WHERE link = ?",
+      });
 
-      const historyInsert = prepare(
-        "news",
-        `INSERT INTO news_history(link, read_at, title, source_name, pub_date, image_url, description, source_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.history ?? []) {
-        historyInsert.run(
-          text(row.link),
-          Math.trunc(num(row.readAt)),
-          text(row.title),
-          text(row.sourceName),
-          text(row.pubDate),
-          optionalText(row.imageUrl) ?? null,
-          text(row.description),
-          text(row.sourceUrl),
-        );
-      }
+      const historyCols = [
+        "link", "read_at", "title", "source_name", "pub_date", "image_url",
+        "description", "source_url",
+      ] as const;
+      syncTable({
+        domain: "news",
+        selectSql: `SELECT ${historyCols.join(", ")} FROM news_history`,
+        keyOfRow: (row) => [text(row.link)],
+        paramsOfRow: (row) => historyCols.map((col) => row[col] ?? null),
+        incoming: (doc.history ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.link),
+            Math.trunc(num(row.readAt)),
+            text(row.title),
+            text(row.sourceName),
+            text(row.pubDate),
+            optionalText(row.imageUrl) ?? null,
+            text(row.description),
+            text(row.sourceUrl),
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("news_history", historyCols, ["link"]),
+        deleteSql: "DELETE FROM news_history WHERE link = ?",
+      });
 
-      const prefInsert = prepare(
-        "news",
-        "INSERT INTO news_prefs(key, value) VALUES (?, ?)",
-      );
-      for (const [key, entry] of Object.entries(doc.prefs ?? {})) {
-        prefInsert.run(key, String(entry));
-      }
+      syncTable({
+        domain: "news",
+        selectSql: "SELECT key, value FROM news_prefs",
+        keyOfRow: (row) => [text(row.key)],
+        paramsOfRow: (row) => [text(row.key), text(row.value)],
+        incoming: Object.entries(doc.prefs ?? {}).map(([key, entry]) => ({
+          key: [key],
+          params: [key, String(entry)],
+        })),
+        upsertSql: upsertSql("news_prefs", ["key", "value"] as const, ["key"]),
+        deleteSql: "DELETE FROM news_prefs WHERE key = ?",
+      });
     });
     writeDocumentJson("news", "news-meta", { updatedAt: doc.updatedAt });
   },
@@ -359,32 +455,38 @@ export const pluginsCodec: SqliteDocumentCodec = {
   },
   save(_name, value) {
     const doc = value as { plugins?: Row[]; updatedAt?: string };
+    const cols = [
+      "id", "name", "version", "author", "description", "source_url", "file_hash",
+      "file_path", "enabled", "imported_at", "last_error", "platform_category", "manifest_json",
+    ] as const;
     const db = openDb("plugins");
     withTransaction(db, () => {
-      prepare("plugins", "DELETE FROM plugins").run();
-      const insert = prepare(
-        "plugins",
-        `INSERT INTO plugins(id, name, version, author, description, source_url, file_hash, file_path,
-           enabled, imported_at, last_error, platform_category, manifest_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.plugins ?? []) {
-        insert.run(
-          text(row.id),
-          text(row.name),
-          text(row.version),
-          text(row.author),
-          text(row.description),
-          text(row.sourceUrl),
-          text(row.fileHash),
-          "",
-          flag(row.enabled) ? 1 : 0,
-          Math.trunc(num(row.importedAt)),
-          optionalText(row.lastError) ?? null,
-          text(row.platformCategory),
-          row.manifest ? JSON.stringify(row.manifest) : "",
-        );
-      }
+      syncTable({
+        domain: "plugins",
+        selectSql: `SELECT ${cols.join(", ")} FROM plugins`,
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => cols.map((col) => row[col] ?? null),
+        incoming: (doc.plugins ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.id),
+            text(row.name),
+            text(row.version),
+            text(row.author),
+            text(row.description),
+            text(row.sourceUrl),
+            text(row.fileHash),
+            "",
+            flag(row.enabled) ? 1 : 0,
+            Math.trunc(num(row.importedAt)),
+            optionalText(row.lastError) ?? null,
+            text(row.platformCategory),
+            row.manifest ? JSON.stringify(row.manifest) : "",
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("plugins", cols, ["id"]),
+        deleteSql: "DELETE FROM plugins WHERE id = ?",
+      });
     });
     writeDocumentJson("plugins", "plugins-meta", { updatedAt: doc.updatedAt });
   },
@@ -507,17 +609,15 @@ export const clipsCodec: SqliteDocumentCodec = {
     const doc = value as { clips?: Row[]; reels?: Row[] };
     const db = openDb("clips");
     withTransaction(db, () => {
-      prepare("clips", "DELETE FROM reel_items").run();
-      prepare("clips", "DELETE FROM reels").run();
-      prepare("clips", "DELETE FROM clips").run();
-
-      const clipInsert = prepare(
-        "clips",
-        `INSERT INTO clips(id, path, game_id, game_name, title, kind, duration_ms, size_bytes, favorite, created_at, added_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.clips ?? []) {
-        clipInsert.run(
+      // `clips.path` is UNIQUE: a path swap between two ids would violate it
+      // mid-upsert. Rows whose path changed are deleted first and reinserted
+      // by the upsert below; everything else diffs normally.
+      const clipCols = [
+        "id", "path", "game_id", "game_name", "title", "kind", "duration_ms",
+        "size_bytes", "favorite", "created_at", "added_at",
+      ] as const;
+      const clipIncoming = (doc.clips ?? []).map((row) => {
+        const params: unknown[] = [
           text(row.id),
           text(row.path),
           optionalText(row.gameId) ?? null,
@@ -529,32 +629,77 @@ export const clipsCodec: SqliteDocumentCodec = {
           flag(row.favorite) ? 1 : 0,
           Math.trunc(num(row.createdAt)),
           Math.trunc(num(row.addedAt)),
-        );
+        ];
+        return { key: [params[0]], params };
+      });
+      const existingPaths = new Map<string, string>();
+      for (const row of all("clips", "SELECT id, path FROM clips")) {
+        existingPaths.set(text(row.id), text(row.path));
       }
+      const removeClip = prepare("clips", "DELETE FROM clips WHERE id = ?");
+      for (const row of clipIncoming) {
+        const id = String(row.key[0]);
+        const storedPath = existingPaths.get(id);
+        if (storedPath !== undefined && storedPath !== String(row.params[1])) {
+          removeClip.run(id);
+        }
+      }
+      syncTable({
+        domain: "clips",
+        selectSql: `SELECT ${clipCols.join(", ")} FROM clips`,
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => clipCols.map((col) => row[col] ?? null),
+        incoming: clipIncoming,
+        upsertSql: upsertSql("clips", clipCols, ["id"]),
+        deleteSql: "DELETE FROM clips WHERE id = ?",
+      });
 
-      const reelInsert = prepare(
-        "clips",
-        `INSERT INTO reels(id, name, description, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      );
-      const itemInsert = prepare(
-        "clips",
-        "INSERT INTO reel_items(reel_id, clip_id, position) VALUES (?, ?, ?)",
-      );
+      const reelCols = ["id", "name", "description", "created_at", "updated_at"] as const;
+      syncTable({
+        domain: "clips",
+        selectSql: `SELECT ${reelCols.join(", ")} FROM reels`,
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => reelCols.map((col) => row[col] ?? null),
+        incoming: (doc.reels ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.id),
+            text(row.name),
+            optionalText(row.description) ?? null,
+            Math.trunc(num(row.createdAt)),
+            Math.trunc(num(row.updatedAt)),
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("reels", reelCols, ["id"]),
+        deleteSql: "DELETE FROM reels WHERE id = ?",
+      });
+
+      const itemIncoming: Array<{ key: unknown[]; params: unknown[] }> = [];
       for (const row of doc.reels ?? []) {
         const reelId = text(row.id);
-        reelInsert.run(
-          reelId,
-          text(row.name),
-          optionalText(row.description) ?? null,
-          Math.trunc(num(row.createdAt)),
-          Math.trunc(num(row.updatedAt)),
-        );
         const clipIds = Array.isArray(row.clipIds) ? row.clipIds : [];
         clipIds.forEach((clipId, position) => {
-          if (typeof clipId === "string") itemInsert.run(reelId, clipId, position);
+          if (typeof clipId === "string") {
+            itemIncoming.push({
+              key: [reelId, clipId],
+              params: [reelId, clipId, position],
+            });
+          }
         });
       }
+      syncTable({
+        domain: "clips",
+        selectSql: "SELECT reel_id, clip_id, position FROM reel_items",
+        keyOfRow: (row) => [text(row.reel_id), text(row.clip_id)],
+        paramsOfRow: (row) => [text(row.reel_id), text(row.clip_id), num(row.position)],
+        incoming: itemIncoming,
+        upsertSql: upsertSql(
+          "reel_items",
+          ["reel_id", "clip_id", "position"] as const,
+          ["reel_id", "clip_id"],
+        ),
+        deleteSql: "DELETE FROM reel_items WHERE reel_id = ? AND clip_id = ?",
+      });
     });
   },
 };
@@ -695,122 +840,147 @@ export const modsCodec: SqliteDocumentCodec = {
     };
     const db = openDb("mods");
     withTransaction(db, () => {
-      for (const table of [
-        "mods",
-        "game_mod_settings",
-        "mod_profiles",
-        "mod_source_links",
-        "mod_remote_installs",
-      ]) {
-        prepare("mods", `DELETE FROM ${table}`).run();
-      }
+      const modCols = [
+        "id", "game_id", "name", "version", "author", "engine", "kind", "path",
+        "enabled", "load_order", "size_bytes", "file_count", "md5", "nexus_mod_id",
+        "nexus_domain", "latest_version", "update_available", "notes", "detected_at",
+        "updated_at", "source", "source_mod_id", "source_file_id", "remote_url",
+      ] as const;
+      syncTable({
+        domain: "mods",
+        selectSql: `SELECT ${modCols.join(", ")} FROM mods`,
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => modCols.map((col) => row[col] ?? null),
+        incoming: (doc.mods ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.id),
+            text(row.gameId),
+            text(row.name),
+            optionalText(row.version) ?? null,
+            optionalText(row.author) ?? null,
+            text(row.engine),
+            text(row.kind),
+            text(row.path),
+            flag(row.enabled, true) ? 1 : 0,
+            Math.trunc(num(row.loadOrder)),
+            optionalNum(row.sizeBytes) ?? null,
+            optionalNum(row.fileCount) ?? null,
+            optionalText(row.md5) ?? null,
+            optionalNum(row.nexusModId) ?? null,
+            optionalText(row.nexusDomain) ?? null,
+            optionalText(row.latestVersion) ?? null,
+            flag(row.updateAvailable) ? 1 : 0,
+            optionalText(row.notes) ?? null,
+            Math.trunc(num(row.detectedAt)),
+            Math.trunc(num(row.updatedAt)),
+            optionalText(row.source) ?? null,
+            optionalText(row.sourceModId) ?? null,
+            optionalText(row.sourceFileId) ?? null,
+            optionalText(row.remoteUrl) ?? null,
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("mods", modCols, ["id"]),
+        deleteSql: "DELETE FROM mods WHERE id = ?",
+      });
 
-      const modInsert = prepare(
-        "mods",
-        `INSERT INTO mods(id, game_id, name, version, author, engine, kind, path, enabled, load_order,
-           size_bytes, file_count, md5, nexus_mod_id, nexus_domain, latest_version, update_available,
-           notes, detected_at, updated_at, source, source_mod_id, source_file_id, remote_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.mods ?? []) {
-        modInsert.run(
-          text(row.id),
-          text(row.gameId),
-          text(row.name),
-          optionalText(row.version) ?? null,
-          optionalText(row.author) ?? null,
-          text(row.engine),
-          text(row.kind),
-          text(row.path),
-          flag(row.enabled, true) ? 1 : 0,
-          Math.trunc(num(row.loadOrder)),
-          optionalNum(row.sizeBytes) ?? null,
-          optionalNum(row.fileCount) ?? null,
-          optionalText(row.md5) ?? null,
-          optionalNum(row.nexusModId) ?? null,
-          optionalText(row.nexusDomain) ?? null,
-          optionalText(row.latestVersion) ?? null,
-          flag(row.updateAvailable) ? 1 : 0,
-          optionalText(row.notes) ?? null,
-          Math.trunc(num(row.detectedAt)),
-          Math.trunc(num(row.updatedAt)),
-          optionalText(row.source) ?? null,
-          optionalText(row.sourceModId) ?? null,
-          optionalText(row.sourceFileId) ?? null,
-          optionalText(row.remoteUrl) ?? null,
-        );
-      }
+      const settingsCols = [
+        "game_id", "mods_root", "custom_root", "engine", "plugins_txt", "nexus_domain", "updated_at",
+      ] as const;
+      syncTable({
+        domain: "mods",
+        selectSql: `SELECT ${settingsCols.join(", ")} FROM game_mod_settings`,
+        keyOfRow: (row) => [text(row.game_id)],
+        paramsOfRow: (row) => settingsCols.map((col) => row[col] ?? null),
+        incoming: Object.entries(doc.settings ?? {}).map(([gameId, row]) => ({
+          key: [gameId],
+          params: [
+            gameId,
+            optionalText(row.modsRoot) ?? null,
+            optionalText(row.customRoot) ?? null,
+            optionalText(row.engine) ?? null,
+            optionalText(row.pluginsTxt) ?? null,
+            optionalText(row.nexusDomain) ?? null,
+            Math.trunc(num(row.updatedAt)),
+          ],
+        })),
+        upsertSql: upsertSql("game_mod_settings", settingsCols, ["game_id"]),
+        deleteSql: "DELETE FROM game_mod_settings WHERE game_id = ?",
+      });
 
-      const settingsInsert = prepare(
-        "mods",
-        `INSERT INTO game_mod_settings(game_id, mods_root, custom_root, engine, plugins_txt, nexus_domain, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const [gameId, row] of Object.entries(doc.settings ?? {})) {
-        settingsInsert.run(
-          gameId,
-          optionalText(row.modsRoot) ?? null,
-          optionalText(row.customRoot) ?? null,
-          optionalText(row.engine) ?? null,
-          optionalText(row.pluginsTxt) ?? null,
-          optionalText(row.nexusDomain) ?? null,
-          Math.trunc(num(row.updatedAt)),
-        );
-      }
+      const profileCols = [
+        "id", "game_id", "name", "mod_states", "load_order", "created_at", "updated_at",
+      ] as const;
+      syncTable({
+        domain: "mods",
+        selectSql: `SELECT ${profileCols.join(", ")} FROM mod_profiles`,
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => profileCols.map((col) => row[col] ?? null),
+        incoming: (doc.profiles ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.id),
+            text(row.gameId),
+            text(row.name),
+            JSON.stringify(row.modStates ?? {}),
+            JSON.stringify(Array.isArray(row.loadOrder) ? row.loadOrder : []),
+            Math.trunc(num(row.createdAt)),
+            Math.trunc(num(row.updatedAt)),
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("mod_profiles", profileCols, ["id"]),
+        deleteSql: "DELETE FROM mod_profiles WHERE id = ?",
+      });
 
-      const profileInsert = prepare(
-        "mods",
-        `INSERT INTO mod_profiles(id, game_id, name, mod_states, load_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.profiles ?? []) {
-        profileInsert.run(
-          text(row.id),
-          text(row.gameId),
-          text(row.name),
-          JSON.stringify(row.modStates ?? {}),
-          JSON.stringify(Array.isArray(row.loadOrder) ? row.loadOrder : []),
-          Math.trunc(num(row.createdAt)),
-          Math.trunc(num(row.updatedAt)),
-        );
-      }
+      const linkCols = ["game_id", "source", "external_id", "display_name", "updated_at"] as const;
+      syncTable({
+        domain: "mods",
+        selectSql: `SELECT ${linkCols.join(", ")} FROM mod_source_links`,
+        keyOfRow: (row) => [text(row.game_id), text(row.source)],
+        paramsOfRow: (row) => linkCols.map((col) => row[col] ?? null),
+        incoming: (doc.sourceLinks ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.gameId),
+            text(row.source),
+            text(row.externalId),
+            optionalText(row.displayName) ?? null,
+            Math.trunc(num(row.updatedAt)),
+          ];
+          return { key: [row.gameId, row.source], params };
+        }),
+        upsertSql: upsertSql("mod_source_links", linkCols, ["game_id", "source"]),
+        deleteSql: "DELETE FROM mod_source_links WHERE game_id = ? AND source = ?",
+      });
 
-      const linkInsert = prepare(
-        "mods",
-        `INSERT INTO mod_source_links(game_id, source, external_id, display_name, updated_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.sourceLinks ?? []) {
-        linkInsert.run(
-          text(row.gameId),
-          text(row.source),
-          text(row.externalId),
-          optionalText(row.displayName) ?? null,
-          Math.trunc(num(row.updatedAt)),
-        );
-      }
-
-      const installInsert = prepare(
-        "mods",
-        `INSERT INTO mod_remote_installs(id, game_id, source, source_mod_id, source_file_id, name,
-           author, version, remote_url, installed_path, installed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.remoteInstalls ?? []) {
-        installInsert.run(
-          text(row.id),
-          text(row.gameId),
-          text(row.source),
-          text(row.sourceModId),
-          optionalText(row.sourceFileId) ?? null,
-          text(row.name),
-          optionalText(row.author) ?? null,
-          optionalText(row.version) ?? null,
-          optionalText(row.remoteUrl) ?? null,
-          optionalText(row.installedPath) ?? null,
-          Math.trunc(num(row.installedAt)),
-        );
-      }
+      const installCols = [
+        "id", "game_id", "source", "source_mod_id", "source_file_id", "name",
+        "author", "version", "remote_url", "installed_path", "installed_at",
+      ] as const;
+      syncTable({
+        domain: "mods",
+        selectSql: `SELECT ${installCols.join(", ")} FROM mod_remote_installs`,
+        keyOfRow: (row) => [text(row.id), text(row.game_id), text(row.source), text(row.source_mod_id)],
+        paramsOfRow: (row) => installCols.map((col) => row[col] ?? null),
+        incoming: (doc.remoteInstalls ?? []).map((row) => {
+          const params: unknown[] = [
+            text(row.id),
+            text(row.gameId),
+            text(row.source),
+            text(row.sourceModId),
+            optionalText(row.sourceFileId) ?? null,
+            text(row.name),
+            optionalText(row.author) ?? null,
+            optionalText(row.version) ?? null,
+            optionalText(row.remoteUrl) ?? null,
+            optionalText(row.installedPath) ?? null,
+            Math.trunc(num(row.installedAt)),
+          ];
+          return { key: [params[0], params[1], params[2], params[3]], params };
+        }),
+        upsertSql: upsertSql("mod_remote_installs", installCols, ["id", "game_id", "source", "source_mod_id"]),
+        deleteSql:
+          "DELETE FROM mod_remote_installs WHERE id = ? AND game_id = ? AND source = ? AND source_mod_id = ?",
+      });
     });
     writeDocumentJson("mods", "mods-meta", { updatedAt: doc.updatedAt });
   },
@@ -868,38 +1038,45 @@ export const emulatorsCodec: SqliteDocumentCodec = {
   },
   save(_name, value) {
     const doc = value as { emulators?: Row[] };
+    const cols = [
+      "id", "name", "platform", "executable_path", "arguments_template", "rom_folder",
+      "notes", "icon_url", "created_at", "updated_at", "bios_folder", "saves_folder",
+      "auto_scan", "extra_json",
+    ] as const;
     const db = openDb("emulators");
     withTransaction(db, () => {
-      prepare("emulators", "DELETE FROM emulators").run();
-      const insert = prepare(
-        "emulators",
-        `INSERT INTO emulators(id, name, platform, executable_path, arguments_template, rom_folder,
-           notes, icon_url, created_at, updated_at, bios_folder, saves_folder, auto_scan, extra_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.emulators ?? []) {
-        const extras: Row = {};
-        for (const [key, entry] of Object.entries(row)) {
-          if (key === "extra_json") continue;
-          if (!(EMULATOR_COLUMNS as readonly string[]).includes(key)) extras[key] = entry;
-        }
-        insert.run(
-          text(row.id),
-          text(row.name),
-          text(row.platform, "Unknown"),
-          text(row.executablePath),
-          text(row.argumentsTemplate, "%ROM%"),
-          text(row.romFolder),
-          optionalText(row.notes) ?? null,
-          optionalText(row.iconUrl) ?? null,
-          Math.trunc(num(row.createdAt)),
-          Math.trunc(num(row.updatedAt)),
-          text(row.biosFolder),
-          text(row.savesFolder),
-          flag(row.autoScan) ? 1 : 0,
-          Object.keys(extras).length > 0 ? JSON.stringify(extras) : null,
-        );
-      }
+      syncTable({
+        domain: "emulators",
+        selectSql: `SELECT ${cols.join(", ")} FROM emulators`,
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => cols.map((col) => row[col] ?? null),
+        incoming: (doc.emulators ?? []).map((row) => {
+          const extras: Row = {};
+          for (const [key, entry] of Object.entries(row)) {
+            if (key === "extra_json") continue;
+            if (!(EMULATOR_COLUMNS as readonly string[]).includes(key)) extras[key] = entry;
+          }
+          const params: unknown[] = [
+            text(row.id),
+            text(row.name),
+            text(row.platform, "Unknown"),
+            text(row.executablePath),
+            text(row.argumentsTemplate, "%ROM%"),
+            text(row.romFolder),
+            optionalText(row.notes) ?? null,
+            optionalText(row.iconUrl) ?? null,
+            Math.trunc(num(row.createdAt)),
+            Math.trunc(num(row.updatedAt)),
+            text(row.biosFolder),
+            text(row.savesFolder),
+            flag(row.autoScan) ? 1 : 0,
+            Object.keys(extras).length > 0 ? JSON.stringify(extras) : null,
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("emulators", cols, ["id"]),
+        deleteSql: "DELETE FROM emulators WHERE id = ?",
+      });
     });
   },
 };
@@ -1054,18 +1231,30 @@ export const compatibilityCodec: SqliteDocumentCodec = {
     };
     const db = openDb("compatibility");
     withTransaction(db, () => {
-      prepare("compatibility", "DELETE FROM compatibility_settings").run();
-      const insert = prepare(
-        "compatibility",
-        "INSERT INTO compatibility_settings(id, settings_json, updated_at) VALUES (?, ?, ?)",
-      );
       const at = Math.trunc(num(doc.updatedAt, Math.floor(Date.now() / 1000)));
-      insert.run("settings", JSON.stringify(doc.settings ?? {}), at);
-      insert.run(
-        "custom_prefixes",
-        JSON.stringify(Array.isArray(doc.customPrefixes) ? doc.customPrefixes : []),
-        at,
-      );
+      syncTable({
+        domain: "compatibility",
+        selectSql: "SELECT id, settings_json, updated_at FROM compatibility_settings",
+        keyOfRow: (row) => [text(row.id)],
+        paramsOfRow: (row) => [text(row.id), text(row.settings_json), num(row.updated_at)],
+        incoming: [
+          { key: ["settings"], params: ["settings", JSON.stringify(doc.settings ?? {}), at] },
+          {
+            key: ["custom_prefixes"],
+            params: [
+              "custom_prefixes",
+              JSON.stringify(Array.isArray(doc.customPrefixes) ? doc.customPrefixes : []),
+              at,
+            ],
+          },
+        ],
+        upsertSql: upsertSql(
+          "compatibility_settings",
+          ["id", "settings_json", "updated_at"] as const,
+          ["id"],
+        ),
+        deleteSql: "DELETE FROM compatibility_settings WHERE id = ?",
+      });
     });
   },
 };
@@ -1153,38 +1342,44 @@ export const downloadHistoryCodec: SqliteDocumentCodec = {
   },
   save(_name, value) {
     const doc = value as { rows?: Row[] };
+    const cols = [
+      "id", "download_id", "kind", "name", "source_name", "save_path", "downloaded",
+      "total_size", "status", "debrid_cached", "auto_extract", "extracted", "added_at",
+      "completed_at", "peak_speed", "average_speed", "peers", "seeds",
+    ] as const;
     const db = openDb("downloads");
     withTransaction(db, () => {
-      prepare("downloads", "DELETE FROM download_history").run();
-      const insert = prepare(
-        "downloads",
-        `INSERT INTO download_history(id, download_id, kind, name, source_name, save_path,
-           downloaded, total_size, status, debrid_cached, auto_extract, extracted, added_at,
-           completed_at, peak_speed, average_speed, peers, seeds)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const row of doc.rows ?? []) {
-        insert.run(
-          Math.trunc(num(row.id)),
-          text(row.downloadId),
-          text(row.kind),
-          text(row.name),
-          text(row.sourceName),
-          text(row.savePath),
-          Math.trunc(num(row.downloaded)),
-          optionalNum(row.totalSize) ?? null,
-          encodeDownloadStatus(row.status),
-          nullableFlag(row.debridCached),
-          nullableFlag(row.autoExtract),
-          nullableFlag(row.extracted),
-          Math.trunc(num(row.addedAt)),
-          optionalNum(row.completedAt) ?? null,
-          Math.trunc(num(row.peakSpeed)),
-          Math.trunc(num(row.averageSpeed)),
-          Math.trunc(num(row.peers)),
-          Math.trunc(num(row.seeds)),
-        );
-      }
+      syncTable({
+        domain: "downloads",
+        selectSql: `SELECT ${cols.join(", ")} FROM download_history`,
+        keyOfRow: (row) => [num(row.id)],
+        paramsOfRow: (row) => cols.map((col) => row[col] ?? null),
+        incoming: (doc.rows ?? []).map((row) => {
+          const params: unknown[] = [
+            Math.trunc(num(row.id)),
+            text(row.downloadId),
+            text(row.kind),
+            text(row.name),
+            text(row.sourceName),
+            text(row.savePath),
+            Math.trunc(num(row.downloaded)),
+            optionalNum(row.totalSize) ?? null,
+            encodeDownloadStatus(row.status),
+            nullableFlag(row.debridCached),
+            nullableFlag(row.autoExtract),
+            nullableFlag(row.extracted),
+            Math.trunc(num(row.addedAt)),
+            optionalNum(row.completedAt) ?? null,
+            Math.trunc(num(row.peakSpeed)),
+            Math.trunc(num(row.averageSpeed)),
+            Math.trunc(num(row.peers)),
+            Math.trunc(num(row.seeds)),
+          ];
+          return { key: [params[0]], params };
+        }),
+        upsertSql: upsertSql("download_history", cols, ["id"]),
+        deleteSql: "DELETE FROM download_history WHERE id = ?",
+      });
     });
   },
 };

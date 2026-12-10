@@ -33,6 +33,7 @@ import {
   verifyArchive,
 } from "../features/backup/archive";
 import { getConfig, saveConfig } from "../features/backup/config";
+import { flushAllSqliteStores } from "../state/sqliteStore";
 import {
   cancelPortableUpdate,
   downloadPortableUpdate,
@@ -104,6 +105,8 @@ export const backupCommands: Record<string, CommandHandler> = {
     // Stored BEFORE archiving; createArchive exports this kv snapshot as the
     // `settings` domain's content.
     const settingsSnapshot = persistSettingsSnapshot(args);
+    // Flush coalesced store writes so the archive sees the latest rows.
+    flushAllSqliteStores();
     const reporter = new BackupProgressReporter((payload) => {
       emit("backup-progress", payload);
     });
@@ -127,6 +130,7 @@ export const backupCommands: Record<string, CommandHandler> = {
     });
     const note = asOptionalString(args.note);
     const settingsSnapshot = persistSettingsSnapshot(args);
+    flushAllSqliteStores();
     const targetPath = quickBackupPath(config.backupDir, note);
     return withProgress(reporter, async () => {
       const outcome = await createArchive({

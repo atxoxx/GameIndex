@@ -717,5 +717,8 @@ export function runWineTool(
       ...(settings.wineDebug ? { WINEDEBUG: settings.wineDebug } : {}),
     },
   });
+  child.on("error", (error) => {
+    console.error(`[compatibility] ${normalizedTool} spawn failed:`, error);
+  });
   child.unref();
 }

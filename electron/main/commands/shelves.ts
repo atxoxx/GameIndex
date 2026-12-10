@@ -11,7 +11,11 @@
  * Storage: `<userData>/db/shelves.db` (`state/db/shelves.ts`).
  */
 import { registerCommands, type CommandHandler } from "../ipc";
-import { readNumber as asNumber, readString as asString } from "../lib/args";
+import {
+  readIdArray,
+  readNumber as asNumber,
+  readString as asString,
+} from "../lib/args";
 import {
   clearCompletion,
   countShelves,
@@ -86,7 +90,7 @@ export const shelfCommands: Record<string, CommandHandler> = {
   },
 
   shelves_reorder: (args) => {
-    const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];
+    const ids = readIdArray(args.ids);
     if (ids.length === 0) return null;
     ensureStorage("shelves");
     reorderShelves(ids);
