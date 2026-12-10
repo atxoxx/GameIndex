@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   IconLink,
@@ -22,6 +22,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useOptionalActivity } from "../../context/ActivityContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
+import CardInlineError from "./CardInlineError";
 
 /**
  * SystemRequirementsCard
@@ -187,6 +188,8 @@ export default function SystemRequirementsCard({
   const [activeTier, setActiveTier] = usePersistedState<Tier>("gamelib.game.system_requirements.tier_v1", "recommended", ["minimum", "recommended"]);
   const [payload, setPayload] = useState<PcRequirementsPayload | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   // Tracks whether the user has explicitly chosen a tier via the
   // segmented toggle. Until they click, the card derives the
   // active tier from the loaded payload (recommended > minimum).
@@ -226,6 +229,7 @@ export default function SystemRequirementsCard({
     // never sees numbers that don't match the current game.
     setPayload(null);
     setLoaded(false);
+    setLoadError(false);
 
     // No Steam appid → nothing to fetch; we still flip `loaded`
     // so the component can render its empty/hidden state
@@ -248,8 +252,9 @@ export default function SystemRequirementsCard({
         if (myCounter !== fetchCounter.current) return;
         setPayload(null);
         setLoaded(true);
+        setLoadError(true);
       });
-  }, [steamAppId]);
+  }, [steamAppId, retryNonce]);
 
   // Default the active tier to the more informative one. Steam
   // sometimes omits the recommended block entirely (e.g. older
@@ -273,6 +278,28 @@ export default function SystemRequirementsCard({
     loaded && !hasRecommended && !userPickedTier.current
       ? "minimum"
       : activeTier;
+
+  const retry = useCallback(() => {
+    lastFetchedId.current = undefined;
+    setRetryNonce((n) => n + 1);
+  }, []);
+
+  // Fetch failed: keep the section shell with an explicit error + retry
+  // instead of silently vanishing (a null payload with no error is the
+  // genuine "Steam published nothing" case below).
+  if (loadError) {
+    return (
+      <section className="game-section system-requirements-card">
+        <h2 className="game-section-title system-requirements-card__title">
+          <span className="game-section-title__icon" aria-hidden>
+            <IconCpu size={16} />
+          </span>
+          {t("sysreq.title")}
+        </h2>
+        <CardInlineError onRetry={retry} />
+      </section>
+    );
+  }
 
   // Hide the card entirely when we have nothing to show. This
   // matches the AboutSection's empty-state discipline (silently

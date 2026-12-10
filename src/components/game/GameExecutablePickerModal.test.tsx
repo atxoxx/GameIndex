@@ -21,6 +21,26 @@ vi.mock("../../context/GameContext", () => ({
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),
 }));
+vi.mock("../../context/ToastContext", () => ({
+  useToast: () => ({ showToast: vi.fn() }),
+}));
+vi.mock("../ui", () => ({
+  ConfirmModal: ({
+    open,
+    onConfirm,
+    onCancel,
+  }: {
+    open: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }) =>
+    open ? (
+      <div>
+        <button onClick={onConfirm}>confirm-action</button>
+        <button onClick={onCancel}>cancel-action</button>
+      </div>
+    ) : null,
+}));
 
 function makeGame(overrides: Partial<Game> = {}): Game {
   return {
@@ -136,6 +156,9 @@ describe("GameExecutablePickerModal", () => {
     renderPicker(game);
 
     fireEvent.click(screen.getByRole("button", { name: "game.execExtras.makeDefault" }));
+    // Promotion now goes through a confirm first.
+    expect(updateGameMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "confirm-action" }));
 
     expect(updateGameMock).toHaveBeenCalledWith("beamng", {
       path: extra.path,
@@ -162,6 +185,9 @@ describe("GameExecutablePickerModal", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "game.execExtras.remove" }));
+    // Removal now goes through a confirm first.
+    expect(updateGameMock.mock.calls.length).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "confirm-action" }));
     expect(updateGameMock).toHaveBeenLastCalledWith("beamng", {
       extraExecutables: undefined,
     });

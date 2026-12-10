@@ -16,6 +16,7 @@ import { useFocusable } from "../../hooks/useFocusable";
 import BigScreenModal from "../bigscreen/BigScreenModal";
 import RatingsDetailsContent from "./ratings/RatingsDetailsContent";
 import RatingsDetailsModal from "./ratings/RatingsDetailsModal";
+import CardInlineError from "./CardInlineError";
 
 /**
  * RatingsKpiCard
@@ -47,7 +48,8 @@ interface BreakdownItem {
 export default function RatingsKpiCard({ game }: RatingsKpiCardProps) {
   const { t } = useLanguage();
   const { isBigScreen } = useBigScreen();
-  const { data: steamStats } = useSteamGameStats(game.steamAppId);
+  const { data: steamStats, error: steamError, refresh: refreshSteamStats } =
+    useSteamGameStats(game.steamAppId);
   const { data: metacritic } = useMetacriticScore(game.name);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsFocus = useFocusable(() => setDetailsOpen(true));
@@ -70,7 +72,22 @@ export default function RatingsKpiCard({ game }: RatingsKpiCardProps) {
   const hltbScore = game.timeToBeat?.hltb?.community?.reviewScore ?? null;
   const hasHltb = hltbScore != null;
 
-  if (!hasMetascore && !hasIgdb && !hasSteamReview && !hasHltb) return null;
+  // All scores missing AND the Steam fetch failed: show the failure in
+  // place instead of vanishing (genuine no-data still returns null below).
+  if (!hasMetascore && !hasIgdb && !hasSteamReview && !hasHltb) {
+    if (!steamError) return null;
+    return (
+      <section className="game-section ratings-kpi-card">
+        <h2 className="game-section-title">
+          <span className="game-section-title__icon" aria-hidden>
+            <IconStar size={16} />
+          </span>
+          {t("ratings.title")}
+        </h2>
+        <CardInlineError onRetry={() => void refreshSteamStats()} />
+      </section>
+    );
+  }
 
   // Metacritic's own critic repartition (positive / mixed / negative).
   const criticPositive = metacritic?.positiveCount ?? 0;
@@ -163,6 +180,10 @@ export default function RatingsKpiCard({ game }: RatingsKpiCardProps) {
           />
         )}
       </div>
+
+      {steamError && !hasSteamReview && (
+        <CardInlineError onRetry={() => void refreshSteamStats()} />
+      )}
 
       {breakdownItems.length > 0 && (
         <div className="ratings-breakdown">

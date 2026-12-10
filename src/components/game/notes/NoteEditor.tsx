@@ -35,6 +35,11 @@ import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
 import { usePersistedState } from "../../../hooks/usePersistedState";
 import { TagInput } from "../../ui/TagInput";
+import { ConfirmModal } from "../../ui/ConfirmModal";
+import {
+  NoteConflictError,
+  type UpdateNoteOptions,
+} from "../../../hooks/useGameNotes";
 import { NoteExportModal } from "./NoteExportModal";
 import Markdown from "./markdown";
 
@@ -51,7 +56,7 @@ import Markdown from "./markdown";
 interface NoteEditorProps {
   note: GameNote;
   gameName: string;
-  onSave: (note: GameNote) => Promise<void>;
+  onSave: (note: GameNote, options?: UpdateNoteOptions) => Promise<void>;
   onRequestDelete: (note: GameNote) => void;
 }
 
@@ -94,6 +99,7 @@ export default function NoteEditor({
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [copied, setCopied] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [conflictPayload, setConflictPayload] = useState<GameNote | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const timerRef = useRef<number | null>(null);
@@ -114,20 +120,37 @@ export default function NoteEditor({
     setContent(note.content);
     setTags(note.tags);
     setSaveState("idle");
+    setConflictPayload(null);
   }, [note.id]);
 
-  const saveNote = useCallback(async (payload: GameNote) => {
+  const saveNote = useCallback(async (payload: GameNote, options?: UpdateNoteOptions) => {
     // Only the newest in-flight save owns the final status: a slow save
     // that resolves after a newer keystroke must not flip the footer
     // back to "Saved" while a newer save is still pending.
     const seq = ++saveSeqRef.current;
     setSaveState("saving");
     try {
-      await onSaveRef.current(payload);
+      await onSaveRef.current(payload, options);
       if (seq === saveSeqRef.current) setSaveState("saved");
     } catch (err) {
       console.error("Failed to save note:", err);
-      if (seq === saveSeqRef.current) setSaveState("error");
+      if (seq !== saveSeqRef.current) return;
+      // Keep the failed payload pending so Retry (footer) re-saves the
+      // exact text — a failed save must never silently drop typing.
+      if (!pendingRef.current) {
+        pendingRef.current = {
+          note: payload,
+          title: payload.title,
+          content: payload.content,
+          tags: payload.tags,
+        };
+      }
+      if (err instanceof NoteConflictError) {
+        setConflictPayload(payload);
+        setSaveState("idle");
+        return;
+      }
+      setSaveState("error");
     }
   }, []);
 
@@ -198,14 +221,37 @@ export default function NoteEditor({
 
   const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Tab") {
-      e.preventDefault();
+      // Never trap Tab: Shift+Tab always moves focus out. Plain Tab inserts
+      // indentation only when the selection is collapsed mid-text or spans
+      // multiple lines; at the edges it moves focus like a normal field.
+      if (e.shiftKey) return;
       const ta = e.currentTarget;
       const start = ta.selectionStart;
       const end = ta.selectionEnd;
-      const next = `${content.slice(0, start)}  ${content.slice(end)}`;
+      const selected = content.slice(start, end);
+      const collapsedMidText = start === end && start > 0 && start < content.length;
+      const spansLines = selected.includes("\n");
+      if (!collapsedMidText && !spansLines) return;
+      e.preventDefault();
+      let next: string;
+      let nextStart = start;
+      let nextEnd = end;
+      if (spansLines) {
+        const indented = selected
+          .split("\n")
+          .map((line, i) => (i === 0 && line === "" ? line : `  ${line}`))
+          .join("\n");
+        next = `${content.slice(0, start)}${indented}${content.slice(end)}`;
+        nextStart = start;
+        nextEnd = start + indented.length;
+      } else {
+        next = `${content.slice(0, start)}  ${content.slice(end)}`;
+        nextStart = start + 2;
+        nextEnd = start + 2;
+      }
       setContent(next);
       queueChange({ content: next });
-      window.requestAnimationFrame(() => ta.setSelectionRange(start + 2, start + 2));
+      window.requestAnimationFrame(() => ta.setSelectionRange(nextStart, nextEnd));
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
@@ -386,9 +432,34 @@ export default function NoteEditor({
               {t("notes.saved")}
             </>
           )}
-          {saveState === "error" && t("notes.saveError")}
+          {saveState === "error" && (
+            <>
+              {t("notes.saveError")}{" "}
+              <button
+                type="button"
+                className="note-editor__retry"
+                onClick={() => flushRef.current()}
+              >
+                {t("common.retry")}
+              </button>
+            </>
+          )}
         </span>
       </div>
+
+      <ConfirmModal
+        open={conflictPayload !== null}
+        title={t("notes.conflictTitle")}
+        message={t("notes.conflictBody")}
+        confirmLabel={t("notes.overwrite")}
+        confirmVariant="primary"
+        onConfirm={() => {
+          const payload = conflictPayload;
+          setConflictPayload(null);
+          if (payload) void saveNote(payload, { force: true });
+        }}
+        onCancel={() => setConflictPayload(null)}
+      />
 
       <NoteExportModal
         open={exportOpen}

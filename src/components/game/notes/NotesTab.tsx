@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import type { Game } from "../../../types/game";
 import type { GameNote } from "../../../types/gameNote";
-import type { GameNoteDraft } from "../../../hooks/useGameNotes";
+import type { GameNoteDraft, UpdateNoteOptions } from "../../../hooks/useGameNotes";
+import { useToast } from "../../../context/ToastContext";
 import { formatNoteTime } from "../../../utils/gameNotes";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useGames } from "../../../context/GameContext";
@@ -40,8 +41,11 @@ interface NotesTabProps {
   game: Game;
   notes: GameNote[];
   loading: boolean;
+  /** Load failure from `useGameNotes` (explicit error state, not empty). */
+  loadError?: string | null;
+  onReloadNotes?: () => Promise<void>;
   onCreate: (draft: GameNoteDraft) => Promise<GameNote | null>;
-  onUpdate: (note: GameNote) => Promise<void>;
+  onUpdate: (note: GameNote, options?: UpdateNoteOptions) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }
 
@@ -123,11 +127,14 @@ export default function NotesTab({
   game,
   notes,
   loading,
+  loadError,
+  onReloadNotes,
   onCreate,
   onUpdate,
   onDelete,
 }: NotesTabProps) {
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const { games } = useGames();
   const [state, setState] = useGameTabState<NotesTabState>({
@@ -215,6 +222,10 @@ export default function NotesTab({
       setState({ scope: "game", item: created.id });
       setSearch("");
       setTagFilter(null);
+    } else {
+      // Create failed (hook rolled back): toast and retain the current
+      // workspace state instead of silently swallowing the click.
+      showToast(t("notes.createFailed"), "error");
     }
   };
 
@@ -223,7 +234,12 @@ export default function NotesTab({
     const id = deleteTarget.id;
     setDeleteTarget(null);
     if (state.item === id) setState({ item: "" });
-    await onDelete(id);
+    try {
+      await onDelete(id);
+    } catch {
+      // Hook restores the note on failure; tell the user it is still here.
+      showToast(t("notes.deleteFailed"), "error");
+    }
   };
 
   const selectScope = (scope: "game" | "all") => {
@@ -375,6 +391,19 @@ export default function NotesTab({
               <div className="notes-sidebar__loading">
                 <Loader2 size={16} className="note-editor__save-spinner" />
               </div>
+            ) : loadError && state.scope === "game" && notes.length === 0 ? (
+              <div className="notes-sidebar__error" role="alert">
+                <p>{t("notes.loadFailed")}</p>
+                {onReloadNotes && (
+                  <button
+                    type="button"
+                    className="notes-sidebar__retry"
+                    onClick={() => void onReloadNotes()}
+                  >
+                    {t("common.retry")}
+                  </button>
+                )}
+              </div>
             ) : filtered.length === 0 ? (
               <p className="notes-sidebar__empty">
                 {state.scope === "all"
@@ -412,9 +441,16 @@ export default function NotesTab({
           </div>
 
           {searchStore.error && state.scope === "all" && (
-            <p className="notes-sidebar__error" role="status">
-              {t("notes.searchFailed")}
-            </p>
+            <div className="notes-sidebar__error" role="alert">
+              <p>{t("notes.searchFailed")}</p>
+              <button
+                type="button"
+                className="notes-sidebar__retry"
+                onClick={() => searchStore.refresh()}
+              >
+                {t("common.retry")}
+              </button>
+            </div>
           )}
         </aside>
 

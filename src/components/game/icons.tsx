@@ -642,6 +642,47 @@ export function IconFamily({ size, ...p }: IconProps) {
   );
 }
 
+/** Overflow glyph (three dots) for the quick-actions trigger. */
+export function IconMore({ size, ...p }: IconProps) {
+  return (
+    <BaseIcon size={size} {...p}>
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+    </BaseIcon>
+  );
+}
+
+/** Trash glyph for destructive menu actions (remove game). */
+export function IconTrash({ size, ...p }: IconProps) {
+  return (
+    <BaseIcon size={size} {...p}>
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </BaseIcon>
+  );
+}
+
+/** YouTube glyph for external trailer links. */
+export function IconYoutube({ size, ...p }: IconProps) {
+  return (
+    <BaseIcon size={size} {...p}>
+      <path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-4.88 0-6.6.46a2.78 2.78 0 0 0-1.94 2C3 8.24 3 12 3 12s0 3.76.46 5.54a2.78 2.78 0 0 0 1.94 2c1.72.46 6.6.46 6.6.46s4.88 0 6.6-.46a2.78 2.78 0 0 0 1.94-2C21 15.76 21 12 21 12s0-3.76-.46-5.58z" />
+      <polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02" />
+    </BaseIcon>
+  );
+}
+
+/** Prohibited glyph for "stop tracking / disable" menu states. */
+export function IconBan({ size, ...p }: IconProps) {
+  return (
+    <BaseIcon size={size} {...p}>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" />
+    </BaseIcon>
+  );
+}
+
 /** Floppy-disk glyph for the Save Backups tab — reads unambiguously as
  *  "save data" next to the other Feather-style tab icons. */
 export function IconSave({ size, ...p }: IconProps) {

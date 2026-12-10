@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import { useClosingIds, useGameActions, useLiveElapsed, useRunningIds } from "../../context/GameContext";
+import { useEffect, useRef, useState } from "react";
+import { useClosingIds, useGameActions, useLaunchingIds, useLiveElapsedFor, useRunningIds } from "../../context/GameContext";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
+import { useToast } from "../../context/ToastContext";
 import { IconPlay } from "./icons";
 import DownloadButton from "../DownloadButton";
 import GameExecutablePickerModal from "./GameExecutablePickerModal";
 import StoreInstallAction from "../store/StoreInstallAction";
+import { ConfirmModal } from "../ui";
 import { formatPlayTime, gameDisplayName, type Game } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 
@@ -25,18 +27,23 @@ interface GameLaunchActionsProps {
   game: Game;
   onLaunch: () => void;
   size?: "sm" | "md";
+  /** Opens the Edit modal at the Launch section ("Launch options…"). */
+  onLaunchOptions?: () => void;
 }
 
 export default function GameLaunchActions({
   game,
   onLaunch,
   size = "md",
+  onLaunchOptions,
 }: GameLaunchActionsProps) {
   const runningGameIds = useRunningIds();
   const closingGameIds = useClosingIds();
+  const launchingGameIds = useLaunchingIds();
   const { forceCloseGame, launchGame } = useGameActions();
-  const liveElapsed = useLiveElapsed();
+  const liveElapsedSeconds = useLiveElapsedFor(game.id);
   const { t } = useLanguage();
+  const { showToast } = useToast();
   // For installed games, a background check surfaces a "Update
   // available" label on the DownloadButton when the sources carry a
   // newer version than the installed exe.
@@ -55,28 +62,103 @@ export default function GameLaunchActions({
   //   2. Surface a "Closing…" status so the user has feedback the
   //      click registered before the underlying OS process dies.
   const [isClosing, setIsClosing] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Open state for the executables picker (per-exe hero launch).
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const chevronRef = useRef<HTMLButtonElement | null>(null);
+  const isLaunching = launchingGameIds.includes(game.id);
 
   // Reset the in-flight flag once the running indicator has cleared.
   // Listening to `isRunning` (not the click) means we never race the
-  //    game-exited event — if the kill fails outright and the watcher
-  //    entry sticks around, the flag stays true and the button stays
-  //    disabled, which is the safe fallback.
+  //    game-exited event. If the process is still running 10s after the
+  //    kill was requested, the flag resets and the user is told — the
+  //    re-enabled button doubles as the Retry affordance instead of
+  //    leaving a permanently disabled control.
   useEffect(() => {
     if (!isRunning) {
       setIsClosing(false);
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
     }
   }, [isRunning]);
 
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
   function handleForceClose() {
-    if (isRunning) {
-      setIsClosing(true);
-      forceCloseGame(game);
-    }
+    if (!isRunning || isClosing) return;
+    setCloseConfirmOpen(false);
+    setIsClosing(true);
+    void forceCloseGame(game);
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsClosing(false);
+      showToast(
+        t("gameContext.closeTimeout", { name: gameDisplayName(game) }),
+        "error",
+      );
+    }, 10_000);
   }
 
-  const liveMinutes = liveElapsed[game.id] ? Math.floor(liveElapsed[game.id] / 60) : 0;
+  function handleLaunchClick() {
+    // Visible double-click guard: the button disables + spins from the
+    // shared launching state while prep runs.
+    if (isLaunching || isRunning) return;
+    onLaunch();
+  }
+
+  function handleLaunchOptionsClick() {
+    setOptionsMenuOpen(false);
+    if (onLaunchOptions) {
+      onLaunchOptions();
+      return;
+    }
+    // Fallback for hosts that have not wired the prop yet: the edit modal
+    // accepts `initialTab="launch"`; GamePage can listen for this event.
+    window.dispatchEvent(
+      new CustomEvent("gamelib:open-game-edit", {
+        detail: { tab: "launch", gameId: game.id },
+      }),
+    );
+  }
+
+  // Close the chevron menu on outside click / Escape, returning focus to
+  // the chevron trigger when closed via keyboard.
+  useEffect(() => {
+    if (!optionsMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        optionsMenuRef.current &&
+        !optionsMenuRef.current.contains(e.target as Node)
+      ) {
+        setOptionsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOptionsMenuOpen(false);
+        chevronRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [optionsMenuOpen]);
+
+  const liveMinutes = liveElapsedSeconds ? Math.floor(liveElapsedSeconds / 60) : 0;
+  const hasExtras = Boolean(game.extraExecutables && game.extraExecutables.length > 0);
   const runningLabel = watcherClosing
     ? t("game.closing")
     : liveMinutes > 0
@@ -101,7 +183,7 @@ export default function GameLaunchActions({
           <button
             type="button"
             className="game-launch-btn game-launch-btn--force-close"
-            onClick={handleForceClose}
+            onClick={() => setCloseConfirmOpen(true)}
             disabled={isClosing}
             title={isClosing ? t("launch.closingTitle", { name: gameDisplayName(game) }) : t("launch.forceCloseTitle", { name: gameDisplayName(game) })}
             aria-label={t("launch.forceCloseTitle", { name: gameDisplayName(game) })}
@@ -123,42 +205,64 @@ export default function GameLaunchActions({
           </button>
         </>
       ) : (
-        <>
-          {game.extraExecutables && game.extraExecutables.length > 0 ? (
-            // Multi-exe layout: play stays the default launch target; the
-            // attached chevron opens the executables picker.
-            <div className="game-launch-split">
+        // Split layout: play stays the default launch target; the attached
+        // chevron opens a small menu (executable chooser when the game has
+        // extras, plus "Launch options…" into Edit → Launch).
+        <div className="game-launch-split" ref={optionsMenuRef} style={{ position: "relative" }}>
+          <button
+            type="button"
+            className="game-launch-btn game-launch-btn--main"
+            onClick={handleLaunchClick}
+            disabled={isLaunching}
+            aria-busy={isLaunching || undefined}
+          >
+            {isLaunching ? (
+              <span className="running-dot-pulse" aria-hidden="true" />
+            ) : (
+              <IconPlay size={16} />
+            )}
+            {t("launch.launchGame")}
+          </button>
+          <button
+            ref={chevronRef}
+            type="button"
+            className="game-launch-btn game-launch-btn--chevron"
+            onClick={() => setOptionsMenuOpen((open) => !open)}
+            title={t("gameContext.launchOptions")}
+            aria-label={t("gameContext.launchOptions")}
+            aria-haspopup="menu"
+            aria-expanded={optionsMenuOpen}
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+          {optionsMenuOpen && (
+            <div className="game-quick-actions__menu" role="menu" aria-label={t("gameContext.launchOptions")}>
+              {hasExtras && (
+                <button
+                  type="button"
+                  className="game-quick-actions__item"
+                  role="menuitem"
+                  onClick={() => {
+                    setOptionsMenuOpen(false);
+                    setPickerOpen(true);
+                  }}
+                >
+                  <span>{t("game.execExtras.chooserTitle")}</span>
+                </button>
+              )}
               <button
                 type="button"
-                className="game-launch-btn game-launch-btn--main"
-                onClick={onLaunch}
+                className="game-quick-actions__item"
+                role="menuitem"
+                onClick={handleLaunchOptionsClick}
               >
-                <IconPlay size={16} />
-                {t("launch.launchGame")}
-              </button>
-              <button
-                type="button"
-                className="game-launch-btn game-launch-btn--chevron"
-                onClick={() => setPickerOpen(true)}
-                title={t("game.execExtras.chooserTitle")}
-                aria-label={t("game.execExtras.chooserTitle")}
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
+                <span>{t("gameContext.launchOptions")}</span>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              className="game-launch-btn"
-              onClick={onLaunch}
-            >
-              <IconPlay size={16} />
-              {t("launch.launchGame")}
-            </button>
           )}
-        </>
+        </div>
       )}
       <DownloadButton
         gameName={game.name}
@@ -174,6 +278,15 @@ export default function GameLaunchActions({
         onClose={() => setPickerOpen(false)}
         onLaunch={(exe) => launchGame(game, exe)}
         launchGame={launchGame}
+      />
+      <ConfirmModal
+        open={closeConfirmOpen}
+        title={t("gameContext.forceCloseConfirmTitle", { name: gameDisplayName(game) })}
+        message={t("gameContext.forceCloseConfirmBody")}
+        confirmLabel={t("game.forceClose")}
+        confirmVariant="danger"
+        onConfirm={handleForceClose}
+        onCancel={() => setCloseConfirmOpen(false)}
       />
     </div>
   );

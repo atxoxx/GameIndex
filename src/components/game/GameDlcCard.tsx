@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../../types/game";
 import type { SteamGameDlcsResult } from "../../types/steam";
@@ -7,6 +7,7 @@ import { steamCodeForUi } from "../../i18n/languages";
 import { IconDlc, IconFamily } from "./icons";
 import "../../styles/dlc.css";
 import { Button } from "../ui";
+import CardInlineError from "./CardInlineError";
 
 interface GameDlcCardProps {
   game?: Game | null;
@@ -25,18 +26,21 @@ export default function GameDlcCard({
   const appId = game?.steamAppId ?? storeAppId ?? null;
   const [data, setData] = useState<SteamGameDlcsResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const activeAppIdRef = useRef<number | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!appId) {
       setData(null);
       setLoading(false);
+      setLoadError(false);
       return;
     }
 
     const lang = steamCodeForUi(language);
     activeAppIdRef.current = appId;
     setLoading(true);
+    setLoadError(false);
 
     invoke<SteamGameDlcsResult>("steam_get_game_dlcs", { appId, lang })
       .then((res) => {
@@ -50,9 +54,14 @@ export default function GameDlcCard({
         if (activeAppIdRef.current === appId) {
           setData(null);
           setLoading(false);
+          setLoadError(true);
         }
       });
   }, [appId, language]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   if (!appId) {
     return null;
@@ -73,6 +82,24 @@ export default function GameDlcCard({
           <div className="game-dlc-preview-item" style={{ height: 40, opacity: 0.5 }} />
           <div className="game-dlc-preview-item" style={{ height: 40, opacity: 0.3 }} />
         </div>
+      </section>
+    );
+  }
+
+  // Fetch failed: say so in place (a null payload with no error is the
+  // genuine "no DLCs" case below and keeps hiding the card).
+  if (loadError && !data) {
+    return (
+      <section className="game-section game-dlc-card">
+        <div className="game-dlc-card__header">
+          <div className="game-dlc-card__title-row">
+            <span className="game-dlc-card__title-icon" aria-hidden>
+              <IconDlc size={18} />
+            </span>
+            <span>{t("dlc.cardTitle")}</span>
+          </div>
+        </div>
+        <CardInlineError onRetry={load} />
       </section>
     );
   }

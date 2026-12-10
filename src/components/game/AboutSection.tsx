@@ -26,9 +26,9 @@ import { deferAfterDelayToIdle } from "../../utils/idle";
  *   - The "Show about" / "Hide about" toggle sits **bottom-centre**
  *     of the card (not the header) so it reads as the section's
  *     primary action, mirroring the universal "Show More" pattern.
- *   - When the prose has no rich HTML and no trailers (plain IGDB
- *     fallback), the section auto-expands because the peek wouldn't
- *     add meaningful content — and the footer+toggle are not rendered.
+ *   - When the prose has no rich HTML (plain IGDB fallback) the same
+ *     peek + Expand applies; only very short blurbs (≤280 chars)
+ *     auto-expand without a toggle.
  *   - Heavy children (images, headings, trailers, "View on" link) are
  *     hidden via CSS `display: none` in the collapsed state, which
  *     also removes them from the accessibility tree. So screen
@@ -216,10 +216,13 @@ export default function AboutSection({
   if (!loaded && !game.description) return null;
 
   // Plain fallback path: no rich payload, only legacy description.
-  // Auto-expand in that case so the user sees the text without
-  // having to click a non-existent "more content" toggle.
+  // Collapses to the same peek + Expand toggle as the rich version so a
+  // long IGDB blurb never takes over the column — except very short
+  // blurbs, which auto-expand (a toggle for two lines would be noise).
   const plainTextOnly = loaded && !payload?.aboutHtml;
-  const effectiveCollapsed = plainTextOnly ? false : collapsed;
+  const plainText = payload?.aboutText ?? game.description ?? "";
+  const plainIsShort = plainTextOnly && plainText.trim().length <= 280;
+  const effectiveCollapsed = plainIsShort ? false : collapsed;
 
   const sourceLabel =
     payload?.sourceName ?? (game.metadataSource as string | undefined) ?? null;
@@ -294,7 +297,7 @@ export default function AboutSection({
       </div>
       </div>
 
-      {!plainTextOnly && (
+      {!plainIsShort && (
         <footer className="about-section__footer">
           <button
             type="button"

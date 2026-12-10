@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { useGameActions, useRunningIds } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { useToast } from "../../context/ToastContext";
+import { ConfirmModal } from "../ui";
 import { copyTextToClipboard } from "../../utils/clipboard";
 import { gameDisplayName, type Game, type GameExecutable } from "../../types/game";
 import "../../styles/exec-extras.css";
@@ -59,6 +61,7 @@ export default function GameExecutablePickerModal({
   launchGame,
 }: GameExecutablePickerModalProps) {
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const { updateGame } = useGameActions();
   const runningGameIds = useRunningIds();
   const isRunning = runningGameIds.includes(game.id);
@@ -69,6 +72,8 @@ export default function GameExecutablePickerModal({
   const [error, setError] = useState<AddError | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [missing, setMissing] = useState<Set<string>>(() => new Set());
+  const [pendingPromoteIndex, setPendingPromoteIndex] = useState<number | null>(null);
+  const [pendingRemoveIndex, setPendingRemoveIndex] = useState<number | null>(null);
   const copyTimer = useRef<number | null>(null);
 
   const exes = game.extraExecutables || [];
@@ -203,6 +208,7 @@ export default function GameExecutablePickerModal({
       // the default game instead of the binary the user picked.
       steamBypass: true,
     });
+    showToast(t("edit.steamBypassEnabled"), "info");
   }
 
   async function copyPath(path: string) {
@@ -349,7 +355,7 @@ export default function GameExecutablePickerModal({
                 <button
                   type="button"
                   className="exe-picker-icon"
-                  onClick={() => makeDefault(index)}
+                  onClick={() => setPendingPromoteIndex(index)}
                   title={t("game.execExtras.makeDefault")}
                   aria-label={t("game.execExtras.makeDefault")}
                 >
@@ -381,7 +387,7 @@ export default function GameExecutablePickerModal({
                 <button
                   type="button"
                   className="exe-picker-icon exe-picker-icon--danger"
-                  onClick={() => removeExe(index)}
+                  onClick={() => setPendingRemoveIndex(index)}
                   title={t("game.execExtras.remove")}
                   aria-label={t("game.execExtras.remove")}
                 >
@@ -435,6 +441,28 @@ export default function GameExecutablePickerModal({
           </button>
         )}
       </div>
+      <ConfirmModal
+        open={pendingPromoteIndex !== null}
+        title={t("edit.promoteDefaultConfirm")}
+        confirmLabel={t("game.execExtras.makeDefault")}
+        confirmVariant="primary"
+        onConfirm={() => {
+          if (pendingPromoteIndex !== null) makeDefault(pendingPromoteIndex);
+          setPendingPromoteIndex(null);
+        }}
+        onCancel={() => setPendingPromoteIndex(null)}
+      />
+      <ConfirmModal
+        open={pendingRemoveIndex !== null}
+        title={t("edit.removeExecutableConfirm")}
+        confirmLabel={t("common.remove")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          if (pendingRemoveIndex !== null) removeExe(pendingRemoveIndex);
+          setPendingRemoveIndex(null);
+        }}
+        onCancel={() => setPendingRemoveIndex(null)}
+      />
     </div>,
     document.body
   );

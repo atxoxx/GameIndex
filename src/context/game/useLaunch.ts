@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Game, GameExecutable } from "../../types/game";
@@ -120,6 +120,10 @@ export function useLaunch(options: {
   // appends to `runningGameIds`. This set closes the double-click window that
   // await would otherwise open, so one game still starts exactly once.
   const launchInFlightRef = useRef<Set<string>>(new Set());
+  // Reactive mirror of the in-flight set, so play buttons can disable +
+  // spin while launch prep (MO2 chunk load, ROM plan, save-backup prompt)
+  // is still running and double-clicks are visibly guarded.
+  const [launchingGameIds, setLaunchingGameIds] = useState<string[]>([]);
 
   /** Flip a still-"launching" splash to "started" once the watcher confirms
    *  the game process is up. Ignored for passively-detected games whose
@@ -414,9 +418,26 @@ export function useLaunch(options: {
         gamePath = plan.executablePath;
         launchArgs = plan.arguments;
         if (plan.savesStatus?.outdated) {
-          const proceed = window.confirm(t("emulators.saves.launchWarning"));
+          // App ConfirmModal via the promise bridge (lazily loaded so the
+          // modal machinery stays out of the eager GameContext graph) —
+          // never the blocking native window.confirm.
+          const { requestConfirm } = await import("./confirmBridge");
+          const proceed = await requestConfirm({
+            title: t("emulators.saves.launchWarningTitle"),
+            message: t("emulators.saves.launchWarning"),
+            confirmLabel: t("emulators.saves.launchAnyway"),
+            cancelLabel: t("common.cancel"),
+            confirmVariant: "primary",
+          });
           if (!proceed) {
             setRunningGameIds((prev) => prev.filter((id) => id !== game.id));
+            // Mirror the other abort rollbacks: the optimistic lastPlayed
+            // stamp must not survive a launch the user just cancelled.
+            setGames((prev) =>
+              prev.map((g) =>
+                g.id === game.id ? { ...g, lastPlayed: previousLastPlayed } : g
+              )
+            );
             if (splashOn) splash.close();
             return;
           }
@@ -478,10 +499,14 @@ export function useLaunch(options: {
       // preserves the old "one click, one spawn" behavior.
       if (launchInFlightRef.current.has(game.id)) return;
       launchInFlightRef.current.add(game.id);
+      setLaunchingGameIds((prev) =>
+        prev.includes(game.id) ? prev : [...prev, game.id],
+      );
       try {
         await launchGameInternal(game, exeOverride);
       } finally {
         launchInFlightRef.current.delete(game.id);
+        setLaunchingGameIds((prev) => prev.filter((id) => id !== game.id));
       }
     },
     [launchGameInternal],
@@ -490,6 +515,7 @@ export function useLaunch(options: {
 
   return {
     launchGame,
+    launchingGameIds,
     forceCloseGame,
     markSplashStarted,
     armSplashFallback,

@@ -1,7 +1,33 @@
-import { Image as ImageIcon } from "lucide-react";
+import { useState } from "react";
+import { Image as ImageIcon, ImageOff } from "lucide-react";
 import { UrlListEditor } from "../../UrlListEditor";
 import { SectionHeader } from "../EditFields";
 import { useEditGame } from "../EditGameContext";
+
+/** One screenshot preview: a lazy <img> with a broken-link marker on error,
+ *  so dead URLs are visible in the editor instead of shipping silently. */
+function ScreenshotPreview({ url }: { url: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <span className="edit-screenshot-preview edit-screenshot-preview--broken" title={url}>
+        <ImageOff size={18} aria-hidden="true" />
+        <span className="edit-screenshot-preview__url">{url}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="edit-screenshot-preview" title={url}>
+      <img
+        src={url}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onError={() => setBroken(true)}
+      />
+    </span>
+  );
+}
 
 export function ScreenshotsSection() {
   const {
@@ -24,6 +50,14 @@ export function ScreenshotsSection() {
         onReset={() => resetSection("screenshots")}
       />
 
+      {editScreenshots.length > 0 && (
+        <div className="edit-screenshot-previews" aria-label={t("editExtras.screenshots")}>
+          {editScreenshots.map((url) => (
+            <ScreenshotPreview key={url} url={url} />
+          ))}
+        </div>
+      )}
+
       <div id="edit-screenshots" className="edit-media-editor">
         <UrlListEditor
           title={t("editExtras.screenshots")}
@@ -31,6 +65,7 @@ export function ScreenshotsSection() {
           onChange={setEditScreenshots}
           placeholder={t("edit.screenshots.placeholder")}
           emptyText={t("edit.screenshots.empty")}
+          thumbnail={(url: string) => url}
           primaryActions={(url: string) => (
             <>
               <button

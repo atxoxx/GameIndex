@@ -64,35 +64,64 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
     else setEditLogo(value);
   }
 
-  function persistImageSlot(key: ArtworkSlot, value: string, sourceUrl?: string) {
-    const patch = artworkPatch(key, value, sourceUrl);
-    setImageSlot(key, value);
-    if (key === "cover") {
-      setEditCoverSource(sourceUrl ?? (/^https:\/\//i.test(value) ? value : undefined));
-    } else if (key === "logo") {
-      setEditLogoSource(sourceUrl ?? (/^https:\/\//i.test(value) ? value : undefined));
-    }
-    // Artwork writes through immediately, so it is already saved: move the
-    // baseline with it to keep the unsaved-changes guard honest.
+  /**
+   * Persist one artwork slot immediately. The `patch_game` invoke is awaited:
+   * on failure the local slot state (and the dirty baseline / library patch)
+   * roll back to the pre-pick refs and an error toast explains — a pick that
+   * only *looked* saved is worse than one that visibly failed.
+   */
+  async function persistImageSlot(
+    key: ArtworkSlot,
+    value: string,
+    sourceUrl?: string,
+  ): Promise<boolean> {
     const slot = key === "banner" ? "hero" : key;
+    const prevValue =
+      slot === "icon" ? editIcon : slot === "cover" ? editCover : slot === "hero" ? editHero : editLogo;
+    const prevSource =
+      slot === "cover" ? editCoverSource : slot === "logo" ? editLogoSource : undefined;
+    const nextSource =
+      slot === "cover" || slot === "logo"
+        ? (sourceUrl ?? (/^https:\/\//i.test(value) ? value : undefined))
+        : undefined;
+
     const draftKey = { icon: "editIcon", cover: "editCover", hero: "editHero", logo: "editLogo" }[slot];
     const sourceKey = slot === "cover" ? "editCoverSource" : slot === "logo" ? "editLogoSource" : null;
-    markBaseline({
-      [draftKey]: value,
-      ...(sourceKey
-        ? { [sourceKey]: sourceUrl ?? (/^https:\/\//i.test(value) ? value : undefined) }
-        : {}),
-    });
-    updateGame(game.id, patch);
-    // Persist only the touched artwork column through the merge-safe
-    // `patch_game`. A full-row `save_game` built from a stale snapshot could
-    // roll back another slot (or wipe the heavy media arrays) when the user
-    // picks several images, so the targeted patch is what makes each
-    // selection stick. `null` clears a column because `patch_game` leaves
-    // absent keys untouched.
-    invoke("patch_game", { id: game.id, patch: artworkDbPatch(key, value, sourceUrl) }).catch((err) =>
-      console.warn(`Immediate artwork persist failed for ${game.name}:`, err)
-    );
+    const applyBaseline = (slotValue: string, slotSource: string | undefined) =>
+      markBaseline({
+        [draftKey]: slotValue,
+        ...(sourceKey ? { [sourceKey]: slotSource } : {}),
+      });
+    const applyLocal = (slotValue: string, slotSource: string | undefined) => {
+      setImageSlot(key, slotValue);
+      if (slot === "cover") setEditCoverSource(slotSource);
+      else if (slot === "logo") setEditLogoSource(slotSource);
+      applyBaseline(slotValue, slotSource);
+      updateGame(game.id, artworkPatch(key, slotValue, slotSource));
+    };
+
+    applyLocal(value, nextSource);
+    try {
+      // Persist only the touched artwork column through the merge-safe
+      // `patch_game`. A full-row `save_game` built from a stale snapshot could
+      // roll back another slot (or wipe the heavy media arrays) when the user
+      // picks several images, so the targeted patch is what makes each
+      // selection stick. `null` clears a column because `patch_game` leaves
+      // absent keys untouched.
+      await invoke("patch_game", {
+        id: game.id,
+        patch: artworkDbPatch(key, value, sourceUrl),
+      });
+      return true;
+    } catch (err) {
+      console.warn(`Immediate artwork persist failed for ${game.name}:`, err);
+      applyLocal(prevValue, prevSource);
+      showToast(
+        t("edit.toast.imageApplyFailed", { error: String(err) }),
+        "error",
+      );
+      return false;
+    }
   }
 
   function artworkSavedToast(key: ArtworkSlot) {
@@ -103,7 +132,8 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
   }
 
   async function applyRemoteImage(slot: ArtworkSlot, url: string): Promise<boolean> {
-    setImageSlot(slot, url);
+    // No optimistic preview set here: `persistImageSlot` captures the
+    // pre-pick refs for rollback, and an early set would poison them.
     const relativePath = await invoke<string | null>("download_artwork", {
       gameId: game.id,
       slot: slot === "banner" ? "hero" : slot,
@@ -115,7 +145,8 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
           await invoke<string>("artwork_asset_url", { relativePath })
         )
       );
-      persistImageSlot(slot, assetUrl, url);
+      const persisted = await persistImageSlot(slot, assetUrl, url);
+      if (!persisted) return false;
       setArtworkFilesVersion((value) => value + 1);
       artworkSavedToast(slot);
       return true;
@@ -158,7 +189,8 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
               await invoke<string>("artwork_asset_url", { relativePath })
             )
           );
-          persistImageSlot(key, assetUrl);
+          const persisted = await persistImageSlot(key, assetUrl);
+          if (!persisted) return;
           setArtworkFilesVersion((value) => value + 1);
           artworkSavedToast(key);
         } else {
@@ -170,8 +202,9 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
     }
   }
 
-  function handleRemoveImage(key: ImageSlot) {
-    persistImageSlot(key, "");
+  async function handleRemoveImage(key: ImageSlot) {
+    const removed = await persistImageSlot(key, "");
+    if (!removed) return;
     setArtworkFilesVersion((value) => value + 1);
     showToast(
       t("editExtras.artworkRemoved", { slot: t(ARTWORK_SLOT_LABEL_KEYS[key]) }),
@@ -183,19 +216,67 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
    *  backend already cleared the columns, so only the draft state needs to
    *  follow; `persistImageSlot` keeps the baseline in sync. */
   function clearArtworkSlots(slots: ImageSlot[]) {
-    for (const slot of slots) persistImageSlot(slot, "");
-    setArtworkFilesVersion((value) => value + 1);
+    void (async () => {
+      for (const slot of slots) await persistImageSlot(slot, "");
+      setArtworkFilesVersion((value) => value + 1);
+    })();
   }
 
-  /** Restore the on-open artwork refs via the same immediate-save path. */
-  function restoreOriginalArtwork() {
-    if (editIcon !== originalArtwork.icon) persistImageSlot("icon", originalArtwork.icon);
-    if (editCover !== originalArtwork.cover || editCoverSource !== originalArtwork.coverSource) {
-      persistImageSlot("cover", originalArtwork.cover, originalArtwork.coverSource);
+  /** Local filesystem path behind a stored artwork ref, when it has one.
+   *  Remote/data refs return null and are always restorable. */
+  function localPathFromArtworkUrl(url: string): string | null {
+    if (!url) return null;
+    const match =
+      /^giasset:\/\/local\/(.+)$/i.exec(url) ??
+      /^https?:\/\/asset\.localhost\/(.+)$/i.exec(url) ??
+      /^asset:\/\/localhost\/(.+)$/i.exec(url);
+    if (!match) return null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
     }
-    if (editHero !== originalArtwork.hero) persistImageSlot("hero", originalArtwork.hero);
+  }
+
+  /**
+   * Restore the on-open artwork refs via the same immediate-save path.
+   * Slots whose original file no longer exists on disk (deleted while the
+   * editor was open) are skipped — restoring them would point the library
+   * at a dead asset. Existence is probed with `check_paths_exist`.
+   */
+  async function restoreOriginalArtwork() {
+    const candidates: Array<{ key: ImageSlot; value: string; source: string | undefined }> = [];
+    if (editIcon !== originalArtwork.icon) candidates.push({ key: "icon", value: originalArtwork.icon, source: undefined });
+    if (editCover !== originalArtwork.cover || editCoverSource !== originalArtwork.coverSource) {
+      candidates.push({ key: "cover", value: originalArtwork.cover, source: originalArtwork.coverSource });
+    }
+    if (editHero !== originalArtwork.hero) candidates.push({ key: "hero", value: originalArtwork.hero, source: undefined });
     if (editLogo !== originalArtwork.logo || editLogoSource !== originalArtwork.logoSource) {
-      persistImageSlot("logo", originalArtwork.logo, originalArtwork.logoSource);
+      candidates.push({ key: "logo", value: originalArtwork.logo, source: originalArtwork.logoSource });
+    }
+    if (candidates.length === 0) return;
+
+    const localPaths = candidates
+      .map((c) => localPathFromArtworkUrl(c.value))
+      .filter((p): p is string => Boolean(p));
+    const missing = new Set<string>();
+    if (localPaths.length > 0) {
+      try {
+        const flags = await invoke<boolean[]>("check_paths_exist", { paths: localPaths });
+        if (Array.isArray(flags)) {
+          localPaths.forEach((p, i) => {
+            if (flags[i] === false) missing.add(p);
+          });
+        }
+      } catch {
+        // Probe unavailable: restore everything (previous behavior).
+      }
+    }
+
+    for (const candidate of candidates) {
+      const local = localPathFromArtworkUrl(candidate.value);
+      if (local && missing.has(local)) continue;
+      await persistImageSlot(candidate.key, candidate.value, candidate.source);
     }
     setArtworkFilesVersion((value) => value + 1);
   }

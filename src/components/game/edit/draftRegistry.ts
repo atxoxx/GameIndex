@@ -110,6 +110,7 @@ export const DRAFT_FIELDS = [
   { key: "editScreenshots", section: "screenshots" },
   { key: "editVideos", section: "videos" },
   { key: "editWebsites", section: "links" },
+  { key: "editSteamAppId", section: "links" },
 
   { key: "editPath", section: "executable" },
   { key: "editExtraExecutables", section: "executable" },

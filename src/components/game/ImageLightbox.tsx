@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react
 import { createPortal } from "react-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
+import { useFocusTrap } from "../ui/useFocusTrap";
 import "./ImageLightbox.css";
 
 export interface ImageLightboxProps {
@@ -31,8 +32,19 @@ export default function ImageLightbox({
   const [isPanning, setIsPanning] = useState(false);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
   const [slideshow, setSlideshow] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageBroken, setImageBroken] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0, startPanX: 0, startPanY: 0 });
   const thumbStripRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const trapRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
+  const setBackdropRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      backdropRef.current = el;
+      trapRef(el);
+    },
+    [trapRef],
+  );
 
   const total = images.length;
   const safeIndex = Math.max(0, Math.min(currentIndex, total - 1));
@@ -42,7 +54,9 @@ export default function ImageLightbox({
   useEffect(() => {
     setZoom(1);
     setPanOffset({ x: 0, y: 0 });
-  }, [safeIndex]);
+    setImageLoaded(false);
+    setImageBroken(false);
+  }, [safeIndex, currentSrc]);
 
   // Scroll active thumbnail into view
   useEffect(() => {
@@ -103,12 +117,20 @@ export default function ImageLightbox({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
-      } else if (e.key === "ArrowLeft") {
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
-        handlePrev();
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        handleNext();
+        if (zoom > 1) {
+          // Zoomed: arrows pan the image instead of changing slides.
+          const step = 60;
+          setPanOffset((prev) => ({
+            x: prev.x + (e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0),
+            y: prev.y + (e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0),
+          }));
+        } else if (e.key === "ArrowLeft") {
+          handlePrev();
+        } else if (e.key === "ArrowRight") {
+          handleNext();
+        }
       } else if (e.key === "Home") {
         e.preventDefault();
         onSelectIndex(0);
@@ -116,8 +138,12 @@ export default function ImageLightbox({
         e.preventDefault();
         onSelectIndex(total - 1);
       } else if (e.key === " ") {
-        e.preventDefault();
-        setSlideshow((s) => !s);
+        // Space toggles the slideshow only when focus is on the backdrop
+        // itself — never hijack Space from a focused button/control.
+        if (document.activeElement === backdropRef.current) {
+          e.preventDefault();
+          setSlideshow((s) => !s);
+        }
       } else if (e.key === "+" || e.key === "=") {
         setZoom((z) => Math.min(z + 0.5, 3));
       } else if (e.key === "-") {
@@ -133,7 +159,7 @@ export default function ImageLightbox({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, handlePrev, handleNext, onSelectIndex, total, handleResetZoom]);
+  }, [isOpen, onClose, handlePrev, handleNext, onSelectIndex, total, handleResetZoom, zoom]);
 
   // Pan handlers when zoomed
   const handleMouseDown = (e: MouseEvent) => {
@@ -165,6 +191,8 @@ export default function ImageLightbox({
 
   return createPortal(
     <div
+      ref={setBackdropRef}
+      tabIndex={-1}
       className="image-lightbox"
       role="dialog"
       aria-modal="true"
@@ -277,12 +305,38 @@ export default function ImageLightbox({
           }}
           onClick={handleToggleZoom}
         >
-          <img
-            src={currentSrc}
-            alt={title || t("gamePage.fullscreenScreenshot")}
-            className="image-lightbox__image"
-            draggable={false}
-          />
+          {imageBroken ? (
+            <div className="image-lightbox__broken" role="alert">
+              <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <circle cx="9" cy="9" r="2" />
+                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+              </svg>
+              <span>{t("image.broken")}</span>
+              <span className="image-lightbox__broken-name">
+                {currentSrc.split(/[\\/]/).pop() || currentSrc}
+              </span>
+            </div>
+          ) : (
+            <>
+              {!imageLoaded && (
+                <div className="image-lightbox__loading" aria-hidden="true">
+                  <span className="image-lightbox__spinner" />
+                </div>
+              )}
+              <img
+                src={currentSrc}
+                alt={title || t("gamePage.fullscreenScreenshot")}
+                className="image-lightbox__image"
+                draggable={false}
+                onLoad={() => setImageLoaded(true)}
+                onError={() => {
+                  setImageLoaded(true);
+                  setImageBroken(true);
+                }}
+              />
+            </>
+          )}
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import { Link as LinkIcon } from "lucide-react";
 import { UrlListEditor } from "../../UrlListEditor";
-import { SectionHeader } from "../EditFields";
+import { Field, SectionHeader } from "../EditFields";
 import { useEditGame } from "../EditGameContext";
 
 export function LinksSection() {
@@ -8,6 +8,8 @@ export function LinksSection() {
     t,
     editWebsites,
     setEditWebsites,
+    editSteamAppId,
+    setEditSteamAppId,
     dirtyBySection,
     resetSection,
   } = useEditGame();
@@ -21,6 +23,24 @@ export function LinksSection() {
         changed={dirtyBySection.links}
         onReset={() => resetSection("links")}
       />
+
+      <Field
+        label={t("edit.steamAppId")}
+        htmlFor="edit-steam-appid"
+        hint={t("edit.steamAppIdHint")}
+      >
+        <input
+          id="edit-steam-appid"
+          className="edit-input edit-input--mono"
+          type="text"
+          inputMode="numeric"
+          value={editSteamAppId}
+          onChange={(event) =>
+            setEditSteamAppId(event.target.value.replace(/[^\d]/g, ""))
+          }
+          placeholder="730"
+        />
+      </Field>
 
       <div id="edit-websites" className="edit-media-editor">
         <UrlListEditor

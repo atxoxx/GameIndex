@@ -10,6 +10,7 @@ import BigScreenModal from "../bigscreen/BigScreenModal";
 import HltbDetailsModal from "./hltb/HltbDetailsModal";
 import { HltbDetailsContent } from "./hltb/HltbDetailsContent";
 import { formatNumber } from "../../utils/localeFormat";
+import CardInlineError from "./CardInlineError";
 
 /**
  * TimeToBeatCard
@@ -88,7 +89,21 @@ export default function TimeToBeatCard({ game, onRefresh }: TimeToBeatCardProps)
   const { t, language } = useLanguage();
   const { isBigScreen } = useBigScreen();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
   const detailsFocus = useFocusable(() => setDetailsOpen(true));
+
+  // The card itself reads from the game record; the only fetch it can fail
+  // is the explicit HLTB refresh. Surface that failure inline with a retry
+  // instead of letting the caller's catch swallow it silently.
+  const handleRefresh = async () => {
+    if (!onRefresh) return;
+    try {
+      await onRefresh();
+      setRefreshError(false);
+    } catch {
+      setRefreshError(true);
+    }
+  };
 
   const ttb = game.timeToBeat;
   if (!ttb) return null;
@@ -184,6 +199,10 @@ export default function TimeToBeatCard({ game, onRefresh }: TimeToBeatCardProps)
         </div>
       )}
 
+      {refreshError && (
+        <CardInlineError onRetry={() => void handleRefresh()} />
+      )}
+
       {detailsOpen && ttb.hltb && (
         isBigScreen ? (
           <BigScreenModal
@@ -200,7 +219,7 @@ export default function TimeToBeatCard({ game, onRefresh }: TimeToBeatCardProps)
             stats={ttb.hltb}
             playTime={game.playTime}
             onClose={() => setDetailsOpen(false)}
-            onRefresh={onRefresh}
+            onRefresh={() => void handleRefresh()}
           />
         )
       )}

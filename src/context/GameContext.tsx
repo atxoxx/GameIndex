@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPersistentContext } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   gameNameFromPath,
   extractSteamAppId,
@@ -143,6 +144,9 @@ interface LibraryTitleIndexValue {
 interface LiveElapsedValue {
   subscribe: (cb: () => void) => () => void;
   getSnapshot: () => Record<string, number>;
+  /** Per-game subscription: fires only when THIS game's elapsed changed. */
+  subscribeForId: (id: string, cb: () => void) => () => void;
+  getSnapshotForId: (id: string) => number | undefined;
 }
 
 // Narrow subscription surface for the running game id list. The watcher's
@@ -243,6 +247,7 @@ const GameCardActionsContext = createPersistentContext<GameCardActions | null>("
 const GameActionsContext = createPersistentContext<GameActions | null>("__gamelib_game_actions_context__", null);
 const RunningIdsContext = createPersistentContext<RunningIdsValue | null>("__gamelib_running_ids_context__", null);
 const ClosingIdsContext = createPersistentContext<RunningIdsValue | null>("__gamelib_closing_ids_context__", null);
+const LaunchingIdsContext = createPersistentContext<RunningIdsValue | null>("__gamelib_launching_ids_context__", null);
 const GamesHydratedContext = createPersistentContext<boolean | null>("__gamelib_games_hydrated_context__", null);
 
 export const NO_IGDB_MATCH_SOURCE = "Steam (no IGDB match)";
@@ -623,6 +628,39 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // away instead of waiting for the watcher's own (much slower) scan.
   useStoreInstallEvents({ gamesRef, setGames, showToast, t });
 
+  // Cross-window sync: the main process emits `game-changed` after every
+  // library write (see libraryStore), so edits made in another window
+  // (e.g. a game popout) merge here immediately instead of lingering stale.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen<{ id: string; game: Game | null }>("game-changed", (event) => {
+      const payload = event.payload;
+      if (!payload?.id) return;
+      setGames((prev) => {
+        if (!payload.game) {
+          return prev.some((g) => g.id === payload.id)
+            ? prev.filter((g) => g.id !== payload.id)
+            : prev;
+        }
+        const idx = prev.findIndex((g) => g.id === payload.id);
+        if (idx < 0) return [...prev, payload.game];
+        const next = [...prev];
+        next[idx] = payload.game;
+        return next;
+      });
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
   // ── Sessions: running / closing / liveElapsed / untracked ───────
   const sessions = useSessions({
     setGames,
@@ -642,16 +680,52 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // value — so a 30 s timer tick costs two small re-renders instead of a
   // full-tree sweep.
   const liveElapsedSubsRef = useRef(new Set<() => void>());
+  const liveElapsedForIdSubsRef = useRef(new Map<string, Set<() => void>>());
+  const prevLiveElapsedRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
+    const prev = prevLiveElapsedRef.current;
+    const next = sessions.liveElapsed;
+    prevLiveElapsedRef.current = next;
+    // Generic subscribers (whole-map consumers) keep the legacy fan-out.
     const subs = liveElapsedSubsRef.current;
     for (const cb of subs) cb();
+    // Per-game subscribers only wake for their own game's changed record —
+    // with the 1s local tick, a whole-map wake per second per running game
+    // would re-render every `useLiveElapsedFor` consumer needlessly.
+    const changed = new Set<string>();
+    for (const id of Object.keys(next)) {
+      if (prev[id] !== next[id]) changed.add(id);
+    }
+    for (const id of Object.keys(prev)) {
+      if (!(id in next)) changed.add(id);
+    }
+    if (changed.size > 0) {
+      const byId = liveElapsedForIdSubsRef.current;
+      for (const id of changed) {
+        const set = byId.get(id);
+        if (set) for (const cb of set) cb();
+      }
+    }
   }, [sessions.liveElapsed]);
 
   const subscribeLiveElapsed = useCallback((cb: () => void) => {
     liveElapsedSubsRef.current.add(cb);
     return () => {
-      liveElapsedSubsRef.current.delete(cb);
+      liveElapsedSubsRef.delete(cb);
+    };
+  }, []);
+
+  const subscribeLiveElapsedForId = useCallback((id: string, cb: () => void) => {
+    let set = liveElapsedForIdSubsRef.current.get(id);
+    if (!set) {
+      set = new Set();
+      liveElapsedForIdSubsRef.current.set(id, set);
+    }
+    set.add(cb);
+    return () => {
+      set.delete(cb);
+      if (set.size === 0) liveElapsedForIdSubsRef.current.delete(id);
     };
   }, []);
 
@@ -666,8 +740,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     () => ({
       subscribe: subscribeLiveElapsed,
       getSnapshot: () => liveElapsedRef.current,
+      subscribeForId: subscribeLiveElapsedForId,
+      getSnapshotForId: (id: string) => liveElapsedRef.current[id],
     }),
-    [subscribeLiveElapsed]
+    [subscribeLiveElapsed, subscribeLiveElapsedForId]
   );
 
   // ── Running id narrow subscriptions ─────────────────────────────
@@ -726,7 +802,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   // ── Launch: launchGame / forceCloseGame / splash timers ─────────
-  const { launchGame, forceCloseGame } = useLaunch({
+  const { launchGame, launchingGameIds, forceCloseGame } = useLaunch({
     setGames,
     runningGameIds: sessions.runningGameIds,
     setRunningGameIds: sessions.setRunningGameIds,
@@ -734,6 +810,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
     showToast,
     t,
   });
+
+  // ── Launching ids (narrow subscription, same pattern as running) ──
+  const launchingIdsSubsRef = useRef(new Set<() => void>());
+  useEffect(() => {
+    const subs = launchingIdsSubsRef.current;
+    for (const cb of subs) cb();
+  }, [launchingGameIds]);
+  const subscribeLaunchingIds = useCallback((cb: () => void) => {
+    launchingIdsSubsRef.current.add(cb);
+    return () => {
+      launchingIdsSubsRef.current.delete(cb);
+    };
+  }, []);
+  const launchingIdsRef = useRef(launchingGameIds);
+  launchingIdsRef.current = launchingGameIds;
+  const launchingIdsValue = useMemo<RunningIdsValue>(
+    () => ({
+      subscribe: subscribeLaunchingIds,
+      getSnapshot: () => launchingIdsRef.current,
+    }),
+    [subscribeLaunchingIds],
+  );
 
   // ── Persistence: load / save debounced pipeline ─────────────────
   usePersistence({
@@ -1400,7 +1498,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
                     <LiveElapsedContext.Provider value={liveElapsedValue}>
                       <RunningIdsContext.Provider value={runningIdsValue}>
                         <ClosingIdsContext.Provider value={closingIdsValue}>
-                          {children}
+                          <LaunchingIdsContext.Provider value={launchingIdsValue}>
+                            {children}
+                          </LaunchingIdsContext.Provider>
                         </ClosingIdsContext.Provider>
                       </RunningIdsContext.Provider>
                     </LiveElapsedContext.Provider>
@@ -1505,6 +1605,25 @@ export function useClosingIds(): string[] {
 }
 
 /**
+ * Narrow selector: game ids whose launch prep is currently in flight
+ * (between the Play click and the spawn settling). Play buttons disable +
+ * spin on this so a double-click during prep is visibly guarded.
+ * Must sit inside `GameProvider`.
+ */
+export function useLaunchingIds(): string[] {
+  const value = useContext(LaunchingIdsContext);
+  const subscribe = useCallback(
+    (cb: () => void) => (value ? value.subscribe(cb) : () => {}),
+    [value],
+  );
+  const getSnapshot = useCallback(
+    () => (value ? value.getSnapshot() : EMPTY_GAME_IDS),
+    [value],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_GAME_IDS);
+}
+
+/**
  * Narrow selector: identity-stable library actions. Consumers that only call
  * into the library (menus, modals, download rows) subscribe here so unrelated
  * library mutations never re-render them.
@@ -1561,6 +1680,24 @@ export function useLiveElapsed(): Record<string, number> {
   );
 
   return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+/**
+ * Per-game live elapsed selector: re-renders only when THIS game's elapsed
+ * seconds change (the 1s local tick included), never for other games.
+ * Returns `undefined` while the game is not running.
+ */
+export function useLiveElapsedFor(id: string): number | undefined {
+  const value = useContext(LiveElapsedContext);
+  const subscribe = useCallback(
+    (cb: () => void) => (value ? value.subscribeForId(id, cb) : () => {}),
+    [value, id],
+  );
+  const getSnapshot = useCallback(
+    () => (value ? value.getSnapshotForId(id) : undefined),
+    [value, id],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => undefined);
 }
 
 /**

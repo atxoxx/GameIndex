@@ -1,5 +1,10 @@
 import { useMemo } from "react";
-import type { Game, SizeUnit } from "../../types/game";
+import type { Game, ProtonDBTier, SizeUnit } from "../../types/game";
+import { formatDateTime } from "../../utils/localeFormat";
+import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
+import { resolveGameVersionDisplay } from "./InfoKpiCard";
+import { useEmulatorName } from "./useEmulatorName";
+import { useGameAchievementSummary } from "../achievements/useAchievementSummary";
 import {
   costPerHour,
   formatCost,
@@ -11,7 +16,15 @@ import { useSteamGameStats } from "../../hooks/useSteamGameStats";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSettings } from "../../context/SettingsContext";
 import type { StatBandItem } from "../ui/StatBand";
-import { IconClock, IconHardDrive, IconShield, IconCalendar, IconTag } from "./icons";
+import {
+  IconClock,
+  IconHardDrive,
+  IconShield,
+  IconCalendar,
+  IconTag,
+  IconPlatform,
+  IconDlc,
+} from "./icons";
 import QuickReceptionCard from "./QuickReceptionCard";
 import QuickStatCard from "./QuickStatCard";
 
@@ -23,6 +36,27 @@ interface GameQuickStatsBarProps {
   /** Open the edit dialog on the Details tab (used by the empty value
    *  metric so "Set cost" actually takes the user to the field). */
   onSetCost?: () => void;
+  /** Real fetched ProtonDB tier (resolved by GamePage's compat summary);
+   *  null/undefined hides the compatibility tile instead of faking it. */
+  protonTier?: ProtonDBTier | null;
+  /** Owned/total DLC counts from the page-level DLC fetch, when known. */
+  dlcSummary?: { owned: number; total: number } | null;
+}
+
+function protonTone(tier: ProtonDBTier): "success" | "warning" | "danger" | "default" {
+  switch (tier) {
+    case "platinum":
+    case "gold":
+      return "success";
+    case "silver":
+      return "default";
+    case "bronze":
+      return "warning";
+    case "borked":
+      return "danger";
+    default:
+      return "default";
+  }
 }
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
@@ -78,11 +112,24 @@ export default function GameQuickStatsBar({
   sizeUnit,
   isStoreMode = false,
   onSetCost,
+  protonTier,
+  dlcSummary,
 }: GameQuickStatsBarProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showDeckVerified } = useSettings();
   const effectiveSteamAppId = steamAppIdProp !== undefined ? steamAppIdProp : game.steamAppId;
   const { data: steamStats } = useSteamGameStats(effectiveSteamAppId ?? undefined);
+  const gameUpdate = useGameUpdateCheck(game);
+  const { displayVersion, latestVersion, updateAvailable } = resolveGameVersionDisplay(
+    game,
+    gameUpdate.installedVersion,
+    gameUpdate.latestVersion,
+    gameUpdate.status,
+  );
+  const emulatorName = useEmulatorName(game.emulatorId);
+  // Shared achievement summary (Worker B's hook): percent + counts +
+  // source + last-synced + resync. Store mode has no library id to sync.
+  const achievementSummary = useGameAchievementSummary(game.id);
 
   // 1. Reception stats
   const ratingScore = game.igdbRating || game.criticRating || null;
@@ -140,11 +187,13 @@ export default function GameQuickStatsBar({
         value: storyHours ?? completionistHours,
         unit: "h",
         detail:
-          storyHours != null && completionistHours != null
-            ? `${t("game.quickStats.completionist")} ${completionistHours}h`
-            : storyHours != null
-              ? t("game.quickStats.story")
-              : t("game.quickStats.completionist"),
+          storyProgressPercent != null
+            ? `${storyProgressPercent}% ${t("game.quickStats.story").toLowerCase()}`
+            : storyHours != null && completionistHours != null
+              ? `${t("game.quickStats.completionist")} ${completionistHours}h`
+              : storyHours != null
+                ? t("game.quickStats.story")
+                : t("game.quickStats.completionist"),
         progress: storyProgressPercent ?? undefined,
         hint:
           storyProgressPercent != null
@@ -189,13 +238,84 @@ export default function GameQuickStatsBar({
       });
     }
 
-    if (showDeckVerified && effectiveSteamAppId != null) {
+    // Compatibility: the REAL fetched ProtonDB tier when known — never an
+    // unconditional "Deck Verified" claim. No tier known → no tile (the
+    // full ProtonDB card in the rail carries the detailed report).
+    if (!isStoreMode && showDeckVerified && protonTier) {
       next.push({
         id: "compatibility",
         label: t("game.quickStats.compatibility"),
         icon: <IconShield size={14} />,
+        tone: protonTone(protonTier),
+        value: t(`protondb.tier.${protonTier}`),
+      });
+    }
+
+    if (!isStoreMode && displayVersion) {
+      next.push({
+        id: "version",
+        label: t("info.version"),
+        icon: <IconTag size={14} />,
+        tone: updateAvailable ? "warning" : "default",
+        value: displayVersion,
+        detail: updateAvailable && latestVersion ? `Update → ${latestVersion}` : undefined,
+        hint: updateAvailable && latestVersion ? `Update available: v${latestVersion}` : undefined,
+      });
+    }
+
+    if (!isStoreMode && game.emulatorId) {
+      const romBits = [
+        game.romRegion,
+        game.romLanguage,
+        game.romDisc != null ? `Disc ${game.romDisc}` : undefined,
+      ].filter((v): v is string => !!v);
+      next.push({
+        id: "emulator",
+        label: "Emulator",
+        icon: <IconPlatform size={14} />,
+        value: emulatorName ?? "Emulator",
+        detail: romBits.length > 0 ? romBits.join(" · ") : undefined,
+      });
+    }
+
+    if (!isStoreMode && dlcSummary && dlcSummary.total > 0) {
+      next.push({
+        id: "dlc",
+        label: t("dlc.cardTitle"),
+        icon: <IconDlc size={14} />,
+        value: String(dlcSummary.owned),
+        unit: `/ ${dlcSummary.total}`,
+        detail: t("dlc.owned"),
+      });
+    }
+
+    if (
+      !isStoreMode &&
+      achievementSummary &&
+      achievementSummary.total != null &&
+      achievementSummary.total > 0 &&
+      achievementSummary.percent != null
+    ) {
+      const lastSynced = achievementSummary.lastSyncedAt
+        ? formatDateTime(new Date(achievementSummary.lastSyncedAt), language)
+        : null;
+      next.push({
+        id: "achievements",
+        label: t("nav.achievements"),
+        icon: <IconShield size={14} />,
         tone: "accent",
-        value: t("game.quickStats.deckVerified"),
+        value: `${achievementSummary.percent}%`,
+        detail: `${achievementSummary.unlocked ?? 0}/${achievementSummary.total}${
+          achievementSummary.source ? ` · ${achievementSummary.source}` : ""
+        }`,
+        hint: [
+          achievementSummary.source ? `Source: ${achievementSummary.source}` : null,
+          lastSynced ? `Synced ${lastSynced}` : null,
+          "Click to resync",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        onClick: () => void achievementSummary.resync?.(),
       });
     }
 
@@ -209,6 +329,9 @@ export default function GameQuickStatsBar({
           currentHours > 0
             ? `${currentHours}h ${t("hero.playTime").toLowerCase()}`
             : undefined,
+        hint: game.lastPlayed
+          ? formatDateTime(new Date(game.lastPlayed), language)
+          : undefined,
       });
     }
 
@@ -219,11 +342,23 @@ export default function GameQuickStatsBar({
     storyProgressPercent,
     formattedSize,
     game.installed,
+    game.emulatorId,
+    game.romRegion,
+    game.romLanguage,
+    game.romDisc,
+    game.lastPlayed,
     resolvedCost,
     valuePerHour,
     isStoreMode,
     showDeckVerified,
-    effectiveSteamAppId,
+    protonTier,
+    displayVersion,
+    latestVersion,
+    updateAvailable,
+    emulatorName,
+    dlcSummary,
+    achievementSummary,
+    language,
     lastPlayedRelative,
     currentHours,
     onSetCost,

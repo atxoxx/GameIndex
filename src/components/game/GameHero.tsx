@@ -13,7 +13,6 @@ import PageWidget from "../PageWidget";
 import { gameDisplayName, type Game } from "../../types/game";
 import { useGameAccent } from "../../hooks/useGameAccent";
 import { useSettings, useHeroElementLayout, useAnimatedMediaEnabled } from "../../context/SettingsContext";
-import { applyGameAccentFamily } from "../../utils/color";
 import "../../styles/game-hero.css";
 import { useAchievements } from "../../context/AchievementContext";
 import { useToast } from "../../context/ToastContext";
@@ -41,7 +40,11 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconImage,
+  IconTag,
 } from "./icons";
+import GameStatusDropdown from "./GameStatusDropdown";
+import { useGameAchievementSummary } from "../achievements/useAchievementSummary";
+import { formatDateTime } from "../../utils/localeFormat";
 import ImageLightbox from "./ImageLightbox";
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -108,6 +111,8 @@ interface GameHeroProps {
   onOpenLightbox?: (src: string, index?: number) => void;
   /** Poster click override (Library page: open Edit at the Media section). */
   onPosterClick?: () => void;
+  /** Open launch options in Edit (forwarded to GameLaunchActions' chevron). */
+  onLaunchOptions?: () => void;
   /** Right-click on the hero opens the game context menu (Library page). */
   onContextMenu?: (event: React.MouseEvent) => void;
 }
@@ -198,6 +203,7 @@ export default function GameHero({
   screenshots,
   onOpenLightbox,
   onPosterClick,
+  onLaunchOptions,
   onContextMenu,
 }: GameHeroProps) {
   const { t } = useLanguage();
@@ -254,10 +260,22 @@ export default function GameHero({
     setSgdbPosterFailed(false);
   }, [logoUrl, coverUrl, steamAppId, name]);
 
+  // Accent vars live on the page root (`.game-page`), not `<html>`: every
+  // consumer (hero, top bar, tab strip, launch buttons) is inside the
+  // detail page, so the tint must not leak app-wide after navigation.
+  // Portaled surfaces (docked bars/menus) fall back to the theme accent.
   useEffect(() => {
     if (isAdaptive || !autoGameAccent || !gamePalette) return;
-    applyGameAccentFamily(document.documentElement, gamePalette);
-    document.documentElement.dataset.gameAccent = "true";
+    const root = heroRef.current?.closest(".game-page") as HTMLElement | null;
+    if (!root) return;
+    root.style.setProperty("--game-accent-2", gamePalette.secondary);
+    root.style.setProperty("--game-accent-deep", gamePalette.deep);
+    root.style.setProperty("--game-accent", gamePalette.primary);
+    return () => {
+      root.style.removeProperty("--game-accent-2");
+      root.style.removeProperty("--game-accent-deep");
+      root.style.removeProperty("--game-accent");
+    };
   }, [isAdaptive, autoGameAccent, gamePalette]);
 
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -511,19 +529,41 @@ export default function GameHero({
       .then(() =>
         showToast(t("sidebar.metadataRefreshed", { name: gameDisplayName(game) }), "success")
       )
-      .catch((err) => console.warn("Metadata refresh failed:", err));
+      .catch((err) => {
+        console.warn("Metadata refresh failed:", err);
+        showToast(
+          t("sidebar.metadataRefreshFailed", {
+            name: gameDisplayName(game),
+            error: err instanceof Error ? err.message : String(err),
+          }),
+          "error",
+        );
+      });
   };
 
-  // Achievement progress — prefer the multi-source cache (Steam / GOG /
-  // Epic / Retro / manual) so non-Steam games surface real progress, then
-  // fall back to the legacy Steam-synced array. Library only.
+  // Achievement progress via the shared summary hook (multi-source:
+  // Steam / GOG / Epic / Retro / manual), falling back to the legacy
+  // Steam-synced array for games that predate the cache. Library only.
   const { getAchievementSummary } = useAchievements();
+  const achSummary = useGameAchievementSummary(game?.id ?? "");
   const achData = isGame && game ? getAchievementSummary(game.id) : null;
   const achievements = game?.steamAchievements;
   const achUnlocked =
-    achData?.unlocked ?? achievements?.filter((a) => a.achieved).length ?? 0;
-  const achTotal = achData?.total ?? achievements?.length ?? 0;
-  const achPercent = achTotal > 0 ? Math.round((achUnlocked / achTotal) * 100) : null;
+    achSummary?.unlocked ??
+    achData?.unlocked ??
+    achievements?.filter((a) => a.achieved).length ??
+    0;
+  const achTotal =
+    achSummary?.total ?? achData?.total ?? achievements?.length ?? 0;
+  // The summary hook reports percent 0 (not null) when there is no data,
+  // so gate on a non-zero total before showing the stat at all.
+  const achPercent =
+    achTotal > 0
+      ? (achSummary?.percent ?? Math.round((achUnlocked / achTotal) * 100))
+      : null;
+  const achSource = achSummary?.source ?? null;
+  const achLastSyncedAt = achSummary?.lastSyncedAt ?? null;
+  const achResync = achSummary?.resync ?? null;
 
   const variant = variantProp ?? (isGame ? "cinematic" : "compact");
   const friends = friendsProp ?? (isGame ? { gameName: gameDisplayName(game), gameId: game.id } : null);
@@ -591,6 +631,14 @@ export default function GameHero({
         </span>,
       );
     }
+    if (game!.version?.trim()) {
+      libraryMetaNodes.push(
+        <span key="version" className="game-hero-meta-item" title={t("info.version")}>
+          <IconTag size={12} />
+          <span>{game!.version.trim()}</span>
+        </span>,
+      );
+    }
     libraryMetaNodes.push(
       <span
         key="install"
@@ -636,13 +684,47 @@ export default function GameHero({
         />
       )}
       {achPercent != null && (
-        <HeroStat
-          icon={<IconShield size={13} />}
-          value={`${achPercent}%`}
-          label={t("nav.achievements")}
-          title={canInteract ? `${t("hero.viewAchievements")} — ${achUnlocked}/${achTotal}` : `${achUnlocked}/${achTotal}`}
-          onClick={canInteract ? () => onTabChange!("achievements") : undefined}
-        />
+        <>
+          <HeroStat
+            icon={<IconShield size={13} />}
+            value={`${achPercent}%`}
+            label={t("nav.achievements")}
+            title={[
+              canInteract ? `${t("hero.viewAchievements")} — ${achUnlocked}/${achTotal}` : `${achUnlocked}/${achTotal}`,
+              achSource ? `Source: ${achSource}` : null,
+              achLastSyncedAt
+                ? `Synced ${formatDateTime(new Date(achLastSyncedAt))}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            onClick={canInteract ? () => onTabChange!("achievements") : undefined}
+          />
+          {isGame && achResync && (
+            <button
+              type="button"
+              className="game-hero__ach-resync"
+              onClick={(e) => {
+                e.stopPropagation();
+                void achResync();
+              }}
+              title={
+                [
+                  "Resync achievements",
+                  achSource ? `Source: ${achSource}` : null,
+                  achLastSyncedAt
+                    ? `Last synced ${formatDateTime(new Date(achLastSyncedAt))}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              }
+              aria-label={t("achievements.resync")}
+            >
+              <RefreshCw size={12} />
+            </button>
+          )}
+        </>
       )}
       {rating != null && (
         <HeroStat
@@ -727,10 +809,16 @@ export default function GameHero({
         {actions ??
           (isGame ? (
             <>
-              <GameLaunchActions game={game!} onLaunch={onLaunch!} size="sm" />
+              <GameLaunchActions game={game!} onLaunch={onLaunch!} onLaunchOptions={onLaunchOptions} size="sm" />
+              <span className="game-hero__status-toggle">
+                <GameStatusDropdown
+                  game={game!}
+                  onChange={(status) => heroUpdateGame(game!.id, { playStatus: status })}
+                />
+              </span>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__toggle-btn"
                 onClick={heroToggleFavorite}
                 aria-pressed={!!game!.favorite}
                 title={game!.favorite ? t("gameMenu.unfavorite") : t("gameMenu.favorite")}
@@ -740,7 +828,7 @@ export default function GameHero({
               </button>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__toggle-btn"
                 onClick={heroToggleHidden}
                 aria-pressed={!!game!.hidden}
                 title={game!.hidden ? t("gameMenu.unhideGame") : t("gameMenu.hideGame")}
@@ -750,7 +838,7 @@ export default function GameHero({
               </button>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__toggle-btn"
                 onClick={heroTogglePin}
                 aria-pressed={heroPinned}
                 title={heroPinned ? t("sidebar.unpin") : t("sidebar.pinToTop")}
@@ -760,7 +848,7 @@ export default function GameHero({
               </button>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__toggle-btn"
                 onClick={heroRefreshMetadata}
                 title={t("sidebar.refreshMetadata")}
                 aria-label={t("sidebar.refreshMetadata")}
@@ -769,7 +857,7 @@ export default function GameHero({
               </button>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__toggle-btn"
                 onClick={() =>
                   openGameDetailWindow(`/library/${game!.id}`, gameDisplayName(game!))
                 }
@@ -983,7 +1071,7 @@ export default function GameHero({
             <>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__backdrop-btn"
                 onClick={handlePrevBackdrop}
                 title={t("hero.prevArtwork")}
                 aria-label={t("hero.prevArtwork")}
@@ -996,7 +1084,7 @@ export default function GameHero({
               </span>
               <button
                 type="button"
-                className="game-hero__ctrl-btn"
+                className="game-hero__backdrop-btn"
                 onClick={handleNextBackdrop}
                 title={t("hero.nextArtwork")}
                 aria-label={t("hero.nextArtwork")}
@@ -1009,7 +1097,7 @@ export default function GameHero({
           {currentBackdrop && (
             <button
               type="button"
-              className="game-hero__ctrl-btn"
+              className="game-hero__backdrop-btn game-hero__backdrop-btn--view"
               onClick={handleOpenBackdrop}
               title={t("hero.viewWallpaper")}
               aria-label={t("hero.viewWallpaper")}
@@ -1020,7 +1108,7 @@ export default function GameHero({
           )}
           <button
             type="button"
-            className="game-hero__ctrl-btn"
+            className="game-hero__backdrop-btn"
             onClick={handleCopyTitle}
             title={t("hero.copyTitle")}
             aria-label={t("hero.copyTitle")}

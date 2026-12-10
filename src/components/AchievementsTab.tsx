@@ -18,7 +18,8 @@ import {
 import { useToast } from "../context/ToastContext";
 import { useLanguage } from "../context/LanguageContext";
 import { ConfirmModal } from "./ui";
-import { GameTabShell, useGameTabState } from "./game/tabs";
+import { GameTabShell, GameTabSkeleton, useGameTabState } from "./game/tabs";
+import { useGameAchievementSummary } from "./achievements/useAchievementSummary";
 import ManualLinkModal from "./achievements/ManualLinkModal";
 import ManualUnlockEditorModal from "./achievements/ManualUnlockEditorModal";
 import RetroLinkModal from "./achievements/RetroLinkModal";
@@ -80,7 +81,14 @@ function useFocusProps(onActivate: () => void) {
   return { ref, tabIndex, onClick };
 }
 
-export default function AchievementsTab({ game }: { game: Game }) {
+export default function AchievementsTab({
+  game,
+  onSetSteamAppId,
+}: {
+  game: Game;
+  /** Opens Edit → Media at the Steam App ID field (same affordance as DLC). */
+  onSetSteamAppId?: () => void;
+}) {
   const { t, language } = useLanguage();
   const { isBigScreen } = useBigScreen();
   const {
@@ -161,15 +169,31 @@ export default function AchievementsTab({ game }: { game: Game }) {
   const [confirmUnlink, setConfirmUnlink] = useState(false);
 
   const achievementData = getGameAchievements(game.id);
+  // Shared summary (multi-source first, legacy steamAchievements fallback) —
+  // the tab's full payload still drives the list; the summary supplies the
+  // honest source + last-synced + counts when the payload is absent.
+  const achSummary = useGameAchievementSummary(game.id, game.steamAchievements);
   const achievements = achievementData?.achievements ?? [];
-  const total = achievementData?.total ?? 0;
-  const unlocked = achievementData?.unlocked ?? 0;
+  const total = achievementData?.total ?? achSummary.total;
+  const unlocked = achievementData?.unlocked ?? achSummary.unlocked;
   const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
   const isPerfect = pct === 100 && total > 0;
+  // Honest source: a stored GOG/Epic payload is surfaced as such (and its
+  // sync path attempted) instead of silently defaulting to Steam.
   const source: AchievementSource =
-    achievementData?.source && !isUnsupportedStoreSource(achievementData.source)
-      ? achievementData.source
-      : "steam";
+    achievementData?.source ?? achSummary.source ?? "steam";
+
+  const openAppIdEditor = useCallback(() => {
+    if (onSetSteamAppId) {
+      onSetSteamAppId();
+      return;
+    }
+    window.dispatchEvent(
+      new CustomEvent("gamelib:open-game-edit", {
+        detail: { tab: "media", focusField: "steamAppId", gameId: game.id },
+      }),
+    );
+  }, [game.id, onSetSteamAppId]);
   // Legacy GOG/Epic ids still explain why those sources are missing.
   const hasUnsupportedStoreIds = Boolean(game.gogGameId || game.epicNamespace);
 
@@ -511,18 +535,16 @@ export default function AchievementsTab({ game }: { game: Game }) {
 
   // Empty states
   if (!achievementData) {
-    if (autoState === "loading") {
+    if (autoState === "loading" || achSummary.isLoading) {
       return (
-        <div className="achievements-empty">
-          <div className="achievements-empty-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M12 15l-2 5-1-3-3-1 5-2z" />
-              <path d="M18.364 5.636a9 9 0 0 1-12.728 12.728" />
-            </svg>
-          </div>
-          <h3>{t("achievements.loading")}</h3>
-          <p>{t("achievements.loadingDesc")}</p>
-        </div>
+        <GameTabShell
+          eyebrow={t("achievements.eyebrow")}
+          title={t("game.tab.achievements")}
+          icon={<Trophy size={20} />}
+          className="achievements-tab"
+        >
+          <GameTabSkeleton count={4} height={160} />
+        </GameTabShell>
       );
     }
 
@@ -575,6 +597,15 @@ export default function AchievementsTab({ game }: { game: Game }) {
             </div>
             <h3>{t("achievements.notFound")}</h3>
             <p>{t("achievements.notFoundDesc")}</p>
+            <div className="ach-empty-actions">
+              <button
+                type="button"
+                className="achievements-btn"
+                onClick={openAppIdEditor}
+              >
+                {t("achievements.setAppIdInEdit")}
+              </button>
+            </div>
           </div>
         );
       }
@@ -689,7 +720,7 @@ export default function AchievementsTab({ game }: { game: Game }) {
                   ))}
                 </div>
               )}
-              {hasUnsupportedStoreIds && (
+              {hasUnsupportedStoreIds && source !== "gog" && source !== "epic" && (
                 <p className="ach-source-note">
                   {t("achievements.storeSourceUnavailable")}
                 </p>
@@ -766,10 +797,13 @@ export default function AchievementsTab({ game }: { game: Game }) {
         />
       </div>
 
-      {achievementData.lastSynced && (
+      {(achievementData.lastSynced ?? achSummary.lastSyncedAt) && (
         <div className="achievements-last-synced">
           {t("achievements.lastSynced", {
-            date: formatDateTime(achievementData.lastSynced, language),
+            date: formatDateTime(
+              achievementData.lastSynced ?? achSummary.lastSyncedAt ?? 0,
+              language,
+            ),
           })}
         </div>
       )}

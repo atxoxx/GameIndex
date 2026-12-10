@@ -8,9 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
 import {
   useGameById,
   useGameActions,
+  useGamesHydrated,
   useRunningIds,
   NO_IGDB_MATCH_SOURCE,
 } from "../context/GameContext";
@@ -52,7 +55,12 @@ import GameQuickStatsBar from "../components/game/GameQuickStatsBar";
 import GameActivityPulseCard from "../components/game/GameActivityPulseCard";
 import GameValueCard from "../components/game/GameValueCard";
 import ImageLightbox from "../components/game/ImageLightbox";
-import InfoKpiCard from "../components/game/InfoKpiCard";
+import InfoKpiCard, { GameInfoEssentialsStrip } from "../components/game/InfoKpiCard";
+import { useGameCompatSummary } from "../components/game/useGameCompatSummary";
+import GameLaunchActions from "../components/game/GameLaunchActions";
+import StoreGameLoadingSkeleton from "../components/store/StoreGameLoadingSkeleton";
+import type { SteamGameDlcsResult } from "../types/steam";
+import { steamCodeForUi } from "../i18n/languages";
 import RatingsKpiCard from "../components/game/RatingsKpiCard";
 import SpecsCard from "../components/game/SpecsCard";
 import TimeToBeatCard from "../components/game/TimeToBeatCard";
@@ -99,6 +107,8 @@ import {
   IconSave,
   IconMap,
   IconImage,
+  IconChevronLeft,
+  IconExternalLink,
 } from "../components/game/icons";
 
 /**
@@ -240,7 +250,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const {
     launchGame,
     enrichGameMetadata,
@@ -267,6 +277,8 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const {
     notes: gameNotes,
     loading: notesLoading,
+    error: notesError,
+    reload: reloadNotes,
     createNote,
     updateNote,
     deleteNote,
@@ -280,10 +292,65 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const achievementTotal =
     getAchievementSummary(game.id)?.total ?? game.steamAchievements?.length ?? null;
 
+  // Glance-zone compatibility summary (real ProtonDB tier + anti-cheat /
+  // controller signals). This is a second lightweight fetch alongside the
+  // rail cards' own fetches (both commands are server-cached) so the
+  // collapsed "Game" rail header and the QuickStats tile can show the
+  // worst signal without opening the group.
+  const compat = useGameCompatSummary(
+    heroSteamAppId ?? game.steamAppId ?? null,
+    showDeckVerified,
+    language,
+  );
+
+  // DLC owned/total for the tab badge + QuickStats tile. GamePage does not
+  // otherwise hold DLC state (the card/tab fetch their own), so this is a
+  // lightweight second fetch of the same server-cached command.
+  const [dlcSummary, setDlcSummary] = useState<{ owned: number; total: number } | null>(null);
+  const dlcAppId = heroSteamAppId ?? game.steamAppId ?? null;
+  useEffect(() => {
+    if (!dlcAppId) {
+      setDlcSummary(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<SteamGameDlcsResult>("steam_get_game_dlcs", {
+      appId: dlcAppId,
+      lang: steamCodeForUi(language),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setDlcSummary(
+          res && res.totalDlcs > 0
+            ? { owned: res.ownedCount, total: res.totalDlcs }
+            : null,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setDlcSummary(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dlcAppId, language]);
+
+  // Backup count reported by SaveBackupTab once visited (kept-mounted
+  // panels make it sticky for the rest of the visit).
+  const [savesCount, setSavesCount] = useState<number | null>(null);
+  const handleSavesCountChange = useCallback((count: number) => {
+    setSavesCount(count);
+  }, []);
+
+  // Tabs the user explicitly opened via a hidden-section deep-link notice
+  // ("Open anyway") — rendered for this visit despite the layout setting.
+  const [forceVisibleTabs, setForceVisibleTabs] = useState<ReadonlySet<GamePageTab>>(
+    () => new Set(),
+  );
+
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   // Which edit-modal section to open, or null while the modal is closed.
   const [editTab, setEditTab] = useState<EditGameTab | null>(null);
-  const [editFocus, setEditFocus] = useState<"purchaseCost" | null>(null);
+  const [editFocus, setEditFocus] = useState<"purchaseCost" | "steamAppId" | null>(null);
   const editing = editTab !== null;
 
   // The editor is by far the heaviest dialog this page opens. Hover/focus on
@@ -350,11 +417,68 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   );
 
   const effectiveTab: GamePageTab =
-    activeTab !== "overview" && !isTabVisible(activeTab) ? "overview" : activeTab;
+    activeTab !== "overview" && !isTabVisible(activeTab) && !forceVisibleTabs.has(activeTab)
+      ? "overview"
+      : activeTab;
   // Deep-link / hero shortcut to a section hidden by layout settings: show
-  // an inline notice instead of silently landing on Overview.
+  // an inline notice (with "Open anyway") instead of silently landing on
+  // Overview. Suppressed once the user opens that tab anyway.
   const requestedHiddenTab =
-    activeTab !== "overview" && !isTabVisible(activeTab) ? activeTab : null;
+    activeTab !== "overview" && !isTabVisible(activeTab) && !forceVisibleTabs.has(activeTab)
+      ? activeTab
+      : null;
+
+  // Keep-mounted panels (mirrors StoreGameDetail): a tab mounts the first
+  // time it is activated, then stays mounted (hidden) so scroll position,
+  // fetched state and inner focus survive tab switches.
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<GamePageTab>>(
+    () => new Set([effectiveTab]),
+  );
+  useEffect(() => {
+    setVisitedTabs((previous) => {
+      if (previous.has(effectiveTab)) return previous;
+      const next = new Set(previous);
+      next.add(effectiveTab);
+      return next;
+    });
+  }, [effectiveTab]);
+
+  const panelRefs = useRef(new Map<GamePageTab, HTMLDivElement | null>());
+  const previousTabRef = useRef<GamePageTab>(effectiveTab);
+  useEffect(() => {
+    if (previousTabRef.current === effectiveTab) return;
+    previousTabRef.current = effectiveTab;
+    panelRefs.current.get(effectiveTab)?.focus({ preventScroll: true });
+  }, [effectiveTab]);
+
+  const setPanelRef = useCallback(
+    (tab: GamePageTab) => (node: HTMLDivElement | null) => {
+      if (node) panelRefs.current.set(tab, node);
+      else panelRefs.current.delete(tab);
+    },
+    [],
+  );
+
+  const renderTabPanel = useCallback(
+    (tab: GamePageTab, node: ReactNode) => {
+      if (!visitedTabs.has(tab)) return null;
+      return (
+        <div
+          key={tab}
+          ref={setPanelRef(tab)}
+          hidden={effectiveTab !== tab}
+          role="tabpanel"
+          id={`game-panel-${tab}`}
+          aria-labelledby={`game-tab-${tab}`}
+          tabIndex={-1}
+          className="game-tab-panel"
+        >
+          {node}
+        </div>
+      );
+    },
+    [visitedTabs, effectiveTab, setPanelRef],
+  );
 
   // Provider catalogues are only needed once the Map tab is opened. Resolving
   // them during the Overview mount made the first game page race five
@@ -487,6 +611,64 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
   const [heroContextMenu, setHeroContextMenu] = useState<{ x: number; y: number } | null>(null);
 
+  // Docked Play bar: once the hero's action cluster scrolls out of view the
+  // page keeps a slim Play affordance (mirrors StoreGameDetail's observer).
+  const [heroInView, setHeroInView] = useState(true);
+  const heroObserverRef = useRef<IntersectionObserver | null>(null);
+  const heroRef = useCallback((node: HTMLDivElement | null) => {
+    heroObserverRef.current?.disconnect();
+    heroObserverRef.current = null;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setHeroInView(entry.isIntersecting),
+    );
+    observer.observe(node);
+    heroObserverRef.current = observer;
+  }, []);
+  useEffect(() => () => heroObserverRef.current?.disconnect(), []);
+
+  // Collapsed "Game" rail-group header badges: real ProtonDB tier plus the
+  // worst extra signal (broken anti-cheat outranks everything else).
+  const compatBadges = useMemo(() => {
+    if (!showDeckVerified) return undefined;
+    const badges: ReactNode[] = [];
+    if (compat.tier) {
+      const tone =
+        compat.tier === "borked"
+          ? "danger"
+          : compat.tier === "bronze"
+            ? "warning"
+            : compat.tier === "pending"
+              ? "muted"
+              : "success";
+      badges.push(
+        <span key="tier" className="rail-group__badge" data-tone={tone}>
+          {t(`protondb.tier.${compat.tier}`)}
+        </span>,
+      );
+    }
+    if (compat.antiCheat?.state === "broken") {
+      badges.push(
+        <span key="anticheat" className="rail-group__badge" data-tone="danger" title={compat.antiCheat.text}>
+          Anti-cheat: broken
+        </span>,
+      );
+    } else if (compat.antiCheat?.state === "present") {
+      badges.push(
+        <span key="anticheat" className="rail-group__badge" data-tone="warning" title={compat.antiCheat.text}>
+          Anti-cheat
+        </span>,
+      );
+    } else if (compat.controller === "partial" && compat.tier) {
+      badges.push(
+        <span key="controller" className="rail-group__badge" data-tone="warning">
+          Partial controller
+        </span>,
+      );
+    }
+    return badges.length > 0 ? <>{badges}</> : undefined;
+  }, [compat.antiCheat, compat.controller, compat.tier, showDeckVerified, t]);
+
   const handleBack = () => {
     // Entered from Library/sidebar: browser Back restores the exact
     // library scroll/filter history entry (MainContent POP restore).
@@ -525,11 +707,16 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const hasFacts =
     !isSimpleUi && (hasSpecs || hasReleases || hasLanguages);
 
-  // Tab definitions with icons and live counts
+  // Tab definitions with icons and live counts. Shipped order: Overview,
+  // then personal content (Activity → Map), external reviews/news last.
+  // A persisted Layout Studio order still wins when one exists.
   const tabs = useMemo(() => {
+    // Reviews count is already on the game record (no extra fetch needed).
+    // Mods/News counts are not held here (their tabs fetch internally and
+    // report no count), so those tabs ship without badges.
+    const reviewsCount = game.igdbReviews?.length ?? null;
     const allTabs = [
       { id: "overview" as const, label: t("game.tab.overview"), icon: IconOverview },
-      { id: "reviews" as const, label: t("game.tab.reviews"), icon: IconMessageSquare },
       {
         id: "activity" as const,
         label: t("game.tab.activity"),
@@ -537,10 +724,10 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         count: sessionCount > 0 ? sessionCount : null,
       },
       {
-        id: "gallery" as const,
-        label: t("game.tab.gallery"),
-        icon: IconImage,
-        count: gallery.totalCaptures > 0 ? gallery.totalCaptures : null,
+        id: "achievements" as const,
+        label: t("game.tab.achievements"),
+        icon: IconTrophy,
+        count: achievementTotal,
       },
       {
         id: "notes" as const,
@@ -549,21 +736,41 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         count: gameNotes.length > 0 ? gameNotes.length : null,
       },
       {
-        id: "achievements" as const,
-        label: t("game.tab.achievements"),
-        icon: IconTrophy,
-        count: achievementTotal,
+        id: "gallery" as const,
+        label: t("game.tab.gallery"),
+        icon: IconImage,
+        count: gallery.totalCaptures > 0 ? gallery.totalCaptures : null,
       },
       { id: "mods" as const, label: t("game.tab.mods"), icon: IconWrench },
-      { id: "saves" as const, label: t("saves.tab"), icon: IconSave },
+      {
+        id: "saves" as const,
+        label: t("saves.tab"),
+        icon: IconSave,
+        count: savesCount && savesCount > 0 ? savesCount : null,
+      },
+      {
+        id: "dlc" as const,
+        label: t("game.tab.dlc"),
+        icon: IconDlc,
+        badge: dlcSummary ? (
+          <span className="ui-subtabs__count" title={t("dlc.owned")}>
+            {dlcSummary.owned}/{dlcSummary.total}
+          </span>
+        ) : undefined,
+      },
+      {
+        id: "reviews" as const,
+        label: t("game.tab.reviews"),
+        icon: IconMessageSquare,
+        count: reviewsCount && reviewsCount > 0 ? reviewsCount : null,
+      },
+      { id: "news" as const, label: t("game.tab.news"), icon: IconNewspaper },
       {
         id: "weblinks" as const,
         label: t("game.tab.weblinks"),
         icon: IconGlobe,
         count: game.websites?.length ?? null,
       },
-      { id: "news" as const, label: t("game.tab.news"), icon: IconNewspaper },
-      { id: "dlc" as const, label: t("game.tab.dlc"), icon: IconDlc },
       // A normal detail tab (hidden/reordered in the Layout Studio). When no
       // provider matches it still opens so the user can search by name.
       {
@@ -571,13 +778,18 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         label: t("game.tab.map"),
         icon: IconMap,
         badge: mapStatusKnown ? (
-          <span
-            className={`game-tab-status game-tab-status--${
-              mapAvailable ? "found" : "missing"
-            }`}
-            title={mapAvailable ? t("map.statusFound") : t("map.statusMissing")}
-            aria-hidden="true"
-          />
+          <>
+            <span
+              className={`game-tab-status game-tab-status--${
+                mapAvailable ? "found" : "missing"
+              }`}
+              title={mapAvailable ? t("map.statusFound") : t("map.statusMissing")}
+              aria-hidden="true"
+            />
+            <span className="game-tab-sr-only">
+              {mapAvailable ? t("map.statusFound") : t("map.statusMissing")}
+            </span>
+          </>
         ) : undefined,
       },
     ];
@@ -587,17 +799,22 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     };
     return allTabs
       .sort((a, b) => order(a.id) - order(b.id))
-      .filter((tab) => isTabVisible(tab.id));
+      .filter((tab) => isTabVisible(tab.id) || forceVisibleTabs.has(tab.id));
   }, [
     t,
     achievementTotal,
     game.websites,
+    game.igdbReviews,
     gameNotes.length,
     isTabVisible,
+    forceVisibleTabs,
     gameTabOrder,
     mapAvailable,
     mapStatusKnown,
     gallery.totalCaptures,
+    sessionCount,
+    savesCount,
+    dlcSummary,
   ]);
 
   // The top bar renders straight from the persisted order/visibility. Items the
@@ -637,17 +854,11 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           <button
             key="wineLogs"
             type="button"
-            className="game-edit-btn"
+            className="game-edit-btn ui-btn ui-btn--ghost ui-btn--sm"
             onClick={() => setWineLogsOpen(true)}
             title={t("wineLogs.tooltip") || "Wine / Proton Logs"}
           >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="16" y1="13" x2="8" y2="13" />
-              <line x1="16" y1="17" x2="8" y2="17" />
-              <polyline points="10 9 9 9 8 9" />
-            </svg>
+            <IconFileText size={14} />
             <span>{t("wineLogs.button") || "Wine Logs"}</span>
           </button>,
         );
@@ -663,7 +874,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           <button
             key={key}
             type="button"
-            className="game-edit-btn"
+            className="game-edit-btn ui-btn ui-btn--ghost ui-btn--sm"
             {...editIntent}
             onClick={() => setEditTab(editTab)}
             title={t(def.labelKey)}
@@ -686,9 +897,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             onClick={handleBack}
             aria-label={t("gamePage.returnToLibrary")}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
+            <IconChevronLeft size={14} />
             <span>{t("page.game.returnToLibrary")}</span>
           </button>,
         );
@@ -720,7 +929,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
       {/* Hero Banner — full-bleed art that dissolves into the page. */}
       <PageWidget page="game" widget="gameHero">
-        <div className="ui-item-gameHero">
+        <div className="ui-item-gameHero" ref={heroRef}>
           <GameHero
             game={game}
             steamAppId={heroSteamAppId}
@@ -728,6 +937,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             onTabChange={handleTabChange}
             screenshots={game.screenshots}
             onPosterClick={() => setEditTab("media")}
+            onLaunchOptions={() => setEditTab("launch")}
             onContextMenu={(event) => {
               event.preventDefault();
               preloadEditGameModal();
@@ -752,17 +962,40 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         </div>
       </PageWidget>
 
-      {/* Tab Content Panels */}
-      {effectiveTab === "overview" && (
+      {/* Tab Content Panels — kept mounted once visited (see renderTabPanel) */}
+      {renderTabPanel(
+        "overview",
         <>
           {requestedHiddenTab && (
-            <section className="game-section detail-sections-note" role="status">
+            <section className="game-section game-section--notice detail-sections-note" role="status">
               <h2 className="detail-sections-note__title">
                 {t("game.sectionsHidden.title")}
               </h2>
               <p className="detail-sections-note__intro">
                 {t("game.sectionsHidden.body")}
               </p>
+              <div className="detail-sections-note__actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setForceVisibleTabs((previous) => {
+                      const next = new Set(previous);
+                      next.add(requestedHiddenTab);
+                      return next;
+                    })
+                  }
+                >
+                  Open anyway
+                </Button>
+                <Link
+                  to="/settings/interface?section=interface-studio"
+                  className="ui-btn ui-btn--ghost ui-btn--sm"
+                >
+                  <IconExternalLink size={13} />
+                  <span>Open in Settings</span>
+                </Link>
+              </div>
             </section>
           )}
           {/* Overview Quick Stats Command Bar */}
@@ -773,11 +1006,20 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                 steamAppId={heroSteamAppId}
                 sizeUnit={sizeUnit}
                 onSetCost={openCostEditor}
+                protonTier={compat.tier}
+                dlcSummary={dlcSummary}
               />
             </div>
           </PageWidget>
 
-          <DetailSectionsHiddenNote
+          {/* ≤1100px only (CSS): Info essentials that would otherwise sink
+              below Media/Relations/SysReq in the single column. */}
+          <GameInfoEssentialsStrip game={game} sizeUnit={sizeUnit} />
+
+          {/* Overview-only note; suppressed while the deep-link notice above
+              is showing so the two never stack. */}
+          {!requestedHiddenTab && (
+            <DetailSectionsHiddenNote
             sections={[
               "dlc",
               "steamFeatures",
@@ -798,7 +1040,8 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               "news",
               "map",
             ]}
-          />
+            />
+          )}
 
           <div className="game-content-grid game-content-grid--library">
             <div className="game-main-col">
@@ -893,6 +1136,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             <DetailRail
               page="game"
               groups={GAME_RAIL_GROUPS}
+              groupBadges={{ game: compatBadges }}
               renderWidget={(widget) => {
                 switch (widget) {
                   case "gamePulse":
@@ -935,7 +1179,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                   case "gameValue":
                     return (
                       <GamePageDeferredMount>
-                        <GameValueCard game={game} onSetCost={openCostEditor} />
+                        {/* Display-only: the single "Set cost" entry point is
+                            the QuickStats value tile (openCostEditor). */}
+                        <GameValueCard game={game} />
                       </GamePageDeferredMount>
                     );
                   case "gameSteamFeatures":
@@ -987,59 +1233,68 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         </>
       )}
 
-      {effectiveTab === "reviews" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
+      {renderTabPanel(
+        "reviews",
+        <AsyncSurface active={effectiveTab === "reviews"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
           <ReviewsTab game={game} />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "activity" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={220} />}>
+      {renderTabPanel(
+        "activity",
+        <AsyncSurface active={effectiveTab === "activity"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={220} />}>
           <GameActivityTab game={game} />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "gallery" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={180} />}>
+      {renderTabPanel(
+        "gallery",
+        <AsyncSurface active={effectiveTab === "gallery"} timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={180} />}>
           <GameGalleryTab game={game} gallery={gallery} />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "notes" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={3} height={220} />}>
+      {renderTabPanel(
+        "notes",
+        <AsyncSurface active={effectiveTab === "notes"} timeoutMs={10_000} fallback={<GameTabSkeleton count={3} height={220} />}>
           <NotesTab
             game={game}
             notes={gameNotes}
             loading={notesLoading}
+            loadError={notesError}
+            onReloadNotes={reloadNotes}
             onCreate={createNote}
             onUpdate={updateNote}
             onDelete={deleteNote}
           />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "weblinks" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={180} />}>
+      {renderTabPanel(
+        "weblinks",
+        <AsyncSurface active={effectiveTab === "weblinks"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={180} />}>
           <WebLinksTab
             game={game}
-            visible={!editing && !lightboxOpen}
+            visible={effectiveTab === "weblinks" && !editing && !lightboxOpen}
             onWebsitesChange={(websites) =>
               updateGame(game.id, {
                 websites: websites.length > 0 ? websites : undefined,
               })
             }
           />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "achievements" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
+      {renderTabPanel(
+        "achievements",
+        <AsyncSurface active={effectiveTab === "achievements"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
           <AchievementsTab game={game} />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "mods" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
+      {renderTabPanel(
+        "mods",
+        <AsyncSurface active={effectiveTab === "mods"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
           <ModsTab
             game={game}
             onModsSized={(info) =>
@@ -1051,42 +1306,76 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
               })
             }
           />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "news" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
+      {renderTabPanel(
+        "news",
+        <AsyncSurface active={effectiveTab === "news"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
           <GameNewsTab game={game} />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "saves" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
-          <SaveBackupTab gameId={game.id} gameName={gameDisplayName(game)} />
-        </AsyncSurface>
+      {renderTabPanel(
+        "saves",
+        <AsyncSurface active={effectiveTab === "saves"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
+          <SaveBackupTab
+            gameId={game.id}
+            gameName={gameDisplayName(game)}
+            onBackupsCountChange={handleSavesCountChange}
+          />
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "dlc" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={210} />}>
+      {renderTabPanel(
+        "dlc",
+        <AsyncSurface active={effectiveTab === "dlc"} timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={210} />}>
           <GameDlcTab
             game={game}
             storeAppId={heroSteamAppId}
-            onSetSteamAppId={() => setEditTab("media")}
+            onSetSteamAppId={() => {
+              setEditFocus("steamAppId");
+              setEditTab("media");
+            }}
           />
-        </AsyncSurface>
+        </AsyncSurface>,
       )}
 
-      {effectiveTab === "map" && (
-        <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={3} height={220} />}>
+      {renderTabPanel(
+        "map",
+        <AsyncSurface active={effectiveTab === "map"} timeoutMs={10_000} fallback={<GameTabSkeleton count={3} height={220} />}>
           <MapTab
             sources={mapLookup.sources}
             loading={mapLookup.status === "loading"}
             gameName={game.name}
             searchKey={game.id}
             onResultChange={setMapHasResult}
-            visible={!editing && !lightboxOpen && !showRemoveConfirm}
+            visible={effectiveTab === "map" && !editing && !lightboxOpen && !showRemoveConfirm}
           />
-        </AsyncSurface>
+        </AsyncSurface>,
+      )}
+
+      {/* Docked Play bar — appears once the hero action cluster scrolls away */}
+      {!heroInView && !lightboxOpen && !editing && (
+        <div className="game-docked-bar" role="region" aria-label={gameDisplayName(game)}>
+          {game.coverArtUrl && (
+            <img
+              className="game-docked-bar__poster"
+              src={game.coverArtUrl}
+              alt=""
+              loading="lazy"
+            />
+          )}
+          <div className="game-docked-bar__text">
+            <span className="game-docked-bar__title" title={gameDisplayName(game)}>
+              {gameDisplayName(game)}
+            </span>
+            <span className="game-docked-bar__status">
+              {game.installed ? t("filter.installed") : t("game.notInstalled")}
+            </span>
+          </div>
+          <GameLaunchActions game={game} onLaunch={handleLaunch} onLaunchOptions={() => setEditTab("launch")} size="sm" />
+        </div>
       )}
 
       {/* Edit Game Modal */}
@@ -1120,6 +1409,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           x={heroContextMenu.x}
           y={heroContextMenu.y}
           game={game}
+          hideViewDetails
           isRunning={runningIds.includes(game.id)}
           onClose={() => setHeroContextMenu(null)}
           onLaunch={() => {
@@ -1198,8 +1488,16 @@ export default function GamePage({ hideBackLink = false }: { hideBackLink?: bool
   // library mutation (watcher exit bumps `lastPlayed` on other titles,
   // enrichments update covers, etc.).
   const game = useGameById(gameId ?? "");
+  const hydrated = useGamesHydrated();
 
   if (!game) {
+    // Cold load: the library has not hydrated yet, so "no game" may just
+    // mean "not loaded" — show the detail skeleton (same pattern as the
+    // store page) instead of flashing GameNotFound. The not-found state
+    // only renders once hydration has settled with no such game.
+    if (!hydrated) {
+      return <StoreGameLoadingSkeleton />;
+    }
     return <GameNotFound />;
   }
 

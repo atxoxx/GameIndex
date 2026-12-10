@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
-import { Button } from "../../../ui";
+import { Button, ConfirmModal } from "../../../ui";
+import { usePathsExist } from "../usePathExists";
 import {
   EmptyState,
   Field,
@@ -24,6 +26,12 @@ export function ExecutableSection() {
     resetSection,
   } = useEditGame();
 
+  const [pendingRemoveIndex, setPendingRemoveIndex] = useState<number | null>(null);
+  const { isMissing, checkNow } = usePathsExist([
+    editPath,
+    ...editExtraExecutables.map((exe) => exe.path),
+  ]);
+
   return (
     <section className="edit-section" aria-labelledby="edit-section-executable">
       <SectionHeader
@@ -47,7 +55,9 @@ export function ExecutableSection() {
                 className="edit-input edit-input--mono"
                 type="text"
                 value={editPath}
+                aria-invalid={isMissing(editPath) || undefined}
                 onChange={(event) => setEditPath(event.target.value)}
+                onBlur={() => checkNow([editPath])}
                 placeholder={t("edit.placeholder.executable")}
               />
               {editPath && (
@@ -75,6 +85,11 @@ export function ExecutableSection() {
             </Button>
           </div>
         </Field>
+        {isMissing(editPath) && (
+          <span className="edit-field-hint edit-field-error" role="status">
+            {t("edit.pathMissing")}
+          </span>
+        )}
       </SettingCard>
 
       <SettingCard
@@ -112,7 +127,7 @@ export function ExecutableSection() {
                     variant="ghost"
                     size="sm"
                     iconOnly
-                    onClick={() => removeExtraExe(index)}
+                    onClick={() => setPendingRemoveIndex(index)}
                     aria-label={t("game.execExtras.remove")}
                     title={t("game.execExtras.remove")}
                     leftIcon={<Trash2 size={14} />}
@@ -123,9 +138,11 @@ export function ExecutableSection() {
                     className="edit-input edit-input--mono"
                     type="text"
                     value={exe.path}
+                    aria-invalid={isMissing(exe.path) || undefined}
                     onChange={(event) =>
                       updateExtraExe(index, { path: event.target.value })
                     }
+                    onBlur={() => checkNow([exe.path])}
                     placeholder={t("edit.placeholder.extraExecutable")}
                     aria-label={t("edit.placeholder.extraExecutable")}
                   />
@@ -137,6 +154,11 @@ export function ExecutableSection() {
                     {t("edit.browse")}
                   </Button>
                 </div>
+                {isMissing(exe.path) && (
+                  <span className="edit-field-hint edit-field-error" role="status">
+                    {t("edit.pathMissing")}
+                  </span>
+                )}
                 <div className="edit-list-grid">
                   <input
                     className="edit-input"
@@ -176,6 +198,18 @@ export function ExecutableSection() {
           </div>
         )}
       </SettingCard>
+
+      <ConfirmModal
+        open={pendingRemoveIndex !== null}
+        title={t("edit.removeExecutableConfirm")}
+        confirmLabel={t("common.remove")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          if (pendingRemoveIndex !== null) removeExtraExe(pendingRemoveIndex);
+          setPendingRemoveIndex(null);
+        }}
+        onCancel={() => setPendingRemoveIndex(null)}
+      />
     </section>
   );
 }

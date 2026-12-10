@@ -69,9 +69,34 @@ export default function HandheldReadinessStrip({ game }: HandheldReadinessStripP
     return normalizeTier(status.tier);
   }, [status]);
 
-  // No Steam link or no reports: stay out of the way rather than show a
-  // misleading "unknown" verdict in the shell.
-  if (!tier) return null;
+  // No Steam link: nothing to report. A linked app with no verdict yet
+  // (fetch pending, no reports, or tier still "pending") renders a muted
+  // "Unknown" rather than vanishing, so the glance zone stays honest
+  // about not knowing instead of implying there's nothing to know.
+  if (!appId) return null;
+
+  if (!tier || tier === "pending") {
+    return (
+      <div
+        className="bigscreen-handheld-readiness bigscreen-handheld-readiness--unknown"
+        data-tier="pending"
+        title={`${gameDisplayName(game)} · Unknown`}
+      >
+        <span className="bigscreen-handheld-readiness__icon" aria-hidden>
+          <Gamepad2 size={14} />
+        </span>
+        <span className="bigscreen-handheld-readiness__label">
+          {t("handheld.readiness.title")}
+        </span>
+        <span
+          className="bigscreen-handheld-readiness__tier bigscreen-handheld-readiness__tier--unknown"
+          style={{ color: "var(--color-text-muted)" }}
+        >
+          Unknown
+        </span>
+      </div>
+    );
+  }
 
   const label = t(`protondb.tier.${tier}`);
 

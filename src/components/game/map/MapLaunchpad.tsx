@@ -26,6 +26,8 @@ export interface MapLaunchpadProps {
   onOpenExternal: (url: string) => void;
   onSearchAnother: () => void;
   onResetLookup: () => void;
+  /** Re-run the failed lookup (search-error state only). */
+  onRetrySearch?: () => void;
 }
 
 /**
@@ -46,6 +48,7 @@ export default function MapLaunchpad({
   onOpenExternal,
   onSearchAnother,
   onResetLookup,
+  onRetrySearch,
 }: MapLaunchpadProps) {
   const { t } = useLanguage();
 
@@ -67,8 +70,13 @@ export default function MapLaunchpad({
         <h3>{searchError ? t("map.searchError") : t("map.noResults", { name: query })}</h3>
         <p>{t("map.noResultsHint")}</p>
         <div className="map-launchpad__state-actions">
+          {searchError && onRetrySearch && (
+            <Button variant="primary" size="sm" onClick={onRetrySearch}>
+              {t("map.retrySearch")}
+            </Button>
+          )}
           <Button
-            variant="primary"
+            variant={searchError ? "secondary" : "primary"}
             size="sm"
             leftIcon={<Search size={14} />}
             onClick={onSearchAnother}

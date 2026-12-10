@@ -31,11 +31,10 @@ export function IntegrationsSection() {
     resetSection,
   } = useEditGame();
 
-  const showMo2 =
-    mo2Instances.length > 0 ||
-    Boolean(editMo2InstancePath) ||
-    Boolean(game.mo2LaunchEnabled) ||
-    editMo2LaunchEnabled;
+  // The MO2 card always renders so the instance picker is discoverable even
+  // before detection finds (or the user enables) an instance.
+  const mo2Detected =
+    mo2Instances.length > 0 || Boolean(editMo2InstancePath) || Boolean(game.mo2LaunchEnabled);
 
   // Profiles and executables come from the instance the draft points at. A
   // value saved earlier stays selectable even when the instance no longer
@@ -74,7 +73,7 @@ export function IntegrationsSection() {
         onReset={() => resetSection("integrations")}
       />
 
-      {showMo2 && (
+      {(
         <ToggleCard
           id="edit-mo2-launch"
           icon={<Boxes size={17} aria-hidden="true" />}
@@ -92,6 +91,19 @@ export function IntegrationsSection() {
             <>
               <div className="edit-mini-field">
                 <label htmlFor="edit-mo2-instance-path">{t("edit.mo2Instance")}</label>
+                {!mo2Detected && (
+                  <div className="edit-inline-row">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={browseMo2Instance}
+                      disabled={mo2Resolving}
+                      leftIcon={<FolderOpen size={14} />}
+                    >
+                      {t("edit.mo2BrowseInstanceAlt")}
+                    </Button>
+                  </div>
+                )}
                 {(mo2Instances.length >= 1 || Boolean(editMo2InstancePath)) && (
                   <div className="edit-inline-row">
                     <select

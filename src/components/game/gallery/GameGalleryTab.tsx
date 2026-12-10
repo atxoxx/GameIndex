@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Camera,
@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { Button, ConfirmModal } from "../../ui";
+import { useToast } from "../../../context/ToastContext";
 import { IconImage } from "../icons";
 import GameTabShell from "../tabs/GameTabShell";
 import { GameTabEmpty } from "../tabs/GameTabState";
@@ -37,9 +38,13 @@ interface GameGalleryTabProps {
  */
 export function GameGalleryTab({ game, gallery }: GameGalleryTabProps) {
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MediaFile | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const totalCapturesRef = useRef(gallery.totalCaptures);
+  totalCapturesRef.current = gallery.totalCaptures;
 
   const media = useMemo(
     () => gallery.visibleMedia.map((item) => item.media),
@@ -66,12 +71,40 @@ export function GameGalleryTab({ game, gallery }: GameGalleryTabProps) {
   const confirmDelete = async () => {
     if (!pendingDelete) return;
     setDeleting(true);
+    setDeleteError(null);
     const deleted = await gallery.deleteMedia(pendingDelete);
     setDeleting(false);
     if (deleted) {
       setPendingDelete(null);
       setLightboxIndex(null);
+    } else {
+      // Keep the dialog open with the failure inline instead of closing
+      // into a toast the user may have missed.
+      setDeleteError(t("profile.deleteCaptureFailed"));
     }
+  };
+
+  // Capture, then re-scan up to ~3 times (500ms apart) until the new file
+  // shows up in the count; the overlay writer can lag the scan.
+  const handleCapture = async () => {
+    const before = totalCapturesRef.current;
+    try {
+      await invoke("overlay_capture_screenshot", {
+        gameTitle: game.name ?? null,
+      });
+    } catch (err) {
+      showToast(
+        t("profile.captureFailed") + (err ? `: ${String(err)}` : ""),
+        "error",
+      );
+      return;
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await gallery.detect(true);
+      if (totalCapturesRef.current > before) return;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    showToast(t("profile.captureNotFoundYet"), "info");
   };
 
   const sources = useMemo(() => {
@@ -213,16 +246,7 @@ export function GameGalleryTab({ game, gallery }: GameGalleryTabProps) {
                 <button
                   type="button"
                   className="profile-link"
-                  onClick={async () => {
-                    try {
-                      await invoke("overlay_capture_screenshot", {
-                        gameTitle: game.name ?? null,
-                      });
-                    } catch {
-                      /* overlay capture unavailable — scanning still helps */
-                    }
-                    void gallery.detect();
-                  }}
+                  onClick={() => void handleCapture()}
                 >
                   {t("overlay.session.takeScreenshot")}
                 </button>
@@ -259,13 +283,25 @@ export function GameGalleryTab({ game, gallery }: GameGalleryTabProps) {
       <ConfirmModal
         open={pendingDelete !== null}
         title={t("profile.deleteCaptureTitle")}
-        message={t("profile.deleteCaptureBody", {
-          name: pendingDelete ? fileName(pendingDelete.path) : "",
-        })}
+        message={
+          <>
+            {t("profile.deleteCaptureBody", {
+              name: pendingDelete ? fileName(pendingDelete.path) : "",
+            })}
+            {deleteError && (
+              <p className="gallery-delete-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+          </>
+        }
         confirmLabel={t("common.delete")}
         busy={deleting}
         onConfirm={() => void confirmDelete()}
-        onCancel={() => setPendingDelete(null)}
+        onCancel={() => {
+          setPendingDelete(null);
+          setDeleteError(null);
+        }}
       />
     </GameTabShell>
   );

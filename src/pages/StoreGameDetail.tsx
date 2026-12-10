@@ -1,5 +1,5 @@
 import { lazy, useEffect, useState, useMemo, useCallback, useRef } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useGameById, useGameActions, useLibraryTitleIndex } from "../context/GameContext";
 import { useToast } from "../context/ToastContext";
@@ -199,17 +199,29 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
   const isTabVisible = useCallback(
     (tab: StoreTab): boolean => {
       if (tab === "overview") return true;
-      // DLC & Add-ons are fetched from Steam's store API, so the tab only
-      // exists once we have a Steam app id for this title.
-      if (tab === "dlc") return !!steamAppId && detailSectionVisible.dlc;
+      // DLC tab is ALWAYS rendered (section-gated only): DlcTab shows its
+      // own empty state when no Steam app id resolves, instead of the tab
+      // silently not existing — same contract as the Library page.
+      if (tab === "dlc") return detailSectionVisible.dlc;
       if (isSimpleUi && (tab === "weblinks" || tab === "news")) return false;
       return detailSectionVisible[tab as DetailSectionKey];
     },
-    [isSimpleUi, detailSectionVisible, steamAppId],
+    [isSimpleUi, detailSectionVisible],
+  );
+
+  // Tabs opened via a hidden-section deep-link notice ("Open anyway").
+  const [forceVisibleTabs, setForceVisibleTabs] = useState<ReadonlySet<StoreTab>>(
+    () => new Set(),
   );
 
   const effectiveTab: StoreTab =
-    activeTab !== "overview" && !isTabVisible(activeTab) ? "overview" : activeTab;
+    activeTab !== "overview" && !isTabVisible(activeTab) && !forceVisibleTabs.has(activeTab)
+      ? "overview"
+      : activeTab;
+  const requestedHiddenTab =
+    activeTab !== "overview" && !isTabVisible(activeTab) && !forceVisibleTabs.has(activeTab)
+      ? activeTab
+      : null;
 
   const [visitedTabs, setVisitedTabs] = useState<Set<StoreTab>>(
     () => new Set([effectiveTab]),
@@ -512,13 +524,18 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
         label: t("game.tab.map"),
         icon: IconMap,
         badge: mapStatusKnown ? (
-          <span
-            className={`game-tab-status game-tab-status--${
-              mapAvailable ? "found" : "missing"
-            }`}
-            title={mapAvailable ? t("map.statusFound") : t("map.statusMissing")}
-            aria-hidden="true"
-          />
+          <>
+            <span
+              className={`game-tab-status game-tab-status--${
+                mapAvailable ? "found" : "missing"
+              }`}
+              title={mapAvailable ? t("map.statusFound") : t("map.statusMissing")}
+              aria-hidden="true"
+            />
+            <span className="game-tab-sr-only">
+              {mapAvailable ? t("map.statusFound") : t("map.statusMissing")}
+            </span>
+          </>
         ) : undefined,
       },
     ];
@@ -528,8 +545,8 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
     };
     return allTabs
       .sort((a, b) => order(a.id) - order(b.id))
-      .filter((tab) => isTabVisible(tab.id));
-  }, [t, data?.websites, isTabVisible, storeTabOrder, mapAvailable, mapStatusKnown]);
+      .filter((tab) => isTabVisible(tab.id) || forceVisibleTabs.has(tab.id));
+  }, [t, data?.websites, isTabVisible, forceVisibleTabs, storeTabOrder, mapAvailable, mapStatusKnown]);
 
   if (loading) return <StoreGameLoadingSkeleton />;
   if (error) return <StoreGameError message={error} onRetry={fetchData} />;
@@ -663,7 +680,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       {/* Activated panels stay mounted so scroll, focus and fetched results
           survive tab switches. Inactive panels never mount or issue requests. */}
       {visitedTabs.has("overview") && (
-        <div hidden={effectiveTab !== "overview"}>
+        <div hidden={effectiveTab !== "overview"} role="tabpanel" id="game-panel-overview" aria-labelledby="game-tab-overview">
           {/* Overview Quick Stats Command Bar */}
           <PageWidget page="storeGame" widget="gameQuickStats">
             <div className="ui-item-gameQuickStats">
@@ -676,22 +693,57 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
             </div>
           </PageWidget>
 
-          <DetailSectionsHiddenNote
-            sections={[
-              "dlc",
-              "steamFeatures",
-              "systemRequirements",
-              "gameRelations",
-              "timeToBeat",
-              "protonDb",
-              "releases",
-              "reviews",
-              "achievements",
-              "weblinks",
-              "news",
-              "map",
-            ]}
-          />
+          {requestedHiddenTab && (
+            <section className="game-section game-section--notice detail-sections-note" role="status">
+              <h2 className="detail-sections-note__title">
+                {t("game.sectionsHidden.title")}
+              </h2>
+              <p className="detail-sections-note__intro">
+                {t("game.sectionsHidden.body")}
+              </p>
+              <div className="detail-sections-note__actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setForceVisibleTabs((previous) => {
+                      const next = new Set(previous);
+                      next.add(requestedHiddenTab);
+                      return next;
+                    })
+                  }
+                >
+                  Open anyway
+                </Button>
+                <Link
+                  to="/settings/interface?section=interface-studio"
+                  className="ui-btn ui-btn--ghost ui-btn--sm"
+                >
+                  <IconExternalLink size={13} />
+                  <span>Open in Settings</span>
+                </Link>
+              </div>
+            </section>
+          )}
+
+          {!requestedHiddenTab && (
+            <DetailSectionsHiddenNote
+              sections={[
+                "dlc",
+                "steamFeatures",
+                "systemRequirements",
+                "gameRelations",
+                "timeToBeat",
+                "protonDb",
+                "releases",
+                "reviews",
+                "achievements",
+                "weblinks",
+                "news",
+                "map",
+              ]}
+            />
+          )}
 
           <div className="game-content-grid game-content-grid--store">
             <div className="game-main-col">
@@ -841,7 +893,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       )}
 
       {visitedTabs.has("reviews") && (
-        <div hidden={effectiveTab !== "reviews"}>
+        <div hidden={effectiveTab !== "reviews"} role="tabpanel" id="game-panel-reviews" aria-labelledby="game-tab-reviews">
           <AsyncSurface
             active={effectiveTab === "reviews"}
             timeoutMs={10_000}
@@ -853,7 +905,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       )}
 
       {visitedTabs.has("achievements") && effectiveGame && (
-        <div hidden={effectiveTab !== "achievements"}>
+        <div hidden={effectiveTab !== "achievements"} role="tabpanel" id="game-panel-achievements" aria-labelledby="game-tab-achievements">
           <AsyncSurface
             active={effectiveTab === "achievements"}
             timeoutMs={10_000}
@@ -865,7 +917,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       )}
 
       {visitedTabs.has("weblinks") && (
-        <div hidden={effectiveTab !== "weblinks"}>
+        <div hidden={effectiveTab !== "weblinks"} role="tabpanel" id="game-panel-weblinks" aria-labelledby="game-tab-weblinks">
           <AsyncSurface
             active={effectiveTab === "weblinks"}
             timeoutMs={10_000}
@@ -880,7 +932,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       )}
 
       {visitedTabs.has("news") && (
-        <div hidden={effectiveTab !== "news"}>
+        <div hidden={effectiveTab !== "news"} role="tabpanel" id="game-panel-news" aria-labelledby="game-tab-news">
           <AsyncSurface
             active={effectiveTab === "news"}
             timeoutMs={10_000}
@@ -892,7 +944,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       )}
 
       {visitedTabs.has("dlc") && (
-        <div hidden={effectiveTab !== "dlc"}>
+        <div hidden={effectiveTab !== "dlc"} role="tabpanel" id="game-panel-dlc" aria-labelledby="game-tab-dlc">
           <AsyncSurface
             active={effectiveTab === "dlc"}
             timeoutMs={10_000}
@@ -908,7 +960,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       )}
 
       {visitedTabs.has("map") && (
-        <div hidden={effectiveTab !== "map"}>
+        <div hidden={effectiveTab !== "map"} role="tabpanel" id="game-panel-map" aria-labelledby="game-tab-map">
           <AsyncSurface
             active={effectiveTab === "map"}
             timeoutMs={10_000}

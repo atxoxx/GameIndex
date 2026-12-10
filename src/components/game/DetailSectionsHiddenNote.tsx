@@ -1,7 +1,9 @@
+import { Link } from "react-router-dom";
 import type { DetailSectionKey } from "../../context/SettingsContext";
 import { useLayoutSettings, useSettings } from "../../context/SettingsContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { isDetailSectionKeyAvailable } from "../../context/interfaceLayout";
+import { IconExternalLink } from "./icons";
 
 /**
  * DetailSectionsHiddenNote
@@ -50,6 +52,13 @@ export default function DetailSectionsHiddenNote({ sections }: DetailSectionsHid
       <p className="detail-sections-note__manage">
         {t("settings.detailSections.hiddenNoteManage")}
       </p>
+      <Link
+        to="/settings/interface?section=interface-studio"
+        className="ui-btn ui-btn--ghost ui-btn--sm detail-sections-note__settings"
+      >
+        <IconExternalLink size={13} />
+        <span>Open in Settings</span>
+      </Link>
     </section>
   );
 }

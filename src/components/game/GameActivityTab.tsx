@@ -546,7 +546,9 @@ const [exportOpen, setExportOpen] = useState(false);
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
           if (pendingDelete) {
-            deleteSession(pendingDelete.id);
+            void deleteSession(pendingDelete.id).then(() =>
+              showToast(t("activity.sessionDeleted"), "success"),
+            );
           }
           setPendingDelete(null);
         }}

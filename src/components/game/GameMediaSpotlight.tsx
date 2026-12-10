@@ -145,6 +145,10 @@ export default function GameMediaSpotlight({
 }: GameMediaSpotlightProps) {
   const { t, language } = useLanguage();
   const [movies, setMovies] = useState<MovieEntry[]>([]);
+  const [moviesError, setMoviesError] = useState(false);
+  const [moviesRetryNonce, setMoviesRetryNonce] = useState(0);
+  const [brokenMainSrc, setBrokenMainSrc] = useState<string | null>(null);
+  const [brokenThumbIds, setBrokenThumbIds] = useState<ReadonlySet<string>>(new Set());
   const [activeIndex, setActiveIndex] = useState(0);
   const filmstripRef = useRef<HTMLDivElement | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -184,14 +188,18 @@ export default function GameMediaSpotlight({
 
   const effectiveSteamAppId = steamAppIdProp !== undefined ? steamAppIdProp : game.steamAppId;
 
-  // Fetch Steam trailers if available
+  // Fetch Steam trailers if available. A failed fetch is distinguished from
+  // an empty catalog (`moviesError`) so the UI can offer a Retry instead of
+  // silently presenting "no trailers".
   useEffect(() => {
     if (!effectiveSteamAppId) {
       setMovies([]);
+      setMoviesError(false);
       return;
     }
     let cancelled = false;
     const counter = ++movieFetchRef.current;
+    setMoviesError(false);
 
     const cancelDeferredFetch = deferAfterDelayToIdle(() => {
       getAboutBundle(effectiveSteamAppId, game.name)
@@ -206,7 +214,7 @@ export default function GameMediaSpotlight({
         })
         .catch(() => {
           if (!cancelled && counter === movieFetchRef.current) {
-            setMovies([]);
+            setMoviesError(true);
           }
         });
     }, 4_000, 4_000);
@@ -215,7 +223,9 @@ export default function GameMediaSpotlight({
       cancelled = true;
       cancelDeferredFetch();
     };
-  }, [effectiveSteamAppId, game.name, language]);
+  }, [effectiveSteamAppId, game.name, language, moviesRetryNonce]);
+
+  const retryTrailers = () => setMoviesRetryNonce((n) => n + 1);
 
   // Unified items list: trailers first, then screenshots
   const items = useMemo<SpotlightItem[]>(() => {
@@ -311,7 +321,16 @@ export default function GameMediaSpotlight({
             <h2 className="media-spotlight__title">{t("game.mediaSpotlight.title")}</h2>
           </div>
         </div>
-        <p>{t("game.mediaSpotlight.empty")}</p>
+        {moviesError ? (
+          <>
+            <p role="alert">{t("game.mediaSpotlight.trailerFetchFailed")}</p>
+            <button type="button" className="media-spotlight__action-btn" onClick={retryTrailers}>
+              {t("common.retry")}
+            </button>
+          </>
+        ) : (
+          <p>{t("game.mediaSpotlight.empty")}</p>
+        )}
         {onAddMedia && (
           <button type="button" className="media-spotlight__action-btn" onClick={onAddMedia}>
             {t("game.mediaSpotlight.fetchOrAdd")}
@@ -326,8 +345,6 @@ export default function GameMediaSpotlight({
       ref={sectionRef}
       className="game-section game-media-spotlight"
       aria-label={t("game.mediaSpotlight.title")}
-      onKeyDown={handleKeyDown}
-      tabIndex={0}
     >
       {/* Header bar */}
       <div className="media-spotlight__header">
@@ -413,32 +430,79 @@ export default function GameMediaSpotlight({
         )}
 
         {activeItem.kind === "screenshot" && (
-          <div
+          <button
+            type="button"
             className="media-spotlight__image-container"
             onClick={() => onOpenLightbox(activeItem.src, activeItem.index)}
-            role="button"
-            tabIndex={0}
             title={t("game.mediaSpotlight.viewFullscreen")}
+            aria-label={activeItem.label}
+            style={{ padding: 0, border: 0, font: "inherit" }}
           >
-            <img
-              src={activeItem.src}
-              alt={activeItem.label}
-              className="media-spotlight__image"
-              loading="eager"
-            />
+            {brokenMainSrc === activeItem.src ? (
+              <span className="media-spotlight__image media-spotlight__broken">
+                <IconImage size={28} aria-hidden="true" />
+                <span>{t("game.mediaSpotlight.brokenImage")}</span>
+              </span>
+            ) : (
+              <img
+                src={activeItem.src}
+                alt={activeItem.label}
+                className="media-spotlight__image"
+                loading="eager"
+                onError={() => setBrokenMainSrc(activeItem.src)}
+              />
+            )}
             <div className="media-spotlight__image-overlay">
               <span className="media-spotlight__expand-pill">
                 <IconMaximize size={16} />
                 {t("game.mediaSpotlight.viewFullscreen")}
               </span>
             </div>
-          </div>
+          </button>
         )}
       </div>
 
+      {/* Fetch-failed (vs empty) and per-type affordances: when one media
+          type is missing but the other is present, offer the slim fetch row
+          instead of silently omitting the type. */}
+      {moviesError && (
+        <div className="media-spotlight__fetch-row" role="alert">
+          <span>{t("game.mediaSpotlight.trailerFetchFailed")}</span>
+          <button type="button" className="media-spotlight__action-btn" onClick={retryTrailers}>
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+      {!moviesError &&
+        !items.some((item) => item.kind !== "screenshot") &&
+        items.some((item) => item.kind === "screenshot") && (
+          <div className="media-spotlight__fetch-row">
+            <button
+              type="button"
+              className="media-spotlight__action-btn"
+              onClick={onAddMedia ?? retryTrailers}
+            >
+              {t("game.mediaSpotlight.fetchTrailers")}
+            </button>
+          </div>
+        )}
+      {items.some((item) => item.kind !== "screenshot") &&
+        !items.some((item) => item.kind === "screenshot") &&
+        onAddMedia && (
+          <div className="media-spotlight__fetch-row">
+            <button
+              type="button"
+              className="media-spotlight__action-btn"
+              onClick={onAddMedia}
+            >
+              {t("game.mediaSpotlight.fetchScreenshots")}
+            </button>
+          </div>
+        )}
+
       {/* Thumbnail Reel Filmstrip */}
       {items.length > 1 && (
-        <div className="media-spotlight__filmstrip-wrap">
+        <div className="media-spotlight__filmstrip-wrap" onKeyDown={handleKeyDown}>
           <div className="media-spotlight__filmstrip" ref={filmstripRef}>
             {items.map((item, idx) => {
               const isActive = idx === safeIndex;
@@ -453,24 +517,38 @@ export default function GameMediaSpotlight({
                   aria-pressed={isActive}
                 >
                   {item.kind === "screenshot" ? (
-                    decode ? (
+                    decode && !brokenThumbIds.has(item.id) ? (
                       <img
                         src={item.src}
                         alt=""
                         className="media-spotlight__thumb-img"
                         loading="lazy"
                         decoding="async"
+                        onError={() =>
+                          setBrokenThumbIds((prev) => new Set(prev).add(item.id))
+                        }
                       />
+                    ) : brokenThumbIds.has(item.id) ? (
+                      <div className="media-spotlight__thumb-fallback">
+                        <IconImage size={20} />
+                      </div>
                     ) : null
                   ) : item.thumbUrl ? (
-                    decode ? (
+                    decode && !brokenThumbIds.has(item.id) ? (
                       <img
                         src={item.thumbUrl}
                         alt=""
                         className="media-spotlight__thumb-img"
                         loading="lazy"
                         decoding="async"
+                        onError={() =>
+                          setBrokenThumbIds((prev) => new Set(prev).add(item.id))
+                        }
                       />
+                    ) : brokenThumbIds.has(item.id) ? (
+                      <div className="media-spotlight__thumb-fallback">
+                        <IconVideo size={20} />
+                      </div>
                     ) : null
                   ) : (
                     <div className="media-spotlight__thumb-fallback">

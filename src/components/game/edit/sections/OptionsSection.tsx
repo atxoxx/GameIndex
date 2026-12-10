@@ -10,7 +10,7 @@ export function OptionsSection() {
     isWindowsHost,
     editLaunchArguments,
     setEditLaunchArguments,
-    appendLaunchArg,
+    toggleLaunchArg,
     editRunAsAdmin,
     setEditRunAsAdmin,
     editShowSteamLaunchSelection,
@@ -73,7 +73,7 @@ export function OptionsSection() {
                   key={arg.label}
                   type="button"
                   className={`edit-chip edit-chip--button${active ? " is-active" : ""}`}
-                  onClick={() => appendLaunchArg(arg.label)}
+                  onClick={() => toggleLaunchArg(arg.label)}
                   title={t(arg.descKey)}
                   aria-pressed={active}
                 >

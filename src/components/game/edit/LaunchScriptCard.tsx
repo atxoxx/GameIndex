@@ -1,6 +1,7 @@
 import { Shield } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { Button } from "../../ui";
+import { usePathsExist } from "./usePathExists";
 
 export function LaunchScriptCard({
   type,
@@ -24,6 +25,7 @@ export function LaunchScriptCard({
   onPick: () => void;
 }) {
   const { t } = useLanguage();
+  const { isMissing, checkNow } = usePathsExist([value]);
 
   return (
     <div className={`edit-script-card ${type === "pre" ? "is-pre" : "is-post"}`}>
@@ -44,7 +46,9 @@ export function LaunchScriptCard({
             className="edit-input"
             type="text"
             value={value}
+            aria-invalid={isMissing(value) || undefined}
             onChange={(event) => onChange(event.target.value)}
+            onBlur={() => checkNow([value])}
             placeholder={t("edit.scriptPathPlaceholder")}
           />
           {value && (
@@ -79,7 +83,14 @@ export function LaunchScriptCard({
             {t("edit.scriptRunAsAdmin")}
           </span>
         </label>
-        {value && <span className="edit-script-status">{t("edit.scriptConfigured")}</span>}
+        {value && !isMissing(value) && (
+          <span className="edit-script-status">{t("edit.scriptConfigured")}</span>
+        )}
+        {isMissing(value) && (
+          <span className="edit-field-hint edit-field-error" role="status">
+            {t("edit.pathMissing")}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -51,6 +51,8 @@ type SnapshotKindFilter = "all" | SaveBackupKind;
 interface SaveBackupTabProps {
   gameId: string;
   gameName: string;
+  /** Reports the loaded backup count so the page can badge the Saves tab. */
+  onBackupsCountChange?: (count: number) => void;
 }
 
 /**
@@ -60,7 +62,11 @@ interface SaveBackupTabProps {
  * looks and behaves the same whether it is opened from the library-wide hub or
  * from a game page.
  */
-export default function SaveBackupTab({ gameId, gameName }: SaveBackupTabProps) {
+export default function SaveBackupTab({
+  gameId,
+  gameName,
+  onBackupsCountChange,
+}: SaveBackupTabProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const {
@@ -154,6 +160,10 @@ export default function SaveBackupTab({ gameId, gameName }: SaveBackupTabProps) 
     [locations, healthById],
   );
   const latestBackup = backups?.[0] ?? null;
+
+  useEffect(() => {
+    if (backups) onBackupsCountChange?.(backups.length);
+  }, [backups, onBackupsCountChange]);
 
   const filteredBackups = useMemo(() => {
     const query = search.trim().toLowerCase();

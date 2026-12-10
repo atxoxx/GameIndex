@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -12,10 +12,10 @@ import {
   Package,
 } from "lucide-react";
 import type { Game } from "../../../types/game";
-import type { SteamGameDlcsResult, SteamDlcItem } from "../../../types/steam";
+import type { SteamDlcItem } from "../../../types/steam";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
-import { steamCodeForUi } from "../../../i18n/languages";
+import { useSteamDlc } from "../useSteamDlc";
 import { Button, ConfirmModal, type StatBandItem } from "../../ui";
 import { IconDlc, IconFamily, IconSteam } from "../icons";
 import {
@@ -79,61 +79,26 @@ export default function GameDlcTab({ game, storeAppId, onSetSteamAppId }: GameDl
   const { showToast } = useToast();
   const appId = game?.steamAppId ?? storeAppId ?? null;
 
-  const [data, setData] = useState<SteamGameDlcsResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Shared cached fetch (module cache keyed by appId+lang): the overview
+  // DLC card adopts the same hook, so surfaces don't each fire `steam_get_game_dlcs`.
+  const { data, setData, loading, refreshing, error, refresh } = useSteamDlc(
+    appId,
+    language,
+  );
   const [search, setSearch] = useState("");
   const [markAllPending, setMarkAllPending] = useState(false);
   const [confirmMarkAll, setConfirmMarkAll] = useState(false);
 
-  const requestRef = useRef(0);
+  useEffect(() => {
+    setSearch("");
+  }, [appId]);
+
   const [state, setState] = useGameTabState<DlcTabState>({
     prefix: "dlc",
     defaults: DEFAULT_STATE,
     allowed: { view: DLC_VIEWS, filter: DLC_FILTERS, sort: DLC_SORTS },
   });
 
-  const load = useCallback(
-    async (force = false) => {
-      if (!appId) {
-        setData(null);
-        setLoading(false);
-        return;
-      }
-      const request = ++requestRef.current;
-      if (force) setRefreshing(true);
-      else setLoading(true);
-      setError(null);
-      try {
-        const result = await invoke<SteamGameDlcsResult>("steam_get_game_dlcs", {
-          appId,
-          lang: steamCodeForUi(language),
-          forceRefresh: force || undefined,
-        });
-        if (requestRef.current === request) setData(result);
-      } catch (err) {
-        if (requestRef.current === request) {
-          setError(String(err));
-          if (!data) setData(null);
-        }
-      } finally {
-        if (requestRef.current === request) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [appId, data, language],
-  );
-
-  useEffect(() => {
-    setData(null);
-    setSearch("");
-    void load(false);
-    // `load` intentionally only follows the app id / language; the ref guard
-    // inside handles overlapping requests.
-  }, [appId, language]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dlcs = data?.dlcs ?? [];
   const counts = useMemo(() => dlcCounts(dlcs), [dlcs]);
@@ -355,7 +320,7 @@ export default function GameDlcTab({ game, storeAppId, onSetSteamAppId }: GameDl
                 className={refreshing ? "spin-animation" : undefined}
               />
             }
-            onClick={() => void load(true)}
+            onClick={() => void refresh()}
             disabled={refreshing || loading}
           >
             {t("common.refresh")}
@@ -429,6 +394,15 @@ export default function GameDlcTab({ game, storeAppId, onSetSteamAppId }: GameDl
         />
       }
     >
+      {error && data && (
+        <div className="dlc-stale-banner" role="alert">
+          <span>{t("dlc.staleData")}</span>
+          <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
+
       {data?.familyShare?.isShared && (
         <div className="dlc-family-share">
           <span className="dlc-family-share__avatar">
@@ -464,7 +438,7 @@ export default function GameDlcTab({ game, storeAppId, onSetSteamAppId }: GameDl
           title={t("dlc.loadFailed")}
           description={t("dlc.loadFailedDesc")}
           actions={
-            <Button variant="primary" size="sm" onClick={() => void load(true)}>
+            <Button variant="primary" size="sm" onClick={() => void refresh()}>
               {t("common.retry")}
             </Button>
           }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -66,6 +66,15 @@ export function useSessions(options: {
   // Keep external ref in sync on every render (mirrors original direct assignment)
   untrackedGameIdsRef.current = untrackedGameIds;
 
+  // Local session anchors (epoch ms) so the live timer can tick every second
+  // from the session start instead of waiting for the backend's 30s
+  // heartbeat. Anchored on `game-started` (receipt time) and re-anchored on
+  // each `game-progress` heartbeat (`now - elapsed`), which also corrects
+  // any clock skew between the watcher and this renderer.
+  const startedAtRef = useRef<Map<string, number>>(new Map());
+  const runningIdsRef = useRef<string[]>(runningGameIds);
+  runningIdsRef.current = runningGameIds;
+
   const isGameUntracked = useCallback(
     (gameId: string) => untrackedGameIds.has(gameId),
     [untrackedGameIds]
@@ -104,6 +113,7 @@ export function useSessions(options: {
 
       // Clear any grace-period "closing" state and the live timer for this
       // game — it has fully exited now.
+      startedAtRef.current.delete(gameId);
       setClosingGameIds((prev) => prev.filter((id) => id !== gameId));
       setLiveElapsed((prev) => {
         if (!(gameId in prev)) return prev;
@@ -156,6 +166,12 @@ export function useSessions(options: {
     const unlisten = listen<GameStartedEvent>("game-started", (event) => {
       const { gameId, detectedExe } = event.payload;
 
+      // Anchor the local elapsed clock at first detection (the watcher
+      // start); the first heartbeat re-anchors it precisely.
+      if (!startedAtRef.current.has(gameId)) {
+        startedAtRef.current.set(gameId, Date.now());
+      }
+
       // Add to running games list so the UI shows "now playing"
       setRunningGameIds((prev) => {
         if (prev.includes(gameId)) return prev;
@@ -204,6 +220,8 @@ export function useSessions(options: {
   useEffect(() => {
     const unlisten = listen<GameProgressEvent>("game-progress", (event) => {
       const { gameId, elapsedSeconds } = event.payload;
+      // Re-anchor the local 1s tick to the backend's authoritative elapsed.
+      startedAtRef.current.set(gameId, Date.now() - elapsedSeconds * 1000);
       setLiveElapsed((prev) => {
         // A repeated heartbeat (or a slow poll that reports the same second)
         // must not hand consumers a new map: `GameProvider` fans the identity
@@ -216,6 +234,32 @@ export function useSessions(options: {
       unlisten.then((fn) => fn());
     };
   }, []);
+
+  // Local 1s elapsed tick for anchored running games. The backend heartbeat
+  // (unchanged, 30s) still drives Discord presence freshness and playtime
+  // accounting; this only keeps the on-screen timer smooth. A tick that
+  // changes no second returns the previous map identity, so subscribers
+  // are not woken spuriously.
+  useEffect(() => {
+    if (runningGameIds.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setLiveElapsed((prev) => {
+        let next: Record<string, number> | null = null;
+        for (const id of runningIdsRef.current) {
+          const startedAt = startedAtRef.current.get(id);
+          if (startedAt === undefined) continue;
+          const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
+          if (prev[id] !== elapsed) {
+            next ??= { ...prev };
+            next[id] = elapsed;
+          }
+        }
+        return next ?? prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [runningGameIds]);
 
   return {
     runningGameIds,

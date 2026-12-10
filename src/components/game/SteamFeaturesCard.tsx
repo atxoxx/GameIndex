@@ -5,6 +5,7 @@ import type { SteamStoreFeaturesPayload, SteamFeatureItem } from "../../types/ga
 import { useLanguage } from "../../context/LanguageContext";
 import { formatNumber } from "../../utils/localeFormat";
 import { IconSteam, IconGamepad, IconShield, IconFileText } from "./icons";
+import CardInlineError from "./CardInlineError";
 
 interface SteamFeaturesCardProps {
   steamAppId?: number | null;
@@ -18,18 +19,21 @@ export default function SteamFeaturesCard({
   const { t, language } = useLanguage();
   const [payload, setPayload] = useState<SteamStoreFeaturesPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const activeFetchId = useRef<string>("");
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!steamAppId) {
       setPayload(null);
       setLoading(false);
+      setLoadError(false);
       return;
     }
 
     const fetchKey = `${steamAppId}_${language}`;
     activeFetchId.current = fetchKey;
     setLoading(true);
+    setLoadError(false);
 
     invoke<SteamStoreFeaturesPayload | null>("get_steam_page_features", {
       steamAppId,
@@ -46,9 +50,14 @@ export default function SteamFeaturesCard({
         if (activeFetchId.current === fetchKey) {
           setPayload(null);
           setLoading(false);
+          setLoadError(true);
         }
       });
   }, [steamAppId, language]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const handleItemClick = useCallback((url?: string) => {
     if (!url) return;
@@ -72,6 +81,22 @@ export default function SteamFeaturesCard({
           <div className="steam-feature-skeleton-row" />
           <div className="steam-feature-skeleton-row" />
         </div>
+      </section>
+    );
+  }
+
+  // Fetch failed (distinct from "Steam has nothing for this title", which
+  // resolves to a null payload and hides the card as before).
+  if (loadError && !payload) {
+    return (
+      <section className="game-section steam-features-card">
+        <h2 className="game-section-title">
+          <span className="game-section-title__icon steam-icon-badge" aria-hidden>
+            <IconSteam size={16} />
+          </span>
+          {t("game.steamFeaturesTitle")}
+        </h2>
+        <CardInlineError onRetry={load} />
       </section>
     );
   }

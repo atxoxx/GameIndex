@@ -24,16 +24,37 @@ function storageKey(page: InterfacePageKey, groupId: string): string {
   return `${OPEN_STATE_PREFIX}.${page}.${groupId}`;
 }
 
-function readOpen(
+/** Stored open/closed preference, or null when the user never chose. */
+function readStoredOpen(
   page: InterfacePageKey,
   group: DetailRailGroupDef,
-): boolean {
+): boolean | null {
   try {
     const raw = localStorage.getItem(storageKey(page, group.id));
     if (raw === "open") return true;
     if (raw === "closed") return false;
   } catch {
     /* localStorage unavailable — fall through to the shipped default */
+  }
+  return null;
+}
+
+function readOpen(
+  page: InterfacePageKey,
+  group: DetailRailGroupDef,
+): boolean {
+  const stored = readStoredOpen(page, group);
+  if (stored !== null) return stored;
+  // ≤1100px the page is single-column: Copy/Play start collapsed (unless
+  // the user explicitly opened them before) so Info essentials — now in
+  // the compact strip above the fold — are not buried under two panels.
+  // Desktop widths keep the shipped defaults and the stored preference.
+  if (
+    (group.id === "copy" || group.id === "play") &&
+    typeof window !== "undefined" &&
+    window.matchMedia("(max-width: 1100px)").matches
+  ) {
+    return false;
   }
   return group.defaultOpen;
 }
@@ -74,9 +95,11 @@ interface RailGroupProps {
   group: DetailRailGroupDef;
   items: { key: PageWidgetKey; node: ReactNode }[];
   order: number;
+  /** Glance badges shown in the header while the group is collapsed. */
+  badges?: ReactNode;
 }
 
-function RailGroup({ page, group, items, order }: RailGroupProps) {
+function RailGroup({ page, group, items, order, badges }: RailGroupProps) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(() => readOpen(page, group));
   const baseId = useId();
@@ -115,6 +138,11 @@ function RailGroup({ page, group, items, order }: RailGroupProps) {
         <span className="rail-group__title" id={titleId}>
           {t(group.labelKey)}
         </span>
+        {!open && badges && (
+          <span className="rail-group__badges" aria-hidden="true">
+            {badges}
+          </span>
+        )}
         <Chevron open={open} />
       </button>
 
@@ -151,6 +179,11 @@ export interface DetailRailProps {
    * one grid column.
    */
   standalone?: boolean;
+  /**
+   * Optional glance badges per group id, shown in the group header while
+   * collapsed (e.g. ProtonDB tier on the Library page's "Game" group).
+   */
+  groupBadges?: Partial<Record<string, ReactNode>>;
 }
 
 /**
@@ -166,6 +199,7 @@ export default function DetailRail({
   groups,
   renderWidget,
   standalone = true,
+  groupBadges,
 }: DetailRailProps) {
   const { isSimpleUi } = useSettings();
   const { isVisible, orderOf } = usePageWidgetLayout(page);
@@ -199,6 +233,7 @@ export default function DetailRail({
           group={panel.group}
           items={panel.items}
           order={panel.order}
+          badges={groupBadges?.[panel.group.id]}
         />
       ))}
     </div>

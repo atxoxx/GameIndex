@@ -639,7 +639,11 @@ button.game-hero-genre-chip:hover {
   border-color: color-mix(in srgb, var(--scrim-text) 26%, transparent);
 }
 
-.game-hero__ctrl-btn {
+/* Two semantic 26px icon buttons share one rule: the backdrop rail
+   (`.game-hero__backdrop-btn`, vertical edge rail) and the footer toggles
+   (`.game-hero__toggle-btn`, fav/hide/pin/refresh cluster). */
+.game-hero__backdrop-btn,
+.game-hero__toggle-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -654,14 +658,17 @@ button.game-hero-genre-chip:hover {
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast);
 }
-.game-hero__ctrl-btn:hover {
+.game-hero__backdrop-btn:hover,
+.game-hero__toggle-btn:hover {
   color: var(--scrim-text);
   background: color-mix(in srgb, var(--scrim-text) 14%, transparent);
 }
-.game-hero__ctrl-btn:active {
+.game-hero__backdrop-btn:active,
+.game-hero__toggle-btn:active {
   transform: scale(0.94);
 }
-.game-hero__ctrl-btn:focus-visible {
+.game-hero__backdrop-btn:focus-visible,
+.game-hero__toggle-btn:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--scrim-text) 45%, transparent);
 }
@@ -781,8 +788,19 @@ button.game-hero-genre-chip:hover {
   .game-hero__actions {
     justify-content: flex-start;
   }
+  /* Narrow: keep an icon-only backdrop-view button instead of stranding
+     the feature — cycle/prev/next/copy hide, view stays. */
   .game-hero__backdrop-controls {
+    display: flex;
+    padding: var(--space-3xs);
+  }
+  .game-hero__backdrop-controls > :not(.game-hero__backdrop-btn--view) {
     display: none;
+  }
+  /* Meta wraps gracefully instead of forcing nowrap overflow. */
+  .game-hero-meta-item,
+  .game-hero__stat {
+    white-space: normal;
   }
 }
 

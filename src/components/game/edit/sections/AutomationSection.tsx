@@ -3,6 +3,7 @@ import { Button } from "../../../ui";
 import { EmptyState, SectionHeader, SettingCard } from "../EditFields";
 import { LaunchScriptCard } from "../LaunchScriptCard";
 import { useEditGame } from "../EditGameContext";
+import { usePathsExist } from "../usePathExists";
 
 export function AutomationSection() {
   const {
@@ -25,6 +26,10 @@ export function AutomationSection() {
     dirtyBySection,
     resetSection,
   } = useEditGame();
+
+  const { isMissing, checkNow } = usePathsExist(
+    editCompanionApps.map((app) => app.path),
+  );
 
   return (
     <section className="edit-section" aria-labelledby="edit-section-automation">
@@ -120,9 +125,11 @@ export function AutomationSection() {
                     className="edit-input edit-input--mono"
                     type="text"
                     value={app.path}
+                    aria-invalid={isMissing(app.path) || undefined}
                     onChange={(event) =>
                       updateCompanionApp(index, { path: event.target.value })
                     }
+                    onBlur={() => checkNow([app.path])}
                     placeholder={t("edit.placeholder.companionPath")}
                     aria-label={t("edit.placeholder.companionPath")}
                   />
@@ -134,6 +141,11 @@ export function AutomationSection() {
                     {t("edit.browse")}
                   </Button>
                 </div>
+                {isMissing(app.path) && (
+                  <span className="edit-field-hint edit-field-error" role="status">
+                    {t("edit.pathMissing")}
+                  </span>
+                )}
                 <div className="edit-list-grid edit-list-grid--companion">
                   <label className="edit-mini-field">
                     <span>{t("edit.companionArguments")}</span>

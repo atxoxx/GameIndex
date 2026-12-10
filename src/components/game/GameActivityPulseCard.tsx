@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Game } from "../../types/game";
+import { parsePlayTime } from "../../types/game";
 import { useActivity } from "../../context/ActivityContext";
-import { useAchievements } from "../../context/AchievementContext";
+import { useLiveElapsedFor } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { useGameAchievementSummary } from "../achievements/useAchievementSummary";
 import { IconActivity, IconClock, IconTrophy } from "./icons";
 
 interface GameActivityPulseCardProps {
@@ -23,22 +25,61 @@ export default function GameActivityPulseCard({
   game,
   onNavigateTab,
 }: GameActivityPulseCardProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { getGameSessions } = useActivity();
-  const { getAchievementSummary } = useAchievements();
+  const ach = useGameAchievementSummary(game.id, game.steamAchievements);
+  const liveElapsedSeconds = useLiveElapsedFor(game.id);
+  const [resyncing, setResyncing] = useState(false);
 
   const sessions = useMemo(() => getGameSessions(game.id), [getGameSessions, game.id]);
-  const achData = useMemo(() => getAchievementSummary(game.id), [getAchievementSummary, game.id]);
 
-  const latestSession = sessions.length > 0 ? sessions[sessions.length - 1] : null;
+  // Latest session by MAX date — the stored array order is not guaranteed.
+  const latestSession = useMemo(() => {
+    if (sessions.length === 0) return null;
+    return sessions.reduce((max, session) =>
+      new Date(session.date).getTime() > new Date(max.date).getTime() ? session : max,
+    );
+  }, [sessions]);
   const sessionCount = sessions.length;
 
-  const achievements = game.steamAchievements;
-  const achUnlocked = achData?.unlocked ?? achievements?.filter((a) => a.achieved).length ?? 0;
-  const achTotal = achData?.total ?? achievements?.length ?? 0;
-  const achPercent = achTotal > 0 ? Math.round((achUnlocked / achTotal) * 100) : null;
+  const achTotal = ach.total;
+  const achPercent = achTotal > 0 ? ach.percent : null;
 
-  if (sessionCount === 0 && achTotal === 0) {
+  // Live elapsed (1s local tick) adds to the displayed playtime while a
+  // session is running instead of waiting for the 30s backend heartbeat.
+  const liveMinutes = liveElapsedSeconds ? Math.floor(liveElapsedSeconds / 60) : 0;
+  const basePlayMinutes = parsePlayTime(game.playTime ?? "0h");
+  const displayedPlayMinutes = basePlayMinutes + liveMinutes;
+  const isLive = liveElapsedSeconds !== undefined;
+
+  const latestSessionLabel = latestSession
+    ? new Date(latestSession.date).toLocaleDateString(language, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null;
+
+  const syncedLabel = ach.lastSyncedAt
+    ? new Date(ach.lastSyncedAt).toLocaleTimeString(language, {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+
+  const handleResync = async () => {
+    if (resyncing) return;
+    setResyncing(true);
+    try {
+      await ach.resync();
+    } catch {
+      // The hook records the error; the pulse card keeps showing last data.
+    } finally {
+      setResyncing(false);
+    }
+  };
+
+  if (sessionCount === 0 && achTotal === 0 && !isLive) {
     return (
       <section className="game-section activity-pulse-card">
         <div className="activity-pulse__header">
@@ -76,7 +117,7 @@ export default function GameActivityPulseCard({
 
       <div className="activity-pulse__grid">
         {/* Sessions stat */}
-        {latestSession ? (
+        {latestSession || isLive ? (
           <div className="activity-pulse__stat-box">
             <div className="activity-pulse__stat-top">
               <span className="activity-pulse__icon-pill">
@@ -87,10 +128,16 @@ export default function GameActivityPulseCard({
               </span>
             </div>
             <div className="activity-pulse__stat-val">
-              {formatSessionDuration(latestSession.durationMin * 60)}
+              {isLive
+                ? formatSessionDuration(liveElapsedSeconds ?? 0)
+                : formatSessionDuration((latestSession?.durationMin ?? 0) * 60)}
             </div>
             <div className="activity-pulse__stat-sub">
+              {latestSessionLabel
+                ? `${latestSessionLabel} · `
+                : ""}
               {t("gameActivity.sessionCount", { count: sessionCount, s: sessionCount > 1 ? "s" : "" })}
+              {isLive ? ` · ${formatSessionDuration(displayedPlayMinutes * 60)} ${t("hero.playTime")}` : ""}
             </div>
           </div>
         ) : (
@@ -109,7 +156,7 @@ export default function GameActivityPulseCard({
         )}
 
         {/* Achievements stat */}
-        {achTotal > 0 && (
+        {achTotal > 0 && achPercent !== null && (
           <div className="activity-pulse__stat-box">
             <div className="activity-pulse__stat-top">
               <span className="activity-pulse__icon-pill activity-pulse__icon-pill--ach">
@@ -118,12 +165,25 @@ export default function GameActivityPulseCard({
               <span className="activity-pulse__stat-label">
                 {t("nav.achievements")}
               </span>
+              {ach.source && (
+                <button
+                  type="button"
+                  className="activity-pulse__jump-btn"
+                  onClick={() => void handleResync()}
+                  disabled={resyncing || ach.isLoading}
+                  title={t("achievements.syncedAt", { time: syncedLabel ?? "" })}
+                >
+                  {resyncing ? "…" : "↻"}
+                </button>
+              )}
             </div>
             <div className="activity-pulse__stat-val">
               {achPercent}%
             </div>
             <div className="activity-pulse__stat-sub">
-              {achUnlocked} / {achTotal}
+              {ach.unlocked} / {achTotal}
+              {ach.source ? ` · ${t(`achievements.source.${ach.source}`)}` : ""}
+              {syncedLabel ? ` · ${t("achievements.syncedAt", { time: syncedLabel })}` : ""}
             </div>
             <div className="activity-pulse__progress-bar">
               <div

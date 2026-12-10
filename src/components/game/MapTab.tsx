@@ -153,35 +153,56 @@ export default function MapTab({
       const found = await invoke<MapSourceResult[]>("fetch_game_maps", { gameName: name });
       const list = found ?? [];
       setManualResults(list);
+      // Only a confirmed answer (including a confirmed empty one) is
+      // persisted; a transport/provider failure stays unknown + retryable.
       writePersistedLookup(searchKey, name);
       writePersistedLookupFound(searchKey, list.length > 0);
     } catch {
       setSearchError(true);
+      // In-memory empty only — deliberately NOT persisted as "not found",
+      // so a remount re-attempts instead of restoring a false negative.
       setManualResults([]);
-      writePersistedLookup(searchKey, name);
-      writePersistedLookupFound(searchKey, false);
     } finally {
       setQuery(name);
       setSearching(false);
     }
   }, [searchKey]);
 
+  const restoredLookupRef = useRef(false);
+
   // On mount, and whenever the game changes, restore a previously chosen
-  // lookup for this game instead of the automatic match.
+  // lookup for this game instead of the automatic match. When the tab mounts
+  // hidden (keep-mounted tabs), the restored search waits for first
+  // activation instead of firing a mount-time fetch nobody asked for yet.
   useEffect(() => {
     const stored = readPersistedLookup(searchKey);
     setManualResults(null);
     setSearchError(false);
     setMemory(readMapMemory(searchKey));
+    restoredLookupRef.current = false;
     if (stored) {
       setDraft(stored);
       setQuery(stored);
-      void runSearch(stored);
+      if (visible) {
+        restoredLookupRef.current = true;
+        void runSearch(stored);
+      }
     } else {
       setDraft(gameName);
       setQuery(gameName);
+      restoredLookupRef.current = true;
     }
-  }, [searchKey, gameName, runSearch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchKey, gameName]);
+
+  useEffect(() => {
+    if (!visible || restoredLookupRef.current) return;
+    const stored = readPersistedLookup(searchKey);
+    if (stored) {
+      restoredLookupRef.current = true;
+      void runSearch(stored);
+    }
+  }, [visible, searchKey, runSearch]);
 
   const resetSearch = useCallback(() => {
     setManualResults(null);
@@ -431,6 +452,7 @@ export default function MapTab({
           onOpenExternal={openExternal}
           onSearchAnother={() => searchInputRef.current?.focus()}
           onResetLookup={resetSearch}
+          onRetrySearch={() => void runSearch(query)}
         />
       </GameTabShell>
     );
@@ -560,7 +582,17 @@ export default function MapTab({
                         <span>{t("map.loading")}</span>
                       </>
                     ) : (
-                      <span>{t("map.unavailable")}</span>
+                      <>
+                        <span>{t("map.unavailable")}</span>
+                        <button
+                          type="button"
+                          className="map-browser__external map-browser__external--text"
+                          onClick={() => openExternal(activeUrl ?? activeSource.url)}
+                        >
+                          <IconExternalLink size={15} />
+                          <span>{t("map.openOnProvider", { provider: activeSource.label })}</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 )}

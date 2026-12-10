@@ -32,7 +32,7 @@ export interface EditGameModalProps {
   /** Section to show on mount, so callers can deep-link into one area. */
   initialTab?: EditGameTab;
   /** Optional field to scroll to and focus once the modal is open. */
-  focusField?: "purchaseCost";
+  focusField?: "purchaseCost" | "steamAppId";
 }
 
 const FOCUSABLE =
@@ -206,7 +206,7 @@ function EditGameShell({
   game: Game;
   onClose: () => void;
   initialTab?: EditGameTab;
-  focusField?: "purchaseCost";
+  focusField?: "purchaseCost" | "steamAppId";
   showFullLinuxUi: boolean;
 }) {
   const { t } = useLanguage();
@@ -226,11 +226,17 @@ function EditGameShell({
   } = useEditGame();
 
   const initialArea: EditAreaKey =
-    initialTab && (initialTab !== "compatibility" || showFullLinuxUi)
-      ? initialTab
-      : "details";
+    focusField === "steamAppId"
+      ? "media"
+      : initialTab && (initialTab !== "compatibility" || showFullLinuxUi)
+        ? initialTab
+        : "details";
   const initialSection: EditSectionKey =
-    focusField === "purchaseCost" ? "storage" : DEFAULT_SECTION[initialArea];
+    focusField === "purchaseCost"
+      ? "storage"
+      : focusField === "steamAppId"
+        ? "links"
+        : DEFAULT_SECTION[initialArea];
 
   const [activeArea, setActiveArea] = useState<EditAreaKey>(initialArea);
   const [activeSection, setActiveSection] = useState<EditSectionKey>(initialSection);
@@ -242,7 +248,9 @@ function EditGameShell({
   const pendingFocusRef = useRef<{ section: EditSectionKey; fieldId?: string } | null>(
     focusField === "purchaseCost"
       ? { section: "storage", fieldId: "edit-purchase-cost" }
-      : null,
+      : focusField === "steamAppId"
+        ? { section: "links", fieldId: "edit-steam-appid" }
+        : null,
   );
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -292,7 +300,7 @@ function EditGameShell({
   const closeRestoringArtwork = useCallback(() => {
     // Artwork saved immediately on pick; Cancel restores the on-open refs
     // through that same save path before closing.
-    if (artworkChangedFromOpen) restoreOriginalArtwork();
+    if (artworkChangedFromOpen) void restoreOriginalArtwork();
     onClose();
   }, [artworkChangedFromOpen, restoreOriginalArtwork, onClose]);
 

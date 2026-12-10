@@ -159,6 +159,9 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     resetPlaytimeEdits,
   } = useGameDraft({ game, markBaseline });
 
+  const [editSteamAppId, setEditSteamAppId] = useState<string>(
+    game.steamAppId ? String(game.steamAppId) : "",
+  );
   const [editPath, setEditPath] = useState(game.path || "");
   const [editLaunchArguments, setEditLaunchArguments] = useState(game.launchArguments || "");
   const [editRunAsAdmin, setEditRunAsAdmin] = useState(game.runAsAdmin || false);
@@ -442,6 +445,7 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     editScreenshots: setEditScreenshots,
     editVideos: setEditVideos,
     editWebsites: setEditWebsites,
+    editSteamAppId: setEditSteamAppId,
     editPath: setEditPath,
     editExtraExecutables: setEditExtraExecutables,
     editLaunchArguments: setEditLaunchArguments,
@@ -733,6 +737,19 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     }
   }
 
+  /** Symmetric chip toggle: clicking an active preset removes that arg. */
+  function toggleLaunchArg(arg: string) {
+    if (editLaunchArguments.includes(arg)) {
+      const next = editLaunchArguments
+        .replace(arg, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+      setEditLaunchArguments(next);
+    } else {
+      appendLaunchArg(arg);
+    }
+  }
+
   function saveEdits() {
     const newName = editName.trim() || game.name;
     const newPlatform = editPlatform.trim() || game.platform;
@@ -771,9 +788,15 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     const newLanguageSupports = editLanguageSupports.length > 0 ? editLanguageSupports : undefined;
     const newAlternativeNames = editAlternativeNames.filter(Boolean);
 
+    // The explicit App ID field wins; blank/invalid falls back to the
+    // derived chain (path, then websites) so clearing the field re-derives
+    // instead of silently dropping the link.
+    const parsedSteamAppId = Number.parseInt(editSteamAppId.trim(), 10);
     const newSteamAppId =
-      game.steamAppId ??
-      extractSteamAppId(game.path || "") ??
+      (Number.isFinite(parsedSteamAppId) && parsedSteamAppId > 0
+        ? parsedSteamAppId
+        : undefined) ??
+      extractSteamAppId(editPath || game.path || "") ??
       extractSteamAppIdFromWebsites(editWebsites) ??
       undefined;
 
@@ -1068,6 +1091,7 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     editScreenshots,
     editVideos,
     editWebsites,
+    editSteamAppId,
     editPath,
     editExtraExecutables,
     editLaunchArguments,
@@ -1269,6 +1293,8 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     setEditVideos,
     editWebsites,
     setEditWebsites,
+    editSteamAppId,
+    setEditSteamAppId,
     editSizeBytes,
     editSizeRootPath,
     detectingSize,
@@ -1319,6 +1345,7 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     removeExtraExe,
     handlePickExtraExe,
     appendLaunchArg,
+    toggleLaunchArg,
     mo2Instances,
     mo2InstanceError,
     mo2Resolving,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Bookmark, Copy, Quote, Trash2 } from "lucide-react";
-import { Badge, Button } from "../ui";
+import { Badge, Button, ConfirmModal } from "../ui";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import type { ReviewQuote } from "../../types/reviewQuote";
@@ -22,6 +22,7 @@ export default function ReviewsSavedQuotes({
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ReviewQuote | null>(null);
 
   const copy = async (quote: ReviewQuote) => {
     try {
@@ -97,13 +98,26 @@ export default function ReviewsSavedQuotes({
               variant="ghost"
               size="sm"
               leftIcon={<Trash2 size={13} />}
-              onClick={() => onDelete(quote.id)}
+              onClick={() => setPendingDelete(quote)}
             >
               {t("common.delete")}
             </Button>
           </footer>
         </article>
       ))}
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title={t("reviews.quoteDeleteConfirm")}
+        message={pendingDelete ? `"${pendingDelete.excerpt}"` : undefined}
+        confirmLabel={t("common.delete")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          if (pendingDelete) onDelete(pendingDelete.id);
+          setPendingDelete(null);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

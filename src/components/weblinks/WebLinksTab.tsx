@@ -235,7 +235,34 @@ export default function WebLinksTab({
         />
       )}
 
-      {browser.hasPreviewableUrl && addressBar}
+      {addressBar}
+
+      {!browser.hasPreviewableUrl && (
+        <div
+          className="wl-empty-preview"
+          role="status"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: "var(--space-sm)",
+            padding: "var(--space-xl)",
+            textAlign: "center",
+          }}
+        >
+          <p>{t("weblinks.nothingToPreview")}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!browser.displayUrl && !browser.activeSourceDef.url}
+            onClick={() =>
+              void browser.openExternal(browser.displayUrl || browser.activeSourceDef.url)
+            }
+          >
+            {t("weblinks.openSource")}
+          </Button>
+        </div>
+      )}
 
       {browser.hasPreviewableUrl && (
         <WebLinksWebview

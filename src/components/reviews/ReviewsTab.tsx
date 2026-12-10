@@ -22,7 +22,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { useSettings } from "../../context/SettingsContext";
 import { formatNumber } from "../../utils/localeFormat";
-import { Button } from "../ui";
+import { Button, ConfirmModal } from "../ui";
 import {
   GameTabChips,
   GameTabEmpty,
@@ -96,6 +96,98 @@ function buildExternalUrl(game: Game, site: "metacritic" | "opencritic"): string
     : `https://opencritic.com/search?criteria=${query}`;
 }
 
+/** Per-game persisted filter value. Scope filters persist keyed by game id
+ *  (the review language stays global, handled separately by the caller). */
+function usePerGamePersisted<T extends string>(
+  gameId: string,
+  suffix: string,
+  defaultValue: T,
+  allowed: readonly T[],
+): [T, (next: T) => void] {
+  const keyFor = (id: string) => `gamelib.reviews.${suffix}_v1:${id}`;
+  const readFor = (id: string): T => {
+    try {
+      const raw = localStorage.getItem(keyFor(id));
+      if (raw !== null && allowed.includes(raw as T)) return raw as T;
+    } catch {
+      /* storage unavailable */
+    }
+    return defaultValue;
+  };
+  const [value, setValue] = useState<T>(() => readFor(gameId));
+  const gameIdRef = useRef(gameId);
+  const allowedRef = useRef(allowed);
+  allowedRef.current = allowed;
+
+  useEffect(() => {
+    gameIdRef.current = gameId;
+    setValue(readFor(gameId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameId]);
+
+  const setter = useCallback(
+    (next: T) => {
+      setValue(next);
+      try {
+        localStorage.setItem(keyFor(gameIdRef.current), next);
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  return [value, setter];
+}
+
+/** Per-game persisted numeric filter (custom playtime bounds). */
+function usePerGamePersistedNumber(
+  gameId: string,
+  suffix: string,
+): [number, (next: number) => void] {
+  const keyFor = (id: string) => `gamelib.reviews.${suffix}_v1:${id}`;
+  const readFor = (id: string): number => {
+    try {
+      const raw = localStorage.getItem(keyFor(id));
+      const parsed = raw === null ? NaN : Number.parseInt(raw, 10);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const [value, setValue] = useState<number>(() => readFor(gameId));
+  const gameIdRef = useRef(gameId);
+
+  useEffect(() => {
+    gameIdRef.current = gameId;
+    setValue(readFor(gameId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameId]);
+
+  const setter = useCallback((next: number) => {
+    setValue(next);
+    try {
+      localStorage.setItem(keyFor(gameIdRef.current), String(next));
+    } catch {
+      /* storage unavailable */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return [value, setter];
+}
+
+/** Debounce a value (custom playtime inputs feed the query, not the inputs). */
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
 function getSteamCommunityUrl(path: string): string | null {
   const id = extractSteamAppId(path);
   return id === null ? null : `https://steamcommunity.com/app/${id}/reviews/?browsefilter=toprated`;
@@ -126,13 +218,16 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
     },
   });
 
-  const [display, setDisplay] = usePersistedState<DisplayOrder>(
-    "gamelib.reviews.display_v1",
+  // Scope filters persist per game; language (below) stays global.
+  const [display, setDisplay] = usePerGamePersisted<DisplayOrder>(
+    game.id,
+    "display",
     "all",
     ["summary", "all", "recent", "funny"],
   );
-  const [purchaseType, setPurchaseType] = usePersistedState<PurchaseTypeFilter>(
-    "gamelib.reviews.purchase_v1",
+  const [purchaseType, setPurchaseType] = usePerGamePersisted<PurchaseTypeFilter>(
+    game.id,
+    "purchase",
     "all",
     ["all", "steam", "other"],
   );
@@ -141,25 +236,37 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
     "all",
     LANGUAGE_FILTERS,
   );
-  const [playtimePreset, setPlaytimePreset] = usePersistedState<PlaytimePresetFilter>(
-    "gamelib.reviews.playtime_v1",
+  const [playtimePreset, setPlaytimePreset] = usePerGamePersisted<PlaytimePresetFilter>(
+    game.id,
+    "playtime",
     "none",
     ["none", "over_1h", "over_10h", "custom"],
   );
-  const [playtimeDevice, setPlaytimeDevice] = usePersistedState<PlaytimeDeviceFilter>(
-    "gamelib.reviews.device_v1",
+  const [playtimeDevice, setPlaytimeDevice] = usePerGamePersisted<PlaytimeDeviceFilter>(
+    game.id,
+    "device",
     "all",
     ["all", "deck"],
   );
-  const [helpfulnessRaw, setHelpfulnessRaw] = usePersistedState(
-    "gamelib.reviews.helpful_v1",
+  const [helpfulnessRaw, setHelpfulnessRaw] = usePerGamePersisted<"0" | "1">(
+    game.id,
+    "helpful",
     "0",
     ["0", "1"],
   );
   const useHelpfulSystem = helpfulnessRaw === "1";
 
-  const [playtimeMinHours, setPlaytimeMinHours] = useState(0);
-  const [playtimeMaxHours, setPlaytimeMaxHours] = useState(0);
+  const [playtimeMinHours, setPlaytimeMinHours] = usePerGamePersistedNumber(
+    game.id,
+    "playtimeMin",
+  );
+  const [playtimeMaxHours, setPlaytimeMaxHours] = usePerGamePersistedNumber(
+    game.id,
+    "playtimeMax",
+  );
+  // Custom bounds debounce (400ms) into the query; the inputs stay live.
+  const debouncedPlaytimeMin = useDebouncedValue(playtimeMinHours, 400);
+  const debouncedPlaytimeMax = useDebouncedValue(playtimeMaxHours, 400);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [isFetchingReviews, setIsFetchingReviews] = useState(false);
@@ -172,8 +279,10 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
   const [steamTotalNegative, setSteamTotalNegative] = useState<number | null>(null);
   const [reviewsList, setReviewsList] = useState<IgdbReview[]>([]);
 
+  const [fetchError, setFetchError] = useState(false);
+  const [pendingBookmarkRemoval, setPendingBookmarkRemoval] = useState<string | null>(null);
   const autoFetchedForRef = useRef<string | null>(null);
-  const fetchInFlightRef = useRef(false);
+  const fetchInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
   const currentFetchGameIdRef = useRef<string>(game.id);
   const reviewsListRef = useRef<IgdbReview[]>([]);
   const quoteStore = useReviewQuotes(game.id);
@@ -192,6 +301,10 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
     metacritic: false,
     opencritic: false,
   });
+  const [externalError, setExternalError] = useState<Record<string, boolean>>({
+    metacritic: false,
+    opencritic: false,
+  });
   const externalFetchedRef = useRef<Set<string>>(new Set());
 
   const fetchExternalReviews = useCallback(
@@ -199,41 +312,42 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
       if (externalFetchedRef.current.has(src)) return;
       externalFetchedRef.current.add(src);
       setExternalLoading((prev) => ({ ...prev, [src]: true }));
+      setExternalError((prev) => ({ ...prev, [src]: false }));
       try {
         const reviews = await invoke<IgdbReview[]>("fetch_external_reviews", {
           gameName: game.name,
           source: src,
         });
         setExternalReviews((prev) => ({ ...prev, [src]: reviews }));
-        if (reviews.length > 0) {
-          const labels: Record<string, string> = {
-            metacritic: "Metacritic",
-            opencritic: "OpenCritic",
-          };
-          showToast(
-            t("review.fetchedFromSource", {
-              count: reviews.length,
-              source: labels[src] || src,
-            }),
-            "success",
-          );
-        }
       } catch (err) {
         console.error(`Failed to fetch ${src} reviews:`, err);
         externalFetchedRef.current.delete(src);
+        setExternalError((prev) => ({ ...prev, [src]: true }));
       } finally {
         setExternalLoading((prev) => ({ ...prev, [src]: false }));
       }
     },
-    [game.name, showToast, t],
+    [game.name],
   );
 
+  const retryExternalReviews = useCallback(
+    (srcs: string[]) => {
+      for (const src of srcs) {
+        externalFetchedRef.current.delete(src);
+        void fetchExternalReviews(src);
+      }
+    },
+    [fetchExternalReviews],
+  );
+
+  // Critic reviews fetch only when the critics view is active (the effect
+  // below) — never speculatively on mount.
   useEffect(() => {
     setExternalReviews({});
     setExternalLoading({ metacritic: false, opencritic: false });
+    setExternalError({ metacritic: false, opencritic: false });
     externalFetchedRef.current = new Set();
-    void fetchExternalReviews("metacritic");
-  }, [game.id, fetchExternalReviews]);
+  }, [game.id]);
 
   useEffect(() => {
     if (state.view !== "critics") return;
@@ -246,11 +360,42 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
   }, [state.view, state.source, game.id, fetchExternalReviews]);
 
   const fetchReviews = useCallback(
-    async (force = false, cursor: string | null = null, currentLang: string = languageFilter) => {
-      if (fetchInFlightRef.current) return;
+    async (
+      _force = false,
+      cursor: string | null = null,
+      currentLang: string = languageFilter,
+      opts?: { manual?: boolean },
+    ) => {
       const targetGameId = game.id;
-      fetchInFlightRef.current = true;
       const isLoadMore = cursor !== null && cursor !== "";
+      const requestKey = JSON.stringify({
+        gameId: targetGameId,
+        cursor: cursor || null,
+        lang: currentLang,
+        display,
+        purchaseType,
+        playtimePreset,
+        pmin: debouncedPlaytimeMin,
+        pmax: debouncedPlaytimeMax,
+        sentiment: state.sentiment,
+        device: playtimeDevice,
+        helpful: useHelpfulSystem,
+      });
+      // Dedupe identical in-flight queries by reusing the pending promise
+      // (never dropping the call silently); a different query queues behind
+      // the in-flight one instead of being discarded.
+      const existing = fetchInFlightRef.current;
+      if (existing) {
+        if (existing.key === requestKey) return existing.promise;
+        await existing.promise.catch(() => undefined);
+        const newer = fetchInFlightRef.current;
+        if (newer && newer.key !== requestKey) {
+          await newer.promise.catch(() => undefined);
+        } else if (newer) {
+          return newer.promise;
+        }
+      }
+      const run = (async () => {
 
       if (isLoadMore) setIsLoadingMore(true);
       else setIsFetchingReviews(true);
@@ -270,15 +415,16 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
               : playtimePreset === "over_10h"
                 ? 10
                 : playtimePreset === "custom"
-                  ? playtimeMinHours
+                  ? debouncedPlaytimeMin
                   : null,
-          playtimeMaxHours: playtimePreset === "custom" ? playtimeMaxHours : null,
+          playtimeMaxHours: playtimePreset === "custom" ? debouncedPlaytimeMax : null,
           reviewType: state.sentiment === "all" ? null : state.sentiment,
           playtimeDevice: playtimeDevice === "all" ? null : playtimeDevice,
           useHelpfulSystem: useHelpfulSystem || null,
         });
 
         if (targetGameId !== currentFetchGameIdRef.current) return;
+        setFetchError(false);
 
         if (!isLoadMore) {
           setTotalReviewCount(result.totalReviews ?? 0);
@@ -326,25 +472,38 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
               t("review.loadedMore", { count: result.reviews.length, total: next.length }),
               "success",
             );
-          } else if (force) {
+          } else if (opts?.manual) {
             showToast(t("review.fetchedFromSource", { count: result.reviews.length, source: "Steam" }), "success");
           }
         } else if (isLoadMore) {
           setNextCursor(null);
           showToast(t("review.noMoreReviews"), "info");
-        } else if (force) {
+        } else if (opts?.manual) {
           showToast(t("review.noneAvailable"), "info");
         }
       } catch (err) {
         console.error("Fetch reviews failed:", err);
-        if (force || isLoadMore) {
+        // First/auto and filter-triggered failures surface inline (with
+        // Retry) instead of a toast; explicit actions also toast.
+        if (!isLoadMore && targetGameId === currentFetchGameIdRef.current) {
+          setFetchError(true);
+        }
+        if (opts?.manual || isLoadMore) {
           showToast(t("review.fetchFailed"), "error");
         }
       } finally {
         if (targetGameId === currentFetchGameIdRef.current) {
-          fetchInFlightRef.current = false;
           setIsFetchingReviews(false);
           setIsLoadingMore(false);
+        }
+      }
+      })();
+      fetchInFlightRef.current = { key: requestKey, promise: run };
+      try {
+        await run;
+      } finally {
+        if (fetchInFlightRef.current?.promise === run) {
+          fetchInFlightRef.current = null;
         }
       }
     },
@@ -357,8 +516,8 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
       display,
       purchaseType,
       playtimePreset,
-      playtimeMinHours,
-      playtimeMaxHours,
+      debouncedPlaytimeMin,
+      debouncedPlaytimeMax,
       state.sentiment,
       playtimeDevice,
       useHelpfulSystem,
@@ -370,7 +529,8 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
     if (autoFetchedForRef.current === game.id) return;
     autoFetchedForRef.current = game.id;
     currentFetchGameIdRef.current = game.id;
-    fetchInFlightRef.current = false;
+    fetchInFlightRef.current = null;
+    setFetchError(false);
     setNextCursor(null);
 
     if (game.igdbReviews && game.igdbReviews.length > 0) {
@@ -391,8 +551,8 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
         pt: purchaseType,
         l: languageFilter,
         pp: playtimePreset,
-        pmin: playtimeMinHours,
-        pmax: playtimeMaxHours,
+        pmin: debouncedPlaytimeMin,
+        pmax: debouncedPlaytimeMax,
         pd: playtimeDevice,
         uhs: useHelpfulSystem,
       }),
@@ -402,8 +562,8 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
       purchaseType,
       languageFilter,
       playtimePreset,
-      playtimeMinHours,
-      playtimeMaxHours,
+      debouncedPlaytimeMin,
+      debouncedPlaytimeMax,
       playtimeDevice,
       useHelpfulSystem,
     ],
@@ -643,11 +803,8 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
         (quote) => quote.kind === "review" && quote.reviewKey === key,
       );
       if (existing) {
-        const ok = await quoteStore.remove(existing.id);
-        showToast(
-          ok ? t("review.bookmarkRemoved") : t("review.quoteSaveFailed"),
-          ok ? "info" : "error",
-        );
+        // Bookmark removal is destructive saved state — confirm first.
+        setPendingBookmarkRemoval(existing.id);
         return;
       }
       const saved = await quoteStore.save(reviewDraft(game, review, reviewUrlFor(review)));
@@ -874,7 +1031,7 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
                         className={isFetchingReviews ? "spin-animation" : undefined}
                       />
                     }
-                    onClick={() => void fetchReviews(true, null)}
+                    onClick={() => void fetchReviews(true, null, languageFilter, { manual: true })}
                     disabled={isFetchingReviews}
                   >
                     {t("review.refreshReviews")}
@@ -897,6 +1054,42 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
               }
             />
           )}
+
+          {fetchError && state.view !== "saved" && (
+            <div className="rv-fetch-error" role="alert">
+              <span>{t("reviews.fetchErrorInline")}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  void fetchReviews(true, null, languageFilter, { manual: true })
+                }
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
+
+          {state.view === "critics" &&
+            (externalError.metacritic || externalError.opencritic) && (
+              <div className="rv-fetch-error" role="alert">
+                <span>{t("reviews.criticsFetchError")}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    retryExternalReviews(
+                      [
+                        externalError.metacritic ? "metacritic" : null,
+                        externalError.opencritic ? "opencritic" : null,
+                      ].filter((src): src is string => src !== null),
+                    )
+                  }
+                >
+                  {t("common.retry")}
+                </Button>
+              </div>
+            )}
 
           {state.view === "saved" ? (
             <ReviewsSavedQuotes
@@ -932,7 +1125,7 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
               title={t("review.emptyTitle")}
               description={t("review.emptyDesc")}
               actions={
-                <Button variant="primary" size="sm" onClick={() => void fetchReviews(true, null)}>
+                <Button variant="primary" size="sm" onClick={() => void fetchReviews(true, null, languageFilter, { manual: true })}>
                   {t("review.refreshReviews")}
                 </Button>
               }
@@ -996,6 +1189,25 @@ export default function ReviewsTab({ game, onReviewsFetched }: ReviewsTabProps) 
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={pendingBookmarkRemoval !== null}
+        title={t("reviews.bookmarkRemoveConfirm")}
+        confirmLabel={t("common.remove")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          const id = pendingBookmarkRemoval;
+          setPendingBookmarkRemoval(null);
+          if (!id) return;
+          void quoteStore.remove(id).then((ok) =>
+            showToast(
+              ok ? t("review.bookmarkRemoved") : t("review.quoteSaveFailed"),
+              ok ? "info" : "error",
+            ),
+          );
+        }}
+        onCancel={() => setPendingBookmarkRemoval(null)}
+      />
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNavigate } from "react-router-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import ContextMenu, { type ContextMenuItem } from "../ui/ContextMenu";
+import { ConfirmModal } from "../ui/ConfirmModal";
 import { useGames } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSettings } from "../../context/SettingsContext";
@@ -45,6 +46,9 @@ export interface GameContextMenuProps {
    *  has any configured). */
   onLaunchExe?: (exe: GameExecutable) => void;
   onForceClose?: () => void;
+  /** Hide "View details" — set when the menu is opened from the game page
+   *  itself, where navigating to the game would be a no-op. */
+  hideViewDetails?: boolean;
   onViewDetails: () => void;
   onEdit?: () => void;
   onTogglePin?: () => void;
@@ -73,6 +77,7 @@ export default function GameContextMenu({
   onLaunchAdmin,
   onLaunchExe,
   onForceClose,
+  hideViewDetails,
   onViewDetails,
   onEdit,
   onTogglePin,
@@ -110,20 +115,38 @@ export default function GameContextMenu({
     );
   }, [game.name, game.path, onClose, showToast, t]);
 
+  const [forceCloseConfirmOpen, setForceCloseConfirmOpen] = useState(false);
+
   const handleOpenStore = useCallback(() => {
     onClose();
     if (game.metadataUrl) {
-      openUrl(game.metadataUrl).catch(() => undefined);
+      openUrl(game.metadataUrl).catch((err) =>
+        showToast(t("sidebar.openStoreFailed", { error: String(err) }), "error"),
+      );
       return;
     }
     navigate(`/store?q=${encodeURIComponent(game.name)}`);
-  }, [game.metadataUrl, game.name, navigate, onClose]);
+  }, [game.metadataUrl, game.name, navigate, onClose, showToast, t]);
 
   const handleOpenSteam = useCallback(() => {
     if (!game.steamAppId) return;
     onClose();
-    openUrl(`https://store.steampowered.com/app/${game.steamAppId}`).catch(() => undefined);
-  }, [game.steamAppId, onClose]);
+    openUrl(`https://store.steampowered.com/app/${game.steamAppId}`).catch((err) =>
+      showToast(t("sidebar.openStoreFailed", { error: String(err) }), "error"),
+    );
+  }, [game.steamAppId, onClose, showToast, t]);
+
+  const handleRequestForceClose = useCallback(() => {
+    // Keep the menu (and this component) mounted while confirming; the
+    // caller's onClose would unmount both and lose the dialog.
+    setForceCloseConfirmOpen(true);
+  }, []);
+
+  const handleConfirmForceClose = useCallback(() => {
+    setForceCloseConfirmOpen(false);
+    onClose();
+    onForceClose?.();
+  }, [onClose, onForceClose]);
 
   const handleOpenInNewWindow = useCallback(() => {
     onClose();
@@ -135,7 +158,15 @@ export default function GameContextMenu({
     showToast(t("sidebar.refreshingMetadata", { name: gameDisplayName(game) }), "info");
     enrichGameMetadata(game.id, game.name, game.steamAppId)
       .then(() => showToast(t("sidebar.metadataRefreshed", { name: gameDisplayName(game) }), "success"))
-      .catch((err) => console.warn("Metadata refresh failed:", err));
+      .catch((err) =>
+        showToast(
+          t("sidebar.metadataRefreshFailed", {
+            name: gameDisplayName(game),
+            error: String(err),
+          }),
+          "error",
+        ),
+      );
   }, [enrichGameMetadata, game.id, game.name, game.steamAppId, onClose, showToast, t]);
 
   const handleToggleFavorite = useCallback(() => {
@@ -193,7 +224,7 @@ export default function GameContextMenu({
             icon: <Power size={15} />,
             danger: true,
             disabled: !onForceClose,
-            onSelect: onForceClose,
+            onSelect: handleRequestForceClose,
           }
         : {
             id: "launch",
@@ -224,12 +255,14 @@ export default function GameContextMenu({
             })),
           }
         : null,
-      {
-        id: "view-details",
-        label: t("game.viewDetails"),
-        icon: <Eye size={15} />,
-        onSelect: onViewDetails,
-      },
+      hideViewDetails
+        ? null
+        : {
+            id: "view-details",
+            label: t("game.viewDetails"),
+            icon: <Eye size={15} />,
+            onSelect: onViewDetails,
+          },
       {
         id: "open-new-window",
         label: t("gameMenu.openInNewWindow"),
@@ -381,6 +414,8 @@ export default function GameContextMenu({
     handleCopy,
     handleOpenSteam,
     handleOpenStore,
+    handleRequestForceClose,
+    hideViewDetails,
     handleRefreshMetadata,
     handleSetStatus,
     handleShowInFolder,
@@ -403,11 +438,15 @@ export default function GameContextMenu({
   ]);
 
   return (
+    <>
     <ContextMenu
       x={x}
       y={y}
       items={items}
-      onClose={onClose}
+      onClose={() => {
+        if (forceCloseConfirmOpen) return;
+        onClose();
+      }}
       ariaLabel={gameDisplayName(game)}
       className="game-context-menu"
       header={
@@ -427,5 +466,15 @@ export default function GameContextMenu({
         </>
       }
     />
+    <ConfirmModal
+      open={forceCloseConfirmOpen}
+      title={t("gameContext.forceCloseConfirmTitle", { name: gameDisplayName(game) })}
+      message={t("gameContext.forceCloseConfirmBody")}
+      confirmLabel={t("game.forceClose")}
+      confirmVariant="danger"
+      onConfirm={handleConfirmForceClose}
+      onCancel={() => setForceCloseConfirmOpen(false)}
+    />
+    </>
   );
 }

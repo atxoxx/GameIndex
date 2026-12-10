@@ -1,14 +1,22 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { AppWindow, EyeOff, Heart, Pin, RefreshCw } from "lucide-react";
+import { AppWindow, EyeOff, Heart, Pin, RefreshCw, Bookmark } from "lucide-react";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useGames } from "../../context/GameContext";
+import { useWishlistStatus } from "../../context/WishlistContext";
 import { useSettings } from "../../context/SettingsContext";
-import { gameDisplayName, type Game } from "../../types/game";
+import { gameDisplayName, slugify, type Game, type StoreGameSummary } from "../../types/game";
 import { loadPinnedIds, savePinnedIds } from "../sidebar/utils";
 import { openGameDetailWindow } from "../../utils/gameDetailWindow";
 import { EDIT_GAME_TABS, type EditGameTab } from "./editGameTabs";
+import {
+  IconBookOpen,
+  IconClock,
+  IconMore,
+  IconShield,
+  IconSteam,
+} from "./icons";
 
 export interface GameQuickActionsProps {
   game?: Game;
@@ -36,6 +44,8 @@ export default function GameQuickActions({
 }: GameQuickActionsProps) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const wishlistStatus = useWishlistStatus();
   const { showToast } = useToast();
   const { t } = useLanguage();
   const { isGameUntracked, toggleGameTracking, updateGame, enrichGameMetadata } = useGames();
@@ -98,8 +108,53 @@ export default function GameQuickActions({
       .then(() =>
         showToast(t("sidebar.metadataRefreshed", { name: gameDisplayName(game) }), "success")
       )
-      .catch((err) => console.warn("Metadata refresh failed:", err));
+      .catch((err) =>
+        showToast(
+          t("sidebar.metadataRefreshFailed", {
+            name: gameDisplayName(game),
+            error: String(err),
+          }),
+          "error",
+        ),
+      );
   }, [game, enrichGameMetadata, showToast, t]);
+
+  const hasStoreId = Boolean(
+    game && (game.steamAppId || game.igdbId || game.gogGameId || game.epicNamespace),
+  );
+  const wishlistSlug = game ? slugify(gameDisplayName(game) || gameName) : "";
+  const isWishlisted = Boolean(
+    wishlistStatus && wishlistSlug && wishlistStatus.isWishlisted(wishlistSlug),
+  );
+
+  const handleToggleWishlist = useCallback(() => {
+    if (!game || !wishlistStatus) return;
+    const summary: StoreGameSummary = {
+      id: game.igdbId ?? game.steamAppId ?? 0,
+      name: gameDisplayName(game) || gameName,
+      slug: wishlistSlug,
+      summary: game.description ?? null,
+      rating: game.igdbRating ?? null,
+      aggregatedRating: game.criticRating ?? null,
+      coverUrl: game.coverArtUrl ?? game.coverSourceUrl ?? null,
+      logoUrl: game.logoUrl ?? game.logoSourceUrl ?? null,
+      genres: game.genres ?? [],
+      platforms: game.platform ? [game.platform] : [],
+      firstReleaseDate: game.releaseDate ?? null,
+      totalRatingCount: 0,
+      hypes: 0,
+      websites: game.websites ?? [],
+    };
+    const wasWishlisted = isWishlisted;
+    wishlistStatus.toggle(summary);
+    showToast(
+      wasWishlisted
+        ? t("gamePage.wishlistRemove")
+        : t("gamePage.wishlistAdd"),
+      wasWishlisted ? "info" : "success",
+    );
+    setOpen(false);
+  }, [game, gameName, isWishlisted, t, showToast, wishlistSlug, wishlistStatus]);
 
   const handleOpenInNewWindow = useCallback(() => {
     if (!game) return;
@@ -133,7 +188,10 @@ export default function GameQuickActions({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     window.addEventListener("keydown", handleKeyDown);
@@ -141,6 +199,40 @@ export default function GameQuickActions({
       document.removeEventListener("mousedown", handleClickOutside);
       window.removeEventListener("keydown", handleKeyDown);
     };
+  }, [open]);
+
+  // Arrow-key navigation (mirrors the ui/ContextMenu roving pattern):
+  // Up/Down cycle the enabled menu items, Home/End jump to the ends.
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    const root = menuRef.current;
+    if (!root) return;
+    const items = Array.from(
+      root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'),
+    );
+    if (items.length === 0) return;
+    e.preventDefault();
+    const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex = activeIndex;
+    if (e.key === "ArrowDown") nextIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % items.length;
+    else if (e.key === "ArrowUp") nextIndex = activeIndex < 0 ? items.length - 1 : (activeIndex - 1 + items.length) % items.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = items.length - 1;
+    items[nextIndex]?.focus();
+  };
+
+  // Focus the first item when the menu opens (menu keyboard contract);
+  // closing via Escape/outside returns focus to the trigger above.
+  useEffect(() => {
+    if (!open) return;
+    const frame = window.requestAnimationFrame(() => {
+      const first = menuRef.current?.querySelector<HTMLButtonElement>(
+        '[role="menuitem"]:not([disabled])',
+      );
+      first?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
   const copyToClipboard = async (text: string, label: string) => {
@@ -179,23 +271,20 @@ export default function GameQuickActions({
   return (
     <div className="game-quick-actions" ref={menuRef}>
       <button
+        ref={triggerRef}
         type="button"
-        className={`game-quick-actions__trigger ${open ? "active" : ""}`}
+        className={`game-quick-actions__trigger ui-btn ui-btn--ghost ${open ? "active" : ""}`}
         onClick={() => setOpen((prev) => !prev)}
         title={t("gamePage.quickActions")}
         aria-label={t("gamePage.quickActions")}
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="12" cy="12" r="1" />
-          <circle cx="19" cy="12" r="1" />
-          <circle cx="5" cy="12" r="1" />
-        </svg>
+        <IconMore size={15} />
       </button>
 
       {open && (
-        <div className="game-quick-actions__menu" role="menu">
+        <div className="game-quick-actions__menu" role="menu" onKeyDown={handleMenuKeyDown}>
           {/* Header */}
           <div className="game-quick-actions__header">
             <span className="game-quick-actions__game-title">{game ? gameDisplayName(game) : gameName}</span>
@@ -215,9 +304,7 @@ export default function GameQuickActions({
                 role="menuitem"
                 onClick={() => handleOpenExternal(`https://store.steampowered.com/app/${steamAppId}`)}
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 2a10 10 0 0 0-10 10c0 4.42 2.87 8.17 6.84 9.5l1.66-2.4a3.5 3.5 0 0 1 1.76-4.66L14.7 13a4.5 4.5 0 1 1 4.5 4.5l-3.2-1.74a3.5 3.5 0 0 1-4.75 1.78l-1.92 2.76A10 10 0 1 0 12 2z" />
-                </svg>
+                <IconSteam size={15} />
                 <span>{t("gamePage.steamStorePage")}</span>
                 <span className="game-quick-actions__shortcut">↗</span>
               </button>
@@ -229,10 +316,7 @@ export default function GameQuickActions({
                   role="menuitem"
                   onClick={() => handleOpenExternal(`https://www.protondb.com/app/${steamAppId}`)}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <circle cx="12" cy="12" r="10" />
-                    <path d="m4.93 4.93 4.24 4.24M14.83 14.83l4.24 4.24M14.83 9.17l4.24-4.24M4.93 19.07l4.24-4.24" />
-                  </svg>
+                  <IconShield size={15} />
                   <span>{t("gamePage.protonDbReports")}</span>
                   <span className="game-quick-actions__shortcut">↗</span>
                 </button>
@@ -244,10 +328,7 @@ export default function GameQuickActions({
                 role="menuitem"
                 onClick={() => handleOpenExternal(`https://www.pcgamingwiki.com/api/appid.php?appid=${steamAppId}`)}
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                </svg>
+                <IconBookOpen size={15} />
                 <span>{t("gamePage.pcGamingWiki")}</span>
                 <span className="game-quick-actions__shortcut">↗</span>
               </button>
@@ -260,10 +341,7 @@ export default function GameQuickActions({
             role="menuitem"
             onClick={() => handleOpenExternal(`https://howlongtobeat.com/?q=${encodeURIComponent(gameName)}`)}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
+            <IconClock size={15} />
             <span>{t("gamePage.howLongToBeat")}</span>
             <span className="game-quick-actions__shortcut">↗</span>
           </button>
@@ -360,6 +438,18 @@ export default function GameQuickActions({
                     <Heart size={15} fill={game.favorite ? "currentColor" : "none"} />
                     <span>{game.favorite ? t("gameMenu.unfavorite") : t("gameMenu.favorite")}</span>
                   </button>
+                  {hasStoreId && wishlistStatus && (
+                    <button
+                      type="button"
+                      className="game-quick-actions__item"
+                      role="menuitem"
+                      onClick={handleToggleWishlist}
+                      aria-pressed={isWishlisted}
+                    >
+                      <Bookmark size={15} fill={isWishlisted ? "currentColor" : "none"} />
+                      <span>{isWishlisted ? t("gamePage.wishlistRemove") : t("gamePage.wishlistAdd")}</span>
+                    </button>
+                  )}
                   <button type="button" className="game-quick-actions__item" role="menuitem" onClick={handleToggleHidden}>
                     <EyeOff size={15} />
                     <span>{game.hidden ? t("gameMenu.unhideGame") : t("gameMenu.hideGame")}</span>
