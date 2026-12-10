@@ -154,6 +154,7 @@ interface DownloadContextValue {
     referer?: string | null,
     gamePoster?: string | null,
     postActions?: PostAction[] | null,
+    checksums?: { algo: string; value: string }[] | null,
   ) => Promise<TorrentDownload>;
   /**
    * Upload a magnet to the configured debrid provider, then download
@@ -1020,6 +1021,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       referer?: string | null,
       gamePoster?: string | null,
       postActions?: PostAction[] | null,
+      checksums?: { algo: string; value: string }[] | null,
     ): Promise<TorrentDownload> => {
       const id = `dd_${Math.random().toString(36).substring(2, 11)}`;
       
@@ -1080,6 +1082,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
         uris,
         referer: referer ?? null,
         postActions: postActions ?? null,
+        checksums: checksums ?? null,
       });
       setDownloads((prev) => {
         const without = prev.filter((d) => d.id !== newDownload.id);

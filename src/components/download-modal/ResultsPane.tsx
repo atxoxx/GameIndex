@@ -1,5 +1,6 @@
 import { Fragment } from "react";
-import type { CacheCheckStatus, DisplayMatch, IsDownloaded } from "./types";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import type { CacheCheckStatus, DisplayMatch, IsDownloaded, SortKey } from "./types";
 import { ResultRow } from "./ResultRow";
 import { EntrySourceBadge } from "./EntryBadges";
 import { EmptyState } from "./StepStates";
@@ -35,6 +36,8 @@ export function ResultsPane({
   groups,
   expandedGroups,
   onToggleGroup,
+  sortBy,
+  onSortChange,
 }: {
   matches: DisplayMatch[];
   selectedId: string | null;
@@ -70,6 +73,9 @@ export function ResultsPane({
   groups?: SourceMatchGroup[];
   expandedGroups?: Set<string>;
   onToggleGroup?: (id: string) => void;
+  /** Current sort, driven by the table column headers. */
+  sortBy: SortKey;
+  onSortChange: (key: SortKey) => void;
 }) {
   const { t } = useLanguage();
 
@@ -137,6 +143,8 @@ export function ResultsPane({
   const renderRow = (match: DisplayMatch) => (
     <ResultRow
       key={match.id}
+      layout="table"
+      showSource={!groups?.length}
       match={match}
       selected={selectedId === (match.id ?? null)}
       onSelect={onSelect}
@@ -156,8 +164,56 @@ export function ResultsPane({
 
   const grouped = Boolean(groups && groups.length > 0);
 
+  const sortHeader = (label: string, keys: SortKey[], onClick: () => void) => {
+    const active = keys.includes(sortBy);
+    const descending =
+      sortBy === "size_desc" || sortBy === "seeds" || sortBy === "date";
+    return (
+      <button
+        type="button"
+        className={`dl-results-table-sortbtn${active ? " is-active" : ""}`}
+        onClick={onClick}
+        aria-label={label}
+        aria-sort={active ? (descending ? "descending" : "ascending") : undefined}
+      >
+        <span>{label}</span>
+        {active ? (
+          descending ? (
+            <ArrowDown size={12} aria-hidden />
+          ) : (
+            <ArrowUp size={12} aria-hidden />
+          )
+        ) : (
+          <ChevronsUpDown size={12} aria-hidden />
+        )}
+      </button>
+    );
+  };
+
   return (
     <div className="dl-results-scrollable-list">
+      <div
+        className={`dl-results-table-head${batchMode ? " is-batch" : ""}`}
+        role="row"
+      >
+        {batchMode && <span aria-hidden />}
+        {sortHeader(t("downloadModal.columnRelease"), ["name_asc"], () =>
+          onSortChange("name_asc"),
+        )}
+        {sortHeader(t("downloadModal.detailSize"), ["size_desc", "size_asc"], () =>
+          onSortChange(sortBy === "size_desc" ? "size_asc" : "size_desc"),
+        )}
+        {sortHeader(t("downloadModal.columnSeeds"), ["seeds"], () =>
+          onSortChange("seeds"),
+        )}
+        {sortHeader(
+          t("downloadModal.columnMatch"),
+          ["recommended", "relevance", "cached"],
+          () => onSortChange("recommended"),
+        )}
+        <span aria-hidden />
+      </div>
+
       {hiddenWeakCount > 0 && (
         <div className="dl-weak-notice" role="status">
           <div className="dl-weak-notice-body">
@@ -181,9 +237,10 @@ export function ResultsPane({
         ? groups!.map((group) => {
             const multi = group.matches.length > 1;
             const expanded = multi && (expandedGroups?.has(group.id) ?? false);
-            const representative =
-              group.matches.find((match) => match.id === selectedId) ??
-              group.matches[0];
+            // Pinned representative: the group's best row under the current
+            // sort. It never changes with selection, so the collapsed group
+            // does not silently swap its visible title as you click around.
+            const representative = group.matches[0];
             if (!representative) return null;
             const rows = multi && expanded ? group.matches : [representative];
 
@@ -203,6 +260,9 @@ export function ResultsPane({
                     />
                     <span className="dl-source-group-count">
                       {t("downloadModal.versionCount", { count: group.matches.length })}
+                    </span>
+                    <span className="dl-source-group-pinned" title={representative.title}>
+                      {representative.title}
                     </span>
                     <svg
                       className={`dl-source-group-chevron${expanded ? " open" : ""}`}

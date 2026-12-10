@@ -54,6 +54,10 @@ export interface DownloadSearchResult extends MatchedDownload {
   description?: string | null;
   releaseGroup?: string | null;
   recommended?: boolean | null;
+  /** Set only on per-source error rows (`sourceErrorResult`): the failure
+   *  reason, so the modal can surface a failed-sources strip instead of
+   *  silently dropping the source. Absent on real results. */
+  error?: string | null;
 }
 
 /** `search-downloads-progress` payload (renderer `SearchProgressEvent`). */
@@ -247,6 +251,7 @@ export function sourceErrorResult(
     description: reason,
     releaseGroup: null,
     recommended: null,
+    error: reason,
   };
 }
 

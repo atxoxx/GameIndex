@@ -56,6 +56,8 @@ export function ResultRow({
   comparePinned = false,
   onToggleCompare,
   cacheStatus,
+  layout = "card",
+  showSource = true,
 }: {
   match: DisplayMatch;
   selected: boolean;
@@ -71,6 +73,11 @@ export function ResultRow({
   comparePinned?: boolean;
   onToggleCompare?: (id: string) => void;
   cacheStatus?: CacheCheckStatus;
+  /** "table" renders the column-aligned row used by the grouped results
+   *  table; "card" is the original two-line row. */
+  layout?: "card" | "table";
+  /** Table rows hide the source capsule when a group header already names it. */
+  showSource?: boolean;
 }) {
   const { t, language } = useLanguage();
   const isPlugin = match.provider === "plugin";
@@ -167,6 +174,226 @@ export function ResultRow({
       : cacheStatus === "uncached"
         ? "cache-uncached"
         : "cache-checking";
+
+  if (layout === "table") {
+    return (
+      <div
+        role="button"
+        tabIndex={selected ? 0 : -1}
+        data-dl-match-id={match.id}
+        className={`dl-result-card dlm-entry dl-result-row-table${selected ? " selected" : ""}${
+          batchChecked ? " is-batch-checked" : ""
+        }`}
+        style={platformAccent ? ({ "--dl-platform-accent": platformAccent } as React.CSSProperties) : undefined}
+        onClick={() => onSelect(match.id)}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onSelect(match.id);
+          }
+        }}
+        aria-label={rowAriaLabel}
+        aria-pressed={selected}
+      >
+        {batchMode && (
+          <label className="dl-result-batch-check" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              checked={batchChecked}
+              onChange={() => onToggleBatch?.(match.id)}
+              aria-label={t("downloadModal.checkboxAria")}
+            />
+            <span className="dl-result-batch-checkmark" aria-hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </span>
+          </label>
+        )}
+
+        <div className="dl-table-release">
+          <span className={`dl-result-title${hasUpdate ? " is-update" : ""}`} title={displayTitle}>
+            {recommended && (
+              <span className="dl-result-star" title={t("downloadModal.recommended")} aria-label={t("downloadModal.recommended")}>
+                <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden>
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+              </span>
+            )}
+            {titleSegments.map((seg, i) =>
+              seg.highlight ? (
+                <mark key={i} className="dl-result-highlight">
+                  {seg.text}
+                </mark>
+              ) : (
+                <span key={i}>{seg.text}</span>
+              ),
+            )}
+          </span>
+          <span className="dl-table-subline">
+            {showSource && (
+              <EntrySourceBadge
+                name={match.sourceName}
+                isPlugin={isPlugin}
+                pluginTitle={t("downloadModal.pluginBadgeTitle")}
+              />
+            )}
+            {entryType && (
+              <EntryTypeBadge
+                kind={entryType.kind}
+                label={entryType.label}
+                title={
+                  entryType.kind === "web"
+                    ? t("downloadModal.webHint")
+                    : `${t("downloadModal.detailType")}: ${entryType.label}`
+                }
+              />
+            )}
+            {versionLabel && (
+              <span
+                className={`dl-fact dl-fact--version dlm-entry-version${hasUpdate ? " is-newer" : ""}`}
+                title={`${t("downloadModal.detailVersion")}: ${versionLabel}`}
+              >
+                {versionLabel}
+              </span>
+            )}
+            {hasUpdate && (
+              <EntryFlag
+                tone="update"
+                label={t("downloadModal.versionNewer")}
+                title={t("downloadModal.rowStatusUpdateHint")}
+                icon="up"
+              />
+            )}
+            {downloaded && (
+              <EntryFlag
+                tone="done"
+                label={t("downloads.alreadyDownloaded")}
+                title={t("downloads.alreadyDownloaded")}
+                icon="check"
+              />
+            )}
+            {match.verified && (
+              <EntryFlag
+                tone="done"
+                label={t("downloadModal.verified")}
+                title={t("downloadModal.verified")}
+                icon="check"
+              />
+            )}
+            {cacheChecked && (
+              <EntryFlag
+                tone={cacheTone}
+                label={cacheLabel}
+                title={cacheLabel}
+                icon={cacheStatus === "cached" ? "bolt" : undefined}
+              />
+            )}
+            {reliability && hasReliabilitySample(reliability) && (
+              <ReliabilityBadge reliability={reliability} compact />
+            )}
+          </span>
+        </div>
+
+        <span
+          className="dl-table-size"
+          title={`${t("downloadModal.detailSize")}: ${sizeLabel}`}
+        >
+          {sizeLabel}
+        </span>
+
+        <span
+          className={`dl-table-seeds${hasSwarm ? (swarmHealthy ? " is-good" : " is-low") : ""}`}
+          title={
+            hasSwarm
+              ? `${t("downloadModal.seeds", { count: seeds })} · ${t("downloadModal.peers", { count: peers })}`
+              : undefined
+          }
+        >
+          {match.seeds != null ? (
+            <>
+              <span className="dl-fact-dot" aria-hidden />
+              {seeds}
+              {hasSwarm && <span className="dl-table-peers">· {peers}</span>}
+            </>
+          ) : (
+            "—"
+          )}
+        </span>
+
+        <span
+          className={`dl-table-match ${tier}`}
+          title={`${t("downloadModal.detailConfidence")}: ${tierLabel}`}
+        >
+          {matchPercent}
+        </span>
+
+        <div className="dl-result-actions dl-table-actions" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className={`dl-icon-btn dl-icon-btn--pin${comparePinned ? " is-active" : ""}`}
+            title={comparePinned ? t("downloadModal.compareUnpin") : t("downloadModal.comparePin")}
+            aria-label={comparePinned ? t("downloadModal.compareUnpin") : t("downloadModal.comparePin")}
+            aria-pressed={comparePinned}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleCompare?.(match.id);
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <line x1="18" y1="10" x2="6" y2="10" />
+              <line x1="12" y1="2" x2="12" y2="10" />
+              <path d="M12 10l-3 6h6z" />
+              <line x1="9" y1="20" x2="15" y2="20" />
+            </svg>
+          </button>
+          {match.infohash && (
+            <button
+              type="button"
+              className={`dl-icon-btn${copiedKey === "hash" ? " is-copied" : ""}`}
+              title={`${t("downloadModal.infohash")}: ${match.infohash}`}
+              onClick={(e) => void copyText(e, match.infohash!, "hash")}
+              aria-label={t("downloadModal.copyHash")}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+            </button>
+          )}
+          {match.magnet && (
+            <button
+              type="button"
+              className={`dl-icon-btn${copiedKey === "magnet" ? " is-copied" : ""}`}
+              title={t("downloadModal.copyMagnet")}
+              onClick={(e) => void copyText(e, match.magnet!, "magnet")}
+              aria-label={t("downloadModal.copyMagnet")}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M6 15a6 6 0 1 0 12 0c0-4.97-4-9-6-12-2 3-6 7.03-6 12z" />
+                <path d="M9.5 15.5c0 1.38 1.12 2.5 2.5 2.5" />
+              </svg>
+            </button>
+          )}
+          {match.torrentUrl && (
+            <button
+              type="button"
+              className={`dl-icon-btn${copiedKey === "torrent" ? " is-copied" : ""}`}
+              title={t("downloadModal.copyTorrent")}
+              onClick={(e) => void copyText(e, match.torrentUrl!, "torrent")}
+              aria-label={t("downloadModal.copyTorrent")}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -3650,3 +3650,70 @@
     animation: none;
   }
 }
+
+/* Failed-sources strip: per-source search failures, previously silent. */
+.dlm .dl-failed-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin: var(--space-sm) var(--space-lg) 0;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+  color: var(--color-warning);
+}
+
+.dlm .dl-failed-strip-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.dlm .dl-failed-strip-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.dlm .dl-failed-strip-hint {
+  font-size: var(--text-xs);
+  color: var(--dlm-ink-2, var(--color-text-secondary));
+}
+
+.dlm .dl-failed-strip-dismiss {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dlm .dl-failed-strip-dismiss:hover {
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+/* Pinned representative title inside a collapsed source-group header. */
+.dlm .dl-source-group-pinned {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--dlm-ink-2, var(--color-text-secondary));
+  text-align: left;
+}
+
+/* The dialog root takes programmatic focus for the Tab trap; no ring. */
+.dlm.dl-modal:focus {
+  outline: none;
+}

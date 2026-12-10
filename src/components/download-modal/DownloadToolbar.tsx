@@ -4,7 +4,6 @@ import { useLanguage } from "../../context/LanguageContext";
 import type {
   DownloadTypeFilter,
   PlatformFilter,
-  SortKey,
   SourceFilterOption,
 } from "./types";
 import { FilterPresetBar } from "./FilterPresetBar";
@@ -43,6 +42,9 @@ export function DownloadToolbar({
   onToggleBatchMode,
   selectedCount,
   cacheAvailable = false,
+  backendQuery,
+  onBackendQueryChange,
+  onBackendQuerySubmit,
 }: {
   filters: DownloadFilters;
   onChange: (patch: Partial<DownloadFilters>) => void;
@@ -62,6 +64,10 @@ export function DownloadToolbar({
   onToggleBatchMode: () => void;
   selectedCount: number;
   cacheAvailable?: boolean;
+  /** Editable backend search query (re-runs the source search on submit). */
+  backendQuery: string;
+  onBackendQueryChange: (value: string) => void;
+  onBackendQuerySubmit: () => void;
 }) {
   const { t } = useLanguage();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -88,23 +94,6 @@ export function DownloadToolbar({
     ],
     [t],
   );
-
-  const sortOptions: { id: SortKey; label: string }[] = useMemo(() => {
-    const options: { id: SortKey; label: string }[] = [
-      { id: "recommended", label: t("downloadModal.sortRecommended") },
-      { id: "date", label: t("downloads.sortDateNewest") },
-      { id: "relevance", label: t("downloads.sortRelevance") },
-      { id: "name_asc", label: t("downloadModal.sortNameAsc") },
-      { id: "size_desc", label: t("downloadModal.sortSizeDesc") },
-      { id: "size_asc", label: t("downloadModal.sortSizeAsc") },
-      { id: "seeds", label: t("downloadModal.sortSeeds") },
-      { id: "source", label: t("downloads.sortSource") },
-    ];
-    if (cacheAvailable) {
-      options.splice(1, 0, { id: "cached", label: t("downloadModal.sortCached") });
-    }
-    return options;
-  }, [t, cacheAvailable]);
 
   const activeFilterCount = useMemo(() => {
     let n = 0;
@@ -218,6 +207,45 @@ export function DownloadToolbar({
 
   return (
     <div className="dl-modal-toolbar dlm-toolbar-refined">
+      {/* Backend query: editing and submitting re-runs the source search.
+          The filter box below only narrows already-loaded results. */}
+      <form
+        className="dlm-query-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onBackendQuerySubmit();
+        }}
+      >
+        <div className="dl-search-box dlm-query-box">
+          <svg
+            className="dl-search-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="text"
+            className="dl-search-input"
+            placeholder={t("downloadModal.searchQueryPlaceholder")}
+            value={backendQuery}
+            onChange={(e) => onBackendQueryChange(e.target.value)}
+            aria-label={t("downloadModal.searchQueryPlaceholder")}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <button type="submit" className="dlm-requery-btn">
+          {t("downloadModal.reSearch")}
+        </button>
+      </form>
+
       <div className="dlm-toolbar-search-row">
         <div
           className={`dl-search-box${searchFocused ? " is-focused" : ""}`}
@@ -400,38 +428,6 @@ export function DownloadToolbar({
               </span>
             )}
           </button>
-
-          <div className="dlm-sort-field">
-            <svg
-              className="dlm-sort-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              <line x1="7" y1="4" x2="7" y2="20" />
-              <polyline points="3 8 7 4 11 8" />
-              <line x1="17" y1="20" x2="17" y2="4" />
-              <polyline points="13 16 17 20 21 16" />
-            </svg>
-            <span className="dlm-sort-label">{t("downloads.sort")}</span>
-            <select
-              className="dl-toolbar-select dlm-sort-select"
-              value={filters.sortBy}
-              onChange={(e) => onChange({ sortBy: e.target.value as SortKey })}
-              aria-label={t("downloads.sortResultsAria")}
-              title={t("downloads.sortResultsAria")}
-            >
-              {sortOptions.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
 
           <button
             type="button"

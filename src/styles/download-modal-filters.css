@@ -492,3 +492,33 @@
     animation: none;
   }
 }
+
+/* Backend query row: the editable search above the narrowing filter box. */
+.dlm .dlm-toolbar-refined .dlm-query-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.dlm .dlm-toolbar-refined .dlm-query-box {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dlm .dlm-toolbar-refined .dlm-requery-btn {
+  flex-shrink: 0;
+  padding: 0 var(--space-md);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 88%, transparent);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  transition: filter var(--duration-fast) var(--ease-standard);
+}
+
+.dlm .dlm-toolbar-refined .dlm-requery-btn:hover {
+  filter: brightness(1.12);
+}

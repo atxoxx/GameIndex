@@ -223,6 +223,9 @@ export interface DownloadSearchResult extends MatchedDownload {
   releaseGroup?: string;
   /** True when the plugin recommends this result. */
   recommended?: boolean;
+  /** Set only on per-source error rows: why that source failed. The
+   *  download modal partitions these into its failed-sources strip. */
+  error?: string | null;
 }
 
 export interface SearchProgressEvent {

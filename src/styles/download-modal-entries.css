@@ -540,3 +540,142 @@
     transition: none;
   }
 }
+
+/* ── Table layout (grouped results) ────────────────────────────────────────
+   Column-aligned rows under the sticky sortable header in ResultsPane.
+   The grid template is shared verbatim between header and rows; batch mode
+   prepends the checkbox column via :has(). */
+
+.dl-results-scrollable-list .dl-results-table-head,
+.dl-result-card.dlm-entry.dl-result-row-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 92px 56px 124px;
+  align-items: center;
+  column-gap: var(--space-sm);
+}
+
+.dl-results-scrollable-list .dl-results-table-head.is-batch,
+.dl-result-card.dlm-entry.dl-result-row-table:has(> .dl-result-batch-check) {
+  grid-template-columns: 28px minmax(0, 1fr) 76px 92px 56px 124px;
+}
+
+.dl-results-scrollable-list .dl-results-table-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--space-md);
+  margin-bottom: var(--space-2xs);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+}
+
+.dl-results-table-sortbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-width: 0;
+  padding: var(--space-3xs) var(--space-2xs);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--dlm-ink-3, var(--color-text-muted));
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.dl-results-table-sortbtn:hover {
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+
+.dl-results-table-sortbtn.is-active {
+  color: var(--color-accent);
+}
+
+.dl-result-card.dlm-entry.dl-result-row-table {
+  min-height: 48px;
+  padding-top: var(--space-2xs);
+  padding-bottom: var(--space-2xs);
+}
+
+.dl-result-card.dlm-entry .dl-table-release {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.dl-result-card.dlm-entry .dl-table-subline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-2xs);
+  min-width: 0;
+}
+
+.dl-result-card.dlm-entry .dl-table-size,
+.dl-result-card.dlm-entry .dl-table-seeds,
+.dl-result-card.dlm-entry .dl-table-match {
+  color: var(--dlm-ink-2, var(--color-text-secondary));
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dl-result-card.dlm-entry .dl-table-seeds.is-good .dl-fact-dot {
+  background: var(--color-success);
+}
+
+.dl-result-card.dlm-entry .dl-table-seeds.is-low .dl-fact-dot {
+  background: var(--color-warning);
+}
+
+.dl-result-card.dlm-entry .dl-table-match.high {
+  color: var(--color-success);
+}
+
+.dl-result-card.dlm-entry .dl-table-match.partial {
+  color: var(--color-warning);
+}
+
+.dl-result-card.dlm-entry .dl-table-match.low {
+  color: var(--color-danger);
+}
+
+.dl-result-card.dlm-entry .dl-table-peers {
+  color: var(--dlm-ink-3, var(--color-text-muted));
+}
+
+.dl-result-card.dlm-entry .dl-table-actions {
+  position: static;
+  opacity: 0.85;
+  justify-content: flex-end;
+}
+
+.dl-result-card.dlm-entry .dl-table-actions .dl-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+@media (max-width: 700px) {
+  .dl-results-scrollable-list .dl-results-table-head,
+  .dl-result-card.dlm-entry.dl-result-row-table {
+    grid-template-columns: minmax(0, 1fr) 68px 64px 48px 34px;
+  }
+
+  .dl-results-scrollable-list .dl-results-table-head.is-batch,
+  .dl-result-card.dlm-entry.dl-result-row-table:has(> .dl-result-batch-check) {
+    grid-template-columns: 28px minmax(0, 1fr) 68px 64px 48px 34px;
+  }
+
+  .dl-result-card.dlm-entry .dl-table-peers {
+    display: none;
+  }
+
+  .dl-result-card.dlm-entry .dl-table-actions .dl-icon-btn:not(.dl-icon-btn--pin) {
+    display: none;
+  }
+}

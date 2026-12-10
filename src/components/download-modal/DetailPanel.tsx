@@ -702,6 +702,40 @@ export function DetailPanel({
         </div>
       </section>
 
+      {/* Save location and download options sit directly under the summary:
+          they are the decisions every download needs, ahead of the source
+          dossier below. */}
+      {!webUrl && (
+        <DetailSection title={t("downloadModal.sectionSave")}>
+          <SavePathPicker
+            savePath={savePath}
+            gameName={gameName}
+            onPickPath={onPickPath}
+            createSubfolder={createSubfolder}
+            onToggleSubfolder={onToggleSubfolder}
+            requiredBytes={requiredBytes}
+          />
+        </DetailSection>
+      )}
+
+      <div ref={optionsRef} className="dl-dossier-options-anchor">
+        <DetailSection title={t("downloadModal.options")}>
+          <OptionsSection
+            autoExtract={autoExtract}
+            onAutoExtract={onAutoExtract}
+            chooseFiles={chooseFiles}
+            onChooseFiles={onChooseFiles}
+            onSelectFiles={onSelectFiles}
+            isFetchingFiles={isFetchingFiles}
+            isDirect={isDirect}
+            useDebrid={useDebrid}
+            onUseDebrid={onUseDebrid}
+            debridAvailable={debridAvailable}
+            cacheStatus={cacheStatus}
+          />
+        </DetailSection>
+      </div>
+
       {/* Plugin-provided release description */}
       {description && (
         <DetailSection title={t("downloadModal.detailDescription")}>
@@ -995,39 +1029,6 @@ export function DetailPanel({
           )}
         </DetailSection>
       )}
-
-      {/* Save location — only meaningful when the app fetches the file. */}
-      {!webUrl && (
-        <DetailSection title={t("downloadModal.sectionSave")}>
-          <SavePathPicker
-            savePath={savePath}
-            gameName={gameName}
-            onPickPath={onPickPath}
-            createSubfolder={createSubfolder}
-            onToggleSubfolder={onToggleSubfolder}
-            requiredBytes={requiredBytes}
-          />
-        </DetailSection>
-      )}
-
-      {/* Download options */}
-      <div ref={optionsRef} className="dl-dossier-options-anchor">
-        <DetailSection title={t("downloadModal.options")}>
-          <OptionsSection
-            autoExtract={autoExtract}
-            onAutoExtract={onAutoExtract}
-            chooseFiles={chooseFiles}
-            onChooseFiles={onChooseFiles}
-            onSelectFiles={onSelectFiles}
-            isFetchingFiles={isFetchingFiles}
-            isDirect={isDirect}
-            useDebrid={useDebrid}
-            onUseDebrid={onUseDebrid}
-            debridAvailable={debridAvailable}
-            cacheStatus={cacheStatus}
-          />
-        </DetailSection>
-      </div>
 
       {/* Plugin-provided file list */}
       {fileList.length > 0 && (

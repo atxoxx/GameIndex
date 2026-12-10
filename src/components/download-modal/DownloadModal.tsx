@@ -36,6 +36,7 @@ import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
 import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { AlertTriangle, X } from "lucide-react";
 import { Button } from "../ui";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { type OwnershipResult } from "../../types/download";
@@ -129,6 +130,10 @@ export interface DownloadModalProps {
 
 const MAX_COMPARE = 3;
 
+/** Focusable elements the dialog Tab trap cycles through (DetailDrawer contract). */
+const DIALOG_FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /** Best-effort target filename for a direct-link download. */
 function directFileName(match: DisplayMatch, uri: string): string {
   let name = "download";
@@ -196,6 +201,16 @@ export default function DownloadModal({
     activeSource: string;
     isDone: boolean;
   } | null>(null);
+  // Backend search query — editable in the toolbar and re-runnable. Seeded
+  // with the game name; the filter box (`searchQuery` below) only narrows
+  // already-loaded results and stays separate.
+  const [backendQuery, setBackendQuery] = useState(gameName);
+  // Per-source search failures (backend error rows), surfaced in a strip
+  // instead of silently contributing no results.
+  const [failedSources, setFailedSources] = useState<
+    Array<{ sourceName: string; error: string }>
+  >([]);
+  const [failedDismissed, setFailedDismissed] = useState(false);
 
   // Filters — seeded from the previous session so the modal reopens
   // where the user left off.
@@ -341,6 +356,16 @@ export default function DownloadModal({
     },
     [filters, applyFilters],
   );
+
+  // Row click selection. On the compact (tabbed) layout, picking a row also
+  // reveals its inspector — otherwise save path/options stay hidden behind
+  // the Configure tab the user may never open.
+  const handleSelectResult = useCallback((id: string) => {
+    setSelectedId(id);
+    if (window.matchMedia("(max-width: 1000px)").matches) {
+      setCompactTab("details");
+    }
+  }, []);
 
   useEffect(() => {
     saveLastFilters(filters);
@@ -589,13 +614,11 @@ export default function DownloadModal({
         for (const match of group.matches) ids.push(match.id);
         continue;
       }
-      const representative =
-        group.matches.find((match) => match.id === selectedId) ??
-        group.matches[0];
+      const representative = group.matches[0];
       if (representative) ids.push(representative.id);
     }
     return ids;
-  }, [sourceGroups, expandedSourceGroups, selectedId]);
+  }, [sourceGroups, expandedSourceGroups]);
 
   const handleToggleSourceGroup = useCallback((id: string) => {
     setExpandedSourceGroups((previous) => {
@@ -744,6 +767,13 @@ export default function DownloadModal({
   libraryNamesRef.current = localLibraryNames;
   const steamAppIdRef = useRef(steamAppId);
   steamAppIdRef.current = steamAppId;
+  const backendQueryRef = useRef(gameName);
+  backendQueryRef.current = backendQuery;
+  /** Dialog root for the focus trap (see the mount effect below). */
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  /** Nested dialogs (confirm/compare) own focus while open; the trap yields. */
+  const nestedDialogOpenRef = useRef(false);
+  nestedDialogOpenRef.current = confirmCancelOpen || batchConfirmOpen || compareOpen;
   // Bumped for every search. Listeners from a superseded search are ignored so
   // a slow, older stream can never flip the step or blank the visible results
   // after a newer search has taken over.
@@ -757,7 +787,8 @@ export default function DownloadModal({
   tRef.current = t;
 
   // ── Step 1: ownership check + streaming source search in parallel ──
-  const runSearch = useCallback(async () => {
+  const runSearch = useCallback(async (customQuery?: string) => {
+    const query = (customQuery ?? backendQueryRef.current).trim() || gameName;
     const generation = ++searchGenerationRef.current;
     const isStale = () => generation !== searchGenerationRef.current;
 
@@ -769,7 +800,7 @@ export default function DownloadModal({
       void invoke("search_downloads_stream", {
         searchId: previousSearchId,
         cancel: true,
-        query: gameName,
+        query,
       }).catch(() => {});
     }
     const searchId = `modal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -782,6 +813,8 @@ export default function DownloadModal({
     setSelectedId(null);
     setBrowserTorrentId(null);
     setSearchProgress(null);
+    setFailedSources([]);
+    setFailedDismissed(false);
 
     // Several sources can hang; a terminal frame is promised, but this cap
     // guarantees the modal cannot sit on "0/N" forever if the backend wedges.
@@ -795,7 +828,7 @@ export default function DownloadModal({
       void invoke("search_downloads_stream", {
         searchId,
         cancel: true,
-        query: gameName,
+        query,
       }).catch(() => {});
       setError(tRef.current("downloadModal.searchTimeout"));
       setStep("error");
@@ -829,9 +862,33 @@ export default function DownloadModal({
       /** Turn backend rows into display rows. Shared by the streaming frames
        *  and the command's return value, which carry the same rows. */
       const publish = (rows: DownloadSearchResult[]) => {
+        // Per-source failures arrive as error rows, not results: collect
+        // them for the failed-sources strip and keep them out of the list.
+        const failures = rows.filter(
+          (r) => r.error || r.id?.startsWith("error:"),
+        );
+        if (failures.length > 0) {
+          setFailedSources((prev) => {
+            const seen = new Set(prev.map((f) => f.sourceName));
+            const next = [...prev];
+            for (const failure of failures) {
+              if (seen.has(failure.sourceName)) continue;
+              seen.add(failure.sourceName);
+              next.push({
+                sourceName: failure.sourceName,
+                error: failure.error ?? failure.description ?? "",
+              });
+            }
+            return next;
+          });
+        }
+        const visibleRows =
+          failures.length > 0
+            ? rows.filter((r) => !r.error && !r.id?.startsWith("error:"))
+            : rows;
         // Cross-provider dedupe: the same release listed by several
         // sources/plugins collapses into its best row (mirrors kept).
-        const merged = mergeDuplicateResults(rows);
+        const merged = mergeDuplicateResults(visibleRows);
         const sourceItems = merged.filter((r) => r.provider !== "plugin");
         const pluginItems = merged.filter((r) => r.provider === "plugin");
         const ordered = [
@@ -849,7 +906,7 @@ export default function DownloadModal({
       };
 
       const streamed = await searchDownloadsStream(
-        gameName,
+        query,
         appId,
         (progressEvt: SearchProgressEvent) => {
           if (isStale()) return;
@@ -902,6 +959,8 @@ export default function DownloadModal({
   }, [gameName, searchDownloadsStream]);
 
   useEffect(() => {
+    setBackendQuery(gameName);
+    backendQueryRef.current = gameName;
     runSearch();
     return () => {
       if (searchTimeoutRef.current !== null) {
@@ -914,7 +973,7 @@ export default function DownloadModal({
       void invoke("search_downloads_stream", {
         searchId: id,
         cancel: true,
-        query: gameName,
+        query: backendQueryRef.current,
       }).catch(() => {});
     };
   }, [runSearch, gameName]);
@@ -1641,6 +1700,8 @@ export default function DownloadModal({
             debridActive,
             match.referer ?? null,
             gamePoster ?? null,
+            null,
+            match.checksums ?? null,
           );
         } catch (directErr) {
           if (hosterNeedsBrowser(sourceUri)) {
@@ -1979,6 +2040,44 @@ export default function DownloadModal({
     return () => document.removeEventListener("keydown", onKey);
   }, [step, handleCloseAttempt, cancelFileListing]);
 
+  // Focus containment, mirroring DetailDrawer: move focus into the dialog on
+  // open, trap Tab inside it, lock body scroll, and restore focus to the
+  // opener on close. Nested dialogs (confirm/compare) keep their own traps
+  // while open, so the trap yields to them.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusTimer = window.setTimeout(() => dialog.focus({ preventScroll: true }), 40);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || nestedDialogOpenRef.current) return;
+      const nodes = Array.from(
+        dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE),
+      ).filter((node) => node.offsetParent !== null || node === document.activeElement);
+      if (nodes.length === 0) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus({ preventScroll: true });
+    };
+  }, []);
+
   useEffect(() => {
     if (step !== "results" && step !== "starting") return;
     if (visibleResultIds.length === 0) return;
@@ -1993,9 +2092,12 @@ export default function DownloadModal({
         }
         return;
       }
-      // Native controls (the version/mirror pickers) own their arrow keys.
+      // Native controls (version/mirror pickers, footer and inspector
+      // buttons) own their arrow keys; only arrows aimed at the results
+      // list — or nowhere in particular — move the row selection.
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, select, textarea")) return;
+      const inResults = target?.closest(".dl-results-scrollable-list");
+      if (!inResults && target?.closest("input, select, textarea, button, a")) return;
       e.preventDefault();
       setSelectedId((prevId) => {
         const baseIdx = visibleResultIds.findIndex((id) => id === prevId);
@@ -2013,6 +2115,7 @@ export default function DownloadModal({
           ? Array.from(cards).find((card) => card.dataset.dlMatchId === nextId)
           : undefined;
         el?.scrollIntoView({ block: "nearest" });
+        el?.focus({ preventScroll: true });
         return nextId;
       });
     };
@@ -2191,6 +2294,8 @@ export default function DownloadModal({
             debridActive,
             match.referer ?? null,
             gamePoster ?? null,
+            null,
+            match.checksums ?? null,
           );
         } else if (isMagnet && debridActive) {
           await addDebridDownload(
@@ -2259,6 +2364,8 @@ export default function DownloadModal({
         }}
       >
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           className="modal dl-modal dlm"
           onMouseDown={(e) => e.stopPropagation()}
           role="dialog"
@@ -2294,6 +2401,37 @@ export default function DownloadModal({
             )}
 
             {showResultsUI && <ConfidenceWarning matches={matches} gameName={gameName} />}
+
+            {showResultsUI && failedSources.length > 0 && !failedDismissed && (
+              <div className="dl-failed-strip" role="alert">
+                <AlertTriangle size={15} aria-hidden />
+                <div className="dl-failed-strip-body">
+                  <span className="dl-failed-strip-title">
+                    {t("downloadModal.failedSourcesTitle", {
+                      count: failedSources.length,
+                      plural: failedSources.length !== 1 ? "sources" : "source",
+                    })}
+                    {" — "}
+                    {failedSources.map((failure) => failure.sourceName).join(", ")}
+                  </span>
+                  <span className="dl-failed-strip-hint">
+                    {t("downloadModal.failedSourcesHint")}
+                  </span>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => runSearch()}>
+                  {t("downloadModal.tryAgain")}
+                </Button>
+                <button
+                  type="button"
+                  className="dl-failed-strip-dismiss"
+                  onClick={() => setFailedDismissed(true)}
+                  aria-label={t("common.close")}
+                  title={t("common.close")}
+                >
+                  <X size={14} aria-hidden />
+                </button>
+              </div>
+            )}
 
             {step === "checking" && <CheckingState searchProgress={searchProgress} />}
 
@@ -2372,12 +2510,17 @@ export default function DownloadModal({
                         onToggleBatchMode={handleToggleBatchMode}
                         selectedCount={batchSelected.size}
                         cacheAvailable={cacheFilterAvailable}
+                        backendQuery={backendQuery}
+                        onBackendQueryChange={setBackendQuery}
+                        onBackendQuerySubmit={() => runSearch(backendQuery)}
                       />
                     )}
                     <ResultsPane
                       matches={sortedMatches}
                       selectedId={selectedId}
-                      onSelect={setSelectedId}
+                      onSelect={handleSelectResult}
+                      sortBy={filters.sortBy}
+                      onSortChange={(sortBy) => handleFiltersChange({ sortBy })}
                       isDownloaded={isDownloaded}
                       installedVersion={installedVersion}
                       highlightQuery={parsedQuery}
