@@ -77,7 +77,21 @@ export function loadSteamSession(): SteamSession | null {
   }
 }
 
-export function saveSteamSession(session: SteamSession): void {
+export interface SteamSessionSaveInput {
+  steamId: string;
+  /** Empty/missing keeps the existing stored key (renderer never re-reads it). */
+  apiKey?: string;
+  displayName?: string;
+}
+
+export function saveSteamSession(input: SteamSessionSaveInput): void {
+  const provided = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
+  const apiKey = provided || loadSteamSession()?.apiKey || "";
+  const session: SteamSession = {
+    steamId: input.steamId,
+    apiKey,
+    ...(input.displayName ? { displayName: input.displayName } : {}),
+  };
   const json = JSON.stringify(session);
   const canEncrypt = safeStorage.isEncryptionAvailable();
   const document: StoredSession = {
@@ -100,7 +114,7 @@ export async function connectSteam(
   apiKey: string,
   steamId: string,
 ): Promise<SteamSession> {
-  const key = apiKey.trim();
+  const key = apiKey.trim() || loadSteamSession()?.apiKey?.trim() || "";
   const id = steamId.trim();
   if (!/^\d{17}$/.test(id)) {
     throw new Error(

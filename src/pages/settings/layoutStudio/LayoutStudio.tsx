@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CircleHelp,
   Crosshair,
@@ -58,13 +58,18 @@ import {
   sortByOrder,
 } from "../interfaceItems";
 import { playActionSound } from "../../../utils/soundEffects";
+import { ConfirmModal } from "../../../components/ui";
 import { StudioPresetsBar } from "./StudioPresetsBar";
 import { StudioRail } from "./StudioRail";
 import { StudioInspector } from "./StudioInspector";
 import { StudioGuide } from "./StudioGuide";
 import { STUDIO_DETAIL_TAB_ICON, STUDIO_HERO_ELEMENT_ICON } from "./studioIcons";
 import { WIDGET_ICON } from "./widgetIcons";
-import { StudioPreview } from "./StudioPreview";
+// The preview (with its per-page mock modules) is the heaviest part of the
+// studio; load it as its own chunk so opening Layout Studio stays cheap.
+const StudioPreview = lazy(() =>
+  import("./StudioPreview").then((m) => ({ default: m.StudioPreview })),
+);
 import { getDefaultLayoutSnapshot, isItemModifiedFromDefault } from "./layoutPresets";
 import { countLayoutChanges } from "./layoutDiff";
 import { useLayoutHistory } from "./useLayoutHistory";
@@ -747,6 +752,8 @@ export default function LayoutStudio() {
     showToast(t("settings.studio.undoToast"), "info");
   }, [history, playSound, showToast, t]);
 
+  const [pendingReset, setPendingReset] = useState<"page" | "all" | null>(null);
+
   // ── Resets ────────────────────────────────────────────────────────────────
   const resetPage = useCallback(
     (page: InterfacePageKey) => {
@@ -933,7 +940,7 @@ export default function LayoutStudio() {
           <button
             type="button"
             className="studio-reset"
-            onClick={resetEverything}
+            onClick={() => setPendingReset("all")}
             title={t("settings.interface.studioResetAll")}
           >
             <RotateCcw size={13} aria-hidden="true" />
@@ -941,6 +948,28 @@ export default function LayoutStudio() {
           </button>
         </div>
       </div>
+
+      <ConfirmModal
+        open={pendingReset !== null}
+        title={t(
+          pendingReset === "page"
+            ? "settings.studio.resetPageConfirmTitle"
+            : "settings.studio.resetAllConfirmTitle",
+        )}
+        message={t(
+          pendingReset === "page"
+            ? "settings.studio.resetPageConfirmMessage"
+            : "settings.studio.resetAllConfirmMessage",
+        )}
+        confirmLabel={t("settings.interface.studioResetAll")}
+        onConfirm={() => {
+          const kind = pendingReset;
+          setPendingReset(null);
+          if (kind === "page") resetPage(activePage);
+          else if (kind === "all") resetEverything();
+        }}
+        onCancel={() => setPendingReset(null)}
+      />
 
       {/* Presets, save, export & import */}
       <StudioPresetsBar
@@ -1029,7 +1058,7 @@ export default function LayoutStudio() {
                 <button
                   type="button"
                   className="studio-reset"
-                  onClick={() => resetPage(activePage)}
+                  onClick={() => setPendingReset("page")}
                   title={t("settings.interface.studioResetPage")}
                 >
                   <RotateCcw size={13} aria-hidden="true" />
@@ -1039,6 +1068,11 @@ export default function LayoutStudio() {
             </div>
           </div>
 
+          <Suspense
+            fallback={
+              <div className="studio-detail-scroll" aria-busy="true" role="status" />
+            }
+          >
           <StudioPreview
             viewport={viewport}
             inspectMode={inspectMode}
@@ -1093,6 +1127,7 @@ export default function LayoutStudio() {
             onToggleSmartShelves={handleToggleSmartShelves}
             simpleUi={isSimpleUi}
           />
+          </Suspense>
 
           <p className="studio-pane__hint">
             {t("settings.studio.previewToolbarHint")} {t("settings.interface.studioPreviewHint")}

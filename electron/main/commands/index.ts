@@ -157,7 +157,11 @@ const surfaceCommands: Record<string, CommandHandler> = {
   get_adaptive_palette: () => getAllAppSettings().adaptive_palette ?? null,
   get_language: () => String(getAllAppSettings().language ?? "en"),
   set_theme: (args) => {
-    getSurfaces().applyTheme(String(args.theme ?? "dark"));
+    const theme = args.theme;
+    if (typeof theme !== "string" || !theme.trim() || theme.trim().length > 64) {
+      throw new Error("set_theme expects a non-empty `theme` string (max 64 chars)");
+    }
+    getSurfaces().applyTheme(theme.trim());
     return null;
   },
   set_accent_color: (args) => {
@@ -165,11 +169,19 @@ const surfaceCommands: Record<string, CommandHandler> = {
     return null;
   },
   set_adaptive_palette: (args) => {
-    setAppSetting("adaptive_palette", args.palette ?? null);
+    const palette = args.palette;
+    if (!palette || typeof palette !== "object" || Array.isArray(palette)) {
+      throw new Error("set_adaptive_palette expects a `palette` object");
+    }
+    setAppSetting("adaptive_palette", palette);
     return null;
   },
   set_language: (args) => {
-    setAppSetting("language", String(args.language ?? "en"));
+    const language = args.language;
+    if (typeof language !== "string" || !language.trim() || language.trim().length > 64) {
+      throw new Error("set_language expects a non-empty `language` string (max 64 chars)");
+    }
+    setAppSetting("language", language.trim());
     return null;
   },
   set_startup_splash_enabled: (args) => {

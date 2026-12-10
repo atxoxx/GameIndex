@@ -114,13 +114,12 @@ export function RunnersSubtab() {
 
         {/* Inner View Switcher */}
         <div className="runner-view-tabs">
-          <div className="runner-view-pills" role="tablist">
+          <div className="runner-view-pills" role="group">
             <button
               type="button"
               className={`runner-view-pill-btn ${runnerViewMode === "installed" ? "active" : ""}`}
               onClick={() => setRunnerViewMode("installed")}
-              role="tab"
-              aria-selected={runnerViewMode === "installed"}
+              aria-pressed={runnerViewMode === "installed"}
             >
               <Layers size={14} />
               <span>{t("compatibility.tabInstalledRunners")}</span>
@@ -130,8 +129,7 @@ export function RunnersSubtab() {
               type="button"
               className={`runner-view-pill-btn ${runnerViewMode === "download" ? "active" : ""}`}
               onClick={() => setRunnerViewMode("download")}
-              role="tab"
-              aria-selected={runnerViewMode === "download"}
+              aria-pressed={runnerViewMode === "download"}
             >
               <Download size={14} />
               <span>{t("compatibility.tabDownloadRunners")}</span>
@@ -140,8 +138,7 @@ export function RunnersSubtab() {
               type="button"
               className={`runner-view-pill-btn ${runnerViewMode === "settings" ? "active" : ""}`}
               onClick={() => setRunnerViewMode("settings")}
-              role="tab"
-              aria-selected={runnerViewMode === "settings"}
+              aria-pressed={runnerViewMode === "settings"}
             >
               <Sliders size={14} />
               <span>{t("compatibility.tabPrefixSettings")}</span>

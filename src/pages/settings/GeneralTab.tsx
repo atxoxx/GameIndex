@@ -14,7 +14,7 @@ import { FlagIcon, Button, ChangelogModal } from "../../components/ui";
 import SettingsSection from "./SettingsSection";
 import SettingsRow from "./SettingsRow";
 import SettingsSwitch from "./SettingsSwitch";
-import { CompatibilityIcon, GamepadIcon, GlobeIcon, RefreshIcon, RocketIcon } from "./settingsIcons";
+import { CompatibilityIcon, GamepadIcon, GlobeIcon, RefreshIcon } from "./settingsIcons";
 
 /**
  * GeneralTab — app-wide preferences. Hosts the display
@@ -46,9 +46,6 @@ export default function GeneralTab() {
     isLinuxHost,
     linuxSupportLevel,
     setLinuxSupportLevel,
-    autoStartEnabled,
-    setAutoStartEnabled,
-    ready,
   } = useSettings();
 
   // Custom-language-picker state. The native <select> was replaced with
@@ -302,41 +299,6 @@ export default function GeneralTab() {
       </SettingsSection>
 
       <SettingsSection
-        id="general-startup"
-        icon={<RocketIcon />}
-        title={t("settings.launcher.groupStartup")}
-        desc={t("settingsPage.bootBehaviour")}
-      >
-        <SettingsRow
-          id="setting-autostart"
-          title={t("settings.launcher.autostartTitle")}
-          desc={t("settings.launcher.autostartDesc")}
-          disabledHint={ready ? undefined : t("common.loading")}
-          control={
-            <SettingsSwitch
-              label={t("settings.launcher.autostartTitle")}
-              checked={autoStartEnabled}
-              disabled={!ready}
-              onChange={(v) => {
-                showToast(
-                  v
-                    ? t("settings.launcher.enablingAutoLaunch")
-                    : t("settings.launcher.disablingAutoLaunch"),
-                  "info",
-                );
-                setAutoStartEnabled(v).catch((err) => {
-                  showToast(
-                    t("settings.launcher.autostartFailed", { error: String(err) }),
-                    "error",
-                  );
-                });
-              }}
-            />
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection
         id="general-setup"
         icon={<Sparkles />}
         title={t("settingsPage.setupTitle")}
@@ -440,10 +402,19 @@ export default function GeneralTab() {
             max={0.5}
             step={0.01}
             value={gamepadLeftDeadzone ?? 0.2}
+            disabled={leftDeadzoneAuto}
             onChange={(e) => setGamepadLeftDeadzone(Number(e.target.value))}
             aria-label={t("settings.gamepad.leftDeadzone")}
           />
-          {!leftDeadzoneAuto && (
+          {leftDeadzoneAuto ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setGamepadLeftDeadzone(0.2)}
+            >
+              {t("settings.gamepad.setManual")}
+            </Button>
+          ) : (
             <Button
               variant="ghost"
               size="sm"
@@ -468,10 +439,19 @@ export default function GeneralTab() {
             max={0.5}
             step={0.01}
             value={gamepadRightDeadzone ?? 0.2}
+            disabled={rightDeadzoneAuto}
             onChange={(e) => setGamepadRightDeadzone(Number(e.target.value))}
             aria-label={t("settings.gamepad.rightDeadzone")}
           />
-          {!rightDeadzoneAuto && (
+          {rightDeadzoneAuto ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setGamepadRightDeadzone(0.2)}
+            >
+              {t("settings.gamepad.setManual")}
+            </Button>
+          ) : (
             <Button
               variant="ghost"
               size="sm"
@@ -567,10 +547,11 @@ export default function GeneralTab() {
               >
                 {/* Choice 1: Show Proton / Steam Deck verified */}
                 <div
+                  id="linux-level-deck"
                   className={`hw-card${linuxSupportLevel === "deck_verified" ? " active" : ""}`}
                   role="radio"
                   aria-checked={linuxSupportLevel === "deck_verified"}
-                  tabIndex={0}
+                  tabIndex={linuxSupportLevel === "deck_verified" ? 0 : -1}
                   onClick={() => {
                     setLinuxSupportLevel("deck_verified");
                     showToast(
@@ -584,6 +565,10 @@ export default function GeneralTab() {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setLinuxSupportLevel("deck_verified");
+                    } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setLinuxSupportLevel("full");
+                      document.getElementById("linux-level-full")?.focus();
                     }
                   }}
                 >
@@ -605,10 +590,11 @@ export default function GeneralTab() {
 
                 {/* Choice 2: Full Linux-related UI */}
                 <div
+                  id="linux-level-full"
                   className={`hw-card${linuxSupportLevel === "full" ? " active" : ""}`}
                   role="radio"
                   aria-checked={linuxSupportLevel === "full"}
-                  tabIndex={0}
+                  tabIndex={linuxSupportLevel === "full" ? 0 : -1}
                   onClick={() => {
                     setLinuxSupportLevel("full");
                     showToast(
@@ -622,6 +608,10 @@ export default function GeneralTab() {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setLinuxSupportLevel("full");
+                    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setLinuxSupportLevel("deck_verified");
+                      document.getElementById("linux-level-deck")?.focus();
                     }
                   }}
                 >

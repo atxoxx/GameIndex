@@ -1,13 +1,15 @@
+import { lazy, Suspense } from "react";
 import { Gamepad2, Info } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useHandheldMode } from "../../hooks/useHandheldMode";
 import type { HandheldPref } from "../../utils/handheld";
 import { useSettingsUi } from "./SettingsUiContext";
-import LayoutStudio from "./layoutStudio/LayoutStudio";
+const LayoutStudio = lazy(() => import("./layoutStudio/LayoutStudio"));
 import InterfaceDefaults from "./InterfaceDefaults";
 import SettingsSection from "./SettingsSection";
 import SettingsToggleCard from "./SettingsToggleCard";
+import { Button } from "../../components/ui";
 import "./InterfaceTab.css";
 
 const HANDHELD_MODE_OPTIONS: { value: HandheldPref; labelKey: string }[] = [
@@ -37,7 +39,7 @@ export default function InterfaceTab() {
   const { isSimpleUi, handheldPerformanceEnabled, setHandheldPerformanceEnabled } =
     useSettings();
   const { pref, setPref, detected } = useHandheldMode();
-  const { showAdvanced } = useSettingsUi();
+  const { showAdvanced, setShowAdvanced } = useSettingsUi();
 
   return (
     <>
@@ -52,11 +54,16 @@ export default function InterfaceTab() {
         )}
 
         {showAdvanced ? (
-          <LayoutStudio />
+          <Suspense fallback={<p className="interface-tab-note-hint">{t("common.loading")}</p>}>
+            <LayoutStudio />
+          </Suspense>
         ) : (
-          <p className="interface-tab-note-hint">
-            {t("settings.interface.studioHiddenHint")}
-          </p>
+          <div className="interface-tab-note-hint">
+            <span>{t("settings.interface.studioHiddenHint")}</span>{" "}
+            <Button variant="secondary" size="sm" onClick={() => setShowAdvanced(true)}>
+              {t("settings.interface.studioHiddenAction")}
+            </Button>
+          </div>
         )}
       </div>
 

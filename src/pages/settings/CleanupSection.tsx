@@ -169,14 +169,17 @@ export default function CleanupSection() {
       if (next.has(category)) {
         // Keep at least one bucket selected so the confirm button is never a
         // silent no-op.
-        if (next.size <= 1) return previous;
+        if (next.size <= 1) {
+          showToast(t("settings.diagnostics.cleanup.lastCategory"), "warning");
+          return previous;
+        }
         next.delete(category);
       } else {
         next.add(category);
       }
       return next;
     });
-  }, []);
+  }, [showToast, t]);
 
   const runSelected = useCallback(async () => {
     if (selected.size === 0) return;

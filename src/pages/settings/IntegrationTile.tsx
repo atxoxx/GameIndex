@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { Button } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -72,6 +72,21 @@ export default function IntegrationTile({
   collapseLabel,
 }: IntegrationTileProps) {
   const { t } = useLanguage();
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const tileRef = useRef<HTMLDivElement>(null);
+  const prevOpenRef = useRef(open);
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (wasOpen && !open) {
+      const active = document.activeElement;
+      const focusWasInside =
+        !active ||
+        active === document.body ||
+        (tileRef.current?.contains(active) ?? false);
+      if (focusWasInside) headerRef.current?.focus();
+    }
+  }, [open]);
 
   const progressLabel = progress
     ? progress.total > 0
@@ -89,11 +104,13 @@ export default function IntegrationTile({
 
   return (
     <div
+      ref={tileRef}
       className={`integration-tile ${brand}${open ? "" : " is-collapsed"}`}
       id={id}
       data-connected={connected || undefined}
     >
       <button
+        ref={headerRef}
         type="button"
         className="integration-tile-toggle"
         onClick={onToggle}

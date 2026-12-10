@@ -146,9 +146,24 @@ export default function BackupProgressModal({
         }
         unlisten = un;
 
+        const snapshotValues: Record<string, string> = {};
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith("gamelib.")) {
+              snapshotValues[key] = localStorage.getItem(key) ?? "";
+            }
+          }
+        } catch {
+          /* storage unavailable */
+        }
         const outcome = await invoke<BackupOutcome>("backup_create", {
           targetPath,
           domains: activeDomains,
+          settingsSnapshot: {
+            snapshotAt: new Date().toISOString(),
+            values: snapshotValues,
+          },
         });
 
         if (cancelled) return;

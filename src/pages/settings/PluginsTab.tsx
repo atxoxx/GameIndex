@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
-import { Button } from "../../components/ui";
+import { Button, ConfirmModal } from "../../components/ui";
 import SettingsSection from "./SettingsSection";
 import PluginsBulkImportModal, {
   type BulkSkippedFile,
@@ -52,6 +52,8 @@ export default function PluginsTab() {
 
   // Per-row busy states so toggles/remove don't double-fire.
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<PluginInfo | null>(null);
+  const [pendingBulkToggle, setPendingBulkToggle] = useState<boolean | null>(null);
   // Busy state for the bulk enable/disable-all header controls.
   const [bulkBusy, setBulkBusy] = useState(false);
 
@@ -492,7 +494,7 @@ export default function PluginsTab() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => void handleBulkToggle(true)}
+                onClick={() => setPendingBulkToggle(true)}
                 disabled={bulkBusy || plugins.every((p) => p.enabled)}
               >
                 {t("settings.plugins.enableAll")}
@@ -500,7 +502,7 @@ export default function PluginsTab() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => void handleBulkToggle(false)}
+                onClick={() => setPendingBulkToggle(false)}
                 disabled={bulkBusy || plugins.every((p) => !p.enabled)}
               >
                 {t("settings.plugins.disableAll")}
@@ -572,6 +574,7 @@ export default function PluginsTab() {
                       <span className="settings-plugins-toggle-switch">
                         <input
                           type="checkbox"
+                          aria-label={t("settings.plugins.toggleAria", { name: plugin.name })}
                           checked={plugin.enabled}
                           disabled={busyId === plugin.id}
                           onChange={() => void handleToggle(plugin)}
@@ -593,7 +596,7 @@ export default function PluginsTab() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => void handleRemove(plugin)}
+                      onClick={() => setPendingRemove(plugin)}
                       disabled={busyId === plugin.id}
                       leftIcon={
                         <svg
@@ -620,6 +623,41 @@ export default function PluginsTab() {
           </div>
         )}
       </SettingsSection>
+
+      <ConfirmModal
+        open={pendingRemove !== null}
+        title={t("settings.plugins.removeConfirmTitle", { name: pendingRemove?.name ?? "" })}
+        message={t("settings.plugins.removeConfirmMessage")}
+        confirmLabel={t("settings.plugins.remove")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          const target = pendingRemove;
+          setPendingRemove(null);
+          if (target) void handleRemove(target);
+        }}
+        onCancel={() => setPendingRemove(null)}
+      />
+
+      <ConfirmModal
+        open={pendingBulkToggle !== null}
+        title={t(
+          pendingBulkToggle
+            ? "settings.plugins.enableAllConfirmTitle"
+            : "settings.plugins.disableAllConfirmTitle",
+        )}
+        message={t("settings.plugins.bulkConfirmMessage")}
+        confirmLabel={
+          pendingBulkToggle
+            ? t("settings.plugins.enableAll")
+            : t("settings.plugins.disableAll")
+        }
+        onConfirm={() => {
+          const enabled = pendingBulkToggle;
+          setPendingBulkToggle(null);
+          if (enabled !== null) void handleBulkToggle(enabled);
+        }}
+        onCancel={() => setPendingBulkToggle(null)}
+      />
 
       {/* ── Bulk import review modal ──────────────────────────────────── */}
       <PluginsBulkImportModal
@@ -658,6 +696,17 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [showDiscardConfig, setShowDiscardConfig] = useState(false);
+
+  const hasDirtyConfig = Object.values(drafts).some((value) => value.trim().length > 0);
+  useEffect(() => {
+    if (!hasDirtyConfig) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasDirtyConfig]);
 
   // Test-search state.
   const [query, setQuery] = useState("");
@@ -682,6 +731,10 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
 
   const toggleConfig = () => {
     const next = !configOpen;
+    if (!next && hasDirtyConfig) {
+      setShowDiscardConfig(true);
+      return;
+    }
     setConfigOpen(next);
     if (next && status === null) void loadStatus();
   };
@@ -835,6 +888,7 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
                     )}
                     <div className="settings-plugins-config-input-row">
                       <input
+                        aria-label={field.label || field.key}
                         type={field.secret && !isRevealed ? "password" : "text"}
                         className="settings-plugins-config-input"
                         value={drafts[field.key] ?? ""}
@@ -895,6 +949,7 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
         <div className="settings-plugins-test">
           <div className="settings-plugins-test-row">
             <input
+              aria-label={t("settings.plugins.testAria")}
               type="text"
               className="settings-plugins-test-input"
               value={query}
@@ -962,6 +1017,19 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
           )}
         </div>
       )}
+
+      <ConfirmModal
+        open={showDiscardConfig}
+        title={t("settings.plugins.discardConfigTitle")}
+        message={t("settings.plugins.discardConfigMessage")}
+        confirmLabel={t("settings.plugins.configClear")}
+        onConfirm={() => {
+          setDrafts({});
+          setShowDiscardConfig(false);
+          setConfigOpen(false);
+        }}
+        onCancel={() => setShowDiscardConfig(false)}
+      />
     </div>
   );
 }

@@ -504,6 +504,7 @@ export default function AppearanceTab() {
                     <button
                       type="button"
                       className="theme-card-action"
+                      onKeyDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleExportTheme(theme);
@@ -516,6 +517,7 @@ export default function AppearanceTab() {
                     <button
                       type="button"
                       className="theme-card-action"
+                      onKeyDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         openEditor(theme);
@@ -528,6 +530,7 @@ export default function AppearanceTab() {
                     <button
                       type="button"
                       className="theme-card-action theme-card-action--danger"
+                      onKeyDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         setPendingDelete(theme);
@@ -655,6 +658,9 @@ export default function AppearanceTab() {
               custom pick, or the active game's palette under auto mode. */}
           <AccentPreview accentColor={accentColor} autoGameAccent={autoGameAccent} />
         </SettingsRow>
+        <p className="settings-helper-text">
+          {t("settings.appearance.uiScaleCrossRef")}
+        </p>
       </SettingsSection>
 
       <SettingsSection

@@ -112,6 +112,45 @@ export default function DiscordTab() {
         />
       </SettingsSection>
 
+      <div className="settings-card" aria-label={t("settings.discord.previewTitle")}>
+        <p className="settings-helper-text">
+          <strong>{t("settings.discord.previewTitle")}</strong> —{" "}
+          {t("settings.discord.previewNote")}
+        </p>
+        <div
+          style={{
+            border: "1px solid var(--color-border)",
+            borderRadius: "var(--radius-md)",
+            padding: "var(--space-md)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-2xs)",
+          }}
+        >
+          <strong>
+            {discordRichPresence
+              ? t("settings.discord.previewPlaying")
+              : t("settings.discord.title")}
+          </strong>
+          {discordShowArt && <span>{t("settings.discord.showArtTitle")}</span>}
+          {discordShowPlaytime && (
+            <span>{t("settings.discord.showPlaytimeTitle")}</span>
+          )}
+          {discordShowWebsiteButton && (
+            <span>{t("settings.discord.showButtonTitle")}</span>
+          )}
+          {discordShowStoreButton && (
+            <span>{t("settings.discord.showStoreButtonTitle")}</span>
+          )}
+          {discordShowBrowsing && (
+            <span>{t("settings.discord.showBrowsingTitle")}</span>
+          )}
+          {discordShowDownloads && (
+            <span>{t("settings.discord.showDownloadsTitle")}</span>
+          )}
+        </div>
+      </div>
+
       <SettingsSection
         id="discord-playing"
         icon={<GamepadIcon />}

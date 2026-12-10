@@ -1,9 +1,12 @@
 /**
  * Nexus Mods API client (v1 REST).
  *
- * The user's personal API key is stored in `<userData>/nexus.json` through the
- * shared JSON store. It is only ever sent in the `apikey` header — never
- * logged, echoed or included in error messages.
+ * The user's personal API key lives in the `kv` domain through
+ * `lib/secureDocument.ts` (safeStorage-encrypted when the OS keyring is
+ * available, plaintext payload only as that helper's documented fallback).
+ * The legacy plaintext document (`mods` domain, `nexus`) is upgraded in
+ * place on first read and then cleared. The key is only ever sent in the
+ * `apikey` header — never logged, echoed or included in error messages.
  *
  * Endpoints used:
  *  - `GET /v1/users/validate.json` — key check + account info.
@@ -14,6 +17,7 @@
  *  - `GET /v1/games/{domain}/mods/{latest_added|latest_updated|trending}.json` — browse feeds.
  */
 import { createSqliteStore } from "../../state/sqliteStore";
+import { deleteSecret, readSecret, writeSecret } from "../../lib/secureDocument";
 import { httpJson } from "../../lib/http";
 import type { NexusStatus, RemoteModFile, RemoteModSearch, RemoteModSummary } from "./types";
 
@@ -23,6 +27,7 @@ interface NexusKeyDocument {
   apiKey: string;
 }
 
+/** Legacy plaintext store, kept only to migrate existing keys forward. */
 export const nexusKeyStore = createSqliteStore<NexusKeyDocument>({
   domain: "mods",
   document: "nexus",
@@ -30,10 +35,32 @@ export const nexusKeyStore = createSqliteStore<NexusKeyDocument>({
   normalize: (value) => ({ apiKey: typeof value.apiKey === "string" ? value.apiKey : "" }),
 });
 
+const NEXUS_SECRET_NAME = "nexus-api-key";
+
+function readSecureApiKey(): string | null {
+  try {
+    const stored = readSecret<NexusKeyDocument>(NEXUS_SECRET_NAME);
+    const key = typeof stored?.apiKey === "string" ? stored.apiKey.trim() : "";
+    return key ? key : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getApiKey(): string | null {
   try {
-    const key = nexusKeyStore.read().apiKey.trim();
-    return key ? key : null;
+    const secure = readSecureApiKey();
+    if (secure) return secure;
+    const legacy = nexusKeyStore.read().apiKey.trim();
+    if (!legacy) return null;
+    // Upgrade legacy plaintext on read, then clear the old copy.
+    try {
+      writeSecret(NEXUS_SECRET_NAME, { apiKey: legacy });
+      nexusKeyStore.write({ apiKey: "" });
+    } catch {
+      /* the plaintext key still works for this process */
+    }
+    return legacy;
   } catch {
     return null;
   }
@@ -41,7 +68,13 @@ export function getApiKey(): string | null {
 
 export function setApiKey(key: string): void {
   const trimmed = key.trim();
-  nexusKeyStore.write({ apiKey: trimmed });
+  if (trimmed) writeSecret(NEXUS_SECRET_NAME, { apiKey: trimmed });
+  else deleteSecret(NEXUS_SECRET_NAME);
+  try {
+    if (nexusKeyStore.read().apiKey) nexusKeyStore.write({ apiKey: "" });
+  } catch {
+    /* legacy cleanup is best-effort */
+  }
   clearPremiumCache();
 }
 

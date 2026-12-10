@@ -2518,7 +2518,8 @@ export class DownloadManager {
     const prov = provider.trim();
     const key = apikey.trim();
     this.defaultDebridProvider = prov === "" || prov === "none" ? "" : prov;
-    this.defaultDebridKey = key === "" ? null : key;
+    // An empty key means "keep the stored one" — the renderer never reads it back.
+    this.defaultDebridKey = key === "" ? (this.defaultDebridKey ?? readDebridKey()) : key;
     this.state = updateState((state) => ({
       ...state,
       debridProvider: this.defaultDebridProvider || "none",
@@ -2544,8 +2545,14 @@ export class DownloadManager {
   }
 
   setDebridKey(apikey: string | null): void {
-    writeDebridKey(apikey);
-    this.defaultDebridKey = apikey?.trim() || null;
+    const trimmed = apikey?.trim() ?? "";
+    // Empty means keep the existing stored key (never echo it to the renderer).
+    if (!trimmed) {
+      this.defaultDebridKey = this.defaultDebridKey ?? readDebridKey();
+      return;
+    }
+    writeDebridKey(trimmed);
+    this.defaultDebridKey = trimmed;
   }
 
   getDebridKey(): string | null {

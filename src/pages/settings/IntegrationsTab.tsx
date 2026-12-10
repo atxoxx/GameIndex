@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import "../../styles/settings-tabs-b.css";
 import { useSettings, type SyncIntervalMinutes } from "../../context/SettingsContext";
@@ -86,7 +86,25 @@ function latestSyncSeconds(
     if (!value || !Number.isFinite(value)) return 0;
     return value > 1_000_000_000_000 ? Math.floor(value / 1000) : value;
   };
-  return Math.max(toSeconds(authLastSync), toSeconds(status?.lastSync));
+  const authSec = toSeconds(authLastSync);
+  const statusSec = toSeconds(status?.lastSync);
+  if (authSec > 0 && statusSec > 0 && authSec !== statusSec) {
+    return Math.min(authSec, statusSec);
+  }
+  return Math.max(authSec, statusSec);
+}
+
+function syncTimesDisagree(
+  authLastSync: number | undefined,
+  status: StoredStoreSyncStatus | null,
+): boolean {
+  const toSeconds = (value: number | undefined) => {
+    if (!value || !Number.isFinite(value)) return 0;
+    return value > 1_000_000_000_000 ? Math.floor(value / 1000) : value;
+  };
+  const authSec = toSeconds(authLastSync);
+  const statusSec = toSeconds(status?.lastSync);
+  return authSec > 0 && statusSec > 0 && authSec !== statusSec;
 }
 
 export default function IntegrationsTab({
@@ -120,6 +138,28 @@ export default function IntegrationsTab({
     saving: false,
   });
 
+  // Dirty tracking vs the loaded RetroAchievements values: warn on
+  // unload/close while username, enabled, console mappings, or a freshly
+  // typed API key differ from what was loaded (and not yet saved).
+  const retroLoadedRef = useRef<string | null>(null);
+  const retroDirty =
+    retro.apiKey.trim().length > 0 ||
+    (retroLoadedRef.current !== null &&
+      retroLoadedRef.current !==
+        JSON.stringify({
+          username: retro.username,
+          enabled: retro.enabled,
+          consoleMap: retro.consoleMap,
+        }));
+  useEffect(() => {
+    if (!retroDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [retroDirty]);
+
   useEffect(() => {
     // The wizard only embeds the account categories — skip the backend
     // round-trip for RetroAchievements settings it will never render.
@@ -132,6 +172,11 @@ export default function IntegrationsTab({
           getRetroConsoles(),
         ]);
         if (cancelled) return;
+        retroLoadedRef.current = JSON.stringify({
+          username: settings.username ?? "",
+          enabled: settings.enabled,
+          consoleMap: settings.consoleMap ?? [],
+        });
         setRetro({
           username: settings.username ?? "",
           apiKey: "",
@@ -173,6 +218,11 @@ export default function IntegrationsTab({
       await saveRetroSettings(partial);
       // Re-read so the "saved" indicator reflects the keychain state.
       const settings = await getRetroSettings();
+      retroLoadedRef.current = JSON.stringify({
+        username: settings.username ?? "",
+        enabled: settings.enabled,
+        consoleMap: settings.consoleMap ?? [],
+      });
       setRetro((prev) => ({
         ...prev,
         hasApiKey: settings.hasApiKey,
@@ -223,8 +273,39 @@ export default function IntegrationsTab({
     }
   }, [scrollTarget]);
 
-  const toggleCategory = (id: string) =>
+  const toggleCategory = (id: string) => {
+    // Closing the RetroAchievements category with unsaved edits asks first;
+    // confirming discards the drafts back to the loaded values.
+    if (id === "achievements" && openCats[id] && retroDirty) {
+      confirm.confirm({
+        title: t("settings.retro.unsavedTitle"),
+        message: t("settings.retro.unsavedMessage"),
+        onConfirm: () => {
+          if (retroLoadedRef.current) {
+            try {
+              const loaded = JSON.parse(retroLoadedRef.current) as {
+                username: string;
+                enabled: boolean;
+                consoleMap: { platform: string; consoleId: number }[];
+              };
+              setRetro((prev) => ({
+                ...prev,
+                username: loaded.username,
+                enabled: loaded.enabled,
+                consoleMap: loaded.consoleMap,
+                apiKey: "",
+              }));
+            } catch {
+              /* malformed snapshot: just close */
+            }
+          }
+          setOpenCats((prev) => ({ ...prev, [id]: false }));
+        },
+      });
+      return;
+    }
     setOpenCats((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const toggleTile = (id: string) =>
     setOpenTiles((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -317,6 +398,13 @@ export default function IntegrationsTab({
                 className={`integration-chip-dot${store.connected ? " on" : ""}`}
                 aria-hidden
               />
+              <span className="sr-only">
+                {store.connected
+                  ? t("settings.integrations.chipConnected", { name: store.name })
+                  : t("settings.integrations.chipDisconnected", {
+                      name: store.name,
+                    })}
+              </span>
             </button>
           ))}
         </div>
@@ -343,8 +431,8 @@ export default function IntegrationsTab({
             steam.steamAuth.isAuthenticated ? (
               <div className="auth-status">
                 {t("settingsPage.connected")}
-                {steam.steamAuth.session?.displayName ? ` as ${steam.steamAuth.session.displayName}` : ""}
-                {steam.steamAuth.session?.steamId ? ` (ID: ${steam.steamAuth.session.steamId.slice(0, 8)}…)` : ""}
+                {steam.steamAuth.session?.displayName ? ` ${t("settings.integrations.connectedAs", { name: steam.steamAuth.session.displayName })}` : ""}
+                {steam.steamAuth.session?.steamId ? ` (${t("settings.integrations.idValue", { id: `${steam.steamAuth.session.steamId.slice(0, 8)}…` })})` : ""}
               </div>
             ) : (
               <p className="connect-prompt">{t("settingsPage.steamConnectPrompt")}</p>
@@ -389,7 +477,7 @@ export default function IntegrationsTab({
           lastSync={
             steamLastSync > 0 ? (
               <p className="sync-result-time">
-                {t("settingsPage.lastSync", { time: formatDateTime(steamLastSync * 1000, language) })}
+                {t("settingsPage.lastSync", { time: formatDateTime(steamLastSync * 1000, language) })}{syncTimesDisagree(steam.steamAuth.lastSync, steam.lastStatus) ? ` ${t("settings.integrations.staleSyncHint")}` : ""}
               </p>
             ) : undefined
           }
@@ -439,10 +527,13 @@ export default function IntegrationsTab({
                   value={steam.steamApiKey}
                   onChange={(e) => {
                     steam.setSteamApiKey(e.target.value);
-                    localStorage.setItem("gamelib-steam-apikey", e.target.value);
                   }}
                   autoComplete="off"
-                  placeholder={t("settingsPage.steamApiKey")}
+                  placeholder={
+                    steam.hasApiKey && !steam.steamApiKey
+                      ? t("settings.steamApiKeySavedPlaceholder")
+                      : t("settingsPage.steamApiKey")
+                  }
                   disabled={steam.isSteamLoggingIn}
                 />
               </label>
@@ -617,8 +708,8 @@ export default function IntegrationsTab({
             epic.epicAuth.isAuthenticated ? (
               <div className="auth-status">
                 {t("settingsPage.connected")}
-                {epic.epicAuth.displayName ? ` as ${epic.epicAuth.displayName}` : ""}
-                {epic.epicAuth.accountId ? ` (ID: ${epic.epicAuth.accountId.slice(0, 8)}…)` : ""}
+                {epic.epicAuth.displayName ? ` ${t("settings.integrations.connectedAs", { name: epic.epicAuth.displayName })}` : ""}
+                {epic.epicAuth.accountId ? ` (${t("settings.integrations.idValue", { id: `${epic.epicAuth.accountId.slice(0, 8)}…` })})` : ""}
               </div>
             ) : (
               <p className="connect-prompt">{t("settingsPage.epicConnectPrompt")}</p>
@@ -656,7 +747,7 @@ export default function IntegrationsTab({
           lastSync={
             epicLastSync > 0 ? (
               <p className="sync-result-time">
-                {t("settingsPage.lastSync", { time: formatDateTime(epicLastSync * 1000, language) })}
+                {t("settingsPage.lastSync", { time: formatDateTime(epicLastSync * 1000, language) })}{syncTimesDisagree(epic.epicAuth.lastSync, epic.lastStatus) ? ` ${t("settings.integrations.staleSyncHint")}` : ""}
               </p>
             ) : undefined
           }
@@ -708,8 +799,8 @@ export default function IntegrationsTab({
             gog.gogAuth.isAuthenticated ? (
               <div className="auth-status">
                 {t("settingsPage.connected")}
-                {gog.gogAuth.username ? ` as ${gog.gogAuth.username}` : ""}
-                {gog.gogAuth.userId ? ` (ID: ${gog.gogAuth.userId})` : ""}
+                {gog.gogAuth.username ? ` ${t("settings.integrations.connectedAs", { name: gog.gogAuth.username })}` : ""}
+                {gog.gogAuth.userId ? ` (${t("settings.integrations.idValue", { id: gog.gogAuth.userId })})` : ""}
               </div>
             ) : (
               <p className="connect-prompt">{t("settingsPage.gogConnectPrompt")}</p>
@@ -750,7 +841,7 @@ export default function IntegrationsTab({
           lastSync={
             gogLastSync > 0 ? (
               <p className="sync-result-time">
-                {t("settingsPage.lastSync", { time: formatDateTime(gogLastSync * 1000, language) })}
+                {t("settingsPage.lastSync", { time: formatDateTime(gogLastSync * 1000, language) })}{syncTimesDisagree(gog.gogAuth.lastSync, gog.lastStatus) ? ` ${t("settings.integrations.staleSyncHint")}` : ""}
               </p>
             ) : undefined
           }
@@ -793,7 +884,7 @@ export default function IntegrationsTab({
             humble.humbleAuth.isAuthenticated ? (
               <div className="auth-status">
                 {t("settingsPage.connected")}
-                {humble.humbleAuth.username ? ` as ${humble.humbleAuth.username}` : ""}
+                {humble.humbleAuth.username ? ` ${t("settings.integrations.connectedAs", { name: humble.humbleAuth.username })}` : ""}
               </div>
             ) : (
               <p className="connect-prompt">{t("settingsPage.humbleConnectPrompt")}</p>
@@ -930,7 +1021,7 @@ export default function IntegrationsTab({
               <div className="auth-status">
                 {t("settings.rockstar.detected")}
                 {rockstar.rockstarClient.clientPath
-                  ? ` at ${rockstar.rockstarClient.clientPath}`
+                  ? t("settings.integrations.detectedAt", { path: rockstar.rockstarClient.clientPath })
                   : ""}
               </div>
             ) : (
@@ -989,7 +1080,7 @@ export default function IntegrationsTab({
               <div className="auth-status">
                 {t("settings.ubisoft.detected")}
                 {uplay.uplayClient.clientPath
-                  ? ` at ${uplay.uplayClient.clientPath}`
+                  ? ` ${t("settings.integrations.detectedAt", { path: uplay.uplayClient.clientPath })}`
                   : ""}
               </div>
             ) : (

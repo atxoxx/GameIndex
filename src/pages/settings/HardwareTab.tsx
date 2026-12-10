@@ -4,12 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { useActivity } from "../../context/ActivityContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
-import { useSpeedUnit } from "../../hooks/useSpeedUnit";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { formatNumber } from "../../utils/localeFormat";
 import { Button } from "../../components/ui";
-import type { GpuInfo, SizeUnit, SpeedUnit } from "../../types/game";
+import type { GpuInfo, SizeUnit } from "../../types/game";
 import { CpuIcon, GaugeIcon, GpuIcon, HardwareIcon, MemoryIcon, RefreshIcon, ThermometerIcon } from "./settingsIcons";
 import { useCompatibilitySettings } from "./compatibility/useCompatibilitySettings";
 import SettingsSection from "./SettingsSection";
@@ -38,7 +37,6 @@ export default function HardwareTab() {
     isLinuxHost,
   } = useSettings();
   const { unit: sizeUnit, setUnit: setSizeUnit } = useSizeUnit();
-  const { unit: speedUnit, setUnit: setSpeedUnit } = useSpeedUnit();
   const { t, language } = useLanguage();
   const { showToast } = useToast();
 
@@ -62,20 +60,25 @@ export default function HardwareTab() {
       ),
     );
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const info = await invoke<{
-          cpuName: string;
-          ramGb: number;
-          gpus: GpuInfo[];
-        }>("get_system_info");
-        setSystemInfo(info);
-      } catch (e) {
-        console.warn("[SettingsPage] get_system_info failed:", e);
-      }
-    })();
+  const [probeError, setProbeError] = useState<string | null>(null);
+  const loadSystemInfo = useCallback(async () => {
+    try {
+      const info = await invoke<{
+        cpuName: string;
+        ramGb: number;
+        gpus: GpuInfo[];
+      }>("get_system_info");
+      setSystemInfo(info);
+      setProbeError(null);
+    } catch (e) {
+      console.warn("[SettingsPage] get_system_info failed:", e);
+      setProbeError(String(e));
+    }
   }, []);
+
+  useEffect(() => {
+    void loadSystemInfo();
+  }, [loadSystemInfo]);
 
   // Keep the persisted GPU key in sync with the selection while the
   // "use selected GPU for games" toggle is on, so tray launches (which
@@ -112,24 +115,27 @@ export default function HardwareTab() {
   // Push telemetry config to the Rust watcher whenever the master
   // toggle, per-metric capture flags, or sampling interval change.
   useEffect(() => {
-    (async () => {
-      try {
-        await invoke("set_metrics_config", {
-          config: {
-            enabled: hardwareMonitoringEnabled,
-            intervalMs: samplingIntervalMs,
-            captureFps: metricCapture.fps,
-            captureCpu: metricCapture.cpu,
-            captureGpu: metricCapture.gpu,
-            captureRam: metricCapture.ram,
-            captureCpuTemp: metricCapture.cpuTemp,
-            captureGpuTemp: metricCapture.gpuTemp,
-          },
-        });
-      } catch (e) {
-        console.warn("[SettingsPage] set_metrics_config failed:", e);
-      }
-    })();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          await invoke("set_metrics_config", {
+            config: {
+              enabled: hardwareMonitoringEnabled,
+              intervalMs: samplingIntervalMs,
+              captureFps: metricCapture.fps,
+              captureCpu: metricCapture.cpu,
+              captureGpu: metricCapture.gpu,
+              captureRam: metricCapture.ram,
+              captureCpuTemp: metricCapture.cpuTemp,
+              captureGpuTemp: metricCapture.gpuTemp,
+            },
+          });
+        } catch (e) {
+          console.warn("[SettingsPage] set_metrics_config failed:", e);
+        }
+      })();
+    }, 300);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hardwareMonitoringEnabled, metricCapture, samplingIntervalMs]);
 
@@ -167,6 +173,15 @@ export default function HardwareTab() {
           <p className="hw-pane-desc">{t("settings.label.systemSummary")}</p>
         </div>
 
+        {probeError && !systemInfo && (
+          <div role="alert" style={{ marginBottom: "var(--space-md)" }}>
+            <p className="hw-card-help">{t("settings.hardware.probeFailed")}</p>
+            <Button variant="secondary" size="sm" onClick={() => void loadSystemInfo()}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        )}
+
         <div className="hw-specs">
           {/* CPU */}
           <div className="hw-spec">
@@ -174,7 +189,7 @@ export default function HardwareTab() {
             <div className="hw-spec-body">
               <span className="hw-spec-label">{t("settingsPage.cpu")}</span>
               <span className="hw-spec-value">
-                {systemInfo?.cpuName ?? t("settings.hardware.detecting")}
+                {systemInfo?.cpuName ?? (probeError ? t("settings.hardware.probeFailed") : t("settings.hardware.detecting"))}
               </span>
             </div>
           </div>
@@ -254,11 +269,11 @@ export default function HardwareTab() {
         <div className="hw-metric-grid">
           {([
             ["fps", "FPS", GaugeIcon],
-            ["cpu", t("settingsPage.cpu") + " Load", CpuIcon],
-            ["gpu", t("settingsPage.gpus") + " Load", GpuIcon],
-            ["ram", t("settingsPage.memory") + " Usage", MemoryIcon],
-            ["cpuTemp", t("settingsPage.cpu") + " Temp", ThermometerIcon],
-            ["gpuTemp", t("settingsPage.gpus") + " Temp", ThermometerIcon],
+            ["cpu", t("settings.hardware.metricCpuLoad"), CpuIcon],
+            ["gpu", t("settings.hardware.metricGpuLoad"), GpuIcon],
+            ["ram", t("settings.hardware.metricRamUsage"), MemoryIcon],
+            ["cpuTemp", t("settings.hardware.metricCpuTemp"), ThermometerIcon],
+            ["gpuTemp", t("settings.hardware.metricGpuTemp"), ThermometerIcon],
           ] as const).map(([key, label, Icon]) => (
             <label
               key={key}
@@ -312,7 +327,7 @@ export default function HardwareTab() {
               className="settings-select hw-select"
               value={selectedGpu?.id || ""}
               onChange={(e) => {
-                const gpu = availableGpus.find((g) => g.id === e.target.value);
+                const gpu = detectedGpus.find((g) => g.id === e.target.value);
                 selectGpu(gpu || null);
                 showToast(
                   gpu
@@ -324,7 +339,7 @@ export default function HardwareTab() {
               aria-label={t("settings.label.gpu")}
             >
               <option value="">{t("settings.gpuPlaceholder")}</option>
-              {availableGpus.map((gpu) => (
+              {detectedGpus.map((gpu) => (
                 <option key={gpu.id} value={gpu.id}>
                   {gpu.name}
                   {gpu.vramMb > 0
@@ -411,33 +426,7 @@ export default function HardwareTab() {
           </div>
         </div>
 
-        <div className="hw-card" style={{ marginTop: "var(--space-lg)" }}>
-          <div className="hw-card-head">
-            <label className="hw-card-label">{t("settings.label.speedUnit")}</label>
-          </div>
-          <p className="hw-card-help">{t("settingsPage.speedUnitHelp")}</p>
-          <select
-            className="settings-select hw-select"
-            value={speedUnit}
-            onChange={(e) => {
-              const next = e.target.value as SpeedUnit;
-              setSpeedUnit(next);
-              showToast(
-                next === "bytes"
-                  ? t("settings.downloads.speedNowBytes")
-                  : next === "bits"
-                  ? t("settings.downloads.speedNowBits")
-                  : t("settings.downloads.speedNowBinary"),
-                "success",
-              );
-            }}
-            aria-label={t("settings.label.speedUnit")}
-          >
-            <option value="bytes">{t("settingsPage.speedBytesDecimal")}</option>
-            <option value="bits">{t("settingsPage.speedBits")}</option>
-            <option value="binary">{t("settingsPage.speedBytesBinary")}</option>
-          </select>
-        </div>
+        <p className="settings-helper-text">{t("settings.hardware.speedUnitCrossRef")}</p>
       </SettingsSection>
     </>
   );

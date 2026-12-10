@@ -7,7 +7,7 @@
  * ```text
  * manifest.json            # magic, version, app version, created at, domains
  * domains/<name>.db        # consistent snapshot of each SQLite domain
- * json/app-settings.json   # app-level settings (Electron-only extension)
+ * json/renderer-settings-snapshot.json  # renderer settings snapshot (kv-backed)
  * files/artwork/…          # only when `includeArtwork` is on (size caps apply)
  * files/logs/…             # only when `includeLogs` is on
  * ```
@@ -40,11 +40,16 @@ import {
   DB_FILES,
   ensureStorage,
   kvGet,
+  kvGetJson,
   kvSet,
+  kvSetJson,
   openDb,
   prepare,
+  readDocumentJson,
+  writeDocumentJson,
   type DbDomain,
 } from "../../state/db";
+import { invalidateAllSqliteStores } from "../../state/sqliteStore";
 import { describeTable, quoteIdentifier } from "../../state/db/sqlite";
 import {
   DEFAULT_ARTWORK_CAP_BYTES,
@@ -74,6 +79,7 @@ import type {
   DomainKind,
   DomainStatus,
   DomainVerifyDetail,
+  type RendererSettingsSnapshot,
 } from "./types";
 
 export const BACKUP_MAGIC = "gameindex-backup";
@@ -101,10 +107,87 @@ const LEGACY_DOMAIN_ALIASES: Record<string, DbDomain> = {
  * workstream adds domains without this module changing). */
 const DB_DOMAINS: DbDomain[] = Object.keys(DB_FILES) as DbDomain[];
 
-/** Non-database settings document. */
-const JSON_DOMAINS: { name: string; file: string }[] = [
-  { name: "settings", file: "app-settings.json" },
-];
+/**
+ * The `settings` backup domain is not a loose file: it is the renderer
+ * settings snapshot `{ snapshotAt, values }` persisted in the kv domain
+ * under this document name, materialized to a temp file only while an
+ * archive is being written. (The old `json/app-settings.json` spec pointed
+ * at a file that no longer exists; the raw `kv.db` copy remains its own
+ * `kv` domain above.)
+ */
+export const SETTINGS_DOMAIN = "settings";
+export const RENDERER_SETTINGS_SNAPSHOT_DOCUMENT = "renderer-settings-snapshot";
+const SETTINGS_SNAPSHOT_FILE = "renderer-settings-snapshot.json";
+const SETTINGS_SNAPSHOT_ENTRY = `json/${SETTINGS_SNAPSHOT_FILE}`;
+
+/** Validate/coerce an untrusted snapshot payload; `null` when unusable. */
+export function normalizeSettingsSnapshot(
+  value: unknown,
+): RendererSettingsSnapshot | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const rawValues = record.values;
+  if (!rawValues || typeof rawValues !== "object" || Array.isArray(rawValues)) return null;
+  const values: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(rawValues as Record<string, unknown>)) {
+    if (typeof entry === "string") values[key] = entry;
+  }
+  const snapshotAt =
+    typeof record.snapshotAt === "number" && Number.isFinite(record.snapshotAt)
+      ? record.snapshotAt
+      : Date.now();
+  return { snapshotAt, values };
+}
+
+function legacySettingsSnapshot(
+  value: unknown,
+  fallbackAt: number,
+): RendererSettingsSnapshot | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const values: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string") values[key] = entry;
+    else if (entry === null || entry === undefined) continue;
+    else if (typeof entry === "number" || typeof entry === "boolean") values[key] = String(entry);
+    else values[key] = JSON.stringify(entry);
+  }
+  return { snapshotAt: fallbackAt > 0 ? fallbackAt : Date.now(), values };
+}
+
+/** Persist a snapshot before archiving (documents row + kv_store mirror). */
+export function storeRendererSettingsSnapshot(
+  snapshot: RendererSettingsSnapshot,
+): RendererSettingsSnapshot {
+  const normalized = normalizeSettingsSnapshot(snapshot) ?? {
+    snapshotAt: Date.now(),
+    values: {},
+  };
+  ensureStorage("kv");
+  writeDocumentJson("kv", RENDERER_SETTINGS_SNAPSHOT_DOCUMENT, normalized);
+  kvSetJson(RENDERER_SETTINGS_SNAPSHOT_DOCUMENT, normalized);
+  return normalized;
+}
+
+/** Stored renderer settings snapshot, or `null` when none was ever saved. */
+export function readRendererSettingsSnapshot(): RendererSettingsSnapshot | null {
+  try {
+    ensureStorage("kv");
+    const fromDocument = normalizeSettingsSnapshot(
+      readDocumentJson("kv", RENDERER_SETTINGS_SNAPSHOT_DOCUMENT),
+    );
+    if (fromDocument) return fromDocument;
+    return normalizeSettingsSnapshot(
+      kvGetJson<RendererSettingsSnapshot>(RENDERER_SETTINGS_SNAPSHOT_DOCUMENT),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Placeholder source for the settings domain when no snapshot is materialized. */
+function settingsPlaceholderSource(): string {
+  return path.join(os.tmpdir(), `gameindex-${SETTINGS_SNAPSHOT_FILE}`);
+}
 
 const DIR_DOMAINS: { name: string; dir: string; capBytes: number }[] = [
   { name: "artwork", dir: "artwork", capBytes: DEFAULT_ARTWORK_CAP_BYTES },
@@ -156,8 +239,16 @@ function dbSource(domain: DbDomain): string {
   return path.join(userDataPath("db"), DB_FILES[domain]);
 }
 
-/** Every domain this build can back up right now. */
-export function availableDomains(config: BackupConfig): DomainSpec[] {
+/**
+ * Every domain this build can back up right now. `settingsSource` is the
+ * materialized temp file for the kv-backed settings snapshot; when omitted
+ * the spec points at a placeholder that does not exist, so the create path's
+ * `existsSync` filter leaves the domain out.
+ */
+export function availableDomains(
+  config: BackupConfig,
+  settingsSource?: string | null,
+): DomainSpec[] {
   const specs: DomainSpec[] = [];
   for (const domain of DB_DOMAINS) {
     specs.push({
@@ -168,15 +259,13 @@ export function availableDomains(config: BackupConfig): DomainSpec[] {
       available: true,
     });
   }
-  for (const doc of JSON_DOMAINS) {
-    specs.push({
-      name: doc.name,
-      kind: "json",
-      source: userDataPath(doc.file),
-      entry: `json/${doc.file}`,
-      available: true,
-    });
-  }
+  specs.push({
+    name: SETTINGS_DOMAIN,
+    kind: "json",
+    source: settingsSource ?? settingsPlaceholderSource(),
+    entry: SETTINGS_SNAPSHOT_ENTRY,
+    available: true,
+  });
   for (const dir of DIR_DOMAINS) {
     const source = userDataPath(dir.dir);
     const enabled =
@@ -258,18 +347,9 @@ export async function countDomain(name: string): Promise<number> {
       return 0;
     }
   }
-  const doc = JSON_DOMAINS.find((candidate) => candidate.name === name);
-  if (doc) {
-    try {
-      const parsed: unknown = JSON.parse(
-        await fsp.readFile(userDataPath(doc.file), "utf8"),
-      );
-      if (Array.isArray(parsed)) return parsed.length;
-      if (parsed && typeof parsed === "object") return Object.keys(parsed).length;
-    } catch {
-      /* missing or corrupt document */
-    }
-    return 0;
+  if (name === SETTINGS_DOMAIN) {
+    const snapshot = readRendererSettingsSnapshot();
+    return snapshot ? Object.keys(snapshot.values).length : 0;
   }
   const dir = DIR_DOMAINS.find((candidate) => candidate.name === name);
   if (dir) return (await measureDirectory(userDataPath(dir.dir))).files;
@@ -277,6 +357,10 @@ export async function countDomain(name: string): Promise<number> {
 }
 
 async function sizeOfDomain(spec: DomainSpec): Promise<number> {
+  if (spec.name === SETTINGS_DOMAIN) {
+    const snapshot = readRendererSettingsSnapshot();
+    return snapshot ? Buffer.byteLength(JSON.stringify(snapshot), "utf8") : 0;
+  }
   if (spec.kind === "dir") return (await measureDirectory(spec.source)).bytes;
   try {
     return (await fsp.stat(spec.source)).size;
@@ -727,6 +811,11 @@ export interface CreateArchiveOptions {
   /** Domain names to include; `undefined` = every available domain. */
   domains?: string[] | null;
   note?: string | null;
+  /**
+   * Renderer settings snapshot: persisted to the kv document before
+   * archiving, then exported as the `settings` domain's file content.
+   */
+  settingsSnapshot?: RendererSettingsSnapshot | null;
   config: BackupConfig;
   /** Safety snapshots must not overwrite the "last backup" header values. */
   recordStatus?: boolean;
@@ -806,12 +895,47 @@ export async function createArchive(options: CreateArchiveOptions): Promise<Back
   );
   reporter.phase("preparing", "Preparing backup snapshot...", { percent: 5, force: true });
 
-  const all = availableDomains(config).filter((spec) => spec.available);
+  // Persist a caller-supplied snapshot BEFORE archiving; the settings domain
+  // below is materialized from whatever snapshot the kv document holds.
+  if (options.settingsSnapshot != null) {
+    const normalized = normalizeSettingsSnapshot(options.settingsSnapshot);
+    if (!normalized) {
+      throw new Error(
+        "backup_create settingsSnapshot must be { snapshotAt: number, values: Record<string,string> }",
+      );
+    }
+    storeRendererSettingsSnapshot(normalized);
+  }
+  let settingsMaterializedPath: string | null = null;
+  const snapshotForArchive = readRendererSettingsSnapshot();
+  if (snapshotForArchive) {
+    try {
+      settingsMaterializedPath = path.join(
+        os.tmpdir(),
+        `gameindex-settings-snapshot-${process.pid}-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}.json`,
+      );
+      fs.writeFileSync(
+        settingsMaterializedPath,
+        `${JSON.stringify(snapshotForArchive, null, 2)}\n`,
+        "utf8",
+      );
+    } catch {
+      settingsMaterializedPath = null;
+    }
+  }
+
+  const skippedDomains: string[] = [];
+  let staging = "";
+  try {
+  const all = availableDomains(config, settingsMaterializedPath).filter((spec) => spec.available);
   // Only domains the retired app knew are valid archive items; `settings`,
   // `artwork` and `logs` are Electron extensions that are also selectable.
   const requested = options.domains?.filter((name) => typeof name === "string") ?? null;
   if (requested) {
     for (const name of requested) {
+      if (name === SETTINGS_DOMAIN) continue; // may be skipped below when absent
       if (!all.some((spec) => spec.name === name)) {
         throw new Error(`Unknown backup item: ${name}`);
       }
@@ -824,16 +948,20 @@ export async function createArchive(options: CreateArchiveOptions): Promise<Back
     .filter((spec): spec is DomainSpec => Boolean(spec));
 
   const existing = chosen.filter((spec) => fs.existsSync(spec.source));
+  if (
+    requested?.includes(SETTINGS_DOMAIN) &&
+    !existing.some((spec) => spec.name === SETTINGS_DOMAIN)
+  ) {
+    skippedDomains.push(SETTINGS_DOMAIN);
+  }
   if (existing.length === 0) throw new Error("Nothing to back up yet");
 
   await fsp.mkdir(path.dirname(target), { recursive: true });
-  const staging = await fsp.mkdtemp(path.join(os.tmpdir(), "gameindex-backup-"));
+  staging = await fsp.mkdtemp(path.join(os.tmpdir(), "gameindex-backup-"));
   const staged: StagedDomain[] = [];
   const counts: Record<string, number> = {};
   const entries: Record<string, string> = {};
-  const skippedDomains: string[] = [];
 
-  try {
     const totalDomains = existing.length;
     for (let index = 0; index < existing.length; index += 1) {
       const spec = existing[index];
@@ -940,7 +1068,14 @@ export async function createArchive(options: CreateArchiveOptions): Promise<Back
     if (skippedDomains.length > 0) outcome.skippedDomains = skippedDomains;
     return outcome;
   } finally {
-    await fsp.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+    if (staging) {
+      await fsp.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+    }
+    if (settingsMaterializedPath) {
+      await fsp
+        .rm(settingsMaterializedPath, { force: true })
+        .catch(() => undefined);
+    }
   }
 }
 
@@ -956,10 +1091,10 @@ function domainEntry(
   if (mapped) return mapped;
   const dbEntry = `domains/${name}.db`;
   if (zip.getEntry(dbEntry)) return dbEntry;
-  const jsonDoc = JSON_DOMAINS.find((doc) => doc.name === name);
-  if (jsonDoc) {
-    const entryName = `json/${jsonDoc.file}`;
-    if (zip.getEntry(entryName)) return entryName;
+  if (name === SETTINGS_DOMAIN) {
+    if (zip.getEntry(SETTINGS_SNAPSHOT_ENTRY)) return SETTINGS_SNAPSHOT_ENTRY;
+    // Legacy archives carried the retired loose settings file.
+    if (zip.getEntry("json/app-settings.json")) return "json/app-settings.json";
   }
   const dir = DIR_DOMAINS.find((candidate) => candidate.name === name);
   if (dir) return `files/${dir.name}`;
@@ -971,7 +1106,7 @@ function domainKind(name: string): DomainKind | "unknown" {
   if (DB_DOMAINS.includes(name as DbDomain)) return "db";
   const alias = LEGACY_DOMAIN_ALIASES[name];
   if (alias && DB_DOMAINS.includes(alias)) return "db";
-  if (JSON_DOMAINS.some((doc) => doc.name === name)) return "json";
+  if (name === SETTINGS_DOMAIN) return "json";
   if (DIR_DOMAINS.some((dir) => dir.name === name)) return "dir";
   return "unknown";
 }
@@ -1086,7 +1221,7 @@ export async function diffArchive(filePath: string): Promise<BackupDiffReport> {
   const names = new Set<string>([
     ...manifest.domains,
     ...DB_DOMAINS,
-    ...JSON_DOMAINS.map((doc) => doc.name),
+    SETTINGS_DOMAIN,
     ...DIR_DOMAINS.map((dir) => dir.name),
   ]);
   for (const name of names) {
@@ -1259,13 +1394,13 @@ function resolveDomainSpec(
       available: true,
     };
   }
-  const doc = JSON_DOMAINS.find((candidate) => candidate.name === name);
-  if (doc) {
+  if (name === SETTINGS_DOMAIN) {
     return {
       name,
       kind: "json",
-      source: userDataPath(doc.file),
-      entry: manifest.entries[name] ?? `json/${doc.file}`,
+      // Restore writes the kv snapshot, never this loose path.
+      source: userDataPath(SETTINGS_SNAPSHOT_FILE),
+      entry: manifest.entries[name] ?? SETTINGS_SNAPSHOT_ENTRY,
       available: true,
     };
   }
@@ -1404,7 +1539,15 @@ export async function restoreArchive(options: RestoreArchiveOptions): Promise<Ba
         continue;
       }
 
-      if (spec.kind === "db") {
+      if (name === SETTINGS_DOMAIN) {
+        // Settings restore writes the kv snapshot document, not a loose file.
+        const parsed: unknown = JSON.parse(entry.getData().toString("utf8"));
+        const snapshot =
+          normalizeSettingsSnapshot(parsed) ??
+          legacySettingsSnapshot(parsed, Number(manifest.createdAt ?? 0) * 1000);
+        if (!snapshot) throw new Error("Invalid settings snapshot in archive");
+        storeRendererSettingsSnapshot(snapshot);
+      } else if (spec.kind === "db") {
         restoreDatabase(restoreDomainName(name), entry.getData(), mode);
       } else {
         const destination = spec.source;
@@ -1438,6 +1581,10 @@ export async function restoreArchive(options: RestoreArchiveOptions): Promise<Ba
       warnings.push("Plugin files in this archive were not restored");
     }
   }
+
+  // Rows were rewritten underneath every cached store; drop all caches so
+  // the next read on any domain reloads from the restored databases.
+  invalidateAllSqliteStores();
 
   reporter.complete(`Restore complete — ${restored.length}/${totalDomains} item(s)`);
   const outcome: BackupOutcome = {

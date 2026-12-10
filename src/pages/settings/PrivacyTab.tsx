@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, ConfirmModal } from "../../components/ui";
 import {
@@ -12,6 +12,7 @@ import { useSettings } from "../../context/SettingsContext";
 import SettingsRow from "./SettingsRow";
 import SettingsSection from "./SettingsSection";
 import SettingsSwitch from "./SettingsSwitch";
+import CleanupSection from "./CleanupSection";
 import { BellIcon, GlobeIcon, ShieldIcon, TrashIcon } from "./settingsIcons";
 
 /** Local defaults used until (or unless) the backend prefs load. */
@@ -87,10 +88,8 @@ export default function PrivacyTab() {
 
   const totalSize = items.reduce((acc, curr) => acc + curr.size, 0);
 
-  const filteredItems = items.filter(
-    (item) =>
-      item.key.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      item.value.toLowerCase().includes(searchFilter.toLowerCase()),
+  const filteredItems = items.filter((item) =>
+    item.key.toLowerCase().includes(searchFilter.toLowerCase()),
   );
 
   const wipeKey = (key: string) => {
@@ -131,7 +130,7 @@ export default function PrivacyTab() {
     (patch: WebGamePlayerPrefs) => {
       invoke("set_webgame_player_prefs", { prefs: patch }).catch((err: unknown) => {
         showToast(
-          err instanceof Error ? err.message : "Could not save Web Games settings.",
+          err instanceof Error ? err.message : t("settings.webGames.saveFailed"),
           "error",
         );
       });
@@ -144,12 +143,14 @@ export default function PrivacyTab() {
     try {
       await invoke("clear_webgame_storage", { source: wgClearSource });
       showToast(
-        `Saved data cleared for ${t(`webgames.source.${wgClearSource}`)}.`,
+        t("settings.webGames.clearedToast", {
+          portal: t(`webgames.source.${wgClearSource}`),
+        }),
         "success",
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : "Could not clear saved data.",
+        err instanceof Error ? err.message : t("settings.webGames.clearFailed"),
         "error",
       );
     } finally {
@@ -158,16 +159,128 @@ export default function PrivacyTab() {
     }
   }, [showToast, t, wgClearSource]);
 
-  const wipeAll = () => {
+  const settingsImportRef = useRef<HTMLInputElement>(null);
+
+  const handleExportSettings = async () => {
+    try {
+      const values: Record<string, string> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("gamelib.")) {
+          values[key] = localStorage.getItem(key) ?? "";
+        }
+      }
+      let appSettings: unknown = null;
+      try {
+        appSettings = await invoke("get_renderer_settings_snapshot");
+      } catch {
+        try {
+          appSettings = await invoke("get_launcher_settings");
+        } catch {
+          appSettings = null;
+        }
+      }
+      const payload = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        localStorage: values,
+        appSettings,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "gameindex-settings.json";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(
+        t("settings.wipe.exportFailed", { error: String(err) }),
+        "error",
+      );
+    }
+  };
+
+  const handleImportSettingsFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        version?: unknown;
+        localStorage?: Record<string, unknown>;
+        appSettings?: unknown;
+      };
+      if (
+        !parsed ||
+        parsed.version !== 1 ||
+        typeof parsed.localStorage !== "object" ||
+        parsed.localStorage === null
+      ) {
+        throw new Error("invalid");
+      }
+      for (const [key, value] of Object.entries(parsed.localStorage)) {
+        if (key.startsWith("gamelib.") && typeof value === "string") {
+          try {
+            localStorage.setItem(key, value);
+          } catch {
+            /* best-effort per key */
+          }
+        }
+      }
+      if (parsed.appSettings != null) {
+        // Renderer-snapshot exports carry their values as a flat
+        // gamelib.* map: fold them into localStorage (the import above
+        // already applied the top-level map). Launcher-shaped exports
+        // (get_launcher_settings output) have no renderer setter, so
+        // their toggles are left to the snapshot command when present.
+        const snapshotValues = (
+          parsed.appSettings as { values?: Record<string, unknown> }
+        ).values;
+        if (snapshotValues && typeof snapshotValues === "object") {
+          for (const [key, value] of Object.entries(snapshotValues)) {
+            if (key.startsWith("gamelib.") && typeof value === "string") {
+              try {
+                localStorage.setItem(key, value);
+              } catch {
+                /* best-effort per key */
+              }
+            }
+          }
+        } else {
+          await invoke("set_renderer_settings_snapshot", {
+            snapshot: parsed.appSettings,
+          }).catch(() => undefined);
+        }
+      }
+      window.location.reload();
+    } catch {
+      showToast(t("settings.wipe.importInvalid"), "error");
+    }
+  };
+
+  const wipeAll = async () => {
+    await invoke("reset_app_settings").catch(() => undefined);
+    // Pure-settings KV documents reset alongside the app-settings doc:
+    // the overlay HUD settings and the web-game player prefs. Each is
+    // best-effort — a missing command or document must not block the wipe.
+    for (const document of ["overlay", "webgame-player-prefs"]) {
+      await invoke("reset_kv_document", { domain: "kv", document }).catch(
+        () => undefined,
+      );
+    }
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k) keys.push(k);
+      if (k && k.startsWith("gamelib.") && k !== "gamelib.first_launch") {
+        keys.push(k);
+      }
     }
     keys.forEach((k) => localStorage.removeItem(k));
-    refresh();
-    showToast(t("settings.wipe.allRemoved"), "success");
     setWipeAllOpen(false);
+    window.location.reload();
   };
 
   return (
@@ -231,15 +344,15 @@ export default function PrivacyTab() {
       <SettingsSection
         id="privacy-webgames"
         icon={<GlobeIcon />}
-        title="Web Games"
-        desc="Defaults for games played in the built-in web-game player, and a way to wipe a portal's saved data."
+        title={t("settings.webGames.title")}
+        desc={t("settings.webGames.desc")}
       >
         <SettingsRow
           id="setting-webgame-volume"
           layout="stacked"
-          title="Default volume"
+          title={t("settings.webGames.defaultVolume")}
           badge={`${wgVolume}%`}
-          desc="Starting volume when a web game opens."
+          desc={t("settings.webGames.defaultVolumeDesc")}
         >
           <input
             type="range"
@@ -248,7 +361,7 @@ export default function PrivacyTab() {
             max={100}
             step={1}
             value={wgVolume}
-            aria-label="Default volume"
+            aria-label={t("settings.webGames.defaultVolume")}
             onChange={(e) => setWgVolume(Number(e.target.value))}
             onPointerUp={() =>
               saveWebGamePrefs({ defaultVolume: wgVolume / 100 })
@@ -258,11 +371,11 @@ export default function PrivacyTab() {
         </SettingsRow>
 
         <SettingsRow
-          title="Fullscreen on open"
-          desc="Open the player in fullscreen when a game starts."
+          title={t("settings.webGames.fullscreenOnOpen")}
+          desc={t("settings.webGames.fullscreenDesc")}
           control={
             <SettingsSwitch
-              label="Fullscreen on open"
+              label={t("settings.webGames.fullscreenOnOpen")}
               checked={wgFullscreen}
               onChange={(on) => {
                 setWgFullscreen(on);
@@ -273,11 +386,11 @@ export default function PrivacyTab() {
         />
 
         <SettingsRow
-          title="Pause when minimised"
-          desc="Pause the game when the player window is minimised or hidden."
+          title={t("settings.webGames.pauseWhenMinimised")}
+          desc={t("settings.webGames.pauseDesc")}
           control={
             <SettingsSwitch
-              label="Pause when minimised"
+              label={t("settings.webGames.pauseWhenMinimised")}
               checked={wgPause}
               onChange={(on) => {
                 setWgPause(on);
@@ -288,11 +401,11 @@ export default function PrivacyTab() {
         />
 
         <SettingsRow
-          title="Block trackers and ads"
-          desc="Block tracker and ad requests inside web games where the portal allows it."
+          title={t("settings.webGames.blockTrackers")}
+          desc={t("settings.webGames.blockTrackersDesc")}
           control={
             <SettingsSwitch
-              label="Block trackers and ads"
+              label={t("settings.webGames.blockTrackers")}
               checked={wgBlockTrackers}
               onChange={(on) => {
                 setWgBlockTrackers(on);
@@ -303,8 +416,8 @@ export default function PrivacyTab() {
         />
 
         <SettingsRow
-          title="Clear saved data"
-          desc="Remove cookies, local storage and site data saved by one portal's games. This does not delete favourites or history in GameIndex."
+          title={t("settings.webGames.clearSavedData")}
+          desc={t("settings.webGames.clearDesc")}
           layout="stacked"
         >
           <div
@@ -317,7 +430,7 @@ export default function PrivacyTab() {
           >
             <select
               className="settings-input"
-              aria-label="Web game portal"
+              aria-label={t("settings.webGames.portalLabel")}
               value={wgClearSource}
               onChange={(e) =>
                 setWgClearSource(e.target.value as WebGameSource)
@@ -335,16 +448,18 @@ export default function PrivacyTab() {
               isLoading={wgClearing}
               onClick={() => setWgClearOpen(true)}
             >
-              Clear saved data
+              {t("settings.webGames.clearSavedData")}
             </Button>
           </div>
         </SettingsRow>
 
         <ConfirmModal
           open={wgClearOpen}
-          title="Clear saved data"
-          message={`Remove all saved data for ${t(`webgames.source.${wgClearSource}`)}? Games from this portal will start with a clean browser profile.`}
-          confirmLabel="Clear saved data"
+          title={t("settings.webGames.clearSavedData")}
+          message={t("settings.webGames.clearConfirmMessage", {
+            portal: t(`webgames.source.${wgClearSource}`),
+          })}
+          confirmLabel={t("settings.webGames.clearSavedData")}
           confirmVariant="danger"
           onConfirm={() => void clearWebGameStorage()}
           onCancel={() => setWgClearOpen(false)}
@@ -376,6 +491,28 @@ export default function PrivacyTab() {
               {t("settings.wipe.refresh")}
             </Button>
             <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleExportSettings()}
+            >
+              {t("settings.wipe.exportSettings")}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => settingsImportRef.current?.click()}
+            >
+              {t("settings.wipe.importSettings")}
+            </Button>
+            <input
+              ref={settingsImportRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              aria-label={t("settings.wipe.importSettings")}
+              onChange={(e) => void handleImportSettingsFile(e)}
+            />
+            <Button
               variant="danger"
               size="sm"
               onClick={() => setWipeAllOpen(true)}
@@ -400,9 +537,8 @@ export default function PrivacyTab() {
         ) : (
           <ul className="settings-wipe-list">
             {filteredItems.map((item) => {
-              const preview = item.value.length > 160
-                ? `${item.value.slice(0, 160)}…`
-                : item.value || t("settings.wipe.noValue");
+              const isSecretShaped =
+                /api[-_]?key|token|secret|password|credential/i.test(item.key);
               return (
                 <li className="settings-wipe-item" key={item.key}>
                   <div className="settings-wipe-item-info">
@@ -410,7 +546,11 @@ export default function PrivacyTab() {
                     <span className="settings-wipe-size">
                       {t("settings.wipe.size", { size: formatStorageBytes(item.size) })}
                     </span>
-                    <pre className="settings-wipe-value" title={item.value}>{preview}</pre>
+                    <span className="settings-wipe-value">
+                      {isSecretShaped
+                        ? t("settings.wipe.hiddenValue")
+                        : formatStorageBytes(item.size)}
+                    </span>
                   </div>
                   <div className="settings-wipe-item-action">
                     <Button
@@ -430,10 +570,10 @@ export default function PrivacyTab() {
         <ConfirmModal
           open={wipeAllOpen}
           title={t("settings.wipe.wipeAll")}
-          message={t("settings.wipe.wipeAllConfirm", { count: items.length })}
+          message={t("settings.wipe.allConfirmNew")}
           confirmLabel={t("settings.wipe.wipeAllConfirmBtn")}
           cancelLabel={t("settings.wipe.cancel")}
-          onConfirm={wipeAll}
+          onConfirm={() => void wipeAll()}
           onCancel={() => setWipeAllOpen(false)}
         />
 
@@ -447,6 +587,8 @@ export default function PrivacyTab() {
           onCancel={() => setWipeKeyOpen(null)}
         />
       </SettingsSection>
+
+      <CleanupSection />
     </>
   );
 }

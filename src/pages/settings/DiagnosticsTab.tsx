@@ -16,7 +16,6 @@ import {
   RefreshIcon,
 } from "./settingsIcons";
 import SettingsSection from "./SettingsSection";
-import CleanupSection from "./CleanupSection";
 import "../../styles/settings-diagnostics.css";
 
 interface CrashReportInfo {
@@ -92,6 +91,7 @@ export default function DiagnosticsTab() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [pendingDeleteReport, setPendingDeleteReport] = useState<string | null>(null);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [appVersion, setAppVersion] = useState("");
 
@@ -194,7 +194,27 @@ export default function DiagnosticsTab() {
         ],
       });
       if (!picked || typeof picked !== "string") return;
-      await invoke("save_text_file", { filePath: picked, contents: content });
+      let exported = content;
+      try {
+        const snapshot = await invoke<{
+          snapshotAt?: string;
+          values?: Record<string, unknown>;
+        } | null>("get_diagnostics_snapshot");
+        const names = new Set<string>();
+        if (snapshot?.values) {
+          Object.keys(snapshot.values).forEach((name) => names.add(name));
+        }
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("gamelib.")) names.add(key);
+        }
+        if (names.size > 0) {
+          exported = `${content}\n\n${t("settings.diagnostics.snapshotSection")}\n${[...names].sort().join("\n")}`;
+        }
+      } catch {
+        /* older backend without the snapshot command: export as before */
+      }
+      await invoke("save_text_file", { filePath: picked, contents: exported });
       showToast(t("settings.diagnostics.exported"), "success");
     } catch (err) {
       showToast(
@@ -277,7 +297,6 @@ export default function DiagnosticsTab() {
 
   return (
     <>
-      <CleanupSection />
 
       <SettingsSection
         id="diagnostics-crash"
@@ -407,7 +426,7 @@ export default function DiagnosticsTab() {
                     className="diag-report-delete"
                     aria-label={t("settings.diagnostics.deleteReport")}
                     title={t("settings.diagnostics.deleteReport")}
-                    onClick={() => void handleDeleteReport(report.name)}
+                    onClick={() => setPendingDeleteReport(report.name)}
                   >
                     <Trash2 size={13} aria-hidden />
                   </button>
@@ -447,6 +466,20 @@ export default function DiagnosticsTab() {
       </SettingsSection>
 
       <ConfirmModal
+        open={pendingDeleteReport !== null}
+        title={t("settings.diagnostics.deleteReportTitle")}
+        message={t("settings.diagnostics.deleteReportMessage")}
+        confirmLabel={t("settings.diagnostics.deleteReport")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          const name = pendingDeleteReport;
+          setPendingDeleteReport(null);
+          if (name) void handleDeleteReport(name);
+        }}
+        onCancel={() => setPendingDeleteReport(null)}
+      />
+
+      <ConfirmModal
         open={confirmClear}
         title={t("settings.diagnostics.clearTitle")}
         message={t("settings.diagnostics.clearMessage")}
@@ -466,7 +499,7 @@ function buildSystemReport(
   info: SystemInfo | null,
 ): string {
   const lines: string[] = [];
-  lines.push("GameIndex — system report");
+  lines.push(t("settings.diagnostics.reportTitle"));
   lines.push(`${t("settings.diagnostics.generatedAt")}: ${new Date().toISOString()}`);
   lines.push(`${t("settings.diagnostics.version")}: ${appVersion || "—"}`);
   lines.push(`${t("settings.diagnostics.cpu")}: ${info?.cpuName ?? "—"}`);

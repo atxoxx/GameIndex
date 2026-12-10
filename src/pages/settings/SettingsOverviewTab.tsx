@@ -246,6 +246,7 @@ export default function SettingsOverviewTab({ integrations }: SettingsOverviewTa
             <button
               key={store.id}
               type="button"
+              aria-label={`${store.label}: ${store.connected ? t("settings.overview.connected") : t("settings.overview.notConnected")}`}
               className={`settings-store-tile${store.connected ? " is-connected" : ""}`}
               onClick={() =>
                 navigate(`/settings/integrations?section=${store.id}`)

@@ -33,6 +33,8 @@ export default function LauncherTab() {
     isWindowsHost,
     landingPage,
     setLandingPage,
+    autoStartEnabled,
+    setAutoStartEnabled,
     ready,
   } = useSettings();
 
@@ -76,7 +78,43 @@ export default function LauncherTab() {
               <option value="storage">{t("nav.storage")}</option>
               <option value="news">{t("nav.news")}</option>
               <option value="community">{t("nav.community")}</option>
+              <option value="emulators">{t("nav.emulators")}</option>
+              <option value="ports">{t("nav.ports")}</option>
+              <option value="mods">{t("nav.mods")}</option>
+              <option value="friends">{t("nav.friends")}</option>
+              <option value="saves">{t("nav.saves")}</option>
             </select>
+          }
+        />
+
+        <SettingsRow
+          id="setting-autostart"
+          title={t("settings.launcher.autostartTitle")}
+          desc={t("settings.launcher.autostartDesc")}
+          disabledHint={loadingHint}
+          control={
+            <SettingsSwitch
+              label={t("settings.launcher.autostartTitle")}
+              checked={autoStartEnabled}
+              disabled={!ready}
+              onChange={(v) => {
+                void setAutoStartEnabled(v)
+                  .then(() => {
+                    showToast(
+                      v
+                        ? t("settings.launcher.enablingAutoLaunch")
+                        : t("settings.launcher.disablingAutoLaunch"),
+                      "info",
+                    );
+                  })
+                  .catch((err) => {
+                    showToast(
+                      t("settings.launcher.autostartFailed", { error: String(err) }),
+                      "error",
+                    );
+                  });
+              }}
+            />
           }
         />
       </SettingsSection>
@@ -97,13 +135,14 @@ export default function LauncherTab() {
               checked={closeToTray}
               disabled={!ready}
               onChange={(v) => {
-                void setCloseToTray(v);
-                showToast(
+                void setCloseToTray(v).then(() => {
+                  showToast(
                   v
                     ? t("settings.launcher.closeMinimize")
                     : t("settings.launcher.closeExit"),
                   "info",
                 );
+                }).catch(() => {});
               }}
             />
           }
@@ -120,13 +159,14 @@ export default function LauncherTab() {
               checked={minimizeOnLaunch}
               disabled={!ready}
               onChange={(v) => {
-                void setMinimizeOnLaunch(v);
-                showToast(
+                void setMinimizeOnLaunch(v).then(() => {
+                  showToast(
                   v
                     ? t("settings.launcher.minimizeOnLaunch")
                     : t("settings.launcher.stayOpenOnLaunch"),
                   "info",
                 );
+                }).catch(() => {});
               }}
             />
           }
@@ -149,13 +189,14 @@ export default function LauncherTab() {
               checked={restoreOnExit}
               disabled={!ready || !minimizeOnLaunch}
               onChange={(v) => {
-                void setRestoreOnExit(v);
-                showToast(
+                void setRestoreOnExit(v).then(() => {
+                  showToast(
                   v
                     ? t("settings.launcher.restoreOnExit")
                     : t("settings.launcher.stayHiddenOnExit"),
                   "info",
                 );
+                }).catch(() => {});
               }}
             />
           }
@@ -184,13 +225,14 @@ export default function LauncherTab() {
                   checked={disableElevationPrompts}
                   disabled={!ready}
                   onChange={(v) => {
-                    void setDisableElevationPrompts(v);
-                    showToast(
-                      v
-                        ? t("settings.launcher.uacDisabled")
-                        : t("settings.launcher.uacEnabled"),
-                      "info",
-                    );
+                    void setDisableElevationPrompts(v).then(() => {
+                      showToast(
+                        v
+                          ? t("settings.launcher.uacDisabled")
+                          : t("settings.launcher.uacEnabled"),
+                        "info",
+                      );
+                    }).catch(() => {});
                   }}
                 />
               }

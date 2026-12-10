@@ -6,6 +6,9 @@ export interface SteamSession {
    *  is tied to a Steam account registration and does not expire until the
    *  owner revokes it from the dev/apikey page. */
   apiKey: string;
+  /** True when a key is stored backend-side. Renderer-facing session
+   *  payloads omit `apiKey` and set this instead (see `steam_get_session`). */
+  hasApiKey?: boolean;
   /** Display name pulled from ISteamUser/GetPlayerSummaries at connect time. */
   displayName?: string;
 }

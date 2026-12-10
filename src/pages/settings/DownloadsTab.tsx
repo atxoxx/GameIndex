@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useDownloadActions, useDownloadSettings } from "../../context/DownloadContext";
@@ -59,8 +59,162 @@ export default function DownloadsTab() {
   const [testingDebrid, setTestingDebrid] = useState(false);
   const [cleaningProbes, setCleaningProbes] = useState(false);
 
+  const speedLimitsRef = useRef(speedLimits);
+  speedLimitsRef.current = speedLimits;
+  const seedLimitsRef = useRef(seedLimits);
+  seedLimitsRef.current = seedLimits;
+  const downloadSettingsRef = useRef(downloadSettings);
+  downloadSettingsRef.current = downloadSettings;
+
+  const handleSaveError = (err: unknown) => {
+    showToast(t("settings.saveFailedGeneral", { error: String(err) }), "error");
+  };
+  const guardSave = (p: Promise<unknown>) => {
+    void Promise.resolve(p).catch(handleSaveError);
+  };
+
   const updateSettings = (partial: Partial<typeof downloadSettings>) => {
-    void setDownloadSettings({ ...downloadSettings, ...partial });
+    guardSave(setDownloadSettings({ ...downloadSettingsRef.current, ...partial }));
+  };
+
+  // Debounced numeric commits: drafts update instantly, backend writes land
+  // after 400ms idle (or immediately on blur/Enter).
+  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const scheduleCommit = (key: string, commit: () => void) => {
+    const existing = timersRef.current[key];
+    if (existing) clearTimeout(existing);
+    timersRef.current[key] = setTimeout(commit, 400);
+  };
+  const cancelCommit = (key: string) => {
+    const existing = timersRef.current[key];
+    if (existing) {
+      clearTimeout(existing);
+      delete timersRef.current[key];
+    }
+  };
+  useEffect(
+    () => () => {
+      Object.values(timersRef.current).forEach(clearTimeout);
+    },
+    [],
+  );
+
+  const [downloadLimitDraft, setDownloadLimitDraft] = useState(() =>
+    speedLimits.downloadValue ? String(speedLimits.downloadValue) : "",
+  );
+  const [uploadLimitDraft, setUploadLimitDraft] = useState(() =>
+    speedLimits.uploadValue ? String(speedLimits.uploadValue) : "",
+  );
+  const [seedRatioDraft, setSeedRatioDraft] = useState(() =>
+    seedLimits.ratio ? String(seedLimits.ratio) : "",
+  );
+  const [seedMinutesDraft, setSeedMinutesDraft] = useState(() =>
+    seedLimits.minutes ? String(seedLimits.minutes) : "",
+  );
+  const [segmentDraft, setSegmentDraft] = useState(() =>
+    String(downloadSettings.segmentCount),
+  );
+
+  useEffect(() => {
+    setDownloadLimitDraft(speedLimits.downloadValue ? String(speedLimits.downloadValue) : "");
+  }, [speedLimits.downloadValue]);
+  useEffect(() => {
+    setUploadLimitDraft(speedLimits.uploadValue ? String(speedLimits.uploadValue) : "");
+  }, [speedLimits.uploadValue]);
+  useEffect(() => {
+    setSeedRatioDraft(seedLimits.ratio ? String(seedLimits.ratio) : "");
+  }, [seedLimits.ratio]);
+  useEffect(() => {
+    setSeedMinutesDraft(seedLimits.minutes ? String(seedLimits.minutes) : "");
+  }, [seedLimits.minutes]);
+  useEffect(() => {
+    setSegmentDraft(String(downloadSettings.segmentCount));
+  }, [downloadSettings.segmentCount]);
+
+  const commitDownloadLimit = (raw: string) => {
+    cancelCommit("downloadLimit");
+    const val = parseInt(raw, 10) || 0;
+    guardSave(setSpeedLimits({ ...speedLimitsRef.current, downloadValue: val }));
+  };
+  const commitUploadLimit = (raw: string) => {
+    cancelCommit("uploadLimit");
+    const val = parseInt(raw, 10) || 0;
+    guardSave(setSpeedLimits({ ...speedLimitsRef.current, uploadValue: val }));
+  };
+  const commitSeedRatio = (raw: string) => {
+    cancelCommit("seedRatio");
+    guardSave(
+      setSeedLimits({
+        ...seedLimitsRef.current,
+        ratio: Math.max(0, Number(raw) || 0),
+      }),
+    );
+  };
+  const commitSeedMinutes = (raw: string) => {
+    cancelCommit("seedMinutes");
+    guardSave(
+      setSeedLimits({
+        ...seedLimitsRef.current,
+        minutes: Math.max(0, parseInt(raw, 10) || 0),
+      }),
+    );
+  };
+  const commitSegmentCount = (raw: string) => {
+    cancelCommit("segmentCount");
+    const val = Math.min(
+      MAX_SEGMENT_COUNT,
+      Math.max(1, parseInt(raw, 10) || 1),
+    );
+    setSegmentDraft(String(val));
+    updateSettings({ segmentCount: val });
+  };
+
+  const handleOpenDownloadFolder = async () => {
+    if (!defaultDownloadPath) return;
+    try {
+      await invoke("open_folder", { path: defaultDownloadPath });
+    } catch (e) {
+      showToast(t("settings.saveFailedGeneral", { error: String(e) }), "error");
+    }
+  };
+
+  const handleTestNotification = async () => {
+    try {
+      await invoke("show_test_notification", {});
+      showToast(t("settings.downloads.testNotificationSent"), "success");
+    } catch (e) {
+      showToast(
+        t("settings.downloads.testNotificationFailed", { error: String(e) }),
+        "error",
+      );
+    }
+  };
+
+  const [showDebridKey, setShowDebridKey] = useState(false);
+  const [debridDraft, setDebridDraft] = useState("");
+  const [hasSavedDebridKey, setHasSavedDebridKey] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    invoke<{ hasKey: boolean }>("download_get_debrid_key")
+      .then((res) => {
+        if (!cancelled) setHasSavedDebridKey(Boolean(res?.hasKey));
+      })
+      .catch(() => {
+        if (!cancelled) setHasSavedDebridKey(Boolean(debridApiKey));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSaveDebridKey = () => {
+    const value = debridDraft.trim();
+    if (!value) return;
+    setDebridApiKey(value);
+    setHasSavedDebridKey(true);
+    setDebridDraft("");
+    showToast(t("settings.debrid.keySaved"), "success");
   };
 
   const handlePickDefaultPath = async () => {
@@ -76,12 +230,13 @@ export default function DownloadsTab() {
   };
 
   const handleTestDebrid = async () => {
-    if (!debridApiKey) return;
+    const keyToTest = debridDraft.trim() || debridApiKey;
+    if (!keyToTest) return;
     setTestingDebrid(true);
     try {
       const res = await invoke<{ username: string; premium_until: number | null }>("test_debrid_key", {
         provider: debridProvider,
-        apikey: debridApiKey,
+        apikey: keyToTest,
       });
       showToast(t("settings.loginSuccess", { username: res.username }), "success");
     } catch (e) {
@@ -92,12 +247,13 @@ export default function DownloadsTab() {
   };
 
   const handleCleanupProbes = async () => {
-    if (!debridApiKey || debridProvider !== "alldebrid") return;
+    const keyToTest = debridDraft.trim() || debridApiKey;
+    if (!keyToTest || debridProvider !== "alldebrid") return;
     setCleaningProbes(true);
     try {
       const count = await invoke<number>("debrid_cleanup_probes", {
         provider: debridProvider,
-        apikey: debridApiKey,
+        apikey: keyToTest,
       });
       showToast(t("settings.debrid.cleanupProbesDone", { count }), "success");
     } catch (e) {
@@ -135,6 +291,15 @@ export default function DownloadsTab() {
               <Button variant="secondary" size="sm" onClick={handlePickDefaultPath}>
                 {defaultDownloadPath ? t("common.change") : t("settings.downloads.choose")}
               </Button>
+              {defaultDownloadPath && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void handleOpenDownloadFolder()}
+                >
+                  {t("settings.downloads.openFolder")}
+                </Button>
+              )}
               {defaultDownloadPath && (
                 <Button
                   variant="ghost"
@@ -204,6 +369,19 @@ export default function DownloadsTab() {
             />
           }
         />
+        <SettingsRow
+          title={t("settings.downloads.testNotification")}
+          desc={t("settings.downloads.testNotificationDesc")}
+          control={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleTestNotification()}
+            >
+              {t("settings.downloads.testNotification")}
+            </Button>
+          }
+        />
       </SettingsSection>
 
       <SettingsSection
@@ -247,7 +425,7 @@ export default function DownloadsTab() {
             <SettingsSwitch
               checked={speedLimits.downloadEnabled}
               onChange={(checked) => {
-                void setSpeedLimits({ ...speedLimits, downloadEnabled: checked });
+                guardSave(setSpeedLimits({ ...speedLimitsRef.current, downloadEnabled: checked }));
               }}
               label={t("settings.downloads.limitDownload")}
             />
@@ -255,14 +433,24 @@ export default function DownloadsTab() {
         >
           {speedLimits.downloadEnabled && (
             <div className="settings-limit-value">
+              <label htmlFor="dl-download-limit" className="sr-only">
+                {t("settings.downloads.limitDownload")}
+              </label>
               <input
+                id="dl-download-limit"
                 type="number"
                 className="settings-limit-input"
                 min="1"
-                value={speedLimits.downloadValue || ""}
+                value={downloadLimitDraft}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value, 10) || 0;
-                  void setSpeedLimits({ ...speedLimits, downloadValue: val });
+                  setDownloadLimitDraft(e.target.value);
+                  scheduleCommit("downloadLimit", () =>
+                    commitDownloadLimit(e.target.value),
+                  );
+                }}
+                onBlur={(e) => commitDownloadLimit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
                 }}
                 placeholder={t("settings.downloads.speedPlaceholder")}
               />
@@ -280,7 +468,7 @@ export default function DownloadsTab() {
               checked={speedLimits.uploadEnabled}
               disabled={speedLimits.disableUpload}
               onChange={(checked) => {
-                void setSpeedLimits({ ...speedLimits, uploadEnabled: checked });
+                guardSave(setSpeedLimits({ ...speedLimitsRef.current, uploadEnabled: checked }));
               }}
               label={t("settings.downloads.limitUpload")}
             />
@@ -288,14 +476,24 @@ export default function DownloadsTab() {
         >
           {speedLimits.uploadEnabled && !speedLimits.disableUpload && (
             <div className="settings-limit-value">
+              <label htmlFor="dl-upload-limit" className="sr-only">
+                {t("settings.downloads.limitUpload")}
+              </label>
               <input
+                id="dl-upload-limit"
                 type="number"
                 className="settings-limit-input"
                 min="1"
-                value={speedLimits.uploadValue || ""}
+                value={uploadLimitDraft}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value, 10) || 0;
-                  void setSpeedLimits({ ...speedLimits, uploadValue: val });
+                  setUploadLimitDraft(e.target.value);
+                  scheduleCommit("uploadLimit", () =>
+                    commitUploadLimit(e.target.value),
+                  );
+                }}
+                onBlur={(e) => commitUploadLimit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
                 }}
                 placeholder={t("settings.downloads.speedPlaceholder")}
               />
@@ -311,7 +509,7 @@ export default function DownloadsTab() {
             <SettingsSwitch
               checked={speedLimits.disableUpload}
               onChange={(checked) => {
-                void setSpeedLimits({ ...speedLimits, disableUpload: checked });
+                guardSave(setSpeedLimits({ ...speedLimitsRef.current, disableUpload: checked }));
               }}
               label={t("settings.downloads.disableUpload")}
             />
@@ -323,12 +521,12 @@ export default function DownloadsTab() {
               size="sm"
               onClick={() => {
                 const cap = speedLimits.uploadValue > 0 ? speedLimits.uploadValue : 1024;
-                void setSpeedLimits({
-                  ...speedLimits,
+                guardSave(setSpeedLimits({
+                  ...speedLimitsRef.current,
                   uploadEnabled: true,
                   uploadValue: cap,
                   disableUpload: false,
-                });
+                }));
                 showToast(
                   t("settings.downloads.disableUploadCapApplied", { v: cap }),
                   "success",
@@ -349,30 +547,38 @@ export default function DownloadsTab() {
             <SettingsSwitch
               checked={seedAfterComplete}
               onChange={(checked) => {
-                void setSeedConfig(checked);
+                guardSave(setSeedConfig(checked));
               }}
               label={t("settings.downloads.seedAfterComplete")}
             />
           }
         >
           <div className="settings-limit-row">
-            <label className="settings-checkbox-label settings-checkbox-label--fixed">
+            <label
+              htmlFor="dl-seed-ratio"
+              className="settings-checkbox-label settings-checkbox-label--fixed"
+            >
               <span>{t("settings.downloads.seedRatioLimit")}</span>
             </label>
             <div className="settings-limit-value">
               <input
+                id="dl-seed-ratio"
                 type="number"
                 className="settings-limit-input"
                 min="0"
                 step="0.1"
-                value={seedLimits.ratio || ""}
+                value={seedRatioDraft}
                 disabled={!seedAfterComplete}
-                onChange={(e) =>
-                  void setSeedLimits({
-                    ...seedLimits,
-                    ratio: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
+                onChange={(e) => {
+                  setSeedRatioDraft(e.target.value);
+                  scheduleCommit("seedRatio", () =>
+                    commitSeedRatio(e.target.value),
+                  );
+                }}
+                onBlur={(e) => commitSeedRatio(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
                 placeholder={t("settings.downloads.seedUnlimited")}
               />
               <span className="settings-limit-unit">×</span>
@@ -380,22 +586,30 @@ export default function DownloadsTab() {
           </div>
 
           <div className="settings-limit-row">
-            <label className="settings-checkbox-label settings-checkbox-label--fixed">
+            <label
+              htmlFor="dl-seed-minutes"
+              className="settings-checkbox-label settings-checkbox-label--fixed"
+            >
               <span>{t("settings.downloads.seedTimeLimit")}</span>
             </label>
             <div className="settings-limit-value">
               <input
+                id="dl-seed-minutes"
                 type="number"
                 className="settings-limit-input"
                 min="0"
-                value={seedLimits.minutes || ""}
+                value={seedMinutesDraft}
                 disabled={!seedAfterComplete}
-                onChange={(e) =>
-                  void setSeedLimits({
-                    ...seedLimits,
-                    minutes: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
+                onChange={(e) => {
+                  setSeedMinutesDraft(e.target.value);
+                  scheduleCommit("seedMinutes", () =>
+                    commitSeedMinutes(e.target.value),
+                  );
+                }}
+                onBlur={(e) => commitSeedMinutes(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
                 placeholder={t("settings.downloads.seedUnlimited")}
               />
               <span className="settings-limit-unit">{t("settings.downloads.minutes")}</span>
@@ -425,23 +639,30 @@ export default function DownloadsTab() {
           }
         >
           <div className="settings-limit-row">
-            <label className="settings-checkbox-label settings-checkbox-label--fixed">
+            <label
+              htmlFor="dl-segment-count"
+              className="settings-checkbox-label settings-checkbox-label--fixed"
+            >
               <span>{t("settings.downloads.segmentCount")}</span>
             </label>
             <div className="settings-limit-value">
               <input
+                id="dl-segment-count"
                 type="number"
                 className="settings-limit-input"
                 min="1"
                 max={MAX_SEGMENT_COUNT}
-                value={downloadSettings.segmentCount}
+                value={segmentDraft}
                 disabled={!downloadSettings.multiConnection}
                 onChange={(e) => {
-                  const val = Math.min(
-                    MAX_SEGMENT_COUNT,
-                    Math.max(1, parseInt(e.target.value, 10) || 1),
+                  setSegmentDraft(e.target.value);
+                  scheduleCommit("segmentCount", () =>
+                    commitSegmentCount(e.target.value),
                   );
-                  updateSettings({ segmentCount: val });
+                }}
+                onBlur={(e) => commitSegmentCount(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
                 }}
               />
               <span className="settings-limit-unit">
@@ -496,7 +717,11 @@ export default function DownloadsTab() {
           desc={t("settingsPage.blockedDomains")}
         >
           <div className="settings-control settings-control--narrow">
+            <label htmlFor="dl-blocked-domains" className="settings-label">
+              {t("settings.section.blockedDomains")}
+            </label>
             <textarea
+              id="dl-blocked-domains"
               className="settings-input settings-textarea-mono"
               rows={5}
               placeholder={t("settings.blockedDomainsPlaceholder")}
@@ -542,20 +767,46 @@ export default function DownloadsTab() {
           <>
             <SettingsRow layout="stacked" title={t("settings.debrid.apiKeyToken")}>
               <div className="settings-debrid-row">
+                <label htmlFor="dl-debrid-key" className="sr-only">
+                  {t("settings.debrid.apiKeyToken")}
+                </label>
                 <input
-                  type="password"
-                  value={debridApiKey}
+                  id="dl-debrid-key"
+                  type={showDebridKey ? "text" : "password"}
+                  value={debridDraft}
                   onChange={(e) => {
-                    setDebridApiKey(e.target.value);
+                    setDebridDraft(e.target.value);
                   }}
-                  placeholder={t("settings.debrid.apiKeyPlaceholder")}
+                  placeholder={
+                    hasSavedDebridKey || debridApiKey
+                      ? t("settings.debrid.savedPlaceholder")
+                      : t("settings.debrid.apiKeyPlaceholder")
+                  }
                   className="settings-input"
                   aria-label={t("settings.debrid.apiKeyToken")}
                 />
                 <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowDebridKey((v) => !v)}
+                  aria-pressed={showDebridKey}
+                >
+                  {showDebridKey
+                    ? t("settings.debrid.hideKey")
+                    : t("settings.debrid.showKey")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleSaveDebridKey}
+                  disabled={!debridDraft.trim()}
+                >
+                  {t("mods.source.save")}
+                </Button>
+                <Button
                   variant="primary"
                   onClick={handleTestDebrid}
-                  disabled={testingDebrid || !debridApiKey}
+                  disabled={testingDebrid || (!debridDraft.trim() && !debridApiKey)}
                 >
                   {testingDebrid ? t("settings.debrid.testing") : t("settings.debrid.testConnection")}
                 </Button>
@@ -568,7 +819,7 @@ export default function DownloadsTab() {
                   variant="secondary"
                   size="sm"
                   onClick={handleCleanupProbes}
-                  disabled={cleaningProbes || !debridApiKey}
+                  disabled={cleaningProbes || (!debridDraft.trim() && !debridApiKey)}
                 >
                   {cleaningProbes
                     ? t("settings.debrid.testing")

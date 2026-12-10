@@ -154,15 +154,6 @@ export function buildSettingsCatalog(
           ],
         },
         {
-          id: "general-startup",
-          labelKey: "settings.launcher.groupStartup",
-          keywords:
-            "startup start boot login sign in autostart auto-start launch at login windows registry macos login item linux desktop",
-          settings: [
-            { id: "setting-autostart", labelKey: "settings.launcher.autostartTitle" },
-          ],
-        },
-        {
           id: "general-setup",
           labelKey: "settingsPage.setupTitle",
           keywords: "setup wizard guided tour onboarding review language theme connections downloads",
@@ -221,7 +212,7 @@ export function buildSettingsCatalog(
           settings: [
             { id: "setting-ui-scale", labelKey: "settings.appearance.uiScaleTitle" },
             { id: "setting-simple-ui", labelKey: "settings.appearance.simpleUiTitle" },
-            { id: "setting-card-badges", labelKey: "settings.appearance.cardBadgesTitle" },
+            { id: "interface-studio", labelKey: "settings.appearance.cardBadgesTitle", section: "interface-studio" },
             {
               id: "setting-art-backdrop",
               labelKey: "settings.appearance.artBackdropTitle",
@@ -234,6 +225,15 @@ export function buildSettingsCatalog(
           keywords:
             "detail sections overview steam features system requirements game relations time to beat protondb releases reviews activity notes achievements mods weblinks news",
           essential: false,
+        },
+        {
+          id: "interface-handheld",
+          labelKey: "settings.handheld.title",
+          keywords:
+            "handheld steam deck performance mode auto detected compact shell battery",
+          settings: [
+            { id: "setting-handheld-mode", labelKey: "settings.handheld.mode" },
+          ],
         },
       ],
     },
@@ -251,7 +251,7 @@ export function buildSettingsCatalog(
           keywords:
             "style materials buttons geometry glass flat material design shape square rounded",
           settings: [
-            { id: "setting-ui-style", labelKey: "settings.section.appearanceStyles" },
+            { id: "appearance-ui-styles", labelKey: "settings.section.appearanceStyles" },
           ],
         },
         {
@@ -274,14 +274,14 @@ export function buildSettingsCatalog(
           keywords:
             "theme dark light color scheme system sync auto game palette style material",
           settings: [
-            { id: "setting-theme", labelKey: "settings.section.appearanceThemes" },
+            { id: "appearance-themes", labelKey: "settings.section.appearanceThemes" },
           ],
         },
         {
           id: "appearance-accent",
           labelKey: "settings.label.accent",
           keywords: "accent color custom swatch tint highlight preset",
-          settings: [{ id: "setting-accent", labelKey: "settings.label.accent" }],
+          settings: [{ id: "appearance-accent", labelKey: "settings.label.accent" }],
         },
         {
           id: "appearance-motion",
@@ -296,7 +296,7 @@ export function buildSettingsCatalog(
           keywords: "sound audio volume feedback effects clicks chime mute",
           essential: false,
           settings: [
-            { id: "setting-sound-enabled", labelKey: "settings.sound.sectionTitle" },
+            { id: "appearance-sound", labelKey: "settings.sound.sectionTitle" },
           ],
         },
         {
@@ -316,6 +316,12 @@ export function buildSettingsCatalog(
       icon: <HardwareIcon />,
       sections: [
         {
+          id: "hw-monitor",
+          labelKey: "settings.section.hardwareMonitoring",
+          keywords:
+            "hardware monitoring master switch enable sensors detected system info",
+        },
+        {
           id: "hw-detected",
           labelKey: "settings.hardware.subsectionDetected",
           keywords:
@@ -327,7 +333,7 @@ export function buildSettingsCatalog(
           keywords:
             "fps frame rate monitoring metrics capture cpu load gpu load temperature sampling interval overhead",
           settings: [
-            { id: "setting-telemetry", labelKey: "settings.hardware.subsectionTelemetry" },
+            { id: "hw-telemetry", labelKey: "settings.hardware.subsectionTelemetry" },
           ],
         },
         {
@@ -336,7 +342,7 @@ export function buildSettingsCatalog(
           keywords:
             "units temperature celsius fahrenheit size storage gb gib decimal binary speed unit mbit mbps mo/s octets bits",
           settings: [
-            { id: "setting-temp-unit", labelKey: "settings.hardware.subsectionDisplay" },
+            { id: "hw-display", labelKey: "settings.hardware.subsectionDisplay" },
           ],
         },
       ],
@@ -564,6 +570,7 @@ export function buildSettingsCatalog(
           keywords: "landing page boot start home page autostart sign in",
           settings: [
             { id: "setting-landing-page", labelKey: "settings.launcher.landingTitle" },
+            { id: "setting-autostart", labelKey: "settings.launcher.autostartTitle" },
           ],
         },
         {
@@ -625,6 +632,14 @@ export function buildSettingsCatalog(
           id: "privacy-storage",
           labelKey: "settings.section.wipeData",
           keywords: "local storage wipe clear delete reset data cache items",
+        },
+        {
+          id: "diagnostics-cleanup",
+          labelKey: "settings.diagnostics.cleanup.title",
+          keywords:
+            "cleanup cache housekeeping retention storage artwork thumbnails metadata store news achievements disk space free reclaim orphaned purge",
+          icon: <TrashIcon />,
+          essential: false,
         },
       ],
     },
@@ -704,13 +719,6 @@ export function buildSettingsCatalog(
       icon: <DiagnosticsIcon />,
       sections: [
         {
-          id: "diagnostics-cleanup",
-          labelKey: "settings.diagnostics.cleanup.title",
-          keywords:
-            "cleanup cache housekeeping retention storage artwork thumbnails metadata store news achievements disk space free reclaim orphaned purge",
-          icon: <TrashIcon />,
-        },
-        {
           id: "diagnostics-crash",
           labelKey: "settings.diagnostics.crashTitle",
           keywords:
@@ -776,14 +784,6 @@ export function buildSettingsCatalog(
           keywords:
             "advanced behavior click-through idle dim hide reset size temperatures graphs detect running games achievement banners duration sound",
           icon: <GaugeIcon />,
-          essential: false,
-        },
-        {
-          id: "overlay-accessibility",
-          labelKey: "overlay.settings.accessibility",
-          keywords:
-            "accessibility high contrast text scale readable large font visibility colour blind",
-          icon: <ShieldIcon />,
           essential: false,
         },
         {

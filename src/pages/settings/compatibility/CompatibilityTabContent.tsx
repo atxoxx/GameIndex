@@ -30,8 +30,7 @@ export function CompatibilityTabContent() {
               type="button"
               className={`compat-subtab-btn ${isActive ? "active" : ""}`}
               onClick={() => setActiveSubtab(sub.key)}
-              aria-selected={isActive}
-              role="tab"
+              aria-pressed={isActive}
             >
               {t(sub.labelKey)}
             </button>

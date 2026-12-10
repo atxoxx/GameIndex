@@ -2,7 +2,12 @@
  * Diagnostics commands: the rolling log, breadcrumbs and crash reports that
  * the Settings → Diagnostics tab renders.
  */
+import fs from "node:fs";
+import { Notification } from "electron";
 import type { CommandHandler } from "../ipc";
+import { DB_FILES, databasePath, ensureStorage, prepare } from "../state/db";
+import { readDocumentJson } from "../state/db/documents";
+import { getAllAppSettings } from "../state/appSettings";
 import {
   clearCrashLog,
   crashLogStatus,
@@ -39,7 +44,68 @@ function cleanupCategories(value: unknown): CleanupCategory[] {
   return out;
 }
 
+function diagnosticsSnapshot() {
+  // Key names only — setting values never leave the main process here.
+  let appSettingsKeys: string[];
+  try {
+    ensureStorage("kv");
+    const raw = readDocumentJson<Record<string, unknown>>("kv", "app-settings");
+    appSettingsKeys = Object.keys(
+      raw && typeof raw === "object" && !Array.isArray(raw) ? raw : getAllAppSettings(),
+    ).sort();
+  } catch {
+    appSettingsKeys = Object.keys(getAllAppSettings()).sort();
+  }
+
+  const domains = (Object.keys(DB_FILES) as Array<keyof typeof DB_FILES>).map((domain) => {
+    let bytes = 0;
+    try {
+      bytes = fs.statSync(databasePath(domain)).size;
+    } catch {
+      bytes = 0;
+    }
+    let documents = 0;
+    try {
+      ensureStorage(domain);
+      const row = prepare(domain, "SELECT count(*) AS n FROM documents").get() as
+        | { n?: number | bigint }
+        | undefined;
+      documents = Number(row?.n ?? 0);
+    } catch {
+      documents = 0; // core domains have no generic documents table
+    }
+    return { domain, documents, bytes };
+  });
+
+  return {
+    generatedAt: Date.now(),
+    appSettingsKeys,
+    domains,
+    dbBytes: domains.reduce((sum, entry) => sum + entry.bytes, 0),
+  };
+}
+
 export const diagnosticsCommands: Record<string, CommandHandler> = {
+  get_diagnostics_snapshot: () => diagnosticsSnapshot(),
+
+  show_test_notification: (args) => {
+    try {
+      if (typeof Notification?.isSupported !== "function" || !Notification.isSupported()) {
+        return false;
+      }
+      const title =
+        typeof args.title === "string" && args.title.trim() ? args.title.trim() : "GameIndex";
+      const body =
+        typeof args.body === "string" && args.body.trim()
+          ? args.body.trim()
+          : "Test notification";
+      new Notification({ title, body }).show();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   crashlog_status: () => crashLogStatus(),
 
   crashlog_read: (args) => readCrashLog(args.name),

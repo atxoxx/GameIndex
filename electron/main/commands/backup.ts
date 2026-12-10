@@ -26,7 +26,10 @@ import {
   listArchives,
   pruneDir,
   quickBackupPath,
+  normalizeSettingsSnapshot,
+  readRendererSettingsSnapshot,
   restoreArchive,
+  storeRendererSettingsSnapshot,
   verifyArchive,
 } from "../features/backup/archive";
 import { getConfig, saveConfig } from "../features/backup/config";
@@ -34,6 +37,19 @@ import {
   cancelPortableUpdate,
   downloadPortableUpdate,
 } from "../features/backup/portableUpdate";
+
+/** Validate+persist an optional renderer settings snapshot before archiving. */
+function persistSettingsSnapshot(args: CommandArgs) {
+  const raw = args.settingsSnapshot;
+  if (raw === undefined || raw === null) return null;
+  const snapshot = normalizeSettingsSnapshot(raw);
+  if (!snapshot) {
+    throw new Error(
+      "settingsSnapshot must be { snapshotAt: number, values: Record<string,string> }",
+    );
+  }
+  return storeRendererSettingsSnapshot(snapshot);
+}
 
 /** Run an archive operation with `backup-progress` frames and a clean error. */
 async function withProgress<T>(
@@ -62,9 +78,32 @@ export const backupCommands: Record<string, CommandHandler> = {
   backup_inspect: (args: CommandArgs) =>
     inspectArchive(requirePath(args.sourcePath ?? args.filePath, "archive path")),
 
+  /** Stored renderer settings snapshot (`{ snapshotAt, values }` or null). */
+  get_renderer_settings_snapshot: () => readRendererSettingsSnapshot(),
+
+  /**
+   * Store a renderer settings snapshot (Settings → Privacy import path).
+   * Accepts `{ snapshotAt, values }` (stored as the backup snapshot) or a
+   * flat launcher-settings object (patched into app settings instead).
+   */
+  set_renderer_settings_snapshot: async (args: CommandArgs) => {
+    const raw = args.snapshot;
+    const snapshot = normalizeSettingsSnapshot(raw);
+    if (snapshot) return storeRendererSettingsSnapshot(snapshot);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const { patchAppSettings } = await import("../state/appSettings");
+      patchAppSettings(raw as Parameters<typeof patchAppSettings>[0]);
+      return true;
+    }
+    throw new Error("snapshot must be a settings object");
+  },
+
   /** Snapshot the selected domains into a `.gibak` archive. */
   backup_create: async (args: CommandArgs) => {
     const targetPath = requirePath(args.targetPath ?? args.filePath, "target path");
+    // Stored BEFORE archiving; createArchive exports this kv snapshot as the
+    // `settings` domain's content.
+    const settingsSnapshot = persistSettingsSnapshot(args);
     const reporter = new BackupProgressReporter((payload) => {
       emit("backup-progress", payload);
     });
@@ -73,6 +112,7 @@ export const backupCommands: Record<string, CommandHandler> = {
         targetPath,
         domains: asStringArray(args.domains),
         note: asOptionalString(args.note),
+        settingsSnapshot,
         config: getConfig(),
         onProgress: (payload) => emit("backup-progress", payload),
       }),
@@ -86,12 +126,14 @@ export const backupCommands: Record<string, CommandHandler> = {
       emit("backup-progress", payload);
     });
     const note = asOptionalString(args.note);
+    const settingsSnapshot = persistSettingsSnapshot(args);
     const targetPath = quickBackupPath(config.backupDir, note);
     return withProgress(reporter, async () => {
       const outcome = await createArchive({
         targetPath,
         config,
         note,
+        settingsSnapshot,
         onProgress: (payload) => emit("backup-progress", payload),
       });
       pruneDir(config.backupDir, config.retentionCount);

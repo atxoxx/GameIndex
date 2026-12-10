@@ -39,9 +39,10 @@ export function buildSettingsEntries(
 }
 
 export function settingsEntryPath(entry: SettingsPaletteEntry): string {
-  return entry.sectionId
-    ? `/settings/${entry.tab}?section=${entry.sectionId}`
-    : `/settings/${entry.tab}`;
+  if (!entry.sectionId) return `/settings/${entry.tab}`;
+  const highlight =
+    entry.kind === "setting" ? `&highlight=${encodeURIComponent(entry.id)}` : "";
+  return `/settings/${entry.tab}?section=${entry.sectionId}${highlight}`;
 }
 
 /** Build navigable palette rows for every settings destination. */

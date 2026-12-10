@@ -209,11 +209,15 @@ export const downloadCommands: Record<string, CommandHandler> = {
     return null;
   },
 
-  download_get_debrid_key: () => getDownloadManager().getDebridKey(),
+  download_get_debrid_key: () => ({
+    hasKey: Boolean(getDownloadManager().getDebridKey()),
+  }),
 
   download_set_debrid_key: (args) => {
     const manager = getDownloadManager();
-    manager.setDebridKey(optionalText(args, "apikey"));
+    const apikey = typeof args.apikey === "string" ? args.apikey.trim() : "";
+    // Empty/missing means keep the existing stored key.
+    if (apikey) manager.setDebridKey(apikey);
     return null;
   },
 

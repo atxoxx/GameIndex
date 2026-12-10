@@ -542,6 +542,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       }
       if (event.key === CUSTOM_THEMES_KEY) {
         setCustomThemes(loadCustomThemes());
+        return;
+      }
+      if (event.key === SYSTEM_SYNC_KEY) {
+        setSystemSyncState(event.newValue === "true");
       }
     };
     window.addEventListener("storage", onStorage);

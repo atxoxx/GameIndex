@@ -84,10 +84,18 @@ function SettingsShell() {
   const catalog = useSettingsCatalog(t, { showFullLinuxUi });
   const validTab = isSettingsTab(tab, { showFullLinuxUi });
   const activeTab: SettingsTab = validTab ? tab : "overview";
+  const targetSectionParam = searchParams.get("section");
+  const knownSectionIds = catalog.tabOrder.flatMap((tabId) =>
+    catalog.meta[tabId].sections.map((s) => s.id),
+  );
+  const unknownSection = Boolean(
+    targetSectionParam && !knownSectionIds.includes(targetSectionParam),
+  );
+  const displayTab: SettingsTab = unknownSection ? "overview" : activeTab;
   const integrationsActive =
     validTab && (activeTab === "overview" || activeTab === "integrations");
   const integrations = useIntegrations(integrationsActive);
-  const meta = catalog.meta[activeTab];
+  const meta = catalog.meta[displayTab];
 
   // The rail warms a tab on intent, but a deep link / arrow key can reach this
   // shell without that hover: warm the resolved tab explicitly. Unknown ids
@@ -100,7 +108,7 @@ function SettingsShell() {
   // After the page is interactive, warm only the catalog neighbours so moving
   // to the next/previous tab is instant without parsing the big expert chunks
   // (Interface, Compatibility) during the first paint.
-  const activeTabIndex = catalog.tabOrder.indexOf(activeTab);
+  const activeTabIndex = catalog.tabOrder.indexOf(displayTab);
   const prevTab =
     activeTabIndex > 0 ? catalog.tabOrder[activeTabIndex - 1] : undefined;
   const nextTab =
@@ -128,7 +136,7 @@ function SettingsShell() {
   // A deep link to an expert section must not land on nothing: reveal the
   // advanced layers once per navigated target, then let the user switch the
   // filter back off without this effect force-enabling it again.
-  const targetSection = searchParams.get("section");
+  const targetSection = targetSectionParam;
   useEffect(() => {
     if (!targetSection) return;
     const section = meta.sections.find((s) => s.id === targetSection);
@@ -141,24 +149,18 @@ function SettingsShell() {
   }
 
   const activeCategory = catalog.groups.find((group) =>
-    group.items.some((item) => item.tab === activeTab),
+    group.items.some((item) => item.tab === displayTab),
   );
 
-  // Backup and Compatibility are subtab surfaces and Integrations is a
-  // collapsed accordion hub: their expert areas are handled inside the tab.
-  const isSubtabSurface =
-    activeTab === "backup" ||
-    activeTab === "compatibility" ||
-    activeTab === "integrations";
-  const hiddenCount = isSubtabSurface
-    ? 0
-    : meta.sections.filter((section) => section.essential === false).length;
+  const hiddenCount = meta.sections.filter(
+    (section) => section.essential === false,
+  ).length;
 
   return (
     <div className="settings-shell settings-shell--rail">
       <SettingsSidebar
         groups={catalog.groups}
-        activeTab={activeTab}
+        activeTab={displayTab}
         searchIndex={catalog.searchIndex}
         connectedIntegrations={integrations.connectedIntegrations}
         version={version}
@@ -172,7 +174,7 @@ function SettingsShell() {
           description={t(meta.descKey)}
           icon={meta.icon || <SettingsGearIcon />}
           actions={
-            activeTab === "overview" ? (
+            displayTab === "overview" ? (
               <span
                 className="settings-header-summary"
                 title={t("settingsPage.connected")}
@@ -197,32 +199,42 @@ function SettingsShell() {
           }
         />
 
+        {unknownSection && (
+          <div className="settings-overview-banner" role="status">
+            <span>
+              {t("settings.unknownSectionNotice", {
+                section: targetSectionParam ?? "",
+              })}
+            </span>
+          </div>
+        )}
+
         <div className="settings-body">
           <div className="settings-body-main">
             <AsyncSurface timeoutMs={10_000} fallback={<TabFallback />}>
-              {activeTab === "overview" && (
+              {displayTab === "overview" && (
                 <SettingsOverviewTab integrations={integrations} />
               )}
-              {activeTab === "general" && <GeneralTab />}
-              {activeTab === "appearance" && <AppearanceTab />}
-              {activeTab === "interface" && <InterfaceTab />}
-              {activeTab === "hardware" && <HardwareTab />}
-              {activeTab === "integrations" && (
+              {displayTab === "general" && <GeneralTab />}
+              {displayTab === "appearance" && <AppearanceTab />}
+              {displayTab === "interface" && <InterfaceTab />}
+              {displayTab === "hardware" && <HardwareTab />}
+              {displayTab === "integrations" && (
                 <IntegrationsTab
                   integrations={integrations}
                   sectionIds={meta.sections.map((s) => s.id)}
                 />
               )}
-              {activeTab === "discord" && <DiscordTab />}
-              {activeTab === "downloads" && <DownloadsTab />}
-              {activeTab === "plugins" && <PluginsTab />}
-              {activeTab === "launcher" && <LauncherTab />}
-              {activeTab === "privacy" && <PrivacyTab />}
-              {activeTab === "backup" && <BackupTab />}
-              {activeTab === "saves" && <SavesTab />}
-              {activeTab === "diagnostics" && <DiagnosticsTab />}
-              {activeTab === "overlay" && <OverlayTab />}
-              {activeTab === "compatibility" && showFullLinuxUi && (
+              {displayTab === "discord" && <DiscordTab />}
+              {displayTab === "downloads" && <DownloadsTab />}
+              {displayTab === "plugins" && <PluginsTab />}
+              {displayTab === "launcher" && <LauncherTab />}
+              {displayTab === "privacy" && <PrivacyTab />}
+              {displayTab === "backup" && <BackupTab />}
+              {displayTab === "saves" && <SavesTab />}
+              {displayTab === "diagnostics" && <DiagnosticsTab />}
+              {displayTab === "overlay" && <OverlayTab />}
+              {displayTab === "compatibility" && showFullLinuxUi && (
                 <CompatibilityTab />
               )}
             </AsyncSurface>

@@ -210,12 +210,14 @@ export function useSteamIntegration(active = true) {
   // wipe them. The keychain still owns the verified SteamSession blob.
   const [steamApiKey, setSteamApiKey] = useState("");
   const [steamId, setSteamId] = useState("");
+  const [hasApiKey, setHasApiKey] = useState(false);
 
-  // Hydrate the Steam API key + SteamID64 inputs from localStorage.
+  // Hydrate the SteamID64 input from localStorage. The API key is no
+  // longer persisted there: the backend keychain owns it (see the
+  // session probe's one-time legacy migration below).
   useEffect(() => {
     if (!active) return;
     try {
-      setSteamApiKey(localStorage.getItem("gamelib-steam-apikey") || "");
       setSteamId(localStorage.getItem("gamelib-steam-steamid") || "");
     } catch (e) {
       console.error("Failed to load Steam credentials from localStorage:", e);
@@ -242,8 +244,26 @@ export function useSteamIntegration(active = true) {
     let cancelled = false;
     (async () => {
       try {
-        const session: SteamSession | null = await invoke("steam_get_session");
+        const session: (SteamSession & { hasApiKey?: boolean }) | null =
+          await invoke("steam_get_session");
         if (cancelled) return;
+        setHasApiKey(Boolean(session?.hasApiKey));
+        try {
+          const legacyKey = localStorage.getItem("gamelib-steam-apikey");
+          if (legacyKey) {
+            const legacySteamId =
+              localStorage.getItem("gamelib-steam-steamid");
+            if (!session?.hasApiKey && legacySteamId) {
+              await invoke("steam_connect", {
+                apiKey: legacyKey,
+                steamId: legacySteamId,
+              }).catch(() => undefined);
+            }
+            localStorage.removeItem("gamelib-steam-apikey");
+          }
+        } catch {
+          /* ignore legacy migration failures */
+        }
         if (session) {
           setSteamAuth({ isAuthenticated: true, session });
           void refreshFamilyGroup();
@@ -274,7 +294,7 @@ export function useSteamIntegration(active = true) {
     if (!active || !steamAuthReady) return;
 
     if (steamAuth.isAuthenticated) return;
-    if (!steamApiKey.trim() || !steamId.trim()) return;
+    if ((!steamApiKey.trim() && !hasApiKey) || !steamId.trim()) return;
 
     void handleSteamLogin({ autoSync: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -282,16 +302,23 @@ export function useSteamIntegration(active = true) {
 
   async function handleSteamLogin(options: { autoSync?: boolean } = {}) {
     const { autoSync = true } = options;
-    if (!steamApiKey.trim() || !steamId.trim()) {
+    if (!steamId.trim() || (!steamApiKey.trim() && !hasApiKey)) {
       showToast(t("settings.apiKeyRequired"), "error");
       return;
     }
     setIsSteamLoggingIn(true);
     try {
+      const typedKey = steamApiKey.trim();
       const session: SteamSession = await invoke("steam_connect", {
-        apiKey: steamApiKey.trim(),
+        ...(typedKey ? { apiKey: typedKey } : {}),
         steamId: steamId.trim(),
       });
+      setHasApiKey(true);
+      try {
+        localStorage.removeItem("gamelib-steam-apikey");
+      } catch {
+        /* ignore */
+      }
 
       setSteamAuth({ isAuthenticated: true, session });
       void refreshFamilyGroup();
@@ -642,6 +669,7 @@ export function useSteamIntegration(active = true) {
     setSteamSettings,
     steamApiKey,
     setSteamApiKey,
+    hasApiKey,
     steamId,
     setSteamId,
     handleSteamLogin,

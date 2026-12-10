@@ -14,9 +14,18 @@
  * backup workstream can name the document it replaced) while `filePath()`
  * returns the database that now backs it. `STORAGE.md` is the authoritative
  * file → database table.
+ *
+ * Corrupt documents (present in the table but not a JSON object) are
+ * quarantined to `<userData>/<domain>-<document>.corrupt-<timestamp>.json`
+ * before falling back to the default, and every created store registers an
+ * invalidation callback so external writers (backup restore, document reset)
+ * can drop all caches via `invalidateAllSqliteStores()`.
  */
+import { app } from "electron";
+import fs from "node:fs";
+import path from "node:path";
 import { databasePath, ensureStorage } from "./db";
-import { readDocumentJson, writeDocumentJson } from "./db/documents";
+import { readDocumentJson, readDocumentRow, writeDocumentJson } from "./db/documents";
 import type { DbDomain } from "./db/schema";
 import type { JsonStore } from "./jsonStore";
 
@@ -66,10 +75,39 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Invalidation callbacks registered by every `createSqliteStore`. */
+const invalidateCallbacks = new Set<() => void>();
+
+/** Drop every store cache (e.g. after backup restore rewrote rows directly). */
+export function invalidateAllSqliteStores(): void {
+  for (const callback of [...invalidateCallbacks]) {
+    try {
+      callback();
+    } catch {
+      /* best effort per store */
+    }
+  }
+}
+
 export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStore<T> {
   const { domain, document, codec, createDefault, normalize } = options;
   const fileName = options.fileName ?? `${document}.json`;
   let cache: T | null = null;
+
+  const quarantineCorrupt = (raw: string): void => {
+    try {
+      const safeDomain = domain.replace(/[^A-Za-z0-9_-]/g, "-");
+      const safeDocument = document.replace(/[^A-Za-z0-9_-]/g, "-");
+      const file = path.join(
+        app.getPath("userData"),
+        `${safeDomain}-${safeDocument}.corrupt-${Date.now()}.json`,
+      );
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, raw, "utf8");
+    } catch {
+      /* quarantine is best-effort diagnostics */
+    }
+  };
 
   const read = (): T => {
     if (cache !== null) return cache;
@@ -88,6 +126,18 @@ export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStor
         console.error(
           `[sqlite-store] ${domain}/${document} is not a JSON object; starting fresh`,
         );
+      }
+      // A stored row that is present but unusable (unparseable, `null`, a
+      // scalar/array) must not vanish silently: keep the raw bytes for
+      // diagnosis, then proceed with the default. Codec stores reconstruct
+      // from real tables, so raw-document quarantine does not apply.
+      if (!codec) {
+        try {
+          const raw = readDocumentRow(domain, document);
+          if (raw !== null && raw.trim().length > 0) quarantineCorrupt(raw);
+        } catch {
+          /* quarantine is best-effort */
+        }
       }
       cache = createDefault();
       return cache;
@@ -123,6 +173,11 @@ export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStor
     cache = mutate(cache);
   };
 
+  const invalidate = (): void => {
+    cache = null;
+  };
+  invalidateCallbacks.add(invalidate);
+
   return {
     domain,
     document,
@@ -133,8 +188,6 @@ export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStor
     write,
     update,
     mutateCache,
-    invalidate: () => {
-      cache = null;
-    },
+    invalidate,
   };
 }

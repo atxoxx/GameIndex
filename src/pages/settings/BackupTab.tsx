@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -88,6 +88,24 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+function collectSettingsSnapshot(): {
+  snapshotAt: string;
+  values: Record<string, string>;
+} {
+  const values: Record<string, string> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("gamelib.")) {
+        values[key] = localStorage.getItem(key) ?? "";
+      }
+    }
+  } catch {
+    /* storage unavailable: snapshot stays empty */
+  }
+  return { snapshotAt: new Date().toISOString(), values };
+}
+
 export default function BackupTab() {
   const { t, language } = useLanguage();
   const { showFullLinuxUi } = useSettings();
@@ -149,6 +167,13 @@ export default function BackupTab() {
 
   // ─── Settings subtab state ────────────────────────────────────────────
   const [savingConfig, setSavingConfig] = useState(false);
+  const [retentionDraft, setRetentionDraft] = useState("");
+  const retentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
+
+  useEffect(() => {
+    if (config) setRetentionDraft(String(config.retentionCount));
+  }, [config?.retentionCount]);
 
   // Synchronize section parameter with active subtab without wiping other parameters
   useEffect(() => {
@@ -315,6 +340,7 @@ export default function BackupTab() {
     try {
       const outcome = await invoke<BackupOutcome>("backup_quick_create", {
         note: backupNote.trim() || null,
+        settingsSnapshot: collectSettingsSnapshot(),
       });
       showToast(t("settings.backup.quickBackupSuccess"), "success");
       setBackupNote("");
@@ -484,15 +510,15 @@ export default function BackupTab() {
     if (!archive || restoreChoices.length === 0) return;
     try {
       setRestoring(true);
-      await invoke<BackupOutcome>("backup_restore", {
+      const outcome = (await invoke("backup_restore", {
         sourcePath: archive.path,
         domains: restoreChoices,
         mode: restoreMode,
         createSafetySnapshot: safetySnapshot,
-      });
+      })) as BackupOutcome & { restartRequired?: boolean };
       showToast(t("settings.backup.restoredToast"), "success");
       setArchive(null);
-      setRestartOpen(true);
+      if (outcome?.restartRequired !== false) setRestartOpen(true);
       await refreshAll();
     } catch (err) {
       showToast(t("settings.backup.restoreFailed", { error: String(err) }), "error");
@@ -563,7 +589,10 @@ export default function BackupTab() {
   };
 
   // ─── Update config helper ─────────────────────────────────────────────
-  const updateConfig = async (patch: Partial<BackupConfig>) => {
+  const updateConfig = async (
+    patch: Partial<BackupConfig>,
+    options?: { silent?: boolean },
+  ) => {
     if (!config) return;
     setSavingConfig(true);
     try {
@@ -571,7 +600,9 @@ export default function BackupTab() {
         config: { ...config, ...patch },
       });
       setConfig(updated);
-      showToast(t("settings.backup.settingsSaved"), "success");
+      if (!options?.silent) {
+        showToast(t("settings.backup.settingsSaved"), "success");
+      }
     } catch (err) {
       showToast(String(err), "error");
     } finally {
@@ -759,6 +790,11 @@ export default function BackupTab() {
               intent={backupHealth.intent}
             />
           </div>
+
+          <p className="settings-helper-text" role="note">
+            {t("settings.backup.unencryptedWarning")}{" "}
+            {t("settings.backup.keychainWarning")}
+          </p>
 
           {/* Proportional Storage Breakdown Meter */}
           {domainsWithData.length > 0 && totalBytes > 0 && (
@@ -1055,7 +1091,7 @@ export default function BackupTab() {
         >
           {/* Preset Selector */}
           <div className="backup-preset-container">
-            <span className="backup-control-label">{t("settings.backup.preset.full")} presets</span>
+            <span className="backup-control-label">{t("settings.backup.preset.full")} {t("settings.backup.presetsSuffix")}</span>
             <div className="backup-presets-grid">
               <button
                 type="button"
@@ -1545,7 +1581,7 @@ export default function BackupTab() {
                 <Button
                   variant="primary"
                   size="lg"
-                  onClick={() => void doRestore()}
+                  onClick={() => (restoreMode === "replace" ? setConfirmReplaceOpen(true) : void doRestore())}
                   disabled={restoreChoices.length === 0 || restoring}
                   isLoading={restoring}
                 >
@@ -1653,10 +1689,38 @@ export default function BackupTab() {
                   min={1}
                   max={100}
                   className="backup-number-input"
-                  value={config.retentionCount}
+                  value={retentionDraft}
+                  aria-label={t("settings.backup.retentionLabel")}
                   onChange={(e) => {
-                    const val = Math.max(1, Math.min(100, Number(e.target.value) || 1));
-                    void updateConfig({ retentionCount: val });
+                    setRetentionDraft(e.target.value);
+                    const val = Math.max(
+                      1,
+                      Math.min(100, Number(e.target.value) || 1),
+                    );
+                    if (retentionTimerRef.current) {
+                      clearTimeout(retentionTimerRef.current);
+                    }
+                    retentionTimerRef.current = setTimeout(() => {
+                      if (config && val !== config.retentionCount) {
+                        void updateConfig({ retentionCount: val });
+                      }
+                    }, 400);
+                  }}
+                  onBlur={(e) => {
+                    if (retentionTimerRef.current) {
+                      clearTimeout(retentionTimerRef.current);
+                    }
+                    const val = Math.max(
+                      1,
+                      Math.min(100, Number(e.currentTarget.value) || 1),
+                    );
+                    setRetentionDraft(String(val));
+                    if (config && val !== config.retentionCount) {
+                      void updateConfig({ retentionCount: val });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
                   }}
                 />
                 <span className="backup-number-unit">
@@ -1729,6 +1793,19 @@ export default function BackupTab() {
         busy={deleteBusy}
         onConfirm={() => void handleDeleteArchive()}
         onCancel={() => setArchiveToDelete(null)}
+      />
+
+      <ConfirmModal
+        open={confirmReplaceOpen}
+        title={t("settings.backup.replaceConfirmTitle")}
+        message={t("settings.backup.replaceConfirmMessage")}
+        confirmLabel={t("settings.backup.restoreModeReplace")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          setConfirmReplaceOpen(false);
+          void doRestore();
+        }}
+        onCancel={() => setConfirmReplaceOpen(false)}
       />
 
       {/* ─── Relaunch Prompt after Restore ───────────────────────────── */}

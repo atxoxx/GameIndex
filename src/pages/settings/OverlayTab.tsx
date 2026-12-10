@@ -117,12 +117,12 @@ const TICKER_LABELS: Record<string, string> = {
   replay: "overlay.ticker.replay",
   screenshot: "overlay.action.screenshot",
   // New keys: English literals (no i18n entries yet).
-  gameName: "Game name",
-  sessionClock: "Session clock",
-  wallClock: "Wall clock",
-  frametime: "Frametime",
-  vram: "VRAM",
-  downloadSpeed: "Download speed",
+  gameName: "settings.overlay.tickerGameName",
+  sessionClock: "settings.overlay.tickerSessionClock",
+  wallClock: "settings.overlay.tickerWallClock",
+  frametime: "settings.overlay.tickerFrametime",
+  vram: "settings.overlay.tickerVram",
+  downloadSpeed: "settings.overlay.tickerDownloadSpeed",
 };
 
 function tickerSettingLabel(key: string, t: (k: string) => string): string {
@@ -142,7 +142,7 @@ const PANEL_LABELS: Record<string, string> = {
   recording: "overlay.widget.recording",
   timer: "overlay.widget.timer",
   settings: "overlay.widget.settings",
-  guides: "Guides",
+  guides: "settings.overlay.panelGuides",
 };
 
 function tickerIcon(key: string) {
@@ -1433,15 +1433,15 @@ export default function OverlayTab() {
           />
 
           <SettingsToggleCard
-            title="Lock HUD position"
-            desc="Stopped drag regions keep the HUD where it is."
+            title={t("settings.overlay.lockHud")}
+            desc={t("settings.overlay.lockHudDesc")}
             checked={settings.hudLocked ?? false}
             onChange={(on) => update({ hudLocked: on })}
           />
 
           <SettingsToggleCard
-            title="Guides"
-            desc="Show the Guides section in the HUD panel."
+            title={t("settings.overlay.panelGuides")}
+            desc={t("settings.overlay.guidesDesc")}
             checked={settings.guidesEnabled ?? true}
             onChange={(on) => update({ guidesEnabled: on })}
           />
@@ -1455,11 +1455,10 @@ export default function OverlayTab() {
             inputClassName="hw-range"
             help={
               <p className="hw-card-help">
-                Lower = fresher stats but more CPU. The Performance deep-dive
-                always samples at 100 ms while open.
+                {t("settings.overlay.pollIntervalDesc")}
               </p>
             }
-            label="Poll interval"
+            label={t("settings.overlay.pollInterval")}
             display={`${settings.pollIntervalMs} ms`}
             value={settings.pollIntervalMs}
             min={250}
@@ -1470,15 +1469,15 @@ export default function OverlayTab() {
 
           <div className="hw-card">
             <div className="hw-card-head">
-              <label className="hw-card-label">Panel focus on open</label>
+              <label className="hw-card-label">{t("settings.overlay.panelFocusOnOpen")}</label>
             </div>
             <OverlayFieldChips
               className="settings-segmented hw-seg"
               role="group"
-              ariaLabel="Panel focus on open"
+              ariaLabel={t("settings.overlay.panelFocusOnOpen")}
               options={[
-                { id: "always", label: "Always" },
-                { id: "never", label: "Never" },
+                { id: "always", label: t("settings.overlay.hotkeyGateAlways") },
+                { id: "never", label: t("settings.overlay.panelFocusNever") },
               ]}
               value={settings.panelFocusMode ?? "always"}
               onChange={(panelFocusMode) => update({ panelFocusMode })}
@@ -1487,15 +1486,15 @@ export default function OverlayTab() {
 
           <div className="hw-card">
             <div className="hw-card-head">
-              <label className="hw-card-label">Toggle hotkey gate</label>
+              <label className="hw-card-label">{t("settings.overlay.toggleHotkeyGate")}</label>
             </div>
             <OverlayFieldChips
               className="settings-segmented hw-seg"
               role="group"
-              ariaLabel="Toggle hotkey gate"
+              ariaLabel={t("settings.overlay.toggleHotkeyGate")}
               options={[
-                { id: "always", label: "Always" },
-                { id: "foreground-game", label: "Game in foreground" },
+                { id: "always", label: t("settings.overlay.hotkeyGateAlways") },
+                { id: "foreground-game", label: t("settings.overlay.hotkeyGateForeground") },
               ]}
               value={settings.hotkeyGate ?? "always"}
               onChange={(hotkeyGate) => update({ hotkeyGate })}

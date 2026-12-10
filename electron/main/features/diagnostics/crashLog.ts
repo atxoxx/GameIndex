@@ -60,10 +60,29 @@ function rotateIfNeeded(): void {
   }
 }
 
+const REDACTED = "[REDACTED]";
+const SECRET_ASSIGNMENT =
+  /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|secret|password|passwd|authorization|apikey)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s&,;"']+)/gi;
+const SECRET_QUERY_PARAM =
+  /([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|key|apikey)=)([^&\s]+)/gi;
+const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9\-._~+/]+={0,2}/gi;
+
+/** Strip credential-shaped substrings before anything is persisted/exported. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(BEARER_TOKEN, `Bearer ${REDACTED}`)
+    .replace(SECRET_QUERY_PARAM, `$1${REDACTED}`)
+    .replace(SECRET_ASSIGNMENT, `$1${REDACTED}`);
+}
+
+export function redactDiagnosticText(value: unknown): string {
+  return redactSecrets(String(value ?? ""));
+}
+
 export function appendLine(line: string): void {
   try {
     rotateIfNeeded();
-    fs.appendFileSync(logPath(), `${line}\n`, "utf8");
+    fs.appendFileSync(logPath(), `${redactSecrets(line)}\n`, "utf8");
   } catch (error) {
     console.error("[crashlog] append failed:", error);
   }
@@ -71,7 +90,7 @@ export function appendLine(line: string): void {
 
 export function recordBreadcrumb(area: unknown, message: unknown): void {
   const tag = typeof area === "string" && area ? area : "app";
-  appendLine(`[${stamp()}] [breadcrumb:${tag}] ${String(message ?? "")}`);
+  appendLine(`[${stamp()}] [breadcrumb:${tag}] ${redactDiagnosticText(message)}`);
 }
 
 function safeReportName(value: unknown): string {
@@ -118,12 +137,12 @@ export function recordCrash(input: CrashRecordInput): string {
   const lines = [
     "GameIndex crash report",
     `time: ${now.toISOString()}`,
-    `kind: ${input.kind ?? "unknown"}`,
-    `message: ${input.message}`,
-    input.componentStack ? `componentStack:\n${input.componentStack}` : "",
-    input.stack ? `stack:\n${input.stack}` : "",
-    input.extra ? `extra:\n${input.extra}` : "",
-    input.context ? `context:\n${input.context}` : "",
+    `kind: ${redactDiagnosticText(input.kind ?? "unknown")}`,
+    `message: ${redactDiagnosticText(input.message)}`,
+    input.componentStack ? `componentStack:\n${redactDiagnosticText(input.componentStack)}` : "",
+    input.stack ? `stack:\n${redactDiagnosticText(input.stack)}` : "",
+    input.extra ? `extra:\n${redactDiagnosticText(input.extra)}` : "",
+    input.context ? `context:\n${redactDiagnosticText(input.context)}` : "",
   ].filter(Boolean);
   try {
     fs.writeFileSync(path.join(reportsDir(), name), `${lines.join("\n")}\n`, "utf8");
@@ -140,7 +159,8 @@ export function readCrashLog(name?: unknown): string {
     ? path.join(reportsDir(), safeReportName(name))
     : logPath();
   try {
-    return fs.readFileSync(file, "utf8");
+    // Redact on export too: pre-redaction logs/reports may still hold secrets.
+    return redactSecrets(fs.readFileSync(file, "utf8"));
   } catch {
     return "";
   }

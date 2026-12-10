@@ -41,6 +41,16 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
   const [schemePref, setSchemePref] = useState<SchemePreference>("auto");
   const [baseId, setBaseId] = useState("dark");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [showDiscard, setShowDiscard] = useState(false);
+  const touchedRef = useRef(false);
+
+  function requestClose() {
+    if (touchedRef.current) {
+      setShowDiscard(true);
+    } else {
+      onClose();
+    }
+  }
 
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -53,6 +63,8 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
 
   useEffect(() => {
     if (!open) return;
+    touchedRef.current = false;
+    setShowDiscard(false);
     setConfirmingDelete(false);
     if (editing?.colors) {
       setName(editing.meta.name);
@@ -75,7 +87,7 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !confirmingDelete) onClose();
+      if (e.key === "Escape" && !confirmingDelete) requestClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -95,10 +107,12 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
   ];
 
   function updateColor(key: keyof CustomThemeColors, hex: string) {
+    touchedRef.current = true;
     setColors((prev) => ({ ...prev, [key]: hex }));
   }
 
   function handleBaseChange(id: string) {
+    touchedRef.current = true;
     const seeded = readThemeSeedColors(id);
     if (seeded) setColors(seeded);
     setBaseId(id);
@@ -150,7 +164,7 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
 
   return createPortal(
     <>
-      <div className="modal-backdrop" onMouseDown={onClose} role="presentation">
+      <div className="modal-backdrop" onMouseDown={requestClose} role="presentation">
         <div
           className="modal theme-creator-modal"
           onMouseDown={(e) => e.stopPropagation()}
@@ -173,7 +187,7 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
             <button
               type="button"
               className="theme-creator-close"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label={t("common.close")}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
@@ -197,7 +211,10 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
                   maxLength={40}
                   spellCheck={false}
                   placeholder={t("settings.themeCreator.namePlaceholder")}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    touchedRef.current = true;
+                    setName(e.target.value);
+                  }}
                 />
                 {nameError && (
                   <p className="theme-creator-error">
@@ -240,7 +257,10 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
                         schemePref === option.value ? " is-active" : ""
                       }`}
                       aria-pressed={schemePref === option.value}
-                      onClick={() => setSchemePref(option.value)}
+                      onClick={() => {
+                        touchedRef.current = true;
+                        setSchemePref(option.value);
+                      }}
                     >
                       {option.label}
                     </button>
@@ -303,7 +323,7 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
               )}
             </div>
             <div className="modal-footer-actions">
-              <Button variant="ghost" onClick={onClose}>
+              <Button variant="ghost" onClick={requestClose}>
                 {t("common.cancel")}
               </Button>
               <Button variant="primary" onClick={handleSave} disabled={nameError !== null}>
@@ -313,6 +333,18 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={showDiscard}
+        title={t("settings.themeCreator.discardTitle")}
+        message={t("settings.themeCreator.discardMessage")}
+        confirmLabel={t("settings.themeCreator.discardAction")}
+        onConfirm={() => {
+          setShowDiscard(false);
+          onClose();
+        }}
+        onCancel={() => setShowDiscard(false)}
+      />
 
       <ConfirmModal
         open={confirmingDelete}

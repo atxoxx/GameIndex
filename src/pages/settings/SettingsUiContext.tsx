@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -57,6 +58,17 @@ export function SettingsUiProvider({ children }: { children: ReactNode }) {
     } catch {
       // Storage can be unavailable (private mode) — the session still works.
     }
+  }, []);
+
+  // Cross-window sync: another window flipping Essentials repaints this one.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) {
+        setShowAdvancedState(event.newValue === "true");
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const value = useMemo<SettingsUiValue>(

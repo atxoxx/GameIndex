@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button } from "../../components/ui";
+import { Button, ConfirmModal } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import type { ModSourceInfo } from "../../types/mods";
@@ -26,6 +26,47 @@ export default function ModSitesSettings() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
+  const [pendingClear, setPendingClear] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+
+  // Validate the stored key with a one-row browse against the mapped
+  // game. Sources without a game mapping can't be probed this way, so
+  // they say so instead of failing opaquely.
+  const handleTest = async (source: ModSourceInfo) => {
+    if (!source.externalId) {
+      showToast(t("mods.source.testUnavailable", { name: source.name }), "info");
+      return;
+    }
+    setTesting(source.id);
+    try {
+      await invoke("mods_source_browse", {
+        source: source.id,
+        externalId: source.externalId,
+        query: "",
+        sort: "trending",
+        page: 1,
+        pageSize: 1,
+      });
+      showToast(t("mods.source.testOk", { name: source.name }), "success");
+    } catch (err) {
+      showToast(
+        t("mods.source.testFailed", { name: source.name, error: String(err) }),
+        "error",
+      );
+    } finally {
+      setTesting(null);
+    }
+  };
+
+  const hasDirtyDraft = Object.values(drafts).some((value) => value.trim().length > 0);
+  useEffect(() => {
+    if (!hasDirtyDraft) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasDirtyDraft]);
 
   const refresh = useCallback(
     () =>
@@ -64,7 +105,10 @@ export default function ModSitesSettings() {
   const keySources = sources.filter(usesApiKey);
   const workshop = sources.find((s) => s.id === "workshop");
 
+  const pendingClearSource = sources.find((s) => s.id === pendingClear);
+
   return (
+    <>
     <div className="mod-sites-settings">
       {keySources.map((source) => {
         const draft = drafts[source.id] ?? "";
@@ -116,6 +160,7 @@ export default function ModSitesSettings() {
                 variant="primary"
                 size="sm"
                 isLoading={isSaving}
+                disabled={!draft.trim()}
                 aria-label={`${t("mods.source.save")} ${source.name}`}
                 onClick={() => void handleSave(source.id, draft)}
               >
@@ -127,11 +172,21 @@ export default function ModSitesSettings() {
                   size="sm"
                   disabled={isSaving}
                   aria-label={`${t("mods.source.clear")} ${source.name}`}
-                  onClick={() => void handleSave(source.id, "")}
+                  onClick={() => setPendingClear(source.id)}
                 >
                   {t("mods.source.clear")}
                 </Button>
               )}
+              <Button
+                variant="ghost"
+                size="sm"
+                isLoading={testing === source.id}
+                disabled={testing !== null || isSaving}
+                aria-label={`${t("mods.source.test")} ${source.name}`}
+                onClick={() => void handleTest(source)}
+              >
+                {t("mods.source.test")}
+              </Button>
             </div>
           </div>
         );
@@ -147,6 +202,23 @@ export default function ModSitesSettings() {
           </p>
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingClear !== null}
+        title={t("mods.source.clearConfirmTitle")}
+        message={t("mods.source.clearConfirmMessage", {
+          name: pendingClearSource?.name ?? "",
+        })}
+        confirmLabel={t("mods.source.clear")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          const id = pendingClear;
+          setPendingClear(null);
+          if (id) void handleSave(id, "");
+        }}
+        onCancel={() => setPendingClear(null)}
+      />
     </div>
+    </>
   );
 }

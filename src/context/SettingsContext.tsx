@@ -199,11 +199,16 @@ export type LandingPage =
   | "wishlist"
   | "deals"
   | "activity"
+  | "news"
+  | "emulators"
+  | "ports"
+  | "mods"
   | "achievements"
   | "downloads"
   | "storage"
-  | "news"
-  | "community";
+  | "saves"
+  | "community"
+  | "friends";
 
 export type SyncIntervalMinutes = 0 | 15 | 30 | 60 | 360 | 720 | 1440;
 
@@ -934,54 +939,92 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [autoStartEnabled, setAutoStartEnabledState] = useState(false);
   const [ready, setReady] = useState(false);
 
-  // Hydrate from the backend on mount. Cancelled flag protects the
-  // mount-then-unmount case (StrictMode's double-mount in dev) from
-  // calling setState after the component unmounts.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
+  // Hydrate the backend-backed toggles. Runs on mount and again whenever
+  // the backend broadcasts a settings change (see the `gi:event` listener
+  // below), so a secondary window always re-pulls the persisted truth
+  // instead of trusting its possibly-stale copy. Failures keep the
+  // localStorage-side defaults so the Settings UI still renders (e.g.
+  // `npm run dev` in a plain browser with no Tauri bridge).
+  const hydrateBackendSettings = useCallback(async () => {
+    try {
+      const s = await invoke<{
+        closeToTrayEnabled: boolean;
+        minimizeOnLaunchEnabled: boolean;
+        restoreOnExitEnabled: boolean;
+        disableElevationPrompts: boolean;
+        startupSplashEnabled: boolean;
+      }>("get_launcher_settings");
+      setCloseToTrayState(s.closeToTrayEnabled);
+      setMinimizeOnLaunchState(s.minimizeOnLaunchEnabled);
       try {
-        const s = await invoke<{
-          closeToTrayEnabled: boolean;
-          minimizeOnLaunchEnabled: boolean;
-          restoreOnExitEnabled: boolean;
-          disableElevationPrompts: boolean;
-          startupSplashEnabled: boolean;
-        }>("get_launcher_settings");
-        if (cancelled) return;
-        setCloseToTrayState(s.closeToTrayEnabled);
-        setMinimizeOnLaunchState(s.minimizeOnLaunchEnabled);
-        try {
-          // Mirror the backend value so the launch path can choose the
-          // inline splash without an IPC round-trip on the click.
-          localStorage.setItem(
-            MINIMIZE_ON_LAUNCH_KEY,
-            String(s.minimizeOnLaunchEnabled),
-          );
-        } catch {
-          /* ignore */
-        }
-        setRestoreOnExitState(s.restoreOnExitEnabled);
-        setDisableElevationPromptsState(s.disableElevationPrompts);
-        setStartupSplashEnabledState(s.startupSplashEnabled);
+        // Mirror the backend value so the launch path can choose the
+        // inline splash without an IPC round-trip on the click.
+        localStorage.setItem(
+          MINIMIZE_ON_LAUNCH_KEY,
+          String(s.minimizeOnLaunchEnabled),
+        );
       } catch {
-        // Backend call failed (e.g. `npm run dev` in the browser
-        // where the Tauri bridge isn't injected). Keep defaults on
-        // the localStorage side regardless so the Settings UI still
-        // renders.
+        /* ignore */
       }
-      try {
-        const isEnabled = await invoke<boolean>("is_autostart_enabled");
-        if (!cancelled) setAutoStartEnabledState(isEnabled);
-      } catch {
-        /* same fallback rationale */
-      }
-      if (!cancelled) setReady(true);
-    })();
-    return () => {
-      cancelled = true;
-    };
+      setRestoreOnExitState(s.restoreOnExitEnabled);
+      setDisableElevationPromptsState(s.disableElevationPrompts);
+      setStartupSplashEnabledState(s.startupSplashEnabled);
+    } catch {
+      /* backend unavailable — defaults stay in effect */
+    }
+    try {
+      const isEnabled = await invoke<boolean>("is_autostart_enabled");
+      setAutoStartEnabledState(isEnabled);
+    } catch {
+      /* same fallback rationale */
+    }
+    setReady(true);
   }, []);
+
+  useEffect(() => {
+    void hydrateBackendSettings();
+  }, [hydrateBackendSettings]);
+
+  // Backend settings changes are broadcast as `gi:event` with a
+  // "settings:changed" payload (which may be empty). Re-pull the
+  // backend-backed toggles so secondary windows track writes made in the
+  // main window. A payload-less event also re-pulls: the hydration is two
+  // cheap reads and the alternative is a silently stale toggle.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listen<unknown>("gi:event", (event) => {
+      if (disposed) return;
+      const payload = event.payload;
+      const name =
+        typeof payload === "string"
+          ? payload
+          : payload && typeof payload === "object"
+            ? String(
+                (payload as { type?: unknown; event?: unknown }).type ??
+                  (payload as { type?: unknown; event?: unknown }).event ??
+                  "",
+              )
+            : "";
+      if (!name || name.includes("settings")) {
+        void hydrateBackendSettings();
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
+        unlisten = fn;
+      })
+      .catch(() => {
+        /* no Tauri runtime */
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [hydrateBackendSettings]);
 
   // Setters: dual-write to React state (sync) + Rust kv (async). The
   // optimistic React write keeps the Settings UI responsive; if the
@@ -1073,11 +1116,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       raw === "wishlist" ||
       raw === "deals" ||
       raw === "activity" ||
+      raw === "news" ||
+      raw === "emulators" ||
+      raw === "ports" ||
+      raw === "mods" ||
       raw === "achievements" ||
       raw === "downloads" ||
       raw === "storage" ||
-      raw === "news" ||
-      raw === "community"
+      raw === "saves" ||
+      raw === "community" ||
+      raw === "friends"
     ) {
       return raw;
     }
@@ -1180,32 +1228,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setHandheldPerformanceEnabled = useCallback((next: boolean) => {
     setHandheldPerformanceEnabledState(next);
     lsSet(LS_HANDHELD_PERF, String(next));
-  }, []);
-
-  // Accent, auto-game-accent and handheld performance are localStorage-backed
-  // and edited only from the main window. Secondary windows (the overlay)
-  // listen here so a change re-tints an already-open HUD (and the performance
-  // mode reaches a second window) without restarting it.
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === LS_ACCENT_COLOR) {
-        const next = event.newValue;
-        accentMirrorUserChangeRef.current = true;
-        setAccentColorState(next);
-        if (typeof document !== "undefined") {
-          applyAccentFamily(document.documentElement, next);
-        }
-        return;
-      }
-      if (event.key === LS_AUTO_GAME_ACCENT) {
-        setAutoGameAccentState(event.newValue === "true");
-      }
-      if (event.key === LS_HANDHELD_PERF) {
-        setHandheldPerformanceEnabledState(event.newValue !== "false");
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const [uiSoundEnabled, setUiSoundEnabledState] = useState<boolean>(() => {
@@ -2007,6 +2029,291 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+
+  // Cross-window sync: every localStorage-backed key above also listens
+  // for `storage` events so a change made in the main window repaints
+  // already-open secondary windows (overlay/detail) without a restart.
+  // Each key re-runs the same parse its initializer used and writes the
+  // raw state setter only — side effects (sound config, `data-*`
+  // attributes, accent mirroring) already hang off effects keyed on that
+  // state, so they replay exactly once. The accent key keeps its special
+  // handling because it must re-tint :root and re-arm the backend mirror.
+  useEffect(() => {
+    const parseJSON = (raw: string | null): unknown => {
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      const key = event.key;
+      const value = event.newValue;
+      if (!key) return;
+      switch (key) {
+        case LS_ACCENT_COLOR:
+          accentMirrorUserChangeRef.current = true;
+          setAccentColorState(value);
+          if (typeof document !== "undefined") {
+            applyAccentFamily(document.documentElement, value);
+          }
+          break;
+        case LS_AUTO_GAME_ACCENT:
+          setAutoGameAccentState(value === "true");
+          break;
+        case LS_HANDHELD_PERF:
+          setHandheldPerformanceEnabledState(value !== "false");
+          break;
+        case LS_LANDING_PAGE:
+          if (
+            value === "home" || value === "library" || value === "store" ||
+            value === "wishlist" || value === "deals" || value === "activity" ||
+            value === "news" || value === "emulators" || value === "ports" ||
+            value === "mods" || value === "achievements" ||
+            value === "downloads" || value === "storage" ||
+            value === "saves" || value === "community" || value === "friends"
+          ) {
+            setLandingPageState(value);
+          }
+          break;
+        case LS_UI_SOUND_ENABLED:
+          setUiSoundEnabledState(value === "true");
+          break;
+        case LS_UI_SOUND_VOLUME: {
+          const raw = Number(value ?? "25");
+          setUiSoundVolumeState(
+            Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 25,
+          );
+          break;
+        }
+        case LS_SYNC_INTERVAL: {
+          const raw = parseInt(value ?? "0", 10);
+          setSyncIntervalState(
+            raw === 15 || raw === 30 || raw === 60 || raw === 360 ||
+              raw === 720 || raw === 1440
+              ? raw
+              : 0,
+          );
+          break;
+        }
+        case LS_STEAM_AUTO_DETECT:
+          setSteamAutoDetectState(value !== "false");
+          break;
+        case LS_ACHIEVEMENT_PRIVACY:
+          setHideAchievementProgressState(value === "true");
+          break;
+        case LS_DISCORD_PRESENCE:
+          setDiscordRichPresenceState(value === "true");
+          if (value !== "true") setDiscordStatus("idle");
+          break;
+        case LS_DISCORD_SHOW_ART:
+          setDiscordShowArtState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_PLAYTIME:
+          setDiscordShowPlaytimeState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_WEBSITE_BUTTON:
+          setDiscordShowWebsiteButtonState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_BROWSING:
+          setDiscordShowBrowsingState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_STORE_BUTTON:
+          setDiscordShowStoreButtonState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_DOWNLOADS:
+          setDiscordShowDownloadsState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_ACHIEVEMENTS:
+          setDiscordShowAchievementsState(value !== "false");
+          break;
+        case LS_DISCORD_SHOW_EXTRA_DETAILS:
+          setDiscordShowExtraDetailsState(value !== "false");
+          break;
+        case LS_DISCORD_STATUS_DISPLAY:
+          setDiscordStatusDisplayState(
+            value === "name" || value === "state" || value === "details"
+              ? value
+              : "details",
+          );
+          break;
+        case LS_HISTORY_CAP_DAYS: {
+          const raw = parseInt(value ?? "1", 10);
+          setHistoryCapDaysState(raw === 7 || raw === 30 ? raw : 1);
+          break;
+        }
+        case LS_FRIENDS_NOTIFICATIONS:
+          setFriendsNotificationsState(value === "true");
+          break;
+        case LS_DM_READ_RECEIPTS:
+          setDmReadReceiptsState(value === "true");
+          break;
+        case LS_BLOCKED_DOMAINS: {
+          const parsed = parseJSON(value);
+          setBlockedSourceDomainsState(
+            Array.isArray(parsed) ? (parsed as string[]) : [],
+          );
+          break;
+        }
+        case LS_WEBVIEW_CONTENT_FILTER:
+          setWebviewContentFilterState(value !== "false");
+          break;
+        case LS_HW_MONITORING:
+          setHardwareMonitoringEnabledState(value !== "false");
+          break;
+        case LS_METRIC_CAPTURE: {
+          const parsed = parseJSON(value) as Partial<MetricCapture> | null;
+          setMetricCaptureState({
+            fps: true,
+            cpu: true,
+            gpu: true,
+            ram: true,
+            cpuTemp: true,
+            gpuTemp: true,
+            ...(parsed ?? {}),
+          });
+          break;
+        }
+        case LS_SAMPLING_SEC: {
+          const raw = parseFloat(value ?? "10");
+          setSamplingIntervalSecState(
+            Number.isFinite(raw) && raw >= 0.25 ? raw : 10,
+          );
+          break;
+        }
+        case LS_TEMP_UNIT:
+          setTempUnitState(value === "f" ? "f" : "c");
+          break;
+        case LS_GAMEPAD_LEFT_DEADZONE:
+          setGamepadLeftDeadzoneState(parseDeadzoneSetting(value));
+          break;
+        case LS_GAMEPAD_RIGHT_DEADZONE:
+          setGamepadRightDeadzoneState(parseDeadzoneSetting(value));
+          break;
+        case LS_COMMAND_PALETTE_MODE:
+          setCommandPaletteModeState(value === "simple" ? "simple" : "full");
+          break;
+        case LS_NAVBAR_MODE:
+          setNavbarModeState(value === "full" ? "full" : "compact");
+          break;
+        case LS_UI_DENSITY_MODE:
+          if (value === "simple" || value === "complete") {
+            setUiDensityModeState(value);
+          }
+          break;
+        case LS_UI_SCALE:
+          if (
+            value === "auto" || value === "85" || value === "100" ||
+            value === "110" || value === "125" || value === "150" ||
+            value === "175" || value === "200"
+          ) {
+            setUiScaleState(value);
+          }
+          break;
+        case LS_REDUCE_MOTION:
+          setReduceMotionState(value === "true");
+          break;
+        case LS_ANIMATED_MEDIA:
+          setAnimatedMediaEnabledState(value !== "false");
+          break;
+        case LS_SHOW_CARD_BADGES:
+          setShowCardBadgesState(value !== "false");
+          break;
+        case LS_SHOW_GAME_ART_BACKDROP:
+          setShowGameArtBackdropState(value !== "false");
+          break;
+        case LS_SHOW_NAVBAR_NOW_PLAYING:
+          setShowNavbarNowPlayingState(value !== "false");
+          break;
+        case LS_SHOW_HERO_TILT:
+          setShowHeroTiltState(value !== "false");
+          break;
+        case LS_SHOW_HERO_BACKDROP_CONTROLS:
+          setShowHeroBackdropControlsState(value !== "false");
+          break;
+        case LS_SHOW_HERO_INTERACTIVE_CONTROLS:
+          setShowHeroInteractiveControlsState(value !== "false");
+          break;
+        case SPLASH_ENABLED_KEY:
+          setLaunchSplashEnabledState(value !== "false");
+          break;
+        case LS_LINUX_SUPPORT_LEVEL:
+          if (
+            value === "disabled" || value === "deck_verified" || value === "full"
+          ) {
+            setLinuxSupportLevelState(value);
+          }
+          break;
+        case LS_SIDEBAR_POSITION:
+          setSidebarPositionState(value === "right" ? "right" : "left");
+          break;
+        case LS_DETAIL_SECTIONS_VISIBLE: {
+          const parsed = parseJSON(value) as Partial<
+            Record<DetailSectionKey, boolean>
+          > | null;
+          setDetailSectionVisibleState({
+            ...DEFAULT_DETAIL_SECTION_VISIBILITY,
+            ...(parsed ?? {}),
+          });
+          break;
+        }
+        case LS_INTERFACE_VISIBILITY: {
+          const parsed = parseJSON(value) as Partial<InterfaceVisibility> | null;
+          setInterfaceVisibilityState({
+            ...DEFAULT_INTERFACE_VISIBILITY,
+            ...(parsed ?? {}),
+          });
+          break;
+        }
+        case LS_NAVBAR_TAB_ORDER:
+          setNavbarTabOrderState(normalizeNavbarTabOrder(parseJSON(value)));
+          break;
+        case LS_NAVBAR_BUTTON_ORDER:
+          setNavbarButtonOrderState(normalizeNavbarButtonOrder(parseJSON(value)));
+          break;
+        case LS_SIDEBAR_SECTIONS_VISIBLE:
+          setSidebarSectionVisibleState(
+            normalizeSidebarSectionVisibility(parseJSON(value)),
+          );
+          break;
+        case LS_PAGE_ITEM_VISIBILITY:
+          setPageItemVisibleState(
+            normalizePageItemVisibilityMap(parseJSON(value)),
+          );
+          break;
+        case LS_PAGE_ITEM_ORDER:
+          setPageItemOrderState(normalizePageItemOrderMap(parseJSON(value)));
+          break;
+        case LS_DETAIL_TAB_ORDER:
+          setDetailTabOrderState(normalizeDetailTabOrderMap(parseJSON(value)));
+          break;
+        case LS_HERO_ELEMENT_ORDER:
+          setHeroElementOrderState(normalizeHeroElementOrderMap(parseJSON(value)));
+          break;
+        case LS_HERO_ELEMENT_VISIBILITY:
+          setHeroElementVisibilityState(
+            normalizeHeroElementVisibilityMap(parseJSON(value)),
+          );
+          break;
+        case LS_HERO_GRID_LAYOUT:
+          setHeroGridLayoutState(normalizeHeroGridLayoutMap(parseJSON(value)));
+          break;
+        case LS_DETAIL_TOP_BAR_ORDER:
+          setDetailTopBarOrderState(normalizeDetailTopBarOrderMap(parseJSON(value)));
+          break;
+        case LS_DETAIL_TOP_BAR_VISIBILITY:
+          setDetailTopBarVisibilityState(
+            normalizeDetailTopBarVisibilityMap(parseJSON(value)),
+          );
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const value = useMemo<SettingsContextValue>(
     () => ({

@@ -31,7 +31,10 @@ backing it.
 | `plugins/<id>/config.json` | `plugins.db` | **real** `plugin_config` (values stay encrypted; file parked under `json-backup-*/plugins/<id>/`) |
 | `clips.json` | `clips.db` | **real** `clips` / `reels` / `reel_items` (codec) |
 | `mods.json` | `mods.db` | **real** `mods` / `game_mod_settings` / `mod_profiles` / `mod_source_links` / `mod_remote_installs` (codec) |
-| `nexus.json` | `mods.db` | `documents` → `nexus` (API key) |
+| `nexus.json` | `kv.db` | `documents` → `nexus-api-key` via `lib/secureDocument.ts` (API key safeStorage-encrypted when available; legacy `mods`/`nexus` plaintext upgraded on read) |
+| `source-keys.json` (mod source credentials) | `kv.db` | `documents` → `mod-source-keys` via `lib/secureDocument.ts` (safeStorage-encrypted when available; legacy `mods`/`source-keys` plaintext upgraded on read/write) |
+| `app-settings.json` | `kv.db` | `documents` → `app-settings` (typed normalize in `state/appSettings.ts`) |
+| renderer settings snapshot | `kv.db` | `documents` → `renderer-settings-snapshot` (+ `kv_store` mirror; backup `settings` domain content) |
 | `emulators.json` | `emulators.db` | **real** `emulators` (codec; unknown fields in `extra_json`) |
 | `emulator-installs.json` | `emulators.db` | `documents` → `emulator-installs` |
 | `sources.json` | `sources.db` | **real** `sources` / `sources_cache` (codec) |
@@ -75,8 +78,18 @@ of the `features/stores/*` functions; they no longer write documents directly.
   the single owner of the `source_cache` document (`SOURCE_CACHE_DOCUMENT`);
   shredding them into rows would change the contract for zero query benefit.
 - **`nexus.json` / secrets** are single values; `documents` is the right shape.
-  The value itself stays `safeStorage` ciphertext, so a copied `.db` is useless
-  on another machine — same guarantee the JSON file had.
+  The Nexus API key (and the mod source keys) now live in `kv.db` through
+  `lib/secureDocument.ts`: `safeStorage` ciphertext when the OS keyring is
+  available (so a copied `.db` is useless on another machine), and a plaintext
+  JSON payload only when `safeStorage` is unavailable — the same documented
+  fallback as the Steam session. Legacy plaintext rows (`mods`/`nexus`,
+  `mods`/`source-keys`) are upgraded into the encrypted store on first
+  read/write and then cleared. The Steam and debrid keys are also no longer
+  returned to the renderer: `steam_get_session` answers `{ steamId,
+  displayName?, hasApiKey }` (an empty `apiKey` on save keeps the stored key)
+  and `download_get_debrid_key` answers `{ hasKey }` (an empty save keeps the
+  stored key); only main-process code reads the real values, from the stored
+  session / downloads-secrets document directly.
 - **`emulators.json`** is a real table, but the row allows unknown fields; they
   round-trip through `extra_json` (including `autoScan`, whose "present but
   false" state a 0/1 column cannot express).
@@ -97,4 +110,8 @@ of the `features/stores/*` functions; they no longer write documents directly.
 `mods.db`, `emulators.db`, `sources.db`, `store_cache.db`, `compatibility.db`,
 `downloads.db`. A consistent snapshot needs the `-wal` sidecars or a checkpoint
 (`closeAllDatabases()` checkpoints on quit). `json-backup-*` folders are
-recovery artefacts and need not be included.
+recovery artefacts and need not be included. The backup `settings` domain is
+not a loose file: it exports the renderer settings snapshot
+(`{ snapshotAt, values }`, kv document `renderer-settings-snapshot`, mirrored
+in `kv_store`), materialized to a temp JSON file only while archiving, and
+restore writes the snapshot back to that document.

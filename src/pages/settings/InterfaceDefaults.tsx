@@ -131,6 +131,7 @@ export default function InterfaceDefaults() {
               }
             />
             <SettingsToggleCard
+              id="setting-art-backdrop"
               title={t("settings.appearance.artBackdropTitle")}
               desc={t("settings.appearance.artBackdropDesc")}
               checked={showGameArtBackdrop}
@@ -172,6 +173,9 @@ export default function InterfaceDefaults() {
         title={t("settings.detailSections.title")}
         desc={t("settings.detailSections.desc")}
       >
+        <p className="settings-helper-text">
+          {t("settings.interface.detailSectionsStudioNote")}
+        </p>
         <div className="interface-defaults-grid">
           {detailSections.map((item) => (
             <SettingsToggleCard

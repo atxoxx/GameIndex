@@ -112,9 +112,20 @@ function sessionArg(args: Record<string, unknown>): SteamSession | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
   const steamId = argString(value, "steamId", "steam_id");
-  const apiKey = argString(value, "apiKey", "api_key");
-  if (!steamId || !apiKey) return null;
+  if (!steamId) return null;
+  // The renderer no longer receives the stored key, so an empty/missing
+  // apiKey resolves against the stored session for this SteamID.
+  const provided = argString(value, "apiKey", "api_key").trim();
+  const stored = loadSteamSession();
+  const apiKey = provided || (stored?.steamId === steamId ? stored.apiKey : "");
   return { steamId, apiKey, displayName: argString(value, "displayName") || undefined };
+}
+
+/** Renderer-facing session shape: never carries the API key value. */
+function publicSteamSession(session: SteamSession | null) {
+  if (!session) return null;
+  const { apiKey, ...rest } = session;
+  return { ...rest, hasApiKey: Boolean(apiKey) };
 }
 
 function positiveInt(value: number | null, fallback: number): number {
@@ -180,12 +191,14 @@ const commands: Record<string, CommandHandler> = {
 
   // ── Steam account ──────────────────────────────────────────────────
   steam_connect: async (args) =>
-    connectSteam(
-      argString(args, "apiKey", "api_key"),
-      argString(args, "steamId", "steam_id"),
+    publicSteamSession(
+      await connectSteam(
+        argString(args, "apiKey", "api_key"),
+        argString(args, "steamId", "steam_id"),
+      ),
     ),
 
-  steam_get_session: () => loadSteamSession(),
+  steam_get_session: () => publicSteamSession(loadSteamSession()),
 
   steam_logout: () => {
     clearSteamSession();

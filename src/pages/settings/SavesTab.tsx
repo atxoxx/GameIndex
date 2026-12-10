@@ -4,7 +4,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useSaves } from "../../context/SavesContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
-import { Button } from "../../components/ui";
+import { Button, ConfirmModal } from "../../components/ui";
 import SettingsSection from "./SettingsSection";
 import SettingsRow from "./SettingsRow";
 import { BackupIcon, FolderIcon, ListIcon, RefreshIcon, ShieldIcon } from "./settingsIcons";
@@ -31,6 +31,7 @@ export default function SavesTab() {
   const { settings, summary, scanAll, refresh, ready } = useSaves();
   const { formatBytes } = useSizeUnit();
   const [busy, setBusy] = useState<null | "scan" | "backupAll">(null);
+  const [confirmBackupAll, setConfirmBackupAll] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
   if (!settings) {
@@ -145,7 +146,7 @@ export default function SavesTab() {
               <Button
                 variant="primary"
                 size="sm"
-                onClick={handleBackupAll}
+                onClick={() => setConfirmBackupAll(true)}
                 isLoading={busy === "backupAll"}
                 disabled={busy !== null || backupAllBlocked}
               >
@@ -155,6 +156,19 @@ export default function SavesTab() {
           }
         />
       </SettingsSection>
+
+      <ConfirmModal
+        open={confirmBackupAll}
+        title={t("saves.confirm.backupAllTitle")}
+        message={t("saves.confirm.backupAllMessage")}
+        confirmLabel={t("saves.action.backupAll")}
+        busy={busy === "backupAll"}
+        onConfirm={() => {
+          setConfirmBackupAll(false);
+          void handleBackupAll();
+        }}
+        onCancel={() => setConfirmBackupAll(false)}
+      />
     </>
   );
 }

@@ -129,3 +129,13 @@ export interface ArchiveManifest {
 
 /** Archive kinds a domain can have. */
 export type DomainKind = "db" | "json" | "dir";
+
+/**
+ * Renderer settings snapshot carried by the `settings` backup domain.
+ * Persisted in the kv domain (`renderer-settings-snapshot` document) and
+ * exported verbatim as that domain's archive file content.
+ */
+export interface RendererSettingsSnapshot {
+  snapshotAt: number;
+  values: Record<string, string>;
+}
