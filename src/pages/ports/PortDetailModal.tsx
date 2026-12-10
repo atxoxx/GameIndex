@@ -11,8 +11,11 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Download,
   ExternalLink,
+  EyeOff,
   FileText,
+  GitFork,
   Globe,
   Languages,
   Layers,
@@ -26,27 +29,116 @@ import { ArtworkImage } from "../../components/ui/ArtworkImage";
 import { Button } from "../../components/ui/Button";
 import { SubTabs } from "../../components/ui/SubTabs";
 import { useLanguage } from "../../context/LanguageContext";
+import { useToast } from "../../context/ToastContext";
+import { useSettings, type HostPlatform } from "../../context/SettingsContext";
+import { useGameActions, useLibraryTitleIndex } from "../../context/GameContext";
+import {
+  useDownloadActions,
+  useDownloadSettings,
+} from "../../context/DownloadContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { downloadFolderFor, joinPath, sanitizeFileName } from "../../components/download-modal/pathUtils";
+import { normalizeTitle, titleToSlug } from "../../utils/gameTitle";
+import type { Game } from "../../types/game";
 import type {
   PortLink,
   PortProject,
   PortReadme,
+  PortRelease,
+  PortReleaseAsset,
   PortRepoMeta,
 } from "../../types/port";
 import { PORT_SOURCES } from "../../types/port";
 import "../../styles/game-notes.css";
 import "./PortDetailModal.css";
 import {
+  extendedProject,
+  formatBytes,
   formatCount,
   formatDate,
   originTone,
   platformAccent,
+  projectRepoKey,
+  relativeUpdatedLabel,
+  repoCoordinates,
+  statusRank,
   statusTone,
 } from "./portFormat";
 import { RepoMark } from "./portIcons";
 import PortLinkPreview from "./PortLinkPreview";
 import type { PortGameGroup } from "./portGroups";
 import { usePortCover } from "./usePortCover";
+import {
+  hidePort,
+  unhidePort,
+  useHiddenPorts,
+  usePortProjectFavourite,
+} from "./portPrefs";
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function hostTargetName(platform: HostPlatform): string | null {
+  if (platform === "windows") return "Windows";
+  if (platform === "linux") return "Linux";
+  if (platform === "macos") return "macOS";
+  return null;
+}
+
+function useSafeHostTarget(): string | null {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return hostTargetName(useSettings().hostPlatform);
+  } catch {
+    return null;
+  }
+}
+
+function useSafeToast(): ((message: string, tone?: "success" | "error" | "warning") => void) | null {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const toast = useToast();
+    return (message, tone) => toast.showToast(message, tone);
+  } catch {
+    return null;
+  }
+}
+
+function useSafeGameActions() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useGameActions();
+  } catch {
+    return null;
+  }
+}
+
+function useSafeLibraryTitleIndex() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useLibraryTitleIndex();
+  } catch {
+    return null;
+  }
+}
+
+function useSafeDownloadActions() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useDownloadActions();
+  } catch {
+    return null;
+  }
+}
+
+function useSafeDownloadSettings() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useDownloadSettings();
+  } catch {
+    return null;
+  }
+}
 
 type PortTab = "overview" | "readme";
 
@@ -60,6 +152,8 @@ interface PortDetailModalProps {
    */
   onNavigate?: (direction: -1 | 1) => void;
   canNavigate?: { prev: boolean; next: boolean };
+  /** A library game with the same normalized title exists (page-computed). */
+  inLibrary?: boolean;
 }
 
 /**
@@ -73,6 +167,8 @@ interface PortDetailModalProps {
  */
 const repoMetaCache = new Map<string, PortRepoMeta | null>();
 const readmeCache = new Map<string, PortReadme>();
+const releasesCache = new Map<string, PortRelease[]>();
+const RELEASES_CACHE_LIMIT = 32;
 const REPO_META_CACHE_LIMIT = 64;
 const README_CACHE_LIMIT = 24;
 
@@ -126,6 +222,17 @@ function rememberedProjectIndex(
   return index;
 }
 
+function slugifyFallback(value: string): string {
+  return (
+    value
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "game"
+  );
+}
+
 function linkHost(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -169,9 +276,18 @@ export default function PortDetailModal({
   onClose,
   onNavigate,
   canNavigate,
+  inLibrary: inLibraryProp,
 }: PortDetailModalProps) {
   const { t, language } = useLanguage();
   const copyText = useCopyToClipboard();
+  const showToast = useSafeToast();
+  const gameActions = useSafeGameActions();
+  const libraryIndex = useSafeLibraryTitleIndex();
+  const downloadActions = useSafeDownloadActions();
+  const downloadSettings = useSafeDownloadSettings();
+  const hostTarget = useSafeHostTarget();
+  const hiddenPorts = useHiddenPorts();
+  const isHidden = hiddenPorts.has(group.key);
   const [tab, setTab] = useState<PortTab>("overview");
   const [activeIndex, setActiveIndex] = useState(0);
   const [readmeState, setReadmeState] = useState<{
@@ -192,6 +308,17 @@ export default function PortDetailModal({
   const [preview, setPreview] = useState<{ label: string; url: string } | null>(
     null,
   );
+  const [screenshotIndex, setScreenshotIndex] = useState(0);
+  const [releasesState, setReleasesState] = useState<{
+    id: string;
+    releases: PortRelease[];
+  } | null>(null);
+  const [releasesLoading, setReleasesLoading] = useState(false);
+  const [releasesRequestedId, setReleasesRequestedId] = useState<string | null>(null);
+  const [downloadedProjectIds, setDownloadedProjectIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [addedToLibrary, setAddedToLibrary] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const activeProjectIndex = Math.min(activeIndex, group.projects.length - 1);
   const project: PortProject =
@@ -248,6 +375,48 @@ export default function PortDetailModal({
     !!repoUrl &&
     (readmeLoadingId === project.id || readme === null);
 
+  const projectFavKey = projectRepoKey(project);
+  const { isFavourite: isProjectFavourite, toggle: toggleProjectFavourite } =
+    usePortProjectFavourite(projectFavKey);
+  const screenshots = extendedProject(project).screenshots ?? [];
+  const activeScreenshot = screenshots[Math.min(screenshotIndex, Math.max(0, screenshots.length - 1))] ?? null;
+  const releases =
+    releasesState?.id === project.id ? releasesState.releases : null;
+  const runsOnThisPc =
+    hostTarget !== null && (project.platforms ?? []).includes(hostTarget);
+  const playable = statusRank(project.status) === 0;
+  const inLibrary =
+    !!inLibraryProp ||
+    addedToLibrary ||
+    (libraryIndex
+      ? libraryIndex.byTitle.has(normalizeTitle(group.game)) ||
+        libraryIndex.byTitle.has(normalizeTitle(project.game))
+      : false);
+  const extendedRepo = repo as
+    | (PortRepoMeta & {
+        forks?: number | null;
+        sizeBytes?: number | null;
+        createdAt?: string | null;
+        archived?: boolean | null;
+      })
+    | null;
+  const cloneUrl = (() => {
+    const coords = repoCoordinates(project);
+    if (!coords) return null;
+    const base = repo?.url ?? repoLink?.url ?? null;
+    if (base) {
+      try {
+        const origin = new URL(base).origin;
+        return `${origin}/${coords.owner}/${coords.repo}.git`;
+      } catch {
+        /* fall through */
+      }
+    }
+    return coords.host === "gitlab"
+      ? `https://gitlab.com/${coords.owner}/${coords.repo}.git`
+      : `https://github.com/${coords.owner}/${coords.repo}.git`;
+  })();
+
   // Opening another group (same mounted modal) starts on the project the user
   // read last for that game, when it is still part of the catalog.
   //
@@ -295,7 +464,67 @@ export default function PortDetailModal({
   // not leave the previous repository framed over the new one.
   useEffect(() => {
     setPreview(null);
+    setScreenshotIndex(0);
+    setReleasesRequestedId(null);
   }, [project.id]);
+
+  // Focus trap (mirrors DetailDrawer): keep Tab inside the dialog, restore
+  // focus to the opener on close.
+  useEffect(() => {
+    const restoreFocus = document.activeElement as HTMLElement | null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const panel = dialogRef.current;
+      if (!panel) return;
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (node) => node.offsetParent !== null || node === document.activeElement,
+      );
+      if (nodes.length === 0) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !panel.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      restoreFocus?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  // Arrow keys: Left/Right step between games, Up/Down between projects.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      if (event.key === "ArrowLeft" && onNavigate) {
+        event.preventDefault();
+        onNavigate(-1);
+      } else if (event.key === "ArrowRight" && onNavigate) {
+        event.preventDefault();
+        onNavigate(1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        selectProject(activeProjectIndex - 1);
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        selectProject(activeProjectIndex + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // selectProject/activeProjectIndex are derived from current render state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onNavigate, activeProjectIndex, group.projects.length]);
 
   // Repository facts for the overview card. Cheap (the main process caches it
   // on disk for hours) and never required for the first paint.
@@ -410,6 +639,89 @@ export default function PortDetailModal({
     }
   };
 
+  const fetchReleases = async () => {
+    if (!repoUrl || releasesLoading) return;
+    setReleasesRequestedId(project.id);
+    const cached = cacheRead(releasesCache, project.id);
+    if (cached) {
+      setReleasesState({ id: project.id, releases: cached });
+      return;
+    }
+    setReleasesLoading(true);
+    try {
+      const result = await invoke<PortRelease[]>("get_port_releases", { url: repoUrl });
+      const list = Array.isArray(result) ? result : [];
+      cacheWrite(releasesCache, project.id, list, RELEASES_CACHE_LIMIT);
+      setReleasesState({ id: project.id, releases: list });
+    } catch {
+      setReleasesState({ id: project.id, releases: [] });
+    } finally {
+      setReleasesLoading(false);
+    }
+  };
+
+  const downloadAsset = async (asset: PortReleaseAsset) => {
+    if (!downloadActions) {
+      showToast?.("Downloads are not available here.", "error");
+      return;
+    }
+    let basePath = "";
+    try {
+      basePath = localStorage.getItem("gamelib-last-download-path") || "";
+    } catch {
+      basePath = "";
+    }
+    basePath = basePath || downloadSettings?.defaultDownloadPath || "";
+    if (!basePath) {
+      showToast?.("Choose a download folder in Settings → Downloads first.", "error");
+      return;
+    }
+    const folder = downloadFolderFor(basePath, group.game, true);
+    const savePath = joinPath(folder, sanitizeFileName(asset.name));
+    try {
+      await downloadActions.addDirectDownload(
+        asset.url,
+        savePath,
+        null,
+        "GitHub",
+        /\.(zip|rar|7z|tar|gz|bz2|xz)$/i.test(asset.name),
+      );
+      setDownloadedProjectIds((current) => new Set(current).add(project.id));
+      showToast?.(`Download queued: ${asset.name}`, "success");
+    } catch (error) {
+      showToast?.(error instanceof Error ? error.message : "Download failed.", "error");
+    }
+  };
+
+  const addToLibrary = () => {
+    if (!gameActions || inLibrary) return;
+    const downloaded = downloadedProjectIds.has(project.id);
+    const slug = titleToSlug(group.game) || slugifyFallback(project.id);
+    const coverUrl = project.imageUrl ?? cover?.url ?? undefined;
+    const websites = [repoUrl, project.sourceUrl, project.wikiUrl].filter(Boolean) as string[];
+    const game: Game = {
+      id: `port-${slug}`,
+      name: group.game,
+      path: "",
+      platform: "PC",
+      installed: downloaded,
+      playTime: "0h",
+      addedAt: Date.now(),
+      ...(coverUrl ? { coverArtUrl: coverUrl, coverSourceUrl: coverUrl } : {}),
+      ...(websites.length > 0 ? { websites } : {}),
+      ...(downloaded && downloadSettings?.defaultDownloadPath
+        ? { path: downloadFolderFor(downloadSettings.defaultDownloadPath, group.game, true) }
+        : {}),
+    } as Game;
+    gameActions.addGames([game]);
+    setAddedToLibrary(true);
+    showToast?.(`Added "${group.game}" to your library.`, "success");
+  };
+
+  const copyCloneUrl = async () => {
+    if (cloneUrl) await copyText(cloneUrl);
+  };
+
   const facts: { label: string; value: string }[] = [
     { label: t("ports.facts.platform"), value: project.platform },
     ...(project.group && project.group !== project.platform
@@ -483,20 +795,20 @@ export default function PortDetailModal({
               ) : null}
               {project.stars != null ? (
                 <span className="ports-chip is-default" title={t("ports.stars")}>
-                  <Star size={12} aria-hidden /> {formatCount(project.stars)}
+                  <Star size={12} aria-hidden /> GitHub stars {formatCount(project.stars)}
                 </span>
               ) : null}
               {project.communityRating != null ? (
                 <span className="ports-chip is-accent" title={t("ports.rating")}>
-                  {project.communityRating.toFixed(1)}/5
+                  Community {project.communityRating.toFixed(1)}/5
                 </span>
               ) : null}
               {project.realRating != null ? (
                 <span
                   className="ports-chip is-default"
-                  title={t("ports.facts.realRatingHint")}
+                  title={`PCGamingWiki REAL — ${t("ports.facts.realRatingHint")}`}
                 >
-                  <Star size={12} aria-hidden /> REAL {project.realRating}/5
+                  <Star size={12} aria-hidden /> PCGamingWiki REAL {project.realRating}/5
                 </span>
               ) : null}
               {group.projects.length > 1 ? (
@@ -506,6 +818,27 @@ export default function PortDetailModal({
                 </span>
               ) : null}
             </div>
+
+            {hostTarget ? (
+              <p
+                className={`ports-modal__verdict${runsOnThisPc ? " is-yes" : " is-no"}`}
+                title={project.platforms.join(", ")}
+              >
+                {runsOnThisPc
+                  ? `Runs on this PC (${hostTarget})${playable ? "" : " — status is not playable yet"}`
+                  : project.platforms.length > 0
+                    ? `Does not run on this PC (${hostTarget})`
+                    : "Runs on this PC: unknown targets"}
+              </p>
+            ) : null}
+            {extendedProject(project).activityLabel ? (
+              <p className="ports-modal__verdict is-muted">
+                {extendedProject(project).activityLabel}
+                {relativeUpdatedLabel(extendedProject(project).updatedAt ?? null)
+                  ? ` · ${relativeUpdatedLabel(extendedProject(project).updatedAt ?? null)}`
+                  : ""}
+              </p>
+            ) : null}
 
             {group.projects.length > 1 ? (
               <div className="ports-modal__switcher">
@@ -643,6 +976,24 @@ export default function PortDetailModal({
                 </button>
               </div>
             ) : null}
+            <button
+              type="button"
+              className={`ports-modal__icon-btn${isProjectFavourite ? " is-favourite" : ""}`}
+              onClick={toggleProjectFavourite}
+              aria-pressed={isProjectFavourite}
+              aria-label={
+                isProjectFavourite
+                  ? "Remove this project from favourites"
+                  : "Favourite this project"
+              }
+              title={
+                isProjectFavourite
+                  ? "Remove this project from favourites"
+                  : "Favourite this project"
+              }
+            >
+              <Star size={16} aria-hidden fill={isProjectFavourite ? "currentColor" : "none"} />
+            </button>
             {repoLink ? (
               <Button
                 variant="primary"
@@ -681,10 +1032,50 @@ export default function PortDetailModal({
           <div className="ports-modal__main">
             {tab === "overview" ? (
               <>
+                {screenshots.length > 0 ? (
+                  <section className="ports-modal__section">
+                    <h3>Screenshots</h3>
+                    <div className="ports-modal__screenshots">
+                      {activeScreenshot ? (
+                        <ArtworkImage
+                          className="ports-modal__screenshot-main"
+                          src={activeScreenshot}
+                          alt={`${group.game} screenshot`}
+                          keepLoaded
+                        />
+                      ) : null}
+                      {screenshots.length > 1 ? (
+                        <div className="ports-modal__screenshot-thumbs">
+                          {screenshots.map((shot, index) => (
+                            <button
+                              key={`${shot}-${index}`}
+                              type="button"
+                              className={`ports-modal__screenshot-thumb${
+                                index === Math.min(screenshotIndex, screenshots.length - 1)
+                                  ? " is-active"
+                                  : ""
+                              }`}
+                              onClick={() => setScreenshotIndex(index)}
+                              aria-pressed={
+                                index === Math.min(screenshotIndex, screenshots.length - 1)
+                              }
+                              aria-label={`Screenshot ${index + 1}`}
+                            >
+                              <img src={shot} alt="" loading="lazy" />
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </section>
+                ) : null}
+
                 {aboutText ? (
                   <section className="ports-modal__section">
                     <h3>{t("ports.about.title")}</h3>
-                    <p className="ports-modal__description">{aboutText}</p>
+                    <div className="ports-modal__description">
+                      <Markdown text={aboutText} />
+                    </div>
                   </section>
                 ) : null}
 
@@ -718,7 +1109,44 @@ export default function PortDetailModal({
                           </span>
                         ) : null}
                         {repo.license ? <span>{repo.license}</span> : null}
+                        {extendedRepo?.forks != null ? (
+                          <span title="Forks">
+                            <GitFork size={13} aria-hidden /> {formatCount(extendedRepo.forks)}
+                          </span>
+                        ) : null}
+                        {extendedRepo?.sizeBytes != null ? (
+                          <span title="Repository size">
+                            {formatBytes(extendedRepo.sizeBytes)}
+                          </span>
+                        ) : null}
+                        {repo.openIssues != null ? (
+                          <span title="Open issues">{repo.openIssues} open issues</span>
+                        ) : null}
                       </span>
+                      {repo.homepage ? (
+                        <span className="ports-modal__repo-homepage">
+                          <Globe size={12} aria-hidden />{" "}
+                          <button
+                            type="button"
+                            className="ports-link-btn"
+                            onClick={() => open(repo.homepage as string)}
+                          >
+                            {linkHost(repo.homepage)}
+                          </button>
+                        </span>
+                      ) : null}
+                      {cloneUrl ? (
+                        <span>
+                          <button
+                            type="button"
+                            className="ports-link-btn"
+                            onClick={() => void copyCloneUrl()}
+                            title={cloneUrl}
+                          >
+                            <Copy size={12} aria-hidden /> Copy clone URL
+                          </button>
+                        </span>
+                      ) : null}
                       {repo.topics.length > 0 ? (
                         <span className="ports-modal__topics">
                           {repo.topics.map((topic) => (
@@ -821,9 +1249,21 @@ export default function PortDetailModal({
                     <dd>{fact.value}</dd>
                   </div>
                 ))}
+                {repoStars != null ? (
+                  <div>
+                    <dt>GitHub stars</dt>
+                    <dd>{formatCount(repoStars)}</dd>
+                  </div>
+                ) : null}
+                {project.communityRating != null ? (
+                  <div>
+                    <dt>Community rating</dt>
+                    <dd>{project.communityRating.toFixed(1)}/5</dd>
+                  </div>
+                ) : null}
                 {project.realRating != null ? (
                   <div>
-                    <dt>{t("ports.facts.realRating")}</dt>
+                    <dt>PCGamingWiki REAL</dt>
                     <dd>
                       {project.realRating}/5
                       <span className="ports-modal__fact-hint">
@@ -871,6 +1311,77 @@ export default function PortDetailModal({
                     </div>
                   ))}
                 </div>
+              </section>
+            ) : null}
+
+            {repoLink && (repoLink.kind === "github" || repoLink.kind === "gitlab") ? (
+              <section className="ports-modal__section">
+                <h3>Releases</h3>
+                {releasesRequestedId !== project.id ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Download size={13} />}
+                    isLoading={releasesLoading}
+                    onClick={() => void fetchReleases()}
+                  >
+                    Releases
+                  </Button>
+                ) : releasesLoading ? (
+                  <p className="ports-modal__muted">Loading releases…</p>
+                ) : releases && releases.length > 0 ? (
+                  <div className="ports-modal__releases">
+                    {releases.map((release) => (
+                      <div key={`${release.version}-${release.htmlUrl}`} className="ports-modal__release">
+                        <div className="ports-modal__release-head">
+                          <span className="ports-modal__release-name">
+                            {release.name || release.version}
+                          </span>
+                          {release.publishedAt ? (
+                            <span className="ports-modal__release-date">
+                              {formatDate(
+                                new Date(release.publishedAt * 1000).toISOString(),
+                                language,
+                              )}
+                            </span>
+                          ) : null}
+                        </div>
+                        {release.assets.length > 0 ? (
+                          <div className="ports-modal__release-assets">
+                            {release.assets.map((asset) => (
+                              <div key={`${asset.url}-${asset.name}`} className="ports-modal__release-asset">
+                                <span className="ports-modal__release-asset-name" title={asset.name}>
+                                  {asset.name}
+                                </span>
+                                <span className="ports-modal__release-asset-meta">
+                                  {formatBytes(asset.sizeBytes) ?? ""}
+                                  {asset.downloads != null ? ` · ${formatCount(asset.downloads)} downloads` : ""}
+                                </span>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  leftIcon={<Download size={12} />}
+                                  onClick={() => void downloadAsset(asset)}
+                                >
+                                  Download
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="ports-modal__muted">No downloadable assets.</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="ports-modal__release-empty">
+                    <p className="ports-modal__muted">No releases found — open project page</p>
+                    <Button variant="secondary" size="sm" onClick={() => open(repoLink.url)}>
+                      Open project page
+                    </Button>
+                  </div>
+                )}
               </section>
             ) : null}
 
@@ -922,6 +1433,16 @@ export default function PortDetailModal({
 
             <div className="ports-modal__side-actions">
               <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<CheckCircle2 size={14} />}
+                onClick={addToLibrary}
+                disabled={inLibrary || !gameActions}
+                title={inLibrary ? "In library" : "Add to library"}
+              >
+                {inLibrary ? "In library" : "Add to library"}
+              </Button>
+              <Button
                 variant="secondary"
                 size="sm"
                 leftIcon={copied ? <CheckCircle2 size={14} /> : <Copy size={14} />}
@@ -929,6 +1450,15 @@ export default function PortDetailModal({
                 disabled={!repoLink && project.links.length === 0}
               >
                 {copied ? t("ports.copied") : t("ports.copyLink")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<EyeOff size={13} />}
+                onClick={() => (isHidden ? unhidePort(group.key) : hidePort(group.key))}
+                aria-pressed={isHidden}
+              >
+                {isHidden ? "Unhide this game" : "Hide this game"}
               </Button>
               {project.wikiUrl ? (
                 <Button

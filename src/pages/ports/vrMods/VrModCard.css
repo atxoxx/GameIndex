@@ -7,15 +7,9 @@
  * one-line meta row inside the fixed 104px body the virtual grid assumes.
  * =========================================================================== */
 
-/* Second art row: the kind status (right) shares it with the NEW badge (left).
-   Cap the chip so a long translated kind cannot run under the badge. */
-.vrmod-card .ports-card__status {
-  max-width: calc(100% - 64px);
-  overflow: hidden;
-}
-
-/* Meta row: kind chip on the left, source count on the right. Both may shrink
-   (their text truncates) but the row never wraps into a second line. */
+/* Meta row: kind chip on the left, entry date and source count on the right.
+   All may shrink (their text truncates) but the row never wraps into a second
+   line. The kind chip lives only here, not also as an art badge. */
 .vrmod-card .ports-card__meta {
   flex-wrap: nowrap;
   gap: var(--space-2xs);
@@ -30,6 +24,20 @@
    label ellipsises on a narrow card. */
 .vrmod-card .ports-card__sources svg {
   flex: 0 0 auto;
+}
+
+/* Relative entry date beside the source count, in the muted small-text style
+   of the card's other secondary lines. */
+.vrmod-card .vrmod-card__date {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {

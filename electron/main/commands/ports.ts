@@ -14,8 +14,10 @@ import {
   readStringArray,
 } from "../lib/args";
 import { getPortCover, getPortCovers } from "../features/ports/covers";
-import { fetchPortReadme, fetchPortRepoMeta } from "../features/ports/readme";
+import { fetchPortReadme, fetchPortRepoMeta, fetchPortReleases } from "../features/ports/readme";
 import {
+  applyRepoMetaToCatalog,
+  cancelPortsSync,
   getPortsCatalog,
   getPortsSyncProgress,
   refreshPortsCatalog,
@@ -33,6 +35,10 @@ export const portCommands: Record<string, CommandHandler> = {
     ),
 
   get_ports_sync_status: () => getPortsSyncProgress(),
+
+  // Cooperative cancel: the running sync stops between pages and finishes as
+  // a partial merge. Returns whether a run was active to cancel.
+  cancel_ports_sync: () => cancelPortsSync(),
 
   get_port_cover: (args) => {
     const name = text(args, "name");
@@ -53,7 +59,27 @@ export const portCommands: Record<string, CommandHandler> = {
     return fetchPortReadme(url);
   },
 
-  get_port_repo: (args) => fetchPortRepoMeta(text(args, "url")),
+  get_port_repo: async (args) => {
+    const url = text(args, "url");
+    const meta = await fetchPortRepoMeta(url);
+    // Fold the fresh facts into the merged catalog so the card improves
+    // without waiting for the next sync. Best-effort: a patch failure must
+    // never fail the lookup itself.
+    if (meta) {
+      try {
+        applyRepoMetaToCatalog(url, meta);
+      } catch (error) {
+        console.warn("[ports] could not patch catalog from repo meta:", error);
+      }
+    }
+    return meta;
+  },
+
+  get_port_releases: (args) => {
+    const url = text(args, "url");
+    if (!url) throw new Error("get_port_releases requires a url");
+    return fetchPortReleases(url);
+  },
 };
 
 export function registerPortCommands(): void {

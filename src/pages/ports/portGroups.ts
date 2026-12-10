@@ -1,5 +1,11 @@
 import type { PortProject, PortSourceRef } from "../../types/port";
-import { statusRank } from "./portFormat";
+import {
+  hasDownloadLink,
+  parseLanguages,
+  projectCreatedAt,
+  projectUpdatedAt,
+  statusRank,
+} from "./portFormat";
 
 /**
  * One card per *game*, not per wiki row: several rows can describe different
@@ -35,6 +41,14 @@ export interface PortGameGroup {
   communityRating: number | null;
   /** Every catalog that lists at least one project of this game. */
   sources: PortSourceRef[];
+  /** Newest backend activity date across the group's projects, if any. */
+  updatedAt: string | null;
+  /** Earliest backend creation date across the group's projects, if any. */
+  createdAt: string | null;
+  /** True when any project carries a releases/download-style link. */
+  hasDownload: boolean;
+  /** Union of parsed language labels across the group's projects. */
+  languagesList: string[];
 }
 
 /**
@@ -56,10 +70,10 @@ export function baseGameName(name: string): string {
  * that share a repository are merged before this step.
  */
 export function portGameKey(project: PortProject): string {
-  return normalizeTitle(baseGameName(project.game));
+  return normalizePortTitle(baseGameName(project.game));
 }
 
-function normalizeTitle(value: string): string {
+export function normalizePortTitle(value: string): string {
   return value
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -76,7 +90,15 @@ function bestStatus(projects: PortProject[]): string {
   )[0].status;
 }
 
-const TARGET_ORDER = ["Windows", "macOS", "Linux"];
+const TARGET_ORDER = [
+  "Windows",
+  "macOS",
+  "Linux",
+  "Steam Deck",
+  "Nintendo Switch",
+  "Android",
+  "iOS",
+];
 
 /** Union of target labels with the card trio first. */
 export function orderTargets(targets: string[]): string[] {
@@ -88,6 +110,18 @@ export function orderTargets(targets: string[]): string[] {
     }
     return a.localeCompare(b);
   });
+}
+
+function latestDate(values: (string | null)[]): string | null {
+  const present = values.filter((value): value is string => !!value);
+  if (present.length === 0) return null;
+  return present.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+}
+
+function earliestDate(values: (string | null)[]): string | null {
+  const present = values.filter((value): value is string => !!value);
+  if (present.length === 0) return null;
+  return present.sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
 }
 
 function bestNumber(values: (number | null)[]): number | null {
@@ -131,6 +165,12 @@ export function groupPorts(projects: PortProject[]): PortGameGroup[] {
       stars: bestNumber(bucket.map((project) => project.stars)),
       communityRating: bestNumber(bucket.map((project) => project.communityRating)),
       sources: [...sources.values()],
+      updatedAt: latestDate(bucket.map((project) => projectUpdatedAt(project))),
+      createdAt: earliestDate(bucket.map((project) => projectCreatedAt(project))),
+      hasDownload: bucket.some((project) => hasDownloadLink(project)),
+      languagesList: [
+        ...new Set(bucket.flatMap((project) => parseLanguages(project.languages))),
+      ],
     });
   }
   return result;

@@ -9,6 +9,10 @@ export interface SourceProgress {
 
 export interface SourceFetchOptions {
   onProgress?: (progress: SourceProgress) => void;
+  /** Report how many detail pages failed (the rows are still usable). */
+  onDegraded?: (degraded: number) => void;
+  /** Cooperative cancellation: adapters stop between pages when this is true. */
+  isCancelled?: () => boolean;
 }
 
 /** One site adapter. It fetches and normalizes; merging happens elsewhere. */

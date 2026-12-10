@@ -6,24 +6,18 @@
  */
 import { cheerioSync } from "../../lib/lazyDeps";
 
-import { PORTS_SOURCE_URL, type PortSourceProject } from "../../../../src/types/port";
+import {
+  PORTS_SOURCE_URL,
+  type PortLinkKind,
+  type PortSourceProject,
+} from "../../../../src/types/port";
+import { hasDownloadLink, linkKindForUrl } from "./sources/util";
 
 const WIKI_BASE = "https://www.pcgamingwiki.com";
 const MAX_PROJECTS = 4000;
 
 function clean(value: string | undefined): string {
   return (value ?? "").replace(/\s+/g, " ").trim();
-}
-
-function linkKind(url: string): "github" | "gitlab" | "website" {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === "github.com" || host.endsWith(".github.com")) return "github";
-    if (host === "gitlab.com" || host.endsWith(".gitlab.com")) return "gitlab";
-  } catch {
-    /* not a URL - treated as a website below */
-  }
-  return "website";
 }
 
 /**
@@ -102,15 +96,12 @@ export function parsePortsHtml(html: string): PortSourceProject[] {
             return {
               label: clean($(anchor).text()) || href,
               url: href,
-              kind: linkKind(href),
+              kind: linkKindForUrl(href),
             };
           })
           .get()
           .filter(
-            (
-              link,
-            ): link is { label: string; url: string; kind: "github" | "gitlab" | "website" } =>
-              link !== null,
+            (link): link is { label: string; url: string; kind: PortLinkKind } => link !== null,
           );
 
         const portName = links[0]?.label || clean(portCell.text());
@@ -147,6 +138,15 @@ export function parsePortsHtml(html: string): PortSourceProject[] {
           targets: [],
           communityRating: null,
           wikiUrl,
+          // The wiki table carries none of the newer signals.
+          readiness: null,
+          activityLabel: null,
+          license: null,
+          forks: null,
+          createdAt: null,
+          updatedAt: null,
+          screenshots: [],
+          downloadsKnown: hasDownloadLink(links),
         });
       });
   });

@@ -1,5 +1,6 @@
 import type { VrModKind } from "../../../types/vrMod";
 import { formatDate } from "../../../utils/localeFormat";
+import { formatRelative } from "../../../utils/savesTime";
 import type { PortTone } from "../portFormat";
 
 /** Colour bucket for a VR mod kind, reusing the Ports chip tones. */
@@ -33,4 +34,12 @@ export function vrKindLabelKey(kind: VrModKind): string {
 export function formatVrDate(value: string | null, locale?: string): string | null {
   if (!value) return null;
   return formatDate(value, locale) || null;
+}
+
+/** Compact relative entry date for the card ("2 months ago"), or null. */
+export function formatVrRelativeDate(value: string | null, locale?: string): string | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  return formatRelative(ms, locale) || null;
 }

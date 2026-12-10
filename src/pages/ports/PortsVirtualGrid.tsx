@@ -428,6 +428,20 @@ export default function PortsVirtualGrid<T extends VirtualGroup = PortGameGroup>
     if (clamped !== scrollTop) setScrollTop(clamped);
   }, [rows, totalHeight, virtual]);
 
+  // Keyboard focus can land on a card at the edge of (or just outside) the
+  // mounted window: nudge the scroll container so the focused card is fully
+  // visible. `block: "nearest"` is a no-op when the card is already in view,
+  // so tabbing through a visible row never fights the user.
+  const handleFocusIn = (event: React.FocusEvent) => {
+    const target = event.target as HTMLElement | null;
+    const wrap = target?.closest?.(".ports-card-wrap") as HTMLElement | null;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const viewportH = window.innerHeight;
+    if (rect.top >= 0 && rect.bottom <= viewportH) return;
+    wrap.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
   const renderSectionHeader = (label: string, accent: string | undefined, count: number) => (
     <header className="ports-vgrid__header ports-section__head" style={accentStyle(accent)}>
       <h2>{label}</h2>
@@ -437,7 +451,7 @@ export default function PortsVirtualGrid<T extends VirtualGroup = PortGameGroup>
 
   if (!virtual) {
     return (
-      <div ref={rootRef} className={rootClassName} style={geometryStyle}>
+      <div ref={rootRef} className={rootClassName} style={geometryStyle} onFocusCapture={handleFocusIn}>
         {sections.map((section) => {
           if (section.groups.length === 0) return null;
           return (
@@ -462,7 +476,7 @@ export default function PortsVirtualGrid<T extends VirtualGroup = PortGameGroup>
   }
 
   return (
-    <div ref={rootRef} className={rootClassName} style={geometryStyle}>
+    <div ref={rootRef} className={rootClassName} style={geometryStyle} onFocusCapture={handleFocusIn}>
       <div className="ports-vgrid__spacer" style={{ height: totalHeight }}>
         {activeRows.map((row) => {
           if (row.kind === "header") {

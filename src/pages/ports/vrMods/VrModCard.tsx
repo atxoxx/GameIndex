@@ -7,7 +7,7 @@ import { formatCount, initials, platformAccent, shortPlatform } from "../portFor
 import { useReveal } from "../usePortCover";
 import type { VrModGameGroup } from "../../../types/vrMod";
 import { useVrModFavourite } from "./vrModPrefs";
-import { vrKindLabelKey, vrKindTone } from "./vrModFormat";
+import { formatVrRelativeDate, vrKindLabelKey, vrKindTone } from "./vrModFormat";
 import "../PortCard.css";
 import "./VrModCard.css";
 
@@ -25,7 +25,7 @@ interface VrModCardProps {
  * NEW badge overlay the art, leaving the fixed 104px body untouched.
  */
 function VrModCard({ group, onOpen, isNew = false }: VrModCardProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { ref, revealed } = useReveal<HTMLButtonElement>();
   const { isFavourite, toggle } = useVrModFavourite(group.key);
   const [failed, setFailed] = useState(false);
@@ -39,6 +39,7 @@ function VrModCard({ group, onOpen, isNew = false }: VrModCardProps) {
   // Catalog data only: repository/README metadata stays in the modal, which is
   // the only place that makes the rate-limited GitHub requests.
   const sourceCount = group.sources.length;
+  const entryDate = formatVrRelativeDate(group.date, language);
   const title = `${group.title} - ${t("ports.vrMods.modCount", { count: modCount })}`;
   const favouriteLabel = t(isFavourite ? "ports.favourite.remove" : "ports.favourite.add");
 
@@ -71,9 +72,6 @@ function VrModCard({ group, onOpen, isNew = false }: VrModCardProps) {
           <span className="ports-card__platform" title={group.platforms.join(" / ")}>
             {platform}
           </span>
-          <span className={`ports-card__status is-${vrKindTone(primaryKind)}`}>
-            {t(vrKindLabelKey(primaryKind))}
-          </span>
           {repoCount > 0 ? (
             <span className="ports-card__signals">
               <span className="ports-card__signal" title={t("ports.vrMods.githubLinks")}>
@@ -101,17 +99,22 @@ function VrModCard({ group, onOpen, isNew = false }: VrModCardProps) {
             <span className={`ports-chip is-${vrKindTone(primaryKind)}`}>
               {t(vrKindLabelKey(primaryKind))}
             </span>
-            {sourceCount > 0 ? (
+            {sourceCount > 0 || entryDate ? (
               <span className="ports-card__facts">
-                <span
-                  className="ports-card__sources"
-                  title={t("ports.card.sources", { count: sourceCount })}
-                >
-                  <Layers size={10} aria-hidden />
-                  <span className="ports-card__sources-text">
-                    {t("ports.card.sources", { count: sourceCount })}
+                {entryDate ? (
+                  <span className="vrmod-card__date">{entryDate}</span>
+                ) : null}
+                {sourceCount > 0 ? (
+                  <span
+                    className="ports-card__sources"
+                    title={t("ports.card.sources", { count: sourceCount })}
+                  >
+                    <Layers size={10} aria-hidden />
+                    <span className="ports-card__sources-text">
+                      {t("ports.card.sources", { count: sourceCount })}
+                    </span>
                   </span>
-                </span>
+                ) : null}
               </span>
             ) : null}
           </span>

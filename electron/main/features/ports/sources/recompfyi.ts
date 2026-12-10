@@ -8,7 +8,7 @@
  */
 import { httpJson } from "../../../lib/http";
 import type { PortLink, PortSourceProject } from "../../../../../src/types/port";
-import { cleanText } from "./util";
+import { cleanText, hasDownloadLink, linkKindForUrl } from "./util";
 import type { SourceFetchOptions } from "./types";
 
 const DATA_URL = "https://recomp.fyi/data/projects.json";
@@ -78,17 +78,6 @@ function notesOf(row: Record<string, unknown>): string {
   return [text(row.description), text(row.notes)].filter(Boolean).join(" — ");
 }
 
-function linkKind(url: string): PortLink["kind"] {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === "github.com" || host.endsWith(".github.com")) return "github";
-    if (host === "gitlab.com" || host.endsWith(".gitlab.com")) return "gitlab";
-  } catch {
-    /* not a URL - treated as a website below */
-  }
-  return "website";
-}
-
 /** The repo leads, then any extra links; a URL may appear in both, so dedupe. */
 function linksOf(row: Record<string, unknown>): PortLink[] {
   const links: PortLink[] = [];
@@ -97,7 +86,7 @@ function linksOf(row: Record<string, unknown>): PortLink[] {
     const url = cleanText(rawUrl);
     if (!url || seen.has(url)) return;
     seen.add(url);
-    links.push({ label: cleanText(rawLabel) || url, url, kind: linkKind(url) });
+    links.push({ label: cleanText(rawLabel) || url, url, kind: linkKindForUrl(url) });
   };
 
   add(text(row.repo), "");
@@ -143,6 +132,7 @@ export function parseRecompfyiPayload(payload: unknown): PortSourceProject[] {
     if (!game || !portName) continue;
 
     const page = text(row.page);
+    const links = linksOf(row);
     projects.push({
       source: "recompfyi",
       sourceUrl: page.startsWith("/") ? `${SITE_URL}${page}` : `${SITE_URL}/`,
@@ -153,13 +143,22 @@ export function parseRecompfyiPayload(payload: unknown): PortSourceProject[] {
       status: statusOf(row.status),
       languages: text(row.language),
       notes: notesOf(row),
-      links: linksOf(row),
+      links,
       stars: null,
       targets: union(textList(row.targets), textList(row.builds)),
       imageUrl: null,
       communityRating: null,
       realRating: null,
       group: "",
+      // recomp.fyi carries none of the newer signals.
+      readiness: null,
+      activityLabel: null,
+      license: null,
+      forks: null,
+      createdAt: null,
+      updatedAt: null,
+      screenshots: [],
+      downloadsKnown: hasDownloadLink(links),
     });
   }
 

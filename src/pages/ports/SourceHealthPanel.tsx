@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -54,6 +54,16 @@ export default function SourceHealthPanel({
 
   const healthy = sources.filter((source) => source.ok).length;
   const retrying = retryingId !== null;
+  const failedSources = useMemo(
+    () => sources.filter((source) => !source.ok),
+    [sources],
+  );
+
+  // Auto-expand when any source failed/degraded so the failure is visible
+  // without hunting for the panel; the user can still collapse it after.
+  useEffect(() => {
+    if (failedSources.length > 0) setOpen(true);
+  }, [failedSources.length]);
 
   const retry = async (source: PortSourceSummary) => {
     if (refreshing || retrying) return;
@@ -87,6 +97,11 @@ export default function SourceHealthPanel({
           <span className="ports-health__summary">
             {t("ports.health.summary", { ok: healthy, total: sources.length })}
           </span>
+          {failedSources.length > 0 ? (
+            <span className="ports-health__failed-names" title={failedSources.map((s) => s.name).join(", ")}>
+              {failedSources.map((s) => s.name).join(", ")}
+            </span>
+          ) : null}
         </span>
         {open ? (
           <ChevronUp size={16} aria-hidden="true" />

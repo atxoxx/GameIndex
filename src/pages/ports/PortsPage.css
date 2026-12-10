@@ -319,6 +319,25 @@
   color: var(--color-accent);
 }
 
+/* Multi-select facets reuse the shared `.msd` chrome; size the trigger to
+   match the neighbouring selects and let the row wrap gracefully. */
+.ports-toolbar .msd__trigger {
+  height: 38px;
+  min-width: 132px;
+  max-width: 210px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+}
+
+.ports-favourites-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .ports-toolbar__meta {
   display: flex;
   align-items: center;

@@ -60,7 +60,7 @@ function sameGameTitles(titles: string[]): boolean {
 
 /** `github:owner/repo`, or null for non-repository links. */
 export function repoKeyOf(link: PortLink): string | null {
-  if (link.kind === "website") return null;
+  if (link.kind !== "github" && link.kind !== "gitlab") return null;
   try {
     const url = new URL(link.url);
     const segments = url.pathname
@@ -142,13 +142,72 @@ function firstMeaningful(
   return "";
 }
 
-function bestStars(entries: PortSourceProject[]): number | null {
-  let best: number | null = null;
+/**
+ * Stars come from the highest-priority source that reports them, not the
+ * maximum across sources: different sources count at different times, and a
+ * stale inflated number from a low-trust source should not win.
+ */
+function firstStars(entries: PortSourceProject[]): number | null {
   for (const entry of entries) {
-    if (entry.stars == null || !Number.isFinite(entry.stars)) continue;
-    if (best == null || entry.stars > best) best = entry.stars;
+    if (entry.stars != null && Number.isFinite(entry.stars)) return entry.stars;
   }
-  return best;
+  return null;
+}
+
+function firstNumber(
+  entries: PortSourceProject[],
+  pick: (entry: PortSourceProject) => number | null | undefined,
+): number | null {
+  for (const entry of entries) {
+    const value = pick(entry);
+    if (value != null && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+function firstTextValue(
+  entries: PortSourceProject[],
+  pick: (entry: PortSourceProject) => string | null | undefined,
+): string | null {
+  for (const entry of entries) {
+    const value = pick(entry)?.trim();
+    if (value) return value;
+  }
+  return null;
+}
+
+/** Distinct notes from every merged source, primary first, capped in length. */
+function mergedNotes(entries: PortSourceProject[]): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  let length = 0;
+  for (const entry of entries) {
+    const note = entry.notes?.trim();
+    if (!note || seen.has(note)) continue;
+    seen.add(note);
+    if (length >= 2000) break;
+    const room = 2000 - length;
+    const piece = note.length > room ? note.slice(0, room) : note;
+    parts.push(piece);
+    length += piece.length + 3; // the " — " separator
+  }
+  return parts.join(" — ");
+}
+
+/** Screenshots from every merged source, primary first, deduped and capped. */
+function mergedScreenshots(entries: PortSourceProject[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of entries) {
+    for (const url of entry.screenshots ?? []) {
+      const value = url.trim();
+      if (!value || seen.has(value)) continue;
+      seen.add(value);
+      out.push(value);
+      if (out.length >= 8) return out;
+    }
+  }
+  return out;
 }
 
 function bestRating(entries: PortSourceProject[]): number | null {
@@ -227,8 +286,13 @@ export function mergePortSources(sourceRows: PortSourceProject[]): PortProject[]
         continue;
       }
       // A repo-less announcement from a higher-priority source may already
-      // describe this exact project.
-      const orphan = titleClusters.find((cluster) => cluster.repo === null);
+      // describe this exact project — but only adopt it when it is the sole
+      // title+platform cluster, so a repo is never grafted onto the wrong
+      // project's announcement when several candidates share the title.
+      const orphan =
+        titleClusters.length === 1 && titleClusters[0]?.repo === null
+          ? titleClusters[0]
+          : undefined;
       if (orphan) {
         orphan.entries.push(entry);
         orphan.repo = repo;
@@ -243,9 +307,21 @@ export function mergePortSources(sourceRows: PortSourceProject[]): PortProject[]
       continue;
     }
 
-    const candidate = titleClusters[0];
-    if (candidate) {
-      candidate.entries.push(entry);
+    // Repo-less rows carry no identity beyond title + platform. They only
+    // join an existing cluster when exactly one matches, and an empty
+    // platform never merges across a different known platform (both empty
+    // or equal platforms only). Zero or several matches start a new cluster
+    // rather than guessing. The `byTitle` bucket already keys on
+    // title+canonical platform; the explicit check guards the empty case.
+    const entryPlatform = canonicalPlatform(entry.platform).toLowerCase();
+    const matches = titleClusters.filter((cluster) => {
+      const clusterPlatform = canonicalPlatform(cluster.entries[0]?.platform ?? "").toLowerCase();
+      return (
+        (entryPlatform === "" && clusterPlatform === "") || entryPlatform === clusterPlatform
+      );
+    });
+    if (matches.length === 1) {
+      matches[0]!.entries.push(entry);
       continue;
     }
     const cluster: Cluster = { repo: null, titleKey, entries: [entry] };
@@ -280,12 +356,17 @@ export function mergePortSources(sourceRows: PortSourceProject[]): PortProject[]
     const count = usedIds.get(baseId) ?? 0;
     usedIds.set(baseId, count + 1);
 
+    // Only canonical targets survive: raw source strings are split on ,
+    // or / first ("Windows/Linux"), then folded through canonicalTarget and
+    // unknown noise is dropped, so `targets` and `platforms` agree.
     const targets = sortTargets(
       entries
         .flatMap((entry) => entry.targets)
-        .map((target) => canonicalTarget(target))
+        .flatMap((target) => target.split(/[,/]/))
+        .map((target) => canonicalTarget(target.trim()))
         .filter((target): target is string => Boolean(target)),
     );
+    const links = uniqueLinks(entries);
 
     merged.push({
       id: count === 0 ? baseId : `${baseId}-${count + 1}`,
@@ -295,11 +376,11 @@ export function mergePortSources(sourceRows: PortSourceProject[]): PortProject[]
       origin: firstMeaningful(entries, (entry) => entry.origin),
       status: firstMeaningful(entries, (entry) => entry.status),
       languages: firstMeaningful(entries, (entry) => entry.languages),
-      notes: primary.notes || entries.find((entry) => entry.notes)?.notes || "",
-      links: uniqueLinks(entries),
-      stars: bestStars(entries),
+      notes: mergedNotes(entries),
+      links,
+      stars: firstStars(entries),
       platforms: targets,
-      targets: entries.flatMap((entry) => entry.targets),
+      targets,
       imageUrl: entries.find((entry) => entry.imageUrl)?.imageUrl ?? null,
       communityRating: bestRating(entries),
       realRating: bestRealRating(entries),
@@ -308,6 +389,17 @@ export function mergePortSources(sourceRows: PortSourceProject[]): PortProject[]
       source: primary.source,
       sourceUrl: primary.sourceUrl,
       wikiUrl: entries.find((entry) => entry.wikiUrl)?.wikiUrl,
+      readiness: firstNumber(entries, (entry) => entry.readiness),
+      activityLabel: firstTextValue(entries, (entry) => entry.activityLabel),
+      license: firstTextValue(entries, (entry) => entry.license),
+      forks: firstNumber(entries, (entry) => entry.forks),
+      createdAt: firstTextValue(entries, (entry) => entry.createdAt),
+      updatedAt: firstTextValue(entries, (entry) => entry.updatedAt),
+      screenshots: mergedScreenshots(entries),
+      downloadsKnown:
+        links.some(
+          (link) => link.kind === "releases" || link.kind === "download" || link.kind === "itch",
+        ) || entries.some((entry) => entry.downloadsKnown === true),
     });
   }
 

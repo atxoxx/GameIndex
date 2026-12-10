@@ -28,12 +28,33 @@ import { useSettings, type HostPlatform } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatNumber } from "../../utils/localeFormat";
+import {
+  foldSearchText,
+  scoreFoldedSearchMatch,
+  searchTextMatches,
+} from "../../utils/search";
+import { normalizeTitle } from "../../utils/gameTitle";
+import MultiSelectDropdown from "../../components/ui/MultiSelectDropdown";
+import { useLibraryTitleIndex } from "../../context/GameContext";
 import { PORT_SOURCES, PORT_SOURCE_PRIORITY, type PortSourceId, type PortsCatalog, type PortsSyncEvent, type PortsSyncProgress } from "../../types/port";
 import PortCard from "./PortCard";
 import PortDetailModal from "./PortDetailModal";
 import PortsVirtualGrid from "./PortsVirtualGrid";
-import { computeNewPortKeys, markPortsSeen, useFavouritePorts } from "./portPrefs";
-import { formatDate, platformAccent, statusRank } from "./portFormat";
+import {
+  computeNewPortKeys,
+  isGroupFavourite,
+  markPortsSeen,
+  recordRecentlyViewedPort,
+  useFavouritePortKeys,
+  useHiddenPorts,
+} from "./portPrefs";
+import {
+  formatDate,
+  hasAnyRepoLink,
+  parseLanguages,
+  platformAccent,
+  statusRank,
+} from "./portFormat";
 import { groupPorts, orderTargets, type PortGameGroup } from "./portGroups";
 import SourceHealthPanel from "./SourceHealthPanel";
 import { prefetchPortCovers } from "./usePortCover";
@@ -41,7 +62,7 @@ import "./PortsPage.css";
 /** The bundled VR catalog is large; only load it when that subtab is opened. */
 const VrModsTab = lazy(() => import("./vrMods/VrModsTab"));
 
-type PortSort = "name" | "port" | "platform" | "status" | "rating" | "projects";
+type PortSort = "name" | "port" | "platform" | "status" | "rating" | "projects" | "updated" | "stars";
 type SortDirection = "asc" | "desc";
 type PortsPageTab = "ports" | "vrMods";
 const PAGE_TAB_KEY = "gamelib_ports_page_tab_v1";
@@ -49,11 +70,18 @@ const PAGE_TAB_KEY = "gamelib_ports_page_tab_v1";
 interface PortFilters {
   search: string;
   platform: string;
-  status: string;
-  origin: string;
-  source: PortSourceId | "all";
-  runsOn: string;
+  /** Multi-select facets: empty array means "all". Legacy single strings
+   *  (`status`/`origin`/`source`/`runsOn`) are migrated by the parser. */
+  statuses: string[];
+  origins: string[];
+  sources: PortSourceId[];
+  runsOn: string[];
+  languages: string[];
   favourites: boolean;
+  forThisPc: boolean;
+  hasDownload: boolean;
+  newOnly: boolean;
+  showHidden: boolean;
   sort: PortSort;
   direction: SortDirection;
 }
@@ -63,23 +91,46 @@ const FILTERS_KEY = "gamelib_ports_filters_v1";
 const REFRESH_AFTER_MS = 60 * 60_000;
 /** Wait before applying a keystroke so the virtual grid re-filters once. */
 const SEARCH_DEBOUNCE_MS = 150;
-/** How long NEW badges stay marked before the visit is recorded. */
-const MARK_SEEN_DELAY_MS = 8_000;
 const SOURCE_IDS = new Set<string>(PORT_SOURCE_PRIORITY);
 
 const DEFAULT_FILTERS: PortFilters = {
   search: "",
   platform: "all",
-  status: "all",
-  origin: "all",
-  source: "all",
-  runsOn: "all",
+  statuses: [],
+  origins: [],
+  sources: [],
+  runsOn: [],
+  languages: [],
   favourites: false,
+  forThisPc: false,
+  hasDownload: false,
+  newOnly: false,
+  showHidden: false,
   sort: "name",
   direction: "asc",
 };
 
-const SORT_VALUES = new Set<string>(["name", "port", "platform", "status", "rating", "projects"]);
+/** Sorts whose natural reading is largest-first; selecting one flips to desc. */
+const DESC_FIRST_SORTS = new Set<PortSort>(["rating", "projects", "updated", "stars"]);
+
+const SORT_VALUES = new Set<string>([
+  "name",
+  "port",
+  "platform",
+  "status",
+  "rating",
+  "projects",
+  "updated",
+  "stars",
+]);
+
+function toStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((entry): entry is string => typeof entry === "string" && entry !== "");
+  }
+  if (typeof value === "string" && value && value !== "all") return [value];
+  return [];
+}
 
 function parseStoredFilters(raw: unknown): PortFilters {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return DEFAULT_FILTERS;
@@ -88,20 +139,34 @@ function parseStoredFilters(raw: unknown): PortFilters {
     typeof value.sort === "string" && SORT_VALUES.has(value.sort)
       ? (value.sort as PortSort)
       : "name";
+  const sources = toStringArray(value.sources ?? value.source).filter((entry) =>
+    SOURCE_IDS.has(entry),
+  ) as PortSourceId[];
   return {
     search: typeof value.search === "string" ? value.search : "",
     platform: typeof value.platform === "string" ? value.platform : "all",
-    status: typeof value.status === "string" ? value.status : "all",
-    origin: typeof value.origin === "string" ? value.origin : "all",
-    source:
-      typeof value.source === "string" && SOURCE_IDS.has(value.source)
-        ? (value.source as PortSourceId)
-        : "all",
-    runsOn: typeof value.runsOn === "string" ? value.runsOn : "all",
+    statuses: toStringArray(value.statuses ?? value.status),
+    origins: toStringArray(value.origins ?? value.origin),
+    sources,
+    runsOn: toStringArray(value.runsOn),
+    languages: toStringArray(value.languages),
     favourites: value.favourites === true,
+    forThisPc: value.forThisPc === true,
+    hasDownload: value.hasDownload === true,
+    newOnly: value.newOnly === true,
+    showHidden: value.showHidden === true,
     sort,
     direction: value.direction === "desc" ? "desc" : "asc",
   };
+}
+
+function useSafeLibraryTitleIndex() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useLibraryTitleIndex();
+  } catch {
+    return null;
+  }
 }
 
 /** Target label used by the catalog for this machine, if it is known. */
@@ -149,7 +214,9 @@ export default function PortsPage() {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const copyText = useCopyToClipboard();
-  const favourites = useFavouritePorts();
+  const favourites = useFavouritePortKeys();
+  const hiddenPorts = useHiddenPorts();
+  const libraryIndex = useSafeLibraryTitleIndex();
   const hostTarget = hostTargetName(useHostPlatform());
 
   const [catalog, setCatalog] = useState<PortsCatalog | null>(null);
@@ -206,6 +273,14 @@ export default function PortsPage() {
       /* ignore quota errors */
     }
   }, [pageTab]);
+
+  // Cross-links from the VR tab's detail modal ("See ports for this game")
+  // arrive as a window event because the tabs are separate lazy surfaces.
+  useEffect(() => {
+    const onShowPorts = () => setPageTab("ports");
+    window.addEventListener("gi:show-ports-tab", onShowPorts);
+    return () => window.removeEventListener("gi:show-ports-tab", onShowPorts);
+  }, []);
 
   const loadCached = useCallback(async (): Promise<PortsCatalog | null> => {
     try {
@@ -323,6 +398,53 @@ export default function PortsPage() {
     [projects],
   );
 
+  const languagesList = useMemo(() => {
+    const set = new Set<string>();
+    for (const project of projects) {
+      for (const language of parseLanguages(project.languages)) set.add(language);
+    }
+    return [...set].sort(compareText);
+  }, [projects]);
+
+  const countBy = useCallback(
+    (values: string[]): Record<string, number> => {
+      const counts: Record<string, number> = {};
+      for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
+      return counts;
+    },
+    [],
+  );
+
+  const platformCounts = useMemo(
+    () => countBy(projects.map((project) => project.platform).filter(Boolean)),
+    [projects, countBy],
+  );
+  const statusCounts = useMemo(
+    () => countBy(projects.map((project) => project.status).filter(Boolean)),
+    [projects, countBy],
+  );
+  const originCounts = useMemo(
+    () => countBy(projects.map((project) => project.origin).filter(Boolean)),
+    [projects, countBy],
+  );
+  const sourceCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const project of projects) {
+      for (const source of project.sources ?? []) {
+        counts[source.id] = (counts[source.id] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [projects]);
+  const targetCounts = useMemo(
+    () => countBy(projects.flatMap((project) => project.platforms ?? [])),
+    [projects, countBy],
+  );
+  const languageCounts = useMemo(
+    () => countBy(projects.flatMap((project) => parseLanguages(project.languages))),
+    [projects, countBy],
+  );
+
   // A saved filter can point at a platform/status/source that no longer exists
   // (renamed sections, a project removed, a source offline). Reset just those
   // facets so no dropdown renders blank.
@@ -333,42 +455,47 @@ export default function PortsPage() {
         current.platform !== "all" && !platforms.includes(current.platform)
           ? "all"
           : current.platform;
-      const status =
-        current.status !== "all" && !statuses.includes(current.status)
-          ? "all"
-          : current.status;
-      const origin =
-        current.origin !== "all" && !origins.includes(current.origin)
-          ? "all"
-          : current.origin;
-      const runsOn =
-        current.runsOn !== "all" &&
-        current.runsOn !== hostTarget &&
-        !targets.includes(current.runsOn)
-          ? "all"
-          : current.runsOn;
+      const known = (values: string[], options: string[]) =>
+        values.filter((value) => options.includes(value));
+      const nextStatuses = known(current.statuses, statuses);
+      const nextOrigins = known(current.origins, origins);
+      const nextRunsOn = current.runsOn.filter(
+        (value) => value === hostTarget || targets.includes(value),
+      );
+      const nextLanguages = known(current.languages, languagesList);
       if (
         platform === current.platform &&
-        status === current.status &&
-        origin === current.origin &&
-        runsOn === current.runsOn
+        nextStatuses.length === current.statuses.length &&
+        nextOrigins.length === current.origins.length &&
+        nextRunsOn.length === current.runsOn.length &&
+        nextLanguages.length === current.languages.length
       ) {
         return current;
       }
-      return { ...current, platform, status, origin, runsOn };
+      return {
+        ...current,
+        platform,
+        statuses: nextStatuses,
+        origins: nextOrigins,
+        runsOn: nextRunsOn,
+        languages: nextLanguages,
+      };
     });
-  }, [catalog, platforms, statuses, origins, targets, hostTarget]);
+  }, [catalog, platforms, statuses, origins, targets, hostTarget, languagesList]);
 
-  // Search haystack per project, rebuilt only when the catalog changes, so a
-  // keystroke never joins/lowercases the whole catalog again.
+  // Folded search fields per project, rebuilt only when the catalog changes,
+  // so a keystroke never folds the whole catalog again. Accent-folding comes
+  // from the shared search engine (`foldSearchText` strips diacritics).
   const searchIndex = useMemo(() => {
-    const index = new Map<string, string>();
+    const index = new Map<
+      string,
+      { game: string; portName: string; other: string; haystack: string }
+    >();
     for (const project of projects) {
-      index.set(
-        project.id,
+      const game = foldSearchText(project.game);
+      const portName = foldSearchText(project.portName);
+      const other = foldSearchText(
         [
-          project.game,
-          project.portName,
           project.platform,
           project.group,
           project.origin,
@@ -376,10 +503,14 @@ export default function PortsPage() {
           project.languages,
           project.notes,
           ...(project.sources ?? []).map((source) => source.name),
-        ]
-          .join(" ")
-          .toLowerCase(),
+        ].join(" "),
       );
+      index.set(project.id, {
+        game,
+        portName,
+        other,
+        haystack: `${game} ${portName} ${other}`,
+      });
     }
     return index;
   }, [projects]);
@@ -389,53 +520,111 @@ export default function PortsPage() {
   const {
     search: searchQuery,
     platform: platformFilter,
-    status: statusFilter,
-    origin: originFilter,
-    source: sourceFilter,
-    runsOn: runsOnFilter,
+    statuses: statusFilters,
+    origins: originFilters,
+    sources: sourceFilters,
+    runsOn: runsOnFilters,
+    languages: languageFilters,
+    forThisPc,
+    hasDownload,
   } = filters;
 
   const hasProjectFilters =
     searchQuery.trim().length > 0 ||
     platformFilter !== "all" ||
-    statusFilter !== "all" ||
-    originFilter !== "all" ||
-    sourceFilter !== "all" ||
-    runsOnFilter !== "all";
+    statusFilters.length > 0 ||
+    originFilters.length > 0 ||
+    sourceFilters.length > 0 ||
+    runsOnFilters.length > 0 ||
+    languageFilters.length > 0 ||
+    forThisPc ||
+    hasDownload;
+
+  // Per-project relevance: title hits outrank project-name hits, which
+  // outrank buried metadata hits. Exact substring matches keep working as
+  // the fallback path via the folded haystack + `searchTextMatches`.
+  const projectScores = useMemo(() => {
+    const scores = new Map<string, number>();
+    const foldedQuery = foldSearchText(searchQuery);
+    if (!foldedQuery) return scores;
+    for (const project of projects) {
+      const fields = searchIndex.get(project.id);
+      if (!fields) continue;
+      const titleScore = scoreFoldedSearchMatch(foldedQuery, fields.game);
+      const portScore = scoreFoldedSearchMatch(foldedQuery, fields.portName);
+      const otherScore = scoreFoldedSearchMatch(foldedQuery, fields.other);
+      let score = -1;
+      if (titleScore >= 0) score = Math.max(score, titleScore * 3);
+      if (portScore >= 0) score = Math.max(score, portScore * 2);
+      if (otherScore >= 0) score = Math.max(score, otherScore);
+      scores.set(project.id, score);
+    }
+    return scores;
+  }, [projects, searchIndex, searchQuery]);
+
+  const foldedQueryTokens = useMemo(
+    () => foldSearchText(searchQuery).split(" ").filter(Boolean),
+    [searchQuery],
+  );
 
   const filtered = useMemo(() => {
     if (!hasProjectFilters) return projects;
-    const query = searchQuery.trim().toLowerCase();
+    const query = searchQuery.trim();
     return projects.filter((project) => {
       if (platformFilter !== "all" && project.platform !== platformFilter) return false;
-      if (statusFilter !== "all" && project.status !== statusFilter) return false;
-      if (originFilter !== "all" && project.origin !== originFilter) return false;
+      if (statusFilters.length > 0 && !statusFilters.includes(project.status)) return false;
+      if (originFilters.length > 0 && !originFilters.includes(project.origin)) return false;
       if (
-        sourceFilter !== "all" &&
-        !(project.sources ?? []).some((source) => source.id === sourceFilter)
+        sourceFilters.length > 0 &&
+        !(project.sources ?? []).some((source) => sourceFilters.includes(source.id))
       ) {
         return false;
       }
       if (
-        runsOnFilter !== "all" &&
-        !(project.platforms ?? []).includes(runsOnFilter)
+        runsOnFilters.length > 0 &&
+        !(project.platforms ?? []).some((target) => runsOnFilters.includes(target))
       ) {
         return false;
       }
+      if (languageFilters.length > 0) {
+        const own = parseLanguages(project.languages).map((value) => value.toLowerCase());
+        if (!languageFilters.some((value) => own.includes(value.toLowerCase()))) return false;
+      }
+      if (forThisPc) {
+        if (!hostTarget) return false;
+        if (!(project.platforms ?? []).includes(hostTarget)) return false;
+        if (statusRank(project.status) !== 0) return false;
+      }
+      if (hasDownload && !hasAnyRepoLink(project)) return false;
       if (!query) return true;
-      const haystack = searchIndex.get(project.id) ?? "";
-      return query.split(/\s+/).every((token) => haystack.includes(token));
+      const fields = searchIndex.get(project.id);
+      if (!fields) return false;
+      // Legacy debounced substring path (now accent-folded) stays as the
+      // exact-match fallback; fuzzy/typo tolerance comes from the scorer
+      // and the shared `searchTextMatches` matcher.
+      const substringHit =
+        foldedQueryTokens.length > 0 &&
+        foldedQueryTokens.every((token) => fields.haystack.includes(token));
+      if (substringHit) return true;
+      if ((projectScores.get(project.id) ?? -1) >= 0) return true;
+      return searchTextMatches(query, [project.game, project.portName, fields.other]);
     });
   }, [
     projects,
     hasProjectFilters,
     searchIndex,
     searchQuery,
+    foldedQueryTokens,
+    projectScores,
     platformFilter,
-    statusFilter,
-    originFilter,
-    sourceFilter,
-    runsOnFilter,
+    statusFilters,
+    originFilters,
+    sourceFilters,
+    runsOnFilters,
+    languageFilters,
+    forThisPc,
+    hasDownload,
+    hostTarget,
   ]);
 
   const allGroups = useMemo(() => groupPorts(projects), [projects]);
@@ -448,13 +637,56 @@ export default function PortsPage() {
     () => (hasProjectFilters ? groupPorts(filtered) : allGroups),
     [hasProjectFilters, filtered, allGroups],
   );
-  const filteredGroups = useMemo(
-    () =>
-      filters.favourites
-        ? groupedFiltered.filter((group) => favourites.has(group.key))
-        : groupedFiltered,
-    [groupedFiltered, filters.favourites, favourites],
-  );
+
+  // NEW since last visit: computed once on mount from the previous visit's
+  // snapshot, then the snapshot is replaced with the current catalog keys
+  // immediately (no delayed mark-seen timer).
+  const [newKeys, setNewKeys] = useState<Set<string>>(() => new Set());
+  const newComputedRef = useRef(false);
+  useEffect(() => {
+    if (newComputedRef.current || allGroups.length === 0) return;
+    newComputedRef.current = true;
+    const keys = allGroups.map((group) => group.key);
+    setNewKeys(computeNewPortKeys(keys));
+    markPortsSeen(keys);
+  }, [allGroups]);
+
+  const filteredGroups = useMemo(() => {
+    let groups = groupedFiltered;
+    if (filters.favourites) {
+      groups = groups.filter((group) => isGroupFavourite(group, favourites));
+    }
+    if (filters.newOnly) {
+      groups = groups.filter((group) => newKeys.has(group.key));
+    }
+    if (!filters.showHidden && hiddenPorts.size > 0) {
+      groups = groups.filter((group) => !hiddenPorts.has(group.key));
+    }
+    return groups;
+  }, [
+    groupedFiltered,
+    filters.favourites,
+    filters.newOnly,
+    filters.showHidden,
+    favourites,
+    newKeys,
+    hiddenPorts,
+  ]);
+
+  // Best search score per group (max across its projects), for ranking.
+  const groupScores = useMemo(() => {
+    const scores = new Map<string, number>();
+    if (projectScores.size === 0) return scores;
+    for (const group of filteredGroups) {
+      let best = -1;
+      for (const project of group.projects) {
+        const score = projectScores.get(project.id) ?? -1;
+        if (score > best) best = score;
+      }
+      scores.set(group.key, best);
+    }
+    return scores;
+  }, [filteredGroups, projectScores]);
 
   const sortedGroups = useMemo(() => {
     const direction = filters.direction === "asc" ? 1 : -1;
@@ -467,22 +699,43 @@ export default function PortsPage() {
         case "status":
           return statusRank(a.status) - statusRank(b.status) || compareText(a.game, b.game);
         case "rating": {
-          // Best first on the ascending direction, mirroring "status".
-          const stars = (b.stars ?? -1) - (a.stars ?? -1);
+          // Natural ascending order (worst first); DESC_FIRST_SORTS flips
+          // the page to descending when this sort is picked, so the arrow
+          // and its tooltip always describe the visible order.
+          const stars = (a.stars ?? -1) - (b.stars ?? -1);
           if (stars !== 0) return stars;
-          const rating = (b.communityRating ?? -1) - (a.communityRating ?? -1);
+          const rating = (a.communityRating ?? -1) - (b.communityRating ?? -1);
           return rating !== 0 ? rating : compareText(a.game, b.game);
         }
         case "projects": {
-          const count = b.projects.length - a.projects.length;
+          const count = a.projects.length - b.projects.length;
           return count !== 0 ? count : compareText(a.game, b.game);
+        }
+        case "stars": {
+          const stars = (a.stars ?? -1) - (b.stars ?? -1);
+          return stars !== 0 ? stars : compareText(a.game, b.game);
+        }
+        case "updated": {
+          const ta = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+          const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+          return ta !== tb ? ta - tb : compareText(a.game, b.game);
         }
         default:
           return compareText(a.game, b.game);
       }
     };
-    return [...filteredGroups].sort((a, b) => compare(a, b) * direction);
-  }, [filteredGroups, filters.sort, filters.direction]);
+    const sorted = [...filteredGroups].sort((x, y) => compare(x, y) * direction);
+    // While searching with the default name sort, title hits rank first.
+    if (searchQuery.trim() && filters.sort === "name" && groupScores.size > 0) {
+      sorted.sort((x, y) => {
+        const sx = groupScores.get(x.key) ?? -1;
+        const sy = groupScores.get(y.key) ?? -1;
+        if (sx !== sy) return sy - sx;
+        return compare(x, y) * direction;
+      });
+    }
+    return sorted;
+  }, [filteredGroups, filters.sort, filters.direction, searchQuery, groupScores]);
 
   // Warm the first screenful of covers in one batch. Source-supplied images
   // bypass this entirely; the rest resolve through SteamGridDB.
@@ -559,42 +812,25 @@ export default function PortsPage() {
     setFilters((current) => (current.search ? { ...current, search: "" } : current));
   }, []);
 
-  // NEW badges are computed once per catalog shape, then recorded after the
-  // visit (or on unmount) so they stay visible while the page is open.
-  const computedNewKeys = useMemo(
-    () => computeNewPortKeys(allGroups.map((group) => group.key)),
-    [allGroups],
-  );
-  // A background sync can stream rows in after the 8 s mark; union instead of
-  // replacing so the badges already on screen last for the whole visit.
-  const newKeysRef = useRef<Set<string>>(new Set());
-  const newKeys = useMemo(() => {
-    let grew = false;
-    for (const key of computedNewKeys) {
-      if (!newKeysRef.current.has(key)) {
-        newKeysRef.current.add(key);
-        grew = true;
-      }
-    }
-    return grew ? new Set(newKeysRef.current) : newKeysRef.current;
-  }, [computedNewKeys]);
-  const seenKeysRef = useRef<string[]>([]);
-  const mountedAtRef = useRef(Date.now());
-  useEffect(() => {
-    if (allGroups.length === 0) return;
-    const keys = allGroups.map((group) => group.key);
-    seenKeysRef.current = keys;
-    const timer = window.setTimeout(() => markPortsSeen(keys), MARK_SEEN_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [allGroups]);
-  useEffect(
-    () => () => {
-      // StrictMode's development double-mount runs this immediately; a real
-      // visit is long enough that recording it on leave is safe.
-      if (Date.now() - mountedAtRef.current < 1_000) return;
-      if (seenKeysRef.current.length > 0) markPortsSeen(seenKeysRef.current);
-    },
-    [],
+  const openGroup = useCallback((group: PortGameGroup) => {
+    recordRecentlyViewedPort(group.key);
+    setSelected(group);
+  }, []);
+
+  const libraryTitles = useMemo(() => {
+    if (!libraryIndex) return null;
+    const titles = new Set<string>();
+    for (const key of libraryIndex.byTitle.keys()) titles.add(key);
+    return titles;
+  }, [libraryIndex]);
+
+  const isInLibrary = useCallback(
+    (group: PortGameGroup) =>
+      !!libraryTitles &&
+      (libraryTitles.has(group.key) ||
+        libraryTitles.has(normalizeTitle(group.game)) ||
+        libraryTitles.has(normalizeTitle(group.primary.game))),
+    [libraryTitles],
   );
 
   // The modal navigates through the list currently on screen (sorted, filtered).
@@ -622,21 +858,30 @@ export default function PortsPage() {
   const hasFilters =
     filters.search.trim().length > 0 ||
     filters.platform !== "all" ||
-    filters.status !== "all" ||
-    filters.origin !== "all" ||
-    filters.source !== "all" ||
-    filters.runsOn !== "all" ||
-    filters.favourites;
+    filters.statuses.length > 0 ||
+    filters.origins.length > 0 ||
+    filters.sources.length > 0 ||
+    filters.runsOn.length > 0 ||
+    filters.languages.length > 0 ||
+    filters.favourites ||
+    filters.forThisPc ||
+    filters.hasDownload ||
+    filters.newOnly ||
+    filters.showHidden;
 
   // Scroll-to-top key: applied search/sort/facets only, so toggling favourites
   // keeps the viewport and a typed word only resets once the debounce lands.
   const resetKey = [
     searchQuery,
     platformFilter,
-    statusFilter,
-    originFilter,
-    sourceFilter,
-    runsOnFilter,
+    statusFilters.join(","),
+    originFilters.join(","),
+    sourceFilters.join(","),
+    runsOnFilters.join(","),
+    languageFilters.join(","),
+    filters.forThisPc ? "pc" : "",
+    filters.hasDownload ? "dl" : "",
+    filters.newOnly ? "new" : "",
     filters.sort,
     filters.direction,
   ].join("\u0000");
@@ -840,88 +1085,110 @@ export default function PortsPage() {
                 <option value="all">{t("ports.filter.allPlatforms")}</option>
                 {platforms.map((platform) => (
                   <option key={platform} value={platform}>
-                    {platform}
+                    {platform} ({platformCounts[platform] ?? 0})
                   </option>
                 ))}
               </select>
             </label>
 
-            <label className="ports-select">
+            <div className="ports-select">
               <span>{t("ports.filter.status")}</span>
-              <select
-                value={filters.status}
-                onChange={(event) => patchFilters({ status: event.target.value })}
-              >
-                <option value="all">{t("ports.filter.allStatuses")}</option>
-                {statuses.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <MultiSelectDropdown
+                label={t("ports.filter.status")}
+                placeholder={t("ports.filter.allStatuses")}
+                options={statuses}
+                selected={filters.statuses}
+                onChange={(next) => patchFilters({ statuses: next })}
+                counts={statusCounts}
+                clearLabel={t("ports.clearFilters")}
+                showSearch={false}
+              />
+            </div>
 
-            <label className="ports-select">
+            <div className="ports-select">
               <span>{t("ports.filter.origin")}</span>
-              <select
-                value={filters.origin}
-                onChange={(event) => patchFilters({ origin: event.target.value })}
-              >
-                <option value="all">{t("ports.filter.allOrigins")}</option>
-                {origins.map((origin) => (
-                  <option key={origin} value={origin}>
-                    {origin}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <MultiSelectDropdown
+                label={t("ports.filter.origin")}
+                placeholder={t("ports.filter.allOrigins")}
+                options={origins}
+                selected={filters.origins}
+                onChange={(next) => patchFilters({ origins: next })}
+                counts={originCounts}
+                clearLabel={t("ports.clearFilters")}
+                showSearch={false}
+              />
+            </div>
 
-            <label className="ports-select">
+            <div className="ports-select">
               <span>{t("ports.filter.source")}</span>
-              <select
-                value={filters.source}
-                onChange={(event) =>
-                  patchFilters({ source: event.target.value as PortSourceId | "all" })
+              <MultiSelectDropdown
+                label={t("ports.filter.source")}
+                placeholder={t("ports.filter.allSources")}
+                options={PORT_SOURCE_PRIORITY.map((id) => ({
+                  value: id,
+                  label: PORT_SOURCES[id].name,
+                }))}
+                selected={filters.sources}
+                onChange={(next) =>
+                  patchFilters({ sources: next as PortSourceId[] })
                 }
-              >
-                <option value="all">{t("ports.filter.allSources")}</option>
-                {PORT_SOURCE_PRIORITY.map((id) => (
-                  <option key={id} value={id}>
-                    {PORT_SOURCES[id].name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                counts={sourceCounts}
+                clearLabel={t("ports.clearFilters")}
+                showSearch={false}
+              />
+            </div>
 
-            <label className="ports-select">
+            <div className="ports-select">
               <span>{t("ports.filter.runsOn")}</span>
-              <select
-                value={filters.runsOn}
-                onChange={(event) => patchFilters({ runsOn: event.target.value })}
-              >
-                <option value="all">{t("ports.filter.anyPlatform")}</option>
-                {hostTarget ? (
-                  <option value={hostTarget}>
-                    {t("ports.filter.thisPc", { platform: hostTarget })}
-                  </option>
-                ) : null}
-                {targets
-                  .filter((target) => target !== hostTarget)
-                  .map((target) => (
-                    <option key={target} value={target}>
-                      {target}
-                    </option>
-                  ))}
-              </select>
-            </label>
+              <MultiSelectDropdown
+                label={t("ports.filter.runsOn")}
+                placeholder={t("ports.filter.anyPlatform")}
+                options={[
+                  ...(hostTarget
+                    ? [
+                        {
+                          value: hostTarget,
+                          label: t("ports.filter.thisPc", { platform: hostTarget }),
+                        },
+                      ]
+                    : []),
+                  ...targets
+                    .filter((target) => target !== hostTarget)
+                    .map((target) => ({ value: target, label: target })),
+                ]}
+                selected={filters.runsOn}
+                onChange={(next) => patchFilters({ runsOn: next })}
+                counts={targetCounts}
+                clearLabel={t("ports.clearFilters")}
+                showSearch={false}
+              />
+            </div>
+
+            <div className="ports-select">
+              <span>Language</span>
+              <MultiSelectDropdown
+                label="Language"
+                placeholder="All languages"
+                options={languagesList}
+                selected={filters.languages}
+                onChange={(next) => patchFilters({ languages: next })}
+                counts={languageCounts}
+                clearLabel={t("ports.clearFilters")}
+              />
+            </div>
 
             <label className="ports-select">
               <span>{t("ports.sort.label")}</span>
               <select
                 value={filters.sort}
-                onChange={(event) =>
-                  patchFilters({ sort: event.target.value as PortSort })
-                }
+                aria-label={`${t("ports.sort.label")} · ${filters.direction === "asc" ? t("ports.sort.asc") : t("ports.sort.desc")}`}
+                onChange={(event) => {
+                  const sort = event.target.value as PortSort;
+                  patchFilters({
+                    sort,
+                    direction: DESC_FIRST_SORTS.has(sort) ? "desc" : filters.direction,
+                  });
+                }}
               >
                 <option value="name">{t("ports.sort.name")}</option>
                 <option value="port">{t("ports.sort.port")}</option>
@@ -929,6 +1196,8 @@ export default function PortsPage() {
                 <option value="status">{t("ports.sort.status")}</option>
                 <option value="rating">{t("ports.sort.rating")}</option>
                 <option value="projects">{t("ports.sort.projects")}</option>
+                <option value="updated">Recently updated</option>
+                <option value="stars">Stars</option>
               </select>
             </label>
 
@@ -938,8 +1207,8 @@ export default function PortsPage() {
               onClick={() =>
                 patchFilters({ direction: filters.direction === "asc" ? "desc" : "asc" })
               }
-              title={filters.direction === "asc" ? t("ports.sort.asc") : t("ports.sort.desc")}
-              aria-label={filters.direction === "asc" ? t("ports.sort.asc") : t("ports.sort.desc")}
+              title={`${filters.sort} · ${filters.direction === "asc" ? t("ports.sort.asc") : t("ports.sort.desc")}`}
+              aria-label={`${filters.sort} · ${filters.direction === "asc" ? t("ports.sort.asc") : t("ports.sort.desc")}`}
             >
               {filters.direction === "asc" ? (
                 <ArrowUp size={16} aria-hidden="true" />
@@ -962,10 +1231,52 @@ export default function PortsPage() {
               />
               {t("ports.filter.favourites")}
             </button>
+
+            <button
+              type="button"
+              className="ports-favourites-btn"
+              aria-pressed={filters.forThisPc}
+              disabled={!hostTarget}
+              title={
+                hostTarget
+                  ? `Runs on this PC (${hostTarget}) and playable`
+                  : "This PC platform is unknown"
+              }
+              onClick={() => patchFilters({ forThisPc: !filters.forThisPc })}
+            >
+              For this PC
+            </button>
+            <button
+              type="button"
+              className="ports-favourites-btn"
+              aria-pressed={filters.hasDownload}
+              title="Has a download / repository link"
+              onClick={() => patchFilters({ hasDownload: !filters.hasDownload })}
+            >
+              Has download
+            </button>
+            <button
+              type="button"
+              className="ports-favourites-btn"
+              aria-pressed={filters.newOnly}
+              title="New since last visit"
+              onClick={() => patchFilters({ newOnly: !filters.newOnly })}
+            >
+              New only{newKeys.size > 0 ? ` (${newKeys.size})` : ""}
+            </button>
+            <button
+              type="button"
+              className="ports-favourites-btn"
+              aria-pressed={filters.showHidden}
+              title="Show hidden games"
+              onClick={() => patchFilters({ showHidden: !filters.showHidden })}
+            >
+              Hidden ({hiddenPorts.size})
+            </button>
           </div>
 
           <div className="ports-toolbar__meta">
-            <span>
+            <span aria-live="polite">
               {t("ports.resultCount", {
                 shown: sortedGroups.length,
                 total: allGroups.length,
@@ -1076,7 +1387,8 @@ export default function PortsPage() {
                   <PortCard
                     group={group}
                     isNew={newKeys.has(group.key)}
-                    onOpen={setSelected}
+                    inLibrary={isInLibrary(group)}
+                    onOpen={openGroup}
                   />
                 )}
               />
@@ -1091,6 +1403,7 @@ export default function PortsPage() {
           onClose={() => setSelected(null)}
           onNavigate={navigateSelected}
           canNavigate={canNavigate}
+          inLibrary={isInLibrary(selected)}
         />
       ) : null}
       </div>

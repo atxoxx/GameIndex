@@ -1,14 +1,18 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { Layers, Star } from "lucide-react";
+import { memo, useEffect, useState, type CSSProperties } from "react";
+import { Check, Clock, Download, Layers, Star } from "lucide-react";
 
 import { ArtworkImage } from "../../components/ui/ArtworkImage";
 import { useLanguage } from "../../context/LanguageContext";
-import { PORT_CARD_PLATFORMS } from "../../types/port";
 import {
+  extendedProject,
   formatCount,
+  hasDownloadLink,
   initials,
   originTone,
+  parseLanguages,
   platformAccent,
+  projectUpdatedAt,
+  relativeUpdatedLabel,
   shortPlatform,
   statusTone,
 } from "./portFormat";
@@ -18,11 +22,23 @@ import { RepoMark } from "./portIcons";
 import { usePortCover, useReveal } from "./usePortCover";
 import "./PortCard.css";
 
+const CARD_TARGET_PLATFORMS = [
+  "Windows",
+  "macOS",
+  "Linux",
+  "Steam Deck",
+  "Nintendo Switch",
+  "Android",
+  "iOS",
+] as const;
+
 interface PortCardProps {
   group: PortGameGroup;
   onOpen: (group: PortGameGroup) => void;
   /** Set by the page for groups that were not in the previous visit. */
   isNew?: boolean;
+  /** A library game with the same normalized title exists. */
+  inLibrary?: boolean;
 }
 
 /**
@@ -33,12 +49,10 @@ interface PortCardProps {
  * The grid cell is the wrapper, not the card button, so the favourite star can
  * live beside the card: a button inside a button is invalid HTML.
  */
-export default function PortCard({ group, onOpen, isNew = false }: PortCardProps) {
+function PortCard({ group, onOpen, isNew = false, inLibrary = false }: PortCardProps) {
   const { t } = useLanguage();
   const { ref, revealed } = useReveal<HTMLButtonElement>();
   const { isFavourite, toggle } = usePortFavourite(group.key);
-  // Sources that ship artwork (gameport details, decomps thumbnails) hand it
-  // over here, so the card paints on its first frame and no lookup is queued.
   const directImage =
     group.primary.imageUrl ?? group.projects.find((p) => p.imageUrl)?.imageUrl ?? null;
   const cover = usePortCover(group.game, { enabled: revealed, initialUrl: directImage });
@@ -58,20 +72,33 @@ export default function PortCard({ group, onOpen, isNew = false }: PortCardProps
   const originKey = group.origin ? originTone(group.origin) : "default";
   const count = group.projects.length;
   const sourceCount = group.sources?.length ?? 0;
-  // A repository link is available without the rate-limited GitHub lookup;
-  // README details still wait for the modal.
+  const sourceNames = (group.sources ?? []).map((source) => source.name);
   const repoLink = group.primary.links?.find((link) => link.kind !== "website") ?? null;
   const extraPlatforms = Math.max(0, group.originalPlatforms.length - 1);
   const platformLabel =
     extraPlatforms > 0 ? `${group.platform} +${extraPlatforms}` : group.platform;
   const cardPlatforms = group.platforms.filter((platform) =>
-    (PORT_CARD_PLATFORMS as readonly string[]).includes(platform),
+    (CARD_TARGET_PLATFORMS as readonly string[]).includes(platform),
   );
   const title =
     count > 1
       ? `${group.game} - ${t("ports.projectCount", { count })}`
       : `${group.game} - ${project.portName}`;
   const favouriteLabel = t(isFavourite ? "ports.favourite.remove" : "ports.favourite.add");
+
+  const updatedDate = group.updatedAt ?? projectUpdatedAt(project) ?? group.createdAt;
+  const updatedLabel =
+    relativeUpdatedLabel(updatedDate) ??
+    extendedProject(project).activityLabel ??
+    null;
+  const downloadable =
+    group.hasDownload || group.projects.some((item) => hasDownloadLink(item));
+  const languages =
+    group.languagesList?.length > 0
+      ? group.languagesList
+      : parseLanguages(project.languages);
+  const languageLabel =
+    languages.length > 2 ? `${languages.slice(0, 2).join(", ")} +${languages.length - 2}` : languages.join(", ");
 
   return (
     <div className="ports-card-wrap">
@@ -102,10 +129,7 @@ export default function PortCard({ group, onOpen, isNew = false }: PortCardProps
               <span className="ports-card__initials">{initials(group.game)}</span>
             </span>
           )}
-          <span
-            className="ports-card__platform"
-            title={group.originalPlatforms.join(" / ")}
-          >
+          <span className="ports-card__platform" title={group.originalPlatforms.join(" / ")}>
             {platformLabel}
           </span>
           <span className={`ports-card__status is-${statusTone(group.status)}`}>{status}</span>
@@ -117,11 +141,22 @@ export default function PortCard({ group, onOpen, isNew = false }: PortCardProps
                 </span>
               ) : null}
               {group.communityRating != null ? (
-                <span
-                  className="ports-card__signal ports-card__signal--rating"
-                  title={t("ports.rating")}
-                >
+                <span className="ports-card__signal ports-card__signal--rating" title={t("ports.rating")}>
                   {group.communityRating.toFixed(1)}/5
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          {downloadable || inLibrary ? (
+            <span className="ports-card__art-badges">
+              {downloadable ? (
+                <span className="ports-card__badge" title="Downloadable">
+                  <Download size={10} aria-hidden /> Download
+                </span>
+              ) : null}
+              {inLibrary ? (
+                <span className="ports-card__badge is-library" title="In library">
+                  <Check size={10} aria-hidden /> In library
                 </span>
               ) : null}
             </span>
@@ -144,6 +179,11 @@ export default function PortCard({ group, onOpen, isNew = false }: PortCardProps
                 <span className="ports-card__repo-text">{t("ports.card.repo")}</span>
               </span>
             ) : null}
+            {updatedLabel ? (
+              <span className="ports-card__updated" title={updatedDate ?? updatedLabel}>
+                <Clock size={10} aria-hidden /> {updatedLabel}
+              </span>
+            ) : null}
           </span>
           {cardPlatforms.length > 0 ? (
             <span className="ports-card__platforms">
@@ -157,14 +197,28 @@ export default function PortCard({ group, onOpen, isNew = false }: PortCardProps
           <span className="ports-card__meta">
             <span className={`ports-chip ports-card__origin is-${originKey}`}>{origin}</span>
             <span className="ports-card__facts">
+              {languageLabel ? (
+                <span className="ports-card__lang" title={languages.join(", ")}>
+                  {languageLabel}
+                </span>
+              ) : null}
               {sourceCount > 0 ? (
                 <span
                   className="ports-card__sources"
-                  title={t("ports.card.sources", { count: sourceCount })}
+                  title={
+                    sourceNames.length > 0
+                      ? sourceNames.slice(0, 2).join(", ") +
+                        (sourceNames.length > 2 ? ` +${sourceNames.length - 2}` : "")
+                      : t("ports.card.sources", { count: sourceCount })
+                  }
                 >
                   <Layers size={10} aria-hidden />
                   <span className="ports-card__sources-text">
-                    {t("ports.card.sources", { count: sourceCount })}
+                    {sourceNames.length > 2
+                      ? `${sourceNames.slice(0, 2).join(", ")} +${sourceNames.length - 2}`
+                      : sourceNames.length > 0
+                        ? sourceNames.slice(0, 2).join(", ")
+                        : t("ports.card.sources", { count: sourceCount })}
                   </span>
                 </span>
               ) : null}
@@ -191,3 +245,5 @@ export default function PortCard({ group, onOpen, isNew = false }: PortCardProps
     </div>
   );
 }
+
+export default memo(PortCard);

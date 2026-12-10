@@ -187,3 +187,62 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* -- Updated date, languages, downloadable / in-library badges ------------- */
+
+.ports-card__updated {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3xs);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.ports-card__lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  line-height: 1.25;
+}
+
+.ports-card__art-badges {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+  max-width: calc(100% - 16px);
+}
+
+/* When downloadable / in-library badges sit at the bottom, lift the
+   stars/rating signals row clear of them. */
+.ports-card__art:has(> .ports-card__art-badges) .ports-card__signals {
+  bottom: 36px;
+}
+
+.ports-card__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: var(--space-4xs) var(--space-xs);
+  border: 1px solid var(--scrim-border);
+  border-radius: var(--radius-full);
+  background: var(--scrim-dark-soft);
+  backdrop-filter: blur(6px);
+  color: var(--scrim-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.ports-card__badge.is-library {
+  color: var(--color-success);
+}

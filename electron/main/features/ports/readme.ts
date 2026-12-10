@@ -13,7 +13,7 @@
  */
 import { cached, cacheGet, cacheSet } from "../metadata/cache";
 import { httpJson, httpText } from "../../lib/http";
-import type { PortReadme, PortRepoMeta } from "../../../../src/types/port";
+import type { PortReadme, PortRelease, PortRepoMeta } from "../../../../src/types/port";
 
 const DAY = 24 * 60 * 60_000;
 const README_TTL = 7 * DAY;
@@ -149,6 +149,11 @@ async function loadReadme(ref: RepoRef): Promise<{ markdown: string; sourceUrl: 
 interface GithubRepoResponse {
   description?: string | null;
   stargazers_count?: number;
+  forks_count?: number;
+  /** Repository size in KiB, per the GitHub REST API. */
+  size?: number;
+  created_at?: string | null;
+  archived?: boolean;
   language?: string | null;
   pushed_at?: string | null;
   updated_at?: string | null;
@@ -161,11 +166,22 @@ interface GithubRepoResponse {
 interface GitlabProjectResponse {
   description?: string | null;
   star_count?: number;
+  forks_count?: number;
+  /** Repository size in bytes when the host reports it. */
+  repository_size?: number | string | null;
+  created_at?: string | null;
+  archived?: boolean;
   last_activity_at?: string | null;
   license?: { name?: string | null } | null;
   topics?: string[];
   web_url?: string;
   open_issues_count?: number;
+}
+
+function gitlabSizeBytes(value: number | string | null | undefined): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return null;
 }
 
 async function loadRepoMeta(ref: RepoRef): Promise<PortRepoMeta | null> {
@@ -195,6 +211,13 @@ async function loadRepoMeta(ref: RepoRef): Promise<PortRepoMeta | null> {
       topics: Array.isArray(payload.topics) ? payload.topics.slice(0, 8) : [],
       homepage: payload.homepage ?? null,
       openIssues: payload.open_issues_count ?? null,
+      forks: payload.forks_count ?? null,
+      sizeBytes:
+        typeof payload.size === "number" && Number.isFinite(payload.size)
+          ? payload.size * 1024
+          : null,
+      createdAt: payload.created_at ?? null,
+      archived: typeof payload.archived === "boolean" ? payload.archived : null,
     };
   }
 
@@ -215,6 +238,10 @@ async function loadRepoMeta(ref: RepoRef): Promise<PortRepoMeta | null> {
     topics: Array.isArray(payload.topics) ? payload.topics.slice(0, 8) : [],
     homepage: null,
     openIssues: payload.open_issues_count ?? null,
+    forks: payload.forks_count ?? null,
+    sizeBytes: gitlabSizeBytes(payload.repository_size),
+    createdAt: payload.created_at ?? null,
+    archived: typeof payload.archived === "boolean" ? payload.archived : null,
   };
 }
 
@@ -282,4 +309,162 @@ export async function fetchPortReadme(rawUrl: string): Promise<PortReadme> {
     };
   }
   return { markdown: payload.markdown, sourceUrl: payload.sourceUrl, repo };
+}
+
+const RELEASES_TTL_MS = 6 * 60 * 60_000;
+const RELEASES_FAILURE_TTL_MS = 15 * 60_000;
+const MAX_RELEASES = 10;
+
+interface GithubReleaseAssetResponse {
+  name?: string;
+  size?: number;
+  browser_download_url?: string;
+  content_type?: string | null;
+  download_count?: number;
+}
+
+interface GithubReleaseResponse {
+  tag_name?: string;
+  name?: string | null;
+  published_at?: string | null;
+  html_url?: string;
+  draft?: boolean;
+  assets?: GithubReleaseAssetResponse[];
+}
+
+interface GitlabReleaseLinkResponse {
+  name?: string;
+  url?: string;
+}
+
+interface GitlabReleaseResponse {
+  tag_name?: string;
+  name?: string | null;
+  released_at?: string | null;
+  assets?: { links?: GitlabReleaseLinkResponse[] } | null;
+}
+
+function epochSeconds(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+}
+
+async function loadReleases(ref: RepoRef): Promise<PortRelease[]> {
+  if (ref.host === "github") {
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    };
+    const token = process.env.GITHUB_TOKEN?.trim();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const payload = await httpJson<GithubReleaseResponse[]>(
+      `https://api.github.com/repos/${ref.fullPath}/releases?per_page=${MAX_RELEASES}`,
+      { timeoutMs: 10_000, headers, retries: 0 },
+    );
+    if (!Array.isArray(payload)) throw new Error("unexpected GitHub releases payload");
+    return payload
+      .filter((release) => !release.draft)
+      .map((release) => ({
+        version: release.tag_name ?? "",
+        name: release.name || release.tag_name || "",
+        publishedAt: epochSeconds(release.published_at),
+        htmlUrl: release.html_url ?? "",
+        assets: (release.assets ?? [])
+          .filter((asset) => asset.browser_download_url)
+          .map((asset) => ({
+            name: asset.name ?? "",
+            sizeBytes:
+              typeof asset.size === "number" && Number.isFinite(asset.size) ? asset.size : null,
+            url: asset.browser_download_url ?? "",
+            contentType: asset.content_type ?? null,
+            downloads:
+              typeof asset.download_count === "number" && Number.isFinite(asset.download_count)
+                ? asset.download_count
+                : null,
+          })),
+      }))
+      .filter((release) => release.version)
+      .sort((a, b) => b.publishedAt - a.publishedAt)
+      .slice(0, MAX_RELEASES);
+  }
+
+  const payload = await httpJson<GitlabReleaseResponse[]>(
+    `https://gitlab.com/api/v4/projects/${encodeURIComponent(ref.fullPath)}/releases?per_page=${MAX_RELEASES}`,
+    { timeoutMs: 10_000, retries: 0 },
+  );
+  if (!Array.isArray(payload)) throw new Error("unexpected GitLab releases payload");
+  return payload
+    .map((release) => {
+      const version = release.tag_name ?? "";
+      return {
+        version,
+        name: release.name || version,
+        publishedAt: epochSeconds(release.released_at),
+        htmlUrl: version
+          ? `https://gitlab.com/${ref.fullPath}/-/releases/${encodeURIComponent(version)}`
+          : "",
+        assets: (release.assets?.links ?? [])
+          .filter((link) => link.url)
+          .map((link) => ({
+            name: link.name ?? "",
+            sizeBytes: null,
+            url: link.url ?? "",
+            contentType: null,
+            downloads: null,
+          })),
+      };
+    })
+    .filter((release) => release.version)
+    .sort((a, b) => b.publishedAt - a.publishedAt)
+    .slice(0, MAX_RELEASES);
+}
+
+interface ReleasesCacheEntry {
+  at: number;
+  failed: boolean;
+  value: PortRelease[];
+}
+
+const releasesCache = new Map<string, ReleasesCacheEntry>();
+const releasesInflight = new Map<string, Promise<PortRelease[]>>();
+
+/**
+ * Recent releases for a repository, newest first (at most ten). Cached in
+ * memory for six hours; failures are cached for fifteen minutes so a flaky
+ * host is not hammered, and always resolve to `[]` instead of throwing.
+ */
+export function fetchPortReleases(rawUrl: string): Promise<PortRelease[]> {
+  const ref = parseRepoRef(rawUrl);
+  if (!ref) {
+    console.warn("[ports] releases requested for a non-repository url");
+    return Promise.resolve([]);
+  }
+  const key = `${ref.host}:${ref.fullPath}`;
+  const hit = releasesCache.get(key);
+  if (hit) {
+    const age = Date.now() - hit.at;
+    if (!hit.failed && age < RELEASES_TTL_MS) return Promise.resolve(hit.value);
+    if (hit.failed && age < RELEASES_FAILURE_TTL_MS) return Promise.resolve(hit.value);
+  }
+  const pending = releasesInflight.get(key);
+  if (pending) return pending;
+  const request = loadReleases(ref)
+    .then((value) => {
+      releasesCache.set(key, { at: Date.now(), failed: false, value });
+      return value;
+    })
+    .catch((error: unknown) => {
+      console.warn(
+        `[ports] releases for ${ref.fullPath} failed:`,
+        error instanceof Error ? error.message : String(error),
+      );
+      releasesCache.set(key, { at: Date.now(), failed: true, value: [] });
+      return [];
+    })
+    .finally(() => {
+      if (releasesInflight.get(key) === request) releasesInflight.delete(key);
+    });
+  releasesInflight.set(key, request);
+  return request;
 }

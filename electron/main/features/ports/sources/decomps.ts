@@ -15,7 +15,14 @@ import { cheerioSync } from "../../../lib/lazyDeps";
 import type { PortSourceProject } from "../../../../../src/types/port";
 import { httpText } from "../../../lib/http";
 import type { SourceFetchOptions } from "./types";
-import { absoluteUrl, cleanText, mapPool, parseStarText } from "./util";
+import {
+  absoluteUrl,
+  cleanText,
+  hasDownloadLink,
+  linkKindForUrl,
+  mapPool,
+  parseStarText,
+} from "./util";
 
 const SITE = "https://decomps.net";
 /** The site paginates at 100 rows; it currently ends around page 14. */
@@ -176,6 +183,14 @@ function parseRows(html: string, pageUrl: string): DecompsRow[] {
     const repoUrl = repoKey ? repoUrlFromRepoHref(progressHref, repoKey) : "";
     // The row's thumbnail (`/media/thumbs/<id>.jpg`) is the game's cover art.
     const thumb = cleanText(row.find("img.pj-th").first().attr("src"));
+    // The meta line carries the source's own activity wording ("active 2
+    // years ago"); keep it verbatim instead of inventing a date.
+    let activityLabel: string | null = null;
+    row.find(".thr-meta span").each((__, span) => {
+      if (activityLabel) return;
+      const text = cleanText($(span).text());
+      if (/active/i.test(text)) activityLabel = text;
+    });
 
     rows.push({
       gameUrl,
@@ -206,6 +221,16 @@ function parseRows(html: string, pageUrl: string): DecompsRow[] {
         communityRating: null,
         realRating: null,
         group: "",
+        readiness: null,
+        activityLabel,
+        // License/forks/dates only exist on the game page; enrichment fills
+        // the license in there when the hint line carries one.
+        license: null,
+        forks: null,
+        createdAt: null,
+        updatedAt: null,
+        screenshots: [],
+        downloadsKnown: false,
       },
     });
   });
@@ -217,22 +242,70 @@ export function parseDecompsList(html: string, pageUrl: string): PortSourceProje
   return parseRows(html, pageUrl).map((row) => row.project);
 }
 
+/** Enrichment facts read from one game-page project row. */
+export interface DecompsGamePageProject {
+  targets: string[];
+  stars: number | null;
+  license: string | null;
+  activityLabel: string | null;
+  /** Actual GitHub/GitLab href from the row ("Open on GitHub"), when present. */
+  repoUrl: string | null;
+}
+
 /**
- * Parse one game page into `repo key -> runs-on targets + stars`.
+ * License segment of a game-page hint line (`owner/repo · C · CC0-1.0 · 100%
+ * matched`). Segments before it are the repo label and the language(s) the
+ * listing already reported; the matched-percentage segment is not a license.
+ * Only license-shaped segments qualify, so a language can never be misfiled.
+ */
+function licenseFromHint(text: string): string | null {
+  const parts = text
+    .split(/[·•]/)
+    .map((part) => cleanText(part))
+    .filter(Boolean);
+  for (const part of parts.slice(1)) {
+    if (/%\s*matched/i.test(part)) continue;
+    if (/^ai-assisted$/i.test(part)) continue;
+    if (
+      /^(cc0|cc-by|cc by|mit|mit-0|isc|bsd|apache|gpl|lgpl|agpl|mpl|unlicense|wtfpl|zlib|bsl|epl|eupl|ofl)\b/i.test(
+        part,
+      )
+    ) {
+      return part;
+    }
+    // Versioned SPDX ids (e.g. `GPL-3.0-or-later` shapes with a digit).
+    if (/^[A-Za-z][A-Za-z0-9.+-]*\d[A-Za-z0-9.+-]*$/.test(part) && part.length <= 32) {
+      return part;
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse one game page into `repo key -> runs-on targets + stars + license`.
  *
  * The game page shows the same projects as the listing but adds a chip per
  * target, plus exact star counts as `data-stars` on the row (the listing only
- * shows a rounded "9K").
+ * shows a rounded "9K"). It also carries the hint line with license and
+ * matched percentage, the activity wording, and the real repository anchor
+ * ("Open on GitHub") that the listing's fabricated URL can only guess at.
  */
-export function parseDecompsGamePage(
-  html: string,
-): Map<string, { targets: string[]; stars: number | null }> {
+export function parseDecompsGamePage(html: string): Map<string, DecompsGamePageProject> {
   const $ = cheerioSync().load(html);
-  const result = new Map<string, { targets: string[]; stars: number | null }>();
+  const result = new Map<string, DecompsGamePageProject>();
 
   $("div.row.thr.gprow").each((_, element) => {
     const row = $(element);
-    const key = repoKeyFromHref(row.find('a.tl[href^="/progress/"]').first().attr("href") ?? "");
+    // The real repository anchor wins over the /progress link when present;
+    // it also supplies the key for rows whose progress link is missing.
+    const repoAnchor = row
+      .find('a[href^="http"]')
+      .filter((__, anchor) => /(?:github|gitlab)\.com/i.test($(anchor).attr("href") ?? ""))
+      .first();
+    const repoUrl = cleanText(repoAnchor.attr("href")) || null;
+    const key =
+      repoKeyFromHref(row.find('a.tl[href^="/progress/"]').first().attr("href") ?? "") ||
+      (repoUrl ? repoKeyFromHref(repoUrl) : "");
     if (!key) return;
 
     const targets: string[] = [];
@@ -251,7 +324,25 @@ export function parseDecompsGamePage(
     const stars =
       exactStars ?? parseStarText(row.find('.thr-meta span[title^="Stars"]').first().text());
 
-    result.set(key, { targets: [...new Set(targets)], stars });
+    let activityLabel: string | null = null;
+    row.find(".thr-meta span").each((__, span) => {
+      if (activityLabel) return;
+      const text = cleanText($(span).text());
+      if (/active/i.test(text)) activityLabel = text;
+    });
+
+    const hintText =
+      cleanText(row.find("p.hint.pj-one").first().text()) ||
+      cleanText(row.find("p.hint").first().text());
+    const license = hintText ? licenseFromHint(hintText) : null;
+
+    result.set(key, {
+      targets: [...new Set(targets)],
+      stars,
+      license,
+      activityLabel,
+      repoUrl,
+    });
   });
 
   return result;
@@ -272,6 +363,7 @@ export async function fetchDecompsProjects(
     page <= MAX_LIST_PAGES && rows.length < MAX_PROJECTS;
     page += 1
   ) {
+    if (options.isCancelled?.()) break;
     const response = await httpText(listUrl(page), { timeoutMs: 20_000, retries: 1 });
     if (!response.ok) {
       throw new Error(`decomps.net listing page ${page} returned HTTP ${response.status}`);
@@ -282,7 +374,10 @@ export async function fetchDecompsProjects(
     options.onProgress?.({ done: Math.min(rows.length, MAX_PROJECTS), total: 0 });
   }
 
-  if (rows.length === 0) throw new Error("decomps.net returned no project rows");
+  if (rows.length === 0) {
+    if (options.isCancelled?.()) return [];
+    throw new Error("decomps.net returned no project rows");
+  }
 
   const limited = rows.slice(0, MAX_PROJECTS);
 
@@ -300,8 +395,10 @@ export async function fetchDecompsProjects(
   const fetched = await mapPool(
     gameList,
     GAME_PAGE_CONCURRENCY,
-    async (game): Promise<Map<string, { targets: string[]; stars: number | null }> | null> => {
+    async (game): Promise<Map<string, DecompsGamePageProject> | null> => {
       try {
+        // Cooperative cancellation: rows keep their listing data untargeted.
+        if (options.isCancelled?.()) return null;
         const response = await httpText(game.url, { timeoutMs: 20_000, retries: 1 });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return parseDecompsGamePage(response.text);
@@ -341,8 +438,24 @@ export async function fetchDecompsProjects(
       if (!match) continue;
       row.project.targets = match.targets;
       if (match.stars !== null) row.project.stars = match.stars;
+      if (match.license) row.project.license = match.license;
+      if (match.activityLabel) row.project.activityLabel = match.activityLabel;
+      if (match.repoUrl) {
+        // Prefer the game page's actual anchor over the listing's fabricated
+        // github.com/<owner>/<repo> guess (host kind can differ, e.g. GitLab).
+        const link = {
+          label: row.project.links[0]?.label || match.repoUrl,
+          url: match.repoUrl,
+          kind: linkKindForUrl(match.repoUrl),
+        };
+        if (row.project.links.length > 0) row.project.links[0] = link;
+        else row.project.links.push(link);
+      }
+      row.project.downloadsKnown = hasDownloadLink(row.project.links);
     }
   });
+
+  if (failures > 0) options.onDegraded?.(failures);
 
   if (failures / Math.max(1, games.size) > MAX_GAME_PAGE_FAILURE_RATIO) {
     throw new Error(

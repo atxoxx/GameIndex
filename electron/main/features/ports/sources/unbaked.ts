@@ -10,7 +10,7 @@
  */
 import { httpJson } from "../../../lib/http";
 import type { PortLink, PortSourceProject } from "../../../../../src/types/port";
-import { cleanText, mapPool } from "./util";
+import { cleanText, hasDownloadLink, linkKindForUrl, mapPool } from "./util";
 import type { SourceFetchOptions } from "./types";
 
 const SUMMARY_URL = "https://unbaked.games/api/games.json";
@@ -64,21 +64,10 @@ function starsOf(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function linkKind(url: string): PortLink["kind"] {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === "github.com" || host.endsWith(".github.com")) return "github";
-    if (host === "gitlab.com" || host.endsWith(".gitlab.com")) return "gitlab";
-  } catch {
-    /* not a URL - treated as a website below */
-  }
-  return "website";
-}
-
 function linksOf(portName: string, rawUrl: string): PortLink[] {
   const url = cleanText(rawUrl);
   if (!/^https?:\/\//i.test(url)) return [];
-  return [{ label: portName || url, url, kind: linkKind(url) }];
+  return [{ label: portName || url, url, kind: linkKindForUrl(url) }];
 }
 
 function detailUrl(slug: string): string {
@@ -104,6 +93,7 @@ export function parseUnbakedGame(detail: unknown, slug: string): PortSourceProje
 
     // An empty project-level list means "same as the game", not "no targets".
     const ownTargets = textList(project.runs_on);
+    const links = linksOf(portName, text(project.url));
     projects.push({
       source: "unbaked",
       sourceUrl: `${SITE_URL}/games/${slug}/`,
@@ -114,13 +104,22 @@ export function parseUnbakedGame(detail: unknown, slug: string): PortSourceProje
       status: "",
       languages: text(project.toolchain),
       notes: [text(project.description), text(project.notes)].filter(Boolean).join(" — "),
-      links: linksOf(portName, text(project.url)),
+      links,
       stars: starsOf(project.stars),
       targets: ownTargets.length ? ownTargets : textList(game.runs_on),
       imageUrl: null,
       communityRating: null,
       realRating: null,
       group: "",
+      // unbaked carries none of the newer signals.
+      readiness: null,
+      activityLabel: null,
+      license: null,
+      forks: null,
+      createdAt: null,
+      updatedAt: null,
+      screenshots: [],
+      downloadsKnown: hasDownloadLink(links),
     });
   }
 
@@ -154,11 +153,14 @@ export async function fetchUnbakedProjects(
   const perGame = await mapPool(slugs, CONCURRENCY, async (slug) => {
     let projects: PortSourceProject[] = [];
     try {
-      const detail = await httpJson<unknown>(detailUrl(slug), {
-        timeoutMs: 15_000,
-        retries: 1,
-      });
-      projects = parseUnbakedGame(detail, slug);
+      // Cooperative cancellation: remaining details simply contribute nothing.
+      if (!options.isCancelled?.()) {
+        const detail = await httpJson<unknown>(detailUrl(slug), {
+          timeoutMs: 15_000,
+          retries: 1,
+        });
+        projects = parseUnbakedGame(detail, slug);
+      }
     } catch (error) {
       failed += 1;
       const reason = error instanceof Error ? error.message : String(error);
@@ -168,6 +170,8 @@ export async function fetchUnbakedProjects(
     options.onProgress?.({ done, total });
     return projects;
   });
+
+  if (failed > 0) options.onDegraded?.(failed);
 
   if (failed / total > MAX_FAILURE_RATIO) {
     throw new Error(`${failed} of ${total} unbaked game details failed`);

@@ -109,3 +109,137 @@ export function formatDate(
 export function firstRepoProject(project: PortProject) {
   return project.links.find((link) => link.kind !== "website") ?? project.links[0] ?? null;
 }
+
+/**
+ * Extended catalog fields the backend worker is adding to `PortProject`
+ * (optional, so older catalogs simply have none). Read through this local
+ * view instead of touching `src/types/port.ts` from the ports page.
+ */
+export interface PortProjectExtended {
+  updatedAt?: string | null;
+  createdAt?: string | null;
+  activityLabel?: string | null;
+  readiness?: number | null;
+  license?: string | null;
+  forks?: number | null;
+  screenshots?: string[] | null;
+}
+
+export function extendedProject(project: PortProject): PortProjectExtended {
+  return project as PortProject & PortProjectExtended;
+}
+
+/** Newest catalog activity date for a project, when the backend provides one. */
+export function projectUpdatedAt(project: PortProject): string | null {
+  const ext = extendedProject(project);
+  return ext.updatedAt || ext.createdAt || null;
+}
+
+export function projectCreatedAt(project: PortProject): string | null {
+  return extendedProject(project).createdAt || null;
+}
+
+/** Parse a comma/semicolon separated language string into trimmed parts. */
+export function parseLanguages(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return value
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Link kinds that mean "there is something to download here". */
+const DOWNLOAD_KINDS = new Set(["releases", "release", "download", "magnet", "itch"]);
+
+function linkKind(link: { kind: string; url?: string }): string {
+  return String(link.kind ?? "").toLowerCase();
+}
+
+/** Strict downloadable check: a releases/download/magnet-style link exists. */
+export function hasDownloadLink(project: PortProject): boolean {
+  if ((project as { downloadsKnown?: boolean }).downloadsKnown) return true;
+  return (project.links ?? []).some((link) => {
+    const kind = linkKind(link);
+    if (DOWNLOAD_KINDS.has(kind)) return true;
+    return /^magnet:/i.test(link.url ?? "");
+  });
+}
+
+/** Loose "has download" check for the quick filter: any link beyond a website. */
+export function hasAnyRepoLink(project: PortProject): boolean {
+  if (hasDownloadLink(project)) return true;
+  return (project.links ?? []).some((link) => linkKind(link) !== "website");
+}
+
+/** Compact relative date: `today`, `5d ago`, `3mo ago`, `2y ago`. */
+export function relativeUpdatedLabel(
+  value: string | null | undefined,
+  now: number = Date.now(),
+): string | null {
+  if (!value) return null;
+  const time = new Date(value).getTime();
+  if (!Number.isFinite(time)) return null;
+  const diffMs = Math.max(0, now - time);
+  const days = Math.floor(diffMs / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "1d ago";
+  if (days < 30) return `${days}d ago`;
+  if (days < 365) return `${Math.max(1, Math.round(days / 30))}mo ago`;
+  return `${Math.max(1, Math.round(days / 365))}y ago`;
+}
+
+/** Human-readable byte size for release assets / repo sizes. */
+export function formatBytes(value: number | null | undefined): string | null {
+  if (value == null || !Number.isFinite(value) || value < 0) return null;
+  if (value < 1024) return `${value} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let size = value / 1024;
+  let unit = units[0];
+  for (let i = 1; i < units.length && size >= 1024; i += 1) {
+    size /= 1024;
+    unit = units[i];
+  }
+  return `${size >= 100 ? Math.round(size) : size.toFixed(1)} ${unit}`;
+}
+
+/** `host/owner/repo` identity for a project's repo link, or its stable id. */
+export function projectRepoKey(project: PortProject): string {
+  const repo = (project.links ?? []).find((link) => {
+    const kind = linkKind(link);
+    return kind === "github" || kind === "gitlab";
+  });
+  if (repo?.url) {
+    try {
+      const url = new URL(repo.url);
+      const parts = url.pathname.split("/").filter(Boolean);
+      if (parts.length >= 2) return `${url.hostname}/${parts[0]}/${parts[1]}`;
+      return `${url.hostname}${url.pathname}`;
+    } catch {
+      /* fall through to the project id */
+    }
+  }
+  return project.id;
+}
+
+/** ``owner/repo`` plus host kind, for building clone URLs. */
+export function repoCoordinates(
+  project: PortProject,
+): { host: "github" | "gitlab"; owner: string; repo: string } | null {
+  const repo = (project.links ?? []).find((link) => {
+    const kind = linkKind(link);
+    return kind === "github" || kind === "gitlab";
+  });
+  if (!repo?.url) return null;
+  try {
+    const url = new URL(repo.url);
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (parts.length < 2) return null;
+    return {
+      host: url.hostname.endsWith("gitlab.com") || linkKind(repo) === "gitlab" ? "gitlab" : "github",
+      owner: parts[0],
+      repo: parts[1].replace(/\.git$/, ""),
+    };
+  } catch {
+    return null;
+  }
+}

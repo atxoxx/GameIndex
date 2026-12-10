@@ -17,7 +17,14 @@ import { cheerioSync } from "../../../lib/lazyDeps";
 import type { PortLink, PortSourceProject } from "../../../../../src/types/port";
 import { httpText } from "../../../lib/http";
 import type { SourceFetchOptions } from "./types";
-import { absoluteUrl, cleanText, mapPool, parseStarText } from "./util";
+import {
+  absoluteUrl,
+  cleanText,
+  hasDownloadLink,
+  linkKindForUrl,
+  mapPool,
+  parseStarText,
+} from "./util";
 
 const SITE = "https://gameport.games";
 const MAX_LIST_PAGES = 200;
@@ -53,17 +60,6 @@ function projectUrl(id: string): string {
 
 function exploreUrl(page: number): string {
   return `${SITE}/explore?page=${page}`;
-}
-
-function linkKind(url: string): PortLink["kind"] {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === "github.com" || host.endsWith(".github.com")) return "github";
-    if (host === "gitlab.com" || host.endsWith(".gitlab.com")) return "gitlab";
-  } catch {
-    /* not a URL - treat it as a website */
-  }
-  return "website";
 }
 
 function repoUrlFromText(text: string): string {
@@ -193,20 +189,32 @@ function sectionByHeading($: CheerioAPI, heading: string) {
 }
 
 /**
- * Cover art of a project page: the first image under `<main>` is the game's
- * portrait art (the IGDB cover the listing card also shows). Header/nav icons
- * live outside `<main>`, and data URIs are not usable cover URLs.
+ * Every image under `<main>` on a project page, in order: the first is the
+ * game's portrait art (the IGDB cover the listing card also shows), the rest
+ * are screenshots. Header/nav icons live outside `<main>`, and data URIs are
+ * not usable cover URLs.
  */
-function primaryImage($: CheerioAPI): string {
-  const src = cleanText($("main img[src]").first().attr("src"));
-  if (!src || src.startsWith("data:")) return "";
-  return absoluteUrl(SITE, src);
+function detailImages($: CheerioAPI): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  $("main img[src]").each((_, element) => {
+    const src = cleanText($(element).attr("src"));
+    if (!src || src.startsWith("data:")) return;
+    const absolute = absoluteUrl(SITE, src);
+    if (!absolute || seen.has(absolute)) return;
+    seen.add(absolute);
+    urls.push(absolute);
+  });
+  return urls;
 }
 
 /** A card without a usable detail page still becomes a row, minus the extras. */
 function projectFromCard(card: RawGameportCard): PortSourceProject {
   const game = gamesFromText(card.gamesText)[0] ?? titleWithoutCount(card.title);
   const repoUrl = card.repoUrl;
+  const links: PortLink[] = repoUrl
+    ? [{ label: repoUrl.replace(/^https?:\/\//i, ""), url: repoUrl, kind: linkKindForUrl(repoUrl) }]
+    : [];
   return {
     source: "gameport",
     sourceUrl: projectUrl(card.id),
@@ -217,15 +225,21 @@ function projectFromCard(card: RawGameportCard): PortSourceProject {
     status: normalizeStatus(card.status),
     languages: "",
     notes: "",
-    links: repoUrl
-      ? [{ label: repoUrl.replace(/^https?:\/\//i, ""), url: repoUrl, kind: linkKind(repoUrl) }]
-      : [],
+    links,
     stars: card.stars,
     targets: [],
     imageUrl: card.image || null,
     communityRating: null,
     realRating: null,
     group: "",
+    readiness: card.score,
+    activityLabel: null,
+    license: null,
+    forks: null,
+    createdAt: null,
+    updatedAt: null,
+    screenshots: [],
+    downloadsKnown: hasDownloadLink(links),
   };
 }
 
@@ -259,12 +273,25 @@ export function parseGameportDetail(html: string, card: RawGameportCard): PortSo
   const game = gameFromPage || gamesFromText(card.gamesText)[0] || titleWithoutCount(card.title);
   const platform = platformFromPage;
 
-  // Repository block: `owner/repo`, then a line with stars/forks/licence.
+  // Repository block: `owner/repo`, then a line with stars/forks/licence
+  // ("19,378 stars · 2,877 forks · MIT") and a "Created 31 July 2014." line.
   const repository = asideValue($, "Repository");
   const repoFull = cleanText(repository.find("span.font-mono").first().text());
   const repoLine = cleanText(repository.find("span.text-ink-2").first().text());
   const starsMatch = repoLine.match(/([\d,.]+)\s*stars/i);
   const stars = (starsMatch ? parseStarText(starsMatch[1]) : null) ?? card.stars;
+  const forksMatch = repoLine.match(/([\d,.]+)\s*forks/i);
+  const forks = forksMatch ? parseStarText(forksMatch[1]) : null;
+  const license =
+    repoLine
+      .split(/[·•]/)
+      .map((part) => cleanText(part))
+      .find((part) => part && !/stars/i.test(part) && !/forks/i.test(part)) ?? null;
+  const createdMatch = cleanText(repository.text()).match(
+    /Created\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})/i,
+  );
+  const createdMs = createdMatch ? Date.parse(createdMatch[1]) : NaN;
+  const createdAt = Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : null;
   const repoName = repoFull.split("/").filter(Boolean).pop() || repoNameFromUrl(card.repoUrl);
 
   const site = asideValue($, "Site").find("a[href]").first().attr("href") ?? "";
@@ -278,7 +305,7 @@ export function parseGameportDetail(html: string, card: RawGameportCard): PortSo
     links.push({
       label: value.replace(/^https?:\/\//i, "").replace(/\/$/, ""),
       url: value,
-      kind: linkKind(value),
+      kind: linkKindForUrl(value),
     });
   }
 
@@ -297,6 +324,22 @@ export function parseGameportDetail(html: string, card: RawGameportCard): PortSo
     ? Math.round(Number(ratingMatch[1]) * 10) / 10
     : null;
 
+  // Readiness: the detail page's meter is authoritative, the listing card's
+  // tier chip is the fallback (already parsed into `card.score`).
+  const meterValue = cleanText($('main div[role="meter"][aria-valuenow]').first().attr("aria-valuenow"));
+  const meterScore = /^\d+$/.test(meterValue) ? Number(meterValue) : null;
+  const readinessRaw = meterScore ?? card.score;
+  const readiness =
+    readinessRaw != null && Number.isFinite(readinessRaw)
+      ? Math.max(0, Math.min(100, Math.round(readinessRaw)))
+      : null;
+
+  // The listing card's IGDB cover stays the primary image; the detail page's
+  // remaining images (beyond that cover) become screenshots, capped at four.
+  const images = detailImages($);
+  const imageUrl = card.image || images[0] || null;
+  const screenshots = images.filter((url) => url !== imageUrl).slice(0, 4);
+
   return {
     source: "gameport",
     sourceUrl: projectUrl(card.id),
@@ -313,10 +356,18 @@ export function parseGameportDetail(html: string, card: RawGameportCard): PortSo
     stars,
     // Gameport lists the game's original system, not the port's targets.
     targets: [],
-    imageUrl: primaryImage($) || card.image || null,
+    imageUrl,
     communityRating,
     realRating: null,
     group: "",
+    readiness,
+    activityLabel: null,
+    license,
+    forks,
+    createdAt,
+    updatedAt: null,
+    screenshots,
+    downloadsKnown: hasDownloadLink(links),
   };
 }
 
@@ -327,6 +378,7 @@ export async function fetchGameportProjects(
   const seen = new Set<string>();
 
   for (let page = 1; page <= MAX_LIST_PAGES && cards.length < MAX_PROJECTS; page += 1) {
+    if (options.isCancelled?.()) break;
     const response = await httpText(exploreUrl(page), { timeoutMs: 20_000, retries: 1 });
     if (!response.ok) {
       throw new Error(`gameport.games explore page ${page} returned HTTP ${response.status}`);
@@ -342,12 +394,19 @@ export async function fetchGameportProjects(
     options.onProgress?.({ done: cards.length, total: 0 });
   }
 
-  if (cards.length === 0) throw new Error("gameport.games returned no project cards");
+  if (cards.length === 0) {
+    // A cancelled crawl that never got a page is a partial run, not a failure.
+    if (options.isCancelled?.()) return [];
+    throw new Error("gameport.games returned no project cards");
+  }
 
   let done = 0;
   let failures = 0;
   const projects = await mapPool(cards, DETAIL_CONCURRENCY, async (card) => {
     try {
+      // Cooperative cancellation: stop fetching detail pages between cards and
+      // keep the listing data, exactly like a failed detail page.
+      if (options.isCancelled?.()) return projectFromCard(card);
       const response = await httpText(projectUrl(card.id), { timeoutMs: 20_000, retries: 1 });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return parseGameportDetail(response.text, card);
@@ -360,6 +419,8 @@ export async function fetchGameportProjects(
       options.onProgress?.({ done, total: cards.length });
     }
   });
+
+  if (failures > 0) options.onDegraded?.(failures);
 
   if (failures / Math.max(1, cards.length) > MAX_DETAIL_FAILURE_RATIO) {
     throw new Error(

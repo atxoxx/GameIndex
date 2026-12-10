@@ -37,6 +37,7 @@ import { emit } from "../../ipc";
 import {
   PORT_SOURCES,
   PORT_SOURCE_PRIORITY,
+  type PortRepoMeta,
   type PortSourceId,
   type PortSourceProgress,
   type PortSourceProject,
@@ -45,7 +46,7 @@ import {
   type PortsSyncEvent,
   type PortsSyncProgress,
 } from "../../../../src/types/port";
-import { mergePortSources } from "./merge/merge";
+import { mergePortSources, repoKeyOf } from "./merge/merge";
 import { fetchPcgamingwikiProjects } from "./sources/pcgamingwiki";
 import { fetchRecompfyiProjects } from "./sources/recompfyi";
 import { fetchUnbakedProjects } from "./sources/unbaked";
@@ -84,6 +85,8 @@ interface RunState {
   dirty: boolean;
   /** Catalog produced by the last `source-done`, reused by `done`. */
   catalog: PortsCatalog | null;
+  /** Highest done/total ratio seen per source, so progress never regresses. */
+  maxProgressRatio: Map<PortSourceId, number>;
 }
 
 /** Everything a single sync run does, decided synchronously up front. */
@@ -147,6 +150,12 @@ let activeFetching: Set<PortSourceId> | null = null;
 let activeForce = false;
 /** Requested sources waiting for the running sync to finish. */
 let queued: QueuedRefresh | null = null;
+/**
+ * Cooperative cancellation flag for the running sync. Source adapters poll it
+ * (via `isCancelled`) between pages and stop early; the run then finishes as a
+ * partial merge. Reset whenever a run starts/finishes.
+ */
+let syncCancelRequested = false;
 
 function sourceFile(id: PortSourceId): string {
   return cachePath("ports", "sources", `${id}.json`);
@@ -236,7 +245,20 @@ function setSourceProgress(
   id: PortSourceId,
   patch: Partial<PortSourceProgress>,
 ): void {
-  Object.assign(progressEntry(state, id), patch);
+  const entry = progressEntry(state, id);
+  const next: PortSourceProgress = { ...entry, ...patch };
+  // A source's done/total percent must never decrease within a run: totals
+  // arriving mid-flight (listing rows, then detail pages) would otherwise
+  // rewind the bar. Clamp `done` up to the highest ratio seen so far.
+  const done = patch.done ?? entry.done;
+  const total = patch.total ?? entry.total;
+  if (total > 0) {
+    const ratio = done / total;
+    const maxRatio = Math.max(state.maxProgressRatio.get(id) ?? 0, ratio);
+    state.maxProgressRatio.set(id, maxRatio);
+    if (ratio < maxRatio) next.done = Math.min(total, Math.ceil(maxRatio * total));
+  }
+  Object.assign(entry, next);
   state.dirty = true;
 }
 
@@ -289,16 +311,30 @@ function publishSourceDone(state: RunState): void {
 async function fetchSource(
   id: PortSourceId,
   onProgress: (done: number, total: number) => void,
+  onDegraded?: (degraded: number) => void,
 ): Promise<PortSourceProject[]> {
+  const isCancelled = () => syncCancelRequested;
   switch (id) {
     case "gameport":
-      return fetchGameportProjects({ onProgress: (value) => onProgress(value.done, value.total) });
+      return fetchGameportProjects({
+        onProgress: (value) => onProgress(value.done, value.total),
+        onDegraded,
+        isCancelled,
+      });
     case "recompfyi":
       return fetchRecompfyiProjects();
     case "unbaked":
-      return fetchUnbakedProjects({ onProgress: (value) => onProgress(value.done, value.total) });
+      return fetchUnbakedProjects({
+        onProgress: (value) => onProgress(value.done, value.total),
+        onDegraded,
+        isCancelled,
+      });
     case "decomps":
-      return fetchDecompsProjects({ onProgress: (value) => onProgress(value.done, value.total) });
+      return fetchDecompsProjects({
+        onProgress: (value) => onProgress(value.done, value.total),
+        onDegraded,
+        isCancelled,
+      });
     case "pcgamingwiki":
       return fetchPcgamingwikiProjects();
     default:
@@ -321,6 +357,7 @@ function reuseCached(
   const fetchedAt = cached?.fetchedAt ?? 0;
   const ok = previous?.ok ?? true;
   const error = previous?.error;
+  const degraded = previous?.degraded;
   state.rows.set(id, projects);
   state.summaries.set(id, {
     id,
@@ -329,6 +366,7 @@ function reuseCached(
     count: projects.length,
     ok,
     ...(error !== undefined ? { error } : {}),
+    ...(degraded !== undefined ? { degraded } : {}),
     fetchedAt,
   });
   setSourceProgress(state, id, {
@@ -337,6 +375,7 @@ function reuseCached(
     finished: true,
     ok,
     ...(error !== undefined ? { error } : {}),
+    ...(degraded !== undefined ? { degraded } : {}),
   });
 }
 
@@ -362,6 +401,7 @@ function createRunState(startedAt: number): RunState {
     lastProgressAt: startedAt,
     dirty: false,
     catalog: null,
+    maxProgressRatio: new Map(),
   };
   // Start from the catalog the UI is already showing, not from zero rows.
   state.progress.merged = memory?.projects.length ?? 0;
@@ -374,13 +414,83 @@ async function runSource(
   cached: SourceSnapshot | null,
 ): Promise<void> {
   const meta = PORT_SOURCES[id];
+  let degradedCount = 0;
 
   try {
-    const projects = await fetchSource(id, (done, total) => {
-      setSourceProgress(state, id, { done, total });
-      maybePublishProgress(state);
-    });
+    const projects = await fetchSource(
+      id,
+      (done, total) => {
+        setSourceProgress(state, id, { done, total });
+        maybePublishProgress(state);
+      },
+      (degraded) => {
+        degradedCount = degraded;
+      },
+    );
+    const degraded =
+      degradedCount > 0 ? { degraded: degradedCount } : {};
     const fetchedAt = Date.now();
+
+    // Cancelled wholesale mid-fetch: the rows returned are only what had
+    // arrived, so do not persist them as a complete snapshot (the next run
+    // refetches). They still feed this run's partial merge.
+    if (syncCancelRequested) {
+      state.stale = true;
+      state.rows.set(id, projects);
+      state.summaries.set(id, {
+        id,
+        name: meta.name,
+        url: meta.url,
+        count: projects.length,
+        ok: false,
+        error: "Cancelled",
+        ...degraded,
+        fetchedAt: cached?.fetchedAt ?? 0,
+      });
+      setSourceProgress(state, id, {
+        done: projects.length,
+        total: projects.length,
+        finished: true,
+        ok: false,
+        error: "Cancelled",
+        ...degraded,
+      });
+      publishSourceDone(state);
+      return;
+    }
+
+    // A source that "succeeded" with zero rows almost certainly changed its
+    // payload shape; treating it as valid would wipe the catalog the UI is
+    // showing. Keep the previous snapshot and report the failure instead.
+    // (Checked here, not in the adapters, so a first run is failed too.)
+    if ((id === "unbaked" || id === "recompfyi") && projects.length === 0) {
+      state.stale = true;
+      const message = "returned no rows";
+      console.warn(`[ports] ${id} ${message}`);
+      const fallback = cached?.projects ?? [];
+      state.rows.set(id, fallback);
+      state.summaries.set(id, {
+        id,
+        name: meta.name,
+        url: meta.url,
+        count: fallback.length,
+        ok: false,
+        error: message,
+        ...degraded,
+        fetchedAt: cached?.fetchedAt ?? 0,
+      });
+      setSourceProgress(state, id, {
+        done: fallback.length,
+        total: fallback.length,
+        finished: true,
+        ok: false,
+        error: message,
+        ...degraded,
+      });
+      publishSourceDone(state);
+      return;
+    }
+
     writeJson(sourceFile(id), {
       version: SNAPSHOT_VERSION,
       fetchedAt,
@@ -393,6 +503,7 @@ async function runSource(
       url: meta.url,
       count: projects.length,
       ok: true,
+      ...degraded,
       fetchedAt,
     });
     setSourceProgress(state, id, {
@@ -400,6 +511,7 @@ async function runSource(
       total: projects.length,
       finished: true,
       ok: true,
+      ...degraded,
     });
   } catch (error) {
     state.stale = true;
@@ -414,6 +526,7 @@ async function runSource(
       count: fallback.length,
       ok: false,
       error: message,
+      ...(degradedCount > 0 ? { degraded: degradedCount } : {}),
       fetchedAt: cached?.fetchedAt ?? 0,
     });
     setSourceProgress(state, id, {
@@ -422,6 +535,7 @@ async function runSource(
       finished: true,
       ok: false,
       error: message,
+      ...(degradedCount > 0 ? { degraded: degradedCount } : {}),
     });
   }
 
@@ -492,6 +606,7 @@ function planRun(force: boolean, selection: PortSourceId[] | null): RunPlan {
 }
 
 async function runSync({ state, pending }: RunPlan): Promise<PortsCatalog> {
+  syncCancelRequested = false;
   progress = state.progress;
   publish("start", true);
 
@@ -500,8 +615,11 @@ async function runSync({ state, pending }: RunPlan): Promise<PortsCatalog> {
   await Promise.all(pending.map(({ id, cached }) => runSource(state, id, cached)));
 
   // The last source-done already merged every row, so it is the final catalog.
+  // A cancelled run finishes through this same partial merge/persist path;
+  // only the progress flag distinguishes it.
   const catalog = state.catalog ?? currentCatalog(state);
   state.progress.active = false;
+  if (syncCancelRequested) state.progress.cancelled = true;
   progress = state.progress;
   publish("done", false, { ...catalog, syncing: false });
   return catalog;
@@ -529,6 +647,7 @@ function drainQueued(): void {
 function startSync(force: boolean, selection: PortSourceId[] | null): Promise<PortsCatalog> {
   const plan = planRun(force, selection);
 
+  syncCancelRequested = false;
   activeSelection = selection;
   activeForce = force;
   activeFetching = new Set(plan.pending.map(({ id }) => id));
@@ -538,6 +657,7 @@ function startSync(force: boolean, selection: PortSourceId[] | null): Promise<Po
     activeForce = false;
     activeFetching = null;
     inFlight = null;
+    syncCancelRequested = false;
     progress = { ...progress, active: false };
     drainQueued();
   });
@@ -629,4 +749,83 @@ export async function refreshPortsCatalog(
   }
 
   return startSync(force, requested);
+}
+
+/**
+ * Ask the running sync to stop between pages. Returns false when no sync is
+ * running. The run still finishes through the normal partial-merge path and
+ * reports `cancelled: true` in its final progress.
+ */
+export function cancelPortsSync(): boolean {
+  if (!inFlight) return false;
+  syncCancelRequested = true;
+  return true;
+}
+
+/** `github:owner/repo` for a repository URL string, or null for other hosts. */
+function repoKeyFromUrlString(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const kind = host === "github.com" ? "github" : host === "gitlab.com" ? "gitlab" : null;
+    if (!kind) return null;
+    const segments = url.pathname.split("/").filter(Boolean);
+    if (segments.length < 2) return null;
+    const owner = segments[0].toLowerCase();
+    const repo = segments[1].replace(/\.git$/i, "").toLowerCase();
+    if (!owner || !repo) return null;
+    return `${kind}:${owner}/${repo}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fold freshly fetched repository facts (license/forks/dates/stars) into the
+ * merged catalog entry for that repo and persist the result, so the card the
+ * user already sees gains the numbers without waiting for the next sync.
+ * Matching uses the merge identity (`repoKeyOf`) first, then plain URL
+ * equality. Best-effort: returns whether anything was patched, never throws.
+ */
+export function applyRepoMetaToCatalog(repoUrl: string, meta: PortRepoMeta): boolean {
+  try {
+    const catalog = memory ?? readMerged();
+    if (!catalog) return false;
+    const targetKey = repoKeyFromUrlString(repoUrl);
+    const normalizedTarget = repoUrl
+      .trim()
+      .replace(/\/+$/, "")
+      .replace(/\.git$/i, "")
+      .toLowerCase();
+    const matches = (linkUrl: string, kind: Parameters<typeof repoKeyOf>[0]["kind"]): boolean => {
+      if (targetKey && repoKeyOf({ label: "", url: linkUrl, kind }) === targetKey) return true;
+      return (
+        linkUrl.trim().replace(/\/+$/, "").replace(/\.git$/i, "").toLowerCase() ===
+        normalizedTarget
+      );
+    };
+
+    let patched = false;
+    const projects = catalog.projects.map((project) => {
+      if (!project.links.some((link) => matches(link.url, link.kind))) return project;
+      patched = true;
+      return {
+        ...project,
+        license: meta.license ?? project.license ?? null,
+        forks: meta.forks ?? project.forks ?? null,
+        createdAt: meta.createdAt ?? project.createdAt ?? null,
+        updatedAt: meta.updatedAt ?? project.updatedAt ?? null,
+        stars: meta.stars ?? project.stars,
+      };
+    });
+    if (!patched) return false;
+
+    const next: PortsCatalog = { ...catalog, projects };
+    memory = next;
+    writeMerged(next);
+    return true;
+  } catch (error) {
+    console.warn("[ports] could not apply repo meta to catalog:", error);
+    return false;
+  }
 }

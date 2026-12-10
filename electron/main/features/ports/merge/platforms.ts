@@ -129,7 +129,32 @@ function titleCase(value: string): string {
 export function canonicalPlatform(raw: string): string {
   const value = raw.replace(/\s+/g, " ").trim();
   if (!value) return "";
-  return PLATFORM_ALIASES[key(value)] ?? titleCase(value);
+  const exact = PLATFORM_ALIASES[key(value)];
+  if (exact) return exact;
+
+  // Multi-value labels ("N64, GameCube", "PS2/PS3"): the first value is the
+  // game's primary platform, so it decides the canonical label.
+  const firstSegment =
+    value
+      .split(/[,/]/)
+      .map((part) => part.trim())
+      .filter(Boolean)[0] ?? value;
+  const segment = PLATFORM_ALIASES[key(firstSegment)];
+  if (segment) return segment;
+
+  // Qualified suffixes ("Arcade (SEGA)", added by the wiki parser to break up
+  // duplicate section names) name a vendor family, not the platform. Exact
+  // aliases above already claimed real qualifiers like "PC (DOS)".
+  const base = firstSegment.replace(/\s*\([^()]*\)\s*$/, "").trim();
+  const baseAlias = PLATFORM_ALIASES[key(base)];
+  if (baseAlias) return baseAlias;
+
+  const paren = firstSegment.match(/\(([^()]*)\)/)?.[1]?.trim();
+  if (paren) {
+    const parenAlias = PLATFORM_ALIASES[key(paren)];
+    if (parenAlias) return parenAlias;
+  }
+  return titleCase(base || firstSegment);
 }
 
 /** Canonical supported-target label, or null for noise. */
@@ -155,6 +180,36 @@ export function canonicalTarget(raw: string): string | null {
   if (k === "xboxone") return "Xbox One";
   if (k === "xboxseries" || k === "xboxseriesxs") return "Xbox Series";
   if (k === "web" || k === "browser" || k === "html5") return "Web";
+
+  // Substring fallback for qualified labels the exact keys miss ("Windows 10",
+  // "Linux x86_64", "macOS Apple Silicon"). Token boundaries keep "Darwin"
+  // from matching the Windows rule and "machine" from matching Mac.
+  const spaced = ` ${value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()} `;
+  if (/\bsteam ?deck\b/.test(spaced)) return "Steam Deck";
+  if (
+    /\bmacos\b|\bmac os\b|\bosx\b|\bdarwin\b|\bmacintosh\b|\bmac\b|\bapple silicon\b/.test(spaced)
+  ) {
+    return "macOS";
+  }
+  if (/\bwindows\b|\bwin64\b|\bwin32\b|\bwin\b/.test(spaced)) return "Windows";
+  if (/\blinux\b/.test(spaced)) return "Linux";
+  if (/\bandroid\b/.test(spaced)) return "Android";
+  if (/\bios\b/.test(spaced)) return "iOS";
+  if (/\bnintendo switch\b|\bswitch\b/.test(spaced)) return "Nintendo Switch";
+  if (/\bwii u\b|\bwiiu\b/.test(spaced)) return "Wii U";
+  if (/\bwii\b/.test(spaced)) return "Wii";
+  if (/\b3ds\b|\bnintendo 3ds\b/.test(spaced)) return "Nintendo 3DS";
+  if (/\bps vita\b|\bplaystation vita\b|\bvita\b/.test(spaced)) return "PS Vita";
+  if (/\bpsp\b|\bplaystation portable\b/.test(spaced)) return "PlayStation Portable";
+  if (/\bps4\b|\bplaystation 4\b/.test(spaced)) return "PlayStation 4";
+  if (/\bps5\b|\bplaystation 5\b/.test(spaced)) return "PlayStation 5";
+  if (/\bxbox series\b/.test(spaced)) return "Xbox Series";
+  if (/\bxbox one\b/.test(spaced)) return "Xbox One";
+  if (/\bweb\b|\bbrowser\b|\bhtml5\b/.test(spaced)) return "Web";
   // Unknown values are dropped instead of becoming a bogus platform badge.
   return null;
 }

@@ -61,6 +61,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ports-health__failed-names {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
 .ports-health__list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

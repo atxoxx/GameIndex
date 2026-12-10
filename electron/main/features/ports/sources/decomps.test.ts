@@ -121,11 +121,20 @@ describe("parseDecompsGamePage", () => {
     expect(targets.get("github:sm64pc/sm64ex")).toEqual({
       targets: ["Windows", "Linux"],
       stars: 1885,
+      license: null,
+      activityLabel: null,
+      repoUrl: null,
     });
   });
 
   it("keeps rows without target chips and uses the exact data-stars", () => {
-    expect(targets.get("github:n64decomp/sm64")).toEqual({ targets: [], stars: 8975 });
+    expect(targets.get("github:n64decomp/sm64")).toEqual({
+      targets: [],
+      stars: 8975,
+      license: "CC0-1.0",
+      activityLabel: "active 2 years ago",
+      repoUrl: "https://github.com/n64decomp/sm64",
+    });
   });
 
   it("returns an empty map for pages without project rows", () => {

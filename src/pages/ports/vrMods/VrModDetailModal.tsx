@@ -472,8 +472,11 @@ export default function VrModDetailModal({
 
   const facts: { label: string; value: string }[] = [
     { label: t("ports.vrMods.facts.type"), value: t(vrKindLabelKey(primaryKind)) },
-    { label: t("ports.vrMods.facts.platform"), value: platforms.join(", ") },
+    { label: t("ports.vrMods.filter.vrPlatform"), value: platforms.join(", ") },
     ...(activeEntry?.author ? [{ label: t("ports.vrMods.facts.author"), value: activeEntry.author }] : []),
+    ...(activeEntry?.compatibility
+      ? [{ label: t("ports.vrMods.facts.compatibility"), value: activeEntry.compatibility }]
+      : []),
     ...(activeEntry?.date
       ? [{ label: t("ports.vrMods.facts.date"), value: formatVrDate(activeEntry.date, language) ?? activeEntry.date }]
       : []),
@@ -939,6 +942,16 @@ export default function VrModDetailModal({
                 disabled={allLinks.length === 0}
               >
                 {copied ? t("ports.vrMods.copied") : t("ports.vrMods.copyLink")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  window.dispatchEvent(new CustomEvent("gi:show-ports-tab"));
+                }}
+              >
+                See ports for this game
               </Button>
             </div>
           </aside>

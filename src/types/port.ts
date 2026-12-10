@@ -20,7 +20,13 @@ export interface PortSourceRef {
   url: string;
 }
 
-export type PortLinkKind = "github" | "gitlab" | "website";
+export type PortLinkKind =
+  | "github"
+  | "gitlab"
+  | "website"
+  | "releases"
+  | "download"
+  | "itch";
 
 export interface PortLink {
   label: string;
@@ -62,6 +68,22 @@ export interface PortSourceProject {
   group?: string;
   /** Wiki/encyclopedia article for the original game, when one exists. */
   wikiUrl?: string;
+  /** Readiness score on a 0-100 scale (gameport), when the source gives one. */
+  readiness?: number | null;
+  /** Activity label in the source's words (`active 2 years ago`, decomps). */
+  activityLabel?: string | null;
+  /** SPDX license id (or the source's label), when known. */
+  license?: string | null;
+  /** Fork count reported by the source, when it has one. */
+  forks?: number | null;
+  /** Repository/project creation date (ISO), when the source reports it. */
+  createdAt?: string | null;
+  /** Last-activity date (ISO), when the source reports it. */
+  updatedAt?: string | null;
+  /** Extra screenshots beyond the primary `imageUrl`, when the source has any. */
+  screenshots?: string[];
+  /** True when any link is classified as a release/download link. */
+  downloadsKnown?: boolean;
 }
 
 /** The merged row the catalog and UI use. */
@@ -84,6 +106,8 @@ export interface PortSourceSummary {
   count: number;
   ok: boolean;
   error?: string;
+  /** Detail pages that failed during this source's run (data still usable). */
+  degraded?: number;
   fetchedAt: number;
 }
 
@@ -110,6 +134,8 @@ export interface PortSourceProgress {
   finished: boolean;
   ok: boolean;
   error?: string;
+  /** Detail pages that failed during this source's run (data still usable). */
+  degraded?: number;
 }
 
 /** Live progress for the background sync, pushed to the Ports page. */
@@ -119,6 +145,8 @@ export interface PortsSyncProgress {
   /** Projects in the current partial merge. */
   merged: number;
   sources: PortSourceProgress[];
+  /** True when the run finished early because cancellation was requested. */
+  cancelled?: boolean;
 }
 
 /**
@@ -146,6 +174,34 @@ export interface PortRepoMeta {
   topics: string[];
   homepage: string | null;
   openIssues: number | null;
+  /** Fork count (`forks_count`), when the host reports it. */
+  forks?: number | null;
+  /** Repository size in bytes (GitHub reports KiB), when known. */
+  sizeBytes?: number | null;
+  /** Repository creation date (ISO), when the host reports it. */
+  createdAt?: string | null;
+  /** True when the host marks the repository archived. */
+  archived?: boolean | null;
+}
+
+export interface PortReleaseAsset {
+  name: string;
+  /** Size in bytes, or null when the host does not report it (GitLab). */
+  sizeBytes: number | null;
+  url: string;
+  contentType: string | null;
+  downloads: number | null;
+}
+
+export interface PortRelease {
+  /** Tag name, shown as the version. */
+  version: string;
+  /** Release title; falls back to the tag when the host gives no name. */
+  name: string;
+  /** Publication time as epoch seconds. */
+  publishedAt: number;
+  htmlUrl: string;
+  assets: PortReleaseAsset[];
 }
 
 export interface PortReadme {

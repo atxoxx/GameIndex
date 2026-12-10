@@ -7,6 +7,7 @@ import {
   Copy,
   GitBranch,
   Layers,
+  RefreshCw,
   Search,
   Sparkles,
   Star,
@@ -344,6 +345,17 @@ export default function VrModsTab() {
       title={t("ports.vrMods.title")}
       description={t("ports.vrMods.subtitle")}
       icon={<Sparkles size={22} />}
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<RefreshCw size={15} />}
+          isLoading={reloading}
+          onClick={reload}
+        >
+          {t("ports.refresh")}
+        </Button>
+      }
     />
   );
 
@@ -402,6 +414,9 @@ export default function VrModsTab() {
       {index.catalog.stale ? (
         <div className="ports-stale" role="status">
           <span>{t("ports.vrMods.stale")}</span>
+          <Button variant="ghost" size="sm" onClick={reload}>
+            {t("ports.retry")}
+          </Button>
         </div>
       ) : null}
 
