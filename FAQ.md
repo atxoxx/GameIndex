@@ -87,9 +87,10 @@ and executable paths to find games. Credentials for stores go through the operat
 system's encrypted storage (DPAPI on Windows, the OS keyring on Linux). Nothing from
 your library is uploaded.
 
-*Two exceptions worth knowing: a `.gibak` backup is not encrypted, and on Linux
-machines without a working keyring some stored credentials fall back to a less
-protected form — keep the app data folder private in that case.*
+*Two exceptions worth knowing: a `.gibak` backup is not encrypted, and when the OS
+keyring is unavailable (for example some Linux setups) secrets fall back to
+unencrypted storage in the local `kv` database — keep the app data folder private
+in that case.*
 
 ### Windows says the publisher is unknown. Is that normal?
 
@@ -160,8 +161,8 @@ Check, in this order:
 ### How do I connect GOG, Epic and Humble?
 
 **Settings → Stores & accounts**, pick the store, and complete the sign-in in the
-in-app browser window. GameIndex stores the resulting session locally; no password is
-saved in plain text in the app database.
+in-app browser window. GameIndex stores the resulting session locally as an encrypted secret when a
+keyring is available (see the fallback note above).
 
 *Sessions expire eventually — GOG cookies and Epic device codes especially. If a
 store suddenly shows nothing, reconnect it before assuming the library broke.*
@@ -268,8 +269,7 @@ presets: Xbox, Steam, PlayStation, Switch and GameIndex. `Esc` brings you back.
 `Ctrl+K` from anywhere. Search games, pages, settings and actions, preview the result,
 and pin commands you use often.
 
-*Handy shortcuts elsewhere: `/` focuses search on several pages, `G` and `L` switch
-grid and list view, and `1`–`4` switch Activity sub-tabs.*
+*Handy shortcuts elsewhere: `/` focuses search on several pages.*
 
 ### Why does the close button only hide the window?
 
@@ -341,7 +341,7 @@ Yes, if you enable it. The save suite finds save locations from a curated regist
 Steam Cloud userdata, Proton prefixes and heuristic scans, then snapshots them into
 compressed `.gisave` archives — on demand, or automatically when a game exits.
 
-Turn it on in **Settings → Save backups**. Restoring can take a safety snapshot first,
+Turn it on in **Settings → Game saves**. Restoring can take a safety snapshot first,
 so a rollback is itself reversible. Emulator memory cards and save states have their
 own snapshots under **Emulators**.
 
@@ -378,7 +378,7 @@ Data from older GameIndex builds is imported on first run where it can be read s
 Only what a feature you enabled needs: store APIs, IGDB metadata, artwork, price
 feeds, news feeds, updates. There is no analytics or crash-reporting service.
 
-*Credentials are encrypted at rest, friend sync is end-to-end through Nostr relays, and
+*Credentials are encrypted via `safeStorage` when a keyring is available, friend sync is end-to-end through Nostr relays, and
 plugins are sandboxed. The full detail is in the README's
 [privacy section](./README.md#privacy-and-security).*
 
@@ -466,8 +466,11 @@ extra row in **Activity → Sessions**.
 Open **Settings → Diagnostics** before restarting, because the newest crash report is
 the most useful one and a restart can rotate it away. Export the report or copy the
 **System report**, then try again with plugins and overlays disabled, re-enabling them
-one at a time. **Reset settings** restores defaults without touching your library,
-notes or playtime.
+one at a time. There is no standalone **Reset settings** button. Set individual defaults back in
+Settings, or — destructively and irreversibly — use **Wipe everything** in
+**Settings → Privacy & data**: it resets the backend app settings, clears local
+storage entries (keeping the first-launch flag) and reloads the app. It does not
+delete your library database.
 
 ### The window scrolls badly
 

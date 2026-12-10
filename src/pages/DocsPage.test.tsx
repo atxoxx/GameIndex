@@ -75,6 +75,41 @@ describe("DocsPage", () => {
     expect(screen.getAllByRole("button", { name: "Clear search" }).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("opens the topic from a ?article= deep link", () => {
+    renderDocsPage("/docs?article=steam");
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Steam Integration/i })
+    ).toBeInTheDocument();
+  });
+
+  it("shows a notice and strips a bogus ?article= param", () => {
+    renderDocsPage("/docs?article=nope-not-a-topic");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Topic not found/i);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Documentation" })
+    ).toBeInTheDocument();
+  });
+
+  it("honours an &h= heading deep link without crashing", () => {
+    renderDocsPage("/docs?article=welcome&h=why-gameindex");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Documentation" })
+    ).toBeInTheDocument();
+    // The heading itself renders (scroll attempt is best-effort in jsdom).
+    expect(screen.getByText(/Why GameIndex/)).toBeInTheDocument();
+  });
+
+  it("renders recents and a working bookmark toggle", () => {
+    renderDocsPage();
+    expect(screen.getByText(/Continue reading/i)).toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Bookmark" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Bookmarked" })).toBeInTheDocument();
+  });
+
   it("copies article link when clicking the share button", async () => {
     renderDocsPage();
     const shareBtn = screen.getByTitle("Copy link");

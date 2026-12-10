@@ -81,6 +81,23 @@ export interface DocsPaletteEntry {
   icon: (typeof ALL_SUBCATEGORIES)[number]["icon"];
 }
 
+/** First-paragraph summary from a docs body — the same derivation DocsPage uses. */
+export function docsSummaryFromBody(body: string | undefined, fallback: string): string {
+  if (body) {
+    const firstPara = body
+      .split("\n\n")
+      .map((s) => s.trim())
+      .find((p) => p && !p.startsWith("#"));
+    if (firstPara) {
+      const cleaned = firstPara.replace(/[*_#`[\]()!>]/g, "").trim();
+      if (cleaned) {
+        return cleaned.length > 150 ? `${cleaned.slice(0, 150)}…` : cleaned;
+      }
+    }
+  }
+  return fallback;
+}
+
 /** Localized docs destinations built from the documentation index. */
 export function buildDocsEntries(
   t: (key: string, vars?: Record<string, unknown>) => string,
@@ -93,17 +110,18 @@ export function buildDocsEntries(
     const catKey = cat ? `docs.cat.${cat.id}` : "";
     const localizedCat = catKey ? t(catKey) : "";
 
+    // Bodies live only in the locale packs; `t()` falls back to English.
     let body: string | undefined;
     if (includeBody) {
       const bodyKey = `docs.${sub.id}.body`;
       const localizedBody = t(bodyKey);
-      body = localizedBody && localizedBody !== bodyKey ? localizedBody : sub.body;
+      body = localizedBody && localizedBody !== bodyKey ? localizedBody : undefined;
     }
 
     return {
       id: sub.id,
       title: localizedTitle && localizedTitle !== titleKey ? localizedTitle : sub.title,
-      summary: sub.summary,
+      summary: docsSummaryFromBody(body, sub.summary),
       categoryId: sub.categoryId,
       categoryTitle:
         cat && localizedCat && localizedCat !== catKey ? localizedCat : cat?.title ?? sub.categoryId,
@@ -184,13 +202,13 @@ export function useDocsPaletteEntries(
     setReady(isDocsLoaded(language));
     if (!enabled || isDocsLoaded(language)) return;
     let cancelled = false;
-    ensureDocsLoaded(language)
-      .then(() => {
-        if (!cancelled) setReady(true);
-      })
-      .catch(() => {
-        // English article titles and metadata still work without the pack.
-      });
+    // Load the English pack alongside the localized one so `translate()`'s
+    // English fallback (bodies for untranslated topics) works here too.
+    const loads: Promise<unknown>[] = [ensureDocsLoaded(language)];
+    if (language !== "en") loads.push(ensureDocsLoaded("en"));
+    Promise.allSettled(loads).then(() => {
+      if (!cancelled) setReady(true);
+    });
     return () => {
       cancelled = true;
     };

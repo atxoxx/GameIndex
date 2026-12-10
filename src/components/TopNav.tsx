@@ -578,7 +578,7 @@ export default function TopNav() {
                       key={key}
                       to="/docs"
                       className={({ isActive }) =>
-                        `topnav-btn topnav-btn-docs${isActive ? " active" : ""} ui-complete-only`
+                        `topnav-btn topnav-btn-docs${isActive ? " active" : ""}`
                       }
                       onMouseEnter={() => preloadRoute("/docs")}
                       onFocus={() => preloadRoute("/docs")}

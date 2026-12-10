@@ -1,6 +1,7 @@
 import { lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, startTransition, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import { BookOpen } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   useGameActions,
@@ -1261,6 +1262,33 @@ export default function Sidebar() {
       />}
 
       <SidebarShelves isIconRail={isIconRail} />
+
+      {/* Docs entry point — same route as the TopNav Help/Docs button. */}
+      <button
+        type="button"
+        className="sidebar-docs-nav"
+        onClick={() => navigate("/docs")}
+        aria-label={t("nav.docs")}
+        title={t("nav.docs")}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: isIconRail ? "center" : "flex-start",
+          gap: "var(--space-xs, 8px)",
+          width: "100%",
+          padding: "var(--space-xs, 8px) var(--space-sm, 12px)",
+          border: "none",
+          borderRadius: "var(--radius-md, 8px)",
+          background: "transparent",
+          color: "inherit",
+          font: "inherit",
+          textAlign: "left",
+          cursor: "pointer",
+        }}
+      >
+        <BookOpen size={16} aria-hidden />
+        {!isIconRail && <span>{t("nav.docs")}</span>}
+      </button>
 
       <hr className="sidebar-divider" />
 

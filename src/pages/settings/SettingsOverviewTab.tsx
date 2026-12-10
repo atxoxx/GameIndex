@@ -364,7 +364,7 @@ export default function SettingsOverviewTab({ integrations }: SettingsOverviewTa
           <Button
             variant="secondary"
             leftIcon={<GlobeIcon />}
-            onClick={() => navigate("/docs")}
+            onClick={() => navigate("/docs?article=troubleshooting")}
           >
             {t("settings.overview.helpDocs")}
           </Button>
