@@ -27,6 +27,7 @@ import {
   mergeStoreFields,
   pickSameTitleCandidate,
 } from "../../utils/storeIdentity";
+import { clearRemovedSteamGame, getRemovedSteamGame } from "../../utils/removedSteamGames";
 
 const STEAM_SYNC_INFO_KEY = "gamelib-steam-sync-info";
 
@@ -415,6 +416,36 @@ export function useSteamIntegration(active = true) {
                 id: candidate.id,
                 name: candidate.name,
                 steamAppId: candidate.steamAppId ?? entry.appid,
+              });
+            }
+            continue;
+          }
+          // Tombstone from an earlier removal (uninstall / library delete):
+          // while the game is still off disk it must not resurrect as a
+          // fresh row at every launch sync. Once installed again, restore
+          // the snapshot — original id included, so shelf memberships,
+          // sessions and notes keyed by it reattach — merged with the fresh
+          // Steam fields instead of treating the game as new.
+          const removed = getRemovedSteamGame(entry.appid);
+          if (removed) {
+            if (!isInstalled) continue;
+            const restored: Game = {
+              ...removed.game,
+              ...applyLinkedStorePatch(
+                removed.game,
+                mergeStoreFields(removed.game, [incoming]),
+                steamLibraryPatch(removed.game, entry, isInstalled, steamSettings.syncPlaytime),
+              ),
+            };
+            restored.installed = true;
+            if (entry.exePath) restored.path = entry.exePath;
+            newGames.push(restored);
+            clearRemovedSteamGame(entry.appid);
+            if (!restored.genres || restored.genres.length === 0) {
+              missingGenreGames.push({
+                id: restored.id,
+                name: restored.name,
+                steamAppId: entry.appid,
               });
             }
             continue;

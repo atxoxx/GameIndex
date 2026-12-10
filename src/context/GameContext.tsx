@@ -32,6 +32,7 @@ import { useStoreInstallEvents } from "./game/useStoreInstallEvents";
 import { deduplicateAndMergeTags } from "../utils/genreTags";
 import { normalizeGameArtworkUrls } from "../utils/artworkUrl";
 import { normalizeTitle } from "../utils/gameTitle";
+import { saveRemovedSteamGame } from "../utils/removedSteamGames";
 
 interface GameContextType {
   games: Game[];
@@ -931,6 +932,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       detailLoadedIdsRef.current.delete(id);
       explicitRemovalsRef.current.add(id);
+      // Snapshot Steam games before the row goes: the next Steam sync would
+      // otherwise resurrect the still-owned game as a fresh row and every
+      // manual field on it (tags, collection, edits) would look lost.
+      const removedGame = gamesRef.current.find((g) => g.id === id);
+      const tombstoned = removedGame ? saveRemovedSteamGame(removedGame) : false;
       setGames((prev) => prev.filter((g) => g.id !== id));
       setSelectedGameId((current) => (current === id ? null : current));
       sessions.setUntrackedGameIds((prev) => {
@@ -947,10 +953,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // Drop the exe from the watcher index so a stale process match can't
       // resurrect the deleted game as a phantom running entry.
       scheduleWatcherIndexRebuild();
-      // Notes live in their own domain DB; clean them up with the game.
-      invoke("delete_game_notes_for_game", { gameId: id }).catch((err) =>
-        console.error("Failed to delete game notes:", err)
-      );
+      // Notes live in their own domain DB; clean them up with the game —
+      // unless the game was tombstoned, in which case they stay keyed by the
+      // original id and reattach when a reinstall restores the row.
+      if (!tombstoned) {
+        invoke("delete_game_notes_for_game", { gameId: id }).catch((err) =>
+          console.error("Failed to delete game notes:", err)
+        );
+      }
     },
     [scheduleWatcherIndexRebuild, sessions.setUntrackedGameIds]
   );
@@ -959,13 +969,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (predicate: (game: Game) => boolean) => {
       // Snapshot the ids before the state update so the notes domain can
       // be cleaned up without side effects inside the updater.
-      const removedIds = gamesRef.current.filter(predicate).map((g) => g.id);
-      for (const removedId of removedIds) {
+      const removedGames = gamesRef.current.filter(predicate);
+      for (const removedGame of removedGames) {
+        const removedId = removedGame.id;
         detailLoadedIdsRef.current.delete(removedId);
         explicitRemovalsRef.current.add(removedId);
-        invoke("delete_game_notes_for_game", { gameId: removedId }).catch((err) =>
-          console.error("Failed to delete game notes:", err)
-        );
+        // Tombstone Steam games (see removeGame): a later uninstall/reinstall
+        // cycle must not resurrect them fresh or lose their manual fields.
+        const tombstoned = saveRemovedSteamGame(removedGame);
+        if (!tombstoned) {
+          invoke("delete_game_notes_for_game", { gameId: removedId }).catch((err) =>
+            console.error("Failed to delete game notes:", err)
+          );
+        }
       }
       setGames((prev) => {
         if (!prev.some(predicate)) return prev;

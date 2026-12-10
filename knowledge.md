@@ -160,6 +160,14 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   `patch_games_batch`, and full-record upserts stay on the import/sync paths.
   `news_snapshot` is metadata-only; article bodies load through the reader
   command and should not be assumed present on grid rows.
+- **Steam removal tombstones:** removing a Steam entry (watcher/sync
+  uninstall detection, Storage uninstall, manual delete) snapshots the row
+  to `gamelib.removed_steam_games_v1` (`utils/removedSteamGames.ts`) and
+  keeps its notes. The sync apply pass skips tombstoned appids while the
+  game is off disk, and on reinstall restores the snapshot under its
+  original id merged with fresh Steam fields — so tags, collection,
+  shelves, sessions and notes survive an uninstall/reinstall cycle instead
+  of the game resurrecting as a new row every launch.
 - **Subscriptions:** prefer `useGameById`, `useSelectedGameId`,
   `useGameActions`, `useLibraryCounts`, `useLibraryTitleIndex`, `useRunningIds`,
   and the split Download/Activity/Achievement/Settings hooks. The wide
