@@ -26,11 +26,13 @@
 import { app } from "electron";
 import path from "node:path";
 import type { Game } from "../../../src/types/game";
+import { emit } from "../ipc";
 import {
   closeAllDatabases,
   deleteGameRows,
   ensureStorage,
   getGameRow,
+  listGameIds,
   listGameRows,
   listGameSummaries,
   listStoreWatcherGameRows,
@@ -70,6 +72,25 @@ export interface LibraryDocument {
 export interface SaveStats {
   written: number;
   deleted: number;
+}
+
+/**
+ * Cross-window sync: every successful library write announces itself here so
+ * other windows (the main shell, a game-detail popout) can refresh the record
+ * they are showing without polling. Emission happens only after the write has
+ * committed, and `emit` is a no-op while no window exists yet (boot seeding
+ * writes go through `state/db/importLegacy.ts` directly and never reach this
+ * path). The payload always carries the full stored record (re-read after the
+ * commit), or `null` when the row was deleted.
+ */
+export const GAME_CHANGED_EVENT = "game-changed";
+
+function emitGameChanged(id: string, game: Game | null): void {
+  emit(GAME_CHANGED_EVENT, { id, game });
+}
+
+function emitGameChangedFor(id: string): void {
+  emitGameChanged(id, getGameRow(id));
 }
 
 function libraryFile(): string {
@@ -148,7 +169,14 @@ function dedupeById(games: Game[]): Game[] {
 export function replaceLibrary(rows: unknown): SaveStats {
   const incoming = dedupeById(assertGames(rows));
   ensureStorage("games");
-  return replaceLibraryRows(incoming);
+  const existingIds = listGameIds();
+  const stats = replaceLibraryRows(incoming);
+  const incomingIds = new Set(incoming.map((game) => game.id));
+  for (const id of existingIds) {
+    if (!incomingIds.has(id)) emitGameChanged(id, null);
+  }
+  for (const game of incoming) emitGameChangedFor(game.id);
+  return stats;
 }
 
 /**
@@ -161,7 +189,14 @@ export function replaceLibrary(rows: unknown): SaveStats {
 export function upsertGames(rows: unknown): SaveStats {
   const incoming = assertGames(rows);
   ensureStorage("games");
-  return { written: upsertGameRows(incoming), deleted: 0 };
+  const written = upsertGameRows(incoming);
+  const announced = new Set<string>();
+  for (const game of incoming) {
+    if (announced.has(game.id)) continue;
+    announced.add(game.id);
+    emitGameChangedFor(game.id);
+  }
+  return { written, deleted: 0 };
 }
 
 function filteredPatch(patch: unknown): Record<string, unknown> | null {
@@ -179,7 +214,7 @@ export function patchGameRecord(id: string, patch: unknown): void {
   const filtered = filteredPatch(patch);
   if (!filtered) return;
   ensureStorage("games");
-  patchGameRow(id, filtered);
+  if (patchGameRow(id, filtered)) emitGameChangedFor(id);
 }
 
 /**
@@ -200,17 +235,39 @@ export function patchGameRecords(patches: unknown): SaveStats {
     if (patch) incoming.push({ id, patch });
   }
   ensureStorage("games");
-  return { written: patchGameRows(incoming), deleted: 0 };
+  const written = patchGameRows(incoming);
+  if (written > 0) {
+    const announced = new Set<string>();
+    for (const { id } of incoming) {
+      if (announced.has(id)) continue;
+      announced.add(id);
+      // A patch against a missing row writes nothing; only announce rows
+      // that exist after the commit (a `null` payload means "deleted").
+      const game = getGameRow(id);
+      if (game) emitGameChanged(id, game);
+    }
+  }
+  return { written, deleted: 0 };
 }
 
 export function deleteGames(ids: string[]): number {
   if (!Array.isArray(ids) || ids.length === 0) return 0;
   ensureStorage("games");
-  return deleteGameRows(ids.map(String));
+  const targets = [...new Set(ids.map(String))];
+  const existing = targets.filter((id) => getGameRow(id) !== null);
+  const removed = deleteGameRows(targets);
+  for (const id of existing) emitGameChanged(id, null);
+  return removed;
 }
 
-/** Targeted `lastPlayed` stamp used at session end. */
+/**
+ * Targeted `lastPlayed` stamp used at session end. Session finalization
+ * (`features/launch/sessions.ts`) writes through here, so playtime/lastPlayed
+ * updates are announced without a second emit site.
+ */
 export function setLastPlayed(id: string, lastPlayedMs: number): boolean {
   ensureStorage("games");
-  return setGameLastPlayed(id, lastPlayedMs);
+  const changed = setGameLastPlayed(id, lastPlayedMs);
+  if (changed) emitGameChangedFor(id);
+  return changed;
 }

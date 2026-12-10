@@ -9,6 +9,7 @@
  */
 import { app, shell } from "electron";
 import {
+  emitTo,
   getStubbedCommandNames as getIpcStubbedCommandNames,
   hasCommand,
   markCommandStubbed,
@@ -149,6 +150,32 @@ const surfaceCommands: Record<string, CommandHandler> = {
   },
   restore_main_window: () => {
     getSurfaces().revealMainWindow();
+    return null;
+  },
+  /**
+   * Popout → main-window hand-off for in-popout links the detail pages emit
+   * (e.g. the hero's `/library?genre=…`, which the popout's MemoryRouter
+   * cannot serve). Reveals the main window and routes it through
+   * `app:navigate` — the bridge `AppNavigationBridge` listens for, payload a
+   * plain path string (query included), same pattern the overlay's "Open full
+   * settings" uses. The tray's `navigate` event is not reused: its allowlist
+   * matches exact paths only and would drop the query.
+   */
+  popout_open_main_at: (args) => {
+    const raw = String(args.path ?? "").trim();
+    if (
+      !raw.startsWith("/") ||
+      raw.startsWith("//") ||
+      raw.length > 2048 ||
+      /[\s#\\\u0000-\u001f]/.test(raw)
+    ) {
+      throw new Error(
+        `[INVALID_ARG] popout_open_main_at expects an app-relative path, got: ${raw}`,
+      );
+    }
+    const surfaces = getSurfaces();
+    surfaces.revealMainWindow();
+    emitTo(surfaces.getMainWindow(), "app:navigate", raw);
     return null;
   },
   close_splashscreen: () => {
