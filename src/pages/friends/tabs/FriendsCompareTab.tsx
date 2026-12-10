@@ -15,6 +15,7 @@ import {
   GamepadIcon,
 } from "../friendsUtils";
 import { Button, Select, SubTabs } from "../../../components/ui";
+import { useIncrementalList } from "../../../components/overlay/useIncrementalList";
 
 interface FriendsCompareTabProps {
   friends: Friend[];
@@ -196,6 +197,8 @@ export default function FriendsCompareTab({
 
     return list;
   }, [comparisonData, searchQuery, genreFilter, ownershipFilter, sortOption]);
+
+  const gamesList = useIncrementalList(filteredGames, 50);
 
   if (!activeFriend) {
     return (
@@ -398,7 +401,7 @@ export default function FriendsCompareTab({
                 </tr>
               </thead>
               <tbody>
-                {filteredGames.map((g) => {
+                {gamesList.visible.map((g) => {
                   const cover = coverForSharedGame(g.myGame ?? g.friendGame ?? { name: g.name });
                   return (
                   <tr key={g.key}>
@@ -450,6 +453,11 @@ export default function FriendsCompareTab({
                 })}
               </tbody>
             </table>
+            {gamesList.hasMore && (
+              <button type="button" className="friends-load-more" onClick={gamesList.showMore}>
+                {t("friendsPage.loadMore")}
+              </button>
+            )}
           </div>
         </div>
       )}

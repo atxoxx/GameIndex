@@ -76,14 +76,18 @@ export interface SpeedrunDetailsModalProps {
   onLinkChanged?: (speedrunGameId: string) => void;
 }
 
-function external(url: string | null | undefined): void {
+function external(
+  url: string | null | undefined,
+  showToast?: (message: string, tone: "error") => void,
+): void {
   if (!url) return;
-  void openUrl(url).catch(() => {
-    /* Nothing to do if the OS has no handler. */
+  void openUrl(url).catch((err) => {
+    showToast?.(String(err), "error");
   });
 }
 
 function RecordPlayers({ run }: { run: SpeedrunRun | null }) {
+  const { showToast } = useToast();
   if (!run || run.players.length === 0) return null;
   return (
     <span className="speedrun-record__players">
@@ -98,7 +102,7 @@ function RecordPlayers({ run }: { run: SpeedrunRun | null }) {
                 href={url}
                 onClick={(event) => {
                   event.preventDefault();
-                  external(url);
+                  external(url, showToast);
                 }}
               >
                 {name}
@@ -237,7 +241,8 @@ export default function SpeedrunDetailsModal({
       setVideo({ url, title });
       return;
     }
-    external(url);
+    external(url, showToast);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -676,7 +681,7 @@ export default function SpeedrunDetailsModal({
                   <button
                     type="button"
                     className="speedrun-external-link"
-                    onClick={() => external(weblink)}
+                    onClick={() => external(weblink, showToast)}
                   >
                     <ExternalLink size={13} />
                     {t("speedrun.openGame")}
@@ -1087,7 +1092,7 @@ export default function SpeedrunDetailsModal({
                 href={weblink}
                 onClick={(event) => {
                   event.preventDefault();
-                  external(weblink);
+                  external(weblink, showToast);
                 }}
               >
                 {gameName}
@@ -1104,7 +1109,7 @@ export default function SpeedrunDetailsModal({
               <Button
                 variant="primary"
                 leftIcon={<ExternalLink size={14} />}
-                onClick={() => external(weblink)}
+                onClick={() => external(weblink, showToast)}
               >
                 {t("speedrun.openGame")}
               </Button>

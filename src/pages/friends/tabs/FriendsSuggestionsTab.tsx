@@ -50,6 +50,7 @@ export default function FriendsSuggestionsTab({
   const { t } = useLanguage();
   const [filterMode, setFilterMode] = useState<"all" | "by_me" | "to_me" | "added">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Form state
@@ -207,21 +208,79 @@ export default function FriendsSuggestionsTab({
           )}
         </div>
       ) : (
-        <div className="suggestions-feed-grid">
-          {filteredSuggestions.map((sug) => (
-            <SuggestionCard
-              key={sug.id}
-              suggestion={{ ...sug, coverUrl: coverFor(sug) }}
-              currentUserName={profile.name}
-              inMyWishlist={myWishlistGameIds.has(sug.gameId)}
-              onReact={onReact}
-              onToggleWishlist={onToggleWishlist}
-              onAddComment={onAddComment}
-              onDelete={onDeleteSuggestion}
-              onOpenGame={onOpenGame}
-            />
-          ))}
-        </div>
+        <>
+          <div className="friends-bulk">
+            <span className="friends-bulk__count">
+              {selectedIds.size} selected
+            </span>
+            <span className="friends-bulk__actions">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedIds(
+                    selectedIds.size === filteredSuggestions.length
+                      ? new Set()
+                      : new Set(filteredSuggestions.map((s) => s.id))
+                  )
+                }
+              >
+                {selectedIds.size === filteredSuggestions.length ? t("friendsPage.deselectAll") : t("friendsPage.selectAll")}
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => {
+                  filteredSuggestions
+                    .filter((s) => selectedIds.has(s.id) && !myWishlistGameIds.has(s.gameId))
+                    .forEach((s) => onToggleWishlist(s.gameId, s.gameName));
+                }}
+              >
+                {t("friendsPage.suggestionsAddToWishlist")}
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => {
+                  filteredSuggestions
+                    .filter(
+                      (s) =>
+                        selectedIds.has(s.id) && s.reactions?.[profile.name] !== "interest"
+                    )
+                    .forEach((s) => onReact(s.id, "interest"));
+                }}
+              >
+                {t("friendsPage.suggestionsMarkInterested")}
+              </button>
+              <button type="button" disabled={selectedIds.size === 0} onClick={() => setSelectedIds(new Set())}>
+                {t("common.clear")}
+              </button>
+            </span>
+          </div>
+          <div className="suggestions-feed-grid">
+            {filteredSuggestions.map((sug) => (
+              <SuggestionCard
+                key={sug.id}
+                suggestion={{ ...sug, coverUrl: coverFor(sug) }}
+                currentUserName={profile.name}
+                inMyWishlist={myWishlistGameIds.has(sug.gameId)}
+                onReact={onReact}
+                onToggleWishlist={onToggleWishlist}
+                onAddComment={onAddComment}
+                onDelete={onDeleteSuggestion}
+                onOpenGame={onOpenGame}
+                selected={selectedIds.has(sug.id)}
+                onToggleSelected={(id) =>
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {/* Share from Wishlist Modal */}

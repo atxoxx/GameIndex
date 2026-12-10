@@ -449,6 +449,21 @@ export default function ActivityPage() {
 
       <div className="activity-page__body">
         {effectiveTab === "overview" && (
+          <>
+          {aggregation !== "day" && rangeDayCount(range) > 62 && (
+            <div className="activity-aggregation-notice" role="note">
+              <span>
+                {aggregation === "week"
+                  ? t("activity.aggregationNoticeWeek", { days: 62 })
+                  : t("activity.aggregationNoticeMonth", { days: 366 })}
+              </span>
+              {rangeDayCount(range) <= 366 && (
+                <button type="button" onClick={() => setAggregation("day")}>
+                  {t("activity.useDaily")}
+                </button>
+              )}
+            </div>
+          )}
           <ActivityOverview
             sessions={sourceSessions}
             allSessions={sessions}
@@ -476,6 +491,7 @@ export default function ActivityPage() {
             onRequestAdd={requestAdd}
             onLogSession={() => setManualSessionOpen(true)}
           />
+          </>
         )}
 
         {effectiveTab === "sessions" && (
@@ -492,6 +508,8 @@ export default function ActivityPage() {
             tempUnit={tempUnit}
             goal={goal}
             onLogSession={() => setManualSessionOpen(true)}
+            onClearScope={workspace.resetScope}
+            sourceFilter={workspace.source}
             onInspect={(session) => setInspectedSessionId(session.id)}
             onDelete={requestDeleteSession}
             onRequestLink={requestLink}
@@ -531,7 +549,7 @@ export default function ActivityPage() {
                 games={games}
                 startDate={range.startDate}
                 endDate={range.endDate}
-                sourceFilter="all"
+                sourceFilter={workspace.source}
                 mode={workspace.gameId ? "game" : "library"}
               />
             </AsyncSurface>
@@ -539,9 +557,14 @@ export default function ActivityPage() {
         )}
 
         {effectiveTab === "wrapped" && (
-          <AsyncSurface timeoutMs={10_000} fallback={<Skeleton width="100%" height="320px" />}>
-            <WrappedView sessions={sessions} games={games} />
-          </AsyncSurface>
+          <>
+            <p className="activity-wrapped-scope-label" role="note">
+              {t("activity.wrappedScopeNote")}
+            </p>
+            <AsyncSurface timeoutMs={10_000} fallback={<Skeleton width="100%" height="320px" />}>
+              <WrappedView sessions={sessions} games={games} />
+            </AsyncSurface>
+          </>
         )}
       </div>
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, FolderOpen, Pause, Play, Star, Trash2, X } from "lucide-react";
+import { AlertTriangle, Clapperboard, FolderOpen, Pause, Play, Star, Trash2, X } from "lucide-react";
+import { useFocusTrap } from "../../../components/ui/useFocusTrap";
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
@@ -22,6 +23,8 @@ interface CaptureLightboxProps {
   onToggleFavorite: (path: string) => void;
   /** Opens the upstream confirmation; the parent removes the item on success. */
   onDelete?: (media: MediaFile) => void;
+  /** Registers the current capture as a Reel clip. */
+  onAddToReels?: (media: MediaFile) => void;
 }
 
 function LightboxMedia({ media }: { media: MediaFile }) {
@@ -127,11 +130,13 @@ export function CaptureLightbox({
   favorites,
   onToggleFavorite,
   onDelete,
+  onAddToReels,
 }: CaptureLightboxProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [slideshow, setSlideshow] = useState(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useFocusTrap(true, onClose);
 
   const current = items[index] ?? null;
   const total = items.length;
@@ -187,6 +192,8 @@ export function CaptureLightbox({
 
   return createPortal(
     <div
+      ref={rootRef}
+      tabIndex={-1}
       className="gallery-lightbox"
       onClick={onClose}
       role="dialog"
@@ -221,6 +228,18 @@ export function CaptureLightbox({
           >
             <Star size={16} fill={isFavorite ? "currentColor" : "none"} aria-hidden="true" />
           </button>
+
+          {onAddToReels && (
+            <button
+              type="button"
+              className="gallery-lightbox__tool"
+              onClick={() => onAddToReels(current.media)}
+              title={t("gallery.addToReels")}
+              aria-label={t("gallery.addToReels")}
+            >
+              <Clapperboard size={16} aria-hidden="true" />
+            </button>
+          )}
 
           {onDelete && (
             <button

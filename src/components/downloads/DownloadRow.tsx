@@ -99,7 +99,6 @@ export const DownloadRow = React.memo(
     const isPlayable = isCompleted && matchedGame && matchedGame.installed;
 
     const menuItems = useMemo<ContextMenuItem[]>(() => {
-      if (download.kind !== "torrent") return downloadMenuItems;
       return [
         {
           id: "torrent-details",

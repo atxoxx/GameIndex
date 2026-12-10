@@ -1,4 +1,5 @@
 import { memo, type KeyboardEvent } from "react";
+import { RefreshCw } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   type Game,
@@ -24,6 +25,7 @@ interface GameAchievementCardProps {
   rarity: Record<AchievementRarity, number>;
   onClick: () => void;
   virtualKey?: string;
+  onResync?: (game: Game) => void;
 }
 
 const RARITY_TIERS: readonly AchievementRarity[] = [
@@ -45,6 +47,7 @@ function GameAchievementCardBase({
   rarity,
   onClick,
   virtualKey,
+  onResync,
 }: GameAchievementCardProps) {
   const { t, language } = useLanguage();
   const isPerfect = pct === 100 && total > 0;
@@ -163,6 +166,22 @@ function GameAchievementCardBase({
           </div>
         )}
 
+        {onResync && (
+          <button
+            type="button"
+            className="ach-game-resync-btn"
+            title={t("achievements.resyncTitle")}
+            aria-label={t("achievements.resyncFor", { name })}
+            onClick={(e) => {
+              e.stopPropagation();
+              onResync(game);
+            }}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+            {t("achievements.resync")}
+          </button>
+        )}
+
         {/* Card Footer */}
         {lastSynced > 0 && (
           <div className="ach-game-card-footer">
@@ -194,7 +213,8 @@ const GameAchievementCard = memo(GameAchievementCardBase, (prev, next) => {
     prev.lastSynced === next.lastSynced &&
     prev.source === next.source &&
     prev.rarity === next.rarity &&
-    prev.virtualKey === next.virtualKey
+    prev.virtualKey === next.virtualKey &&
+    prev.onResync === next.onResync
   );
 });
 

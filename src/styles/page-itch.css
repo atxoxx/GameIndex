@@ -580,3 +580,13 @@
     height: 116px;
   }
 }
+
+.itch-tag--button{cursor:pointer;font:inherit}
+.itch-tag--button:hover{border-color:var(--color-accent)}
+.itch-shot-lightbox-backdrop{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:var(--space-lg)}
+.itch-shot-lightbox{width:min(920px,100%);display:flex;flex-direction:column;gap:var(--space-xs);color:#fff}
+.itch-shot-lightbox img{width:100%;max-height:75vh;object-fit:contain;border-radius:var(--radius-lg);background:#000}
+.itch-shot-lightbox__head{display:flex;align-items:center;justify-content:space-between}
+.itch-shot-lightbox__nav{display:flex;align-items:center;justify-content:space-between;gap:var(--space-sm)}
+.itch-trailer__placeholder{display:flex;align-items:center;justify-content:center;min-height:180px;color:var(--color-text-muted);font-size:var(--text-xs)}
+.itch-badge--owned{background:color-mix(in srgb,var(--color-success,#2e7d32) 25%,transparent)}

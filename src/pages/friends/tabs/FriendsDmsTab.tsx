@@ -61,6 +61,9 @@ export default function FriendsDmsTab({
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const [threadSearch, setThreadSearch] = useState("");
+  const [threadSort, setThreadSort] = useState<"newest" | "oldest">("newest");
+  const [msgSearch, setMsgSearch] = useState("");
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [messageDraft, setMessageDraft] = useState("");
   const [newChatFriendId, setNewChatFriendId] = useState("");
   const [reactingToMsg, setReactingToMsg] = useState<string | null>(null);
@@ -110,12 +113,38 @@ export default function FriendsDmsTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [friends, selectedDmFriendName, activeThread]);
 
-  // Scroll to bottom when messages update
+  // Scroll to bottom when messages update (unless jumping to a search hit).
   useEffect(() => {
+    if (msgSearch.trim()) return;
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThread?.messages?.length, selectedDmId]);
+
+  // Jump to + highlight the first message matching the in-thread search.
+  useEffect(() => {
+    const q = msgSearch.trim().toLowerCase();
+    if (!q || !activeThread) {
+      setHighlightedMsgId(null);
+      return;
+    }
+    const match = visibleMessages(activeThread.messages).find((m) =>
+      (m.text || "").toLowerCase().includes(q)
+    );
+    if (!match) {
+      setHighlightedMsgId(null);
+      return;
+    }
+    setHighlightedMsgId(match.id);
+    const raf = window.requestAnimationFrame(() => {
+      const el = chatScrollRef.current?.querySelector<HTMLElement>(
+        `[data-dm-msg="${match.id}"]`
+      );
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [msgSearch, activeThread]);
 
   // Filter threads
   const filteredThreads = useMemo(() => {
@@ -128,10 +157,14 @@ export default function FriendsDmsTab({
         return name.includes(q) || hasMsg;
       });
     }
-    list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    list.sort((a, b) =>
+      threadSort === "newest"
+        ? (b.updatedAt || 0) - (a.updatedAt || 0)
+        : (a.updatedAt || 0) - (b.updatedAt || 0)
+    );
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dms, threadSearch, profile.name, friends]);
+  }, [dms, threadSearch, threadSort, profile.name, friends]);
 
   const unreadCount = (thread: DmThread): number => {
     const lastRead = Math.max(
@@ -227,10 +260,21 @@ export default function FriendsDmsTab({
           <input
             type="text"
             className="profile-input dms-search-input"
-            placeholder={t("friendsPage.searchMessages")}
-            aria-label={t("friendsPage.searchMessages")}
+            placeholder={t("friendsPage.searchConversationsPlaceholder")}
+            aria-label={t("friendsPage.searchConversationsAria")}
             value={threadSearch}
             onChange={(e) => setThreadSearch(e.target.value)}
+          />
+          <Select
+            className="dms-sort-select"
+            size="sm"
+            value={threadSort}
+            onChange={(e) => setThreadSort(e.target.value as "newest" | "oldest")}
+            aria-label={t("friendsPage.sortConversationsAria")}
+            options={[
+              { value: "newest", label: t("friendsPage.sortNewestFirst") },
+              { value: "oldest", label: t("friendsPage.sortOldestFirst") },
+            ]}
           />
         </div>
 
@@ -333,15 +377,26 @@ export default function FriendsDmsTab({
                 </div>
               </div>
 
-              {activeFriend && onCompareFriend && (
-                <div className="dm-header-actions">
+              <div className="dm-header-actions">
+                <input
+                  type="text"
+                  className="profile-input dm-msg-search"
+                  placeholder={t("friendsPage.searchInConversationPlaceholder")}
+                  aria-label={t("friendsPage.searchInConversationAria")}
+                  value={msgSearch}
+                  onChange={(e) => setMsgSearch(e.target.value)}
+                />
+                {msgSearch.trim() && !highlightedMsgId && (
+                  <span className="dm-msg-search-status">{t("friendsPage.noMatchInChat")}</span>
+                )}
+              {activeFriend && onCompareFriend && (<>
                   <Button variant="secondary" size="sm" leftIcon={<CompareIcon />}
                     type="button"
                     onClick={() => onCompareFriend(activeFriend)}
                     title={t("friends.compare")}
                   > {t("friends.compare")} </Button>
-                </div>
-              )}
+                </>)}
+              </div>
             </div>
 
             {/* Pinned Messages Banner */}
@@ -382,7 +437,11 @@ export default function FriendsDmsTab({
                   const reactionEntries = Object.entries(msg.reactions || {});
                   const seen = isMine && readReceiptsEnabled && friendReadAt >= msg.timestamp;
                   return (
-                    <div key={msg.id} className={`dm-message-bubble-row${isMine ? " mine" : " friend"}`}>
+                    <div
+                      key={msg.id}
+                      data-dm-msg={msg.id}
+                      className={`dm-message-bubble-row${isMine ? " mine" : " friend"}${highlightedMsgId === msg.id ? " is-search-highlight" : ""}`}
+                    >
                       <div className="dm-message-bubble">
                         <div className="dm-message-header">
                           <span className="dm-message-author">{isMine ? t("friendsPage.you") : msg.author}</span>

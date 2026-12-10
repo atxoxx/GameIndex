@@ -2,7 +2,9 @@
 // the emulator's own mark, its platform and how many ROMs it owns, and the
 // selected row paints its brand accent into the card edge.
 
-import { useCallback, useMemo, type KeyboardEvent } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
+
+type RailSort = "ready" | "name" | "roms";
 import { Pencil, Plus, Search, X } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { Button } from "../ui";
@@ -40,6 +42,7 @@ export default function EmulatorSystemsRail({
   onEdit,
 }: SystemsRailProps) {
   const { t } = useLanguage();
+  const [sortMode, setSortMode] = useState<RailSort>("ready");
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -50,11 +53,16 @@ export default function EmulatorSystemsRail({
       return matchesStatusFilter(emu, statusFilter);
     });
     return [...base].sort((a, b) => {
+      if (sortMode === "name") return a.name.localeCompare(b.name);
+      if (sortMode === "roms") {
+        const delta = (romCounts[b.id] ?? 0) - (romCounts[a.id] ?? 0);
+        return delta !== 0 ? delta : a.name.localeCompare(b.name);
+      }
       const readyDelta = Number(isEmulatorReady(b)) - Number(isEmulatorReady(a));
       if (readyDelta !== 0) return readyDelta;
       return a.name.localeCompare(b.name);
     });
-  }, [emulators, search, statusFilter]);
+  }, [emulators, search, statusFilter, sortMode, romCounts]);
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
@@ -121,6 +129,20 @@ export default function EmulatorSystemsRail({
         )}
       </div>
 
+      <div className="emu-wb-rail-sort">
+        <label htmlFor="emu-rail-sort">{t("emulators.railSortLabel")}</label>
+        <select
+          id="emu-rail-sort"
+          value={sortMode}
+          onChange={(e) => setSortMode(e.target.value as RailSort)}
+          aria-label={t("emulators.railSortAria")}
+        >
+          <option value="ready">{t("emulators.railSortReadyFirst")}</option>
+          <option value="name">{t("emulators.railSortName")}</option>
+          <option value="roms">{t("emulators.railSortRomCount")}</option>
+        </select>
+      </div>
+
       <div className="emu-wb-filters" role="tablist" aria-label={t("emulators.filter.label")}>
         {filters.map((filter) => (
           <button
@@ -156,6 +178,18 @@ export default function EmulatorSystemsRail({
           <div className="emu-wb-rail-empty">
             <span aria-hidden>🔍</span>
             <p>{t("emulators.list.empty")}</p>
+            {(search || statusFilter !== "all") && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  onSearchChange("");
+                  onStatusFilterChange("all");
+                }}
+              >
+                {t("common.clearSearch")}
+              </Button>
+            )}
           </div>
         ) : (
           rows.map((emu) => {

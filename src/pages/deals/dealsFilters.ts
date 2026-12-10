@@ -119,6 +119,7 @@ export function filterGiveaways(
   giveaways: Giveaway[],
   filters: GiveawaysFiltersState,
   now: number,
+  ctx?: DealFilterContext,
 ): Giveaway[] {
   const query = filters.searchQuery.trim().toLowerCase();
 
@@ -129,6 +130,10 @@ export function filterGiveaways(
     )) {
       return false;
     }
+    if (ctx && filters.wishlistOnly && !ctx.isWishlisted(titleToSlug(giveaway.title))) {
+      return false;
+    }
+    if (ctx && filters.hideOwned && ctx.isOwned(giveaway.title)) return false;
     if (
       filters.store !== "all" &&
       giveaway.storeName.toLowerCase() !== filters.store.toLowerCase()

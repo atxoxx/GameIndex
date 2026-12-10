@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   CircleDollarSign,
@@ -61,7 +61,8 @@ import {
   useRecentWebGameSearches,
   type WebGameSearchScope,
 } from "../../utils/webGamePrefs";
-import type { ItchGameSummary } from "../../types/itch";
+import { ITCH_GENRES, type ItchGameSummary } from "../../types/itch";
+import { useWishlistContext } from "../../context/WishlistContext";
 import DealDetailModal, {
   type ModalDealTarget,
 } from "../../components/deals/DealDetailModal";
@@ -144,6 +145,114 @@ export default function DealsPage() {
   const [selectedWebGame, setSelectedWebGame] = useState<WebGameSummary | null>(null);
   const [pendingAdultGame, setPendingAdultGame] = useState<WebGameSummary | null>(null);
   const [selectedItchGame, setSelectedItchGame] = useState<ItchGameSummary | null>(null);
+
+  // ── Deals bulk selection (select-mode intercepts card clicks) ──────────
+  const { toggle: toggleWishlist, isWishlisted } = useWishlistContext();
+  const [dealSelectMode, setDealSelectMode] = useState(false);
+  const [selectedDealIds, setSelectedDealIds] = useState<Set<string>>(new Set());
+  const [hiddenDealIds, setHiddenDealIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("gamelib.deals.hidden_v1");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((v) => typeof v === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("gamelib.deals.hidden_v1", JSON.stringify(hiddenDealIds));
+    } catch {
+      /* ignore */
+    }
+  }, [hiddenDealIds]);
+
+  const visibleDealGroups = useMemo(() => {
+    if (hiddenDealIds.length === 0) return feeds.deals.items;
+    const hidden = new Set(hiddenDealIds);
+    return feeds.deals.items.filter((g) => !hidden.has(g.id));
+  }, [feeds.deals.items, hiddenDealIds]);
+
+  const toggleDealSelected = useCallback((id: string) => {
+    setSelectedDealIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const bulkWishlistSelectedDeals = useCallback(() => {
+    let added = 0;
+    for (const group of visibleDealGroups) {
+      if (!selectedDealIds.has(group.id)) continue;
+      if (isWishlisted(group.slug)) continue;
+      toggleWishlist({
+        id: 0,
+        name: group.title,
+        slug: group.slug,
+        summary: null,
+        rating: null,
+        aggregatedRating: null,
+        coverUrl: group.best.thumbnail ?? null,
+        logoUrl: null,
+        genres: [],
+        platforms: [],
+        firstReleaseDate: null,
+        totalRatingCount: 0,
+        hypes: 0,
+      });
+      added += 1;
+    }
+    showToast(t("deals.addedToWishlistToast", { count: added, plural: added === 1 ? "" : "s" }), "success");
+  }, [visibleDealGroups, selectedDealIds, isWishlisted, toggleWishlist, showToast, t]);
+
+  const bulkHideSelectedDeals = useCallback(() => {
+    setHiddenDealIds((prev) => [...new Set([...prev, ...selectedDealIds])]);
+    setSelectedDealIds(new Set());
+    showToast(t("deals.selectedHidden"), "info");
+  }, [selectedDealIds, showToast, t]);
+
+  // Overview search shares the Deals tab query state and filters the rails.
+  const overviewQuery = filters.deals.searchQuery.trim().toLowerCase();
+  const displayedRails = useMemo(() => {
+    if (!overviewQuery) return rails;
+    const match = (title: string) => title.toLowerCase().includes(overviewQuery);
+    return {
+      bestDiscounts: rails.bestDiscounts.filter((g) => match(g.title)),
+      newOnGamePass: rails.newOnGamePass.filter((g) => match(g.title)),
+      playtests: rails.playtests.filter((g) => match(g.title)),
+      wishlistOnSale: rails.wishlistOnSale.filter((g) => match(g.title)),
+    };
+  }, [rails, overviewQuery]);
+  const displayedGiveawayRails = useMemo(() => {
+    if (!overviewQuery) return giveawayRails;
+    return {
+      freeNow: giveawayRails.freeNow.filter((g) => g.title.toLowerCase().includes(overviewQuery)),
+      endingSoon: giveawayRails.endingSoon.filter((g) =>
+        g.title.toLowerCase().includes(overviewQuery),
+      ),
+    };
+  }, [giveawayRails, overviewQuery]);
+
+  const activeFetchedAt =
+    activeTab === "deals"
+      ? feeds.deals.fetchedAt
+      : activeTab === "gamepass"
+        ? feeds.gamepass.fetchedAt
+        : activeTab === "giveaways"
+          ? feeds.giveaways.fetchedAt
+          : activeTab === "playtester"
+            ? feeds.playtester.fetchedAt
+            : activeTab === "webgames"
+              ? webSource === "itch"
+                ? null
+                : webSource === "all"
+                  ? feeds.webAll.fetchedAt
+                  : feeds.web.fetchedAt
+              : feeds.deals.fetchedAt;
+  const activeStale =
+    activeFetchedAt != null && Date.now() - activeFetchedAt > 5 * 60_000;
 
   const handleOpenUrl = useCallback(
     async (url: string | null | undefined) => {
@@ -541,6 +650,18 @@ export default function DealsPage() {
             }))}
           />
 
+          {activeFetchedAt != null && (
+            <p className="deals-updated-indicator" role="note">
+              {t("deals.updatedAt", {
+                time: new Date(activeFetchedAt).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }),
+              })}
+              {activeStale ? t("deals.staleSuffix") : ""}
+            </p>
+          )}
+
           {toolbar && activeFeed && (
             <div className="deals-toolbar-host" onKeyDown={handleToolbarKeyDown}>
               <DealsToolbar
@@ -588,9 +709,24 @@ export default function DealsPage() {
       <PageWidget page="deals" widget="dealsGrid">
         <div className="ui-item-dealsGrid deals-content">
           {activeTab === "overview" && (
+            <>
+            <div className="deals-overview-search">
+              <input
+                type="search"
+                value={filters.deals.searchQuery}
+                onChange={(e) =>
+                  setFilters.deals((prev) => ({ ...prev, searchQuery: e.target.value }))
+                }
+                placeholder={t("deals.searchOverviewPlaceholder")}
+                aria-label={t("deals.searchOverviewAria")}
+              />
+              {overviewQuery && (
+                <span>{t("deals.matchCount", { count: displayedRails.bestDiscounts.length })}</span>
+              )}
+            </div>
             <OverviewTab
-              rails={rails}
-              giveawayRails={giveawayRails}
+              rails={displayedRails}
+              giveawayRails={displayedGiveawayRails}
               totals={{
                 deals: feeds.deals.groups.length,
                 giveaways: feeds.giveaways.total,
@@ -619,20 +755,71 @@ export default function DealsPage() {
               onInspectGamePass={setSelectedGamePass}
               onInspectPlaytester={setSelectedPlaytester}
             />
+            </>
           )}
 
           {activeTab === "deals" && (
+            <>
+            <div className="deals-bulkbar">
+              <button
+                type="button"
+                className={dealSelectMode ? "is-active" : ""}
+                aria-pressed={dealSelectMode}
+                onClick={() => {
+                  setDealSelectMode((v) => !v);
+                  setSelectedDealIds(new Set());
+                }}
+              >
+                {dealSelectMode ? t("deals.exitSelectMode") : t("deals.selectMode")}
+              </button>
+              {dealSelectMode && (
+                <>
+                  <span>{t("deals.selectedHint", { count: selectedDealIds.size })}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedDealIds(new Set(visibleDealGroups.map((g) => g.id)))
+                    }
+                  >
+                    {t("deals.selectAllVisible")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedDealIds.size === 0}
+                    onClick={bulkWishlistSelectedDeals}
+                  >
+                    {t("deals.wishlistSelected")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedDealIds.size === 0}
+                    onClick={bulkHideSelectedDeals}
+                  >
+                    {t("deals.hideSelected")}
+                  </button>
+                </>
+              )}
+              {hiddenDealIds.length > 0 && (
+                <button type="button" onClick={() => setHiddenDealIds([])}>
+                  {t("deals.unhideAll", { count: hiddenDealIds.length })}
+                </button>
+              )}
+            </div>
             <DealsPanel
-              groups={feeds.deals.items}
+              groups={visibleDealGroups}
               total={feeds.deals.total}
               loading={feeds.deals.loading}
               error={feeds.deals.error}
               density={density}
               onOpenUrl={handleOpenUrl}
-              onInspect={setSelectedDeal}
+              onInspect={(group) => {
+                if (dealSelectMode) toggleDealSelected(group.id);
+                else setSelectedDeal(group);
+              }}
               onReload={feeds.deals.reload}
               onResetFilters={toolbar?.onReset ?? (() => undefined)}
             />
+            </>
           )}
 
           {activeTab === "gamepass" && (
@@ -697,6 +884,20 @@ export default function DealsPage() {
                 </div>
               )}
               {webSource === "itch" ? (
+                <>
+                <WebGamesCategoryPills
+                  options={[
+                    { value: "all", label: t("webgames.categoryAll") },
+                    ...ITCH_GENRES.map((g) => ({
+                      value: g.segment,
+                      label: g.label,
+                    })),
+                  ]}
+                  value={filters.itch.category}
+                  onChange={(value) =>
+                    setFilters.itch((prev) => ({ ...prev, category: value }))
+                  }
+                />
                 <ItchPanel
                   games={feeds.itch.items}
                   total={feeds.itch.total}
@@ -714,6 +915,7 @@ export default function DealsPage() {
                   onResetFilters={toolbar?.onReset ?? (() => undefined)}
                   onSignIn={signInToItch}
                 />
+                </>
               ) : (
                 <>
                   <WebGamesCategoryPills

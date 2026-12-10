@@ -6,27 +6,103 @@
 // OS player). No video is copied or re-encoded — a reel is an ordered
 // reference list, so playing it means opening each clip in turn.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Clapperboard,
   FolderOpen,
   Heart,
+  Pencil,
+  Play,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext";
 import { useToast } from "../context/ToastContext";
 import { Button, ConfirmModal, PageHeader, Panel } from "../components/ui";
+import { useFocusTrap } from "../components/ui/useFocusTrap";
+import { useIncrementalList } from "../components/overlay/useIncrementalList";
 import { DocsHelpButton } from "../components/docs/DocsHelp";
+import { useMediaFallbackSrc } from "./community/gallery/useMediaFallbackSrc";
+import { isVideoPath } from "./community/gallery/mediaUtils";
 import type { Clip, Reel, ReelsSnapshot } from "../types/reels";
 import { formatNumber } from "../utils/localeFormat";
 import "../styles/page-reels.css";
+
+type ClipSort = "date" | "duration" | "size" | "game";
+
+function sortClips(list: Clip[], sort: ClipSort): Clip[] {
+  const copy = [...list];
+  switch (sort) {
+    case "duration":
+      return copy.sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0));
+    case "size":
+      return copy.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
+    case "game":
+      return copy.sort((a, b) =>
+        (a.gameName ?? "").localeCompare(b.gameName ?? "") || b.createdAt - a.createdAt
+      );
+    default:
+      return copy.sort((a, b) => b.createdAt - a.createdAt);
+  }
+}
+
+/** Small clip thumbnail reusing the gallery's thumbnail/fallback loading.
+ *  A load failure flags the clip as missing (no backend exists-check). */
+function ClipThumb({
+  clip,
+  onOpen,
+  onMissing,
+}: {
+  clip: Clip;
+  onOpen: () => void;
+  onMissing?: (id: string) => void;
+}) {
+  const { t } = useLanguage();
+  const { src, failed, handleError } = useMediaFallbackSrc(clip.path, { thumbnail: true });
+  useEffect(() => {
+    if (failed) onMissing?.(clip.id);
+  }, [failed, clip.id, onMissing]);
+  const isVideo = isVideoPath(clip.path);
+  return (
+    <button
+      type="button"
+      className="reels-thumb"
+      onClick={onOpen}
+      title={clip.title}
+      aria-label={clip.title}
+    >
+      {!failed && src ? (
+        isVideo ? (
+          <video
+            src={src}
+            muted
+            preload="metadata"
+            onError={handleError}
+            onLoadedMetadata={(e) => {
+              if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+            }}
+          />
+        ) : (
+          <img src={src} alt="" loading="lazy" decoding="async" onError={handleError} />
+        )
+      ) : (
+        <span className="reels-thumb__fallback">
+          <Clapperboard size={14} aria-hidden="true" />
+        </span>
+      )}
+      {isVideo && !failed && <span className="reels-thumb__badge">▶</span>}
+      {failed && <span className="reels-thumb__missing">{t("reels.missingFile")}</span>}
+    </button>
+  );
+}
 
 function newId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -62,6 +138,26 @@ function fileNameOf(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+function PlayerVideo({ clip, onEnded }: { clip: Clip; onEnded: () => void }) {
+  const { t } = useLanguage();
+  const { src, failed, handleError } = useMediaFallbackSrc(clip.path);
+  if (failed) return <p className="reels-empty">{t("reels.clipMissingBody")}</p>;
+  if (isVideoPath(clip.path)) {
+    return (
+      <video
+        key={clip.path}
+        src={src ?? undefined}
+        controls
+        autoPlay
+        className="reels-player__video"
+        onError={handleError}
+        onEnded={onEnded}
+      />
+    );
+  }
+  return <img src={src ?? undefined} alt={clip.title} className="reels-player__video" onError={handleError} />;
+}
+
 export default function ReelsPage() {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
@@ -75,23 +171,63 @@ export default function ReelsPage() {
   const [confirmDeleteReel, setConfirmDeleteReel] = useState<Reel | null>(null);
   const [confirmRemoveClip, setConfirmRemoveClip] = useState<Clip | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [sort, setSort] = useState<ClipSort>("date");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [missingIds, setMissingIds] = useState<Set<string>>(new Set());
+  const [importProgress, setImportProgress] = useState<string | null>(null);
+  const [player, setPlayer] = useState<{ clips: Clip[]; index: number } | null>(null);
+  const playerRef = useFocusTrap(player !== null, () => setPlayer(null));
+  const reorderTimerRef = useRef<number | null>(null);
+  const pendingReorderRef = useRef<{ reelId: string; clipIds: string[] } | null>(null);
+
+  const markMissing = useCallback((id: string) => {
+    setMissingIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await invoke<ReelsSnapshot>("reels_get_snapshot");
       setSnapshot(data);
+      setLoadError(null);
       setSelectedReelId((prev) => {
         if (prev && data.reels.some((r) => r.id === prev)) return prev;
         return data.reels[0]?.id ?? null;
       });
     } catch (err) {
+      setLoadError(String(err));
       showToast(String(err), "error");
+    } finally {
+      setLoading(false);
     }
   }, [showToast]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Flush a debounced reorder on unmount so the final order is persisted once.
+  useEffect(
+    () => () => {
+      if (reorderTimerRef.current !== null) window.clearTimeout(reorderTimerRef.current);
+      const pending = pendingReorderRef.current;
+      if (pending) {
+        void invoke("reorder_reel", { reelId: pending.reelId, clipIds: pending.clipIds }).catch(
+          () => undefined
+        );
+      }
+    },
+    []
+  );
 
   const reels = snapshot?.reels ?? [];
   const clips = snapshot?.clips ?? [];
@@ -153,10 +289,14 @@ export default function ReelsPage() {
    *  backend's path upsert. */
   const importCaptures = async () => {
     setBusy(true);
+    setImportProgress(t("reels.scanningCaptures"));
     try {
       const paths = await invoke<string[]>("capture_get_recent_clips", { gameTitle: null });
       let added = 0;
-      for (const path of paths) {
+      const total = paths.length;
+      for (let i = 0; i < paths.length; i += 1) {
+        const path = paths[i];
+        setImportProgress(t("reels.importingProgress", { current: i + 1, total, added }));
         if (clips.some((c) => c.path === path)) continue;
         const title = fileNameOf(path).replace(/\.[^.]+$/, "");
         await invoke<Clip>("register_clip", {
@@ -164,9 +304,11 @@ export default function ReelsPage() {
         });
         added += 1;
       }
+      setImportProgress(null);
       await load();
       showToast(t("reels.imported", { count: added }), added > 0 ? "success" : "info");
     } catch (err) {
+      setImportProgress(null);
       showToast(String(err), "error");
     } finally {
       setBusy(false);
@@ -222,25 +364,104 @@ export default function ReelsPage() {
     }
   };
 
-  const moveClip = async (index: number, delta: -1 | 1) => {
+  const persistReorder = useCallback(
+    (reelId: string, ids: string[]) => {
+      pendingReorderRef.current = { reelId, clipIds: ids };
+      if (reorderTimerRef.current !== null) window.clearTimeout(reorderTimerRef.current);
+      reorderTimerRef.current = window.setTimeout(() => {
+        reorderTimerRef.current = null;
+        const pending = pendingReorderRef.current;
+        pendingReorderRef.current = null;
+        if (!pending) return;
+        void invoke("reorder_reel", { reelId: pending.reelId, clipIds: pending.clipIds }).catch(
+          (err) => {
+            showToast(String(err), "error");
+            void load();
+          }
+        );
+      }, 500);
+    },
+    [load, showToast]
+  );
+
+  const moveClip = (index: number, delta: -1 | 1) => {
     if (!selectedReel) return;
     const ids = [...selectedReel.clipIds];
     const target = index + delta;
     if (target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target], ids[index]];
+    // Optimistic local swap; the backend write is debounced to one persist.
+    setSnapshot((prev) =>
+      prev
+        ? {
+            ...prev,
+            reels: prev.reels.map((r) => (r.id === selectedReel.id ? { ...r, clipIds: ids } : r)),
+          }
+        : prev
+    );
+    persistReorder(selectedReel.id, ids);
+  };
+
+  const playClip = (clip: Clip) => {
+    setPlayer({ clips: [clip], index: 0 });
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const bulkSetFavorite = async (favorite: boolean) => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    setSnapshot((prev) =>
+      prev
+        ? {
+            ...prev,
+            clips: prev.clips.map((c) => (selectedIds.has(c.id) ? { ...c, favorite } : c)),
+          }
+        : prev
+    );
     try {
-      await invoke("reorder_reel", { reelId: selectedReel.id, clipIds: ids });
+      for (const id of ids) {
+        await invoke("update_clip", { update: { id, favorite } });
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+      void load();
+    }
+  };
+
+  const bulkRemoveFromReel = async () => {
+    if (!selectedReel || selectedIds.size === 0) return;
+    const reelId = selectedReel.id;
+    const ids = [...selectedIds];
+    try {
+      for (const id of ids) {
+        await invoke("remove_clip_from_reel", { reelId, clipId: id });
+      }
+      setSelectedIds(new Set());
       await load();
     } catch (err) {
       showToast(String(err), "error");
     }
   };
 
-  const playClip = async (clip: Clip) => {
+  const bulkDeleteClips = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
     try {
-      await openPath(clip.path);
+      for (const id of ids) {
+        await invoke("delete_clip", { id });
+      }
+      setSelectedIds(new Set());
+      await load();
     } catch (err) {
-      showToast(t("reels.playFailed", { error: String(err) }), "error");
+      showToast(String(err), "error");
     }
   };
 
@@ -261,6 +482,24 @@ export default function ReelsPage() {
     [selectedReel, clipById]
   );
 
+  const filteredClips = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = clips.filter((c) => {
+      if (favoritesOnly && !c.favorite) return false;
+      if (!q) return true;
+      return (
+        c.title.toLowerCase().includes(q) ||
+        (c.gameName ?? "").toLowerCase().includes(q) ||
+        c.path.toLowerCase().includes(q)
+      );
+    });
+    return sortClips(filtered, sort);
+  }, [clips, search, favoritesOnly, sort]);
+
+  const reelList = useIncrementalList(selectedClips, 40);
+  const registryList = useIncrementalList(filteredClips, 60);
+  const playerClip = player ? (player.clips[player.index] ?? null) : null;
+
   return (
     <div className="reels-page">
       <PageHeader
@@ -273,6 +512,14 @@ export default function ReelsPage() {
             <Button
               variant="secondary"
               leftIcon={<RefreshCw size={15} />}
+              onClick={() => void load()}
+              disabled={busy || loading}
+            >
+              {t("common.refresh")}
+            </Button>
+            <Button
+              variant="secondary"
+              leftIcon={<FolderOpen size={15} />}
               onClick={() => void importCaptures()}
               disabled={busy}
             >
@@ -288,6 +535,80 @@ export default function ReelsPage() {
           </div>
         }
       />
+
+      {loadError && (
+        <div className="reels-error" role="alert">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <span>{t("reels.loadError", { error: loadError })}</span>
+          <Button variant="secondary" size="sm" onClick={() => void load()}>
+            {t("reels.retry")}
+          </Button>
+        </div>
+      )}
+      {importProgress && (
+        <p className="reels-progress" aria-live="polite">
+          {importProgress}
+        </p>
+      )}
+
+      <div className="reels-toolbar">
+        <label className="reels-search">
+          <Search size={14} aria-hidden="true" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t("reels.searchPlaceholder")}
+            aria-label={t("reels.searchAria")}
+          />
+        </label>
+        <label className="reels-check">
+          <input
+            type="checkbox"
+            checked={favoritesOnly}
+            onChange={(e) => setFavoritesOnly(e.target.checked)}
+          />
+          {t("reels.favouritesOnly")}
+        </label>
+        <select
+          className="reels-sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as ClipSort)}
+          aria-label={t("reels.sortAria")}
+        >
+          <option value="date">{t("reels.sortNewestFirst")}</option>
+          <option value="duration">{t("reels.sortDuration")}</option>
+          <option value="size">{t("reels.sortSize")}</option>
+          <option value="game">{t("reels.sortGame")}</option>
+        </select>
+        {missingIds.size > 0 && (
+          <span className="reels-muted">
+            {t("reels.missingFlagged", { count: missingIds.size, plural: missingIds.size === 1 ? "" : "s" })}
+          </span>
+        )}
+      </div>
+
+      {selectedIds.size > 0 && (
+        <div className="reels-bulkbar">
+          <span>{t("reels.selectedCount", { count: selectedIds.size })}</span>
+          <Button variant="secondary" size="sm" onClick={() => void bulkSetFavorite(true)}>
+            {t("reels.bulkFavourite")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void bulkSetFavorite(false)}>
+            {t("reels.bulkUnfavourite")}
+          </Button>
+          {selectedReel && (
+            <Button variant="ghost" size="sm" onClick={() => void bulkRemoveFromReel()}>
+              {t("reels.removeFromReel")}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => void bulkDeleteClips()}>
+            {t("reels.deleteFromRegistry")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+            {t("common.clear")}
+          </Button>
+        </div>
+      )}
 
       <div className="reels-split">
         <Panel as="aside" className="reels-list" aria-label={t("reels.listTitle")}>
@@ -374,9 +695,18 @@ export default function ReelsPage() {
                 </div>
                 <div className="reels-detail__actions">
                   <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Play size={13} />}
+                    disabled={selectedClips.length === 0}
+                    onClick={() => setPlayer({ clips: selectedClips, index: 0 })}
+                  >
+                    {t("reels.playReel")}
+                  </Button>
+                  <Button
                     variant="ghost"
                     size="sm"
-                    leftIcon={<RefreshCw size={13} />}
+                    leftIcon={<Pencil size={13} />}
                     onClick={() => {
                       setRenaming(selectedReel);
                       setRenameValue(selectedReel.name);
@@ -398,14 +728,25 @@ export default function ReelsPage() {
               {selectedClips.length === 0 ? (
                 <p className="reels-empty">{t("reels.reelEmpty")}</p>
               ) : (
+                <>
                 <ol className="reels-clips">
-                  {selectedClips.map((clip, idx) => (
+                  {reelList.visible.map((clip) => {
+                    const idx = selectedClips.indexOf(clip);
+                    return (
                     <li key={clip.id} className="reels-clips__row">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(clip.id)}
+                        onChange={() => toggleSelected(clip.id)}
+                        aria-label={t("reels.selectClip", { title: clip.title })}
+                      />
+                      <ClipThumb clip={clip} onOpen={() => playClip(clip)} onMissing={markMissing} />
                       <span className="reels-clips__rank">{formatNumber(idx + 1, language)}</span>
                       <div className="reels-clips__info">
                         <span className="reels-clips__title">{clip.title}</span>
                         <span className="reels-clips__meta">
                           {formatDuration(clip.durationMs)} · {formatSize(clip.sizeBytes)}
+                          {missingIds.has(clip.id) ? ` · ${t("reels.missingFile")}` : ""}
                         </span>
                       </div>
                       <div className="reels-clips__actions">
@@ -443,8 +784,15 @@ export default function ReelsPage() {
                         />
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ol>
+                {reelList.hasMore && (
+                  <Button variant="ghost" size="sm" onClick={reelList.showMore}>
+                    {t("mods.discover.loadMore")}
+                  </Button>
+                )}
+                </>
               )}
             </>
           )}
@@ -453,17 +801,28 @@ export default function ReelsPage() {
             <h3 className="reels-registry__title">{t("reels.registryTitle")}</h3>
             {clips.length === 0 ? (
               <p className="reels-empty">{t("reels.registryEmpty")}</p>
+            ) : filteredClips.length === 0 ? (
+              <p className="reels-empty">{t("reels.noClipsMatch")}</p>
             ) : (
+              <>
               <ul className="reels-registry__items">
-                {clips.map((clip) => {
+                {registryList.visible.map((clip) => {
                   const inReel = selectedReel?.clipIds.includes(clip.id) ?? false;
                   return (
                     <li key={clip.id} className="reels-registry__row">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(clip.id)}
+                        onChange={() => toggleSelected(clip.id)}
+                        aria-label={t("reels.selectClip", { title: clip.title })}
+                      />
+                      <ClipThumb clip={clip} onOpen={() => playClip(clip)} onMissing={markMissing} />
                       <div className="reels-registry__info">
                         <span className="reels-registry__name">{clip.title}</span>
                         <span className="reels-registry__meta">
                           {clip.gameName ? `${clip.gameName} · ` : ""}
                           {formatDuration(clip.durationMs)} · {formatSize(clip.sizeBytes)}
+                          {missingIds.has(clip.id) ? ` · ${t("reels.missingFile")}` : ""}
                         </span>
                       </div>
                       <div className="reels-registry__actions">
@@ -498,10 +857,70 @@ export default function ReelsPage() {
                   );
                 })}
               </ul>
+              {registryList.hasMore && (
+                <Button variant="ghost" size="sm" onClick={registryList.showMore}>
+                  {t("mods.discover.loadMore")}
+                </Button>
+              )}
+              </>
             )}
           </section>
         </Panel>
       </div>
+
+      {player && playerClip && (
+        <div className="reels-player-backdrop" onClick={() => setPlayer(null)}>
+          <div
+            ref={playerRef}
+            className="reels-player"
+            role="dialog"
+            aria-modal="true"
+            aria-label={playerClip.title}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setPlayer(null);
+            }}
+          >
+            <div className="reels-player__head">
+              <span>
+                {playerClip.title} · {player.index + 1} / {player.clips.length}
+              </span>
+              <Button variant="ghost" size="sm" iconOnly title={t("common.close")} aria-label={t("common.close")} leftIcon={<X size={15} />} onClick={() => setPlayer(null)} />
+            </div>
+            <PlayerVideo
+              key={playerClip.id}
+              clip={playerClip}
+              onEnded={() => {
+                if (player.index + 1 < player.clips.length) {
+                  setPlayer({ ...player, index: player.index + 1 });
+                } else {
+                  setPlayer(null);
+                }
+              }}
+            />
+            {player.clips.length > 1 && (
+              <div className="reels-player__nav">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={player.index === 0}
+                  onClick={() => setPlayer({ ...player, index: player.index - 1 })}
+                >
+                  {t("mods.discover.previous")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={player.index >= player.clips.length - 1}
+                  onClick={() => setPlayer({ ...player, index: player.index + 1 })}
+                >
+                  {t("common.next")}
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={confirmDeleteReel !== null}

@@ -1,20 +1,66 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
+  Check,
   Download,
   ExternalLink,
   Gamepad2,
-  Loader2,
+  Heart,
   RefreshCw,
   Star,
+  X,
 } from "lucide-react";
+import { useGames } from "../../context/GameContext";
+import { useWishlistContext } from "../../context/WishlistContext";
+import { useFocusTrap } from "../../components/ui/useFocusTrap";
+import { ITCH_FILTER_KEY, DEFAULT_ITCH_FILTERS } from "../deals/itchConstants";
+
+/** Trailer iframe mounts only near the viewport (lazy-load). */
+function LazyTrailer({ src, title }: { src: string; title: string }) {
+  const { t } = useLanguage();
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setMounted(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setMounted(true);
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="itch-trailer">
+      {mounted ? (
+        <iframe
+          key={src}
+          src={src}
+          title={title}
+          loading="lazy"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+      ) : (
+        <span className="itch-trailer__placeholder">{t("itch.trailerPlaceholder")}</span>
+      )}
+    </div>
+  );
+}
 import type { ItchGameDetail } from "../../types/itch";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { usePresenceActivity } from "../../context/PresenceContext";
-import { Button } from "../../components/ui";
+import { Button, Skeleton, SkeletonText } from "../../components/ui";
 import { sanitizeNewsHtml } from "../../components/news/newsContent";
 import { formatNumber } from "../../utils/localeFormat";
 import { youtubeEmbedFromUrl } from "../../utils/youtube";
@@ -43,6 +89,27 @@ export default function ItchGamePage() {
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const { downloading, downloadUpload } = useItchDownload(detail);
+  const [shotIndex, setShotIndex] = useState<number | null>(null);
+  const shotRef = useFocusTrap(shotIndex !== null, () => setShotIndex(null));
+  const { games } = useGames();
+  const { toggle: toggleWishlist, isWishlisted } = useWishlistContext();
+
+  const browseTag = useCallback(
+    (tag: string) => {
+      try {
+        const raw = localStorage.getItem(ITCH_FILTER_KEY);
+        const current = raw ? JSON.parse(raw) : {};
+        localStorage.setItem(
+          ITCH_FILTER_KEY,
+          JSON.stringify({ ...DEFAULT_ITCH_FILTERS, ...current, query: tag, category: "all" }),
+        );
+      } catch {
+        /* navigation still lands on the itch tab */
+      }
+      navigate("/deals?tab=webgames&source=itch");
+    },
+    [navigate],
+  );
 
   // Discord presence: show the itch.io game (cover, author, page link) while
   // this route is open instead of the generic "browsing" line.
@@ -123,8 +190,14 @@ export default function ItchGamePage() {
     return (
       <div className="itch-page page">
         <div className="itch-state" role="status" aria-live="polite">
-          <Loader2 size={22} className="itch-state__spinner" aria-hidden="true" />
-          <p>{t("itch.loading")}</p>
+          <Skeleton shape="rect" height="220px" />
+          <Skeleton shape="text" width="120px" />
+          <Skeleton shape="text" width="55%" height="2em" />
+          <SkeletonText lines={2} lastLineWidth="40%" />
+          <div style={{ display: "flex", gap: 8 }}>
+            <Skeleton shape="rect" width="140px" height="36px" />
+            <Skeleton shape="rect" width="120px" height="36px" />
+          </div>
         </div>
       </div>
     );
@@ -166,6 +239,14 @@ export default function ItchGamePage() {
     ? youtubeEmbedFromUrl(detail.trailerUrl) ?? detail.trailerUrl
     : null;
 
+  const wishlistSlug = `itch-${detail.slug.replace(/\//g, "-")}`;
+  const inWishlist = isWishlisted(wishlistSlug);
+  const libraryMatch = games.find(
+    (g) =>
+      g.name.trim().toLowerCase() === detail.title.trim().toLowerCase() ||
+      (g as { sourceUri?: string }).sourceUri?.includes(detail.slug),
+  );
+
   return (
     <div className="itch-page page">
       <div
@@ -205,6 +286,11 @@ export default function ItchGamePage() {
                 <span className="itch-badge itch-badge--sale">-{detail.discountPercent}%</span>
               )}
               {detail.status && <span className="itch-badge">{detail.status}</span>}
+              {libraryMatch && (
+                <span className="itch-badge itch-badge--owned">
+                  <Check size={11} aria-hidden="true" /> {t("ports.modal.inLibrary")}
+                </span>
+              )}
             </div>
 
             <h1 className="itch-hero__title">{detail.title}</h1>
@@ -276,6 +362,33 @@ export default function ItchGamePage() {
                   {t("itch.openOnItch")}
                 </Button>
               )}
+
+              <Button
+                variant={inWishlist ? "primary" : "secondary"}
+                size="lg"
+                leftIcon={
+                  inWishlist ? <Check size={16} /> : <Heart size={16} />
+                }
+                onClick={() =>
+                  toggleWishlist({
+                    id: Number(detail.id) || 0,
+                    name: detail.title,
+                    slug: wishlistSlug,
+                    summary: null,
+                    rating: detail.rating,
+                    aggregatedRating: null,
+                    coverUrl: detail.coverUrl,
+                    logoUrl: null,
+                    genres: detail.genre ? [detail.genre] : [],
+                    platforms: detail.platforms,
+                    firstReleaseDate: detail.released,
+                    totalRatingCount: detail.ratingCount ?? 0,
+                    hypes: 0,
+                  })
+                }
+              >
+                {inWishlist ? t("itch.wishlisted") : t("nav.wishlist")}
+              </Button>
             </div>
           </div>
         </div>
@@ -287,12 +400,12 @@ export default function ItchGamePage() {
             <section className="itch-section">
               <h2 className="itch-section__title">{t("itch.screenshots")}</h2>
               <div className="itch-shots">
-                {detail.screenshots.map((shot) => (
+                {detail.screenshots.map((shot, index) => (
                   <button
                     key={shot}
                     type="button"
                     className="itch-shot"
-                    onClick={() => openExternal(shot)}
+                    onClick={() => setShotIndex(index)}
                     aria-label={t("itch.openScreenshot")}
                     title={t("itch.openScreenshot")}
                   >
@@ -306,16 +419,7 @@ export default function ItchGamePage() {
           {trailerSrc && (
             <section className="itch-section">
               <h2 className="itch-section__title">{t("itch.trailer")}</h2>
-              <div className="itch-trailer">
-                <iframe
-                  key={trailerSrc}
-                  src={trailerSrc}
-                  title={detail.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                  allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              </div>
+              <LazyTrailer src={trailerSrc} title={detail.title} />
             </section>
           )}
 
@@ -383,15 +487,93 @@ export default function ItchGamePage() {
               <h2 className="itch-panel__title">{t("itch.tags")}</h2>
               <div className="itch-tags">
                 {detail.tags.map((tag) => (
-                  <span className="itch-tag" key={tag}>
+                  <button
+                    type="button"
+                    className="itch-tag itch-tag--button"
+                    key={tag}
+                    onClick={() => browseTag(tag)}
+                    title={t("itch.browseTagTitle", { tag })}
+                  >
                     {tag}
-                  </span>
+                  </button>
                 ))}
               </div>
             </section>
           )}
         </aside>
       </div>
+
+      {shotIndex !== null && detail.screenshots[shotIndex] &&
+        createPortal(
+          <div
+            className="itch-shot-lightbox-backdrop"
+            onClick={() => setShotIndex(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setShotIndex(null);
+              if (e.key === "ArrowRight")
+                setShotIndex((i) => (i === null ? i : (i + 1) % detail.screenshots.length));
+              if (e.key === "ArrowLeft")
+                setShotIndex((i) =>
+                  i === null ? i : (i - 1 + detail.screenshots.length) % detail.screenshots.length,
+                );
+            }}
+          >
+            <div
+              ref={shotRef}
+              tabIndex={-1}
+              className="itch-shot-lightbox"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("itch.screenshots")}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="itch-shot-lightbox__head">
+                <span>
+                  {shotIndex + 1} / {detail.screenshots.length}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  leftIcon={<X size={15} />}
+                  aria-label={t("common.close")}
+                  title={t("common.close")}
+                  onClick={() => setShotIndex(null)}
+                />
+              </div>
+              <img src={detail.screenshots[shotIndex]} alt="" />
+              <div className="itch-shot-lightbox__nav">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={detail.screenshots.length < 2}
+                  onClick={() =>
+                    setShotIndex((shotIndex - 1 + detail.screenshots.length) % detail.screenshots.length)
+                  }
+                >
+                  {t("mods.discover.previous")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<ExternalLink size={13} />}
+                  onClick={() => openExternal(detail.screenshots[shotIndex!])}
+                >
+                  {t("itch.openOriginal")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={detail.screenshots.length < 2}
+                  onClick={() => setShotIndex((shotIndex + 1) % detail.screenshots.length)}
+                >
+                  {t("common.next")}
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

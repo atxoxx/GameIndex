@@ -2639,3 +2639,11 @@
 .ach-virtual-journey-group > .ach-journey-group {
   gap: var(--space-md);
 }
+
+.ach-sync-failures{display:flex;flex-direction:column;gap:var(--space-xs);padding:var(--space-sm);border-radius:var(--radius-md);background:color-mix(in srgb,var(--color-danger,#c0392b) 10%,transparent);font-size:var(--text-xs)}
+.ach-sync-failures ul{margin:0;padding-left:var(--space-md)}
+.ach-sync-progress{font-size:var(--text-xs);color:var(--color-text-muted)}
+.ach-game-resync-btn{display:inline-flex;align-items:center;gap:4px;margin-top:var(--space-xs);padding:2px 8px;border:0;border-radius:var(--radius-full);background:var(--color-bg-tertiary);color:var(--color-text-secondary);font:inherit;font-size:var(--text-2xs);cursor:pointer}
+.ach-game-resync-btn:hover{color:var(--color-text-primary)}
+.ach-loading-skeleton{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--space-sm)}
+.ach-first-run-actions{display:inline-flex;gap:var(--space-xs)}

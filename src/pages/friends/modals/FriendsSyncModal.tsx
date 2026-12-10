@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useFocusTrap } from "../../../components/ui/useFocusTrap";
 import { createPortal } from "react-dom";
 import { Clock, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -94,6 +95,7 @@ export default function FriendsSyncModal({
   const [scope, setScope] = useState<Exclude<NostrShareScope, "off">>(() =>
     normalizeScope(getNostrShareScope())
   );
+  const boxRef = useFocusTrap(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -163,6 +165,8 @@ export default function FriendsSyncModal({
   return createPortal(
     <div className="friends-modal-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={boxRef}
+        tabIndex={-1}
         className="friends-modal-box friends-sync-modal"
         role="dialog"
         aria-modal="true"

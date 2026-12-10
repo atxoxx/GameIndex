@@ -16,6 +16,7 @@ import ModIssuesTab from "./ModIssuesTab";
 import ModProfilesTab from "./ModProfilesTab";
 import ModUpdatesTab from "./ModUpdatesTab";
 import { getGamePresets } from "../ModPresetsModal";
+import { useGameMods } from "../../../hooks/useGameMods";
 import WorkspaceHeader, { type WorkspaceTab } from "./WorkspaceHeader";
 import "./mods-workspace.css";
 
@@ -47,6 +48,10 @@ export default function ModWorkspace({
   const [stats, setStats] = useState<ModWorkspaceStats | null>(null);
   const [conflicts, setConflicts] = useState<ModConflict[]>([]);
   const [health, setHealth] = useState<ModHealthReport | null>(null);
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  // One shared mods_list fetch for the workspace: Manager and Updates both
+  // read this payload instead of fetching separately on every tab switch.
+  const sharedMods = useGameMods(game);
 
   const presetCount = useMemo(() => getGamePresets(game.id).length, [game.id]);
 
@@ -66,8 +71,11 @@ export default function ModWorkspace({
       ]);
       setConflicts(conflictList);
       setHealth(healthReport);
-    } catch {
-      // Diagnostics are decoration; a failure must not break the workspace.
+      setDiagnosticsError(null);
+    } catch (err) {
+      // Diagnostics failure must surface (counts would otherwise read as a
+      // fake "no issues"), but it must not break the workspace itself.
+      setDiagnosticsError(String(err));
     }
   }, [game.id]);
 
@@ -75,16 +83,18 @@ export default function ModWorkspace({
     void refreshDiagnostics();
   }, [refreshDiagnostics]);
 
+  const reloadShared = sharedMods.reload;
   const handleChanged = useCallback(() => {
     void refreshDiagnostics();
+    void reloadShared();
     onChanged?.();
-  }, [refreshDiagnostics, onChanged]);
+  }, [refreshDiagnostics, onChanged, reloadShared]);
 
   const handleOpenFolder = () => {
     if (!game.modsFolder) return;
-    invoke("open_folder", { path: game.modsFolder })
-      .then(() => showToast(t("mods.openFolder"), "info"))
-      .catch((e) => showToast(String(e), "error"));
+    invoke("open_folder", { path: game.modsFolder }).catch((e) =>
+      showToast(String(e), "error")
+    );
   };
 
   const healthIssues =
@@ -110,6 +120,15 @@ export default function ModWorkspace({
         }
       />
 
+      {diagnosticsError && (
+        <div className="mods-diagnostics-warning" role="alert">
+          <span>{t("mods.diagnosticsWarning", { error: diagnosticsError })}</span>
+          <button type="button" onClick={() => void refreshDiagnostics()}>
+            {t("mods.discover.retry")}
+          </button>
+        </div>
+      )}
+
       <div className="mods-workspace__body" key={tab}>
         {tab === "installed" && (
           <ModManager
@@ -119,6 +138,7 @@ export default function ModWorkspace({
             onModsSized={onModsSized}
             onStats={setStats}
             hideMo2Switcher={variant === "page"}
+            sharedMods={sharedMods}
           />
         )}
 
@@ -131,6 +151,11 @@ export default function ModWorkspace({
             game={game}
             onChanged={handleChanged}
             onStats={setStats}
+            sharedMods={{
+              mods: sharedMods.payload?.mods ?? [],
+              loading: sharedMods.loading,
+              reload: reloadShared,
+            }}
           />
         )}
 
@@ -140,6 +165,7 @@ export default function ModWorkspace({
             conflicts={conflicts}
             health={health}
             onRefresh={handleChanged}
+            sharedMods={sharedMods.payload?.mods ?? null}
           />
         )}
 

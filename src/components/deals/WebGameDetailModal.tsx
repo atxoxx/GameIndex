@@ -442,7 +442,7 @@ export default function WebGameDetailModal({
               </span>
             )}
             {stale && readyDetail && (
-              <span className="webgame-modal__also">Showing cached info</span>
+              <span className="webgame-modal__also">{t("webgames.showingCachedInfo")}</span>
             )}
             {technology && (
               <span className="webgame-modal__also">{technology}</span>
@@ -578,8 +578,8 @@ export default function WebGameDetailModal({
               size="md"
               iconOnly
               active={linkCopied}
-              aria-label={linkCopied ? t("common.copied") : "Copy link"}
-              title={linkCopied ? t("common.copied") : "Copy link"}
+              aria-label={linkCopied ? t("common.copied") : t("webgames.copyLink")}
+              title={linkCopied ? t("common.copied") : t("webgames.copyLink")}
               onClick={() => void copyGameLink()}
               leftIcon={
                 linkCopied ? <Check size={16} /> : <Link2 size={16} />
@@ -592,8 +592,8 @@ export default function WebGameDetailModal({
               iconOnly
               active={isHidden}
               aria-pressed={isHidden}
-              aria-label={isHidden ? "Unhide this game" : "Hide this game"}
-              title={isHidden ? "Unhide this game" : "Hide this game"}
+              aria-label={t(isHidden ? "webgames.unhideThisGame" : "webgames.hideThisGame")}
+              title={t(isHidden ? "webgames.unhideThisGame" : "webgames.hideThisGame")}
               onClick={hideOrUnhide}
               leftIcon={<EyeOff size={16} />}
             />
@@ -616,7 +616,7 @@ export default function WebGameDetailModal({
             {playMode === "none"
               ? t("webgames.notPlayable")
               : isExternal
-                ? "Open page"
+                ? t("webgames.openPageShort")
                 : t("webgames.play")}
           </Button>
         }

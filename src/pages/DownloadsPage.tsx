@@ -35,7 +35,8 @@ import DownloadsTabs, { type DownloadsTabKey } from "../components/downloads/Dow
 import DownloadsHistoryTab from "../components/downloads/DownloadsHistoryTab";
 import StoreInstallsSection from "../components/downloads/StoreInstallsSection";
 import PageWidget from "../components/PageWidget";
-import { Button, ConfirmModal, PageHeader } from "../components/ui";
+import { Button, ConfirmModal, PageHeader, Skeleton } from "../components/ui";
+import { createPortal } from "react-dom";
 import { DocsHelpButton } from "../components/docs/DocsHelp";
 import { useLanguage } from "../context/LanguageContext";
 import { useVirtualCollection } from "../hooks/useVirtualCollection";
@@ -373,48 +374,107 @@ export default function DownloadsPage() {
     }
   };
 
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
+
+  /** Run a batch op with limited parallelism; report honest counts. */
+  const runBatch = async (
+    label: string,
+    op: (id: string) => Promise<void>
+  ): Promise<{ succeeded: number; failed: { id: string; error: string }[] }> => {
+    const ids = [...selectedIds];
+    const failed: { id: string; error: string }[] = [];
+    let succeeded = 0;
+    let done = 0;
+    setBatchProgress(t("downloads.batchProgressStart", { label, total: ids.length }));
+    for (let i = 0; i < ids.length; i += 4) {
+      const chunk = ids.slice(i, i + 4);
+      const results = await Promise.allSettled(chunk.map((id) => op(id)));
+      results.forEach((result, j) => {
+        if (result.status === "fulfilled") succeeded += 1;
+        else failed.push({ id: chunk[j], error: String(result.reason) });
+        done += 1;
+      });
+      setBatchProgress(t("downloads.batchProgress", { label, done, total: ids.length, succeeded }));
+    }
+    setBatchProgress(null);
+    return { succeeded, failed };
+  };
+
+  const reportBatch = (
+    label: string,
+    result: { succeeded: number; failed: { id: string; error: string }[] }
+  ) => {
+    if (result.failed.length === 0) {
+      showToast(t("downloads.batchResult", { label, succeeded: result.succeeded }), "success");
+      return;
+    }
+    const names = result.failed
+      .slice(0, 3)
+      .map((f) => {
+        const d = downloadsRef.current.find((x) => x.id === f.id);
+        return `${d?.name ?? f.id}: ${f.error}`;
+      })
+      .join("; ");
+    showToast(
+      t("downloads.batchResultFailed", { label, succeeded: result.succeeded, failed: result.failed.length, names }),
+      "error"
+    );
+  };
+
   // Batch actions on selected IDs
   const handleBatchPause = async () => {
-    for (const id of selectedIds) {
-      try {
-        await pauseDownload(id);
-      } catch {}
-    }
+    const result = await runBatch(t("downloads.batchPause"), pauseDownload);
+    reportBatch(t("downloads.batchPaused"), result);
   };
 
   const handleBatchResume = async () => {
-    for (const id of selectedIds) {
-      try {
-        await resumeDownload(id);
-      } catch {}
-    }
+    const result = await runBatch(t("downloads.batchResume"), resumeDownload);
+    reportBatch(t("downloads.batchResumed"), result);
   };
 
   const handleBatchRemove = async () => {
-    for (const id of selectedIds) {
-      try {
-        await removeDownload(id, false);
-      } catch {}
+    const result = await runBatch(t("common.remove"), (id) => removeDownload(id, false));
+    reportBatch(t("downloads.batchRemoved"), result);
+    if (result.failed.length === 0) setSelectedIds(new Set());
+    else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        result.failed.forEach((f) => next.delete(f.id));
+        return next;
+      });
     }
-    setSelectedIds(new Set());
-    showToast(t("downloads.removed"), "info");
   };
 
   const handleBatchConfirmDelete = async () => {
     setBatchBusy(true);
     try {
-      for (const id of selectedIds) {
-        try {
-          await removeDownload(id, true);
-        } catch {}
+      const result = await runBatch(t("common.delete"), (id) => removeDownload(id, true));
+      reportBatch(t("downloads.batchDeleted"), result);
+      if (result.failed.length === 0) {
+        setSelectedIds(new Set());
+        setBatchDeleteOpen(false);
+      } else {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          result.failed.forEach((f) => next.delete(f.id));
+          return next;
+        });
       }
-      setSelectedIds(new Set());
-      setBatchDeleteOpen(false);
-      showToast(t("downloads.deletedFromDisk", { name: t("downloads.countLabel", { count: selectedIds.size }) }), "info");
     } finally {
       setBatchBusy(false);
     }
   };
+
+  const clearFilters = useCallback(() => {
+    setQuery("");
+    setStatusFilter("all");
+  }, []);
+
+  const expandAll = useCallback(() => {
+    setExpandedIds(new Set(filteredDownloads.map((d) => d.id)));
+  }, [filteredDownloads]);
+
+  const collapseAll = useCallback(() => setExpandedIds(new Set()), []);
 
   // Calculate sum of bytes for selected items
   const selectedBytes = useMemo(() => {
@@ -551,6 +611,15 @@ export default function DownloadsPage() {
             )}
           </h3>
 
+          <div className="dl-expand-controls">
+            <Button variant="ghost" size="sm" onClick={expandAll} disabled={filteredDownloads.length === 0}>
+              {t("common.expandAll")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={collapseAll} disabled={expandedIds.size === 0}>
+              {t("common.collapseAll")}
+            </Button>
+          </div>
+
           <DownloadsToolbar
             selectedCount={selectedIds.size}
             totalVisibleCount={filteredDownloads.length}
@@ -563,11 +632,18 @@ export default function DownloadsPage() {
           />
         </div>
 
+        {batchProgress && (
+          <p className="dl-batch-progress" role="status" aria-live="polite">
+            {batchProgress}
+          </p>
+        )}
+
         {/* Empty States & Content Presentation */}
         {loading && downloads.length === 0 ? (
-          <div className="dl-list-empty" role="status">
-            <div className="spinner-small" />
-            <span>{t("downloads.loading")}</span>
+          <div className="dl-list-skeleton" role="status" aria-label={t("downloads.loading")}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} shape="rect" height="64px" />
+            ))}
           </div>
         ) : filteredDownloads.length === 0 && downloads.length > 0 ? (
           <div className="dl-list-no-match" role="status">
@@ -583,6 +659,9 @@ export default function DownloadsPage() {
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
             <p>{t("downloads.noActiveMatch")}</p>
+            <Button variant="secondary" size="sm" onClick={clearFilters}>
+              {t("downloads.clearSearchResetFilters")}
+            </Button>
           </div>
         ) : downloads.length === 0 ? (
           <div className="dl-list-empty">
@@ -804,6 +883,76 @@ export default function DownloadsPage() {
           onClose={() => setDetailDownloadId(null)}
         />
       )}
+
+      {detailDownload && detailDownload.kind !== "torrent" &&
+        createPortal(
+          <div className="dl-generic-detail-backdrop" onClick={() => setDetailDownloadId(null)}>
+            <div
+              className="dl-generic-detail"
+              role="dialog"
+              aria-modal="true"
+              aria-label={detailDownload.name}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="dl-generic-detail__head">
+                <h3>{detailDownload.name}</h3>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  aria-label={t("common.close")}
+                  title={t("common.close")}
+                  onClick={() => setDetailDownloadId(null)}
+                >
+                  ×
+                </Button>
+              </div>
+              <dl className="dl-generic-detail__grid">
+                <div>
+                  <dt>{t("downloads.detailKind")}</dt>
+                  <dd>{detailDownload.kind}</dd>
+                </div>
+                <div>
+                  <dt>{t("downloads.detailStatus")}</dt>
+                  <dd>{detailDownload.status.kind}</dd>
+                </div>
+                <div>
+                  <dt>{t("downloads.detailSource")}</dt>
+                  <dd>{detailDownload.sourceName || "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("downloads.detailDownloaded")}</dt>
+                  <dd>
+                    {formatBytesShort(detailDownload.downloaded, unit)}
+                    {detailDownload.totalSize
+                      ? ` / ${formatBytesShort(detailDownload.totalSize, unit)}`
+                      : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("downloads.detailSavePath")}</dt>
+                  <dd title={detailDownload.savePath}>{detailDownload.savePath}</dd>
+                </div>
+                <div>
+                  <dt>{t("downloads.detailSpeed")}</dt>
+                  <dd>{formatBytesShort(detailDownload.downloadSpeed, unit)}/s</dd>
+                </div>
+                {detailDownload.files && detailDownload.files.length > 0 && (
+                  <div>
+                    <dt>{t("downloads.detailFiles")}</dt>
+                    <dd>{detailDownload.files.length}</dd>
+                  </div>
+                )}
+              </dl>
+              <div className="dl-generic-detail__foot">
+                <Button variant="secondary" size="sm" onClick={() => setDetailDownloadId(null)}>
+                  {t("common.close")}
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Download Statistics & Diagnostics Modal */}
       {statsModalOpen && (

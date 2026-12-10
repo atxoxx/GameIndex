@@ -337,6 +337,14 @@ export default function FriendsPage() {
 
   return (
     <div className="friends-page page">
+      {controller.initError && (
+        <div className="friends-init-error" role="alert">
+          <span>{t("friendsPage.loadError", { error: controller.initError })}</span>
+          <button type="button" onClick={() => void controller.retryInit()}>
+            {t("friendsPage.retry")}
+          </button>
+        </div>
+      )}
       <PageWidget page="friends" widget="friendsHeader">
         <div className="ui-item-friendsHeader">
           <FriendsCockpit
@@ -480,6 +488,7 @@ export default function FriendsPage() {
               profile={controller.profile}
               onNavigateTab={go}
               onSelectCompareFriend={handleCompareById}
+              onRefresh={controller.refreshFriendsData}
             />
           )}
 
@@ -633,6 +642,7 @@ export default function FriendsPage() {
                   selfStats={controller.selfStats}
                   selfSharedGames={controller.selfSharedGames}
                   onSelectFriend={handleCompareFromCard}
+                  onRefresh={controller.refreshFriendsData}
                 />
               )}
               {statsSegment === "race" && (
@@ -641,6 +651,7 @@ export default function FriendsPage() {
                   profile={controller.profile}
                   selfSharedGames={controller.selfSharedGames}
                   libraryGames={games}
+                  onLaunchGame={launchLibraryGame}
                 />
               )}
             </div>

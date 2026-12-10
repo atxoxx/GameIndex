@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Camera, Star, Trash2 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { fileName, isVideoPath } from "./mediaUtils";
@@ -37,9 +38,29 @@ export function MediaThumb({
     thumbnail: true,
   });
   const isVideo = isVideoPath(media.path);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  useEffect(() => {
+    if (!isVideo) return undefined;
+    const node = thumbRef.current;
+    if (!node) return undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNearViewport(true);
+      },
+      { rootMargin: "400px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isVideo]);
 
   return (
     <div
+      ref={thumbRef}
       className="gallery-thumb"
       role="button"
       tabIndex={0}
@@ -55,10 +76,13 @@ export function MediaThumb({
       {!failed ? (
         isVideo ? (
           <video
-            src={src ?? undefined}
+            src={nearViewport ? (src ?? undefined) : undefined}
             muted
-            preload="metadata"
+            preload={nearViewport ? "metadata" : "none"}
             onError={handleError}
+            onMouseEnter={(event) => {
+              event.currentTarget.load();
+            }}
             onLoadedMetadata={(event) => {
               // Nudge off the first frame so the tile isn't black.
               if (event.currentTarget.currentTime === 0) {

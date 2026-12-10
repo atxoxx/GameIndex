@@ -12,6 +12,7 @@ import type {
   SpeedrunUser,
 } from "../../../types/speedrun";
 import { useLanguage } from "../../../context/LanguageContext";
+import { useToast } from "../../../context/ToastContext";
 import { Button } from "../../ui";
 import { IconBookOpen, IconInfo, IconTrophy } from "../icons";
 import { History, ListOrdered, Play, Search, User } from "lucide-react";
@@ -62,13 +63,17 @@ export interface SpeedrunDetailsContentProps {
   onLoadMore: () => void;
 }
 
-function openExternal(url: string): void {
-  void openUrl(url).catch(() => {
-    /* The opener plugin rejects when the OS has no handler; nothing to do. */
+function openExternal(
+  url: string,
+  showToast?: (message: string, tone: "error") => void,
+): void {
+  void openUrl(url).catch((err) => {
+    showToast?.(String(err), "error");
   });
 }
 
 function PlayerLink({ player }: { player: SpeedrunRunPlayer }) {
+  const { showToast } = useToast();
   const url = player.weblink ?? player.user?.weblink ?? null;
   const label = player.name || player.user?.name || "";
   if (!url || !label) return <span className="speedrun-player">{label || "—"}</span>;
@@ -78,7 +83,7 @@ function PlayerLink({ player }: { player: SpeedrunRunPlayer }) {
       href={url}
       onClick={(event) => {
         event.preventDefault();
-        openExternal(url);
+        openExternal(url, showToast);
       }}
     >
       {label}
@@ -375,6 +380,7 @@ function RulesTab({
   selectedLevel: SpeedrunLevel | null;
 }) {
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const ruleset = bundle?.game.ruleset ?? null;
 
   return (
@@ -399,7 +405,7 @@ function RulesTab({
           <button
             type="button"
             className="speedrun-external-link"
-            onClick={() => openExternal(selectedCategory.weblink as string)}
+            onClick={() => openExternal(selectedCategory.weblink as string, showToast)}
           >
             {t("speedrun.openCategory")}
           </button>
@@ -524,6 +530,7 @@ function PlayerCard({
   role?: string | null;
 }) {
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const links = socialLinks(user);
   const href = weblink ?? user?.weblink ?? null;
   return (
@@ -535,7 +542,7 @@ function PlayerCard({
             href={href}
             onClick={(event) => {
               event.preventDefault();
-              openExternal(href);
+              openExternal(href, showToast);
             }}
           >
             {name}
@@ -553,7 +560,7 @@ function PlayerCard({
               href={link.href}
               onClick={(event) => {
                 event.preventDefault();
-                openExternal(link.href);
+                openExternal(link.href, showToast);
               }}
             >
               {link.label}

@@ -104,7 +104,14 @@ export default function ModList({
     scrollOwner: "self",
     resetKey,
   });
-  const renderedMods = virtual.active ? virtual.visibleItems : sortedMods;
+  // Drag reorder needs every row mounted to drop anywhere, which cannot be
+  // windowed safely; bound it instead: cap mounted rows at 200 with Load more.
+  const [dragCap, setDragCap] = useState(200);
+  const renderedMods = virtual.active
+    ? virtual.visibleItems
+    : dragEnabled
+      ? sortedMods.slice(0, dragCap)
+      : sortedMods;
 
   const handleDrop = (targetId: string) => {
     const sourceId = dragId.current;
@@ -255,6 +262,14 @@ export default function ModList({
           />
         )}
       </div>
+      {dragEnabled && sortedMods.length > dragCap && (
+        <div className="mods-list-loadmore">
+          <span>{t("mods.showingOfMods", { shown: dragCap, total: sortedMods.length })}</span>
+          <Button variant="secondary" size="sm" onClick={() => setDragCap((n) => n + 200)}>
+            {t("mods.discover.loadMore")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

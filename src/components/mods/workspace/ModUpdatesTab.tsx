@@ -29,7 +29,12 @@ interface UpdatesTabProps {
   game: Game;
   onChanged: () => void;
   onStats?: (stats: ModWorkspaceStats) => void;
+  /** Shared workspace mods_list payload (Manager + Updates share one fetch). */
+  sharedMods?: { mods: GameMod[]; loading: boolean; reload: () => Promise<unknown> } | null;
 }
+
+type UpdateStatusFilter = "pending" | "all" | "updatable" | "manual";
+type UpdateSort = "name" | "source" | "version";
 
 function statsFrom(mods: GameMod[]): ModWorkspaceStats {
   return {
@@ -40,11 +45,16 @@ function statsFrom(mods: GameMod[]): ModWorkspaceStats {
   };
 }
 
-export default function ModUpdatesTab({ game, onChanged, onStats }: UpdatesTabProps) {
+export default function ModUpdatesTab({ game, onChanged, onStats, sharedMods }: UpdatesTabProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const [mods, setMods] = useState<GameMod[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [ownMods, setOwnMods] = useState<GameMod[]>([]);
+  const [ownLoading, setOwnLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<UpdateStatusFilter>("pending");
+  const [sort, setSort] = useState<UpdateSort>("name");
+  const mods = sharedMods ? sharedMods.mods : ownMods;
+  const loading = sharedMods ? sharedMods.loading : ownLoading;
   const [checking, setChecking] = useState(false);
   const [checkProgress, setCheckProgress] = useState<ModUpdateProgress | null>(null);
   const [running, setRunning] = useState(false);
@@ -61,18 +71,23 @@ export default function ModUpdatesTab({ game, onChanged, onStats }: UpdatesTabPr
   }, []);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (sharedMods) {
+      await sharedMods.reload();
+      return;
+    }
+    setOwnLoading(true);
     try {
       const payload = await invoke<GameModsPayload>("mods_list", { gameId: game.id });
       if (!mounted.current) return;
-      setMods(payload.mods);
+      setOwnMods(payload.mods);
       onStats?.(statsFrom(payload.mods));
     } catch (err) {
       showToast(String(err), "error");
     } finally {
-      if (mounted.current) setLoading(false);
+      if (mounted.current) setOwnLoading(false);
     }
-  }, [game.id, onStats, showToast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.id, onStats, showToast, sharedMods?.reload]);
 
   useEffect(() => {
     void load();
@@ -93,11 +108,31 @@ export default function ModUpdatesTab({ game, onChanged, onStats }: UpdatesTabPr
     };
   }, [game.id]);
 
-  const updates = useMemo(() => mods.filter((m) => m.updateAvailable), [mods]);
+  const allUpdates = useMemo(() => mods.filter((m) => m.updateAvailable), [mods]);
   const updatable = useMemo(
-    () => updates.filter((m) => Boolean(m.source && m.sourceModId)),
-    [updates]
+    () => allUpdates.filter((m) => Boolean(m.source && m.sourceModId)),
+    [allUpdates]
   );
+  const updates = useMemo(() => {
+    let list = statusFilter === "all" ? mods : allUpdates;
+    if (statusFilter === "updatable") list = list.filter((m) => m.source && m.sourceModId);
+    if (statusFilter === "manual") list = list.filter((m) => !m.source || !m.sourceModId);
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          (m.source ?? "").toLowerCase().includes(q) ||
+          (m.version ?? "").toLowerCase().includes(q) ||
+          (m.latestVersion ?? "").toLowerCase().includes(q)
+      );
+    }
+    return [...list].sort((a, b) => {
+      if (sort === "source") return (a.source ?? "").localeCompare(b.source ?? "") || a.name.localeCompare(b.name);
+      if (sort === "version") return (b.latestVersion ?? "").localeCompare(a.latestVersion ?? "") || a.name.localeCompare(b.name);
+      return a.name.localeCompare(b.name);
+    });
+  }, [mods, allUpdates, statusFilter, search, sort]);
 
   const check = useCallback(async () => {
     setChecking(true);
@@ -107,7 +142,11 @@ export default function ModUpdatesTab({ game, onChanged, onStats }: UpdatesTabPr
         gameId: game.id,
       });
       if (!mounted.current) return;
-      setMods(payload.mods);
+      if (sharedMods) {
+        await sharedMods.reload();
+      } else {
+        setOwnMods(payload.mods);
+      }
       onStats?.(statsFrom(payload.mods));
       const found = payload.mods.filter((m) => m.updateAvailable).length;
       showToast(
@@ -242,6 +281,31 @@ export default function ModUpdatesTab({ game, onChanged, onStats }: UpdatesTabPr
         </div>
       )}
 
+      <div className="mods-updates-tools">
+        <input
+          className="mods-updates-search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t("mods.updates.searchPlaceholder")}
+          aria-label={t("mods.updates.searchAria")}
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as UpdateStatusFilter)}
+          aria-label={t("mods.updates.filterByStatus")}
+        >
+          <option value="pending">{t("mods.updateAvailable")}</option>
+          <option value="all">{t("mods.updates.filterAllMods")}</option>
+          <option value="updatable">{t("mods.updates.oneClickUpdatable")}</option>
+          <option value="manual">{t("mods.updates.needsManualUpdate")}</option>
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value as UpdateSort)} aria-label={t("mods.updates.sortAria")}>
+          <option value="name">{t("mods.updates.sortName")}</option>
+          <option value="source">{t("mods.updates.sortSource")}</option>
+          <option value="version">{t("mods.updates.sortLatestVersion")}</option>
+        </select>
+      </div>
+
       <Panel
         tone="plain"
         heading={t("mods.updates.pending")}
@@ -256,13 +320,17 @@ export default function ModUpdatesTab({ game, onChanged, onStats }: UpdatesTabPr
             <p>{t("mods.updates.noMods")}</p>
           </div>
         ) : updates.length === 0 ? (
-          <div className="mods-updates-clean">
-            <CheckCircle2 size={24} />
-            <div>
-              <strong>{t("mods.updates.cleanTitle")}</strong>
-              <p>{t("mods.updates.cleanDesc")}</p>
+          search.trim() || statusFilter !== "pending" ? (
+            <p className="mods-hint">{t("mods.updates.noMatch")}</p>
+          ) : (
+            <div className="mods-updates-clean">
+              <CheckCircle2 size={24} />
+              <div>
+                <strong>{t("mods.updates.cleanTitle")}</strong>
+                <p>{t("mods.updates.cleanDesc")}</p>
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <ul className="mods-updates-list">
             {updates.map((mod) => (

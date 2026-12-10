@@ -101,6 +101,7 @@ export function useFriendsPageController() {
   const [suggestions, setSuggestions] = useState<GameSuggestion[]>(() => loadSuggestions());
   const [circles, setCircles] = useState<FriendCircle[]>(() => loadCircles());
   const [dms, setDms] = useState<DmThread[]>(() => loadDms());
+  const [initError, setInitError] = useState<string | null>(null);
 
   const [unseenCounts, setUnseenCounts] = useState<UnseenCounts>(() => ({
     sessions: getUnseenTabItems("sessions"),
@@ -397,8 +398,10 @@ export function useFriendsPageController() {
           suggestions: nextSuggestions,
           dms: nextDms,
         });
+        setInitError(null);
       } catch (err) {
         console.error("Failed to initialize the friends page:", err);
+        if (!cancelled) setInitError(String(err));
       }
     })();
     return () => {
@@ -1198,7 +1201,25 @@ export function useFriendsPageController() {
     return () => clearInterval(iv);
   }, [sessions, friendsNotifications, profile.name, t, language]);
 
+  const retryInit = async () => {
+    try {
+      const hasLocalData =
+        loadFriends().length > 0 || loadSessions().length > 0 || loadDms().length > 0;
+      if (!hasLocalData) await loadFriendsDbToLocalStorage();
+      await initNostrKeys();
+      reloadFromStorage();
+      setCircles(loadCircles());
+      setProfile(loadUserProfile());
+      setInitError(null);
+    } catch (err) {
+      setInitError(String(err));
+    }
+  };
+
   return {
+    initError,
+    retryInit,
+    refreshFriendsData: () => reloadFromStorage(),
     // data
     profile,
     setProfile,

@@ -55,6 +55,7 @@ export default function DownloadsHistoryTab() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<HistoryFilter>("all");
+  const [sort, setSort] = useState<"newest" | "oldest" | "name" | "size">("newest");
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
 
@@ -91,11 +92,13 @@ export default function DownloadsHistoryTab() {
           row.savePath.toLowerCase().includes(q)
         );
       })
-      .sort(
-        (a, b) =>
-          (b.completedAt ?? b.addedAt) - (a.completedAt ?? a.addedAt),
-      );
-  }, [history, deferredQuery, filter]);
+      .sort((a, b) => {
+        if (sort === "oldest") return (a.completedAt ?? a.addedAt) - (b.completedAt ?? b.addedAt);
+        if (sort === "name") return a.name.localeCompare(b.name);
+        if (sort === "size") return (b.totalSize ?? b.downloaded) - (a.totalSize ?? a.downloaded);
+        return (b.completedAt ?? b.addedAt) - (a.completedAt ?? a.addedAt);
+      });
+  }, [history, deferredQuery, filter, sort]);
 
   const groups = useMemo(() => {
     const today = new Date();
@@ -232,6 +235,18 @@ export default function DownloadsHistoryTab() {
             </button>
           ))}
         </div>
+
+        <select
+          className="dsh-sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as typeof sort)}
+          aria-label={t("downloads.historySortAria")}
+        >
+          <option value="newest">{t("downloads.historySortNewest")}</option>
+          <option value="oldest">{t("downloads.historySortOldest")}</option>
+          <option value="name">{t("downloads.historySortName")}</option>
+          <option value="size">{t("downloads.historySortSize")}</option>
+        </select>
 
         <span className="dsh-count">
           {t("downloads.countLabel", { count: filtered.length })}

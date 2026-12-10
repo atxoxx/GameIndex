@@ -17,6 +17,7 @@ import {
   libraryCoverMap,
 } from "../friendsUtils";
 import { Button, Select } from "../../../components/ui";
+import { useIncrementalList } from "../../../components/overlay/useIncrementalList";
 
 interface FriendsRecsTabProps {
   recommendations: GameRecommendation[];
@@ -132,6 +133,8 @@ export default function FriendsRecsTab({
     list.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
     return list;
   }, [activeRecs, searchQuery, filterMode, topGameFilter, profile.name]);
+
+  const recsList = useIncrementalList(filteredRecs, 40);
 
   const localCovers = useMemo(() => libraryCoverMap(libraryGames), [libraryGames]);
 
@@ -391,21 +394,28 @@ export default function FriendsRecsTab({
           > {t("friends.recommendGame")} </Button>
         </div>
       ) : (
-        <div className="recs-feed-grid">
-          {filteredRecs.map((rec) => (
-            <RecommendationCard
-              key={rec.id}
-              rec={rec}
-              currentUserName={profile.name}
-              gameCover={getCover(rec)}
-              onReact={onReact}
-              onToggleWantToPlay={onToggleWantToPlay}
-              onAddComment={onAddComment}
-              onDelete={onDeleteRec}
-              onOpenGame={onOpenGame}
-            />
-          ))}
-        </div>
+        <>
+          <div className="recs-feed-grid">
+            {recsList.visible.map((rec) => (
+              <RecommendationCard
+                key={rec.id}
+                rec={rec}
+                currentUserName={profile.name}
+                gameCover={getCover(rec)}
+                onReact={onReact}
+                onToggleWantToPlay={onToggleWantToPlay}
+                onAddComment={onAddComment}
+                onDelete={onDeleteRec}
+                onOpenGame={onOpenGame}
+              />
+            ))}
+          </div>
+          {recsList.hasMore && (
+            <button type="button" className="friends-load-more" onClick={recsList.showMore}>
+              {t("friendsPage.loadMore")}
+            </button>
+          )}
+        </>
       )}
 
       {/* Recommend Game Modal */}

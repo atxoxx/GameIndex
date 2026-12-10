@@ -29,14 +29,18 @@ export interface SpeedrunCardProps {
   game: Game;
 }
 
-function openExternal(url: string | null | undefined): void {
+function openExternal(
+  url: string | null | undefined,
+  showToast?: (message: string, tone: "error") => void,
+): void {
   if (!url) return;
-  void openUrl(url).catch(() => {
-    /* No OS handler; the button simply does nothing. */
+  void openUrl(url).catch((err) => {
+    showToast?.(String(err), "error");
   });
 }
 
 function RunPlayers({ run }: { run: SpeedrunRun }) {
+  const { showToast } = useToast();
   if (run.players.length === 0) return <span className="speedrun-muted">—</span>;
   return (
     <span className="speedrun-player-list">
@@ -52,7 +56,7 @@ function RunPlayers({ run }: { run: SpeedrunRun }) {
                 className="speedrun-player"
                 onClick={(event) => {
                   event.preventDefault();
-                  openExternal(url);
+                  openExternal(url, showToast);
                 }}
               >
                 {name}
@@ -84,7 +88,11 @@ export default function SpeedrunCard({ game }: SpeedrunCardProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { updateGame } = useGameCardActions();
-  const { username } = useSpeedrunUsername();
+  const { username, setUsername } = useSpeedrunUsername();
+  const [usernameDraft, setUsernameDraft] = useState(username);
+  useEffect(() => {
+    setUsernameDraft(username);
+  }, [username]);
 
   const [summary, setSummary] = useState<SpeedrunSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -328,13 +336,32 @@ export default function SpeedrunCard({ game }: SpeedrunCardProps) {
                 <span className="speedrun-muted">{t("speedrun.noPb")}</span>
               )
             ) : (
-              <button
-                type="button"
-                className="speedrun-card__link-btn"
-                onClick={() => openDetails(false)}
+              <form
+                className="speedrun-card__username-prompt"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const next = usernameDraft.trim();
+                  if (next) setUsername(next);
+                }}
               >
-                {t("speedrun.usernameMissing")}
-              </button>
+                <span className="speedrun-muted">{t("speedrun.usernameMissing")}</span>
+                <input
+                  value={usernameDraft}
+                  onChange={(e) => setUsernameDraft(e.target.value)}
+                  placeholder={t("speedrun.usernamePlaceholder")}
+                  aria-label={t("speedrun.username")}
+                />
+                <Button type="submit" size="sm" variant="secondary" disabled={!usernameDraft.trim()}>
+                  {t("common.save")}
+                </Button>
+                <button
+                  type="button"
+                  className="speedrun-card__link-btn"
+                  onClick={() => openDetails(false)}
+                >
+                  {t("common.details")}
+                </button>
+              </form>
             )}
           </div>
 
@@ -380,12 +407,27 @@ export default function SpeedrunCard({ game }: SpeedrunCardProps) {
           <div className="speedrun-card__footer">
             <span className="speedrun-attribution">
               {t("speedrun.sourceNote")}
+              {summary?.fetchedAt ? (
+                <span className="speedrun-card__fetched">
+                  {" · "}
+                  {t("speedrun.fetchedAt", {
+                    time: new Date(
+                      summary.fetchedAt < 1e12 ? summary.fetchedAt * 1000 : summary.fetchedAt,
+                    ).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  })}
+                  {Date.now() -
+                    (summary.fetchedAt < 1e12 ? summary.fetchedAt * 1000 : summary.fetchedAt) >
+                  24 * 60 * 60_000
+                    ? ` · ${t("speedrun.mayBeStale")}`
+                    : ""}
+                </span>
+              ) : null}
             </span>
             {weblink && (
               <button
                 type="button"
                 className="speedrun-external-link"
-                onClick={() => openExternal(weblink)}
+                onClick={() => openExternal(weblink, showToast)}
               >
                 <ExternalLink size={12} />
                 {gameName}

@@ -6334,31 +6334,45 @@ textarea.profile-input {
   box-shadow: var(--elevation-2);
 }
 
-/* Common Empty State */
+/* Common Empty State — intentionally the same treatment as .friends-empty
+   above (one shared empty-state style across tabs). */
 .friends-empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-3xl) var(--space-xl);
+  padding: var(--space-2xl) var(--space-md);
   text-align: center;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  gap: var(--space-sm);
+  gap: var(--space-xs);
 }
 
 .friends-empty-icon {
   width: 48px;
   height: 48px;
-  border-radius: 50%;
+  border-radius: var(--radius-lg);
   background: var(--color-bg-tertiary);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--color-accent);
-  margin-bottom: var(--space-2xs);
+  color: var(--color-text-tertiary);
+  margin-bottom: 0;
 }
+
+.friends-init-error{display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-xs) var(--space-sm);border-radius:var(--radius-md);background:color-mix(in srgb,var(--color-danger,#c0392b) 12%,transparent);font-size:var(--text-xs)}
+.friends-tab-tools{display:flex;align-items:center;gap:var(--space-xs);margin-bottom:var(--space-sm)}
+.friends-tab-search{display:inline-flex;align-items:center;gap:var(--space-2xs);flex:1;min-width:160px;color:var(--color-text-muted)}
+.friends-tab-search input{flex:1;min-width:0}
+.friends-tab-refresh{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:0;border-radius:var(--radius-md);background:var(--color-bg-tertiary);color:var(--color-text-secondary);cursor:pointer}
+.friends-load-more{display:inline-flex;margin:var(--space-sm) 0;padding:var(--space-2xs) var(--space-md);border:0;border-radius:var(--radius-full);background:var(--color-bg-tertiary);color:var(--color-text-primary);font:inherit;font-size:var(--text-xs);cursor:pointer}
+.dm-message-bubble-row.is-search-highlight .dm-message-bubble{outline:2px solid var(--color-accent);outline-offset:2px}
+.dm-msg-search{max-width:220px}
+.dm-msg-search-status{font-size:var(--text-2xs);color:var(--color-text-muted)}
+.race-game-combobox{min-width:200px}
+.race-combobox-empty{font-size:var(--text-2xs);color:var(--color-text-muted)}
+.race-actions{display:inline-flex;gap:var(--space-2xs);margin-top:var(--space-2xs);flex-wrap:wrap}
+.sug-card{position:relative}
+.sug-select{position:absolute;top:var(--space-xs);right:var(--space-xs);z-index:1}
+.sug-card.is-selected{outline:2px solid var(--color-accent)}
 
 .friends-empty-title {
   font-size: var(--text-md);

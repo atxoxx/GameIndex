@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { RefreshCw, Search } from "lucide-react";
+import { useIncrementalList } from "../../../components/overlay/useIncrementalList";
 import { useLanguage } from "../../../context/LanguageContext";
 import { usePersistedState } from "../../../hooks/usePersistedState";
 import type { Friend, UserProfile, SharedGameStat } from "../friendsTypes";
@@ -25,6 +27,7 @@ interface FriendsLeaderboardTabProps {
   };
   selfSharedGames: SharedGameStat[];
   onSelectFriend?: (friend: Friend) => void;
+  onRefresh?: () => void;
 }
 
 type LeaderboardMetric = "achievements" | "playtime" | "library" | "completion";
@@ -49,8 +52,10 @@ export default function FriendsLeaderboardTab({
   selfStats,
   selfSharedGames,
   onSelectFriend,
+  onRefresh,
 }: FriendsLeaderboardTabProps) {
   const { t } = useLanguage();
+  const [search, setSearch] = useState("");
   const [metric, setMetric] = usePersistedState<LeaderboardMetric>(
     "gamelib.friends.leaderboard.metric_v1",
     "achievements",
@@ -131,6 +136,13 @@ export default function FriendsLeaderboardTab({
     return list;
   }, [friends, profile, selfStats, selfCompletionRate, metric, t]);
 
+  const searchedEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rankedEntries;
+    return rankedEntries.filter((e) => e.name.toLowerCase().includes(q));
+  }, [rankedEntries, search]);
+  const tableList = useIncrementalList(searchedEntries, 40);
+
   const topThree = rankedEntries.slice(0, 3);
   const podiumOrder = [
     topThree[1] || null, // 2nd Silver (left)
@@ -142,6 +154,15 @@ export default function FriendsLeaderboardTab({
     <div className="friends-leaderboard-section">
       {/* Metric Switcher Toolbar */}
       <div className="leaderboard-toolbar">
+        <label className="friends-tab-search">
+          <Search size={14} aria-hidden="true" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("friendsPage.searchPlayersPlaceholder")} aria-label={t("friendsPage.searchPlayersAria")} />
+        </label>
+        {onRefresh && (
+          <button type="button" className="friends-tab-refresh" onClick={onRefresh} title={t("common.refresh")} aria-label={t("common.refresh")}>
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
+        )}
         <div className="leaderboard-metric-pills">
           <button
             type="button"
@@ -236,8 +257,8 @@ export default function FriendsLeaderboardTab({
             </tr>
           </thead>
           <tbody>
-            {rankedEntries.map((entry, index) => {
-              const rank = index + 1;
+            {tableList.visible.map((entry) => {
+              const rank = rankedEntries.indexOf(entry) + 1;
               return (
                 <tr
                   key={entry.id}
@@ -282,6 +303,12 @@ export default function FriendsLeaderboardTab({
             })}
           </tbody>
         </table>
+        {tableList.hasMore && (
+          <button type="button" className="friends-load-more" onClick={tableList.showMore}>
+            {t("friendsPage.loadMore")}
+          </button>
+        )}
+        {searchedEntries.length === 0 && <p className="friends-empty">{t("friendsPage.noPlayersMatch", { search })}</p>}
       </div>
     </div>
   );

@@ -132,6 +132,9 @@ export function useGallery(
   const [scopedClips, setScopedClips] = useState<Clip[]>([]);
 
   const [search, setSearch] = useState("");
+  const [mediaSort, setMediaSort] = useState<"newest" | "oldest" | "name">("newest");
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [lastScanCount, setLastScanCount] = useState<number | null>(null);
   const [sourceFilter, setSourceFilter] = useState<string | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [mediaKind, setMediaKind] = useState<MediaKindFilter>("all");
@@ -215,6 +218,8 @@ export function useGallery(
 
         setGroups(enriched);
         if (persistDetection) saveScreenshotCache(enriched);
+        setScanError(null);
+        setLastScanCount(relevant.reduce((sum, group) => sum + group.screenshots.length, 0));
 
         if (!silent) {
           const total = relevant.reduce((sum, group) => sum + group.screenshots.length, 0);
@@ -225,6 +230,7 @@ export function useGallery(
         }
       } catch (error) {
         console.error("[Gallery] Detection failed:", error);
+        setScanError(error instanceof Error ? error.message : String(error));
         if (!silent) showToast(t("community.detectFailed"), "error");
       } finally {
         setIsDetecting(false);
@@ -368,9 +374,12 @@ export function useGallery(
           return next;
         });
         setIsAddFolderOpen(false);
+        setScanError(null);
+        setLastScanCount(media.length);
         showToast(t("community.folderAdded"), "success");
       } catch (error) {
         console.error("[Gallery] Folder scan failed:", error);
+        setScanError(error instanceof Error ? error.message : String(error));
         showToast(t("community.scanFailed"), "error");
       } finally {
         setIsScanning(false);
@@ -541,6 +550,9 @@ export function useGallery(
           if (cutoff !== null && (file.modifiedAt === 0 || file.modifiedAt * 1000 < cutoff)) return false;
           return true;
         });
+        if (mediaSort === "name") media.sort((a, b) => fileName(a.path).localeCompare(fileName(b.path)));
+        else if (mediaSort === "oldest") media.sort((a, b) => a.modifiedAt - b.modifiedAt);
+        else media.sort((a, b) => b.modifiedAt - a.modifiedAt);
         const latest = media.reduce((max, file) => Math.max(max, file.modifiedAt), 0);
         // Custom folders are user-named, so only auto-detected groups are
         // matched to the library by name.
@@ -553,7 +565,13 @@ export function useGallery(
       })
       .filter((album) => album.media.length > 0);
 
-    list.sort((a, b) => b.latest - a.latest || a.group.gameName.localeCompare(b.group.gameName));
+    if (mediaSort === "name") {
+      list.sort((a, b) => a.group.gameName.localeCompare(b.group.gameName));
+    } else if (mediaSort === "oldest") {
+      list.sort((a, b) => a.latest - b.latest || a.group.gameName.localeCompare(b.group.gameName));
+    } else {
+      list.sort((a, b) => b.latest - a.latest || a.group.gameName.localeCompare(b.group.gameName));
+    }
     return list;
   }, [
     allGroups,
@@ -566,6 +584,7 @@ export function useGallery(
     libraryByAppId,
     libraryByName,
     scope,
+    mediaSort,
   ]);
 
   const selectedAlbum = useMemo(
@@ -617,6 +636,11 @@ export function useGallery(
     deleteMedia,
     detect,
     ensureDetected,
+    mediaSort,
+    setMediaSort,
+    scanError,
+    setScanError,
+    lastScanCount,
     search,
     setSearch,
     sourceFilter,

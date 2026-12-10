@@ -1,7 +1,9 @@
 import { lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import { usePresence } from "../context/PresenceContext";
+import { useLanguage } from "../context/LanguageContext";
 import { useStoreCatalogue } from "../hooks/useStoreCatalogue";
+import { clearSearchCache } from "../hooks/useStoreCache";
 import {
   getStoreSearchQueryFromSearchParams,
   setStoreSearchQueryInSearchParams,
@@ -53,7 +55,32 @@ function writeSessionFlag(key: string, value: boolean) {
   }
 }
 
+/** Quick Picks dismissal persists across sessions (localStorage). */
+function readPersistedFlag(key: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      window.localStorage.getItem(key) === "1" ||
+      window.sessionStorage.getItem(key) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writePersistedFlag(key: string, value: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (value) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Storage can be unavailable in hardened webviews.
+  }
+}
+
 export default function StorePage() {
+  const { t } = useLanguage();
   const c = useStoreCatalogue();
   const { setStorePlatforms } = usePresence();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -109,14 +136,30 @@ export default function StorePage() {
     return () => observer.disconnect();
   }, [heroAnchor]);
 
-  // ── Quick picks dismissal ─────────────────────────────────────────────
+  // ── Quick picks dismissal (persisted across sessions) ─────────────────
   const [quickPicksHidden, setQuickPicksHidden] = useState(() =>
-    readSessionFlag(QUICK_PICKS_KEY)
+    readPersistedFlag(QUICK_PICKS_KEY)
   );
   const dismissQuickPicks = useCallback(() => {
     setQuickPicksHidden(true);
-    writeSessionFlag(QUICK_PICKS_KEY, true);
+    writePersistedFlag(QUICK_PICKS_KEY, true);
   }, []);
+
+  // ── Refresh results: clear the 10-min search cache and re-run the query ─
+  const refreshResults = useCallback(() => {
+    clearSearchCache();
+    const q = c.searchQuery;
+    if (q.trim()) {
+      c.setSearchQueryImmediate(`${q} `);
+      window.requestAnimationFrame(() => c.setSearchQueryImmediate(q));
+    } else {
+      const alt = c.sort === "popularity" ? "trending" : "popularity";
+      const current = c.sort;
+      c.setSort(alt as typeof current);
+      window.requestAnimationFrame(() => c.setSort(current));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.searchQuery, c.sort]);
 
   const showQuickPicks =
     !quickPicksHidden &&
@@ -304,6 +347,12 @@ export default function StorePage() {
           onClearAll={c.resetFilters}
           onOpenFilters={() => c.setFiltersOpen(true)}
         />
+
+        <div className="store-refresh-row">
+          <button type="button" className="store-refresh-btn" onClick={refreshResults}>
+            {t("store.refreshResults")}
+          </button>
+        </div>
 
         <PageWidget page="store" widget="storeGrid">
           <div className="ui-item-storeGrid">

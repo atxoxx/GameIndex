@@ -10,6 +10,9 @@ import {
   X,
 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
+import { useToast } from "../../../context/ToastContext";
+import { invoke } from "@tauri-apps/api/core";
+import { LayoutGrid } from "lucide-react";
 import { useGallery } from "../gallery/useGallery";
 import { MediaWall } from "../gallery/MediaWall";
 import { CaptureLightbox } from "../gallery/CaptureLightbox";
@@ -38,6 +41,56 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MediaFile | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const { showToast } = useToast();
+  const [density, setDensity] = useState<"s" | "m" | "l">(() => {
+    try {
+      const saved = localStorage.getItem("gamelib.gallery.density_v1");
+      return saved === "s" || saved === "l" ? saved : "m";
+    } catch {
+      return "m";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("gamelib.gallery.density_v1", density);
+    } catch {
+      /* ignore */
+    }
+  }, [density]);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const togglePathSelected = (path: string) => {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const addToReels = async (media: MediaFile) => {
+    try {
+      const title = fileName(media.path).replace(/\.[^.]+$/, "");
+      await invoke("register_clip", {
+        clip: {
+          id:
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          path: media.path,
+          title,
+          kind: "import",
+          createdAt: Date.now(),
+        },
+      });
+      showToast(t("gallery.addedToReels"), "success");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  };
 
   const confirmDelete = async () => {
     if (!pendingDelete) return;
@@ -64,6 +117,10 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
   }, [gallery.visibleMedia.length, lightboxIndex]);
 
   const openMedia = (path: string) => {
+    if (selectMode) {
+      togglePathSelected(path);
+      return;
+    }
     const index = pathIndex.get(path);
     if (index !== undefined) setLightboxIndex(index);
   };
@@ -153,6 +210,33 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
           ))}
         </select>
 
+        <select
+          className="profile-select"
+          value={gallery.mediaSort}
+          onChange={(event) => gallery.setMediaSort(event.target.value as typeof gallery.mediaSort)}
+          aria-label={t("gallery.sortCaptures")}
+        >
+          <option value="newest">{t("gallery.sortNewestFirst")}</option>
+          <option value="oldest">{t("gallery.sortOldestFirst")}</option>
+          <option value="name">{t("gallery.sortName")}</option>
+        </select>
+
+        <div className="gallery-density-toggle" role="group" aria-label={t("gallery.tileSizeAria")}>
+          <LayoutGrid size={13} aria-hidden="true" />
+          {(["s", "m", "l"] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={density === d ? "is-active" : ""}
+              aria-pressed={density === d}
+              onClick={() => setDensity(d)}
+              title={t("gallery.tileSize", { size: d.toUpperCase() })}
+            >
+              {d.toUpperCase()}
+            </button>
+          ))}
+        </div>
+
         {gallery.filtersActive && (
           <button type="button" className="profile-chip" onClick={gallery.clearFilters}>
             <X size={13} aria-hidden="true" /> {t("common.clear")}
@@ -168,8 +252,27 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
         >
           <RefreshCw size={13} className="is-spinning" aria-hidden="true" />
           <span>
-            {gallery.isDetecting ? t("community.detecting") : t("community.scanning")}
+            {gallery.isDetecting
+              ? t("community.detecting")
+              : `${t("community.scanning")}…${gallery.lastScanCount != null ? t("gallery.lastScanFound", { count: gallery.lastScanCount }) : ""}`}
           </span>
+        </div>
+      )}
+
+      {gallery.scanError && (
+        <div className="gallery-scan-error" role="alert">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <span>{t("gallery.scanFailed", { error: gallery.scanError })}</span>
+          <Button variant="secondary" size="sm" onClick={() => void gallery.detect()}>
+            {t("gallery.retryScan")}
+          </Button>
+          <button
+            type="button"
+            aria-label={t("toast.dismiss")}
+            onClick={() => gallery.setScanError(null)}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -238,15 +341,67 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
             )}
           </div>
 
-          <MediaWall
-            key={selected.group.key}
-            media={selected.media}
-            albumLabel={selected.group.gameName}
-            favorites={gallery.favorites}
-            onOpen={openMedia}
-            onToggleFavorite={gallery.toggleFavorite}
-            onDelete={setPendingDelete}
-          />
+          <div className="gallery-bulkbar">
+            <button
+              type="button"
+              className={selectMode ? "is-active" : ""}
+              aria-pressed={selectMode}
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedPaths(new Set());
+              }}
+            >
+              {selectMode ? t("gallery.exitSelectMode") : t("gallery.selectCaptures")}
+            </button>
+            {selectMode && (
+              <>
+                <span>{t("gallery.selectedHint", { count: selectedPaths.size })}</span>
+                <button
+                  type="button"
+                  disabled={selectedPaths.size === 0}
+                  onClick={() => {
+                    selectedPaths.forEach((path) => {
+                      if (!gallery.favorites.has(path)) gallery.toggleFavorite(path);
+                    });
+                  }}
+                >
+                  {t("gallery.favouriteSelected")}
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedPaths.size === 0}
+                  onClick={() => {
+                    const paths = [...selectedPaths].join("\n");
+                    void navigator.clipboard
+                      .writeText(paths)
+                      .then(() => showToast(t("gallery.copiedPaths", { count: selectedPaths.size }), "success"))
+                      .catch(() => showToast(t("gallery.copyFailedShort"), "error"));
+                  }}
+                >
+                  {t("gallery.exportPaths")}
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedPaths.size === 0}
+                  onClick={() => setConfirmBulkDelete(true)}
+                >
+                  {t("gallery.deleteSelected")}
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className={`gallery-density gallery-density--${density}`}>
+            <MediaWall
+              key={selected.group.key}
+              media={selected.media}
+              albumLabel={selected.group.gameName}
+              favorites={gallery.favorites}
+              onOpen={openMedia}
+              onToggleFavorite={gallery.toggleFavorite}
+              onDelete={setPendingDelete}
+            />
+          </div>
         </section>
       )}
 
@@ -317,6 +472,7 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
           favorites={gallery.favorites}
           onToggleFavorite={gallery.toggleFavorite}
           onDelete={setPendingDelete}
+          onAddToReels={(media) => void addToReels(media)}
         />
       )}
 
@@ -330,6 +486,30 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
         busy={deleting}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setPendingDelete(null)}
+      />
+
+      <ConfirmModal
+        open={confirmBulkDelete}
+        title={t("gallery.deleteCapturesTitle", { count: selectedPaths.size })}
+        message={t("gallery.deleteCapturesBody")}
+        confirmLabel={t("common.delete")}
+        busy={bulkDeleting}
+        onConfirm={() => {
+          void (async () => {
+            setBulkDeleting(true);
+            let ok = 0;
+            for (const path of selectedPaths) {
+              if (await gallery.deleteMedia({ path, modifiedAt: 0 })) ok += 1;
+            }
+            setBulkDeleting(false);
+            setConfirmBulkDelete(false);
+            setSelectedPaths(new Set());
+            showToast(t("gallery.deletedCaptures", { count: ok, plural: ok === 1 ? "" : "s" }), ok > 0 ? "success" : "error");
+          })();
+        }}
+        onCancel={() => {
+          if (!bulkDeleting) setConfirmBulkDelete(false);
+        }}
       />
     </div>
   );

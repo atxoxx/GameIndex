@@ -18,6 +18,7 @@ import { useToast } from "../../../context/ToastContext";
 import { Button, Panel } from "../../ui";
 import type { Game } from "../../../types/game";
 import type {
+  GameMod,
   GameModsPayload,
   ModConflict,
   ModHealthFinding,
@@ -29,6 +30,8 @@ interface IssuesTabProps {
   conflicts: ModConflict[];
   health: ModHealthReport | null;
   onRefresh: () => void;
+  /** Shared workspace mods list; avoids a second mods_list fetch for names. */
+  sharedMods?: GameMod[] | null;
 }
 
 const SEVERITY_ICON = {
@@ -37,13 +40,21 @@ const SEVERITY_ICON = {
   info: Copy,
 } as const;
 
-export default function ModIssuesTab({ game, conflicts, health, onRefresh }: IssuesTabProps) {
+export default function ModIssuesTab({ game, conflicts, health, onRefresh, sharedMods }: IssuesTabProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [names, setNames] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [severity, setSeverity] = useState<"all" | "error" | "warning" | "info">("all");
 
   const loadNames = useCallback(async () => {
+    if (sharedMods) {
+      const map: Record<string, string> = {};
+      for (const mod of sharedMods) map[mod.id] = mod.name;
+      setNames(map);
+      return;
+    }
     try {
       const payload = await invoke<GameModsPayload>("mods_list", { gameId: game.id });
       const map: Record<string, string> = {};
@@ -52,7 +63,7 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh }: Iss
     } catch {
       // Names are decoration; ids still identify the rows.
     }
-  }, [game.id]);
+  }, [game.id, sharedMods]);
 
   useEffect(() => {
     void loadNames();
@@ -87,10 +98,32 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh }: Iss
     [showToast]
   );
 
-  const findings = useMemo(
-    () => (health?.findings ?? []).filter((f) => f.severity !== "info" || f.kind === "unlinked_source"),
-    [health]
-  );
+  const findings = useMemo(() => {
+    let list = (health?.findings ?? []).filter(
+      (f) => f.severity !== "info" || f.kind === "unlinked_source"
+    );
+    if (severity !== "all") list = list.filter((f) => f.severity === severity);
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (f) =>
+          f.name.toLowerCase().includes(q) ||
+          (f.path ?? "").toLowerCase().includes(q) ||
+          f.kind.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [health, search, severity]);
+
+  const filteredConflicts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return conflicts;
+    return conflicts.filter(
+      (c) =>
+        c.relativePath.toLowerCase().includes(q) ||
+        c.modIds.some((id) => (names[id] ?? id).toLowerCase().includes(q))
+    );
+  }, [conflicts, search, names]);
 
   const nameFor = (id: string) => names[id] ?? id;
 
@@ -119,6 +152,25 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh }: Iss
             {t("mods.issues.rescan")}
           </Button>
         </div>
+      </div>
+
+      <div className="mods-issues-tools">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t("mods.issues.searchPlaceholder")}
+          aria-label={t("mods.issues.searchAria")}
+        />
+        <select
+          value={severity}
+          onChange={(e) => setSeverity(e.target.value as typeof severity)}
+          aria-label={t("mods.issues.filterBySeverity")}
+        >
+          <option value="all">{t("mods.issues.allSeverities")}</option>
+          <option value="error">{t("mods.issues.errors")}</option>
+          <option value="warning">{t("mods.issues.warnings")}</option>
+          <option value="info">{t("mods.issues.severityInfo")}</option>
+        </select>
       </div>
 
       <Panel
@@ -187,7 +239,7 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh }: Iss
         icon={<Copy size={16} />}
         actions={<span className="mods-issues-count">{conflicts.length}</span>}
       >
-        {conflicts.length === 0 ? (
+        {filteredConflicts.length === 0 ? (
           <div className="mods-issues-clean">
             <CheckCircle2 size={22} />
             <div>
@@ -197,7 +249,7 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh }: Iss
           </div>
         ) : (
           <ul className="mods-issues-conflicts">
-            {conflicts.map((conflict) => (
+            {filteredConflicts.map((conflict) => (
               <li key={conflict.relativePath} className="mods-issues-conflict">
                 <code title={conflict.relativePath}>{conflict.relativePath}</code>
                 <div className="mods-issues-providers">

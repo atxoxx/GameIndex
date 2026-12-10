@@ -1411,3 +1411,7 @@ a.speedrun-person__name:hover {
     justify-content: flex-start;
   }
 }
+
+.speedrun-card__fetched{color:var(--color-text-muted)}
+.speedrun-card__username-prompt{display:flex;align-items:center;gap:var(--space-2xs);flex-wrap:wrap}
+.speedrun-card__username-prompt input{min-width:120px;padding:2px 8px;border-radius:var(--radius-sm);border:1px solid var(--color-border);background:var(--color-bg-tertiary);color:var(--color-text-primary);font:inherit;font-size:var(--text-xs)}

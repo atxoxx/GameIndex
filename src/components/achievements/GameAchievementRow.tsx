@@ -1,4 +1,5 @@
 import { memo, type KeyboardEvent } from "react";
+import { RefreshCw } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   type Game,
@@ -24,6 +25,7 @@ interface GameAchievementRowProps {
   rarity: Record<AchievementRarity, number>;
   onClick: () => void;
   virtualKey?: string;
+  onResync?: (game: Game) => void;
 }
 
 const RARITY_TIERS: readonly AchievementRarity[] = [
@@ -45,6 +47,7 @@ function GameAchievementRowBase({
   rarity,
   onClick,
   virtualKey,
+  onResync,
 }: GameAchievementRowProps) {
   const { t, language } = useLanguage();
   const isPerfect = pct === 100 && total > 0;
@@ -137,6 +140,21 @@ function GameAchievementRowBase({
       </div>
 
       <div className="achievements-game-row-trail">
+        {onResync && (
+          <button
+            type="button"
+            className="ach-game-resync-btn"
+            title={t("achievements.resyncTitle")}
+            aria-label={t("achievements.resyncFor", { name })}
+            onClick={(e) => {
+              e.stopPropagation();
+              onResync(game);
+            }}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+            {t("achievements.resync")}
+          </button>
+        )}
         {isPerfect && (
           <div className="achievements-perfect-badge" title={t("achievements.perfectComplete")}>
             <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
@@ -165,7 +183,8 @@ const GameAchievementRow = memo(GameAchievementRowBase, (prev, next) => {
     prev.lastSynced === next.lastSynced &&
     prev.source === next.source &&
     prev.rarity === next.rarity &&
-    prev.virtualKey === next.virtualKey
+    prev.virtualKey === next.virtualKey &&
+    prev.onResync === next.onResync
   );
 });
 

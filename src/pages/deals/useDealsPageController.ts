@@ -88,6 +88,7 @@ interface FeedState<T> {
   data: T | null;
   loading: boolean;
   error: string | null;
+  fetchedAt: number | null;
 }
 
 export interface DealsFeed<T> extends FeedState<T> {
@@ -128,6 +129,7 @@ function useSourceFeed<T>(
     data: null,
     loading: false,
     error: null,
+    fetchedAt: null,
     key: null,
   });
 
@@ -150,7 +152,7 @@ function useSourceFeed<T>(
       try {
         const data = await loadRef.current();
         if (request !== requestRef.current) return;
-        setState({ data, loading: false, error: null, key });
+        setState({ data, loading: false, error: null, fetchedAt: Date.now(), key });
       } catch (err) {
         if (request !== requestRef.current) return;
         // A failed refresh keeps the settled page on screen. Only a failure
@@ -167,7 +169,13 @@ function useSourceFeed<T>(
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
-  return { data: state.data, loading: state.loading, error: state.error, reload };
+  return {
+    data: state.data,
+    loading: state.loading,
+    error: state.error,
+    fetchedAt: state.fetchedAt,
+    reload,
+  };
 }
 
 /** Managed URL keys for the web-games group; all others are preserved. */
@@ -657,8 +665,8 @@ export function useDealsPageController() {
 
   const giveawayClock = giveawayFilterClock(giveawayFilters.activeOnly, now);
   const filteredGiveaways = useMemo(
-    () => filterGiveaways(giveaways.data ?? [], giveawayFilters, giveawayClock),
-    [giveaways.data, giveawayFilters, giveawayClock],
+    () => filterGiveaways(giveaways.data ?? [], giveawayFilters, giveawayClock, filterContext),
+    [giveaways.data, giveawayFilters, giveawayClock, filterContext],
   );
 
   const filteredPlaytester = useMemo(
@@ -775,6 +783,16 @@ export function useDealsPageController() {
       else web.reload();
     }
   }, [deals, gamepass, giveaways, playtester, itch, web, all, activeTab, webSource]);
+
+  // Background refetch: every 5 minutes while the document is visible.
+  const reloadAllRef = useRef(reloadAll);
+  reloadAllRef.current = reloadAll;
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!document.hidden) reloadAllRef.current();
+    }, 5 * 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   /** Health strip: retry the portal in view, or one portal of the merge. */
   const reloadWebPortal = useCallback(

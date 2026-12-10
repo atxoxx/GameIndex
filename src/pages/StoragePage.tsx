@@ -14,7 +14,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { useSizeUnit } from "../hooks/useSizeUnit";
 import { usePersistedState } from "../hooks/usePersistedState";
 import PageWidget from "../components/PageWidget";
-import { ConfirmModal, PageHeader, SubTabs } from "../components/ui";
+import { Button, ConfirmModal, PageHeader, SubTabs } from "../components/ui";
 import { DocsHelpButton } from "../components/docs/DocsHelp";
 import type { Game } from "../types/game";
 import { gameDisplayName } from "../types/game";
@@ -435,10 +435,21 @@ export default function StoragePage() {
       for (const { game, error } of errors) {
         console.error("re-measure failed for", game.name, error);
       }
-      showToast(
-        t("storage.remeasured", { count: measured, plural: measured === 1 ? "" : "s" }),
-        "success",
-      );
+      if (errors.length > 0) {
+        showToast(
+          t("storage.remeasureSummary", {
+            measured,
+            failed: errors.length,
+            names: errors.slice(0, 3).map((e) => e.game.name).join(", "),
+          }),
+          "warning",
+        );
+      } else {
+        showToast(
+          t("storage.remeasured", { count: measured, plural: measured === 1 ? "" : "s" }),
+          "success",
+        );
+      }
       refreshAll();
     } finally {
       setBatchRemeasuring(false);
@@ -453,17 +464,68 @@ export default function StoragePage() {
       if (list.length === 0) return;
       setBatchRemeasuring(true);
       try {
-        const { errors } = await remeasureAndPatchGames(list, patchGames);
+        const { measured, errors } = await remeasureAndPatchGames(list, patchGames);
         for (const { game, error } of errors) {
           console.error("drive re-measure failed for", game.name, error);
+        }
+        if (errors.length > 0) {
+          showToast(
+            t("storage.remeasureSummary", {
+              measured,
+              failed: errors.length,
+              names: errors.slice(0, 3).map((e) => e.game.name).join(", "),
+            }),
+            "warning",
+          );
+        } else {
+          showToast(
+            t("storage.remeasured", { count: measured, plural: measured === 1 ? "" : "s" }),
+            "success",
+          );
         }
         refreshAll();
       } finally {
         setBatchRemeasuring(false);
       }
     },
-    [getGames, patchGames, refreshAll],
+    [getGames, patchGames, refreshAll, showToast, t],
   );
+
+  const handleRemeasureAll = useCallback(async () => {
+    const list = getGames().filter((game) => game.installed && game.sizeRootPath);
+    if (list.length === 0) return;
+    setBatchRemeasuring(true);
+    try {
+      const { measured, errors } = await remeasureAndPatchGames(list, patchGames);
+      for (const { game, error } of errors) {
+        console.error("re-measure failed for", game.name, error);
+      }
+      if (errors.length > 0) {
+        showToast(
+          t("storage.remeasureSummary", {
+            measured,
+            failed: errors.length,
+            names: errors.slice(0, 3).map((e) => e.game.name).join(", "),
+          }),
+          "warning",
+        );
+      } else {
+        showToast(
+          t("storage.remeasured", { count: measured, plural: measured === 1 ? "" : "s" }),
+          "success",
+        );
+      }
+      refreshAll();
+    } finally {
+      setBatchRemeasuring(false);
+    }
+  }, [getGames, patchGames, refreshAll, showToast, t]);
+
+  const resetTableView = useCallback(() => {
+    setSearch("");
+    setFilter("all");
+    setDriveFilter(null);
+  }, []);
 
   const openGameInTable = useCallback((game: Game) => {
     setTab("games");
@@ -647,6 +709,8 @@ export default function StoragePage() {
               onSelectGame={openGameInTable}
               onOpenTab={setTab}
               onOpenLeftover={openPath}
+              onRemeasureAll={() => void handleRemeasureAll()}
+              remeasuringAll={batchRemeasuring}
             />
           )}
 
@@ -710,6 +774,13 @@ export default function StoragePage() {
                   onLaunch={(game) => launchGame(game)}
                   emptyTitle={emptyTitle}
                   emptyDescription={emptyDescription}
+                  emptyAction={
+                    search.trim() || filter !== "all" || driveFilter ? (
+                      <Button variant="secondary" size="sm" onClick={resetTableView}>
+                        {t("storage.resetView")}
+                      </Button>
+                    ) : undefined
+                  }
                 />
               </div>
             </div>

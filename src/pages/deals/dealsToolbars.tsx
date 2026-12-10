@@ -239,6 +239,12 @@ export function giveawaysToolbar(
         onToggle: () =>
           setFilters((prev) => ({ ...prev, activeOnly: !prev.activeOnly })),
       },
+      scopeToggle("wishlist", filters.wishlistOnly, t("deals.wishlistOnly"), () =>
+        setFilters((prev) => ({ ...prev, wishlistOnly: !prev.wishlistOnly })),
+      ),
+      scopeToggle("owned", filters.hideOwned, t("deals.hideOwned"), () =>
+        setFilters((prev) => ({ ...prev, hideOwned: !prev.hideOwned })),
+      ),
     ],
     onReset: () => setFilters(DEFAULT_GIVEAWAY_FILTERS),
   };
@@ -481,7 +487,7 @@ export function webgamesToolbar(
     });
   }
   toggles.push(favouritesToggle(filters, setFilters, t));
-  toggles.push(hideExternalToggle(filters, setFilters));
+  toggles.push(hideExternalToggle(filters, setFilters, t));
 
   return {
     searchPlaceholder: t("webgames.searchPlaceholder"),
@@ -535,7 +541,7 @@ export function allWebGamesToolbar(
     ],
     toggles: [
       favouritesToggle(filters, setFilters, t),
-      hideExternalToggle(filters, setFilters),
+      hideExternalToggle(filters, setFilters, t),
     ],
     onReset: () => setFilters(defaultAllWebGamesFilters()),
   };
@@ -543,16 +549,16 @@ export function allWebGamesToolbar(
 
 /**
  * "Hide external-only" toggle (drops `playMode === "external"` games
- * client-side). There is no locale key for the label yet, so it stays as
- * plain English until one is added.
+ * client-side).
  */
 function hideExternalToggle(
   filters: WebGamesFiltersState,
   setFilters: Setter<WebGamesFiltersState>,
+  t: Translate,
 ): DealsToolbarToggle {
   return {
     id: "hideExternalOnly",
-    label: "Hide external-only",
+    label: t("deals.hideExternalOnly"),
     icon: (
       <EyeOff
         size={13}

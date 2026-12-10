@@ -40,6 +40,9 @@ interface Props {
   onSelectGame: (game: Game) => void;
   onOpenTab: (tab: StorageTab) => void;
   onOpenLeftover: (path: string) => void;
+  /** Global re-measure of every sized game (same command as the Games toolbar batch). */
+  onRemeasureAll?: () => void;
+  remeasuringAll?: boolean;
 }
 
 /**
@@ -64,6 +67,8 @@ export function StorageOverview({
   onSelectGame,
   onOpenTab,
   onOpenLeftover,
+  onRemeasureAll,
+  remeasuringAll = false,
 }: Props) {
   const { t, language } = useLanguage();
   const { unit } = useSizeUnit();
@@ -107,11 +112,23 @@ export function StorageOverview({
         eyebrow={t("storage.overview.capacityEyebrow")}
         heading={t("storage.overview.capacity")}
         actions={
-          capacity.totalCap > 0 ? (
-            <span className="overview__headline">
-              {t("storage.overview.freeOf", { free: formatSize(capacity.available, unit) })}
-            </span>
-          ) : undefined
+          <>
+            {capacity.totalCap > 0 && (
+              <span className="overview__headline">
+                {t("storage.overview.freeOf", { free: formatSize(capacity.available, unit) })}
+              </span>
+            )}
+            {onRemeasureAll && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onRemeasureAll}
+                isLoading={remeasuringAll}
+              >
+                {t("storage.remeasureAllBtn")}
+              </Button>
+            )}
+          </>
         }
       >
         {drives.length === 0 ? (

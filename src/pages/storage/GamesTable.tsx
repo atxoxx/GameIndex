@@ -34,6 +34,8 @@ interface Props {
   onLaunch: (game: Game) => void;
   emptyTitle: string;
   emptyDescription: string;
+  /** Reset/clear-search action shown in the empty state when filters hide rows. */
+  emptyAction?: React.ReactNode;
 }
 
 interface ColumnDef {
@@ -74,6 +76,7 @@ export function GamesTable({
   onLaunch,
   emptyTitle,
   emptyDescription,
+  emptyAction,
 }: Props) {
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -228,6 +231,7 @@ export function GamesTable({
         icon={<HardDrive />}
         title={emptyTitle}
         description={emptyDescription}
+        action={emptyAction}
       />
     );
   }

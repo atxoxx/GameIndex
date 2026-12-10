@@ -1,4 +1,5 @@
-import { useState, useMemo, useDeferredValue } from "react";
+import { useState, useMemo, useDeferredValue, useEffect, useRef, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import "../styles/page-achievements.css";
 import "../styles/achievements.css";
 import { useAchievementOverview, useAchievementActions, useAchievementDetails, useAchievementSync } from "../context/AchievementContext";
@@ -14,7 +15,8 @@ import {
 import {
   ACHIEVEMENT_SOURCES,
 } from "../components/achievements/AchievementSourceBadge";
-import { PageHeader } from "../components/ui";
+import { PageHeader, Skeleton } from "../components/ui";
+import type { Game } from "../types/game";
 import { DocsHelpButton } from "../components/docs/DocsHelp";
 import PageWidget from "../components/PageWidget";
 import { formatDate } from "../utils/localeFormat";
@@ -57,15 +59,40 @@ export default function AchievementsPage() {
     syncAllAchievements,
     syncRetroAchievements,
     syncManualAchievements,
+    syncGameAchievements,
   } = useAchievementActions();
   const { isSyncing, syncProgress } = useAchievementSync();
   const { showToast } = useToast();
   const { t, language } = useLanguage();
+  const navigate = useNavigate();
 
-  const [completionFilter, setCompletionFilter] = useState<CompletionFilter>("all");
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [sortBy, setSortBy] = useState<SortBy>("completion");
+  const [completionFilter, setCompletionFilter] = usePersistedState<CompletionFilter>(
+    "gamelib.achievements_page.completion_filter_v1",
+    "all",
+    ["all", "perfect", "in_progress", "almost_done", "not_started"]
+  );
+  const [sourceFilter, setSourceFilter] = usePersistedState<SourceFilter>(
+    "gamelib.achievements_page.source_filter_v1",
+    "all",
+    ["all", ...ACHIEVEMENT_SOURCES]
+  );
+  const [sortBy, setSortBy] = usePersistedState<SortBy>(
+    "gamelib.achievements_page.sort_v1",
+    "completion",
+    ["completion", "gamerscore", "name", "total", "recent"]
+  );
   const [searchQuery, setSearchQuery] = useState("");
+  const [syncFailures, setSyncFailures] = useState<{ label: string; error: string }[]>([]);
+  const [retroProgress, setRetroProgress] = useState<{ current: number; total: number; name: string } | null>(null);
+  const syncCancelRef = useRef(false);
+  const [overviewSettled, setOverviewSettled] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setOverviewSettled(true), 700);
+    return () => window.clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    if (achStats) setOverviewSettled(true);
+  }, [achStats]);
   // The search pass decorates and names every game with achievements; defer
   // it so the typed character paints before the filter/sort runs.
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -248,42 +275,78 @@ export default function AchievementsPage() {
     );
 
     let total = 0;
-    let failed = 0;
+    const failures: { label: string; error: string }[] = [];
     const run = async (label: string, fn: () => Promise<unknown>) => {
       total++;
       try {
         await fn();
       } catch (err) {
-        failed++;
+        failures.push({ label, error: String(err) });
         console.warn(`[AchievementsPage] ${label} sync failed:`, err);
       }
     };
 
+    syncCancelRef.current = false;
+    setSyncFailures([]);
     setBulkSyncing(true);
     try {
-      if (steamGames.length > 0) {
+      if (steamGames.length > 0 && !syncCancelRef.current) {
         await run("Steam", () => syncAllAchievements(games));
       }
-      for (const g of retroGames) {
+      // Retro sync is sequential and frontend-driven: show progress + allow cancel.
+      for (let i = 0; i < retroGames.length; i += 1) {
+        if (syncCancelRef.current) break;
+        const g = retroGames[i];
+        setRetroProgress({ current: i + 1, total: retroGames.length, name: g.name });
         await run(`Retro (${g.name})`, () => syncRetroAchievements(g.id));
       }
-      if (manualGames.length > 0) {
+      setRetroProgress(null);
+      if (manualGames.length > 0 && !syncCancelRef.current) {
         await run("Manual", () =>
           Promise.all(manualGames.map((g) => syncManualAchievements(g.id)))
         );
       }
     } finally {
       setBulkSyncing(false);
+      setRetroProgress(null);
     }
 
-    if (total === 0 || failed === 0) {
+    const failed = failures.length;
+    if (failed > 0) setSyncFailures(failures);
+    if (syncCancelRef.current) {
+      showToast(t("achievementsPage.syncCancelled", { failed, plural: failed === 1 ? "" : "s" }), "warning");
+    } else if (total === 0 || failed === 0) {
       showToast(t("achievements.allSynced"), "success");
     } else if (failed === total) {
-      showToast(t("achievements.syncFailed", { error: "" }), "error");
+      showToast(
+        t("achievements.syncFailed", { error: failures[0]?.error ?? t("achievements.unknownError") }),
+        "error"
+      );
     } else {
       showToast(t("achievementsPage.syncPartial", { failed }), "warning");
     }
   }
+
+  const handleResyncGame = useCallback(
+    async (game: Game) => {
+      try {
+        if (game.emulatorId || game.romPath) {
+          await syncRetroAchievements(game.id);
+        } else if ((links[game.id] ?? []).some((l) => l.source === "manual")) {
+          await syncManualAchievements(game.id);
+        } else if (game.steamAppId) {
+          await syncGameAchievements(game.id, game.steamAppId);
+        } else {
+          showToast(t("achievementsPage.noSourceLinked"), "warning");
+          return;
+        }
+        showToast(t("achievementsPage.syncedGame", { name: gameDisplayName(game) }), "success");
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    },
+    [links, syncGameAchievements, syncManualAchievements, syncRetroAchievements, showToast, t]
+  );
 
   const syncing = isSyncing || bulkSyncing;
   // The empty state has to distinguish "nothing to show" from "nothing matches
@@ -331,11 +394,44 @@ export default function AchievementsPage() {
                 </>
               )}
               </button>
+              {bulkSyncing && (
+                <button
+                  type="button"
+                  className="achievements-sync-btn achievements-sync-btn--cancel"
+                  onClick={() => {
+                    syncCancelRef.current = true;
+                  }}
+                >
+                  {t("achievementsPage.cancelSync")}
+                </button>
+              )}
             </>
           }
         />
       </div>
       </PageWidget>
+
+      {retroProgress && (
+        <p className="ach-sync-progress" role="status" aria-live="polite">
+          {t("achievementsPage.syncingRetro", { current: retroProgress.current, total: retroProgress.total, name: retroProgress.name })}
+        </p>
+      )}
+
+      {syncFailures.length > 0 && (
+        <div className="ach-sync-failures" role="alert">
+          <strong>{t("achievementsPage.someSourcesFailed")}</strong>
+          <ul>
+            {syncFailures.map((f, i) => (
+              <li key={`${f.label}-${i}`}>
+                {f.label}: {f.error}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setSyncFailures([])} aria-label={t("toast.dismiss")}>
+            {t("toast.dismiss")}
+          </button>
+        </div>
+      )}
 
       {/* Hero Summary & Gamerscore Panel */}
       <PageWidget page="achievements" widget="achievementsHero">
@@ -576,11 +672,20 @@ export default function AchievementsPage() {
         </div>
 
         {/* Games display: Grid or List */}
-        <AchievementGameList
-          items={gamesWithAchievements}
-          viewMode={viewMode}
-          resetKey={`${completionFilter}:${sourceFilter}:${sortBy}:${deferredSearchQuery}:${viewMode}`}
-        />
+        {!overviewSettled && stats.totalAchievements === 0 && gamesWithAchievements.length === 0 ? (
+          <div className="ach-loading-skeleton" role="status" aria-label={t("achievements.loading")}>
+            <Skeleton shape="rect" height="180px" />
+            <Skeleton shape="rect" height="180px" />
+            <Skeleton shape="rect" height="180px" />
+          </div>
+        ) : (
+          <AchievementGameList
+            items={gamesWithAchievements}
+            viewMode={viewMode}
+            resetKey={`${completionFilter}:${sourceFilter}:${sortBy}:${deferredSearchQuery}:${viewMode}`}
+            onResync={handleResyncGame}
+          />
+        )}
 
         {gamesWithAchievements.length === 0 && (
           <div className="achievements-no-results" role="status">
@@ -591,6 +696,16 @@ export default function AchievementsPage() {
               </svg>
             </div>
             <h4>{hasActiveFilters ? t("achievements.noMatchSearch") : t("achievementsPage.noGames")}</h4>
+            {!hasActiveFilters && overviewSettled && (
+              <div className="ach-first-run-actions">
+                <button type="button" className="achievements-btn achievements-btn--primary" onClick={() => void handleSyncAll()} disabled={syncing}>
+                  {t("achievementsPage.syncNow")}
+                </button>
+                <button type="button" className="achievements-btn achievements-btn--secondary" onClick={() => navigate("/settings")}>
+                  {t("achievementsPage.linkSourceSettings")}
+                </button>
+              </div>
+            )}
             {hasActiveFilters && (
               <button
                 type="button"

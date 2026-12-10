@@ -117,7 +117,38 @@ export function useNewsPageController() {
     [listInput, tab],
   );
 
-  const overviewClusters = news.rankedClusters;
+  // Overview search applies to the briefing itself (query only); it no
+  // longer silently jumps to the Feed tab.
+  const overviewClusters = useMemo(() => {
+    if (!filters.query.trim()) return news.rankedClusters;
+    return filterClusters(news.rankedClusters, { ...emptyFilterState(), query: filters.query });
+  }, [news.rankedClusters, filters.query]);
+
+  // ── Auto-refresh (visibility-aware) + pending-new pill ──────────────────
+  const [pendingNewCount, setPendingNewCount] = useState(0);
+  const articlesRef = useRef(news.articles);
+  articlesRef.current = news.articles;
+  const refreshRef = useRef(news.refresh);
+  refreshRef.current = news.refresh;
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      const before = new Set(articlesRef.current.map((a) => a.link));
+      void refreshRef
+        .current(true)
+        .then(() => {
+          const added = articlesRef.current.filter((a) => !before.has(a.link)).length;
+          if (added > 0) setPendingNewCount((n) => n + added);
+        })
+        .catch(() => undefined);
+    }, 10 * 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const applyNewStories = useCallback(() => {
+    setPendingNewCount(0);
+    setTab("feed");
+  }, [setTab]);
 
   /** The briefing's reader queue: the head of the ranked feed. */
   const overviewQueue = useMemo(
@@ -132,6 +163,16 @@ export function useNewsPageController() {
     () => (tab === "overview" ? activeItems : activeItems.slice(0, visibleCount)),
     [tab, activeItems, visibleCount],
   );
+
+  const markVisibleRead = useCallback(() => {
+    news.markAllRead(visibleItems.map((item) => item.article.link));
+  }, [news, visibleItems]);
+
+  const saveVisible = useCallback(() => {
+    for (const item of visibleItems) {
+      if (!news.savedLinks.has(item.article.link)) void news.toggleSaved(item.article);
+    }
+  }, [news, visibleItems]);
 
   const unreadTotal = useMemo(
     () => news.rankedClusters.filter((cluster) => cluster.unread).length,
@@ -176,15 +217,11 @@ export function useNewsPageController() {
 
   /* ── actions ─────────────────────────────────────────────────────── */
 
-  const updateFilters = useCallback(
-    (patch: Partial<NewsFilterState>) => {
-      setFilters((prev) => ({ ...prev, ...patch }));
-      // Typing a search on the briefing means "find me this story", not
-      // "filter the shelf I am looking at".
-      if (patch.query !== undefined && tab === "overview") setTab("feed");
-    },
-    [tab, setTab],
-  );
+  const updateFilters = useCallback((patch: Partial<NewsFilterState>) => {
+    // Search applies to the current tab (Overview filters its own clusters
+    // by query); there is no silent tab jump.
+    setFilters((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const resetFilters = useCallback(() => setFilters(emptyFilterState()), []);
 
@@ -353,6 +390,10 @@ export function useNewsPageController() {
     toggleSave,
     toggleRead,
     markAllRead,
+    markVisibleRead,
+    saveVisible,
+    pendingNewCount,
+    applyNewStories,
     selectTopic,
     startCatchUp,
     openFeed,

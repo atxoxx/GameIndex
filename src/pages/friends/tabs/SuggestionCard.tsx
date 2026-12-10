@@ -23,6 +23,8 @@ interface SuggestionCardProps {
   onAddComment: (suggestionId: string, text: string) => void;
   onDelete: (suggestionId: string) => void;
   onOpenGame?: (gameId: string, gameName: string, slug?: string) => void;
+  selected?: boolean;
+  onToggleSelected?: (id: string) => void;
 }
 
 export default function SuggestionCard({
@@ -34,6 +36,8 @@ export default function SuggestionCard({
   onAddComment,
   onDelete,
   onOpenGame,
+  selected = false,
+  onToggleSelected,
 }: SuggestionCardProps) {
   const { t } = useLanguage();
   const [commentDraft, setCommentDraft] = useState("");
@@ -57,7 +61,16 @@ export default function SuggestionCard({
   };
 
   return (
-    <div className="sug-card">
+    <div className={`sug-card${selected ? " is-selected" : ""}`}>
+      {onToggleSelected && (
+        <input
+          type="checkbox"
+          className="sug-select"
+          checked={selected}
+          onChange={() => onToggleSelected(suggestion.id)}
+          aria-label={t("friendsPage.selectSuggestion", { name: suggestion.gameName })}
+        />
+      )}
       <div className="sug-card-head">
         <div className="sug-card-game-info">
           {suggestion.coverUrl ? (

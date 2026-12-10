@@ -1,6 +1,6 @@
-import { useMemo } from "react";
-import { CheckCheck, RefreshCw, Rss } from "lucide-react";
-import { Button, PageHeader } from "../../components/ui";
+import { useMemo, useState } from "react";
+import { Bookmark, CheckCheck, RefreshCw, Rss, Trash2 } from "lucide-react";
+import { Button, ConfirmModal, PageHeader } from "../../components/ui";
 import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import PageWidget from "../../components/PageWidget";
 import { useLanguage } from "../../context/LanguageContext";
@@ -25,6 +25,7 @@ export default function NewsPage() {
   const { t } = useLanguage();
   const page = useNewsPageController();
   const { news } = page;
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
 
   const listTab = page.tab === "saved" || page.tab === "history" ? page.tab : "feed";
 
@@ -118,6 +119,36 @@ export default function NewsPage() {
         </div>
       </PageWidget>
 
+      {page.pendingNewCount > 0 && (
+        <button type="button" className="news-new-pill" onClick={page.applyNewStories}>
+          {page.pendingNewCount === 1
+            ? t("news.newStoryPill", { count: page.pendingNewCount })
+            : t("news.newStoriesPill", { count: page.pendingNewCount })}
+        </button>
+      )}
+
+      {page.tab !== "overview" && (
+        <div className="news-bulkbar">
+          <span>{t("news.shownCount", { count: page.visibleItems.length })}</span>
+          <Button variant="ghost" size="sm" leftIcon={<CheckCheck size={14} />} onClick={page.markVisibleRead}>
+            {t("news.markShownRead")}
+          </Button>
+          <Button variant="ghost" size="sm" leftIcon={<Bookmark size={14} />} onClick={page.saveVisible}>
+            {t("news.saveShown")}
+          </Button>
+          {page.tab === "history" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Trash2 size={14} />}
+              onClick={() => setConfirmClearHistory(true)}
+            >
+              {t("news.clearHistory")}
+            </Button>
+          )}
+        </div>
+      )}
+
       {page.tab === "overview" ? (
         <PageWidget page="news" widget="newsOverview">
           <div className="ui-item-newsOverview">
@@ -192,6 +223,19 @@ export default function NewsPage() {
         onNextArticle={page.goNext}
         hasPrev={page.hasPrev}
         hasNext={page.hasNext}
+      />
+
+      <ConfirmModal
+        open={confirmClearHistory}
+        title={t("news.clearHistoryTitle")}
+        message={t("news.clearHistoryBody")}
+        confirmLabel={t("news.clearHistory")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          news.clearHistory();
+          setConfirmClearHistory(false);
+        }}
+        onCancel={() => setConfirmClearHistory(false)}
       />
 
       <NewsSourcesDrawer open={page.sourcesOpen} onClose={() => page.setSourcesOpen(false)} />

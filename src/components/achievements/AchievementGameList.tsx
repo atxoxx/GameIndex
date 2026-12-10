@@ -26,6 +26,7 @@ interface AchievementGameListProps {
   items: AchievementGameItem[];
   viewMode: "grid" | "list";
   resetKey: string;
+  onResync?: (game: Game) => void;
 }
 
 const GAME_WINDOW_THRESHOLD = 60;
@@ -35,6 +36,7 @@ export default function AchievementGameList({
   items,
   viewMode,
   resetKey,
+  onResync,
 }: AchievementGameListProps) {
   const navigate = useNavigate();
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -72,6 +74,7 @@ export default function AchievementGameList({
           <GameAchievementCard
             {...item}
             onClick={() => navigate(`/library/${item.game.id}`)}
+            onResync={onResync}
           />
         )}
       />
@@ -95,6 +98,7 @@ export default function AchievementGameList({
             {...item}
             virtualKey={item.game.id}
             onClick={() => navigate(`/library/${item.game.id}`)}
+            onResync={onResync}
           />
         </div>
       ))}

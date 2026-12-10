@@ -34,18 +34,31 @@ import { Button, ConfirmModal, PageHeader, Panel, StatBand, SubTabs } from "../c
 import { DocsHelpButton } from "../components/docs/DocsHelp";
 import PageWidget from "../components/PageWidget";
 import { useLanguage } from "../context/LanguageContext";
+import { invoke } from "@tauri-apps/api/core";
+import { Skeleton } from "../components/ui";
+import { titleToSlug } from "../utils/gameTitle";
+import type { DealItem } from "../types/deals";
 import { formatDate, formatNumber } from "../utils/localeFormat";
 import "../styles/page-wishlist.css";
 import "../styles/wishlist.css";
 
-type WishlistSort = "date_added" | "name" | "rating" | "release_date";
+type WishlistSort =
+  | "date_added"
+  | "name"
+  | "rating"
+  | "release_date"
+  | "price_asc"
+  | "discount_desc";
 type WishlistGroup = "all" | "released" | "coming_soon";
+type ReleaseDir = "desc" | "asc";
 
 const SORT_LABELS: Record<WishlistSort, string> = {
   date_added: "wishlist.sortDateAdded",
   name: "wishlist.sortNameAZ",
   rating: "wishlist.sortHighestRated",
   release_date: "wishlist.sortReleaseDate",
+  price_asc: "wishlist.sortPriceAsc",
+  discount_desc: "wishlist.sortDiscountDesc",
 };
 
 const WISHLIST_FILTERS_KEY = "gamelib_wishlist_filters_v1";
@@ -56,6 +69,7 @@ interface PersistedFilters {
   platforms: string[];
   sort: WishlistSort;
   group: WishlistGroup;
+  releaseDir: ReleaseDir;
 }
 
 const DEFAULT_FILTERS: PersistedFilters = {
@@ -64,6 +78,7 @@ const DEFAULT_FILTERS: PersistedFilters = {
   platforms: [],
   sort: "date_added",
   group: "all",
+  releaseDir: "desc",
 };
 
 function parseStoredFilters(raw: unknown): PersistedFilters {
@@ -72,7 +87,11 @@ function parseStoredFilters(raw: unknown): PersistedFilters {
   }
   const obj = raw as Record<string, unknown>;
   const sort: WishlistSort =
-    obj.sort === "name" || obj.sort === "rating" || obj.sort === "release_date"
+    obj.sort === "name" ||
+    obj.sort === "rating" ||
+    obj.sort === "release_date" ||
+    obj.sort === "price_asc" ||
+    obj.sort === "discount_desc"
       ? obj.sort
       : "date_added";
   const group: WishlistGroup =
@@ -89,6 +108,7 @@ function parseStoredFilters(raw: unknown): PersistedFilters {
       : [],
     sort,
     group,
+    releaseDir: obj.releaseDir === "asc" ? "asc" : "desc",
   };
 }
 
@@ -159,11 +179,69 @@ function useWishlistGridColumns(
  */
 export default function WishlistPage() {
   const navigate = useNavigate();
-  const { wishlist, hydrated, toggle, setNote, clear } = useWishlistContext();
+  const { wishlist, hydrated, toggle, remove, setNote, clear } = useWishlistContext();
   const { t, language } = useLanguage();
   // Cards follow the Store density from context; the grid has to follow too,
-  // or a list row is squeezed into a cover-sized column.
-  const density = useContext(DensityContext)?.density ?? "cozy";
+  // or a list row is squeezed into a cover-sized column. This page also has
+  // its own persisted density toggle that takes precedence when set.
+  const contextDensity = useContext(DensityContext)?.density ?? "cozy";
+  const [localDensity, setLocalDensity] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("gamelib.wishlist.density_v1");
+    } catch {
+      return null;
+    }
+  });
+  const density = localDensity || contextDensity;
+  const cycleDensity = useCallback(() => {
+    const order = ["cozy", "compact", "list"];
+    const next = order[(order.indexOf(density) + 1) % order.length] ?? "cozy";
+    setLocalDensity(next);
+    try {
+      localStorage.setItem("gamelib.wishlist.density_v1", next);
+    } catch {
+      /* ignore */
+    }
+  }, [density]);
+
+  // Bulk selection
+  const [selectedSlugs, setSelectedSlugs] = useState<Set<string>>(new Set());
+  const [confirmBulkRemove, setConfirmBulkRemove] = useState(false);
+  const toggleSelectedSlug = useCallback((slug: string) => {
+    setSelectedSlugs((prev) => {
+      const next = new Set(prev);
+      if (next.has(slug)) next.delete(slug);
+      else next.add(slug);
+      return next;
+    });
+  }, []);
+
+  // Revalidate deal prices/discounts on mount via the deals fetch command.
+  const [dealInfoBySlug, setDealInfoBySlug] = useState<
+    Map<string, { price: number; discount: number }>
+  >(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    void invoke<DealItem[]>("fetch_isthereanydeal_deals", {
+      filters: { minDiscount: 0, store: "all" },
+    })
+      .then((rows) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        const map = new Map<string, { price: number; discount: number }>();
+        for (const row of rows) {
+          const slug = titleToSlug(row.gameTitle);
+          const prev = map.get(slug);
+          if (!prev || row.dealPrice < prev.price) {
+            map.set(slug, { price: row.dealPrice, discount: row.discountPercent });
+          }
+        }
+        setDealInfoBySlug(map);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [now, setNow] = useState(() => Date.now());
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
@@ -309,9 +387,27 @@ export default function WishlistPage() {
             e.firstReleaseDate ? new Date(e.firstReleaseDate).getTime() : 0
           );
         }
-        list.sort((a, b) => (releaseTimes.get(b.slug) ?? 0) - (releaseTimes.get(a.slug) ?? 0));
+        list.sort((a, b) =>
+          filters.releaseDir === "asc"
+            ? (releaseTimes.get(a.slug) ?? 0) - (releaseTimes.get(b.slug) ?? 0)
+            : (releaseTimes.get(b.slug) ?? 0) - (releaseTimes.get(a.slug) ?? 0)
+        );
         break;
       }
+      case "price_asc":
+        list.sort(
+          (a, b) =>
+            (dealInfoBySlug.get(a.slug)?.price ?? Number.POSITIVE_INFINITY) -
+            (dealInfoBySlug.get(b.slug)?.price ?? Number.POSITIVE_INFINITY)
+        );
+        break;
+      case "discount_desc":
+        list.sort(
+          (a, b) =>
+            (dealInfoBySlug.get(b.slug)?.discount ?? 0) -
+            (dealInfoBySlug.get(a.slug)?.discount ?? 0)
+        );
+        break;
       case "date_added":
       default:
         list.sort((a, b) => b.addedAt - a.addedAt);
@@ -324,8 +420,10 @@ export default function WishlistPage() {
     filters.platforms,
     filters.sort,
     filters.group,
+    filters.releaseDir,
     deferredSearch,
     now,
+    dealInfoBySlug,
   ]);
 
   const editingEntry = useMemo(
@@ -531,7 +629,11 @@ export default function WishlistPage() {
               </Button>
             </>
           ) : (
-            <p>{t("wishlist.loading")}</p>
+            <div className="wl-loading-skeleton" role="status" aria-label={t("wishlist.loading")}>
+              <Skeleton shape="rect" height="200px" />
+              <Skeleton shape="rect" height="200px" />
+              <Skeleton shape="rect" height="200px" />
+            </div>
           )}
         </Panel>
       ) : (
@@ -665,6 +767,33 @@ export default function WishlistPage() {
                   ))}
                 </select>
               </label>
+
+              {filters.sort === "release_date" && (
+                <button
+                  type="button"
+                  className="wl-density-btn"
+                  onClick={() =>
+                    setFilters((f) => ({
+                      ...f,
+                      releaseDir: f.releaseDir === "desc" ? "asc" : "desc",
+                    }))
+                  }
+                  title={t("wishlist.toggleReleaseDirection")}
+                  aria-label={t("wishlist.toggleReleaseDirection")}
+                >
+                  {filters.releaseDir === "desc" ? t("wishlist.releaseNewestFirst") : t("wishlist.releaseOldestFirst")}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="wl-density-btn"
+                onClick={cycleDensity}
+                title={t("wishlist.toggleDensity")}
+                aria-label={t("wishlist.densityAria", { density })}
+              >
+                {t("wishlist.densityLabel", { density })}
+              </button>
             </div>
             </div>
 
@@ -691,6 +820,51 @@ export default function WishlistPage() {
                 </span>
               }
             />
+          </div>
+
+          <div className="wl-bulkbar">
+            <span>{t("wishlist.selectedCount", { count: selectedSlugs.size })}</span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedSlugs(
+                  selectedSlugs.size === visible.length
+                    ? new Set()
+                    : new Set(visible.map((e) => e.slug))
+                )
+              }
+            >
+              {selectedSlugs.size === visible.length && visible.length > 0 ? t("wishlist.deselectAll") : t("wishlist.selectAllVisible")}
+            </button>
+            <button
+              type="button"
+              disabled={selectedSlugs.size === 0}
+              onClick={() => setConfirmBulkRemove(true)}
+            >
+              {t("wishlist.removeSelected")}
+            </button>
+            <button
+              type="button"
+              disabled={selectedSlugs.size === 0}
+              onClick={() => {
+                for (const entry of visible) {
+                  if (!selectedSlugs.has(entry.slug)) continue;
+                  requestShareToFriends({
+                    gameId: entry.slug,
+                    gameName: entry.name,
+                    coverUrl: entry.coverUrl,
+                  });
+                }
+                navigate("/friends");
+              }}
+            >
+              {t("wishlist.shareSelectedToFriends")}
+            </button>
+            {selectedSlugs.size > 0 && (
+              <button type="button" onClick={() => setSelectedSlugs(new Set())}>
+                {t("common.clear")}
+              </button>
+            )}
           </div>
           </PageWidget>
 
@@ -730,6 +904,8 @@ export default function WishlistPage() {
                       <WishlistCard
                         key={entry.slug}
                         entry={entry}
+                        selected={selectedSlugs.has(entry.slug)}
+                        onToggleSelected={() => toggleSelectedSlug(entry.slug)}
                         now={now}
                         editing={editingSlug === entry.slug}
                         draft={editingSlug === entry.slug ? noteDraft : entry.note ?? ""}
@@ -764,6 +940,20 @@ export default function WishlistPage() {
         onConfirm={handleClear}
         onCancel={() => setConfirmClear(false)}
       />
+
+      <ConfirmModal
+        open={confirmBulkRemove}
+        title={t("wishlist.removeSelectedTitle")}
+        message={t("wishlist.removeSelectedBody", { count: selectedSlugs.size, plural: selectedSlugs.size === 1 ? "" : "s" })}
+        confirmLabel={t("common.remove")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          selectedSlugs.forEach((slug) => remove(slug));
+          setSelectedSlugs(new Set());
+          setConfirmBulkRemove(false);
+        }}
+        onCancel={() => setConfirmBulkRemove(false)}
+      />
     </div>
   );
 }
@@ -775,6 +965,8 @@ export default function WishlistPage() {
  */
 function WishlistCard({
   entry,
+  selected = false,
+  onToggleSelected,
   now,
   editing,
   draft,
@@ -786,6 +978,8 @@ function WishlistCard({
   onCancelEdit,
 }: {
   entry: WishlistEntry;
+  selected?: boolean;
+  onToggleSelected?: () => void;
   now: number;
   editing: boolean;
   draft: string;
@@ -860,7 +1054,16 @@ function WishlistCard({
   const showFullNote = expanded || (entry.note ?? "").length <= 120;
 
   return (
-    <div className="wishlist-card-wrap wishlist-card-wrap--brand">
+    <div className={`wishlist-card-wrap wishlist-card-wrap--brand${selected ? " is-selected" : ""}`}>
+      {onToggleSelected && (
+        <input
+          type="checkbox"
+          className="wl-card-select"
+          checked={selected}
+          onChange={onToggleSelected}
+          aria-label={t("wishlist.selectGame", { name: entry.name })}
+        />
+      )}
       <StoreGameCard
         game={entry}
         wishlisted

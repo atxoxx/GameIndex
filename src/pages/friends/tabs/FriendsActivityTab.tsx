@@ -4,9 +4,12 @@ import {
   CalendarDays,
   Gamepad2,
   Lightbulb,
+  RefreshCw,
+  Search,
   Swords,
   ThumbsUp,
 } from "lucide-react";
+import { useIncrementalList } from "../../../components/overlay/useIncrementalList";
 import { useLanguage } from "../../../context/LanguageContext";
 import { formatDate } from "../../../utils/localeFormat";
 import type {
@@ -50,6 +53,7 @@ interface FriendsActivityTabProps {
   profile: UserProfile;
   onNavigateTab: (tab: FriendsTabKey) => void;
   onSelectCompareFriend?: (friendId: string) => void;
+  onRefresh?: () => void;
 }
 
 const FILTERS: ActivityFilter[] = ["all", "playing", "session", "recommendation", "suggestion"];
@@ -62,9 +66,11 @@ export default function FriendsActivityTab({
   profile,
   onNavigateTab,
   onSelectCompareFriend,
+  onRefresh,
 }: FriendsActivityTabProps) {
   const { t, language } = useLanguage();
   const [filter, setFilter] = useState<ActivityFilter>("all");
+  const [search, setSearch] = useState("");
 
   const timelineItems = useMemo<ActivityItem[]>(() => {
     const items: ActivityItem[] = [];
@@ -150,10 +156,21 @@ export default function FriendsActivityTab({
     return items.sort((a, b) => b.timestamp - a.timestamp);
   }, [friends, sessions, recommendations, suggestions, profile.name, t, language]);
 
-  const filtered = useMemo(
-    () => (filter === "all" ? timelineItems : timelineItems.filter((item) => item.type === filter)),
-    [timelineItems, filter]
-  );
+  const filtered = useMemo(() => {
+    let list = filter === "all" ? timelineItems : timelineItems.filter((item) => item.type === filter);
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.actorName.toLowerCase().includes(q) ||
+          (item.subtitle ?? "").toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [timelineItems, filter, search]);
+
+  const incremental = useIncrementalList(filtered, 40);
 
   const counts = useMemo(() => {
     const map = new Map<ActivityFilter, number>([["all", timelineItems.length]]);
@@ -165,7 +182,7 @@ export default function FriendsActivityTab({
 
   const groups = useMemo(() => {
     const byDay = new Map<string, ActivityItem[]>();
-    filtered.forEach((item) => {
+    incremental.visible.forEach((item) => {
       const date = new Date(item.timestamp);
       const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
       const list = byDay.get(key) || [];
@@ -177,7 +194,8 @@ export default function FriendsActivityTab({
       const [by, bm, bd] = b[0].split("-").map(Number);
       return new Date(by, bm, bd).getTime() - new Date(ay, am, ad).getTime();
     });
-  }, [filtered]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, incremental.visible]);
 
   const dayLabel = (key: string) => {
     const [year, month, day] = key.split("-").map(Number);
@@ -219,6 +237,23 @@ export default function FriendsActivityTab({
           {t("friendsPage.activityCount", { count: timelineItems.length })}
         </div>
       </header>
+
+      <div className="friends-tab-tools">
+        <label className="friends-tab-search">
+          <Search size={14} aria-hidden="true" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t("friendsPage.searchActivityPlaceholder")}
+            aria-label={t("friendsPage.searchActivityAria")}
+          />
+        </label>
+        {onRefresh && (
+          <button type="button" className="friends-tab-refresh" onClick={onRefresh} title={t("common.refresh")} aria-label={t("common.refresh")}>
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
       <div className="friends-filter-row" role="group" aria-label={t("friendsPage.filterActivity")}>
         {FILTERS.map((key) => (
@@ -278,6 +313,11 @@ export default function FriendsActivityTab({
             </section>
           ))}
         </div>
+      )}
+      {incremental.hasMore && (
+        <button type="button" className="friends-load-more" onClick={incremental.showMore}>
+          {t("friendsPage.loadMore")}
+        </button>
       )}
     </div>
   );

@@ -72,6 +72,8 @@ export interface GiveawaysFiltersState {
   store: string;
   sortBy: GiveawaysSortOption;
   activeOnly: boolean;
+  wishlistOnly: boolean;
+  hideOwned: boolean;
 }
 
 export interface PlaytesterFiltersState {
@@ -458,6 +460,8 @@ export const DEFAULT_GIVEAWAY_FILTERS: GiveawaysFiltersState = {
   store: "all",
   sortBy: "expiry_asc",
   activeOnly: true,
+  wishlistOnly: false,
+  hideOwned: false,
 };
 
 export const DEFAULT_PLAYTESTER_FILTERS: PlaytesterFiltersState = {

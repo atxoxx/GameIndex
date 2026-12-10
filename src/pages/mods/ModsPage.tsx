@@ -2,7 +2,7 @@
 // the right, with a quiet stat band that doubles as navigation. The selected
 // game and workspace tab live in the URL so a view can be shared or refreshed.
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "../../context/GameContext";
@@ -49,6 +49,8 @@ export default function ModsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [overview, setOverview] = useState<Map<string, ModsOverviewEntry>>(new Map());
   const [overviewReady, setOverviewReady] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewUpdatedAt, setOverviewUpdatedAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [railFilter, setRailFilter] = useState<RailFilter>("all");
@@ -77,8 +79,15 @@ export default function ModsPage() {
   const refreshOverview = useCallback(() => {
     setRefreshing(true);
     invoke<ModsOverviewEntry[]>("mods_overview")
-      .then((rows) => setOverview(new Map(rows.map((r) => [r.gameId, r]))))
-      .catch(() => setOverview(new Map()))
+      .then((rows) => {
+        setOverview(new Map(rows.map((r) => [r.gameId, r])));
+        setOverviewError(null);
+        setOverviewUpdatedAt(Date.now());
+      })
+      .catch((err) => {
+        // Keep any previous overview; never fake "0 mods" on failure.
+        setOverviewError(String(err));
+      })
       .finally(() => {
         setOverviewReady(true);
         setRefreshing(false);
@@ -88,6 +97,23 @@ export default function ModsPage() {
   useEffect(() => {
     refreshOverview();
   }, [refreshOverview]);
+
+  // Refresh when the window regains focus (external mod edits on disk) and
+  // whenever the workspace tab switches (tab mount).
+  useEffect(() => {
+    const onFocus = () => refreshOverview();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshOverview]);
+
+  const firstTabRef = useRef(true);
+  useEffect(() => {
+    if (firstTabRef.current) {
+      firstTabRef.current = false;
+      return;
+    }
+    refreshOverview();
+  }, [tab, refreshOverview]);
 
   const globalStats = useMemo(() => {
     let moddedGames = 0;
@@ -259,6 +285,20 @@ export default function ModsPage() {
         </div>
       </PageWidget>
 
+      {overviewError && (
+        <div className="mods-overview-error" role="alert">
+          <span>{t("mods.overviewLoadFailed", { error: overviewError })}</span>
+          <Button variant="secondary" size="sm" onClick={refreshOverview} disabled={refreshing}>
+            {t("mods.discover.retry")}
+          </Button>
+        </div>
+      )}
+      {overviewUpdatedAt && !overviewError && (
+        <p className="mods-overview-updated">
+          {t("mods.updatedAt", { time: new Date(overviewUpdatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
+        </p>
+      )}
+
       {candidates.length > 0 && (
         <PageWidget page="mods" widget="modsCockpit">
           <div className="ui-item-modsCockpit mods-v2-cockpit">
@@ -288,9 +328,24 @@ export default function ModsPage() {
           <h3>{t("mods.noGames")}</h3>
           <p>{t("mods.noGamesHint")}</p>
           <div className="mods-empty-actions">
-            <Button variant="secondary" size="sm" onClick={() => navigate("/library")}>
-              {t("nav.library")}
-            </Button>
+            {games.length > 0 ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate("/mods/discover")}
+                >
+                  {t("mods.redetectSources")}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={refreshOverview} disabled={refreshing}>
+                  {t("mods.refreshOverview")}
+                </Button>
+              </>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => navigate("/library")}>
+                {t("nav.library")}
+              </Button>
+            )}
           </div>
         </div>
       ) : (

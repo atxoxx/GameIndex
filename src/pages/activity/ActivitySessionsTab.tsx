@@ -24,6 +24,10 @@ export interface ActivitySessionsTabProps {
   tempUnit: TempUnit;
   goal: { progress: WeeklyGoalProgress };
   onLogSession: () => void;
+  /** Clears the page scope when the list is empty only because of it. */
+  onClearScope?: () => void;
+  /** Same source filter as the scope bar (defaults to "all"). */
+  sourceFilter?: string;
   onInspect: (session: GameSession) => void;
   onDelete: (session: GameSession) => void;
   onRequestLink: (gameId: string, name: string) => void;
@@ -52,6 +56,8 @@ export function ActivitySessionsTab({
   tempUnit,
   goal,
   onLogSession,
+  onClearScope,
+  sourceFilter = "all",
   onInspect,
   onDelete,
   onRequestLink,
@@ -121,14 +127,20 @@ export function ActivitySessionsTab({
               : t("activityWs.sessions.noSessionsHint")
           }
           emptyAction={
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus size={13} />}
-              onClick={onLogSession}
-            >
-              {t("activityManual.logSessionBtn")}
-            </Button>
+            hasHistory && onClearScope ? (
+              <Button variant="primary" size="sm" onClick={onClearScope}>
+                {t("activitySessions.clearScope")}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus size={13} />}
+                onClick={onLogSession}
+              >
+                {t("activityManual.logSessionBtn")}
+              </Button>
+            )
           }
         />
       ) : (
@@ -137,7 +149,7 @@ export function ActivitySessionsTab({
           games={games}
           startDate={range.startDate}
           endDate={range.endDate}
-          sourceFilter="all"
+          sourceFilter={sourceFilter}
           hideGameFilter
           onInspectSession={(sessionId) => {
             const session = sessions.find((entry) => entry.id === sessionId);

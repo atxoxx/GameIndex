@@ -47,6 +47,8 @@ interface ModManagerProps {
   onStats?: (stats: ModWorkspaceStats) => void;
   /** The Mods page exposes MO2 as its own tab, so hide the inline switcher. */
   hideMo2Switcher?: boolean;
+  /** Shared workspace mods state; when present the manager does not fetch its own list. */
+  sharedMods?: ReturnType<typeof useGameMods>;
 }
 
 export default function ModManager({
@@ -55,10 +57,12 @@ export default function ModManager({
   onModsSized,
   onStats,
   hideMo2Switcher = false,
+  sharedMods,
 }: ModManagerProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const ownMods = useGameMods(game, !sharedMods);
   const {
     payload,
     conflicts,
@@ -75,7 +79,7 @@ export default function ModManager({
     remove,
     checkUpdates,
     setCustomRoot,
-  } = useGameMods(game);
+  } = sharedMods ?? ownMods;
 
   const [managerMode, setManagerMode] = usePersistedState<"standard" | "mo2">(
     "gamelib.mods.manager_mode_v1",

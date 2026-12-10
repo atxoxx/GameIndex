@@ -201,7 +201,12 @@ export default function ModsDiscoverView({
     } catch {
       /* ignore */
     }
-    if (last && Date.now() - last < DETECT_TTL_MS) return;
+    // Keep the 6h cache for fully-detected games, but re-detect sooner
+    // (30 min) while any source still has no external id mapping.
+    const effectiveTtl = sources.some((s) => !s.externalId)
+      ? Math.min(DETECT_TTL_MS, 30 * 60 * 1000)
+      : DETECT_TTL_MS;
+    if (last && Date.now() - last < effectiveTtl) return;
     autoResolvedRef.current = gameId;
     try {
       localStorage.setItem(detectedKey(gameId), String(Date.now()));
@@ -616,7 +621,9 @@ export default function ModsDiscoverView({
 
                     {tagOptions.length > 0 && (
                       <div className="mods-discover-field">
-                        <label className="mods-discover-label">{t("mods.discover.tags")}</label>
+                        <label className="mods-discover-label">
+                          {t("mods.discover.tags")} {t("mods.discover.tagsCountsHint")}
+                        </label>
                         <MultiSelectDropdown
                           label={t("mods.discover.tags")}
                           placeholder={t("mods.discover.allTags")}

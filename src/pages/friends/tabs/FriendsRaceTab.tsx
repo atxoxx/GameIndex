@@ -1,6 +1,8 @@
 import { useState, useMemo } from "react";
+import { Play, Share2 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
-import { Select } from "../../../components/ui";
+import { useToast } from "../../../context/ToastContext";
+import { Button, Select } from "../../../components/ui";
 import type { Friend, UserProfile, SharedGameStat } from "../friendsTypes";
 import {
   displayName,
@@ -15,6 +17,7 @@ interface FriendsRaceTabProps {
   profile: UserProfile;
   selfSharedGames: SharedGameStat[];
   libraryGames: any[];
+  onLaunchGame?: (gameId: string) => void;
 }
 
 export default function FriendsRaceTab({
@@ -22,8 +25,11 @@ export default function FriendsRaceTab({
   profile,
   selfSharedGames,
   libraryGames,
+  onLaunchGame,
 }: FriendsRaceTabProps) {
   const { t } = useLanguage();
+  const { showToast } = useToast();
+  const [gameSearch, setGameSearch] = useState("");
   const validFriends = useMemo(() => friends.filter((f) => !f.blocked), [friends]);
 
   const [selectedFriendId, setSelectedFriendId] = useState<string>(
@@ -92,6 +98,24 @@ export default function FriendsRaceTab({
         : undefined)
     : undefined;
 
+  const filteredMutual = useMemo(() => {
+    const q = gameSearch.trim().toLowerCase();
+    if (!q) return mutualGames;
+    return mutualGames.filter((g) => g.name.toLowerCase().includes(q));
+  }, [mutualGames, gameSearch]);
+
+  const libraryMatch = useMemo(() => {
+    if (!activeMutualGame) return null;
+    return (
+      libraryGames.find(
+        (g) =>
+          (activeMutualGame.friendGame.steamAppId &&
+            String(g.steamAppId) === String(activeMutualGame.friendGame.steamAppId)) ||
+          g.name?.toLowerCase().trim() === activeMutualGame.name.toLowerCase().trim()
+      ) ?? null
+    );
+  }, [libraryGames, activeMutualGame]);
+
   const friendName = activeFriend ? displayName(activeFriend) : "";
   const myPercent = activeMutualGame?.myGame.achievementPercent || 0;
   const friendPercent = activeMutualGame?.friendGame.achievementPercent || 0;
@@ -124,18 +148,33 @@ export default function FriendsRaceTab({
             <label className="race-select-label" htmlFor="race-game-select">
               {t("friendsPage.raceGame")}:
             </label>
-            <Select
+            <input
               id="race-game-select"
-              className="race-select"
-              value={activeMutualGame?.key || ""}
-              onChange={(e) => setSelectedGameKey(e.target.value)}
+              className="race-select race-game-combobox"
+              type="text"
+              list="race-game-options"
+              autoComplete="off"
+              placeholder={activeMutualGame ? activeMutualGame.name : t("friendsPage.noMutualGamesToRace")}
+              value={gameSearch}
               disabled={mutualGames.length === 0}
-              options={
-                mutualGames.length === 0
-                  ? [{ value: "", label: t("friendsPage.noMutualGamesToRace") }]
-                  : mutualGames.map((g) => ({ value: g.key, label: g.name }))
-              }
+              onChange={(e) => {
+                const value = e.target.value;
+                setGameSearch(value);
+                const match = mutualGames.find(
+                  (g) => g.name.toLowerCase() === value.trim().toLowerCase()
+                );
+                if (match) setSelectedGameKey(match.key);
+              }}
+              onFocus={() => setGameSearch(activeMutualGame?.name ?? "")}
             />
+            <datalist id="race-game-options">
+              {filteredMutual.map((g) => (
+                <option key={g.key} value={g.name} />
+              ))}
+            </datalist>
+            {gameSearch.trim() && filteredMutual.length === 0 && (
+              <span className="race-combobox-empty">{t("friendsPage.noMutualGamesMatch", { search: gameSearch.trim() })}</span>
+            )}
           </div>
         </div>
       </div>
@@ -165,6 +204,34 @@ export default function FriendsRaceTab({
             <div>
               <span className="race-heading-tag">{t("friendsPage.achievementRace")}</span>
               <h2 className="race-game-name">{activeMutualGame.name}</h2>
+              <div className="race-actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Play size={13} />}
+                  disabled={!libraryMatch || !onLaunchGame}
+                  title={libraryMatch ? undefined : t("friendsPage.gameNotInLibrary")}
+                  onClick={() => {
+                    if (libraryMatch && onLaunchGame) onLaunchGame(String(libraryMatch.id));
+                  }}
+                >
+                  {t("friendsPage.raceLaunchGame")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<Share2 size={13} />}
+                  onClick={() => {
+                    const text = `🏁 ${activeMutualGame.name} — achievement race vs ${friendName}: You ${myPercent}% · ${friendName} ${friendPercent}% (${isTied ? "tied" : myLead ? `${profile.name} leads by ${leadGap}%` : `${friendName} leads by ${leadGap}%`})`;
+                    void navigator.clipboard
+                      .writeText(text)
+                      .then(() => showToast(t("friendsPage.raceResultCopied"), "success"))
+                      .catch(() => showToast(t("friendsPage.raceResultCopyFailed"), "error"));
+                  }}
+                >
+                  {t("friendsPage.raceShareResult")}
+                </Button>
+              </div>
             </div>
 
             <div className="race-lead-badge-wrapper">

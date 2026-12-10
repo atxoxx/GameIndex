@@ -8,7 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Game } from "../types/game";
 import type { GameMod, GameModsPayload, ModConflict } from "../types/mods";
 
-export function useGameMods(game: Game | null) {
+export function useGameMods(game: Game | null, enabled = true) {
   const [payload, setPayload] = useState<GameModsPayload | null>(null);
   const [conflicts, setConflicts] = useState<ModConflict[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,6 +44,7 @@ export function useGameMods(game: Game | null) {
   // Load cached rows on mount / game switch, then kick a background
   // scan so the list reflects the current on-disk state.
   useEffect(() => {
+    if (!enabled) return undefined;
     if (!game) {
       setPayload(null);
       setConflicts([]);
@@ -258,6 +259,22 @@ export function useGameMods(game: Game | null) {
     }
   }, [game?.id, refreshConflicts]);
 
+  const reload = useCallback(async (): Promise<GameModsPayload | null> => {
+    if (!game?.id) return null;
+    const gameId = game.id;
+    try {
+      const p = await invoke<GameModsPayload>("mods_list", { gameId });
+      if (gameIdRef.current === gameId) {
+        setPayload(p);
+        void refreshConflicts(gameId);
+      }
+      return p;
+    } catch (e) {
+      if (gameIdRef.current === gameId) setError(String(e));
+      return null;
+    }
+  }, [game?.id, refreshConflicts]);
+
   const cancelScan = useCallback(async () => {
     if (game?.id) await invoke("mods_cancel_scan", { gameId: game.id });
   }, [game?.id]);
@@ -271,6 +288,7 @@ export function useGameMods(game: Game | null) {
     error,
     scanProgress,
     scan,
+    reload,
     cancelScan,
     undoLast,
     setEnabled,

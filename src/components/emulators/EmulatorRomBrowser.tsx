@@ -105,6 +105,9 @@ export default function EmulatorRomBrowser({
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [duplicates, setDuplicates] = useState<DuplicateGroup[] | null>(null);
   const [findingDups, setFindingDups] = useState(false);
+  const [selectedDupIds, setSelectedDupIds] = useState<Set<string>>(new Set());
+  const [confirmBulkLaunch, setConfirmBulkLaunch] = useState(false);
+  const [bulkLaunching, setBulkLaunching] = useState(false);
   const moreRef = useRef<HTMLButtonElement | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -185,6 +188,7 @@ export default function EmulatorRomBrowser({
         emulatorId: emulator.id,
       });
       setDuplicates(groups);
+      setSelectedDupIds(new Set());
     } catch (err) {
       showToast(String(err), "error");
     } finally {
@@ -391,9 +395,7 @@ export default function EmulatorRomBrowser({
       <EmulatorRomBulkBar
         selectedCount={selectedGameIds.size}
         totalBytes={selectedBytes}
-        onLaunch={() => {
-          for (const game of selectedGames) onLaunch(game);
-        }}
+        onLaunch={() => setConfirmBulkLaunch(true)}
         onOpenLocations={() => {
           for (const game of selectedGames) {
             if (game.romPath) onOpenLocation(game.romPath);
@@ -521,6 +523,19 @@ export default function EmulatorRomBrowser({
                       </div>
                       {group.games.map((game) => (
                         <div key={game.id} className="emu-dup-game">
+                          <input
+                            type="checkbox"
+                            checked={selectedDupIds.has(game.id)}
+                            onChange={() =>
+                              setSelectedDupIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(game.id)) next.delete(game.id);
+                                else next.add(game.id);
+                                return next;
+                              })
+                            }
+                            aria-label={t("emulators.duplicates.selectDuplicate", { name: game.name })}
+                          />
                           <span className="emu-dup-game-name">{game.name}</span>
                           <span className="emu-mono emu-dup-game-path" title={game.romPath}>
                             {game.romPath}
@@ -533,6 +548,30 @@ export default function EmulatorRomBrowser({
               </div>
               <div className="modal-footer">
                 <div className="modal-footer-actions">
+                  <Button
+                    variant="secondary"
+                    disabled={!duplicates || duplicates.length === 0}
+                    onClick={() => {
+                      const next = new Set<string>();
+                      for (const group of duplicates ?? []) {
+                        group.games.slice(1).forEach((g) => next.add(g.id));
+                      }
+                      setSelectedDupIds(next);
+                    }}
+                  >
+                    {t("emulators.duplicates.selectAllButFirst")}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    disabled={selectedDupIds.size === 0}
+                    onClick={() => {
+                      onDeleteRoms(Array.from(selectedDupIds));
+                      setSelectedDupIds(new Set());
+                      setDuplicates(null);
+                    }}
+                  >
+                    {t("emulators.duplicates.deleteSelected", { count: selectedDupIds.size })}
+                  </Button>
                   <Button variant="ghost" onClick={() => setDuplicates(null)}>
                     {t("common.close")}
                   </Button>
@@ -542,6 +581,29 @@ export default function EmulatorRomBrowser({
           </div>,
           document.body
         )}
+
+      <ConfirmModal
+        open={confirmBulkLaunch}
+        title={t("emulators.bulkLaunchTitle", { count: selectedGames.length })}
+        message={t("emulators.bulkLaunchBody", { count: selectedGames.length })}
+        confirmLabel={t("emulators.games.launch")}
+        busy={bulkLaunching}
+        onConfirm={() => {
+          const queue = [...selectedGames];
+          setBulkLaunching(true);
+          setConfirmBulkLaunch(false);
+          let launched = 0;
+          for (const game of queue) {
+            onLaunch(game);
+            launched += 1;
+            showToast(t("emulators.launchingProgress", { launched, total: queue.length, name: game.name }), "info");
+          }
+          setBulkLaunching(false);
+        }}
+        onCancel={() => {
+          if (!bulkLaunching) setConfirmBulkLaunch(false);
+        }}
+      />
 
       <ConfirmModal
         open={confirmBulkDelete}

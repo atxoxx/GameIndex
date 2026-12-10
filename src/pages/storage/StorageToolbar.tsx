@@ -46,6 +46,9 @@ const CHIPS: { id: StorageFilter; label: (t: (key: string) => string) => string 
   { id: "missing", label: (t) => t("storage.missing") },
   { id: "stale", label: (t) => t("storage.stale") },
   { id: "hasMods", label: (t) => t("storage.filter.hasMods") },
+  { id: "massive", label: (t) => t("storage.tierMassive") },
+  { id: "large", label: (t) => t("storage.tierLarge") },
+  { id: "small", label: (t) => t("storage.tierSmall") },
 ];
 
 /**

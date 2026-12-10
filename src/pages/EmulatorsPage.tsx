@@ -38,7 +38,7 @@ import {
   type DiscoveredEmulator,
   type BiosCheckResult,
 } from "../types/emulator";
-import { Button, ConfirmModal, PageHeader, StatBand, SubTabs } from "../components/ui";
+import { Button, ConfirmModal, PageHeader, Skeleton, StatBand, SubTabs } from "../components/ui";
 import { DocsHelpButton } from "../components/docs/DocsHelp";
 import PageWidget from "../components/PageWidget";
 import AsyncSurface from "../components/AsyncSurface";
@@ -104,6 +104,7 @@ export default function EmulatorsPage() {
 
   const [emulators, setEmulators] = useState<Emulator[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showDownload, setShowDownload] = useState(false);
@@ -140,7 +141,11 @@ export default function EmulatorsPage() {
     try {
       const list = await invoke<Emulator[]>("list_emulators");
       setEmulators(list);
+      setLoadError(null);
     } catch (err) {
+      // Failure is distinct from an empty library: keep the previous list
+      // (if any) and surface an inline error instead of the welcome screen.
+      setLoadError(String(err));
       showToast(String(err), "error");
     } finally {
       setLoaded(true);
@@ -150,6 +155,14 @@ export default function EmulatorsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Config edited on disk elsewhere: reload when the window regains focus.
+  useEffect(() => {
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [load]);
+
 
   const romStats = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -195,6 +208,24 @@ export default function EmulatorsPage() {
   useEffect(() => {
     if (emulatorId) setLocalSelectedId(emulatorId);
   }, [emulatorId]);
+
+  // BIOS status is rechecked whenever the selected system changes (rail
+  // selection / deep link), not only when the BIOS modal first opens.
+  useEffect(() => {
+    if (!selectedEmulator) return undefined;
+    let cancelled = false;
+    void invoke<BiosCheckResult>("check_bios_status", { emulatorId: selectedEmulator.id })
+      .then((result) => {
+        if (cancelled) return;
+        // Refresh an already-open BIOS modal; selection change alone should
+        // not pop the modal open (the header button still fetches + opens).
+        setBiosResult((prev) => (prev && prev.platform === result.platform ? result : prev));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEmulator]);
 
   // Drop a stale :emulatorId from the URL once the list has loaded.
   useEffect(() => {
@@ -929,6 +960,26 @@ export default function EmulatorsPage() {
                 <Button variant="primary" onClick={openAdd} leftIcon={<Plus size={16} />}>
                   {t("emulators.addEmulator")}
                 </Button>
+                <Button variant="secondary" onClick={openAdd} leftIcon={<Compass size={15} />}>
+                  {t("emulators.discovery.scan")}
+                </Button>
+                <Button variant="secondary" onClick={openDownload} leftIcon={<Download size={15} />}>
+                  {t("emulators.download.title")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => void handleExportConfig()}
+                  leftIcon={<Upload size={15} />}
+                >
+                  {t("emulators.config.export")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => void handleImportConfig()}
+                  leftIcon={<Download size={15} />}
+                >
+                  {t("emulators.config.import")}
+                </Button>
                 {kpis.systems > 0 && (
                   <Button
                     variant="secondary"
@@ -965,9 +1016,28 @@ export default function EmulatorsPage() {
         </PageWidget>
       )}
 
+      {loadError && emulators.length > 0 && (
+        <div className="emu-wb-load-error-banner" role="alert">
+          <span>{t("emulators.refreshFailed", { error: loadError })}</span>
+          <Button variant="secondary" size="sm" onClick={() => void load()}>
+            {t("emulators.download.retry")}
+          </Button>
+        </div>
+      )}
+
       {!loaded ? (
-        <div className="emu-wb-stage-empty" role="status">
-          <p>{t("common.loading")}</p>
+        <div className="emu-wb-loading" role="status" aria-label={t("common.loading")}>
+          <Skeleton shape="rect" height="120px" />
+          <Skeleton shape="rect" height="220px" />
+          <Skeleton shape="rect" height="180px" />
+        </div>
+      ) : loadError && emulators.length === 0 ? (
+        <div className="emu-wb-load-error" role="alert">
+          <h2>{t("emulators.loadErrorTitle")}</h2>
+          <p>{loadError}</p>
+          <Button variant="primary" onClick={() => void load()}>
+            {t("emulators.download.retry")}
+          </Button>
         </div>
       ) : emulators.length === 0 ? (
         <div className="emu-wb-welcome ui-item-emuDetail" role="status">
