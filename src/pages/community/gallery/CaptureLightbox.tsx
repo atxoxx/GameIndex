@@ -43,9 +43,16 @@ function LightboxMedia({ media }: { media: MediaFile }) {
   return isVideo ? (
     <video
       key={media.path}
+      ref={(el) => {
+        // React's `muted` prop doesn't reliably set the property; muted
+        // autoplay is the contract (controls stay for the user to unmute).
+        if (el) el.muted = true;
+      }}
       src={src ?? undefined}
       controls
       autoPlay
+      muted
+      playsInline
       className="gallery-lightbox__video"
       onError={handleError}
     />
@@ -165,13 +172,32 @@ export function CaptureLightbox({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goNext, goPrev, onClose]);
 
+  // Slideshow interval pauses while the document is hidden: the timer is
+  // cleared on `visibilitychange` to hidden and restarted fresh on return
+  // (rather than ticking-and-skipping in the background).
   useEffect(() => {
     if (!slideshow || total === 0) return;
-    const timer = setInterval(() => {
-      // Don't churn the slideshow while the app is hidden.
-      if (!document.hidden) goNext();
-    }, 3500);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer || document.hidden) return;
+      timer = setInterval(goNext, 3500);
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stop();
+    };
   }, [slideshow, total, goNext]);
 
   // Keep the active filmstrip thumbnail in view.

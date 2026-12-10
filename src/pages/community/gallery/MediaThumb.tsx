@@ -59,20 +59,13 @@ export function MediaThumb({
   }, [isVideo]);
 
   return (
-    <div
-      ref={thumbRef}
-      className="gallery-thumb"
-      role="button"
-      tabIndex={0}
-      aria-label={label}
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
-    >
+    <div ref={thumbRef} className="gallery-thumb">
+      <button
+        type="button"
+        className="gallery-thumb__open"
+        aria-label={label}
+        onClick={onOpen}
+      >
       {!failed ? (
         isVideo ? (
           <video
@@ -105,6 +98,7 @@ export function MediaThumb({
           <span>{fileName(media.path)}</span>
         </span>
       )}
+      </button>
 
       {isVideo && <span className="gallery-thumb__clip">▶ {t("community.thumbTypeClip")}</span>}
 

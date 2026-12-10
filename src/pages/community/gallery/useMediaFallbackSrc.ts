@@ -23,11 +23,98 @@ function mimeFromPath(path: string): string {
   return MIME_BY_EXT[ext] ?? "application/octet-stream";
 }
 
+/** Blob fallback is only worth it for small stills — a whole video buffer
+ *  in renderer memory for a tile that failed once is never right. */
+const MAX_BLOB_BYTES = 2 * 1024 * 1024;
+
+// ── Module-level thumbnail cache + batching ────────────────────────────────
+// Tiles mount by the dozen; each used to fire its own singular
+// `media_thumbnail_path` IPC. Requests now collect for 50ms and flush as one
+// `media_thumbnail_paths` batch (Worker C's backend contract), with results
+// cached by path and concurrent requests for the same path deduplicated to
+// one in-flight promise. If the batch invoke fails (older backend), every
+// pending path falls back to the existing singular command.
+const thumbCache = new Map<string, string | null>();
+const thumbInFlight = new Map<string, Promise<string | null>>();
+const batchWaiters = new Map<string, Array<(value: string | null) => void>>();
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clearMediaThumbnailCache(): void {
+  thumbCache.clear();
+  thumbInFlight.clear();
+  batchWaiters.clear();
+  if (batchTimer) {
+    clearTimeout(batchTimer);
+    batchTimer = null;
+  }
+}
+
+async function fetchSingularThumbnail(path: string): Promise<string | null> {
+  try {
+    const result = await invoke<string | null>("media_thumbnail_path", {
+      filePath: path,
+    });
+    return result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function flushThumbnailBatch(): Promise<void> {
+  batchTimer = null;
+  const paths = [...batchWaiters.keys()];
+  const waiters = new Map(batchWaiters);
+  batchWaiters.clear();
+  if (paths.length === 0) return;
+
+  let results: Record<string, string | null> | null = null;
+  try {
+    const raw = await invoke<Record<string, string | null>>(
+      "media_thumbnail_paths",
+      { paths },
+    );
+    if (raw && typeof raw === "object") results = raw;
+  } catch {
+    results = null; // fall through to the singular command per path
+  }
+
+  for (const path of paths) {
+    const value = results ? (results[path] ?? null) : await fetchSingularThumbnail(path);
+    thumbCache.set(path, value);
+    for (const resolve of waiters.get(path) ?? []) resolve(value);
+  }
+}
+
+function requestThumbnail(path: string): Promise<string | null> {
+  const cached = thumbCache.get(path);
+  if (cached !== undefined) return Promise.resolve(cached);
+  const existing = thumbInFlight.get(path);
+  if (existing) return existing;
+
+  const promise = new Promise<string | null>((resolve) => {
+    const waiters = batchWaiters.get(path);
+    if (waiters) waiters.push(resolve);
+    else batchWaiters.set(path, [resolve]);
+    if (!batchTimer) {
+      batchTimer = setTimeout(() => {
+        void flushThumbnailBatch();
+      }, 50);
+    }
+  }).then((value) => {
+    thumbInFlight.delete(path);
+    return value;
+  });
+  thumbInFlight.set(path, promise);
+  return promise;
+}
+
 export interface MediaSrcOptions {
   /**
    * Ask the backend for a bounded, cached derivative first (Gallery wall and
-   * filmstrip tiles). Videos and failed derivatives fall back to the original
-   * capture, so a missing cache never turns a tile blank.
+   * filmstrip tiles). For stills, a missing derivative falls back to the
+   * original capture. For videos the derivative is a captured poster frame:
+   * when the backend has none the tile shows its placeholder instead of
+   * pulling the whole clip file.
    */
   thumbnail?: boolean;
 }
@@ -35,15 +122,16 @@ export interface MediaSrcOptions {
 /**
  * Resolve a capture file to a displayable URL.
  *
- * With `thumbnail`, the small cached derivative is requested first; without
- * it (the lightbox) the original is used. `convertFileSrc` (the asset
- * protocol) is tried next, and a media element error falls back to
- * `read_media_file` and a Blob URL that is revoked when the path changes or
- * the component unmounts — memory stays bounded by what is mounted.
+ * With `thumbnail`, the small cached derivative is requested first (batched
+ * across tiles, cached module-wide); without it (the lightbox) the original
+ * is used. `convertFileSrc` (the asset protocol) is tried next, and a media
+ * element error falls back to `read_media_file` + a Blob URL for stills
+ * under 2MB only (never for video), revoked when the path changes or the
+ * component unmounts.
  */
 export function useMediaFallbackSrc(path: string, options: MediaSrcOptions = {}) {
   const { thumbnail = false } = options;
-  const wantsThumbnail = thumbnail && !isVideoPath(path);
+  const wantsThumbnail = thumbnail;
   const [src, setSrc] = useState<string | null>(() =>
     wantsThumbnail ? null : convertFileSrc(path)
   );
@@ -67,7 +155,7 @@ export function useMediaFallbackSrc(path: string, options: MediaSrcOptions = {})
       blobUrlRef.current = null;
     }
 
-    if (!thumbnail || isVideoPath(path)) {
+    if (!thumbnail) {
       setSrc(convertFileSrc(path));
       return () => {
         genRef.current = gen + 1;
@@ -79,18 +167,39 @@ export function useMediaFallbackSrc(path: string, options: MediaSrcOptions = {})
     }
 
     setSrc(null);
-    invoke<string | null>("media_thumbnail_path", { filePath: path })
+    const cached = thumbCache.get(path);
+    if (cached !== undefined) {
+      if (cached) {
+        showingThumbnailRef.current = true;
+        setSrc(convertFileSrc(cached));
+      } else if (isVideoPath(path)) {
+        // No poster frame from the backend: placeholder, don't pull the
+        // whole video file into a tile.
+        setFailed(true);
+      } else {
+        setSrc(convertFileSrc(path));
+      }
+      return () => {
+        genRef.current = gen + 1;
+      };
+    }
+
+    requestThumbnail(path)
       .then((thumbnailPath) => {
         if (gen !== genRef.current) return;
         if (thumbnailPath) {
           showingThumbnailRef.current = true;
           setSrc(convertFileSrc(thumbnailPath));
+        } else if (isVideoPath(path)) {
+          setFailed(true);
         } else {
           setSrc(convertFileSrc(path));
         }
       })
       .catch(() => {
-        if (gen === genRef.current) setSrc(convertFileSrc(path));
+        if (gen !== genRef.current) return;
+        if (isVideoPath(path)) setFailed(true);
+        else setSrc(convertFileSrc(path));
       });
 
     return () => {
@@ -109,12 +218,22 @@ export function useMediaFallbackSrc(path: string, options: MediaSrcOptions = {})
       setSrc(convertFileSrc(path));
       return;
     }
+    // Blob fallback is for stills only, and only small ones — never pull a
+    // whole video (or a huge still) into renderer memory for a tile.
+    if (isVideoPath(path)) {
+      setFailed(true);
+      return;
+    }
     if (inflightRef.current || blobUrlRef.current) return;
     inflightRef.current = true;
     const gen = genRef.current;
     invoke<ArrayBuffer>("read_media_file", { filePath: path })
       .then((bytes) => {
         if (gen !== genRef.current) return;
+        if (bytes.byteLength >= MAX_BLOB_BYTES) {
+          setFailed(true);
+          return;
+        }
         const url = URL.createObjectURL(new Blob([bytes], { type: mimeFromPath(path) }));
         blobUrlRef.current = url;
         setSrc(url);

@@ -220,6 +220,44 @@
   border-color: var(--color-border-highlight);
 }
 
+/* Stretched-link open button: the tile div stays the layout box, the media
+   button stretches over it (::after), and the fav/delete buttons below sit
+   above it with a z-index so they remain independently clickable. */
+.gallery-thumb__open {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.gallery-thumb__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.gallery-thumb__open:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.gallery-thumb__fav,
+.gallery-thumb__delete {
+  z-index: 2;
+}
+
+.gallery-thumb__clip,
+.gallery-thumb__game {
+  z-index: 1;
+  pointer-events: none;
+}
+
 .gallery-thumb:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
