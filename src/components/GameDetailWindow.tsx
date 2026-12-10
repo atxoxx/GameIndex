@@ -1,12 +1,16 @@
-import { lazy, useEffect } from "react";
+import { lazy, useCallback, useEffect, useState } from "react";
 import {
   MemoryRouter,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
 } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Game } from "../types/game";
 import { ThemeProvider } from "../context/ThemeContext";
 import AsyncSurface from "./AsyncSurface";
 import { LanguageProvider, useLanguage } from "../context/LanguageContext";
@@ -107,92 +111,177 @@ function DetailWindowSkeleton() {
   );
 }
 
+/** Payload of the backend's `game-changed` announcement (see libraryStore). */
+interface GameChangedPayload {
+  id?: string;
+  /** Full updated record, or `null` when the row was deleted. */
+  game?: Game | null;
+}
+
 /**
- * The library page's detail view reads from the hydrated game list, so the
- * first paint waits for it instead of briefly showing "game not found".
+ * Cross-window sync: the main process announces every committed library
+ * write as `game-changed` `{id, game}` (full record, `null` on delete).
+ * A change to the open game refreshes it through the same `loadGameDetail`
+ * the page itself uses; a deletion swaps in the removed notice. Window
+ * focus re-checks as a belt-and-braces fallback. `listen` unwraps the
+ * `gi:event` envelope in the preload bridge, so the handler reads
+ * `event.payload` directly — same shape as `DetailNavigator` above.
  */
-/**
- * Cross-window sync: when the main window changes this game, refresh its
- * record here. Guarded — listens for the known library/game-changed event
- * names and the `gi:event` envelope; a no-op in browser mode or when no
- * such event is ever emitted.
- */
-function DetailGameSync() {
+function DetailGameSync({
+  onRemovedChange,
+}: {
+  onRemovedChange: (removed: boolean) => void;
+}) {
   const { gameId } = useParams<{ gameId: string }>();
   const { loadGameDetail } = useGameActions();
 
   useEffect(() => {
     if (!gameId || !isTauriRuntime()) return;
     let disposed = false;
-    const unlistens: Array<() => void> = [];
+    // A successful reload clears any removed notice (e.g. the row was
+    // re-added); a failed/`null` reload never sets it on its own — only an
+    // explicit `{game: null}` announcement does, so a transient IPC hiccup
+    // on focus can't blank the page.
     const refresh = () => {
-      void loadGameDetail(gameId).catch(() => {
-        /* guarded: stale detail is better than a crashed pop-out */
-      });
-    };
-    const track = (fn: () => void) => {
-      if (disposed) fn();
-      else unlistens.push(fn);
-    };
-    for (const name of [
-      "game-changed",
-      "game:changed",
-      "library-changed",
-      "library:changed",
-      "games-changed",
-    ]) {
-      void listen(name, refresh)
-        .then(track)
+      void loadGameDetail(gameId)
+        .then((game) => {
+          if (!disposed && game) onRemovedChange(false);
+        })
         .catch(() => {
-          /* no runtime / unknown event */
+          /* guarded: stale detail is better than a crashed pop-out */
         });
-    }
-    void listen<unknown>("gi:event", (event) => {
+    };
+    let unlisten: (() => void) | undefined;
+    void listen<GameChangedPayload>("game-changed", (event) => {
       const payload = event.payload;
-      const name =
-        typeof payload === "string"
-          ? payload
-          : payload && typeof payload === "object"
-            ? String(
-                ((payload as Record<string, unknown>).type ??
-                  (payload as Record<string, unknown>).event ??
-                  "") as string
-              )
-            : "";
-      if (
-        name.includes("game") &&
-        (name.includes("changed") || name.includes("updated")) ||
-        name.includes("library-changed") ||
-        name.includes("library:changed")
-      ) {
-        refresh();
+      if (!payload || payload.id !== gameId) return;
+      if (payload.game === null) {
+        onRemovedChange(true);
+        return;
       }
+      refresh();
     })
-      .then(track)
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
       .catch(() => {
         /* no runtime */
       });
+    window.addEventListener("focus", refresh);
     return () => {
       disposed = true;
-      unlistens.forEach((fn) => fn());
+      window.removeEventListener("focus", refresh);
+      unlisten?.();
     };
-  }, [gameId, loadGameDetail]);
+  }, [gameId, loadGameDetail, onRemovedChange]);
 
   return null;
 }
 
 function LibraryDetailRoute() {
+  const { gameId } = useParams<{ gameId: string }>();
   const gamesHydrated = useGamesHydrated();
+  const { t } = useLanguage();
+  const [removedGameId, setRemovedGameId] = useState<string | null>(null);
+  const handleRemovedChange = useCallback(
+    (removed: boolean) => {
+      setRemovedGameId(removed && gameId ? gameId : null);
+    },
+    [gameId],
+  );
+  const removed = Boolean(gameId && removedGameId === gameId);
+
   return (
     <>
-      <DetailGameSync />
-      {gamesHydrated ? <GamePage hideBackLink /> : <DetailWindowSkeleton />}
+      <DetailGameSync onRemovedChange={handleRemovedChange} />
+      {removed ? (
+        <div className="game-detail-empty">
+          <p>This game was removed from your library.</p>
+          <button
+            type="button"
+            style={{ marginTop: "0.75rem" }}
+            onClick={() => {
+              try {
+                void getCurrentWindow().close();
+              } catch {
+                /* browser mode: no window to close */
+              }
+            }}
+          >
+            {t("common.close")}
+          </button>
+        </div>
+      ) : gamesHydrated ? (
+        <GamePage hideBackLink />
+      ) : (
+        <DetailWindowSkeleton />
+      )}
     </>
   );
 }
 
-function UnknownDetailRoute() {
+/**
+ * In-popout links the detail pages emit for other sections (the hero's
+ * `/library?genre=…` / `?platform=…`, `/store?genre=…`) cannot be served by
+ * this MemoryRouter — and must not dead-end. Render a hand-off instead: the
+ * button asks the backend to reveal the main window and route it there
+ * (`popout_open_main_at` → `app:navigate`).
+ */
+function OpenInMainWindowRoute() {
+  const location = useLocation();
   const { t } = useLanguage();
+  const [failed, setFailed] = useState(false);
+  const params = new URLSearchParams(location.search);
+  const genre = params.get("genre")?.trim();
+  const platform = params.get("platform")?.trim();
+  const filterDesc = genre
+    ? `genre “${genre}”`
+    : platform
+      ? `platform “${platform}”`
+      : null;
+  const libraryLabel = t("nav.library");
+  const cta = filterDesc
+    ? `Open ${libraryLabel} — ${filterDesc}`
+    : `Open ${libraryLabel} in main window`;
+
+  return (
+    <div className="game-detail-empty">
+      <p>
+        {filterDesc
+          ? `Browsing the ${libraryLabel} by ${filterDesc} happens in the main window.`
+          : `This section lives in the main window.`}
+      </p>
+      <button
+        type="button"
+        disabled={!isTauriRuntime() || failed}
+        style={{ marginTop: "0.75rem" }}
+        onClick={() => {
+          if (!isTauriRuntime()) return;
+          void invoke("popout_open_main_at", {
+            path: `${location.pathname}${location.search}`,
+          }).catch(() => setFailed(true));
+        }}
+      >
+        {cta}
+      </button>
+      {failed && <p>Could not open the main window.</p>}
+    </div>
+  );
+}
+
+function UnknownDetailRoute() {
+  const location = useLocation();
+  const { t } = useLanguage();
+  const { pathname } = location;
+  if (
+    pathname === "/library" ||
+    pathname.startsWith("/library/") ||
+    pathname === "/store" ||
+    pathname.startsWith("/store/")
+  ) {
+    return <OpenInMainWindowRoute />;
+  }
   return <div className="game-detail-empty">{t("game.notFoundTitle")}</div>;
 }
 
@@ -204,6 +293,14 @@ function UnknownDetailRoute() {
  * splash mirroring). That is what keeps a popout from behaving like a second
  * instance of the app while still rendering the page exactly as it looks in
  * the main window.
+ *
+ * `FriendsSyncProvider`/`StoreSyncProvider` (and the other shell providers in
+ * `AppProviders`) are deliberately not mounted here: both start per-renderer
+ * writers on mount — the friends engine opens relay sockets and publishes
+ * snapshots, the store sync runs launch/interval sync passes that patch
+ * games — so a second window would double-run them. No popout page consumes
+ * them (friends sync has an inert fallback; store sync is Settings-only), so
+ * their omission costs this window nothing but a little staleness elsewhere.
  */
 export default function GameDetailWindow() {
   const initialRoute = readInitialRoute();
@@ -250,6 +347,8 @@ export default function GameDetailWindow() {
                                                         <Routes>
                                                           <Route path="/library/:gameId" element={<LibraryDetailRoute />} />
                                                           <Route path="/store/:gameSlug" element={<StoreGameDetail hideBackLink />} />
+                                                          <Route path="/library" element={<OpenInMainWindowRoute />} />
+                                                          <Route path="/store" element={<OpenInMainWindowRoute />} />
                                                           <Route path="*" element={<UnknownDetailRoute />} />
                                                         </Routes>
                                                       </AsyncSurface>
