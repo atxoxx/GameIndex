@@ -115,6 +115,22 @@
   color: var(--color-text-secondary);
 }
 
+.dsh-sort {
+  height: 30px;
+  padding: 0 var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--dsh-soft);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.dsh-sort:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 .dsh-chip-dot {
   width: 5px;
   height: 5px;

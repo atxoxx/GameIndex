@@ -503,6 +503,20 @@
   color: var(--color-accent);
 }
 
+/* Save-current-view is an action trailing the scope tabs, not a scope:
+   give it the shelves button's raised treatment so it does not read as a
+   fourth (inactive) tab. */
+.library-scope--save-view {
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.library-scope--save-view:hover {
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+}
+
 .library-scope-chevron {
   opacity: 0.6;
 }
@@ -1556,6 +1570,41 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Sortable column headers are real <button>s inside the header cells:
+   reset the UA button chrome and inherit the header's typography
+   (size/weight/uppercase) so they read as the old static labels. */
+.library-page .lib-th-sort-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  max-width: 100%;
+}
+
+.library-page .lib-th-sort-btn:hover {
+  color: var(--color-text-primary);
+}
+
+.library-page [aria-sort="ascending"] .lib-th-sort-btn,
+.library-page [aria-sort="descending"] .lib-th-sort-btn {
+  color: var(--color-accent);
+}
+
+.library-page .lib-th-sort-btn:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .library-page .lib-card--list {
