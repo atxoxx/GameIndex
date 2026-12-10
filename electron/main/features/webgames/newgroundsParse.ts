@@ -65,6 +65,9 @@ export function parseNewgroundsCards(html: string): WebGameSummary[] {
       ratingCount: null,
       plays: null,
       releasedAt: null,
+      // Cards cannot tell Flash from HTML5 (the game page reveals it), so the
+      // detail row owns `technology`; the list only promises a framed launch.
+      playMode: "framed",
       playable: true,
     });
   });

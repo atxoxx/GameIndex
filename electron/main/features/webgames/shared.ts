@@ -6,7 +6,7 @@
  * cache with a TTL and stale-on-error, and a normalised error message.
  */
 import { DEFAULT_USER_AGENT, httpText } from "../../lib/http";
-import type { WebGamesFeed } from "../../../../src/types/webgames";
+import type { WebGameDetail, WebGamesFeed } from "../../../../src/types/webgames";
 import { cacheLookup, cacheStore, cached } from "../extras/cache";
 
 export const WEB_GAME_UA = DEFAULT_USER_AGENT;
@@ -159,6 +159,35 @@ export function cachedPortalFeed<T extends WebGamesFeed>(
   );
 }
 
+/**
+ * Cached portal detail with provenance, mirroring {@link cachedPortalFeed}.
+ *
+ * `refresh` (explicit user refresh) skips the fresh-cache fast path; a loader
+ * failure with any cached hit serves it marked `stale: true` so the UI can say
+ * so instead of silently showing old data. Without a hit the error propagates.
+ */
+export function cachedPortalDetail<T extends WebGameDetail>(
+  key: string,
+  ttl: number,
+  load: () => Promise<T>,
+  options: { refresh?: boolean } = {},
+): Promise<T> {
+  const hit = cacheLookup<T>(key);
+  if (!options.refresh && hit && Date.now() - hit.at < ttl) {
+    return Promise.resolve({ ...hit.value, stale: false } as T);
+  }
+  return load().then(
+    (value) => {
+      cacheStore(key, value);
+      return { ...value, stale: false } as T;
+    },
+    (error: unknown) => {
+      if (hit) return { ...hit.value, stale: true } as T;
+      throw error;
+    },
+  );
+}
+
 export function ensureOk(response: WebGameResponse, what: string): void {
   if (response.status === 403 || response.status === 429) {
     throw new Error(
@@ -186,12 +215,28 @@ export function decodeEntities(value: string): string {
     );
 }
 
+/**
+ * Plain text from portal HTML/markup.
+ *
+ * Entities are decoded *before* stripping: the old order (strip, then decode)
+ * turned `&lt;script&gt;` into a literal `<script>` string, which became live
+ * markup wherever the result was wrapped in HTML (descriptions). Decoding
+ * first means entity-encoded tags are stripped like real ones. Callers that
+ * embed the result in HTML should still pass it through {@link escapeHtml}
+ * (the Spawn adapter's pattern) — a lone `<` from plain text can survive.
+ */
 export function stripTags(html: string | null | undefined): string | null {
   if (!html) return null;
-  const text = decodeEntities(html.replace(/<[^>]*>/g, " "))
+  const text = decodeEntities(html)
+    .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return text || null;
+}
+
+/** Escape plain text for interpolation into generated HTML (descriptions). */
+export function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export function absoluteUrl(base: string, value: string | null | undefined): string | null {

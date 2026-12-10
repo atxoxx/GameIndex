@@ -128,6 +128,9 @@ export function toSpawnSummary(row: unknown): WebGameSummary | null {
     // Only an explicit "no" on both platforms is a known non-starter; the
     // flags are frequently null while the game still launches.
     playable: !(desktop === false && mobile === false),
+    // Spawn pages refuse framing, so the player loads them top-level.
+    playMode: !(desktop === false && mobile === false) ? "top-level" : "none",
+    technology: !(desktop === false && mobile === false) ? "html5" : null,
   };
 }
 

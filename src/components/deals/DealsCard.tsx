@@ -15,6 +15,8 @@ export interface DealsCardProps {
   kind: DealsCardKind;
   title: string;
   subtitle?: string | null;
+  /** Optional blurb under the subtitle (web games); clamped by the card CSS. */
+  description?: string | null;
   image?: string | null;
   appId?: number | null;
   /** Store/kind label drawn on the no-artwork fallback. */
@@ -58,6 +60,7 @@ export default function DealsCard({
   kind,
   title,
   subtitle,
+  description,
   image,
   appId,
   fallbackLabel,
@@ -217,6 +220,12 @@ export default function DealsCard({
         {subtitle && (
           <p className="deals-tile__subtitle" title={subtitle}>
             {subtitle}
+          </p>
+        )}
+
+        {description && (
+          <p className="deals-tile__description" title={description}>
+            {description}
           </p>
         )}
 

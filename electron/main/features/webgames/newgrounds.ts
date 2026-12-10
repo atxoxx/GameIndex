@@ -14,7 +14,7 @@ import type {
 } from "../../../../src/types/webgames";
 import {
   WEB_GAME_TTL,
-  cachedPortal,
+  cachedPortalDetail,
   cachedPortalFeed,
   ensureOk,
   fetchPortalText,
@@ -49,7 +49,8 @@ function buildBrowseUrl(query: WebGamesQuery): string {
     interval: INTERVAL_PARAM[query.interval ?? "week"] ?? "week",
     offset: String((page - 1) * PAGE_SIZE),
   });
-  if (query.category && query.category !== "all") params.set("genre", query.category);
+  const category = query.category ?? query.genre;
+  if (category && category !== "all") params.set("genre", category);
   return `${ORIGIN}/games/browse?${params.toString()}`;
 }
 
@@ -58,25 +59,48 @@ export async function fetchNewgroundsGames(rawQuery: unknown): Promise<WebGamesF
   const page = pageNumber(query.page);
   const term = query.query?.trim();
 
-  const url = term
-    ? `${ORIGIN}/search/conduct/games?${new URLSearchParams({
-        terms: term,
-        page: String(page),
-        ...(query.category && query.category !== "all" ? { genre: query.category } : {}),
-      }).toString()}`
-    : buildBrowseUrl(query);
+  const category = query.category ?? query.genre;
+  let url: string;
+  if (term) {
+    const params = new URLSearchParams({
+      terms: term,
+      page: String(page),
+      ...(category && category !== "all" ? { genre: category } : {}),
+    });
+    // The browse endpoint's sort/interval param names are evident in
+    // buildBrowseUrl, so search reuses them — but only when the caller
+    // actually asked for them, keeping default search URLs unchanged.
+    if (query.sort && SORT_PARAM[query.sort]) params.set("sort", SORT_PARAM[query.sort]);
+    if (query.interval && INTERVAL_PARAM[query.interval]) {
+      params.set("interval", INTERVAL_PARAM[query.interval]);
+    }
+    url = `${ORIGIN}/search/conduct/games?${params.toString()}`;
+  } else {
+    url = buildBrowseUrl(query);
+  }
 
-  return cachedPortalFeed(`webgames:newgrounds:list:${url}`, WEB_GAME_TTL.list, async () => {
-    const response = await fetchPortalText(url);
-    ensureOk(response, "browse");
-    const games = parseNewgroundsCards(response.text);
-    return {
-      games: games.slice(0, PAGE_SIZE),
-      total: null,
-      hasMore: games.length >= PAGE_SIZE,
-      nextPage: games.length >= PAGE_SIZE ? page + 1 : null,
-    } satisfies WebGamesFeed;
-  });
+  return cachedPortalFeed(
+    `webgames:newgrounds:list:${url}`,
+    WEB_GAME_TTL.list,
+    async () => {
+      const response = await fetchPortalText(url);
+      ensureOk(response, "browse");
+      const games = parseNewgroundsCards(response.text);
+      // A long browse page with zero cards means the markup changed (parser
+      // drift), not an empty portal — fail loudly (stale cache may answer)
+      // instead of caching an empty success.
+      if (!term && games.length === 0 && response.text.length > 10_000) {
+        throw new Error("Newgrounds: could not read the browse page (no games found).");
+      }
+      return {
+        games: games.slice(0, PAGE_SIZE),
+        total: null,
+        hasMore: games.length >= PAGE_SIZE,
+        nextPage: games.length >= PAGE_SIZE ? page + 1 : null,
+      } satisfies WebGamesFeed;
+    },
+    { force: query.refresh === true || query.force === true },
+  );
 }
 
 function valueAfter($: CheerioAPI, label: string): string | null {
@@ -88,11 +112,18 @@ function valueAfter($: CheerioAPI, label: string): string | null {
   return value;
 }
 
-export async function fetchNewgroundsDetail(rawId: unknown): Promise<WebGameDetail> {
+export async function fetchNewgroundsDetail(
+  rawId: unknown,
+  _rawPageUrl?: unknown,
+  refresh?: boolean,
+): Promise<WebGameDetail> {
   const id = String(rawId ?? "").trim();
   if (!/^\d+$/.test(id)) throw new Error("Newgrounds: a numeric game id is required.");
 
-  return cachedPortal(`webgames:newgrounds:detail:${id}`, WEB_GAME_TTL.detail, async () => {
+  return cachedPortalDetail(
+    `webgames:newgrounds:detail:${id}`,
+    WEB_GAME_TTL.detail,
+    async () => {
     const url = `${ORIGIN}/portal/view/${id}`;
     const response = await fetchPortalText(url);
     ensureOk(response, "game page");
@@ -126,6 +157,12 @@ export async function fetchNewgroundsDetail(rawId: unknown): Promise<WebGameDeta
       .get()
       .filter(Boolean);
 
+    // Flash builds come back as the Ruffle wrapper (whose URL names it) or a
+    // direct .swf; everything else with an embed iframe is HTML5.
+    const isFlash = Boolean(
+      playUrl && (/ruffle_wrapper/i.test(playUrl) || /\.swf(?:[?#]|$)/i.test(playUrl)),
+    );
+
     return {
       source: "newgrounds",
       id,
@@ -140,6 +177,8 @@ export async function fetchNewgroundsDetail(rawId: unknown): Promise<WebGameDeta
       ratingCount: Number.isFinite(ratingCountRaw) && ratingCountRaw > 0 ? ratingCountRaw : null,
       plays: views ? Number(views.replace(/[^\d]/g, "")) || null : null,
       releasedAt: parseDate($('meta[itemprop="datePublished"]').attr("content")),
+      playMode: playUrl ? "framed" : "none",
+      technology: playUrl ? (isFlash ? "flash" : "html5") : null,
       playable: Boolean(playUrl),
       descriptionHtml: $("#author_comments").html(),
       screenshots: [],
@@ -147,7 +186,9 @@ export async function fetchNewgroundsDetail(rawId: unknown): Promise<WebGameDeta
       playUrl,
       embeddable: Boolean(playUrl),
     } satisfies WebGameDetail;
-  });
+    },
+    { refresh: refresh === true },
+  );
 }
 
 export async function resolveNewgroundsPlay(rawId: unknown): Promise<string> {

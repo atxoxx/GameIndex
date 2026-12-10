@@ -1,10 +1,13 @@
 /**
  * Merged "All portals" feed for the Web games group.
  *
- * Four adapters are queried concurrently with the one field they share (the
- * search query) and each portal's own defaults; their rows are then folded
- * into one list. Everything after the merge - ordering and the portal filter -
- * is local, because no single portal can order another portal's games.
+ * Five adapters are queried concurrently with the fields they share (the
+ * search query, plus the merged sort/genre mapped onto each portal's own
+ * vocabulary); their rows are then folded into one list, seeded round-robin
+ * by best-match rank. Everything after the merge - ordering and the portal
+ * filter - is local, because no single portal can order another's games.
+ * Load more fetches the next page per portal (deduped by `source:id`,
+ * capped at three pages per portal).
  *
  * Itch.io is intentionally not part of the merge: it has its own account-aware
  * feed and its own panel.
@@ -22,12 +25,17 @@ import {
 import {
   WEBGAMES_ALL_FILTER_KEY,
   defaultAllWebGamesFilters,
+  portalCategoryForSharedGenre,
+  portalSortForMergedSort,
   type WebGamesFiltersState,
 } from "./webgamesConstants";
 import { webGameErrorInfo, type WebGameErrorInfo } from "./webGameErrors";
 import { setWebGamePortalStatus } from "./webGameStatus";
 
 const QUERY_DEBOUNCE_MS = 300;
+
+/** Merged Load more stops after this many pages per portal. */
+const MAX_MERGED_PAGES = 3;
 
 const PORTAL_PRIORITY = new Map<WebGameSource, number>(
   WEB_GAME_SOURCES.map((source, index) => [source, index]),
@@ -37,10 +45,17 @@ interface PortalResult {
   games: WebGameSummary[];
   total: number | null;
   loading: boolean;
+  loadingMore: boolean;
   error: string | null;
   errorInfo: WebGameErrorInfo | null;
+  loadMoreError: string | null;
+  loadMoreErrorInfo: WebGameErrorInfo | null;
   stale: boolean;
   fetchedAt: number | null;
+  /** Last successfully loaded page (0 = nothing fetched yet). */
+  page: number;
+  hasMore: boolean;
+  nextPage: number | null;
 }
 
 type ResultMap = Record<WebGameSource, PortalResult>;
@@ -50,10 +65,16 @@ function emptyPortal(): PortalResult {
     games: [],
     total: null,
     loading: false,
+    loadingMore: false,
     error: null,
     errorInfo: null,
+    loadMoreError: null,
+    loadMoreErrorInfo: null,
     stale: false,
     fetchedAt: null,
+    page: 0,
+    hasMore: false,
+    nextPage: null,
   };
 }
 
@@ -153,6 +174,36 @@ export function mergeWebGames(games: WebGameSummary[]): WebGameSummary[] {
   return [...merged.values()];
 }
 
+/** Drop repeat rows by portal identity (`source:id`), keeping the first. */
+export function dedupeBySourceId(games: WebGameSummary[]): WebGameSummary[] {
+  const seen = new Set<string>();
+  const out: WebGameSummary[] = [];
+  for (const game of games) {
+    const key = `${game.source}:${game.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(game);
+  }
+  return out;
+}
+
+/**
+ * Seed order for the merge: round-robin by rank so each portal's best match
+ * leads before later ranks. The global sort below is stable, so this seed
+ * survives as the tie-breaker instead of portal concatenation order.
+ */
+export function interleavePortalGames(perPortal: WebGameSummary[][]): WebGameSummary[] {
+  const out: WebGameSummary[] = [];
+  const max = perPortal.reduce((len, list) => Math.max(len, list.length), 0);
+  for (let rank = 0; rank < max; rank += 1) {
+    for (const list of perPortal) {
+      const game = list[rank];
+      if (game) out.push(game);
+    }
+  }
+  return out;
+}
+
 function releasedTime(game: WebGameSummary): number {
   if (!game.releasedAt) return Number.NEGATIVE_INFINITY;
   const time = new Date(game.releasedAt).getTime();
@@ -220,8 +271,10 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
 
   const queryRef = useRef(query);
   queryRef.current = query;
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
   const previousEnabledRef = useRef(false);
-  const fetchedQueryRef = useRef<string | null>(null);
+  const fetchedKeyRef = useRef<string | null>(null);
 
   // Opening the merged view should honour what is in the filter document right
   // now (a "Search all portals" jump or a URL restore), not the debounced value
@@ -233,6 +286,9 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
 
   const fallbackRef = useRef(fallbackError);
   fallbackRef.current = fallbackError;
+  const resultsRef = useRef(results);
+  resultsRef.current = results;
+
   const requestsRef = useRef<Record<WebGameSource, number>>(
     WEB_GAME_SOURCES.reduce(
       (map, source) => {
@@ -243,90 +299,150 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
     ),
   );
 
-  const fetchPortal = useCallback(async (source: WebGameSource, refresh = false) => {
-    const request = ++requestsRef.current[source];
-    setResults((prev) => ({
-      ...prev,
-      [source]: { ...prev[source], loading: true, error: null, errorInfo: null },
-    }));
-    setWebGamePortalStatus(source, { loading: true, error: null });
-
-    try {
-      // Only the query travels; each adapter fills in its own defaults.
-      const feed = await invoke<WebGamesFeed>("fetch_webgames", {
-        source,
-        query: {
-          query: queryRef.current.trim(),
-          page: 1,
-          ...(refresh ? { refresh: true } : {}),
-        },
-      });
-      if (request !== requestsRef.current[source]) return;
-      const fetchedAt = feed.fetchedAt ?? Date.now();
-      const stale = feed.stale === true;
+  const fetchPortal = useCallback(
+    async (source: WebGameSource, page = 1, refresh = false, append = false) => {
+      const request = ++requestsRef.current[source];
+      const currentFilters = filtersRef.current;
       setResults((prev) => ({
         ...prev,
-        [source]: {
-          games: feed.games,
-          total: feed.total,
+        [source]: append
+          ? { ...prev[source], loadingMore: true, loadMoreError: null, loadMoreErrorInfo: null }
+          : { ...prev[source], loading: true, error: null, errorInfo: null },
+      }));
+      setWebGamePortalStatus(source, { loading: true, error: null });
+
+      try {
+        // The shared query travels, plus the merged sort/genre mapped onto
+        // this portal's own vocabulary, so each fetch is already narrowed and
+        // ordered the way the merged view will present it.
+        const feed = await invoke<WebGamesFeed>("fetch_webgames", {
+          source,
+          query: {
+            query: queryRef.current.trim(),
+            page,
+            sort: portalSortForMergedSort(source, currentFilters.sort),
+            category: portalCategoryForSharedGenre(
+              source,
+              currentFilters.genre ?? "all",
+            ),
+            ...(refresh ? { refresh: true } : {}),
+          },
+        });
+        if (request !== requestsRef.current[source]) return;
+        const fetchedAt = feed.fetchedAt ?? Date.now();
+        const stale = feed.stale === true;
+        setResults((prev) => {
+          const previous = prev[source];
+          const games = append
+            ? dedupeBySourceId([...previous.games, ...feed.games])
+            : feed.games;
+          return {
+            ...prev,
+            [source]: {
+              ...previous,
+              games,
+              total: feed.total,
+              loading: false,
+              loadingMore: false,
+              error: null,
+              errorInfo: null,
+              loadMoreError: null,
+              loadMoreErrorInfo: null,
+              stale,
+              fetchedAt,
+              page,
+              hasMore: page < MAX_MERGED_PAGES ? feed.hasMore : false,
+              nextPage: feed.nextPage,
+            },
+          };
+        });
+        setWebGamePortalStatus(source, {
           loading: false,
           error: null,
-          errorInfo: null,
-          stale,
+          count: append
+            ? dedupeBySourceId([...resultsRef.current[source].games, ...feed.games]).length
+            : feed.games.length,
+          total: feed.total,
           fetchedAt,
-        },
-      }));
-      setWebGamePortalStatus(source, {
-        loading: false,
-        error: null,
-        count: feed.games.length,
-        total: feed.total,
-        fetchedAt,
-        stale,
-      });
-    } catch (err) {
-      if (request !== requestsRef.current[source]) return;
-      const info = webGameErrorInfo(err, fallbackRef.current);
-      setResults((prev) => ({
-        ...prev,
-        [source]: {
-          ...prev[source],
-          loading: false,
-          error: info.message,
-          errorInfo: info,
-          stale: prev[source].games.length > 0 ? true : prev[source].stale,
-        },
-      }));
-      setWebGamePortalStatus(source, { loading: false, error: info.message });
-    }
-  }, []);
+          stale,
+        });
+      } catch (err) {
+        if (request !== requestsRef.current[source]) return;
+        const info = webGameErrorInfo(err, fallbackRef.current);
+        setResults((prev) => ({
+          ...prev,
+          [source]:
+            append || page > 1
+              ? {
+                  // Keep the loaded pages and the same next page so Load more
+                  // retries exactly the page that failed.
+                  ...prev[source],
+                  loading: false,
+                  loadingMore: false,
+                  loadMoreError: info.message,
+                  loadMoreErrorInfo: info,
+                  stale: prev[source].games.length > 0 ? true : prev[source].stale,
+                }
+              : {
+                  ...prev[source],
+                  loading: false,
+                  loadingMore: false,
+                  error: info.message,
+                  errorInfo: info,
+                  stale: prev[source].games.length > 0 ? true : prev[source].stale,
+                },
+        }));
+        setWebGamePortalStatus(source, { loading: false, error: info.message });
+      }
+    },
+    [],
+  );
 
   const fetchAll = useCallback(() => {
-    for (const source of WEB_GAME_SOURCES) void fetchPortal(source);
+    for (const source of WEB_GAME_SOURCES) void fetchPortal(source, 1);
   }, [fetchPortal]);
+
+  const mergedSort = filters.sort;
+  const mergedGenre = filters.genre ?? "all";
 
   useEffect(() => {
     if (!enabled) return;
     setHasStarted(true);
-    const requested = queryRef.current.trim();
+    const requested = `${queryRef.current.trim()}|${mergedSort}|${mergedGenre}`;
     // The debounced state catching up with the value we just fetched (after an
     // enable, a URL restore or a "search all" jump) must not fetch twice.
-    if (fetchedQueryRef.current === requested) return;
-    fetchedQueryRef.current = requested;
+    if (fetchedKeyRef.current === requested) return;
+    fetchedKeyRef.current = requested;
     fetchAll();
-  }, [enabled, query, fetchAll]);
+  }, [enabled, query, mergedSort, mergedGenre, fetchAll]);
 
   const reload = useCallback(
     (source?: WebGameSource) => {
       setHasStarted(true);
-      if (source) void fetchPortal(source, true);
-      else for (const item of WEB_GAME_SOURCES) void fetchPortal(item, true);
+      if (source) void fetchPortal(source, 1, true);
+      else for (const item of WEB_GAME_SOURCES) void fetchPortal(item, 1, true);
     },
     [fetchPortal],
   );
 
+  /** Next page from every portal that still has one (capped at 3 pages each). */
+  const loadMore = useCallback(() => {
+    for (const source of WEB_GAME_SOURCES) {
+      const result = resultsRef.current[source];
+      if (result.loading || result.loadingMore) continue;
+      if (!result.hasMore || result.nextPage === null) continue;
+      if (result.page >= MAX_MERGED_PAGES) continue;
+      void fetchPortal(source, result.nextPage, false, true);
+    }
+  }, [fetchPortal]);
+
   const merged = useMemo(
-    () => mergeWebGames(WEB_GAME_SOURCES.flatMap((source) => results[source].games)),
+    () =>
+      mergeWebGames(
+        dedupeBySourceId(
+          interleavePortalGames(WEB_GAME_SOURCES.map((source) => results[source].games)),
+        ),
+      ),
     [results],
   );
 
@@ -364,6 +480,21 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
     (source) => results[source].stale && results[source].games.length > 0,
   );
 
+  const hasMore = WEB_GAME_SOURCES.some(
+    (source) =>
+      results[source].hasMore &&
+      results[source].nextPage !== null &&
+      results[source].page < MAX_MERGED_PAGES,
+  );
+  const loadingMore = WEB_GAME_SOURCES.some((source) => results[source].loadingMore);
+  const loadMoreFailure = useMemo(() => {
+    for (const source of WEB_GAME_SOURCES) {
+      const result = results[source];
+      if (result.loadMoreError && result.games.length > 0) return result;
+    }
+    return null;
+  }, [results]);
+
   return {
     filters,
     setFilters,
@@ -376,6 +507,11 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
     errorInfo: firstError?.errorInfo ?? null,
     stale,
     fetchedAt,
+    hasMore,
+    loadingMore,
+    loadMore,
+    loadMoreError: loadMoreFailure?.loadMoreError ?? null,
+    loadMoreErrorInfo: loadMoreFailure?.loadMoreErrorInfo ?? null,
     reload,
     refreshAll: fetchAll,
     results,

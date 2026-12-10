@@ -3,26 +3,28 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
+  Check,
   Copy,
   ExternalLink,
-  Loader2,
+  EyeOff,
+  Link2,
   Play,
   RefreshCw,
   Star,
 } from "lucide-react";
-import type { WebGameDetail, WebGameSource, WebGameSummary } from "../../types/webgames";
-import { WEB_GAME_SOURCES } from "../../types/webgames";
+import type { WebGameDetail, WebGameSummary } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { Button, ConfirmModal } from "../../components/ui";
+import { Button, ConfirmModal, Skeleton, SkeletonText } from "../../components/ui";
 import ImageLightbox from "../../components/game/ImageLightbox";
 import { formatNumber } from "../../utils/localeFormat";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
 import {
   rememberWebGamePlayed,
   useRecentWebGames,
-  useWebGameFavourite,
+  useWebGameFavourites,
+  useWebGameHidden,
 } from "../../utils/webGamePrefs";
 import "../../styles/page-webgame.css";
 
@@ -30,6 +32,24 @@ interface Failure {
   message: string;
   rateLimited: boolean;
   badRoute?: boolean;
+}
+
+/**
+ * Backend fields the shared types do not carry yet (playMode/technology on
+ * summaries, stale/alsoOnGames on details). Read defensively so the page
+ * keeps working with older payloads that omit them.
+ */
+type PlayMode = "framed" | "top-level" | "external" | "none";
+type SummaryExtras = { playMode?: PlayMode; technology?: string | null };
+type DetailExtras = SummaryExtras & {
+  stale?: boolean;
+  alsoOnGames?: WebGameSummary[];
+};
+
+function isHiddenKey(hiddenKeys: unknown, key: string): boolean {
+  if (hiddenKeys instanceof Set) return hiddenKeys.has(key);
+  if (Array.isArray(hiddenKeys)) return hiddenKeys.includes(key);
+  return false;
 }
 
 function describeError(error: unknown): string {
@@ -65,7 +85,11 @@ function summaryFromDetail(detail: WebGameDetail): WebGameSummary {
     rating: detail.rating,
     ratingCount: detail.ratingCount,
     plays: detail.plays,
+    likes: detail.likes,
+    minAge: detail.minAge,
     releasedAt: detail.releasedAt,
+    playMode: detail.playMode,
+    technology: detail.technology,
     playable: detail.playable,
     alsoOn: detail.alsoOn,
   };
@@ -95,18 +119,15 @@ export default function WebGamePage() {
   const [starting, setStarting] = useState(false);
   const [confirmingAdult, setConfirmingAdult] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
-  // The route always carries a known portal id in practice; fall back to a
-  // valid source key so the favourites hook stays stable on a bad link.
-  const favouriteSource: WebGameSource = (WEB_GAME_SOURCES as readonly string[]).includes(
-    source,
-  )
-    ? (source as WebGameSource)
-    : "gx";
-  const { isFavourite, toggle: toggleFavourite } = useWebGameFavourite(
-    favouriteSource,
-    id,
-  );
+  const favourites = useWebGameFavourites();
+  const hiddenState = useWebGameHidden();
+  // The route always carries a known portal id in practice; the loaded detail
+  // is preferred once it lands, the route params cover bad/loading links.
+  const favKey = `${detail?.source ?? source}:${detail?.id ?? id}`;
+  const isFavourite = favourites.isFavourite(favKey);
+  const isHidden = isHiddenKey(hiddenState.hiddenKeys, favKey);
 
   // Spawn's detail endpoint is page-addressed. The modal passes the URL in
   // route state; a direct visit can still match the recently played row. The
@@ -142,6 +163,8 @@ export default function WebGamePage() {
       source,
       id,
       ...(source === "spawn" && hint ? { pageUrl: hint } : {}),
+      // Only explicit retries bypass the detail cache; first visits stay cheap.
+      ...(nonce > 0 ? { refresh: true } : {}),
     })
       .then((value) => {
         if (cancelled) return;
@@ -168,6 +191,61 @@ export default function WebGamePage() {
       showToast(err instanceof Error ? err.message : t("deals.errorOpenLink"), "error");
     }
   }, [detail, showToast, t]);
+
+  const openExternal = useCallback(async () => {
+    if (!detail) return;
+    const target =
+      detail.source === "spawn"
+        ? (detail.playUrl ?? `${detail.url}/play`)
+        : detail.url;
+    try {
+      await invoke("open_deal_url", { url: target });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("deals.errorOpenLink"), "error");
+    }
+  }, [detail, showToast, t]);
+
+  const toggleFavourite = useCallback(() => {
+    if (detail) favourites.toggle(summaryFromDetail(detail));
+  }, [detail, favourites]);
+
+  const hideThisGame = useCallback(() => {
+    if (isHidden) {
+      hiddenState.unhide(favKey);
+      return;
+    }
+    hiddenState.hide(favKey);
+    if (window.history.length > 1) navigate(-1);
+    else navigate("/deals");
+  }, [favKey, hiddenState, isHidden, navigate]);
+
+  // The deals controller mirrors tab/source/q into the URL on mount, so a
+  // chip click is just a navigation to that route with the label as `q`.
+  const browseTag = useCallback(
+    (label: string, sourceOverride?: string) => {
+      const params = new URLSearchParams({ tab: "webgames", q: label });
+      const browseSource = sourceOverride ?? detail?.source ?? source;
+      if (browseSource) params.set("source", browseSource);
+      navigate(`/deals?${params.toString()}`);
+    },
+    [detail?.source, navigate, source],
+  );
+
+  const copyGameLink = useCallback(async () => {
+    const targetSource = detail?.source ?? source;
+    const targetId = detail?.id ?? id;
+    if (!targetSource || !targetId) return;
+    const route = `/webgames/${targetSource}/${targetId}`;
+    const link =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${window.location.pathname}#${route}`
+        : route;
+    const copied = await copyText(link);
+    if (copied) {
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    }
+  }, [copyText, detail?.id, detail?.source, id, source]);
 
   const play = useCallback(async () => {
     if (!detail) return;
@@ -219,9 +297,57 @@ export default function WebGamePage() {
     return (
       <div className="webgame-page page">
         <div className="webgame-state" role="status" aria-live="polite">
-          <Loader2 size={22} className="webgame-state__spinner" aria-hidden="true" />
           <p>{t("webgames.loading")}</p>
         </div>
+
+        <div className="webgame-hero" aria-hidden="true">
+          <div className="webgame-hero__art">
+            <Skeleton shape="rect" height="220px" />
+          </div>
+          <div className="webgame-hero__body">
+            <Skeleton shape="text" width="120px" />
+            <Skeleton shape="text" width="55%" height="2em" />
+            <SkeletonText lines={2} lastLineWidth="40%" />
+            <div className="webgame-tags">
+              <Skeleton
+                shape="rect"
+                width="72px"
+                height="22px"
+                style={{ borderRadius: "999px" }}
+              />
+              <Skeleton
+                shape="rect"
+                width="96px"
+                height="22px"
+                style={{ borderRadius: "999px" }}
+              />
+              <Skeleton
+                shape="rect"
+                width="64px"
+                height="22px"
+                style={{ borderRadius: "999px" }}
+              />
+            </div>
+            <div className="webgame-hero__actions">
+              <Skeleton shape="rect" width="120px" height="36px" />
+              <Skeleton shape="rect" width="140px" height="36px" />
+              <Skeleton shape="rect" width="160px" height="36px" />
+            </div>
+          </div>
+        </div>
+
+        <section className="webgame-section" aria-hidden="true">
+          <h2>{t("webgames.about")}</h2>
+          <SkeletonText lines={5} />
+        </section>
+
+        <section className="webgame-section" aria-hidden="true">
+          <h2>{t("webgames.screenshots")}</h2>
+          <div className="webgame-shots">
+            <Skeleton shape="rect" height="140px" />
+            <Skeleton shape="rect" height="140px" />
+          </div>
+        </section>
       </div>
     );
   }
@@ -295,6 +421,28 @@ export default function WebGamePage() {
     detail.source === "spawn"
       ? Boolean(detail.playUrl) || detail.playable
       : detail.embeddable;
+  const detailExtras = detail as WebGameDetail & DetailExtras;
+  // Explicit backend mode wins; older payloads fall back to the legacy
+  // embeddable/playable derivation so framed and Spawn games still play.
+  const playMode: PlayMode =
+    detailExtras.playMode ??
+    (playable ? (detail.source === "spawn" ? "top-level" : "framed") : "none");
+  const isExternal = playMode === "external";
+  const technology = detailExtras.technology ?? null;
+  const author = detail.author;
+  const alsoOnGames = (detailExtras.alsoOnGames ?? []).filter(
+    (candidate) => candidate.source !== detail.source,
+  );
+  const alsoOnSources = (detail.alsoOn ?? []).filter(
+    (candidate) => candidate !== detail.source,
+  );
+  const alsoOnPortalNames = (
+    alsoOnGames.length > 0
+      ? alsoOnGames.map((candidate) => candidate.source)
+      : alsoOnSources
+  )
+    .map((candidate) => t(`webgames.source.${candidate}`))
+    .join(", ");
 
   return (
     <div className="webgame-page page">
@@ -318,7 +466,21 @@ export default function WebGamePage() {
             <span className="webgame-hero__source">{t("webgames.adultBadge")}</span>
           )}
           <h1 className="webgame-hero__title">{detail.title}</h1>
-          {detail.author && <p className="webgame-hero__author">{detail.author}</p>}
+          {detailExtras.stale && (
+            <p className="webgame-note">Showing cached info</p>
+          )}
+          {author && (
+            <p className="webgame-hero__author">
+              <button
+                type="button"
+                className="webgame-tag"
+                title={author}
+                onClick={() => browseTag(author)}
+              >
+                {author}
+              </button>
+            </p>
+          )}
 
           <div className="webgame-hero__stats">
             {detail.rating !== null && (
@@ -343,14 +505,20 @@ export default function WebGamePage() {
                 {new Date(detail.releasedAt).getFullYear()}
               </span>
             )}
+            {technology && <span className="webgame-stat">{technology}</span>}
           </div>
 
           {detail.genres.length > 0 && (
             <div className="webgame-tags">
               {detail.genres.slice(0, 8).map((genre) => (
-                <span className="webgame-tag" key={genre}>
+                <button
+                  type="button"
+                  className="webgame-tag"
+                  key={genre}
+                  onClick={() => browseTag(genre)}
+                >
                   {genre}
-                </span>
+                </button>
               ))}
             </div>
           )}
@@ -359,12 +527,21 @@ export default function WebGamePage() {
             <Button
               variant="primary"
               size="md"
-              leftIcon={<Play size={15} />}
+              leftIcon={
+                isExternal ? <ExternalLink size={15} /> : <Play size={15} />
+              }
               isLoading={starting}
-              disabled={!playable}
-              onClick={requestPlay}
+              disabled={playMode === "none"}
+              title={
+                playMode === "none" ? t("webgames.notPlayableHint") : undefined
+              }
+              onClick={isExternal ? () => void openExternal() : requestPlay}
             >
-              {playable ? t("webgames.play") : t("webgames.notPlayable")}
+              {playMode === "none"
+                ? t("webgames.notPlayable")
+                : isExternal
+                  ? "Open page"
+                  : t("webgames.play")}
             </Button>
             <Button
               variant="secondary"
@@ -384,9 +561,30 @@ export default function WebGamePage() {
             >
               {favouriteLabel}
             </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              active={linkCopied}
+              leftIcon={
+                linkCopied ? <Check size={15} /> : <Link2 size={15} />
+              }
+              onClick={() => void copyGameLink()}
+            >
+              {linkCopied ? t("common.copied") : "Copy link"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              active={isHidden}
+              aria-pressed={isHidden}
+              leftIcon={<EyeOff size={15} />}
+              onClick={hideThisGame}
+            >
+              {isHidden ? "Unhide this game" : "Hide this game"}
+            </Button>
           </div>
 
-          {!playable && (
+          {playMode === "none" && (
             <p className="webgame-note">{t("webgames.notPlayableHint")}</p>
           )}
         </div>
@@ -432,10 +630,49 @@ export default function WebGamePage() {
           <h2>{t("webgames.tags")}</h2>
           <div className="webgame-tags">
             {detail.tags.map((tag) => (
-              <span className="webgame-tag" key={tag}>
+              <button
+                type="button"
+                className="webgame-tag"
+                key={tag}
+                onClick={() => browseTag(tag)}
+              >
                 {tag}
-              </span>
+              </button>
             ))}
+          </div>
+        </section>
+      )}
+
+      {(alsoOnGames.length > 0 || alsoOnSources.length > 0) && (
+        <section className="webgame-section">
+          <h2>{t("webgames.alsoOn", { sources: alsoOnPortalNames })}</h2>
+          <div className="webgame-tags">
+            {alsoOnGames.length > 0
+              ? alsoOnGames.map((candidate) => (
+                  <button
+                    key={`${candidate.source}:${candidate.id}`}
+                    type="button"
+                    className="webgame-tag"
+                    onClick={() =>
+                      navigate(`/webgames/${candidate.source}/${candidate.id}`, {
+                        webGameUrl: candidate.url,
+                      })
+                    }
+                  >
+                    {t(`webgames.source.${candidate.source}`)}
+                  </button>
+                ))
+              : alsoOnSources.map((candidate) => (
+                  <button
+                    key={candidate}
+                    type="button"
+                    className="webgame-tag"
+                    title={`${detail.title} — ${t(`webgames.source.${candidate}`)}`}
+                    onClick={() => browseTag(detail.title, candidate)}
+                  >
+                    {t(`webgames.source.${candidate}`)}
+                  </button>
+                ))}
           </div>
         </section>
       )}

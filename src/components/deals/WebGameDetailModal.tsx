@@ -1,11 +1,14 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   ExternalLink,
+  EyeOff,
   Globe,
+  Link2,
   Maximize2,
   Play,
   RefreshCw,
@@ -18,10 +21,14 @@ import { useToast } from "../../context/ToastContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatNumber } from "../../utils/localeFormat";
 import { sanitizeRichHtml } from "../../utils/sanitizeHtml";
-import { rememberWebGamePlayed, useWebGameFavourite } from "../../utils/webGamePrefs";
+import {
+  rememberWebGamePlayed,
+  useWebGameFavourites,
+  useWebGameHidden,
+} from "../../utils/webGamePrefs";
 import { webGameTint } from "../../pages/deals/dealsConstants";
 import ImageLightbox from "../game/ImageLightbox";
-import { Button, ConfirmModal } from "../ui";
+import { Button, ConfirmModal, Skeleton, SkeletonText } from "../ui";
 import DealModalShell, { DealModalSection, DealModalStat } from "./DealModalShell";
 import "../../styles/page-webgame.css";
 import "./WebGameDetailModal.css";
@@ -34,6 +41,36 @@ interface WebGameDetailModalProps {
   onNavigate?: (direction: -1 | 1) => void;
   /** Which neighbours exist; both default to enabled when omitted. */
   canNavigate?: { prev: boolean; next: boolean };
+  /** Browse a genre/tag/author label. Falls back to copying the label. */
+  onTagClick?: (label: string) => void;
+  /** Alias for onTagClick, for parents that name the browse action this way. */
+  onBrowseTag?: (label: string) => void;
+  /** Sibling feed entries, for "also on other portals" switch buttons. */
+  siblings?: WebGameSummary[];
+  /** Switch the modal to another portal's copy of the same game. */
+  onSwitchGame?: (game: WebGameSummary) => void;
+}
+
+/**
+ * Backend fields the shared types do not carry yet (playMode/technology on
+ * summaries, stale/alsoOnGames on details). Read defensively so the modal
+ * keeps working with older payloads that omit them.
+ */
+type PlayMode = "framed" | "top-level" | "external" | "none";
+type SummaryExtras = { playMode?: PlayMode; technology?: string | null };
+type DetailExtras = SummaryExtras & {
+  stale?: boolean;
+  alsoOnGames?: WebGameSummary[];
+};
+
+function normalizeTitle(title: string): string {
+  return title.toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+function isHiddenKey(hiddenKeys: unknown, key: string): boolean {
+  if (hiddenKeys instanceof Set) return hiddenKeys.has(key);
+  if (Array.isArray(hiddenKeys)) return hiddenKeys.includes(key);
+  return false;
 }
 
 interface Failure {
@@ -99,6 +136,10 @@ export default function WebGameDetailModal({
   onOpenUrl,
   onNavigate,
   canNavigate,
+  onTagClick,
+  onBrowseTag,
+  siblings,
+  onSwitchGame,
 }: WebGameDetailModalProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
@@ -113,13 +154,15 @@ export default function WebGameDetailModal({
   const [starting, setStarting] = useState(false);
   const [confirmingAdult, setConfirmingAdult] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
-  const favouriteSource = game?.source ?? "gx";
-  const favouriteId = game?.id ?? "";
-  const { isFavourite, toggle: toggleFavourite } = useWebGameFavourite(
-    favouriteSource,
-    favouriteId,
-  );
+  const favourites = useWebGameFavourites();
+  const hiddenState = useWebGameHidden();
+  const gameKey = game ? `${game.source}:${game.id}` : null;
+  const isFavourite = gameKey ? favourites.isFavourite(gameKey) : false;
+  const isHidden = gameKey
+    ? isHiddenKey(hiddenState.hiddenKeys, gameKey)
+    : false;
 
   useEffect(() => {
     if (!game) {
@@ -129,6 +172,7 @@ export default function WebGameDetailModal({
       setLoading(false);
       setLightboxIndex(null);
       setConfirmingAdult(false);
+      setLinkCopied(false);
       return;
     }
 
@@ -140,6 +184,7 @@ export default function WebGameDetailModal({
     setLoading(true);
     setStarting(false);
     setConfirmingAdult(false);
+    setLinkCopied(false);
 
     // Spawn has no id-addressable detail endpoint: the page URL learned from
     // the feed is what tells the adapter which game page to read.
@@ -147,6 +192,8 @@ export default function WebGameDetailModal({
       source: game.source,
       id: game.id,
       ...(game.source === "spawn" ? { pageUrl: game.url } : {}),
+      // Only explicit retries bypass the detail cache; first opens stay cheap.
+      ...(nonce > 0 ? { refresh: true } : {}),
     })
       .then((value) => {
         if (cancelled) return;
@@ -199,6 +246,18 @@ export default function WebGameDetailModal({
   const detailPending = loading && !readyDetail;
   const adult = (view?.minAge ?? 0) >= 18;
   const spawnPlayUrl = readyDetail?.playUrl ?? (view ? `${view.url}/play` : null);
+  const detailExtras = readyDetail as (WebGameDetail & DetailExtras) | null;
+  const summaryExtras = view as (WebGameSummary & SummaryExtras) | null;
+  // Explicit backend mode wins; older payloads fall back to the legacy
+  // embeddable/playable derivation so framed and Spawn games still play.
+  const playMode: PlayMode =
+    detailExtras?.playMode ??
+    summaryExtras?.playMode ??
+    (playable ? (isSpawn ? "top-level" : "framed") : "none");
+  const isExternal = playMode === "external";
+  const technology =
+    detailExtras?.technology ?? summaryExtras?.technology ?? null;
+  const stale = detailExtras?.stale ?? false;
 
   const play = useCallback(async () => {
     if (!game || !view) return;
@@ -237,6 +296,65 @@ export default function WebGameDetailModal({
     navigate(`/webgames/${view.source}/${view.id}`, { webGameUrl: view.url });
   }, [navigate, onClose, view]);
 
+  const toggleFavourite = useCallback(() => {
+    if (view) favourites.toggle(view);
+  }, [favourites, view]);
+
+  const hideOrUnhide = useCallback(() => {
+    if (!gameKey) return;
+    if (isHidden) {
+      hiddenState.unhide(gameKey);
+      return;
+    }
+    hiddenState.hide(gameKey);
+    onClose();
+  }, [gameKey, hiddenState, isHidden, onClose]);
+
+  const handleTagClick = useCallback(
+    (label: string) => {
+      const handler = onTagClick ?? onBrowseTag;
+      if (handler) {
+        handler(label);
+        return;
+      }
+      void copyText(label);
+    },
+    [copyText, onBrowseTag, onTagClick],
+  );
+
+  const copyGameLink = useCallback(async () => {
+    if (!view) return;
+    const route = `/webgames/${view.source}/${view.id}`;
+    const link =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${window.location.pathname}#${route}`
+        : route;
+    const copied = await copyText(link);
+    if (copied) {
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    }
+  }, [copyText, view]);
+
+  const openExternal = useCallback(() => {
+    if (!view) return;
+    onOpenUrl(isSpawn && spawnPlayUrl ? spawnPlayUrl : view.url);
+  }, [isSpawn, onOpenUrl, spawnPlayUrl, view]);
+
+  const switchTo = useCallback(
+    (candidate: WebGameSummary) => {
+      if (onSwitchGame) {
+        onSwitchGame(candidate);
+        return;
+      }
+      onClose();
+      navigate(`/webgames/${candidate.source}/${candidate.id}`, {
+        webGameUrl: candidate.url,
+      });
+    },
+    [navigate, onClose, onSwitchGame],
+  );
+
   const copyDiagnostics = useCallback(() => {
     if (!failure || !view) return;
     const portal = t(`webgames.source.${view.source}`);
@@ -271,6 +389,24 @@ export default function WebGameDetailModal({
   const alsoOn = (readyDetail?.alsoOn ?? game?.alsoOn ?? []).filter(
     (source) => source !== view.source,
   );
+  // Same-title copies on other portals, when a parent passes siblings or the
+  // detail payload carries them; the source-only `alsoOn` list remains the
+  // fallback (those become title-search buttons below).
+  const switchCandidates = Array.from(
+    new Map(
+      [...(siblings ?? []), ...(detailExtras?.alsoOnGames ?? [])]
+        .filter(
+          (candidate) =>
+            candidate.source !== view.source &&
+            normalizeTitle(candidate.title) === normalizeTitle(view.title),
+        )
+        .map((candidate) => [
+          `${candidate.source}:${candidate.id}`,
+          candidate,
+        ]),
+    ).values(),
+  );
+  const author = view.author;
   const screenshots = readyDetail?.screenshots ?? [];
   const canPrev = canNavigate?.prev ?? true;
   const canNext = canNavigate?.next ?? true;
@@ -280,8 +416,21 @@ export default function WebGameDetailModal({
       <DealModalShell
         open={Boolean(game)}
         onClose={onClose}
+        onNavigate={onNavigate}
+        canNavigate={canNavigate}
         title={view.title}
-        subtitle={view.author}
+        subtitle={
+          author ? (
+            <button
+              type="button"
+              className="webgame-tag"
+              title={author}
+              onClick={() => handleTagClick(author)}
+            >
+              {author}
+            </button>
+          ) : undefined
+        }
         image={view.coverUrl}
         tint={webGameTint(view.source)}
         badges={
@@ -292,12 +441,46 @@ export default function WebGameDetailModal({
                 {t("webgames.adultBadge")}
               </span>
             )}
-            {alsoOn.length > 0 && (
+            {stale && readyDetail && (
+              <span className="webgame-modal__also">Showing cached info</span>
+            )}
+            {technology && (
+              <span className="webgame-modal__also">{technology}</span>
+            )}
+            {switchCandidates.length > 0 ? (
               <span className="webgame-modal__also">
                 {t("webgames.alsoOn", {
-                  sources: alsoOn.map((source) => t(`webgames.source.${source}`)).join(", "),
+                  sources: switchCandidates
+                    .map((candidate) => t(`webgames.source.${candidate.source}`))
+                    .join(", "),
                 })}
+                {switchCandidates.map((candidate) => (
+                  <button
+                    key={`${candidate.source}:${candidate.id}`}
+                    type="button"
+                    className="webgame-tag"
+                    onClick={() => switchTo(candidate)}
+                  >
+                    {t(`webgames.source.${candidate.source}`)}
+                  </button>
+                ))}
               </span>
+            ) : (
+              alsoOn.length > 0 && (
+                <span className="webgame-modal__also">
+                  {alsoOn.map((source) => (
+                    <button
+                      key={source}
+                      type="button"
+                      className="webgame-tag"
+                      title={`${view.title} — ${t(`webgames.source.${source}`)}`}
+                      onClick={() => handleTagClick(view.title)}
+                    >
+                      {t(`webgames.source.${source}`)}
+                    </button>
+                  ))}
+                </span>
+              )
             )}
           </>
         }
@@ -389,25 +572,92 @@ export default function WebGameDetailModal({
               onClick={toggleFavourite}
               leftIcon={<Star size={16} fill={isFavourite ? "currentColor" : "none"} />}
             />
+
+            <Button
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={linkCopied}
+              aria-label={linkCopied ? t("common.copied") : "Copy link"}
+              title={linkCopied ? t("common.copied") : "Copy link"}
+              onClick={() => void copyGameLink()}
+              leftIcon={
+                linkCopied ? <Check size={16} /> : <Link2 size={16} />
+              }
+            />
+
+            <Button
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={isHidden}
+              aria-pressed={isHidden}
+              aria-label={isHidden ? "Unhide this game" : "Hide this game"}
+              title={isHidden ? "Unhide this game" : "Hide this game"}
+              onClick={hideOrUnhide}
+              leftIcon={<EyeOff size={16} />}
+            />
           </div>
         }
         footerRight={
           <Button
             variant="primary"
             size="md"
-            leftIcon={<Play size={15} />}
+            leftIcon={
+              isExternal ? <ExternalLink size={15} /> : <Play size={15} />
+            }
             isLoading={starting}
-            disabled={!playable || detailPending}
-            onClick={requestPlay}
+            disabled={playMode === "none" || detailPending}
+            title={
+              playMode === "none" ? t("webgames.notPlayableHint") : undefined
+            }
+            onClick={isExternal ? openExternal : requestPlay}
           >
-            {playable ? t("webgames.play") : t("webgames.notPlayable")}
+            {playMode === "none"
+              ? t("webgames.notPlayable")
+              : isExternal
+                ? "Open page"
+                : t("webgames.play")}
           </Button>
         }
       >
-        {loading && (
-          <p className="webgame-modal__status" role="status">
-            {t("webgames.loading")}
-          </p>
+        {detailPending && (
+          <>
+            <p className="webgame-modal__status" role="status">
+              {t("webgames.loading")}
+            </p>
+            <DealModalSection title={t("webgames.about")}>
+              <SkeletonText lines={4} />
+            </DealModalSection>
+            <DealModalSection title={t("webgames.tags")}>
+              <div className="webgame-tags" aria-hidden="true">
+                <Skeleton
+                  shape="rect"
+                  width="72px"
+                  height="22px"
+                  style={{ borderRadius: "999px" }}
+                />
+                <Skeleton
+                  shape="rect"
+                  width="96px"
+                  height="22px"
+                  style={{ borderRadius: "999px" }}
+                />
+                <Skeleton
+                  shape="rect"
+                  width="64px"
+                  height="22px"
+                  style={{ borderRadius: "999px" }}
+                />
+              </div>
+            </DealModalSection>
+            <DealModalSection title={t("webgames.screenshots")}>
+              <div className="webgame-shots" aria-hidden="true">
+                <Skeleton shape="rect" height="120px" />
+                <Skeleton shape="rect" height="120px" />
+              </div>
+            </DealModalSection>
+          </>
         )}
 
         {failure && (
@@ -467,9 +717,14 @@ export default function WebGameDetailModal({
           <DealModalSection title={t("webgames.tags")}>
             <div className="webgame-tags">
               {tags.map((tag) => (
-                <span className="webgame-tag" key={tag}>
+                <button
+                  type="button"
+                  className="webgame-tag"
+                  key={tag}
+                  onClick={() => handleTagClick(tag)}
+                >
                   {tag}
-                </span>
+                </button>
               ))}
             </div>
           </DealModalSection>
@@ -493,7 +748,7 @@ export default function WebGameDetailModal({
           </DealModalSection>
         )}
 
-        {!loading && !failure && !playable && (
+        {!loading && !failure && playMode === "none" && (
           <p className="webgame-modal__note">{t("webgames.notPlayableHint")}</p>
         )}
       </DealModalShell>

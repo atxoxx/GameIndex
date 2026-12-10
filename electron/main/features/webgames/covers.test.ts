@@ -57,9 +57,17 @@ describe("cacheWebGameCover URL validation", () => {
   });
 });
 
+/** Bytes with a real PNG signature (covers are magic-byte validated now). */
+function pngBytes(fill = 7): Buffer {
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(56, fill),
+  ]);
+}
+
 describe("cacheWebGameCover", () => {
   it("downloads once, writes a hashed file and reuses it", async () => {
-    const bytes = Buffer.alloc(64, 7);
+    const bytes = pngBytes(7);
     holder.httpBuffer.mockResolvedValue(bytes);
 
     const first = await covers.cacheWebGameCover("https://cdn.example.com/cover.png");
@@ -78,7 +86,7 @@ describe("cacheWebGameCover", () => {
   });
 
   it("falls back to .jpg when the URL has no usable extension", async () => {
-    holder.httpBuffer.mockResolvedValue(Buffer.alloc(64, 1));
+    holder.httpBuffer.mockResolvedValue(pngBytes(1));
 
     const file = await covers.cacheWebGameCover("https://foundplay.io/media/A1b2C3");
     expect(path.basename(file as string)).toMatch(/^[0-9a-f]{64}\.jpg$/);
@@ -98,24 +106,34 @@ describe("cacheWebGameCover", () => {
     // The cache probe runs before the download starts, so wait for the HTTP
     // call (which assigns `release`) instead of racing it.
     await vi.waitFor(() => expect(holder.httpBuffer).toHaveBeenCalledTimes(1));
-    release(Buffer.alloc(64, 2));
+    release(pngBytes(2));
 
     const [a, b] = await Promise.all([one, two]);
     expect(a).toBe(b);
     expect(holder.httpBuffer).toHaveBeenCalledTimes(1);
   });
 
-  it("resolves null when the download fails, and retries on the next call", async () => {
-    holder.httpBuffer.mockRejectedValueOnce(new Error("HTTP 404"));
+  it("resolves null when the download fails, and does not refetch within the negative-cache window", async () => {
+    holder.httpBuffer.mockRejectedValue(new Error("HTTP 404"));
     await expect(
       covers.cacheWebGameCover("https://cdn.example.com/missing.jpg"),
     ).resolves.toBeNull();
 
-    holder.httpBuffer.mockResolvedValueOnce(Buffer.alloc(64, 3));
+    // Negative cache (10 min): a grid re-asking must not re-hit the portal.
     await expect(
       covers.cacheWebGameCover("https://cdn.example.com/missing.jpg"),
-    ).resolves.toEqual(expect.stringContaining("cache"));
-    expect(holder.httpBuffer).toHaveBeenCalledTimes(2);
+    ).resolves.toBeNull();
+    expect(holder.httpBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves null for non-image bytes (e.g. an HTML error page)", async () => {
+    holder.httpBuffer.mockResolvedValue(
+      Buffer.from("<!doctype html><html><body>not a cover</body></html>"),
+    );
+    await expect(
+      covers.cacheWebGameCover("https://cdn.example.com/fake.jpg"),
+    ).resolves.toBeNull();
+    expect(fs.existsSync(coverDir()) && fs.readdirSync(coverDir()).length).toBe(0);
   });
 
   it("does not cache a suspiciously small response", async () => {

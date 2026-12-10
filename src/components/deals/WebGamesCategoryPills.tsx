@@ -5,33 +5,45 @@ import {
   webGameGenreLabel,
 } from "../../pages/deals/webgamesConstants";
 
+export interface WebGamesCategoryPillOption {
+  value: string;
+  label: string;
+}
+
 interface WebGamesCategoryPillsProps {
   value: string;
   onChange: (value: string) => void;
+  /**
+   * Options to show instead of the Spawn defaults. Single-portal views pass
+   * their facet categories; the merged view passes the shared genre slugs.
+   */
+  options?: WebGamesCategoryPillOption[];
 }
 
 /**
- * Horizontal genre pills for Spawn.
+ * Horizontal genre pills above the web-games grid.
  *
- * Spawn has 35 genres, which is far too many for the toolbar's select and
- * useful enough to keep one click away, so they live in a scrollable strip
- * directly above the grid. The selected slug is the same `category` value the
- * shared per-source filter already persists.
+ * Spawn's 35 genres started this strip because they were far too many for the
+ * toolbar's select; every portal now uses the same strip (its own facet
+ * categories), with the selected value bound to that portal's `category`
+ * filter — or, in the merged view, to the shared `genre` forwarded per portal.
  */
 export default function WebGamesCategoryPills({
   value,
   onChange,
+  options: optionsProp,
 }: WebGamesCategoryPillsProps) {
   const { t } = useLanguage();
-  const options = useMemo(
-    () => [
-      { value: "all", label: t("webgames.categoryAll") },
-      ...SPAWN_GENRES.map((slug) => ({
-        value: slug,
-        label: webGameGenreLabel(slug, t),
-      })),
-    ],
-    [t],
+  const options = useMemo<WebGamesCategoryPillOption[]>(
+    () =>
+      optionsProp ?? [
+        { value: "all", label: t("webgames.categoryAll") },
+        ...SPAWN_GENRES.map((slug) => ({
+          value: slug,
+          label: webGameGenreLabel(slug, t),
+        })),
+      ],
+    [optionsProp, t],
   );
 
   return (

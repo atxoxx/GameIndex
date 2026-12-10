@@ -18,6 +18,14 @@ export interface WebGamesFiltersState {
   phone: boolean;
   /** Client-side only: keep games in the web-game favourites set. */
   favouritesOnly: boolean;
+  /** Client-side only (merged + single): drop `playMode === "external"` games. */
+  hideExternalOnly: boolean;
+  /**
+   * Merged-view genre slug forwarded (mapped per portal) to each fetch.
+   * Single-portal views use `category` instead; this only drives the
+   * All-portals pills/search-all jump.
+   */
+  genre: string;
 }
 
 export const WEBGAMES_FILTER_KEY = "gamelib.deals.filters.webgames_v1";
@@ -335,10 +343,16 @@ export function defaultWebGamesFilters(source: WebGameSource): WebGamesFiltersSt
     category: "all",
     query: "",
     platform: "all",
-    interval: facets.interval?.[1]?.value ?? "week",
+    // Newgrounds defaults to its full catalogue ("all time"), not the weekly
+    // window. Other portals have no interval facet and keep the week neutral.
+    interval: facets.interval?.find((option) => option.value === "all")?.value ??
+      facets.interval?.[1]?.value ??
+      "week",
     multiplayer: false,
     phone: false,
     favouritesOnly: false,
+    hideExternalOnly: false,
+    genre: "all",
   };
 }
 
@@ -353,7 +367,134 @@ export function defaultAllWebGamesFilters(): WebGamesFiltersState {
     multiplayer: false,
     phone: false,
     favouritesOnly: false,
+    hideExternalOnly: false,
+    genre: "all",
   };
+}
+
+/* ── Play mode / technology (backend summary fields) ──────────────────── */
+
+/**
+ * Play-mode/technology fields the backend adds to summaries. Read through a
+ * loose shape so the browsing code compiles and behaves against summaries
+ * that predate the fields (treated as unknown, never external-only).
+ */
+export interface WebGamePlayFields {
+  playMode?: string | null;
+  technology?: string | null;
+  updatedAt?: string | null;
+  releaseDate?: string | null;
+}
+
+export function webGamePlayMode(game: WebGamePlayFields): string | null {
+  return typeof game.playMode === "string" && game.playMode ? game.playMode : null;
+}
+
+export function isExternalOnlyGame(game: WebGamePlayFields): boolean {
+  return webGamePlayMode(game) === "external";
+}
+
+export function webGameTechnology(game: WebGamePlayFields): string | null {
+  return typeof game.technology === "string" && game.technology.trim()
+    ? game.technology.trim()
+    : null;
+}
+
+/** Card badge text for a technology value; brand names stay untranslated. */
+export function webGameTechnologyLabel(
+  game: WebGamePlayFields,
+): string | null {
+  const technology = webGameTechnology(game)?.toLowerCase();
+  if (technology) {
+    if (technology.includes("flash")) return "Flash via Ruffle";
+    if (technology.includes("html")) return "HTML5";
+    if (technology.includes("unity")) return "Unity";
+    if (technology.includes("external")) return "External";
+    return capitalize(technology.replace(/[_\s]+/g, "-"));
+  }
+  return webGamePlayMode(game) === "external" ? "External" : null;
+}
+
+/** Updated date when the portal exposes one (`updatedAt`, else `releaseDate`). */
+export function webGameUpdatedAt(game: WebGamePlayFields): string | null {
+  if (typeof game.updatedAt === "string" && game.updatedAt) return game.updatedAt;
+  if (typeof game.releaseDate === "string" && game.releaseDate) return game.releaseDate;
+  return null;
+}
+
+/* ── Merged-view forwarding ───────────────────────────────────────────── */
+
+/** Genre slugs the All-portals pills offer (the localised shared vocabulary). */
+export const WEBGAME_SHARED_GENRES = [
+  "action",
+  "adventure",
+  "arcade",
+  "puzzle",
+  "racing",
+  "rpg",
+  "shooter",
+  "simulation",
+  "sports",
+  "strategy",
+  "platformer",
+  "horror",
+] as const;
+
+const MERGED_SORT_CANDIDATES: Record<string, string[]> = {
+  topRated: ["topRated", "top", "rating", "best"],
+  mostPlayed: ["mostPlayed", "played", "popular"],
+  newest: ["newest", "new", "recent"],
+  az: ["az"],
+};
+
+/** Map a merged-view sort onto the closest sort one portal understands. */
+export function portalSortForMergedSort(source: WebGameSource, mergedSort: string): string {
+  const facets = WEBGAMES_FACETS[source];
+  const candidates = MERGED_SORT_CANDIDATES[mergedSort] ?? [];
+  for (const candidate of candidates) {
+    if (facets.sorts.some((sort) => sort.value === candidate)) return candidate;
+  }
+  return facets.sorts[0]?.value ?? mergedSort;
+}
+
+/** Map one portal's sort back onto a merged-view sort (Search-all jump). */
+export function mergedSortForPortalSort(portalSort: string): string {
+  switch (portalSort) {
+    case "played":
+    case "mostPlayed":
+    case "popular":
+    case "trending":
+      return "mostPlayed";
+    case "new":
+    case "newest":
+    case "recent":
+    case "updated":
+      return "newest";
+    case "az":
+      return "az";
+    default:
+      return "topRated";
+  }
+}
+
+/**
+ * Map a shared genre slug onto one portal's category value (its own ids,
+ * BrowserCraft `genre/…` slugs, …) by slug or shared genre key; "all" when
+ * the portal has no matching genre.
+ */
+export function portalCategoryForSharedGenre(source: WebGameSource, genre: string): string {
+  const slug = genreSlug(genre ?? "all");
+  if (!slug || slug === "all") return "all";
+  const sharedKey = webGameGenreKey(genre);
+  for (const category of WEBGAMES_FACETS[source].categories) {
+    if (genreSlug(category.value) === slug || genreSlug(category.label) === slug) {
+      return category.value;
+    }
+    if (sharedKey && webGameGenreKey(category.value, category.label) === sharedKey) {
+      return category.value;
+    }
+  }
+  return "all";
 }
 
 export function buildWebGamesQuery(filters: WebGamesFiltersState) {

@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Button, ConfirmModal } from "../../components/ui";
+import {
+  WEB_GAME_SOURCES,
+  type WebGamePlayerPrefs,
+  type WebGameSource,
+} from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useSettings } from "../../context/SettingsContext";
 import SettingsRow from "./SettingsRow";
 import SettingsSection from "./SettingsSection";
 import SettingsSwitch from "./SettingsSwitch";
-import { BellIcon, ShieldIcon, TrashIcon } from "./settingsIcons";
+import { BellIcon, GlobeIcon, ShieldIcon, TrashIcon } from "./settingsIcons";
+
+/** Local defaults used until (or unless) the backend prefs load. */
+const WEBGAME_PREF_DEFAULTS: Required<WebGamePlayerPrefs> = {
+  defaultVolume: 1,
+  fullscreenOnOpen: false,
+  pauseWhenMinimised: true,
+  blockTrackers: true,
+};
 
 function formatStorageBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -35,6 +49,19 @@ export default function PrivacyTab() {
   const [searchFilter, setSearchFilter] = useState("");
   const [wipeAllOpen, setWipeAllOpen] = useState(false);
   const [wipeKeyOpen, setWipeKeyOpen] = useState<string | null>(null);
+  const [wgVolume, setWgVolume] = useState(
+    Math.round(WEBGAME_PREF_DEFAULTS.defaultVolume * 100),
+  );
+  const [wgFullscreen, setWgFullscreen] = useState(
+    WEBGAME_PREF_DEFAULTS.fullscreenOnOpen,
+  );
+  const [wgPause, setWgPause] = useState(WEBGAME_PREF_DEFAULTS.pauseWhenMinimised);
+  const [wgBlockTrackers, setWgBlockTrackers] = useState(
+    WEBGAME_PREF_DEFAULTS.blockTrackers,
+  );
+  const [wgClearSource, setWgClearSource] = useState<WebGameSource>("gx");
+  const [wgClearOpen, setWgClearOpen] = useState(false);
+  const [wgClearing, setWgClearing] = useState(false);
 
   const refresh = useCallback(() => {
     const next: { key: string; value: string; size: number }[] = [];
@@ -54,6 +81,7 @@ export default function PrivacyTab() {
     return () => {
       setWipeAllOpen(false);
       setWipeKeyOpen(null);
+      setWgClearOpen(false);
     };
   }, [refresh]);
 
@@ -71,6 +99,64 @@ export default function PrivacyTab() {
     showToast(t("settings.wipe.removed", { key }), "success");
     setWipeKeyOpen(null);
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    invoke<WebGamePlayerPrefs>("get_webgame_player_prefs")
+      .then((prefs) => {
+        if (cancelled || !prefs) return;
+        if (typeof prefs.defaultVolume === "number") {
+          const clamped = Math.min(1, Math.max(0, prefs.defaultVolume));
+          setWgVolume(Math.round(clamped * 100));
+        }
+        if (typeof prefs.fullscreenOnOpen === "boolean") {
+          setWgFullscreen(prefs.fullscreenOnOpen);
+        }
+        if (typeof prefs.pauseWhenMinimised === "boolean") {
+          setWgPause(prefs.pauseWhenMinimised);
+        }
+        if (typeof prefs.blockTrackers === "boolean") {
+          setWgBlockTrackers(prefs.blockTrackers);
+        }
+      })
+      .catch(() => {
+        /* Backend unavailable: the local defaults above stay in effect. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveWebGamePrefs = useCallback(
+    (patch: WebGamePlayerPrefs) => {
+      invoke("set_webgame_player_prefs", { prefs: patch }).catch((err: unknown) => {
+        showToast(
+          err instanceof Error ? err.message : "Could not save Web Games settings.",
+          "error",
+        );
+      });
+    },
+    [showToast],
+  );
+
+  const clearWebGameStorage = useCallback(async () => {
+    setWgClearing(true);
+    try {
+      await invoke("clear_webgame_storage", { source: wgClearSource });
+      showToast(
+        `Saved data cleared for ${t(`webgames.source.${wgClearSource}`)}.`,
+        "success",
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Could not clear saved data.",
+        "error",
+      );
+    } finally {
+      setWgClearing(false);
+      setWgClearOpen(false);
+    }
+  }, [showToast, t, wgClearSource]);
 
   const wipeAll = () => {
     const keys: string[] = [];
@@ -139,6 +225,129 @@ export default function PrivacyTab() {
               onChange={setWebviewContentFilter}
             />
           }
+        />
+      </SettingsSection>
+
+      <SettingsSection
+        id="privacy-webgames"
+        icon={<GlobeIcon />}
+        title="Web Games"
+        desc="Defaults for games played in the built-in web-game player, and a way to wipe a portal's saved data."
+      >
+        <SettingsRow
+          id="setting-webgame-volume"
+          layout="stacked"
+          title="Default volume"
+          badge={`${wgVolume}%`}
+          desc="Starting volume when a web game opens."
+        >
+          <input
+            type="range"
+            className="hw-range"
+            min={0}
+            max={100}
+            step={1}
+            value={wgVolume}
+            aria-label="Default volume"
+            onChange={(e) => setWgVolume(Number(e.target.value))}
+            onPointerUp={() =>
+              saveWebGamePrefs({ defaultVolume: wgVolume / 100 })
+            }
+            onBlur={() => saveWebGamePrefs({ defaultVolume: wgVolume / 100 })}
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          title="Fullscreen on open"
+          desc="Open the player in fullscreen when a game starts."
+          control={
+            <SettingsSwitch
+              label="Fullscreen on open"
+              checked={wgFullscreen}
+              onChange={(on) => {
+                setWgFullscreen(on);
+                saveWebGamePrefs({ fullscreenOnOpen: on });
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Pause when minimised"
+          desc="Pause the game when the player window is minimised or hidden."
+          control={
+            <SettingsSwitch
+              label="Pause when minimised"
+              checked={wgPause}
+              onChange={(on) => {
+                setWgPause(on);
+                saveWebGamePrefs({ pauseWhenMinimised: on });
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Block trackers and ads"
+          desc="Block tracker and ad requests inside web games where the portal allows it."
+          control={
+            <SettingsSwitch
+              label="Block trackers and ads"
+              checked={wgBlockTrackers}
+              onChange={(on) => {
+                setWgBlockTrackers(on);
+                saveWebGamePrefs({ blockTrackers: on });
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Clear saved data"
+          desc="Remove cookies, local storage and site data saved by one portal's games. This does not delete favourites or history in GameIndex."
+          layout="stacked"
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "var(--space-xs)",
+              flexWrap: "wrap",
+            }}
+          >
+            <select
+              className="settings-input"
+              aria-label="Web game portal"
+              value={wgClearSource}
+              onChange={(e) =>
+                setWgClearSource(e.target.value as WebGameSource)
+              }
+            >
+              {WEB_GAME_SOURCES.map((source) => (
+                <option key={source} value={source}>
+                  {t(`webgames.source.${source}`)}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={wgClearing}
+              onClick={() => setWgClearOpen(true)}
+            >
+              Clear saved data
+            </Button>
+          </div>
+        </SettingsRow>
+
+        <ConfirmModal
+          open={wgClearOpen}
+          title="Clear saved data"
+          message={`Remove all saved data for ${t(`webgames.source.${wgClearSource}`)}? Games from this portal will start with a clean browser profile.`}
+          confirmLabel="Clear saved data"
+          confirmVariant="danger"
+          onConfirm={() => void clearWebGameStorage()}
+          onCancel={() => setWgClearOpen(false)}
         />
       </SettingsSection>
 

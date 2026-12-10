@@ -41,9 +41,23 @@ import {
 import { useItchFeed } from "./useItchFeed";
 import { useWebGameFeed } from "./useWebGameFeed";
 import { useAllWebGames } from "./useAllWebGames";
-import { WEB_GAME_SOURCES, type WebGameSource } from "../../types/webgames";
-import type { WebGamesFiltersState } from "./webgamesConstants";
-import { useFavouriteWebGames, webGameKey } from "../../utils/webGamePrefs";
+import {
+  WEB_GAME_SOURCES,
+  type WebGameSource,
+  type WebGameSummary,
+} from "../../types/webgames";
+import {
+  defaultWebGamesFilters,
+  isExternalOnlyGame,
+  mergedSortForPortalSort,
+  type WebGamesFiltersState,
+} from "./webgamesConstants";
+import {
+  useWebGameFavourites,
+  useWebGameHidden,
+  webGameKey,
+  type WebGameFavouriteEntry,
+} from "../../utils/webGamePrefs";
 import type { WebGamesGroupSource } from "../../components/deals/WebGamesSourceTabs";
 
 /** Which portal the Web games group is showing; persisted like the tab. */
@@ -65,6 +79,8 @@ const WEBGAMES_URL_FILTER_PARAMS = [
   "mp",
   "phone",
   "fav",
+  "hideext",
+  "genre",
 ] as const;
 
 
@@ -179,7 +195,78 @@ function readWebGamesUrlFilters(params: URLSearchParams): Partial<WebGamesFilter
   if (phone !== null) patch.phone = phone === "1";
   const favourite = params.get("fav");
   if (favourite !== null) patch.favouritesOnly = favourite === "1";
+  const hideExternal = params.get("hideext");
+  if (hideExternal !== null) patch.hideExternalOnly = hideExternal === "1";
+  const genre = params.get("genre");
+  if (genre) patch.genre = genre;
   return patch;
+}
+
+/** Human title for a bare favourite id (`neon-racer_2` → "Neon Racer 2"). */
+export function prettifyWebGameId(id: string): string {
+  let decoded = id;
+  try {
+    decoded = decodeURIComponent(id);
+  } catch {
+    // Keep the raw id when it is not valid percent-encoding.
+  }
+  const cleaned = decoded
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[-_/+.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return id;
+  return cleaned
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * Minimal card for a migrated favourite with no snapshot: the detail view
+ * resolves the real game from `source`/`id` when the card is opened.
+ */
+export function bareWebGameSummary(key: string): WebGameSummary {
+  const separator = key.indexOf(":");
+  const sourceRaw = separator > 0 ? key.slice(0, separator) : "";
+  const id = separator > 0 ? key.slice(separator + 1) : key;
+  const source = (WEB_GAME_SOURCES as string[]).includes(sourceRaw)
+    ? (sourceRaw as WebGameSource)
+    : "gx";
+  return {
+    source,
+    id,
+    slug: id,
+    title: prettifyWebGameId(id) || id,
+    author: null,
+    url: "",
+    coverUrl: null,
+    blurb: null,
+    genres: [],
+    rating: null,
+    ratingCount: null,
+    plays: null,
+    releasedAt: null,
+    playMode: "none",
+    playable: false,
+  };
+}
+
+/** Favourite entries as cards: snapshot first, then the live feed row, then bare. */
+function favouriteSnapshotGames(
+  entries: WebGameFavouriteEntry[],
+  liveByKey: Map<string, WebGameSummary>,
+  source?: WebGameSource,
+): WebGameSummary[] {
+  const games: WebGameSummary[] = [];
+  for (const entry of entries) {
+    if (source) {
+      const entrySource = entry.summary?.source ?? entry.key.split(":")[0];
+      if (entrySource !== source) continue;
+    }
+    games.push(entry.summary ?? liveByKey.get(entry.key) ?? bareWebGameSummary(entry.key));
+  }
+  return games;
 }
 
 /**
@@ -454,10 +541,18 @@ export function useDealsPageController() {
         params.set("sort", filters.sort);
         if (filters.category !== "all") params.set("category", filters.category);
         if (filters.platform !== "all") params.set("platform", filters.platform);
-        if (filters.interval !== "week") params.set("interval", filters.interval);
+        const intervalDefault =
+          webSource === "all"
+            ? "week"
+            : defaultWebGamesFilters(webSource).interval;
+        if (filters.interval !== intervalDefault) params.set("interval", filters.interval);
         if (filters.multiplayer) params.set("mp", "1");
         if (filters.phone) params.set("phone", "1");
         if (filters.favouritesOnly) params.set("fav", "1");
+        if (filters.hideExternalOnly) params.set("hideext", "1");
+        if (webSource === "all" && filters.genre && filters.genre !== "all") {
+          params.set("genre", filters.genre);
+        }
       }
     }
 
@@ -572,21 +667,68 @@ export function useDealsPageController() {
   );
 
   // ── Web games (single portal and merged) ────────────────────────────────
-  const favouriteWebGames = useFavouriteWebGames();
+  // Favourites-only renders the stored snapshots (not just the games that
+  // happen to be on the loaded pages), so favourites survive paging; a bare
+  // migrated entry falls back to the live row, then to a minimal card.
+  const webFavourites = useWebGameFavourites();
+  const { hiddenKeys } = useWebGameHidden();
 
   const webGames = useMemo(() => {
-    if (!web.filters.favouritesOnly) return web.games;
-    return web.games.filter((game) =>
-      favouriteWebGames.has(webGameKey(game.source, game.id)),
-    );
-  }, [web.games, web.filters.favouritesOnly, favouriteWebGames]);
+    let games: WebGameSummary[];
+    if (web.filters.favouritesOnly) {
+      const liveByKey = new Map(
+        web.games.map((game) => [webGameKey(game.source, game.id), game]),
+      );
+      const source =
+        webSource === "itch" || webSource === "all" ? undefined : webSource;
+      games = favouriteSnapshotGames(webFavourites.entries, liveByKey, source);
+    } else {
+      games = web.games;
+    }
+    if (web.filters.hideExternalOnly) {
+      games = games.filter((game) => !isExternalOnlyGame(game));
+    }
+    if (hiddenKeys.size > 0) {
+      games = games.filter(
+        (game) => !hiddenKeys.has(webGameKey(game.source, game.id)),
+      );
+    }
+    return games;
+  }, [
+    web.games,
+    web.filters.favouritesOnly,
+    web.filters.hideExternalOnly,
+    webFavourites.entries,
+    webSource,
+    hiddenKeys,
+  ]);
 
   const allWebGames = useMemo(() => {
-    if (!all.filters.favouritesOnly) return all.games;
-    return all.games.filter((game) =>
-      favouriteWebGames.has(webGameKey(game.source, game.id)),
-    );
-  }, [all.games, all.filters.favouritesOnly, favouriteWebGames]);
+    let games: WebGameSummary[];
+    if (all.filters.favouritesOnly) {
+      const liveByKey = new Map(
+        all.games.map((game) => [webGameKey(game.source, game.id), game]),
+      );
+      games = favouriteSnapshotGames(webFavourites.entries, liveByKey);
+    } else {
+      games = all.games;
+    }
+    if (all.filters.hideExternalOnly) {
+      games = games.filter((game) => !isExternalOnlyGame(game));
+    }
+    if (hiddenKeys.size > 0) {
+      games = games.filter(
+        (game) => !hiddenKeys.has(webGameKey(game.source, game.id)),
+      );
+    }
+    return games;
+  }, [
+    all.games,
+    all.filters.favouritesOnly,
+    all.filters.hideExternalOnly,
+    webFavourites.entries,
+    hiddenKeys,
+  ]);
 
   // ── Overview rails ──────────────────────────────────────────────────────
   // Static rails do not depend on the countdown clock. Keeping them separate
@@ -647,15 +789,21 @@ export function useDealsPageController() {
     all.refreshAll();
   }, [all]);
 
-  /** "Search all portals" from a single-portal toolbar. */
+  /** "Search all portals" from a single-portal toolbar, carrying its sort/genre over. */
   const searchAllPortals = useCallback(
     (query: string) => {
       const value = query.trim();
-      all.setFilters((prev) => ({ ...prev, query: value }));
+      const currentCategory = web.filters.category;
+      all.setFilters((prev) => ({
+        ...prev,
+        query: value,
+        sort: mergedSortForPortalSort(web.filters.sort),
+        genre: currentCategory && currentCategory !== "all" ? currentCategory : "all",
+      }));
       setWebSource("all");
       setActiveTab("webgames");
     },
-    [all, setWebSource, setActiveTab],
+    [all, web.filters, setWebSource, setActiveTab],
   );
 
   return {
@@ -720,29 +868,40 @@ export function useDealsPageController() {
       },
       web: {
         items: webGames,
-        total: web.total,
+        total:
+          web.filters.favouritesOnly || web.filters.hideExternalOnly || hiddenKeys.size > 0
+            ? webGames.length
+            : web.total,
         loading: web.loading,
         loadingMore: web.loadingMore,
         error: web.error,
         errorInfo: web.errorInfo,
+        loadMoreError: web.loadMoreError,
+        loadMoreErrorInfo: web.loadMoreErrorInfo,
         stale: web.stale,
         fetchedAt: web.fetchedAt,
         capped: web.capped,
-        hasMore: web.hasMore,
+        // Snapshot favourites do not grow with feed pages, so no Load more.
+        hasMore: web.filters.favouritesOnly ? false : web.hasMore,
         loadMore: web.loadMore,
         reload: web.reload,
       },
       webAll: {
         items: allWebGames,
-        total: all.total,
+        total:
+          all.filters.favouritesOnly || all.filters.hideExternalOnly || hiddenKeys.size > 0
+            ? allWebGames.length
+            : all.total,
         loading: all.loading,
-        loadingMore: false,
+        loadingMore: all.loadingMore,
         error: all.error,
         errorInfo: all.errorInfo,
+        loadMoreError: all.loadMoreError,
+        loadMoreErrorInfo: all.loadMoreErrorInfo,
         stale: all.stale,
         fetchedAt: all.fetchedAt,
-        hasMore: false,
-        loadMore: () => undefined,
+        hasMore: all.filters.favouritesOnly ? false : all.hasMore,
+        loadMore: all.loadMore,
         reload: () => all.reload(),
       },
     },

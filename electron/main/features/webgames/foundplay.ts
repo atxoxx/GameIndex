@@ -17,8 +17,10 @@ import {
   WEB_GAME_TTL,
   absoluteUrl,
   cachedPortal,
+  cachedPortalDetail,
   cachedPortalFeed,
   ensureOk,
+  escapeHtml,
   fetchPortalJson,
   fetchPortalText,
   parseDate,
@@ -116,7 +118,11 @@ function toSummary(row: FoundplayRow, cover: string | null): WebGameSummary | nu
     ratingCount: null,
     plays: Number.isFinite(Number(row.plays)) ? Number(row.plays) : null,
     releasedAt: parseDate(row.listedAt),
-    playable: true,
+    // FoundPlay hosts nothing: Play goes to the publisher page, so the game
+    // is external (never framed in the player) and not "playable" here.
+    playMode: "external",
+    technology: null,
+    playable: false,
   };
 }
 
@@ -132,7 +138,10 @@ export async function fetchFoundplayGames(rawQuery: unknown): Promise<WebGamesFe
   if (query.multiplayer) params.set("multiplayer", "true");
   const url = `${ORIGIN}/api/games?${params.toString()}`;
 
-  return cachedPortalFeed(`webgames:foundplay:list:${url}`, WEB_GAME_TTL.list, async () => {
+  return cachedPortalFeed(
+    `webgames:foundplay:list:${url}`,
+    WEB_GAME_TTL.list,
+    async () => {
     const payload = await fetchPortalJson<{ total?: unknown; games?: FoundplayRow[] }>(url);
     const rows = Array.isArray(payload.games) ? payload.games : [];
     const slugs = rows
@@ -150,7 +159,9 @@ export async function fetchFoundplayGames(rawQuery: unknown): Promise<WebGamesFe
       hasMore: false,
       nextPage: null,
     } satisfies WebGamesFeed;
-  });
+    },
+    { force: query.refresh === true || query.force === true },
+  );
 }
 
 function jsonLdBlocks(html: string): Record<string, unknown>[] {
@@ -186,8 +197,59 @@ function metaContent(html: string, property: string): string | null {
   return pattern.exec(html)?.[1] ?? alt.exec(html)?.[1] ?? null;
 }
 
-/** Resolve the publisher URL from FoundPlay's `/go/<slug>` mirror. */
+/**
+ * Blocks from the *first* JSON-LD script only, recursing into `@graph`.
+ * Detail tags/screenshots used to hoover every `/tags/…` and media URL on
+ * the whole page (recommendation rails included); they now come from the
+ * game's own structured data, scoped to where a publisher would put it.
+ */
+function firstJsonLdBlocks(html: string): Record<string, unknown>[] {
+  const match =
+    /<script[^>]+type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (!match) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(match[1]) as unknown;
+  } catch {
+    return [];
+  }
+  const blocks: Record<string, unknown>[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const entry of node) walk(entry);
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    const record = node as Record<string, unknown>;
+    blocks.push(record);
+    if (Array.isArray(record["@graph"])) {
+      for (const entry of record["@graph"]) walk(entry);
+    }
+  };
+  walk(parsed);
+  return blocks;
+}
+
+function jsonLdTypes(block: Record<string, unknown>): string[] {
+  const type = block["@type"];
+  if (Array.isArray(type)) return type.map((value) => String(value));
+  return typeof type === "string" ? [type] : [];
+}
+
+/** Publisher (mirror) resolution, cached in memory for 30 minutes per slug. */
+const PUBLISHER_CACHE_TTL_MS = 30 * 60_000;
+const publisherCache = new Map<string, { url: string | null; at: number }>();
+
 async function resolvePublisherUrl(slug: string): Promise<string | null> {
+  const hit = publisherCache.get(slug);
+  if (hit && Date.now() - hit.at < PUBLISHER_CACHE_TTL_MS) return hit.url;
+  const url = await resolvePublisherUrlLive(slug);
+  publisherCache.set(slug, { url, at: Date.now() });
+  return url;
+}
+
+/** Resolve the publisher URL from FoundPlay's `/go/<slug>` mirror. */
+async function resolvePublisherUrlLive(slug: string): Promise<string | null> {
   const response = await fetchPortalText(`${ORIGIN}/go/${slug}`, {
     headers: { accept: "text/html,application/xhtml+xml" },
     retries: 1,
@@ -215,17 +277,25 @@ async function resolvePublisherUrl(slug: string): Promise<string | null> {
   return null;
 }
 
-export async function fetchFoundplayDetail(rawSlug: unknown): Promise<WebGameDetail> {
+export async function fetchFoundplayDetail(
+  rawSlug: unknown,
+  _rawPageUrl?: unknown,
+  refresh?: boolean,
+): Promise<WebGameDetail> {
   const slug = String(rawSlug ?? "").trim();
   if (!/^[a-z0-9-]+$/i.test(slug)) throw new Error("FoundPlay: a game slug is required.");
 
-  return cachedPortal(`webgames:foundplay:detail:${slug}`, WEB_GAME_TTL.detail, async () => {
+  return cachedPortalDetail(
+    `webgames:foundplay:detail:${slug}`,
+    WEB_GAME_TTL.detail,
+    async () => {
     const url = `${ORIGIN}/games/${slug}`;
     const response = await fetchPortalText(url);
     ensureOk(response, "game page");
     const html = response.text;
-    const blocks = jsonLdBlocks(html);
-    const product = blocks.find((block) => block["@type"] === "VideoGame") ?? blocks[0] ?? {};
+    const blocks = firstJsonLdBlocks(html);
+    const product =
+      blocks.find((block) => jsonLdTypes(block).includes("VideoGame")) ?? blocks[0] ?? {};
 
     const title =
       (typeof product.name === "string" ? product.name : null) ??
@@ -243,20 +313,39 @@ export async function fetchFoundplayDetail(rawSlug: unknown): Promise<WebGameDet
       : typeof product.genre === "string"
         ? [product.genre]
         : [];
-    const tags = Array.from(
-      new Set(
-        Array.from(html.matchAll(/\/tags\/([a-z0-9-]+)/gi)).map((match) => match[1]),
-      ),
+    // Tags/screenshots come from the game's JSON-LD only (keywords /
+    // screenshot), never from page-wide link hoovering.
+    const keywords = product.keywords;
+    const tags = (
+      Array.isArray(keywords)
+        ? keywords.filter((value): value is string => typeof value === "string")
+        : typeof keywords === "string"
+          ? keywords.split(",").map((value) => value.trim()).filter(Boolean)
+          : []
     ).slice(0, 24);
     const stats = product.interactionStatistic as
       | { userInteractionCount?: unknown }
       | undefined;
     const author = product.author as { name?: unknown } | undefined;
+    const screenshotValues = Array.isArray(product.screenshot)
+      ? product.screenshot
+      : product.screenshot
+        ? [product.screenshot]
+        : [];
     const screenshots = Array.from(
       new Set(
-        Array.from(html.matchAll(/https:\/\/foundplay\.io\/media\/[A-Za-z0-9_-]+/g)).map(
-          (match) => match[0],
-        ),
+        screenshotValues
+          .map((entry) => {
+            if (typeof entry === "string") return entry;
+            if (entry && typeof entry === "object") {
+              const record = entry as Record<string, unknown>;
+              const value = record.url ?? record.contentUrl;
+              return typeof value === "string" ? value : null;
+            }
+            return null;
+          })
+          .map((value) => absoluteUrl(ORIGIN, value))
+          .filter((value): value is string => Boolean(value)),
       ),
     ).slice(0, 8);
 
@@ -283,14 +372,20 @@ export async function fetchFoundplayDetail(rawSlug: unknown): Promise<WebGameDet
         ? Number(stats?.userInteractionCount)
         : null,
       releasedAt: parseDate(product.datePublished),
-      playable: Boolean(playUrl),
-      descriptionHtml: description ? `<p>${stripTags(description)}</p>` : null,
+      playMode: "external",
+      technology: null,
+      playable: false,
+      descriptionHtml: description
+        ? `<p>${escapeHtml(stripTags(description) ?? "")}</p>`
+        : null,
       screenshots,
       tags,
       playUrl,
-      embeddable: Boolean(playUrl),
+      embeddable: false,
     } satisfies WebGameDetail;
-  });
+    },
+    { refresh: refresh === true },
+  );
 }
 
 export async function resolveFoundplayPlay(rawSlug: unknown): Promise<string> {

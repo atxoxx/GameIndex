@@ -5700,6 +5700,7 @@ export const en: TranslationDict = {
   "settings.friends.readReceipts": "Read receipts",
   "settings.friends.readReceipts.desc": "Let friends see when you've read their messages",
   "settings.section.browsing": "Browsing & previews",
+  "settings.section.webGames": "Web Games",
   "settings.webviewFilter.desc": "Clean up GameIndex's in-app browser and preview windows before a page loads.",
   "settings.webviewFilter.title": "Block ads & cookie banners",
   "settings.webviewFilter.toggleDesc": "Hide common ad slots and automatically dismiss or hide cookie-consent banners in GameIndex's in-app browser and preview windows. Cosmetic only - it changes what you see, not what the sites can load.",

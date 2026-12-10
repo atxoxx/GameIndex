@@ -23,6 +23,23 @@ vi.mock("../extras/cache", () => ({
   flushExtrasCache: vi.fn(),
 }));
 
+// Spawn now persists its page index through sqliteStore; stub it empty so
+// these tests stay memory-only (the real store needs an Electron app).
+vi.mock("../../state/sqliteStore", () => ({
+  createSqliteStore: () => ({
+    domain: "kv",
+    document: "webgame-spawn-pages",
+    fileName: "webgame-spawn-pages.json",
+    filePath: () => "",
+    databasePath: () => "",
+    read: () => ({ order: [], urls: {} }),
+    write: () => undefined,
+    update: () => undefined,
+    mutateCache: () => undefined,
+    invalidate: () => undefined,
+  }),
+}));
+
 vi.mock("./shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./shared")>();
   return {

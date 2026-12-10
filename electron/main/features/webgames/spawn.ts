@@ -30,6 +30,7 @@ import {
   WEB_GAME_TTL,
   absoluteUrl,
   cachedPortal,
+  cachedPortalDetail,
   cachedPortalFeed,
   ensureOk,
   fetchPortalJson,
@@ -38,6 +39,8 @@ import {
   parseDate,
   stripTags,
 } from "./shared";
+import { cacheLookup } from "../extras/cache";
+import { createSqliteStore } from "../../state/sqliteStore";
 
 const FEED_URL = `${SPAWN_ORIGIN}/api/feed`;
 const PAGE_SIZE = 48;
@@ -61,32 +64,128 @@ const MAX_REMEMBERED = 1_000;
 /**
  * `app_id → page URL` and the feed row, filled by list/detail. Detail and play
  * arrive with only an id, and Spawn has no id-addressable public endpoint, so
- * the URL learned while listing is what makes a same-session Play possible.
+ * the URL learned while listing is what makes Play possible.
+ *
+ * The page-URL map used to be memory-only: a restart broke both Play and
+ * cached detail (the memory gate ran before the disk cache). It is now
+ * persisted in a kv sqliteStore document (`webgame-spawn-pages`:
+ * `{order, urls}`, oldest-first LRU order, capped at {@link MAX_REMEMBERED})
+ * and lazily loaded on first use; the in-memory map is its cache. Hits and
+ * writes touch the entry (true LRU), and persistence is a coalesced
+ * fire-and-forget write — a store failure (e.g. no Electron app in tests)
+ * silently degrades to memory-only.
  */
+interface SpawnPageIndexDoc {
+  order: string[];
+  urls: Record<string, string>;
+}
+
 const pageUrls = new Map<string, string>();
 const knownGames = new Map<string, WebGameSummary>();
 
-function remember(game: WebGameSummary): void {
-  if (!pageUrls.has(game.id) && pageUrls.size >= MAX_REMEMBERED) {
-    const oldest = pageUrls.keys().next().value;
-    if (oldest) {
-      pageUrls.delete(oldest);
-      knownGames.delete(oldest);
+const spawnPageStore = createSqliteStore<SpawnPageIndexDoc>({
+  domain: "kv",
+  document: "webgame-spawn-pages",
+  createDefault: () => ({ order: [], urls: {} }),
+  normalize: (value) => {
+    const urls: Record<string, string> = {};
+    const rawUrls =
+      value.urls && typeof value.urls === "object" && !Array.isArray(value.urls)
+        ? value.urls
+        : {};
+    for (const [id, url] of Object.entries(rawUrls)) {
+      if (typeof url !== "string") continue;
+      const normalised = normalisePageUrl(url);
+      if (normalised) urls[id] = normalised;
     }
+    const order = (Array.isArray(value.order) ? value.order : []).filter(
+      (id): id is string => typeof id === "string" && id in urls,
+    );
+    for (const id of Object.keys(urls)) {
+      if (!order.includes(id)) order.push(id);
+    }
+    return { order: order.slice(-MAX_REMEMBERED), urls };
+  },
+});
+
+let persistedLoaded = false;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function ensurePersistedLoaded(): void {
+  if (persistedLoaded) return;
+  persistedLoaded = true;
+  try {
+    const doc = spawnPageStore.read();
+    for (const id of doc.order) {
+      const url = doc.urls[id];
+      if (url) {
+        pageUrls.delete(id);
+        pageUrls.set(id, url);
+      }
+    }
+    while (pageUrls.size > MAX_REMEMBERED) {
+      const oldest = pageUrls.keys().next().value;
+      if (oldest === undefined) break;
+      pageUrls.delete(oldest);
+    }
+  } catch {
+    // No usable store (tests/headless): memory-only, as before.
   }
-  pageUrls.set(game.id, game.url);
+}
+
+function flushSpawnPersist(): void {
+  try {
+    spawnPageStore.write({
+      order: [...pageUrls.keys()],
+      urls: Object.fromEntries(pageUrls),
+    });
+  } catch {
+    // Fire-and-forget: the in-memory map stays authoritative for this session.
+  }
+}
+
+function persistSoon(): void {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    flushSpawnPersist();
+  }, 100);
+  (persistTimer as unknown as { unref?: () => void }).unref?.();
+}
+
+/** Insert/touch the newest end of the LRU, evicting the oldest past the cap. */
+function touchPage(id: string, pageUrl: string): void {
+  pageUrls.delete(id);
+  pageUrls.set(id, pageUrl);
+  while (pageUrls.size > MAX_REMEMBERED) {
+    const oldest = pageUrls.keys().next().value;
+    if (oldest === undefined) break;
+    pageUrls.delete(oldest);
+    knownGames.delete(oldest);
+  }
+}
+
+function remember(game: WebGameSummary): void {
+  ensurePersistedLoaded();
+  touchPage(game.id, game.url);
   knownGames.set(game.id, game);
+  persistSoon();
 }
 
 function rememberPage(id: string, pageUrl: string): void {
-  if (!pageUrls.has(id) && pageUrls.size >= MAX_REMEMBERED) {
-    const oldest = pageUrls.keys().next().value;
-    if (oldest) {
-      pageUrls.delete(oldest);
-      knownGames.delete(oldest);
-    }
-  }
-  pageUrls.set(id, pageUrl);
+  ensurePersistedLoaded();
+  touchPage(id, pageUrl);
+  persistSoon();
+}
+
+/** Memory (seeded from disk) lookup; a hit touches the LRU entry. */
+function lookupPageUrl(id: string): string | null {
+  ensurePersistedLoaded();
+  const url = pageUrls.get(id);
+  if (!url) return null;
+  touchPage(id, url);
+  persistSoon();
+  return url;
 }
 
 /** Accept only a Spawn page URL; strip `/play`, query and fragment. */
@@ -165,7 +264,7 @@ export async function fetchSpawnGames(rawQuery: unknown): Promise<WebGamesFeed> 
         nextPage: hasMore ? request.page + 1 : null,
       } satisfies WebGamesFeed;
     },
-    { force: query.refresh === true },
+    { force: query.refresh === true || query.force === true },
   );
 
   // A fresh cache hit skips the loader, so re-seed the session map either way.
@@ -215,6 +314,8 @@ function summaryFromPage(
     ...(likes !== null ? { likes } : {}),
     ...(minAge !== null ? { minAge } : {}),
     releasedAt: parseDate(page.postedAt ?? page.lastPublishedAt),
+    playMode: "top-level",
+    technology: "html5",
     playable: true,
   };
 }
@@ -222,12 +323,26 @@ function summaryFromPage(
 export async function fetchSpawnDetail(
   rawId: unknown,
   rawPageUrl?: unknown,
+  refresh?: boolean,
 ): Promise<WebGameDetail> {
   const id = String(rawId ?? "").trim();
   if (!id) throw new Error("Spawn: a game id is required.");
 
-  const pageUrl = normalisePageUrl(rawPageUrl) ?? pageUrls.get(id) ?? null;
+  ensurePersistedLoaded();
+  const pageUrl = normalisePageUrl(rawPageUrl) ?? lookupPageUrl(id);
   if (!pageUrl) {
+    // Cold start: the persisted index missed, so check the disk detail cache
+    // before giving up — it carries the page URL needed for Play.
+    const hit = cacheLookup<WebGameDetail>(`webgames:spawn:detail:${id}`);
+    if (hit) {
+      const cachedPage =
+        normalisePageUrl(hit.value.url) ?? normalisePageUrl(hit.value.playUrl);
+      if (cachedPage) rememberPage(id, cachedPage);
+      return {
+        ...hit.value,
+        stale: refresh === true || Date.now() - hit.at >= WEB_GAME_TTL.detail,
+      };
+    }
     throw new Error(
       "Spawn: no page URL is known for this game yet. Open it from the Spawn list first.",
     );
@@ -237,7 +352,10 @@ export async function fetchSpawnDetail(
   // Recorded before the cache lookup so a detail hit still enables Play.
   rememberPage(id, pageUrl);
 
-  return cachedPortal(`webgames:spawn:detail:${id}`, WEB_GAME_TTL.detail, async () => {
+  return cachedPortalDetail(
+    `webgames:spawn:detail:${id}`,
+    WEB_GAME_TTL.detail,
+    async () => {
     const response = await fetchPortalText(pageUrl);
     ensureOk(response, "game page");
     const page = parseSpawnPage(response.text, id);
@@ -277,31 +395,57 @@ export async function fetchSpawnDetail(
       descriptionHtml: description ? descriptionHtml(description) : null,
       screenshots,
       tags: genres,
+      playMode: base.playable ? "top-level" : "none",
+      technology: base.playable ? "html5" : null,
+      playable: base.playable,
       playUrl: playUrlForPage(resolvedPageUrl),
       embeddable: false,
     };
 
     // A detail-first visit should also make a later Play resolvable.
     if (!knownGames.has(id)) {
-      remember({ ...base, url: resolvedPageUrl, coverUrl: detail.coverUrl });
+      remember({
+        ...base,
+        url: resolvedPageUrl,
+        coverUrl: detail.coverUrl,
+        playMode: detail.playMode,
+        technology: detail.technology,
+        playable: detail.playable,
+      });
     }
     return detail;
-  });
+    },
+    { refresh: refresh === true },
+  );
 }
 
 export async function resolveSpawnPlay(rawId: unknown): Promise<string> {
   const id = String(rawId ?? "").trim();
   if (!id) throw new Error("Spawn: a game id is required.");
 
-  const pageUrl = pageUrls.get(id);
+  ensurePersistedLoaded();
+  let pageUrl = lookupPageUrl(id);
+  if (!pageUrl) {
+    // Restart-cold: recover the page URL from the disk detail cache.
+    const hit = cacheLookup<WebGameDetail>(`webgames:spawn:detail:${id}`);
+    if (hit) {
+      const cachedPage =
+        normalisePageUrl(hit.value.url) ?? normalisePageUrl(hit.value.playUrl);
+      if (cachedPage) {
+        rememberPage(id, cachedPage);
+        pageUrl = cachedPage;
+      }
+    }
+  }
   if (!pageUrl) {
     throw new Error(
       "Spawn: no page URL is known for this game yet. Open it from the Spawn list first.",
     );
   }
+  const resolvedPageUrl = pageUrl;
 
   return cachedPortal(`webgames:spawn:play:${id}`, WEB_GAME_TTL.play, async () =>
-    playUrlForPage(pageUrl),
+    playUrlForPage(resolvedPageUrl),
   );
 }
 

@@ -67,9 +67,60 @@
   outline-offset: 2px;
 }
 
-/* The star is always visible, so reserve room for it in the badge row. */
+/* The star and hide buttons are always visible, so reserve room for them. */
 .webgame-card .deals-tile__badges {
+  right: calc(var(--space-sm) + 72px);
+}
+
+.webgame-card__hide {
   right: calc(var(--space-sm) + 36px);
+}
+
+.webgame-card__hide:hover {
+  color: var(--color-text-primary);
+  transform: scale(1.06);
+}
+
+.webgame-card:hover .webgame-card__hide {
+  transform: translateY(-2px);
+}
+
+.webgame-card:hover .webgame-card__hide:hover {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.webgame-card__badge--source {
+  color: var(--color-text-secondary);
+}
+
+.webgame-card__badge--library {
+  color: var(--color-success);
+}
+
+/* Portal blurb under the author line, clamped to two lines. */
+.webgame-card .deals-tile__description {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+/* Visually hidden accessible names for the icon-led meta counts. */
+.webgame-card__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .webgame-card__badge--continue {

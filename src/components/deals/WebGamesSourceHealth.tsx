@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import type { WebGameSource } from "../../types/webgames";
 import { useLanguage } from "../../context/LanguageContext";
@@ -17,10 +17,11 @@ interface WebGamesSourceHealthProps {
 /**
  * Collapsible portal health strip for the Web games group.
  *
- * Collapsed by default: the useful state is one line ("3 of 4 portals OK") and
- * the per-portal fetch date/error is diagnostic detail. The statuses come from
- * the shared store, so this reads the same state the single-portal feed and the
- * merged view publish.
+ * Collapsed by default: the useful state is one line ("3 of 5 portals OK") and
+ * the per-portal fetch date/error is diagnostic detail. It auto-expands when
+ * any portal has failed or is serving stale results. The statuses come from
+ * the shared store, so this reads the same state the single-portal feed and
+ * the merged view publish.
  */
 export default function WebGamesSourceHealth({
   onRetry,
@@ -31,13 +32,21 @@ export default function WebGamesSourceHealth({
   const [open, setOpen] = useState(false);
   const statuses = useWebGamePortalStatuses();
 
-  const total = statuses.length;
-  // Only a portal that has actually answered counts as OK; a fresh visit where
-  // nothing has been fetched yet must not read as "4 of 4 portals OK".
-  const ok = statuses.filter(
-    (status) => !status.error && status.fetchedAt !== null,
-  ).length;
+  // Only portals that were actually fetched (answered or failed) count toward
+  // the total; a fresh visit where nothing has been fetched yet must not read
+  // as "0 of 5 portals OK".
+  const fetched = statuses.filter(
+    (status) => status.fetchedAt !== null || Boolean(status.error),
+  );
+  const total = fetched.length;
+  const ok = fetched.filter((status) => !status.error && status.fetchedAt !== null).length;
   const failed = statuses.filter((status) => Boolean(status.error)).length;
+  const degraded = failed > 0 || statuses.some((status) => status.stale);
+
+  // Surface which portal failed (or went stale) without a click.
+  useEffect(() => {
+    if (degraded) setOpen(true);
+  }, [degraded]);
   const loading = statuses.some((status) => status.loading);
   // "Refresh all" only makes sense when every portal is in scope (the merged
   // view); the single-portal view retries its own portal from the row button.

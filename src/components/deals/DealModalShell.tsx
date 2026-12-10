@@ -25,6 +25,10 @@ export interface DealModalShellProps {
   footerLeft?: ReactNode;
   footerRight?: ReactNode;
   children: ReactNode;
+  /** Optional prev/next game navigation for ArrowLeft/ArrowRight. */
+  onNavigate?: (direction: -1 | 1) => void;
+  /** Which arrow-key neighbours exist; omitted means both are enabled. */
+  canNavigate?: { prev: boolean; next: boolean };
 }
 
 const FOCUSABLE =
@@ -50,12 +54,18 @@ export default function DealModalShell({
   footerLeft,
   footerRight,
   children,
+  onNavigate,
+  canNavigate,
 }: DealModalShellProps) {
   const { t } = useLanguage();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
+  const canNavigateRef = useRef(canNavigate);
+  canNavigateRef.current = canNavigate;
 
   // Name-based artwork only matters when the Steam ladder has no AppID.
   const nameArt = useSgdbArtByName(title, open && !appId);
@@ -71,6 +81,33 @@ export default function DealModalShell({
     if (event.key === "Escape") {
       event.preventDefault();
       onCloseRef.current();
+      return;
+    }
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const navigate = onNavigateRef.current;
+      if (!navigate) return;
+      // Typing in a form field keeps its caret keys, and a stacked surface
+      // (confirm dialog, screenshot lightbox) owns the arrows while open.
+      const target = event.target as Element | null;
+      if (
+        target &&
+        typeof target.closest === "function" &&
+        target.closest('input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
+      if (document.querySelector(".image-lightbox")) return;
+      if (
+        document.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+          .length > 1
+      ) {
+        return;
+      }
+      const direction: -1 | 1 = event.key === "ArrowLeft" ? -1 : 1;
+      const can = canNavigateRef.current;
+      if (can && !(direction === -1 ? can.prev : can.next)) return;
+      event.preventDefault();
+      navigate(direction);
       return;
     }
     if (event.key !== "Tab") return;

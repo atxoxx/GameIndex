@@ -15,6 +15,7 @@ import type {
 import {
   WEB_GAME_TTL,
   cachedPortal,
+  cachedPortalDetail,
   cachedPortalFeed,
   ensureOk,
   fetchPortalJson,
@@ -123,10 +124,32 @@ function gameUrl(game: GxGame): string {
   return id ? `https://gx.games/games/${id}/` : "https://gx.games/discover/";
 }
 
+/**
+ * Cheap age-rating read: the API's `ageRating` shape is not documented, so
+ * only a plain number or a numeric string ("12", "PEGI 12") is trusted. The
+ * portal has no platform field in the summary type, so platforms are not
+ * mapped (there is nowhere honest to put them).
+ */
+function minAgeOf(game: GxGame): number | null {
+  const value = game.ageRating;
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 21) {
+    return Math.floor(value);
+  }
+  if (typeof value === "string") {
+    const match = /(\d+)/.exec(value);
+    if (match) {
+      const parsed = Number(match[1]);
+      if (parsed >= 0 && parsed <= 21) return parsed;
+    }
+  }
+  return null;
+}
+
 function toSummary(game: GxGame): WebGameSummary | null {
   const id = text(game.gameId) ?? text(game.gameShortId);
   const title = text(game.title);
   if (!id || !title) return null;
+  const minAge = minAgeOf(game);
   return {
     source: "gx",
     id,
@@ -142,7 +165,12 @@ function toSummary(game: GxGame): WebGameSummary | null {
     plays: Number.isFinite(Number(game.gamePlayStatistics?.totalPlays))
       ? Number(game.gamePlayStatistics?.totalPlays)
       : null,
+    ...(minAge !== null ? { minAge } : {}),
     releasedAt: parseDate(game.releaseDate ?? game.creationDate),
+    // gx games are HTML5 and launch framed via a minted launchUrl (minted
+    // only on Play, see resolveGxPlayUrl); the summary assumes that launch.
+    playMode: "framed",
+    technology: "html5",
     playable: true,
   };
 }
@@ -169,38 +197,50 @@ export async function fetchGxGames(rawQuery: unknown): Promise<WebGamesFeed> {
   const query = (rawQuery ?? {}) as WebGamesQuery;
   const url = buildListUrl(query);
 
-  return cachedPortalFeed(`webgames:gx:list:${url}`, WEB_GAME_TTL.list, async () => {
-    const payload = await fetchPortalJson<{
-      data?: { games?: GxGame[]; pagination?: { totalItems?: unknown; totalPages?: unknown; currPage?: unknown } };
-    }>(url);
-    const rows = payload.data?.games;
-    if (!Array.isArray(rows)) throw new Error("gx.games returned an unexpected catalogue.");
+  return cachedPortalFeed(
+    `webgames:gx:list:${url}`,
+    WEB_GAME_TTL.list,
+    async () => {
+      const payload = await fetchPortalJson<{
+        data?: { games?: GxGame[]; pagination?: { totalItems?: unknown; totalPages?: unknown; currPage?: unknown } };
+      }>(url);
+      const rows = payload.data?.games;
+      if (!Array.isArray(rows)) throw new Error("gx.games returned an unexpected catalogue.");
 
-    const games = rows
-      .map(toSummary)
-      .filter((game): game is WebGameSummary => Boolean(game));
-    const pagination = payload.data?.pagination;
-    const total = Number(pagination?.totalItems);
-    const totalPages = Number(pagination?.totalPages);
-    const current = Number(pagination?.currPage ?? pageNumber(query.page) - 1);
-    const hasMore = Number.isFinite(totalPages)
-      ? current + 1 < totalPages
-      : games.length >= PAGE_SIZE;
+      const games = rows
+        .map(toSummary)
+        .filter((game): game is WebGameSummary => Boolean(game));
+      const pagination = payload.data?.pagination;
+      const total = Number(pagination?.totalItems);
+      const totalPages = Number(pagination?.totalPages);
+      const current = Number(pagination?.currPage ?? pageNumber(query.page) - 1);
+      const hasMore = Number.isFinite(totalPages)
+        ? current + 1 < totalPages
+        : games.length >= PAGE_SIZE;
 
-    return {
-      games,
-      total: Number.isFinite(total) ? total : null,
-      hasMore,
-      nextPage: hasMore ? current + 2 : null,
-    } satisfies WebGamesFeed;
-  });
+      return {
+        games,
+        total: Number.isFinite(total) ? total : null,
+        hasMore,
+        nextPage: hasMore ? current + 2 : null,
+      } satisfies WebGamesFeed;
+    },
+    { force: query.refresh === true || query.force === true },
+  );
 }
 
-export async function fetchGxGameDetail(rawId: unknown): Promise<WebGameDetail> {
+export async function fetchGxGameDetail(
+  rawId: unknown,
+  _rawPageUrl?: unknown,
+  refresh?: boolean,
+): Promise<WebGameDetail> {
   const id = String(rawId ?? "").trim();
   if (!id) throw new Error("gx.games: a game id is required.");
 
-  return cachedPortal(`webgames:gx:detail:${id}`, WEB_GAME_TTL.detail, async () => {
+  return cachedPortalDetail(
+    `webgames:gx:detail:${id}`,
+    WEB_GAME_TTL.detail,
+    async () => {
     const payload = await fetchPortalJson<{ data?: GxGame }>(
       `${BASE}/gxc/v2/games/${encodeURIComponent(id)}`,
     );
@@ -228,10 +268,15 @@ export async function fetchGxGameDetail(rawId: unknown): Promise<WebGameDetail> 
             .map((tag) => text(tag.title) ?? text(tag.name) ?? text(tag.tagAlias))
             .filter((value): value is string => Boolean(value))
         : [],
+      playMode: "framed",
+      technology: "html5",
+      playable: true,
       playUrl: null,
       embeddable: true,
     } satisfies WebGameDetail;
-  });
+    },
+    { refresh: refresh === true },
+  );
 }
 
 /**
@@ -240,7 +285,9 @@ export async function fetchGxGameDetail(rawId: unknown): Promise<WebGameDetail> 
  */
 export async function resolveGxPlayUrl(rawId: unknown): Promise<string> {
   const id = String(rawId ?? "").trim();
-  if (!/^[0-9a-f-]{16,}$/i.test(id)) throw new Error("gx.games: a valid game id is required.");
+  // Widened guard: alpha-numeric ids (short ids included) are mintable; the
+  // old 16+ hex/dash rule rejected legitimate short-id games.
+  if (!/^[0-9a-zA-Z-]+$/.test(id)) throw new Error("gx.games: a valid game id is required.");
 
   return cachedPortal(`webgames:gx:play:${id}`, WEB_GAME_TTL.play, async () => {
     const response = await fetchPortalText(`${BASE}/gxc/v2/games/${encodeURIComponent(id)}/play`, {

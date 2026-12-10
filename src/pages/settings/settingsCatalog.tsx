@@ -614,6 +614,14 @@ export function buildSettingsCatalog(
           essential: false,
         },
         {
+          id: "privacy-webgames",
+          labelKey: "settings.section.webGames",
+          keywords:
+            "web games player volume fullscreen pause minimized trackers ads saves clear storage",
+          icon: <ShieldIcon />,
+          essential: false,
+        },
+        {
           id: "privacy-storage",
           labelKey: "settings.section.wipeData",
           keywords: "local storage wipe clear delete reset data cache items",

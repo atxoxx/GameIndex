@@ -11,7 +11,7 @@ import {
   Tag,
   type LucideIcon,
 } from "lucide-react";
-import { PageHeader, SubTabs } from "../../components/ui";
+import { ConfirmModal, PageHeader, SubTabs } from "../../components/ui";
 import PageWidget from "../../components/PageWidget";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -42,7 +42,12 @@ import WebGamesCategoryPills from "../../components/deals/WebGamesCategoryPills"
 import WebGamesCreateButton from "../../components/deals/WebGamesCreateButton";
 import WebGamesSourceTabs from "../../components/deals/WebGamesSourceTabs";
 import WebGamesSourceHealth from "../../components/deals/WebGamesSourceHealth";
-import { WEBGAMES_FACETS } from "./webgamesConstants";
+import {
+  WEBGAMES_FACETS,
+  WEBGAME_SHARED_GENRES,
+  webGameGenreKey,
+  webGameGenreLabel,
+} from "./webgamesConstants";
 import {
   WEB_GAME_SOURCES,
   type WebGameSource,
@@ -66,54 +71,41 @@ import "./DealsPage.css";
  * Recent-search chips for the Web games toolbar.
  *
  * Their own line so they do not push the sort/filter controls around, and they
- * only appear once the scope has remembered something (or when "Search all
- * portals" is useful).
+ * only appear once the scope has remembered something. ("Search all portals"
+ * lives on its own line below the toolbar, so it is visible whenever a query
+ * is typed, not only when this row happens to render.)
  */
 function WebGamesSearchChips({
   scope,
-  query,
   onPick,
-  onSearchAll,
 }: {
   scope: WebGameSearchScope;
-  query: string;
   onPick: (value: string) => void;
-  onSearchAll?: () => void;
 }) {
   const { t } = useLanguage();
   const searches = useRecentWebGameSearches(scope);
-  const showSearchAll = Boolean(onSearchAll) && query.trim().length > 0;
-  if (searches.length === 0 && !showSearchAll) return null;
+  if (searches.length === 0) return null;
 
   return (
     <div className="webgames-searches">
-      {searches.length > 0 && (
-        <>
-          <span className="webgames-searches__label">{t("webgames.recentSearches")}</span>
-          {searches.map((term) => (
-            <button
-              key={term}
-              type="button"
-              className="deals-chip"
-              onClick={() => onPick(term)}
-            >
-              <span className="deals-chip__label">{term}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            className="deals-chip deals-chip--reset"
-            onClick={() => clearWebGameSearches(scope)}
-          >
-            {t("webgames.clearRecentSearches")}
-          </button>
-        </>
-      )}
-      {showSearchAll && (
-        <button type="button" className="webgames-searches__all" onClick={onSearchAll}>
-          {t("webgames.searchAll")}
+      <span className="webgames-searches__label">{t("webgames.recentSearches")}</span>
+      {searches.map((term) => (
+        <button
+          key={term}
+          type="button"
+          className="deals-chip"
+          onClick={() => onPick(term)}
+        >
+          <span className="deals-chip__label">{term}</span>
         </button>
-      )}
+      ))}
+      <button
+        type="button"
+        className="deals-chip deals-chip--reset"
+        onClick={() => clearWebGameSearches(scope)}
+      >
+        {t("webgames.clearRecentSearches")}
+      </button>
     </div>
   );
 }
@@ -149,6 +141,7 @@ export default function DealsPage() {
   const [selectedGiveaway, setSelectedGiveaway] = useState<Giveaway | null>(null);
   const [selectedPlaytester, setSelectedPlaytester] = useState<PlaytesterGame | null>(null);
   const [selectedWebGame, setSelectedWebGame] = useState<WebGameSummary | null>(null);
+  const [pendingAdultGame, setPendingAdultGame] = useState<WebGameSummary | null>(null);
   const [selectedItchGame, setSelectedItchGame] = useState<ItchGameSummary | null>(null);
 
   const handleOpenUrl = useCallback(
@@ -170,8 +163,12 @@ export default function DealsPage() {
     [showToast, t],
   );
 
-  /** Launch a portal game in the in-app player window. */
-  const handlePlayWebGame = useCallback(
+  /**
+   * The single web-game play gate, used by cards and the recents rail alike:
+   * 18+ games confirm first, and a game is recorded as played only after the
+   * player window actually opened (no timers, no optimistic recents).
+   */
+  const playWebGameNow = useCallback(
     async (game: WebGameSummary) => {
       try {
         await invoke<void>("open_webgame_player", {
@@ -193,6 +190,17 @@ export default function DealsPage() {
       }
     },
     [showToast, t],
+  );
+
+  const handlePlayWebGame = useCallback(
+    (game: WebGameSummary) => {
+      if ((game.minAge ?? 0) >= 18) {
+        setPendingAdultGame(game);
+        return;
+      }
+      void playWebGameNow(game);
+    },
+    [playWebGameNow],
   );
 
   const giveawayStores = useMemo(() => {
@@ -323,13 +331,12 @@ export default function DealsPage() {
     }
   };
 
-  /** Recent-search scope: itch is not part of the search store. */
-  const searchScope: WebGameSearchScope =
-    webSource === "all" || webSource === "itch" ? "all" : webSource;
+  /** Recent-search scope: itch files under its own "itch" scope, not "all". */
+  const searchScope: WebGameSearchScope = webSource === "all" ? "all" : webSource;
 
   const rememberCurrentSearch = useCallback(() => {
     if (activeTab !== "webgames") return;
-    if (webSource === "itch" || webSource === "all") {
+    if (webSource === "all") {
       rememberWebGameSearch("all", searchValue);
       return;
     }
@@ -455,6 +462,34 @@ export default function DealsPage() {
     [webGameList],
   );
 
+  // Genre pills above the grid: a single portal offers its own facet
+  // categories; the merged view offers the shared genre vocabulary (each
+  // slug is forwarded mapped per portal). Labels reuse the existing
+  // `webgames.genre.*` keys where they exist, else the portal's own label.
+  const genrePillOptions = useMemo(() => {
+    const all = { value: "all", label: t("webgames.categoryAll") };
+    if (webSource === "all") {
+      return [
+        all,
+        ...WEBGAME_SHARED_GENRES.map((slug) => ({
+          value: slug,
+          label: webGameGenreLabel(slug, t),
+        })),
+      ];
+    }
+    if (webSource === "itch") return [all];
+    return [
+      all,
+      ...WEBGAMES_FACETS[webSource].categories.map((category) => {
+        const genreKey = webGameGenreKey(category.value, category.label);
+        return {
+          value: category.value,
+          label: genreKey ? t(genreKey) : category.label,
+        };
+      }),
+    ];
+  }, [webSource, t]);
+
   const closeDealModal = () => {
     setSelectedDeal(null);
     setSelectedGamePass(null);
@@ -516,17 +551,27 @@ export default function DealsPage() {
                   controller.reloadSource(activeTab as Exclude<SubTab, "overview">)
                 }
               />
-              {activeTab === "webgames" && webSource !== "itch" && (
+              {activeTab === "webgames" &&
+                webSource !== "all" &&
+                webSource !== "itch" &&
+                searchValue.trim().length > 0 && (
+                  <div className="webgames-searches">
+                    <button
+                      type="button"
+                      className="webgames-searches__all"
+                      onClick={handleSearchAll}
+                    >
+                      {t("webgames.searchAll")}
+                    </button>
+                  </div>
+                )}
+              {activeTab === "webgames" && (
                 <WebGamesSearchChips
                   scope={searchScope}
-                  query={searchValue}
                   onPick={(term) => {
                     setSearch(term);
                     rememberWebGameSearch(searchScope, term);
                   }}
-                  onSearchAll={
-                    webSource === "all" ? undefined : handleSearchAll
-                  }
                 />
               )}
             </div>
@@ -665,14 +710,21 @@ export default function DealsPage() {
                 />
               ) : (
                 <>
-                  {webSource === "spawn" && (
-                    <WebGamesCategoryPills
-                      value={filters.web.category}
-                      onChange={(category) =>
-                        setFilters.web((prev) => ({ ...prev, category }))
+                  <WebGamesCategoryPills
+                    options={genrePillOptions}
+                    value={
+                      webSource === "all"
+                        ? (filters.webAll.genre ?? "all")
+                        : filters.web.category
+                    }
+                    onChange={(value) => {
+                      if (webSource === "all") {
+                        setFilters.webAll((prev) => ({ ...prev, genre: value }));
+                      } else {
+                        setFilters.web((prev) => ({ ...prev, category: value }));
                       }
-                    />
-                  )}
+                    }}
+                  />
                   <WebGamesPanel
                     source={webSource}
                     games={webSource === "all" ? feeds.webAll.items : feeds.web.items}
@@ -684,22 +736,38 @@ export default function DealsPage() {
                     errorInfo={
                       webSource === "all" ? feeds.webAll.errorInfo : feeds.web.errorInfo
                     }
+                    loadMoreError={
+                      webSource === "all"
+                        ? feeds.webAll.loadMoreError
+                        : feeds.web.loadMoreError
+                    }
+                    loadMoreErrorInfo={
+                      webSource === "all"
+                        ? feeds.webAll.loadMoreErrorInfo
+                        : feeds.web.loadMoreErrorInfo
+                    }
                     stale={webSource === "all" ? feeds.webAll.stale : feeds.web.stale}
                     fetchedAt={
                       webSource === "all" ? feeds.webAll.fetchedAt : feeds.web.fetchedAt
                     }
                     density={density}
-                    hasMore={webSource === "all" ? false : feeds.web.hasMore}
-                    loadingMore={webSource === "all" ? false : feeds.web.loadingMore}
+                    hasMore={
+                      webSource === "all" ? feeds.webAll.hasMore : feeds.web.hasMore
+                    }
+                    loadingMore={
+                      webSource === "all"
+                        ? feeds.webAll.loadingMore
+                        : feeds.web.loadingMore
+                    }
                     capped={webSource === "all" ? false : feeds.web.capped}
                     topOnly={
                       webSource === "all"
-                        ? true
+                        ? false
                         : WEBGAMES_FACETS[webSource].topOnly === true
                     }
                     allView={webSource === "all"}
                     onLoadMore={
-                      webSource === "all" ? () => undefined : feeds.web.loadMore
+                      webSource === "all" ? feeds.webAll.loadMore : feeds.web.loadMore
                     }
                     onOpenUrl={handleOpenUrl}
                     onInspect={setSelectedWebGame}
@@ -744,12 +812,42 @@ export default function DealsPage() {
         onOpenUrl={handleOpenUrl}
         onNavigate={webGameNavigation ? handleNavigateWebGame : undefined}
         canNavigate={webGameNavigation}
+        siblings={
+          selectedWebGame
+            ? webGameList.filter(
+                (game) =>
+                  !(game.source === selectedWebGame.source && game.id === selectedWebGame.id) &&
+                  game.title.toLowerCase() === selectedWebGame.title.toLowerCase(),
+              )
+            : undefined
+        }
+        onSwitchGame={setSelectedWebGame}
+        onTagClick={(label) => {
+          setSelectedWebGame(null);
+          setSearch(label);
+        }}
       />
 
       <ItchGameDetailModal
         game={selectedItchGame}
         onClose={() => setSelectedItchGame(null)}
         onOpenUrl={handleOpenUrl}
+      />
+
+      <ConfirmModal
+        open={pendingAdultGame !== null}
+        title={t("webgames.adultConfirmTitle")}
+        message={t("webgames.adultConfirmBody", {
+          game: pendingAdultGame?.title ?? "",
+        })}
+        confirmLabel={t("webgames.adultConfirmAction")}
+        confirmVariant="primary"
+        onConfirm={() => {
+          const game = pendingAdultGame;
+          setPendingAdultGame(null);
+          if (game) void playWebGameNow(game);
+        }}
+        onCancel={() => setPendingAdultGame(null)}
       />
     </div>
   );

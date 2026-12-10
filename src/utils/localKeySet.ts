@@ -41,6 +41,12 @@ export interface LocalKeySet {
   has(key: string): boolean;
   /** Flip one key and return its new membership state. */
   toggle(key: string): boolean;
+  /** Add one key; returns true when it was not already present. */
+  add(key: string): boolean;
+  /** Remove one key; returns true when it was present. */
+  remove(key: string): boolean;
+  /** Drop every key. */
+  clear(): void;
   /** Live set for a filter. */
   useSet(): Set<string>;
   /** One item's membership with a toggle. */
@@ -101,6 +107,32 @@ export function createLocalKeySet(storageKey: string, max: number): LocalKeySet 
       writeStringArray(storageKey, next, max);
       emit();
       return added;
+    },
+    add: (key) => {
+      const loaded = load();
+      if (loaded.has(key)) return false;
+      const next = new Set(loaded);
+      next.add(key);
+      current = next;
+      writeStringArray(storageKey, next, max);
+      emit();
+      return true;
+    },
+    remove: (key) => {
+      const loaded = load();
+      if (!loaded.has(key)) return false;
+      const next = new Set(loaded);
+      next.delete(key);
+      current = next;
+      writeStringArray(storageKey, next, max);
+      emit();
+      return true;
+    },
+    clear: () => {
+      if (load().size === 0) return;
+      current = new Set();
+      writeStringArray(storageKey, current, max);
+      emit();
     },
     useSet: () => useSyncExternalStore(subscribe, setSnapshot, setSnapshot),
     useMembership: (key) => {

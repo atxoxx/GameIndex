@@ -38,6 +38,9 @@ interface FeedState {
   loadingMore: boolean;
   error: string | null;
   errorInfo: WebGameErrorInfo | null;
+  /** Page 2+ failure with rows already on screen; the same page can be retried. */
+  loadMoreError: string | null;
+  loadMoreErrorInfo: WebGameErrorInfo | null;
   stale: boolean;
   fetchedAt: number | null;
   /** True once a page was dropped to stay under `MAX_RETAINED_GAMES`. */
@@ -54,6 +57,8 @@ const EMPTY: FeedState = {
   loadingMore: false,
   error: null,
   errorInfo: null,
+  loadMoreError: null,
+  loadMoreErrorInfo: null,
   stale: false,
   fetchedAt: null,
   capped: false,
@@ -65,7 +70,7 @@ const EMPTY: FeedState = {
  *
  * A single entry per portal kept flipping sort or genre from fetching again;
  * five is enough to cover the common "try top, played and new" loop while
- * still bounding memory across the four portals.
+ * still bounding memory across the five portals.
  */
 const caches = new Map<WebGameSource, Map<string, FeedState>>();
 
@@ -120,6 +125,8 @@ function appendPage(previous: FeedState, feed: WebGamesFeed): FeedState {
     loadingMore: false,
     error: null,
     errorInfo: null,
+    loadMoreError: null,
+    loadMoreErrorInfo: null,
     stale: feed.stale === true || previous.stale,
     fetchedAt: feed.fetchedAt ?? previous.fetchedAt ?? Date.now(),
     capped: previous.capped || capped,
@@ -232,6 +239,8 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
           loadingMore: false,
           error: null,
           errorInfo: null,
+          loadMoreError: null,
+          loadMoreErrorInfo: null,
           stale: feed.stale === true,
           fetchedAt,
           capped: feed.games.length > MAX_RETAINED_GAMES,
@@ -292,7 +301,12 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
       return;
     }
     const request = requestRef.current;
-    setState((prev) => ({ ...prev, loadingMore: true }));
+    setState((prev) => ({
+      ...prev,
+      loadingMore: true,
+      loadMoreError: null,
+      loadMoreErrorInfo: null,
+    }));
     setWebGamePortalStatus(source, { loading: true });
     try {
       const feed = await loadPage(state.nextPage);
@@ -310,12 +324,17 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
     } catch (err) {
       if (request !== requestRef.current) return;
       const info = webGameErrorInfo(err, fallbackRef.current);
+      // A failed later page keeps its rows, keeps `hasMore`/`nextPage` pointing
+      // at the same page, and surfaces `loadMoreError` so the grid can offer a
+      // Retry for that page instead of silently hiding Load more.
       setState((prev) => ({
         ...prev,
         loadingMore: false,
         stale: prev.games.length > 0 ? true : prev.stale,
         error: prev.games.length === 0 ? info.message : prev.error,
         errorInfo: prev.games.length === 0 ? info : prev.errorInfo,
+        loadMoreError: info.message,
+        loadMoreErrorInfo: info,
       }));
       setWebGamePortalStatus(source, { loading: false, error: info.message });
     }
@@ -350,6 +369,8 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
     loadingMore: state.loadingMore,
     error: state.error,
     errorInfo: state.errorInfo,
+    loadMoreError: state.loadMoreError,
+    loadMoreErrorInfo: state.loadMoreErrorInfo,
     stale: state.stale,
     fetchedAt: state.fetchedAt,
     capped: state.capped,

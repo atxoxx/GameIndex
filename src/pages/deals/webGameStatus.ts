@@ -2,10 +2,10 @@
  * Shared portal status store for the Web games group.
  *
  * The single-portal feed and the merged "All portals" feed both talk to the
- * same four `fetch_webgames` adapters, but only one of them is mounted at a
+ * same five `fetch_webgames` adapters, but only one of them is mounted at a
  * time. Keeping the last known state per portal in this tiny external store
- * lets the health strip show every portal - including the three that the
- * current view has not touched - without prop-drilling a second cache.
+ * lets the health strip show every portal - including the ones the current
+ * view has not touched - without prop-drilling a second cache.
  *
  * Deliberately not persisted: this is live fetch telemetry, not a preference.
  */

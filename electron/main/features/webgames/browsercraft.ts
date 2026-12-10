@@ -12,15 +12,19 @@
  */
 import type {
   WebGameDetail,
+  WebGamePlayMode,
   WebGameSummary,
+  WebGameTechnology,
   WebGamesFeed,
   WebGamesQuery,
 } from "../../../../src/types/webgames";
 import {
   WEB_GAME_TTL,
   cachedPortal,
+  cachedPortalDetail,
   cachedPortalFeed,
   ensureOk,
+  escapeHtml,
   fetchPortalJson,
   fetchPortalText,
   pageNumber,
@@ -68,6 +72,8 @@ interface BcRow {
   slug: string;
   title: string;
   playable?: boolean;
+  /** Play mode when the listing row carries it (`iframe`/`newtab`/...). */
+  mode?: string | null;
   releaseDate?: string | null;
   rating?: number | null;
   status?: string | null;
@@ -93,7 +99,29 @@ function coverUrl(slug: string, hasImageCover: boolean | undefined): string | nu
   return hasImageCover ? `${ORIGIN}/images/games/covers/${slug}.jpg` : null;
 }
 
+interface BcPlayShape {
+  playMode: WebGamePlayMode;
+  technology: WebGameTechnology | null | undefined;
+  playable: boolean;
+}
+
+/**
+ * BrowserCraft play modes: `iframe` embeds framed (HTML5), `newtab` opens the
+ * publisher externally, anything else named is not playable here. Listing
+ * rows usually carry no mode, so a playable row defaults to framed with the
+ * technology left for the detail row to name.
+ */
+function playShapeFor(mode: string | null | undefined, rowPlayable: boolean): BcPlayShape {
+  if (mode === "iframe") return { playMode: "framed", technology: "html5", playable: true };
+  if (mode === "newtab") return { playMode: "external", technology: "external", playable: false };
+  if (mode) return { playMode: "none", technology: null, playable: false };
+  if (!rowPlayable) return { playMode: "none", technology: null, playable: false };
+  return { playMode: "framed", technology: undefined, playable: true };
+}
+
 function toSummary(row: BcRow): WebGameSummary {
+  const rowPlayable = row.playable !== false && row.status !== "offline";
+  const shape = playShapeFor(row.mode, rowPlayable);
   return {
     source: "browsercraft",
     id: row.slug,
@@ -108,7 +136,9 @@ function toSummary(row: BcRow): WebGameSummary {
     ratingCount: null,
     plays: null,
     releasedAt: parseDate(row.releaseDate),
-    playable: row.playable !== false && row.status !== "offline",
+    playMode: shape.playMode,
+    ...(shape.technology !== undefined ? { technology: shape.technology } : {}),
+    playable: shape.playable,
   };
 }
 
@@ -129,15 +159,34 @@ export async function fetchBrowsercraftGames(rawQuery: unknown): Promise<WebGame
   const query = (rawQuery ?? {}) as WebGamesQuery;
   const page = pageNumber(query.page);
   const sort = SORT_PARAM[query.sort ?? "new"] ?? SORT_PARAM.new;
+  const category =
+    query.category && query.category !== "all"
+      ? query.category
+      : query.genre && query.genre !== "all"
+        ? query.genre
+        : undefined;
+  const force = query.refresh === true || query.force === true;
 
   if (query.query?.trim()) {
     const term = query.query.trim().toLowerCase();
+    // Search has no server genre facet, so a genre category is applied
+    // locally against each row's tagTitle (labels match case-insensitively;
+    // "genre/platform" values are unwrapped to their slug text).
+    const genreTerm = category
+      ? category.replace(/^(genre|tag)\//i, "").replace(/-/g, " ").trim().toLowerCase()
+      : "";
+    const matchesGenre = (row: BcRow): boolean => {
+      if (!genreTerm) return true;
+      const tag = (row.tagTitle ?? "").trim().toLowerCase();
+      if (!tag) return false;
+      return tag === genreTerm || tag.includes(genreTerm) || genreTerm.includes(tag);
+    };
     return cachedPortalFeed(
-      `webgames:browsercraft:search:${sort.sort}:${sort.order}:${page}:${term}`,
+      `webgames:browsercraft:search:${sort.sort}:${sort.order}:${page}:${term}:${category ?? ""}`,
       WEB_GAME_TTL.list,
       async () => {
         const games = (await fetchCatalog())
-          .filter((row) => row.title.toLowerCase().includes(term))
+          .filter((row) => row.title.toLowerCase().includes(term) && matchesGenre(row))
           .sort((a, b) => {
             if (sort.sort === "title") {
               return a.title.localeCompare(b.title) * (sort.order === "asc" ? 1 : -1);
@@ -154,32 +203,43 @@ export async function fetchBrowsercraftGames(rawQuery: unknown): Promise<WebGame
           nextPage: start + slice.length < games.length ? page + 1 : null,
         };
       },
+      { force },
     );
   }
 
   const key =
-    query.category && query.category !== "all" && /^(genre|tag)\/[a-z0-9-]+$/.test(query.category)
-      ? query.category
-      : "games";
+    category && /^(genre|tag)\/[a-z0-9-]+$/.test(category) ? category : "games";
   const url = `${ORIGIN}/api/listing?key=${encodeURIComponent(key)}&page=${page}&sort=${sort.sort}&order=${sort.order}`;
 
-  return cachedPortalFeed(`webgames:browsercraft:list:${url}`, WEB_GAME_TTL.list, async () => {
-    const response = await fetchPortalJson<ListingResponse>(url);
-    const rows = Array.isArray(response.games) ? response.games : [];
-    return {
-      games: rows.map(toSummary),
-      total: null,
-      hasMore: rows.length >= PAGE_SIZE,
-      nextPage: rows.length >= PAGE_SIZE ? page + 1 : null,
-    } satisfies WebGamesFeed;
-  });
+  return cachedPortalFeed(
+    `webgames:browsercraft:list:${url}`,
+    WEB_GAME_TTL.list,
+    async () => {
+      const response = await fetchPortalJson<ListingResponse>(url);
+      const rows = Array.isArray(response.games) ? response.games : [];
+      return {
+        games: rows.map(toSummary),
+        total: null,
+        hasMore: rows.length >= PAGE_SIZE,
+        nextPage: rows.length >= PAGE_SIZE ? page + 1 : null,
+      } satisfies WebGamesFeed;
+    },
+    { force },
+  );
 }
 
-export async function fetchBrowsercraftDetail(rawSlug: unknown): Promise<WebGameDetail> {
+export async function fetchBrowsercraftDetail(
+  rawSlug: unknown,
+  _rawPageUrl?: unknown,
+  refresh?: boolean,
+): Promise<WebGameDetail> {
   const slug = String(rawSlug ?? "").trim();
   if (!/^[a-z0-9-]+$/i.test(slug)) throw new Error("BrowserCraft: a game slug is required.");
 
-  return cachedPortal(`webgames:browsercraft:detail:${slug}`, WEB_GAME_TTL.detail, async () => {
+  return cachedPortalDetail(
+    `webgames:browsercraft:detail:${slug}`,
+    WEB_GAME_TTL.detail,
+    async () => {
     const response = await fetchPortalText(`${ORIGIN}/game/${slug}`);
     ensureOk(response, "game page");
     const match = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/i.exec(
@@ -213,17 +273,28 @@ export async function fetchBrowsercraftDetail(rawSlug: unknown): Promise<WebGame
     );
 
     const summary = toSummary(game);
+    // The detail page's own play object is authoritative over the row shape;
+    // a named mode without a URL is not playable anywhere.
+    const shape = playShapeFor(playUrl ? mode : "none", Boolean(playUrl));
+    const descriptionText = stripTags(
+      game.summary && game.summary.trim() ? game.summary : game.storyline,
+    );
     return {
       ...summary,
+      playable: shape.playable,
+      playMode: shape.playMode,
+      technology: shape.technology ?? null,
       author: game.companies?.map((company) => company.name).filter(Boolean).join(", ") || null,
-      blurb: stripTags(game.summary),
-      descriptionHtml: game.summary ? `<p>${stripTags(game.summary)}</p>` : null,
+      blurb: descriptionText,
+      descriptionHtml: descriptionText ? `<p>${escapeHtml(descriptionText)}</p>` : null,
       screenshots,
       tags: summary.genres,
       playUrl,
-      embeddable: Boolean(playUrl),
+      embeddable: shape.playMode === "framed",
     } satisfies WebGameDetail;
-  });
+    },
+    { refresh: refresh === true },
+  );
 }
 
 export async function resolveBrowsercraftPlay(rawSlug: unknown): Promise<string> {

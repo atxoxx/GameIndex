@@ -2,16 +2,23 @@
  * Web-game preferences: favourites, recently played and recent searches.
  *
  * Kept separate from the Ports/VR stores because these entries are portal
- * identities (`source:id`), not library games or port groups. The favourites
- * set reuses the generic local key-set; the two ordered lists need their own
- * small stores because they persist objects/strings with recency.
+ * identities (`source:id`), not library games or port groups. Favourites are
+ * stored as snapshot entries so the Favourites view can render cards even
+ * when the game is not on the current feed page; the two ordered lists need
+ * their own small stores because they persist objects/strings with recency.
+ *
+ * Hidden games (detail/card "hide" actions) are a plain key set persisted
+ * under `gamelib.webgames.hidden.v1`:
+ *   const { hiddenKeys, hide, unhide, clearHidden } = useWebGameHidden();
+ *   hideWebGame(key) / unhideWebGame(key) / clearHiddenWebGames() — standalone.
  */
-import { useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import type { WebGameSource, WebGameSummary } from "../types/webgames";
 import { createLocalKeySet } from "./localKeySet";
 
-export type WebGameSearchScope = WebGameSource | "all";
+/** "itch" is its own browse tab scope (its searches file under "itch", not "all"). */
+export type WebGameSearchScope = WebGameSource | "all" | "itch";
 
 export function webGameKey(source: WebGameSource, id: string): string {
   return `${source}:${id}`;
@@ -19,23 +26,218 @@ export function webGameKey(source: WebGameSource, id: string): string {
 
 /* ── Favourites ─────────────────────────────────────────────────────── */
 
-const favourites = createLocalKeySet("gamelib.webgames.favourites.v1", 500);
-
-export function isFavouriteWebGame(source: WebGameSource, id: string): boolean {
-  return favourites.has(webGameKey(source, id));
+/**
+ * Snapshot-backed favourites. Each entry is `{ key, summary }` where `key` is
+ * the `source:id` identity and `summary` is the card snapshot captured when
+ * the game was favourited (null for entries migrated from the old string[]
+ * shape, which render a bare card and resolve through the detail view).
+ * Stored newest-first under the same key the old string set used.
+ */
+export interface WebGameFavouriteEntry {
+  key: string;
+  summary: WebGameSummary | null;
 }
 
+const FAVOURITES_KEY = "gamelib.webgames.favourites.v1";
+const FAVOURITES_MAX = 2000;
+
+let favouriteEntries: WebGameFavouriteEntry[] | null = null;
+let favouriteVersion = 0;
+let favouriteSnapshot: { version: number; list: WebGameFavouriteEntry[] } | null = null;
+const favouriteListeners = new Set<Listener>();
+
+function parseFavouriteEntry(value: unknown): WebGameFavouriteEntry | null {
+  if (typeof value === "string") {
+    return value ? { key: value, summary: null } : null;
+  }
+  if (!value || typeof value !== "object") return null;
+  const entry = value as Partial<WebGameFavouriteEntry>;
+  if (typeof entry.key !== "string" || !entry.key) return null;
+  return {
+    key: entry.key,
+    summary: isValidSummary(entry.summary) ? entry.summary : null,
+  };
+}
+
+function loadFavourites(): WebGameFavouriteEntry[] {
+  if (favouriteEntries) return favouriteEntries;
+  const stored = readJson<unknown>(FAVOURITES_KEY, []);
+  const seen = new Set<string>();
+  const list: WebGameFavouriteEntry[] = [];
+  if (Array.isArray(stored)) {
+    for (const raw of stored) {
+      const entry = parseFavouriteEntry(raw);
+      if (!entry || seen.has(entry.key)) continue;
+      seen.add(entry.key);
+      list.push(entry);
+    }
+  }
+  favouriteEntries = list.slice(0, FAVOURITES_MAX);
+  return favouriteEntries;
+}
+
+function emitFavourites(): void {
+  favouriteVersion += 1;
+  for (const listener of favouriteListeners) listener();
+}
+
+function subscribeFavourites(listener: Listener): () => void {
+  favouriteListeners.add(listener);
+  return () => {
+    favouriteListeners.delete(listener);
+  };
+}
+
+function favouritesSnapshot(): WebGameFavouriteEntry[] {
+  if (!favouriteSnapshot || favouriteSnapshot.version !== favouriteVersion) {
+    favouriteSnapshot = { version: favouriteVersion, list: [...loadFavourites()] };
+  }
+  return favouriteSnapshot.list;
+}
+
+function saveFavourites(): void {
+  writeJson(FAVOURITES_KEY, favouriteEntries ?? []);
+  emitFavourites();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== FAVOURITES_KEY) return;
+    favouriteEntries = null;
+    favouriteSnapshot = null;
+    emitFavourites();
+  });
+}
+
+/** Toggle a favourite from its card snapshot; returns the new favourite state. */
+export function toggleWebGameFavourite(summary: WebGameSummary): boolean {
+  const key = webGameKey(summary.source, summary.id);
+  const list = loadFavourites();
+  if (list.some((entry) => entry.key === key)) {
+    favouriteEntries = list.filter((entry) => entry.key !== key);
+    saveFavourites();
+    return false;
+  }
+  favouriteEntries = [{ key, summary }, ...list].slice(0, FAVOURITES_MAX);
+  saveFavourites();
+  return true;
+}
+
+/** Add a bare favourite (no snapshot) — for migrated/legacy toggle callers. */
+function addBareWebGameFavourite(key: string): void {
+  const list = loadFavourites();
+  if (list.some((entry) => entry.key === key)) return;
+  favouriteEntries = [{ key, summary: null }, ...list].slice(0, FAVOURITES_MAX);
+  saveFavourites();
+}
+
+export function removeWebGameFavourite(key: string): void {
+  const list = loadFavourites();
+  if (!list.some((entry) => entry.key === key)) return;
+  favouriteEntries = list.filter((entry) => entry.key !== key);
+  saveFavourites();
+}
+
+/** Membership test by `source:id` key. */
+export function isWebGameFavourite(key: string): boolean {
+  return loadFavourites().some((entry) => entry.key === key);
+}
+
+export interface WebGameFavourites {
+  entries: WebGameFavouriteEntry[];
+  keys: Set<string>;
+  toggle: (summary: WebGameSummary) => boolean;
+  isFavourite: (key: string) => boolean;
+}
+
+/** Live favourites: snapshot entries, their key set, and toggle/membership helpers. */
+export function useWebGameFavourites(): WebGameFavourites {
+  const entries = useSyncExternalStore(
+    subscribeFavourites,
+    favouritesSnapshot,
+    favouritesSnapshot,
+  );
+  const keys = useMemo(() => new Set(entries.map((entry) => entry.key)), [entries]);
+  const isFavourite = useCallback(
+    (key: string) => entries.some((entry) => entry.key === key),
+    [entries],
+  );
+  return { entries, keys, toggle: toggleWebGameFavourite, isFavourite };
+}
+
+/* Backward-compatible exports (card/detail/page callers predating snapshots). */
+
+export function isFavouriteWebGame(source: WebGameSource, id: string): boolean {
+  return isWebGameFavourite(webGameKey(source, id));
+}
+
+/**
+ * Single-game favourite state. `toggle` accepts the card summary so the
+ * snapshot is stored; called with no argument it toggles a bare entry.
+ */
 export function useWebGameFavourite(
   source: WebGameSource,
   id: string,
-): { isFavourite: boolean; toggle: () => void } {
-  const membership = favourites.useMembership(webGameKey(source, id));
-  return { isFavourite: membership.isMember, toggle: membership.toggle };
+): { isFavourite: boolean; toggle: (summary?: WebGameSummary) => void } {
+  useSyncExternalStore(subscribeFavourites, favouritesSnapshot, favouritesSnapshot);
+  const key = webGameKey(source, id);
+  const toggle = useCallback(
+    (summary?: WebGameSummary) => {
+      // Legacy callers pass their click handler straight in (`onClick={toggle}`);
+      // only a real summary snapshot toggles with data, anything else is bare.
+      if (summary && isValidSummary(summary)) toggleWebGameFavourite(summary);
+      else if (isWebGameFavourite(key)) removeWebGameFavourite(key);
+      else addBareWebGameFavourite(key);
+    },
+    [key],
+  );
+  return { isFavourite: isWebGameFavourite(key), toggle };
 }
 
 /** Live set of favourite `source:id` keys, for a filter. */
 export function useFavouriteWebGames(): Set<string> {
-  return favourites.useSet();
+  return useWebGameFavourites().keys;
+}
+
+/* ── Hidden games ───────────────────────────────────────────────────── */
+
+const hiddenGames = createLocalKeySet("gamelib.webgames.hidden.v1", 2000);
+
+/** Hide one game by its `source:id` key (cards and the detail view). */
+export function hideWebGame(key: string): void {
+  hiddenGames.add(key);
+}
+
+/** Undo a hide for one game by its `source:id` key. */
+export function unhideWebGame(key: string): void {
+  hiddenGames.remove(key);
+}
+
+/** Forget every hidden game. */
+export function clearHiddenWebGames(): void {
+  hiddenGames.clear();
+}
+
+export function isWebGameHidden(key: string): boolean {
+  return hiddenGames.has(key);
+}
+
+export interface WebGameHidden {
+  hiddenKeys: Set<string>;
+  hide: (key: string) => void;
+  unhide: (key: string) => void;
+  clearHidden: () => void;
+}
+
+/** Live hidden set (`gamelib.webgames.hidden.v1`) with hide/unhide/clear helpers. */
+export function useWebGameHidden(): WebGameHidden {
+  const hiddenKeys = hiddenGames.useSet();
+  return {
+    hiddenKeys,
+    hide: hideWebGame,
+    unhide: unhideWebGame,
+    clearHidden: clearHiddenWebGames,
+  };
 }
 
 /* ── Recently played ────────────────────────────────────────────────── */
@@ -145,6 +347,25 @@ export function useRecentWebGames(): RecentWebGame[] {
   return useSyncExternalStore(subscribeRecent, recentListSnapshot, recentListSnapshot);
 }
 
+/** Drop one recents entry by its `source:id` key (the rail's per-item remove). */
+export function removeWebGameRecent(key: string): void {
+  const list = loadRecent();
+  if (!list.some((entry) => webGameKey(entry.game.source, entry.game.id) === key)) return;
+  recent = list.filter(
+    (entry) => webGameKey(entry.game.source, entry.game.id) !== key,
+  );
+  writeJson(RECENT_KEY, recent);
+  emitRecent();
+}
+
+/** Empty the recents rail. */
+export function clearRecentWebGames(): void {
+  if (loadRecent().length === 0) return;
+  recent = [];
+  writeJson(RECENT_KEY, recent);
+  emitRecent();
+}
+
 /** Most recent game, optionally restricted to one portal. */
 export function getMostRecentWebGame(source?: WebGameSource): WebGameSummary | null {
   const list = loadRecent();
@@ -235,6 +456,9 @@ export function clearWebGameSearches(scope?: WebGameSearchScope): void {
 
 /** Test hook: forget the in-memory recents/searches (storage is left alone). */
 export function resetWebGamePrefsForTests(): void {
+  favouriteEntries = null;
+  favouriteVersion += 1;
+  favouriteSnapshot = null;
   recent = null;
   recentVersion += 1;
   recentSnapshot = null;

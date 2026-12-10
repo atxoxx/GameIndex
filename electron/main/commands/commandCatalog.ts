@@ -602,6 +602,11 @@ export const COMMAND_CATALOG = [
   "close_webgame_player",
   "open_webgame_creator",
   "webgame_player_volume",
+  "webgame_player_fullscreen",
+  "clear_webgame_storage",
+  "get_webgame_player_prefs",
+  "set_webgame_player_prefs",
+  "get_webgame_genres",
 ] as const;
 
 export type CommandName = (typeof COMMAND_CATALOG)[number];

@@ -2160,6 +2160,82 @@
   cursor: pointer;
 }
 
+.webgames-recent__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.webgames-recent__clear {
+  padding: var(--space-3xs) var(--space-2xs);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.webgames-recent__clear:hover {
+  color: var(--color-text-primary);
+}
+
+.webgames-recent__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.webgames-recent__when {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.webgames-recent__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.webgames-recent__remove:hover {
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+}
+
+.webgames-recent__remove:focus-visible,
+.webgames-recent__clear:focus-visible,
+.webgames-recent__play:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Inline page-2+ failure under the grid, with a retry for the same page. */
+.webgames-loadmore-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  margin-top: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
 .webgames-searches {
   display: flex;
   align-items: center;

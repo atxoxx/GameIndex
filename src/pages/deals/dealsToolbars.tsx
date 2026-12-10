@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Gamepad2, Heart, Library, Timer, Users } from "lucide-react";
+import { EyeOff, Gamepad2, Heart, Library, Timer, Users } from "lucide-react";
 import type {
   DealsToolbarFilter,
   DealsToolbarToggle,
@@ -33,7 +33,6 @@ import {
   WEBGAMES_FACETS,
   defaultAllWebGamesFilters,
   defaultWebGamesFilters,
-  webGameGenreKey,
   type WebGamesFiltersState,
 } from "./webgamesConstants";
 import { WEB_GAME_SOURCES, type WebGameSource } from "../../types/webgames";
@@ -433,24 +432,6 @@ export function webgamesToolbar(
 ): DealsTabToolbar {
   const facets = WEBGAMES_FACETS[source];
 
-  const categoryFilter: DealsToolbarFilter = {
-    id: "category",
-    label: t("webgames.category"),
-    value: filters.category,
-    neutral: "all",
-    options: [
-      { value: "all", label: t("webgames.categoryAll") },
-      ...facets.categories.map((category) => {
-        const genreKey = webGameGenreKey(category.value, category.label);
-        return {
-          value: category.value,
-          label: genreKey ? t(genreKey) : category.label,
-        };
-      }),
-    ],
-    onChange: (value) => setFilters((prev) => ({ ...prev, category: value })),
-  };
-
   const extraFilters: DealsToolbarFilter[] = [];
   if (facets.platform) {
     extraFilters.push({
@@ -470,7 +451,7 @@ export function webgamesToolbar(
       id: "interval",
       label: t("webgames.interval"),
       value: filters.interval,
-      neutral: "week",
+      neutral: defaultWebGamesFilters(source).interval,
       options: facets.interval.map((option) => ({
         value: option.value,
         label: t(option.label),
@@ -500,6 +481,7 @@ export function webgamesToolbar(
     });
   }
   toggles.push(favouritesToggle(filters, setFilters, t));
+  toggles.push(hideExternalToggle(filters, setFilters));
 
   return {
     searchPlaceholder: t("webgames.searchPlaceholder"),
@@ -508,9 +490,9 @@ export function webgamesToolbar(
       onChange: (value) => setFilters((prev) => ({ ...prev, sort: value })),
       options: facets.sorts.map((sort) => ({ value: sort.value, label: t(sort.label) })),
     },
-    // Spawn shows its 35 genres as pills above the grid; a select with the same
-    // value would be a second, redundant control for one filter.
-    filters: source === "spawn" ? extraFilters : [categoryFilter, ...extraFilters],
+    // Genres show as pills above the grid for every portal (Spawn's strip,
+    // generalised); a select with the same value would be a redundant control.
+    filters: extraFilters,
     toggles,
     onReset: () => setFilters(defaultWebGamesFilters(source)),
   };
@@ -551,8 +533,38 @@ export function allWebGamesToolbar(
         onChange: (value) => setFilters((prev) => ({ ...prev, category: value })),
       },
     ],
-    toggles: [favouritesToggle(filters, setFilters, t)],
+    toggles: [
+      favouritesToggle(filters, setFilters, t),
+      hideExternalToggle(filters, setFilters),
+    ],
     onReset: () => setFilters(defaultAllWebGamesFilters()),
+  };
+}
+
+/**
+ * "Hide external-only" toggle (drops `playMode === "external"` games
+ * client-side). There is no locale key for the label yet, so it stays as
+ * plain English until one is added.
+ */
+function hideExternalToggle(
+  filters: WebGamesFiltersState,
+  setFilters: Setter<WebGamesFiltersState>,
+): DealsToolbarToggle {
+  return {
+    id: "hideExternalOnly",
+    label: "Hide external-only",
+    icon: (
+      <EyeOff
+        size={13}
+        aria-hidden="true"
+      />
+    ),
+    active: filters.hideExternalOnly === true,
+    onToggle: () =>
+      setFilters((prev) => ({
+        ...prev,
+        hideExternalOnly: prev.hideExternalOnly !== true,
+      })),
   };
 }
 

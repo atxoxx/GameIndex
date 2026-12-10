@@ -51,6 +51,7 @@ export function volumeScript(level: number): string {
   const KEY = "__giPlayerVolume";
   const HOOK = "__giPlayerHooked";
   const CTX = "__giPlayerContexts";
+  const CONNECT = "__giPlayerConnect";
   window[KEY] = LEVEL;
 
   const applyMedia = (media) => {
@@ -62,9 +63,31 @@ export function volumeScript(level: number): string {
     }
   };
 
+  // gainFor and the original connect live at script scope, not inside
+  // the first-run hook block: the apply loop below runs on every injection
+  // (including value-only re-applies after the page already hooked), and
+  // referencing the block-scoped gainFor there threw a ReferenceError that
+  // the per-context catch swallowed — existing AudioContexts never got the
+  // master gain. The original connect is stashed on window so re-injection
+  // (where AudioNode.prototype.connect is already the patch) still routes
+  // through the true original.
+  if (!window[CTX]) window[CTX] = new Set();
+  if (!window[CONNECT]) window[CONNECT] = AudioNode.prototype.connect;
+  const connect = window[CONNECT];
+  const gainFor = (ctx) => {
+    window[CTX].add(ctx);
+    let gain = ctx.__giMasterGain;
+    if (!gain) {
+      gain = ctx.createGain();
+      gain.gain.value = window[KEY];
+      connect.call(gain, ctx.destination);
+      ctx.__giMasterGain = gain;
+    }
+    return gain;
+  };
+
   if (!window[HOOK]) {
     window[HOOK] = true;
-    window[CTX] = new Set();
 
     const hookMedia = (media) => {
       if (!media || media.__giVolumeHooked) return;
@@ -82,18 +105,6 @@ export function volumeScript(level: number): string {
       return play.apply(this, args);
     };
 
-    const connect = AudioNode.prototype.connect;
-    const gainFor = (ctx) => {
-      window[CTX].add(ctx);
-      let gain = ctx.__giMasterGain;
-      if (!gain) {
-        gain = ctx.createGain();
-        gain.gain.value = window[KEY];
-        connect.call(gain, ctx.destination);
-        ctx.__giMasterGain = gain;
-      }
-      return gain;
-    };
     AudioNode.prototype.connect = function (destination, ...rest) {
       try {
         if (destination === this.context.destination) {
@@ -238,6 +249,11 @@ export function playerShellHtml(): string {
   }
   if (!Number.isFinite(volume)) volume = Number.isFinite(fallbackVolume) ? fallbackVolume : 0.7;
 
+  // A player-pref default volume (main process, query param) wins over the
+  // shell-local slider memory for this open; applyVolume() then re-stores it.
+  const prefVolume = Number(params.get("defaultVolume"));
+  if (Number.isFinite(prefVolume)) volume = Math.min(1, Math.max(0, prefVolume));
+
   const view = document.createElement("webview");
   view.setAttribute("id", "game");
   view.setAttribute("allowpopups", "");
@@ -283,6 +299,11 @@ export function playerShellHtml(): string {
   function hideFailure() {
     failure.hidden = true;
   }
+
+  // Main-process guest guards (crash/unresponsive/download) drive the same
+  // failure panel through executeJavaScript on this host page.
+  window.__giShowFailure = showFailure;
+  window.__giHideFailure = hideFailure;
 
   // Clipboard access can be refused on a file:// document; the textarea +
   // execCommand path is the fallback rather than silently doing nothing.
@@ -376,8 +397,26 @@ export function playerShellHtml(): string {
   reloadButton.addEventListener("click", retryGame);
   copy.addEventListener("click", () => copyPageUrl(copy));
   document.getElementById("full").addEventListener("click", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen();
+    // Prefer the host window's real fullscreen (44px bar stays out of the
+    // game) via the preload bridge; the document fullscreen API is the
+    // fallback when no bridge is present.
+    const fallback = () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    };
+    try {
+      if (typeof window.giPlayer?.fullscreen === "function") {
+        window.giPlayer.fullscreen();
+        return;
+      }
+      if (typeof window.__giBridge?.invoke === "function") {
+        Promise.resolve(window.__giBridge.invoke("webgame_player_fullscreen", {})).catch(fallback);
+        return;
+      }
+    } catch {
+      // fall through to the document API
+    }
+    fallback();
   });
   openButton.addEventListener("click", () => {
     if (pageUrl) window.open(pageUrl, "_blank");
