@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { memo, useId, useMemo } from "react";
 
 /**
  * OverlaySparkline — a dependency-free SVG area chart for the overlay's
@@ -28,7 +28,7 @@ const WIDTH = 100;
 const HEIGHT = 32;
 const PAD = 2;
 
-export default function OverlaySparkline({
+function OverlaySparkline({
   values,
   max,
   label,
@@ -42,30 +42,34 @@ export default function OverlaySparkline({
   // `useId` can contain `:` which is unsafe inside a `url(#…)` reference.
   const gradientId = `spark-${useId().replace(/[:]/g, "")}`;
 
-  const clean = values.filter((entry) => Number.isFinite(entry));
-  const hasData = clean.length > 1;
-  const peak = Math.max(1, max ?? (clean.length ? Math.max(...clean) : 0));
-  const usable = HEIGHT - PAD * 2;
-  const step = clean.length > 1 ? (WIDTH - PAD * 2) / (clean.length - 1) : 0;
   const baseline = HEIGHT - PAD;
 
-  const points = clean.map((entry, index) => {
-    const x = PAD + index * step;
-    const clamped = Math.min(Math.max(entry, 0), peak);
-    const y = PAD + usable - (clamped / peak) * usable;
-    return [x, y] as const;
-  });
-
-  const line = points
-    .map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`)
-    .join(" ");
-
-  const area =
-    points.length > 1
-      ? `M ${points[0][0].toFixed(2)},${baseline.toFixed(2)} ` +
-        points.map(([x, y]) => `L ${x.toFixed(2)},${y.toFixed(2)}`).join(" ") +
-        ` L ${points[points.length - 1][0].toFixed(2)},${baseline.toFixed(2)} Z`
-      : "";
+  // Memoized path geometry: parents pass a stable series identity, so the
+  // string building only reruns when the samples or axis actually change.
+  const { hasData, line, area } = useMemo(() => {
+    const cleanValues = values.filter((entry) => Number.isFinite(entry));
+    const has = cleanValues.length > 1;
+    const peak = Math.max(1, max ?? (cleanValues.length ? Math.max(...cleanValues) : 0));
+    const usable = HEIGHT - PAD * 2;
+    const step = cleanValues.length > 1 ? (WIDTH - PAD * 2) / (cleanValues.length - 1) : 0;
+    const points = cleanValues.map((entry, index) => {
+      const x = PAD + index * step;
+      const clamped = Math.min(Math.max(entry, 0), peak);
+      const y = PAD + usable - (clamped / peak) * usable;
+      return [x, y] as const;
+    });
+    return {
+      clean: cleanValues,
+      hasData: has,
+      line: points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" "),
+      area:
+        points.length > 1
+          ? `M ${points[0][0].toFixed(2)},${baseline.toFixed(2)} ` +
+            points.map(([x, y]) => `L ${x.toFixed(2)},${y.toFixed(2)}`).join(" ") +
+            ` L ${points[points.length - 1][0].toFixed(2)},${baseline.toFixed(2)} Z`
+          : "",
+    };
+  }, [values, max, baseline]);
 
   const display =
     typeof value === "number" && Number.isFinite(value)
@@ -129,3 +133,5 @@ export default function OverlaySparkline({
     </div>
   );
 }
+
+export default memo(OverlaySparkline);

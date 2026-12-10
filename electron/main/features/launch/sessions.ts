@@ -88,6 +88,24 @@ export function remainingGameNameAfter(gameId: string): string | undefined {
   return undefined;
 }
 
+export function remainingSessionAfter(gameId: string): ActiveSession | undefined {
+  for (const [id, session] of activeSessions) {
+    if (id !== gameId) return session;
+  }
+  return undefined;
+}
+
+/** Emit `game-started` for a session (first attach, and launcher hand-off re-anchors). */
+function emitGameStarted(session: ActiveSession, pid: number, exePath: string): void {
+  const payload: GameStartedPayload = {
+    gameId: session.gameId,
+    gameName: session.gameName,
+    detectedExe: exePath || session.matchedExe || undefined,
+    pid,
+  };
+  emit("game-started", payload);
+}
+
 export interface RegisterSessionInput {
   gameId: string;
   gameName: string;
@@ -171,9 +189,15 @@ async function refreshSessionProcessPath(
     const found = baseNameLower(resolved);
     if (tracked && found && tracked !== found) return;
     if (activeSessions.get(session.gameId) !== session) return;
+    const previousExe = session.matchedExe;
     session.matchedExe = resolved;
     const root = getGameRootDir(resolved);
     if (root) session.installDir = root;
+    // A corrected exe is a hand-off the overlay must see (its RTSS/monitor
+    // matching follows the tracked exe), so re-emit game-started.
+    if (resolved && resolved.toLowerCase() !== (previousExe ?? "").toLowerCase()) {
+      emitGameStarted(session, pid, resolved);
+    }
   } catch {
     /* keep the launch path */
   }
@@ -207,6 +231,8 @@ export function attachSession(session: ActiveSession, process: ProcessInfo): voi
     }
   }
 
+  const previousPid = session.lastPid;
+  const previousExe = session.matchedExe;
   session.lastPid = process.pid;
   if (process.exePath) {
     session.matchedExe = process.exePath;
@@ -216,35 +242,44 @@ export function attachSession(session: ActiveSession, process: ProcessInfo): voi
   session.lostAt = null;
 
   if (wasPending) {
-    const payload: GameStartedPayload = {
-      gameId: session.gameId,
-      gameName: session.gameName,
-      detectedExe: process.exePath || session.matchedExe || undefined,
-      pid: process.pid,
-    };
-    emit("game-started", payload);
+    emitGameStarted(session, process.pid, process.exePath || session.matchedExe || "");
+  } else if (
+    process.pid !== previousPid ||
+    (process.exePath &&
+      process.exePath.toLowerCase() !== (previousExe ?? "").toLowerCase())
+  ) {
+    // Launcher hand-off re-anchor: identity changed after the first attach.
+    // Re-emit game-started with the corrected exe/pid so the overlay (and any
+    // other consumer) drops the bootstrapper identity instead of keeping it.
+    emitGameStarted(session, process.pid, process.exePath || session.matchedExe || "");
   }
+}
+
+function sessionStatePayload(session: ActiveSession): GameSessionStatePayload {
+  const payload: GameSessionStatePayload = {
+    gameId: session.gameId,
+    gameName: session.gameName,
+  };
+  // Extra identity fields for overlay consumers (the shared payload type only
+  // carries id/name; listeners read pid/exe best-effort when present).
+  const extra = payload as unknown as Record<string, unknown>;
+  extra.pid = session.lastPid || 0;
+  extra.detectedExe = session.matchedExe || undefined;
+  extra.exePath = session.matchedExe || undefined;
+  return payload;
 }
 
 /** Emit `game-session-lost` once, when the grace period begins. */
 export function markSessionLost(session: ActiveSession): void {
   session.lostAt = Date.now();
-  const payload: GameSessionStatePayload = {
-    gameId: session.gameId,
-    gameName: session.gameName,
-  };
-  emit("game-session-lost", payload);
+  emit("game-session-lost", sessionStatePayload(session));
 }
 
 /** Emit `game-session-restored` when the session re-attached inside grace. */
 export function markSessionRestored(session: ActiveSession): void {
   if (session.lostAt === null) return;
   session.lostAt = null;
-  const payload: GameSessionStatePayload = {
-    gameId: session.gameId,
-    gameName: session.gameName,
-  };
-  emit("game-session-restored", payload);
+  emit("game-session-restored", sessionStatePayload(session));
 }
 
 export interface FinalizeResult {
@@ -316,6 +351,15 @@ export async function finalizeSession(
     };
   }
   if (remainingGameName) payload.remainingGameName = remainingGameName;
+  const remainingSession = remainingSessionAfter(gameId);
+  if (remainingSession) {
+    // Identity of the game the overlay should switch to (not just its name).
+    const extra = payload as unknown as Record<string, unknown>;
+    extra.remainingGameId = remainingSession.gameId;
+    extra.remainingPid = remainingSession.lastPid || 0;
+    extra.remainingExe = remainingSession.matchedExe || undefined;
+    extra.remainingDetectedExe = remainingSession.matchedExe || undefined;
+  }
   emit("game-exited", payload);
 
   // Keep the probes warm for the idle grace period so an immediate relaunch

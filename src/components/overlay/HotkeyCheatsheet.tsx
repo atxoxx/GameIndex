@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Keyboard, X } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { OverlaySettings } from "../../context/OverlayContext";
+import { useOverlayFocusTrap } from "./overlayFocusTrap";
 
 export interface HotkeyCheatsheetProps {
   settings: OverlaySettings;
@@ -19,6 +20,8 @@ export default function HotkeyCheatsheet({
 }: HotkeyCheatsheetProps) {
   const { t } = useLanguage();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useOverlayFocusTrap(cardRef);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -53,7 +56,7 @@ export default function HotkeyCheatsheet({
       data-testid="overlay-hotkeys"
     >
       <div className="overlay-modal__scrim" aria-hidden="true" onClick={onClose} />
-      <div className="overlay-modal__card">
+      <div className="overlay-modal__card" ref={cardRef}>
         <header className="overlay-modal__head">
           <span className="overlay-modal__icon" aria-hidden>
             <Keyboard size={16} />

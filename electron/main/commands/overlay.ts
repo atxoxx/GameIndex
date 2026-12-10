@@ -37,7 +37,9 @@ import {
   resizeOverlayTo,
   saveOverlayBounds,
   saveOverlayHistory,
+  saveOverlayProfileForCurrentGame,
   saveOverlaySettings,
+  setOverlayHitShape,
   setOverlayCollapsed,
   setOverlayCorner,
   setOverlayHotkey,
@@ -86,6 +88,8 @@ export const overlayCommands: Record<string, CommandHandler> = {
     return null;
   },
   overlay_desktop_server: () => overlayDesktopServer(),
+  overlay_set_hit_shape: (args) => setOverlayHitShape(args.rects ?? null),
+  overlay_save_profile_for_current_game: () => saveOverlayProfileForCurrentGame(),
 
   // ── Settings / hotkeys ──────────────────────────────────────────
   overlay_get_settings: () => getOverlaySettings(),
@@ -118,9 +122,31 @@ export const overlayCommands: Record<string, CommandHandler> = {
   // ── Session / telemetry ─────────────────────────────────────────
   overlay_get_session: () => getOverlaySession(),
   overlay_start_live_metrics: (args) => {
-    // `pid` / `gpuId` / `gpuName` are part of the renderer contract but the
-    // Electron sampler reads whole-machine CPU/RAM (see overlayMetrics.ts).
-    startOverlayLiveMetrics({ intervalMs: args.intervalMs as number | null | undefined });
+    // The renderer-passed pid/exe identity is adopted as the backend session
+    // (see startOverlayLiveMetrics); gpuId/gpuName remain informational.
+    startOverlayLiveMetrics({
+      intervalMs: args.intervalMs as number | null | undefined,
+      pid: args.pid == null ? null : asNumber(args.pid),
+      exe:
+        args.exe == null
+          ? args.exePath == null
+            ? null
+            : asString(args.exePath)
+          : asString(args.exe),
+      exePath:
+        args.exePath == null
+          ? args.exe == null
+            ? null
+            : asString(args.exe)
+          : asString(args.exePath),
+      gameId: args.gameId == null ? null : asString(args.gameId),
+      name:
+        args.name == null
+          ? args.gameName == null
+            ? null
+            : asString(args.gameName)
+          : asString(args.name),
+    });
     return null;
   },
   overlay_stop_live_metrics: () => {
@@ -158,8 +184,9 @@ export function registerOverlayCommands(): void {
     "overlay_show",
     (args) => {
       // The renderer always passes `collapsed`; a missing flag keeps the ticker.
+      // Explicit show: force semantics bypass the settings.enabled gate.
       const collapsed = args.collapsed === undefined ? true : Boolean(args.collapsed);
-      presentOverlay(collapsed);
+      presentOverlay(collapsed, { force: true });
       return null;
     },
     { override: true },

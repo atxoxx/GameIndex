@@ -103,6 +103,8 @@ export function useOverlayWindowControls(): void {
     };
 
     const onPointerDown = (event: PointerEvent) => {
+      // Lock HUD position (quick settings): no drag/resize gestures at all.
+      if (document.documentElement.dataset.overlayLocked === "true") return;
       if (event.button !== 0 || !event.isPrimary) return;
       const target = event.target as HTMLElement | null;
       if (!target) return;

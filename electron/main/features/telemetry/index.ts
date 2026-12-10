@@ -50,6 +50,18 @@ export interface TelemetryReadout {
   fps: number | null;
   fpsMin: number | null;
   fpsMax: number | null;
+  vramUsedMb?: number | null;
+  vramTotalMb?: number | null;
+  gpuPowerW?: number | null;
+  cpuPowerW?: number | null;
+  /** Unix ms of the reading behind `fps`, when the source timestamps it. */
+  fpsAt?: number | null;
+  /** Unix ms of the reading behind the active temp source, when timestamped. */
+  tempAt?: number | null;
+  /** Unix ms of the reading behind `gpuPercent`, when timestamped. */
+  gpuAt?: number | null;
+  /** True when a long-lived probe helper (RTSS/MAHM) is currently running. */
+  helpersRunning?: boolean;
   gpuAdapters: string[];
   gpuSource: "typeperf" | "nvidia" | "mahm" | "linux" | "none";
   fpsSource: "mahm" | "rtss" | "mangohud" | "none";
@@ -58,8 +70,9 @@ export interface TelemetryReadout {
   cpuTempSource: "mahm" | "lhm" | "linux" | "none";
 }
 
-/** Last real FPS per game/process, used across short MangoHud gaps. */
-const lastFpsByProcess = new Map<string, number>();
+/** Last real FPS per game/process, used across short MangoHud gaps (10 s expiry). */
+const lastFpsByProcess = new Map<string, { fps: number; at: number }>();
+const MANGOHUD_LAST_FPS_EXPIRY_MS = 10_000;
 
 /**
  * The RTSS/MAHM probes are PowerShell processes (~40-120 MB each) that poll
@@ -117,10 +130,20 @@ function readLinuxTelemetry(
   // overlay and session curve do not drop FPS while the game is still running.
   const fpsKey = `${gameId ?? ""}|${exePath}|${pid || 0}`;
   const rawFps = mangohud?.fps ?? null;
-  if (rawFps !== null && pid > 0) lastFpsByProcess.set(fpsKey, rawFps);
+  const now = Date.now();
+  if (rawFps !== null && pid > 0) {
+    lastFpsByProcess.set(fpsKey, { fps: rawFps, at: mangohud?.at ?? now });
+  }
   let fps = rawFps;
+  let fpsAt: number | null = mangohud?.at ?? null;
   if (fps === null && pid > 0) {
-    fps = lastFpsByProcess.get(fpsKey) ?? null;
+    const cached = lastFpsByProcess.get(fpsKey);
+    if (cached && now - cached.at <= MANGOHUD_LAST_FPS_EXPIRY_MS) {
+      fps = cached.fps;
+      fpsAt = cached.at;
+    } else if (cached) {
+      lastFpsByProcess.delete(fpsKey);
+    }
   }
   if (lastFpsByProcess.size > 32) {
     const oldest = lastFpsByProcess.keys().next().value;
@@ -151,6 +174,14 @@ function readLinuxTelemetry(
     mangohud?.gpuClockMhz ?? nvidia.gpuClockMhz ?? linux.gpuClockMhz ?? null;
   const cpuTempC = linux.cpuTempC ?? null;
 
+  const tempSource: TelemetryReadout["tempSource"] =
+    mangohud?.gpuTempC != null
+      ? "linux"
+      : nvidia.gpuTempC !== null
+        ? "nvidia"
+        : linux.gpuTempC !== null
+          ? "linux"
+          : "none";
   return {
     gpuPercent,
     gpuTempC,
@@ -159,17 +190,28 @@ function readLinuxTelemetry(
     fps,
     fpsMin: null,
     fpsMax: null,
+    vramUsedMb: nvidia.memoryUsedMb,
+    vramTotalMb: nvidia.memoryTotalMb,
+    gpuPowerW: null,
+    cpuPowerW: null,
+    fpsAt: fps !== null ? fpsAt : null,
+    tempAt:
+      tempSource === "nvidia"
+        ? nvidia.at || null
+        : tempSource === "linux" && mangohud?.gpuTempC != null
+          ? mangohud.at
+          : null,
+    gpuAt:
+      gpuSource === "nvidia"
+        ? nvidia.at || null
+        : gpuSource === "linux" && mangohud?.gpuLoad != null
+          ? mangohud.at
+          : null,
+    helpersRunning: false,
     gpuAdapters: nvidia.adapters.length > 0 ? nvidia.adapters : linux.gpuAdapters,
     gpuSource,
     fpsSource: fps !== null ? "mangohud" : "none",
-    tempSource:
-      mangohud?.gpuTempC != null
-        ? "linux"
-        : nvidia.gpuTempC !== null
-          ? "nvidia"
-          : linux.gpuTempC !== null
-            ? "linux"
-            : "none",
+    tempSource,
     cpuTempSource: cpuTempC !== null ? "linux" : "none",
   };
 }
@@ -204,6 +246,28 @@ export function readTelemetry(
   const cpuTempC = mahm.cpuTempC ?? hardware?.cpuTempC ?? null;
   const fps = mahm.fps ?? rtss?.fps ?? null;
 
+  const gpuSource: TelemetryReadout["gpuSource"] =
+    gpu.percent !== null
+      ? "typeperf"
+      : mahm.gpuUsage !== null
+        ? "mahm"
+        : gpuPercent !== null
+          ? "nvidia"
+          : "none";
+  const fpsSource: TelemetryReadout["fpsSource"] =
+    mahm.fps !== null ? "mahm" : rtss ? "rtss" : "none";
+  const tempSource: TelemetryReadout["tempSource"] =
+    mahm.gpuTempC !== null
+      ? "mahm"
+      : hardware
+        ? "lhm"
+        : gpuTempC !== null || gpuClockMhz !== null
+          ? "nvidia"
+          : "none";
+  const rtssAt = (rtss as { at?: number } | null)?.at ?? null;
+  const mahmAt = mahm.at > 0 ? mahm.at : null;
+  const nvidiaAt = nvidia.at > 0 ? nvidia.at : null;
+
   return {
     gpuPercent,
     gpuTempC,
@@ -212,24 +276,32 @@ export function readTelemetry(
     fps,
     fpsMin: rtss?.min ?? null,
     fpsMax: rtss?.max ?? null,
+    vramUsedMb: nvidia.memoryUsedMb ?? mahm.vramUsedMb,
+    vramTotalMb: nvidia.memoryTotalMb,
+    gpuPowerW: mahm.gpuPowerW,
+    cpuPowerW: mahm.cpuPowerW,
+    fpsAt: fpsSource === "mahm" ? mahmAt : fpsSource === "rtss" ? rtssAt : null,
+    tempAt:
+      tempSource === "mahm"
+        ? mahmAt
+        : tempSource === "lhm"
+          ? (hardware?.at ?? null)
+          : tempSource === "nvidia"
+            ? nvidiaAt
+            : null,
+    gpuAt:
+      gpuSource === "typeperf"
+        ? (gpu.reading?.at ?? null)
+        : gpuSource === "mahm"
+          ? mahmAt
+          : gpuSource === "nvidia"
+            ? nvidiaAt
+            : null,
+    helpersRunning: rtssDiagnostics().helperRunning || mahmDiagnostics().helperRunning,
     gpuAdapters: adapters.length > 0 ? adapters : nvidia.adapters,
-    gpuSource:
-      gpu.percent !== null
-        ? "typeperf"
-        : mahm.gpuUsage !== null
-          ? "mahm"
-          : gpuPercent !== null
-            ? "nvidia"
-            : "none",
-    fpsSource: mahm.fps !== null ? "mahm" : rtss ? "rtss" : "none",
-    tempSource:
-      mahm.gpuTempC !== null
-        ? "mahm"
-        : hardware
-          ? "lhm"
-          : gpuTempC !== null || gpuClockMhz !== null
-            ? "nvidia"
-            : "none",
+    gpuSource,
+    fpsSource,
+    tempSource,
     cpuTempSource: mahm.cpuTempC !== null ? "mahm" : cpuTempC !== null ? "lhm" : "none",
   };
 }

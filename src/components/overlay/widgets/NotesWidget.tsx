@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   StickyNote,
   Plus,
@@ -202,7 +202,45 @@ function NotesManager({ gameId, gameTitle }: { gameId: string; gameTitle: string
     return () => clearTimeout(timer);
   }, [draftTitle, draftContent, isPinned, draftTags, activeNoteId, activeNote, updateNote]);
 
+  // Flush-on-unmount: the debounced autosave above clears its timer on
+  // unmount, which would drop the last <600ms of typing. Keep the latest
+  // draft in a ref and save it synchronously-ish (fire-and-forget) on unmount
+  // and before switching notes.
+  const pendingRef = useRef({ activeNote, draftTitle, draftContent, draftTags, isPinned, activeNoteId });
+  pendingRef.current = { activeNote, draftTitle, draftContent, draftTags, isPinned, activeNoteId };
+  const updateNoteRef = useRef(updateNote);
+  updateNoteRef.current = updateNote;
+
+  const flushPending = () => {
+    const p = pendingRef.current;
+    if (!p.activeNoteId || !p.activeNote) return;
+    if (
+      p.draftTitle === (p.activeNote.title || "") &&
+      p.draftContent === (p.activeNote.content || "") &&
+      p.isPinned === p.activeNote.pinned &&
+      JSON.stringify(p.draftTags) === JSON.stringify(p.activeNote.tags || [])
+    ) {
+      return;
+    }
+    void updateNoteRef.current({
+      ...p.activeNote,
+      title: p.draftTitle,
+      content: p.draftContent,
+      pinned: p.isPinned,
+      tags: p.draftTags,
+    });
+  };
+  const flushPendingRef = useRef(flushPending);
+  flushPendingRef.current = flushPending;
+
+  useEffect(() => {
+    return () => {
+      flushPendingRef.current();
+    };
+  }, []);
+
   const handleSelectNote = (note: GameNote) => {
+    flushPending();
     setActiveNoteId(note.id);
     setDraftTitle(note.title || "");
     setDraftContent(note.content || "");

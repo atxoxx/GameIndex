@@ -1,8 +1,10 @@
+import { useMemo } from "react";
 import { useOverlay } from "../../../context/OverlayContext";
 import { useLanguage } from "../../../context/LanguageContext";
 import { KpiTile, Tooltip } from "../../ui";
 import OverlaySparkline from "../OverlaySparkline";
 import PerformanceDeepDive from "./PerformanceDeepDive";
+import { fpsSourceHint, tempSourceHint } from "../overlayStats";
 
 function formatPercent(value: number | undefined): string {
   return typeof value === "number" && Number.isFinite(value)
@@ -63,17 +65,41 @@ export default function PerformanceWidget() {
   const { metrics, history, settings } = useOverlay();
   const { t } = useLanguage();
 
-  const graph = (
-    key: MetricKey,
-    label: string,
-    extra: { unit?: string; max?: number; featured?: boolean } = {},
-  ): GraphSpec => ({
-    key,
-    label,
-    values: series(history, key),
-    value: metrics?.[key],
-    ...extra,
-  });
+  const fpsHint = fpsSourceHint(metrics);
+  const tempHint = settings.showTemps ? tempSourceHint(metrics) : null;
+  const hints = (
+    <>
+      {fpsHint && (
+        <p className="overlay-source-hint" role="status" data-testid="overlay-performance-fps-hint">
+          {fpsHint}
+        </p>
+      )}
+      {tempHint && (
+        <p className="overlay-source-hint" role="status" data-testid="overlay-performance-temp-hint">
+          {tempHint}
+        </p>
+      )}
+    </>
+  );
+
+  // Memoized series: recomputed only when the rolling window actually changes.
+  const usage = useMemo<GraphSpec[]>(
+    () => [
+      { key: "fps", label: t("overlay.metric.fps"), values: series(history, "fps"), value: metrics?.fps, featured: true },
+      { key: "cpu", label: t("overlay.metric.cpu"), values: series(history, "cpu"), value: metrics?.cpu, unit: "%", max: 100 },
+      { key: "gpu", label: t("overlay.metric.gpu"), values: series(history, "gpu"), value: metrics?.gpu, unit: "%", max: 100 },
+      { key: "ram", label: t("overlay.metric.ram"), values: series(history, "ram"), value: metrics?.ram, unit: "%", max: 100 },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [history, metrics, t],
+  );
+  const temps = useMemo<GraphSpec[]>(
+    () => [
+      { key: "cpuTemp", label: t("overlay.metric.cpuTemp"), values: series(history, "cpuTemp"), value: metrics?.cpuTemp, unit: "°" },
+      { key: "gpuTemp", label: t("overlay.metric.gpuTemp"), values: series(history, "gpuTemp"), value: metrics?.gpuTemp, unit: "°" },
+    ],
+    [history, metrics, t],
+  );
 
   if (!settings.showGraphs) {
     const tiles = [
@@ -127,6 +153,7 @@ export default function PerformanceWidget() {
 
     return (
       <div className="overlay-performance">
+        {hints}
         <div className="overlay-metric-grid">
           {tiles.map((tile) => (
             <Tooltip key={tile.key} content={tile.hint} placement="top">
@@ -145,17 +172,6 @@ export default function PerformanceWidget() {
     );
   }
 
-  const usage: GraphSpec[] = [
-    graph("fps", t("overlay.metric.fps"), { featured: true }),
-    graph("cpu", t("overlay.metric.cpu"), { unit: "%", max: 100 }),
-    graph("gpu", t("overlay.metric.gpu"), { unit: "%", max: 100 }),
-    graph("ram", t("overlay.metric.ram"), { unit: "%", max: 100 }),
-  ];
-  const temps: GraphSpec[] = [
-    graph("cpuTemp", t("overlay.metric.cpuTemp"), { unit: "°" }),
-    graph("gpuTemp", t("overlay.metric.gpuTemp"), { unit: "°" }),
-  ];
-
   const renderGraph = (spec: GraphSpec) => (
     <OverlaySparkline
       key={spec.key}
@@ -172,6 +188,7 @@ export default function PerformanceWidget() {
 
   return (
     <div className="overlay-performance" data-testid="overlay-graphs">
+      {hints}
       <section className="overlay-graph-section">
         <h4 className="overlay-graph-section__title">
           {t("overlay.graphs.usage")}

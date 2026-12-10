@@ -155,7 +155,7 @@ describe("OverlayPanel", () => {
     expect(screen.queryByTestId("widget-session")).toBeNull();
   });
 
-  it("clears the unread badge when the notification feed is opened", async () => {
+  it("keeps the unread badge when the notification feed is opened", async () => {
     notificationState.unreadCount = 4;
     mockOverlay.mockReturnValue(overlayValue(ALL_WIDGETS));
     render(<OverlayPanel />);
@@ -167,10 +167,11 @@ describe("OverlayPanel", () => {
     fireEvent.click(screen.getByTestId("overlay-panel-tab-activity"));
     expect(notificationState.markAllSeen).not.toHaveBeenCalled();
 
+    // Opening the feed must not mark items read: only an item click or the
+    // explicit Mark-all button in the widget does that.
     fireEvent.click(screen.getByTestId("overlay-subtab-notifications"));
-    await waitFor(() =>
-      expect(notificationState.markAllSeen).toHaveBeenCalledTimes(1),
-    );
+    expect(await screen.findByTestId("widget-notifications")).toBeInTheDocument();
+    expect(notificationState.markAllSeen).not.toHaveBeenCalled();
   });
 
   it("switches to notes, captures, timer, and settings tabs", async () => {

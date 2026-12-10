@@ -33,7 +33,7 @@ function isOverlayElement(target: EventTarget | null): target is Element {
  * starts a fresh five-second timer. Fading never hides the HUD.
  */
 export default function OverlayPage() {
-  const { collapsed, collapse, settings } = useOverlay();
+  const { collapsed, collapse, settings, providerReady } = useOverlay();
 
   useEffect(() => {
     if (collapsed) return;
@@ -195,6 +195,73 @@ export default function OverlayPage() {
     IDLE_TICK_MS,
     fadeEnabled,
   );
+
+  // Hit shape for click-through: while collapsed with click-through on, tell
+  // the backend the ticker/card bounds so clicks inside pass to the game only
+  // outside the card. Cleared ([] ) when the panel opens or click-through is
+  // off. Debounced 150 ms; guarded for older backends without the command.
+  useEffect(() => {
+    const sendRects = (rects: unknown[]) => {
+      try {
+        void invoke("overlay_set_hit_shape", { rects }).catch(() => {
+          /* older backend: command unavailable */
+        });
+      } catch {
+        /* no Tauri runtime */
+      }
+    };
+    if (!collapsed || !settings.tickerClickThrough) {
+      sendRects([]);
+      return undefined;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (disposed) return;
+        const el = document.querySelector(".overlay-ticker");
+        if (!el) {
+          sendRects([]);
+          return;
+        }
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return;
+        const rect = {
+          x: Math.round(r.left),
+          y: Math.round(r.top),
+          left: Math.round(r.left),
+          top: Math.round(r.top),
+          right: Math.round(r.right),
+          bottom: Math.round(r.bottom),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+        };
+        sendRects([rect]);
+      }, 150);
+    };
+    schedule();
+    const el = document.querySelector(".overlay-ticker");
+    const observer =
+      el && typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+    if (el && observer) observer.observe(el);
+    window.addEventListener("resize", schedule);
+    return () => {
+      disposed = true;
+      if (timer) clearTimeout(timer);
+      observer?.disconnect();
+      window.removeEventListener("resize", schedule);
+      sendRects([]);
+    };
+  }, [collapsed, settings.tickerClickThrough, providerReady]);
+
+  if (!providerReady) {
+    return (
+      <div className="overlay-ticker" data-testid="overlay-loading" role="status">
+        <span className="overlay-ticker__chip">Loading…</span>
+      </div>
+    );
+  }
 
   return collapsed ? <OverlayTicker /> : <OverlayPanel />;
 }

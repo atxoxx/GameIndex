@@ -42,6 +42,7 @@ const SWP_NOSIZE = 0x0001;
 const SWP_NOMOVE = 0x0002;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_NOOWNERZORDER = 0x0200;
+const GWL_STYLE = -16;
 const GWL_EXSTYLE = -20;
 const WS_EX_TOPMOST = 0x00000008;
 const WS_CAPTION = 0x00c00000;
@@ -99,6 +100,8 @@ interface NativeBindings {
   getForegroundWindow(): number;
   getWindowRect(hwnd: number): NativeRect | null;
   getWindowStyle(hwnd: number): number;
+  getWindowExStyle?(hwnd: number): number;
+  setForegroundWindow?(hwnd: number): boolean;
   setTopmost(hwnd: number): boolean;
   isTopmost(hwnd: number): boolean;
   getTopWindow(): number;
@@ -150,6 +153,7 @@ function loadNative(): NativeBindings | null {
       "uint32_t",
     ]);
     const GetTopWindow = user32.func("GetTopWindow", "intptr_t", ["intptr_t"]);
+    const SetForegroundWindow = user32.func("SetForegroundWindow", "bool", ["intptr_t"]);
     const GetWindow = user32.func("GetWindow", "intptr_t", ["intptr_t", "uint32_t"]);
     const IsWindowVisible = user32.func("IsWindowVisible", "bool", ["intptr_t"]);
     const IsIconic = user32.func("IsIconic", "bool", ["intptr_t"]);
@@ -178,11 +182,26 @@ function loadNative(): NativeBindings | null {
     bindings = {
       getForegroundWindow: () => toHandle(GetForegroundWindow()),
       getWindowRect: rectOf,
+      // WS_CAPTION lives in GWL_STYLE; GWL_EXSTYLE is a separate read (topmost).
       getWindowStyle: (hwnd) => {
+        try {
+          return Number(GetWindowLongPtrW(hwnd, GWL_STYLE));
+        } catch {
+          return 0;
+        }
+      },
+      getWindowExStyle: (hwnd) => {
         try {
           return Number(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
         } catch {
           return 0;
+        }
+      },
+      setForegroundWindow: (hwnd) => {
+        try {
+          return Boolean(SetForegroundWindow(hwnd));
+        } catch {
+          return false;
         }
       },
       isTopmost: (hwnd) => ((Number(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) || 0) & WS_EX_TOPMOST) !== 0,
@@ -276,18 +295,41 @@ export interface StackingProbe {
  * One inspection pass. Pure Win32 reads plus at most one `SetWindowPos` when
  * the HUD lost its topmost style. Exposed for diagnostics/tests.
  */
+export interface ProbeStackingOptions {
+  /** HUD rect (physical px); when set, only monitors overlapping it are considered. */
+  hudRect?: NativeRect | null;
+  /** When true (strike backoff), detect occlusion but do not re-raise. */
+  suppressRaise?: boolean;
+}
+
+function overlapsRect(a: NativeRect, b: NativeRect): boolean {
+  return (
+    Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
+    Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)
+  );
+}
+
 export function probeStacking(
   hwnd: number,
   monitors: MonitorRect[],
   native: NativeBindings | null = loadNative(),
+  options?: ProbeStackingOptions | NativeRect,
 ): StackingProbe | null {
   if (!native || !hwnd) return null;
+  const opts: ProbeStackingOptions =
+    options && "left" in options && "top" in options
+      ? { hudRect: options as NativeRect }
+      : ((options ?? {}) as ProbeStackingOptions);
+  const scopedMonitors = opts.hudRect
+    ? monitors.filter((monitor) => overlapsRect(monitor, opts.hudRect as NativeRect))
+    : monitors;
+  const effectiveMonitors = scopedMonitors.length > 0 ? scopedMonitors : monitors;
   const wasTopmost = native.isTopmost(hwnd);
   const foreground = native.getForegroundWindow();
   const foregroundRect = native.getWindowRect(foreground);
   const foregroundFullscreen = Boolean(
     foregroundRect &&
-      monitors.some((monitor) => coversMonitor(foregroundRect, monitor)) &&
+      effectiveMonitors.some((monitor) => coversMonitor(foregroundRect, monitor)) &&
       looksFullscreen(native.getWindowStyle(foreground)),
   );
 
@@ -302,7 +344,7 @@ export function probeStacking(
       !native.isCloaked(cursor)
     ) {
       const rect = native.getWindowRect(cursor);
-      if (rect && monitors.some((monitor) => coversMonitor(rect, monitor))) {
+      if (rect && effectiveMonitors.some((monitor) => coversMonitor(rect, monitor))) {
         occluded = true;
         break;
       }
@@ -311,7 +353,7 @@ export function probeStacking(
   }
 
   let raised = false;
-  if (!wasTopmost || occluded) raised = native.setTopmost(hwnd);
+  if (!opts.suppressRaise && (!wasTopmost || occluded)) raised = native.setTopmost(hwnd);
   return { occluded, raised, foregroundFullscreen };
 }
 
@@ -338,14 +380,63 @@ export function startStackingGuard(
 
   let strikers: number[] = [];
   let stopped = false;
+  let backedOff = false;
+  let lastForegroundHwnd = 0;
+  let lastHudModeKey = "";
+  const hudPhysicalRect = (): NativeRect | null => {
+    try {
+      const bounds = win.getBounds();
+      const display = screen.getDisplayMatching(bounds);
+      const scale = display.scaleFactor || 1;
+      return {
+        left: Math.round(bounds.x * scale),
+        top: Math.round(bounds.y * scale),
+        right: Math.round((bounds.x + bounds.width) * scale),
+        bottom: Math.round((bounds.y + bounds.height) * scale),
+      };
+    } catch {
+      return null;
+    }
+  };
   const tick = (): void => {
     if (stopped || win.isDestroyed() || !win.isVisible()) return;
-    const probe = probeStacking(hwnd, monitorRects(), native);
+    // Strike backoff resets when the foreground window or the HUD mode
+    // (its footprint, i.e. ticker vs panel) changes.
+    let foregroundHwnd = 0;
+    try {
+      foregroundHwnd = native.getForegroundWindow();
+    } catch {
+      foregroundHwnd = 0;
+    }
+    let hudModeKey = "";
+    try {
+      const b = win.getBounds();
+      hudModeKey = `${b.width}x${b.height}`;
+    } catch {
+      hudModeKey = "";
+    }
+    if (
+      (lastForegroundHwnd !== 0 && foregroundHwnd !== 0 && foregroundHwnd !== lastForegroundHwnd) ||
+      (lastHudModeKey !== "" && hudModeKey !== "" && hudModeKey !== lastHudModeKey)
+    ) {
+      strikers = [];
+      backedOff = false;
+    }
+    if (foregroundHwnd) lastForegroundHwnd = foregroundHwnd;
+    if (hudModeKey) lastHudModeKey = hudModeKey;
+
+    const probe = probeStacking(hwnd, monitorRects(), native, {
+      hudRect: hudPhysicalRect(),
+      suppressRaise: backedOff,
+    });
     if (!probe) return;
+    if (backedOff) return;
     if (probe.occluded) {
       const now = Date.now();
       strikers = [...strikers.filter((at) => now - at < STRIKE_WINDOW_MS), now];
-      if (strikers.length === STRIKES_FOR_WARNING) {
+      if (strikers.length >= STRIKES_FOR_WARNING) {
+        // After 3 strikes, stop re-asserting until fg/HUD-mode changes.
+        backedOff = true;
         handlers.onOccludedStrikes?.(strikers.length);
       }
     } else if (strikers.length > 0 && Date.now() - strikers[strikers.length - 1] > STRIKE_WINDOW_MS) {
@@ -378,6 +469,8 @@ export interface ForegroundWindowInfo {
   hwnd: number;
   pid: number;
   rect: NativeRect;
+  /** Best-effort executable path when a source provides it; the native probe reports pid only. */
+  exePath?: string;
 }
 
 /**
@@ -394,6 +487,21 @@ export function foregroundWindowInfo(): ForegroundWindowInfo | null {
   const rect = native.getWindowRect(hwnd);
   if (!pid || !rect) return null;
   return { hwnd, pid, rect };
+}
+
+/**
+ * Best-effort native foreground restore (SetForegroundWindow) for a window
+ * captured before the HUD panel took focus. Returns false on non-Windows,
+ * missing bindings, or when Windows refuses (foreground-lock rules).
+ */
+export function restoreForegroundWindow(info: ForegroundWindowInfo | null): boolean {
+  const native = loadNative();
+  if (!native?.setForegroundWindow || !info?.hwnd) return false;
+  try {
+    return native.setForegroundWindow(info.hwnd);
+  } catch {
+    return false;
+  }
 }
 
 /**

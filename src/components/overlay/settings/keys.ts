@@ -43,6 +43,11 @@ export const OVERLAY_SETTING_KEYS = [
   "replayBufferSeconds",
   "tickerAutoDimSeconds",
   "tickerAutoDimOpacity",
+  "pollIntervalMs",
+  "panelFocusMode",
+  "hotkeyGate",
+  "hudLocked",
+  "guidesEnabled",
   "achievementNotifications",
   "achievementToastSeconds",
   "achievementToastSound",
@@ -80,6 +85,12 @@ export const QUICK_SETTING_KEYS = [
   "detectCurrentGame",
   "showTemps",
   "showGraphs",
+  "opacity",
+  "pollIntervalMs",
+  "panelFocusMode",
+  "hotkeyGate",
+  "hudLocked",
+  "guidesEnabled",
 ] as const;
 
 export type OverlaySettingKey = (typeof OVERLAY_SETTING_KEYS)[number];

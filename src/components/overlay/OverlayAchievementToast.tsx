@@ -12,13 +12,21 @@ export default function OverlayAchievementToast({
   floating = false,
   onDismiss,
   pending = 0,
+  fps,
+  onPause,
+  onResume,
 }: {
   notice: OverlayAchievementNotice;
   floating?: boolean;
   onDismiss: () => void;
   pending?: number;
+  /** Live FPS shown as a mini chip beside the banner (ticker content during a toast). */
+  fps?: number;
+  onPause?: () => void;
+  onResume?: () => void;
 }) {
   const { t } = useLanguage();
+  const showFps = typeof fps === "number" && Number.isFinite(fps) && fps > 0;
 
   return (
     <div
@@ -26,7 +34,21 @@ export default function OverlayAchievementToast({
       data-testid="overlay-achievement-toast"
       role="status"
       aria-live="polite"
+      onMouseEnter={onPause}
+      onMouseLeave={onResume}
+      onFocus={onPause}
+      onBlur={onResume}
     >
+      {showFps ? (
+        <span
+          className="overlay-achievement__fps"
+          data-testid="overlay-achievement-fps"
+          aria-label={`${Math.round(fps)} FPS`}
+          title={t("overlay.metric.fpsHint")}
+        >
+          {Math.round(fps)} FPS
+        </span>
+      ) : null}
       <span className="overlay-achievement__art" aria-hidden>
         {notice.icon ? (
           <img src={notice.icon} alt="" decoding="async" />

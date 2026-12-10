@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Accessibility,
   Activity,
   Bell,
   Camera,
@@ -117,7 +116,20 @@ const TICKER_LABELS: Record<string, string> = {
   record: "overlay.ticker.record",
   replay: "overlay.ticker.replay",
   screenshot: "overlay.action.screenshot",
+  // New keys: English literals (no i18n entries yet).
+  gameName: "Game name",
+  sessionClock: "Session clock",
+  wallClock: "Wall clock",
+  frametime: "Frametime",
+  vram: "VRAM",
+  downloadSpeed: "Download speed",
 };
+
+function tickerSettingLabel(key: string, t: (k: string) => string): string {
+  const entry = TICKER_LABELS[key];
+  if (!entry) return key;
+  return entry.startsWith("overlay.") || entry.startsWith("settings.") ? t(entry) : entry;
+}
 
 const PANEL_LABELS: Record<string, string> = {
   session: "overlay.widget.session",
@@ -130,6 +142,7 @@ const PANEL_LABELS: Record<string, string> = {
   recording: "overlay.widget.recording",
   timer: "overlay.widget.timer",
   settings: "overlay.widget.settings",
+  guides: "Guides",
 };
 
 function tickerIcon(key: string) {
@@ -944,6 +957,34 @@ export default function OverlayTab() {
               onChange={(on) => update({ reduceEffects: on })}
             />
           </div>
+
+          <SettingsToggleCard
+            title={t("overlay.settings.highContrast")}
+            desc={t("settings.overlay.highContrastDesc")}
+            checked={settings.highContrast ?? false}
+            onChange={(on) => update({ highContrast: on })}
+          />
+
+          <OverlayFieldSlider
+            className="hw-card"
+            infoClassName="hw-card-head"
+            labelAs="label"
+            labelClassName="hw-card-label"
+            valueClassName="hw-card-value"
+            inputClassName="hw-range"
+            help={
+              <p className="hw-card-help">
+                {t("settings.overlay.textScaleDesc")}
+              </p>
+            }
+            label={t("overlay.settings.textScale")}
+            display={`${Math.round((settings.textScale ?? 1) * 100)}%`}
+            value={settings.textScale ?? 1}
+            min={0.9}
+            max={1.4}
+            step={0.05}
+            onChange={(textScale) => update({ textScale })}
+          />
         </div>
       </SettingsSection>
 
@@ -979,12 +1020,12 @@ export default function OverlayTab() {
                     <span className="hw-metric-icon" aria-hidden>
                       {tickerIcon(key)}
                     </span>
-                    <span className="hw-metric-label">{t(TICKER_LABELS[key])}</span>
+                    <span className="hw-metric-label">{tickerSettingLabel(key, t)}</span>
                     <span className="hw-metric-switch">
                       <input
                         type="checkbox"
                         checked={on}
-                        aria-label={t(TICKER_LABELS[key])}
+                        aria-label={tickerSettingLabel(key, t)}
                         onChange={(event) =>
                           toggleWidget("tickerWidgets", key, event.target.checked)
                         }
@@ -1390,23 +1431,19 @@ export default function OverlayTab() {
             checked={settings.achievementToastSound ?? false}
             onChange={(on) => update({ achievementToastSound: on })}
           />
-        </div>
-      </SettingsSection>
 
-      <SettingsSection
-        id="overlay-accessibility"
-        advanced
-        className="overlay-settings-section"
-        icon={<Accessibility />}
-        title={t("overlay.settings.accessibility")}
-        desc={t("settings.overlay.accessibilityDesc")}
-      >
-        <div className="overlay-settings-grid">
           <SettingsToggleCard
-            title={t("overlay.settings.highContrast")}
-            desc={t("settings.overlay.highContrastDesc")}
-            checked={settings.highContrast ?? false}
-            onChange={(on) => update({ highContrast: on })}
+            title="Lock HUD position"
+            desc="Stopped drag regions keep the HUD where it is."
+            checked={settings.hudLocked ?? false}
+            onChange={(on) => update({ hudLocked: on })}
+          />
+
+          <SettingsToggleCard
+            title="Guides"
+            desc="Show the Guides section in the HUD panel."
+            checked={settings.guidesEnabled ?? true}
+            onChange={(on) => update({ guidesEnabled: on })}
           />
 
           <OverlayFieldSlider
@@ -1418,17 +1455,52 @@ export default function OverlayTab() {
             inputClassName="hw-range"
             help={
               <p className="hw-card-help">
-                {t("settings.overlay.textScaleDesc")}
+                Lower = fresher stats but more CPU. The Performance deep-dive
+                always samples at 100 ms while open.
               </p>
             }
-            label={t("overlay.settings.textScale")}
-            display={`${Math.round((settings.textScale ?? 1) * 100)}%`}
-            value={settings.textScale ?? 1}
-            min={0.9}
-            max={1.4}
-            step={0.05}
-            onChange={(textScale) => update({ textScale })}
+            label="Poll interval"
+            display={`${settings.pollIntervalMs} ms`}
+            value={settings.pollIntervalMs}
+            min={250}
+            max={5000}
+            step={250}
+            onChange={(pollIntervalMs) => update({ pollIntervalMs })}
           />
+
+          <div className="hw-card">
+            <div className="hw-card-head">
+              <label className="hw-card-label">Panel focus on open</label>
+            </div>
+            <OverlayFieldChips
+              className="settings-segmented hw-seg"
+              role="group"
+              ariaLabel="Panel focus on open"
+              options={[
+                { id: "always", label: "Always" },
+                { id: "never", label: "Never" },
+              ]}
+              value={settings.panelFocusMode ?? "always"}
+              onChange={(panelFocusMode) => update({ panelFocusMode })}
+            />
+          </div>
+
+          <div className="hw-card">
+            <div className="hw-card-head">
+              <label className="hw-card-label">Toggle hotkey gate</label>
+            </div>
+            <OverlayFieldChips
+              className="settings-segmented hw-seg"
+              role="group"
+              ariaLabel="Toggle hotkey gate"
+              options={[
+                { id: "always", label: "Always" },
+                { id: "foreground-game", label: "Game in foreground" },
+              ]}
+              value={settings.hotkeyGate ?? "always"}
+              onChange={(hotkeyGate) => update({ hotkeyGate })}
+            />
+          </div>
         </div>
       </SettingsSection>
 

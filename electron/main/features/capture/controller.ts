@@ -17,7 +17,7 @@
  *   • if ffmpeg exits on its own (max-clip reached, encoder error) the take is
  *     finalized and reported instead of being leaked as a temp file.
  */
-import { Notification, app, screen } from "electron";
+import { Notification, app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { emit } from "../../ipc";
@@ -27,8 +27,10 @@ import {
   getOverlayWindow,
   getSessionDisplay,
   overlayCaptureProtectionSupported,
+  restoreOverlayPresentation,
   setOverlayCaptureProtection,
 } from "../../surfaces/overlay";
+import { resolveCaptureDisplay } from "../../surfaces/overlayCapture";
 import {
   availableEncoders,
   cachedCapabilities,
@@ -130,6 +132,10 @@ type ActiveReplay = {
   replaySeconds: number;
   overlay: OverlayExclusion;
   stopping: boolean;
+  /** True when armed automatically on game start (eligible for crash re-arm). */
+  autoArmed?: boolean;
+  /** How many crash re-arms this buffer chain has used (cap 3). */
+  rearmAttempt?: number;
   systemAudio?: ActiveSystemAudio | null;
   watchTimer?: NodeJS.Timeout | null;
   watchFolder: string;
@@ -140,6 +146,14 @@ type ActiveCapture = ActiveRecording | ActiveReplay;
 let active: ActiveCapture | null = null;
 let lastError: string | null = null;
 let starting = false;
+/** Pending manual-record countdown (cancellable via toggleRecording). */
+let pendingCountdown: {
+  timer: NodeJS.Timeout;
+  resolve: (completed: boolean) => void;
+} | null = null;
+/** Scheduled replay crash re-arm, if any. */
+let replayRearmTimer: NodeJS.Timeout | null = null;
+const REPLAY_REARM_BACKOFF_MS = [5_000, 15_000, 30_000];
 /** Hardware encoders that failed at spawn this session (driver-less builds lie). */
 const failedEncoders = new Set<VideoEncoder>();
 /** One-shot warning about loopback system audio (module arrives at runtime). */
@@ -160,6 +174,34 @@ function evenSize(value: number): number {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Wait out a record countdown; resolves false when cancelled via toggle. */
+function waitCountdown(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (pendingCountdown?.timer === timer) pendingCountdown = null;
+      resolve(true);
+    }, ms);
+    timer.unref?.();
+    pendingCountdown = { timer, resolve };
+  });
+}
+
+function cancelCountdown(): boolean {
+  if (!pendingCountdown) return false;
+  clearTimeout(pendingCountdown.timer);
+  const resolve = pendingCountdown.resolve;
+  pendingCountdown = null;
+  resolve(false);
+  return true;
+}
+
+function clearReplayRearmTimer(): void {
+  if (replayRearmTimer) {
+    clearTimeout(replayRearmTimer);
+    replayRearmTimer = null;
+  }
 }
 
 function broadcast(state: RecordingState): void {
@@ -207,19 +249,17 @@ function replayBufferRoot(): string {
  * the primary monitor's top-left.
  */
 function captureDisplay(): Electron.Display {
-  const sessionDisplay = getSessionDisplay();
-  if (sessionDisplay) return sessionDisplay;
+  let overlayBounds: { x: number; y: number; width: number; height: number } | null = null;
   try {
     const win = getOverlayWindow();
-    if (win) return screen.getDisplayMatching(win.getBounds());
+    if (win) overlayBounds = win.getBounds();
   } catch {
     /* window may be gone */
   }
-  try {
-    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  } catch {
-    return screen.getPrimaryDisplay();
-  }
+  return resolveCaptureDisplay({
+    sessionDisplay: getSessionDisplay(),
+    overlayBounds,
+  });
 }
 
 /** Register a finished clip in the Reels registry and notify the UI. */
@@ -284,21 +324,33 @@ function startDiskWatch(capture: ActiveCapture): void {
  * (close-to-tray, idle-hidden HUD, "hide while recording"). The tray tooltip is
  * the persistent indicator; this is the moment-of-start cue.
  */
-function notifyHiddenCapture(kind: "record" | "replay"): void {
+function notifyHiddenCapture(
+  kind: "record" | "replay",
+  phase: "started" | "stopped" | "failed" = "started",
+  detail?: string | null,
+): void {
   try {
     const win = getOverlayWindow();
     if (win?.isVisible()) return;
     if (!Notification.isSupported()) return;
     const settings = getOverlaySettings();
     const hotkey = kind === "record" ? settings.videoHotkey : settings.replayHotkey;
-    new Notification({
-      title: kind === "record" ? "Recording started" : "Replay buffer armed",
-      body:
+    let title: string;
+    let body: string;
+    if (phase === "failed") {
+      title = kind === "record" ? "Recording failed" : "Replay buffer failed";
+      body = detail || "See GameIndex capture state for details.";
+    } else if (phase === "stopped") {
+      title = "Recording saved";
+      body = detail ? `Saved ${detail}.` : "Your clip was saved.";
+    } else {
+      title = kind === "record" ? "Recording started" : "Replay buffer armed";
+      body =
         kind === "record"
           ? `Press ${hotkey || "the record hotkey"} to stop and save the clip.`
-          : `Press ${hotkey || "the replay hotkey"} to save the last moments.`,
-      silent: true,
-    }).show();
+          : `Press ${hotkey || "the replay hotkey"} to save the last moments.`;
+    }
+    new Notification({ title, body, silent: true }).show();
   } catch (error) {
     console.warn("[capture] could not show the capture notification:", error);
   }
@@ -410,7 +462,10 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
  * its REC chip, but GDI/DXGI/WGC captures leave it out. When the OS cannot do
  * that — or the user explicitly chose "hide" — the window hides for the take.
  */
-function excludeOverlayFromCapture(preferProtection: boolean): OverlayExclusion {
+function excludeOverlayFromCapture(
+  preferProtection: boolean,
+  forceHideWhenUnsupported = false,
+): OverlayExclusion {
   const win = getOverlayWindow();
   if (!win || win.isDestroyed() || !win.isVisible()) {
     return { hidden: false, protected: false };
@@ -424,7 +479,12 @@ function excludeOverlayFromCapture(preferProtection: boolean): OverlayExclusion 
     setOverlayCaptureProtection(true);
     return { hidden: false, protected: true };
   }
-  if (settings.videoHideOverlay) {
+  if (settings.videoHideOverlay || forceHideWhenUnsupported) {
+    if (forceHideWhenUnsupported && !settings.videoHideOverlay) {
+      console.warn(
+        "[capture] capture exclusion unsupported — hiding the HUD for the replay buffer so it is not recorded",
+      );
+    }
     win.hide();
     return { hidden: true, protected: false };
   }
@@ -433,13 +493,21 @@ function excludeOverlayFromCapture(preferProtection: boolean): OverlayExclusion 
   return { hidden: false, protected: false };
 }
 
-function restoreOverlay(capture: ActiveCapture): void {
-  if (capture.overlay.protected) setOverlayCaptureProtection(false);
-  if (!capture.overlay.hidden) return;
+function restoreOverlayExclusion(exclusion: OverlayExclusion): void {
+  if (exclusion.protected) setOverlayCaptureProtection(false);
+  if (!exclusion.hidden) return;
+  if (typeof restoreOverlayPresentation === "function") {
+    restoreOverlayPresentation();
+    return;
+  }
   const win = getOverlayWindow();
   if (!win || win.isDestroyed()) return;
   win.showInactive();
   win.setAlwaysOnTop(true, "screen-saver");
+}
+
+function restoreOverlay(capture: ActiveCapture): void {
+  restoreOverlayExclusion(capture.overlay);
 }
 
 function errorState(message: string): RecordingState {
@@ -523,9 +591,11 @@ async function recoverRecording(recording: ActiveRecording): Promise<void> {
     lastError = null;
     broadcast(stateSnapshot());
     if (clip) emitClipSaved(clip);
+    notifyHiddenCapture("record", "stopped", clip?.fileName ?? null);
   } catch (error) {
     lastError = messageOf(error);
     broadcast(stateSnapshot());
+    notifyHiddenCapture("record", "failed", lastError);
   } finally {
     restoreOverlay(recording);
   }
@@ -664,16 +734,26 @@ export async function startRecording(): Promise<RecordingState> {
     if (countdown > 0) {
       lastError = null;
       emit(EVENT_CAPTURE_STATE, { ...emptyState(), countdownMs: countdown });
-      await delay(countdown);
+      const completed = await waitCountdown(countdown);
+      if (!completed) {
+        lastError = null;
+        broadcast(emptyState());
+        return stateSnapshot();
+      }
     }
 
+    // Exclude/hide the HUD before spawning ffmpeg so no startup frame can
+    // contain it. Restored below on spawn failure.
+    const overlayExclusion = excludeOverlayFromCapture(false);
     const outputPath = uniqueOutputPath(config.folder, clipFileName("record", config.container));
     let started: { handle: CaptureHandle; warning: string | null };
     try {
       started = await startRecordingWithFallback(config, caps, outputPath);
     } catch (error) {
+      restoreOverlayExclusion(overlayExclusion);
       lastError = messageOf(error);
       broadcast(stateSnapshot());
+      notifyHiddenCapture("record", "failed", lastError);
       throw new Error(`could not start recording — ${lastError}`);
     }
     const { handle, warning } = started;
@@ -686,13 +766,12 @@ export async function startRecording(): Promise<RecordingState> {
       outputHeight: config.outputHeight,
       title: config.gameTitle,
       container: config.container,
-      overlay: { hidden: false, protected: false },
+      overlay: overlayExclusion,
       stopping: false,
       watchFolder: config.folder,
     };
     active = recording;
     lastError = warning;
-    recording.overlay = excludeOverlayFromCapture(false);
     startDiskWatch(recording);
 
     if (config.systemAudio) {
@@ -737,10 +816,12 @@ export async function stopRecording(): Promise<ClipInfo | null> {
     lastError = null;
     broadcast(stateSnapshot());
     if (clip) emitClipSaved(clip);
+    notifyHiddenCapture("record", "stopped", clip?.fileName ?? null);
     return clip;
   } catch (error) {
     lastError = messageOf(error);
     broadcast(stateSnapshot());
+    notifyHiddenCapture("record", "failed", lastError);
     throw new Error(`could not finalize the recording — ${lastError}`);
   } finally {
     restoreOverlay(recording);
@@ -752,11 +833,26 @@ export async function toggleRecording(): Promise<RecordingState> {
     await stopRecording();
     return stateSnapshot();
   }
+  // A second toggle during the pre-record countdown cancels the take and
+  // broadcasts the idle state instead of starting anyway.
+  if (pendingCountdown) {
+    cancelCountdown();
+    lastError = null;
+    broadcast(emptyState());
+    return emptyState();
+  }
   return startRecording();
 }
 
 // ── Replay buffer ───────────────────────────────────────────────────
-export async function startReplay(): Promise<RecordingState> {
+export interface StartReplayOptions {
+  /** Armed automatically on game start (eligible for crash re-arm with backoff). */
+  autoArmed?: boolean;
+  /** Internal: re-arm attempt index carried across crash restarts. */
+  attempt?: number;
+}
+
+export async function startReplay(options?: StartReplayOptions): Promise<RecordingState> {
   if (active?.kind === "replay") return stateSnapshot();
   if (starting) return stateSnapshot();
 
@@ -768,6 +864,9 @@ export async function startReplay(): Promise<RecordingState> {
     );
   }
 
+  // A manual start resets the crash re-arm chain and cancels any pending
+  // re-arm; internal re-arm calls carry autoArmed + attempt through.
+  if (!options?.autoArmed) clearReplayRearmTimer();
   starting = true;
   try {
     if (active?.kind === "record") await stopRecording();
@@ -782,12 +881,18 @@ export async function startReplay(): Promise<RecordingState> {
         `not enough free disk space (${describeFreeSpace(room.free)} free) — free up at least 512 MB`,
       );
     }
+    // Exclude/hide before spawning ffmpeg. Prefer content protection so the
+    // HUD stays visible; when protection is unsupported a replay buffer
+    // would otherwise record the HUD for minutes, so hide it regardless.
+    const overlayExclusion = excludeOverlayFromCapture(true, true);
     let started: { handle: CaptureHandle; warning: string | null };
     try {
       started = await startReplayWithFallback(config, caps, replayBufferRoot());
     } catch (error) {
+      restoreOverlayExclusion(overlayExclusion);
       lastError = messageOf(error);
       broadcast(errorState(lastError));
+      notifyHiddenCapture("replay", "failed", lastError);
       throw new Error(`could not start the replay buffer — ${lastError}`);
     }
     const { handle, warning } = started;
@@ -800,16 +905,14 @@ export async function startReplay(): Promise<RecordingState> {
       outputHeight: config.outputHeight,
       title: config.gameTitle,
       replaySeconds: config.replaySeconds,
-      overlay: { hidden: false, protected: false },
+      overlay: overlayExclusion,
       stopping: false,
+      autoArmed: Boolean(options?.autoArmed),
+      rearmAttempt: options?.attempt ?? 0,
       watchFolder: config.folder,
     };
     active = replay;
     lastError = warning;
-    // A replay buffer records for minutes: never hide the HUD for that long.
-    // Content protection keeps it visible but out of the buffered frames, and
-    // only an unsupported OS falls back to the user's hide preference.
-    replay.overlay = excludeOverlayFromCapture(true);
     startDiskWatch(replay);
 
     if (config.systemAudio) {
@@ -837,10 +940,26 @@ export async function startReplay(): Promise<RecordingState> {
         }
       }
       clearReplayBuffer(replay.handle);
-      restoreOverlay(replay);
       const detail = replay.handle.stderrTail.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(" ");
       lastError = detail || "the replay buffer stopped unexpectedly";
+      notifyHiddenCapture("replay", "failed", lastError);
+      restoreOverlay(replay);
       broadcast(stateSnapshot());
+      // Auto-armed buffers re-arm after an encoder crash with backoff
+      // (5s/15s/30s, capped at 3 attempts) instead of dying silently.
+      const attempt = replay.rearmAttempt ?? 0;
+      if (replay.autoArmed && attempt < REPLAY_REARM_BACKOFF_MS.length) {
+        clearReplayRearmTimer();
+        const backoff = REPLAY_REARM_BACKOFF_MS[attempt];
+        replayRearmTimer = setTimeout(() => {
+          replayRearmTimer = null;
+          void startReplay({ autoArmed: true, attempt: attempt + 1 }).catch((error) => {
+            lastError = messageOf(error);
+            broadcast(errorState(lastError));
+          });
+        }, backoff);
+        replayRearmTimer.unref?.();
+      }
     });
 
     const state = stateSnapshot();
@@ -853,6 +972,7 @@ export async function startReplay(): Promise<RecordingState> {
 }
 
 export async function stopReplay(): Promise<RecordingState> {
+  clearReplayRearmTimer();
   await ensureSupported();
   const replay = active?.kind === "replay" ? active : null;
   if (!replay) {
@@ -896,6 +1016,7 @@ export async function saveReplay(): Promise<ClipInfo | null> {
   } catch (error) {
     lastError = messageOf(error);
     broadcast(stateSnapshot());
+    notifyHiddenCapture("replay", "failed", lastError);
     throw error;
   }
 
@@ -1110,6 +1231,7 @@ export async function recordTestClip(seconds?: number): Promise<ClipInfo | null>
 
 /** Finalize a recording / disarm the buffer when the tracked game exits. */
 export async function stopForSessionEnd(): Promise<void> {
+  cancelCountdown();
   const capture = active;
   if (!capture) return;
   try {
@@ -1216,6 +1338,8 @@ void app.whenReady().then(() => cleanAbandonedWork(Date.now()));
  * event loop will not survive another tick of async work.
  */
 export function stopAllOnQuit(): void {
+  clearReplayRearmTimer();
+  cancelCountdown();
   const capture = active;
   active = null;
   if (!capture) return;

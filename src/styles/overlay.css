@@ -355,8 +355,8 @@ body.overlay-window {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border-faint);
   background: var(--color-bg-tertiary);
@@ -404,8 +404,8 @@ body.overlay-window {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: none;
   border-radius: var(--radius-full);
@@ -2966,4 +2966,155 @@ body.overlay-window {
   white-space: nowrap;
   font-family: var(--font-mono);
   color: var(--color-text-secondary);
+}
+
+/* ---- Honesty/lock/nav additions ------------------------------------------- */
+
+/* Locked HUD: drag regions stop dragging (native + Wayland hook both honour
+   this), resize handles are inert, cursor is no longer "grab". */
+:root[data-overlay-locked="true"] [data-tauri-drag-region],
+:root[data-overlay-locked="true"] [data-tauri-drag-region] * {
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
+}
+:root[data-overlay-locked="true"] .overlay-ticker,
+:root[data-overlay-locked="true"] .overlay-panel__head {
+  cursor: default;
+}
+:root[data-overlay-locked="true"] .window-resize-handle {
+  pointer-events: none;
+}
+
+/* Persistent plain-language telemetry hints (ticker + performance). */
+.overlay-ticker__hint {
+  color: var(--color-warning);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg-secondary));
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+.overlay-ticker__hint--covered {
+  color: var(--color-text-primary);
+}
+.overlay-source-hint {
+  margin: 0 0 var(--space-xs);
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-secondary));
+  color: var(--color-text-secondary);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+/* Mini FPS chip kept visible beside an achievement banner. */
+.overlay-achievement__fps {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--color-success) 45%, transparent);
+  background: color-mix(in srgb, var(--color-success) 14%, var(--color-bg-secondary));
+  color: var(--color-success);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Keyboard/gamepad spatial navigation focus ring. */
+.overlay-panel [data-overlay-nav]:focus-visible,
+.overlay-panel .overlay-nav-focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/* Notification rows: clickable main area + per-item dismiss. */
+.overlay-notifications__row {
+  align-items: flex-start;
+}
+.overlay-notifications__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.overlay-notifications__main:hover,
+.overlay-notifications__main:focus-visible {
+  color: var(--color-accent);
+  outline: none;
+}
+.overlay-notifications__meta {
+  font-size: 0.62rem;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.overlay-notifications__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+.overlay-notifications__dismiss:hover,
+.overlay-notifications__dismiss:focus-visible {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  outline: none;
+}
+
+/* Quick-settings ticker reorder rows. */
+.overlay-quick__order-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-faint);
+  background: var(--color-bg-secondary);
+}
+.overlay-quick__order-label {
+  font-size: 0.66rem;
+  color: var(--color-text-secondary);
+  margin-right: 2px;
+}
+.overlay-quick__order-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.overlay-quick__order-btn:hover:not(:disabled),
+.overlay-quick__order-btn:focus-visible {
+  color: var(--color-accent);
+  background: var(--color-bg-tertiary);
+  outline: none;
+}
+.overlay-quick__order-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }

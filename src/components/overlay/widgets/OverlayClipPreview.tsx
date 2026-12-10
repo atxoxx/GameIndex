@@ -12,6 +12,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useOverlayMediaSrc } from "./useOverlayMediaSrc";
+import { useOverlayFocusTrap } from "../overlayFocusTrap";
 
 interface OverlayClipPreviewProps {
   paths: string[];
@@ -83,6 +84,8 @@ export function OverlayClipPreview({
   const [trimmed, setTrimmed] = useState<TrimmedClip | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocusTrap(dialogRef, { active: Boolean(current) });
 
   useEffect(() => {
     return () => {
@@ -219,6 +222,7 @@ export function OverlayClipPreview({
 
   return createPortal(
     <div
+      ref={dialogRef}
       className="overlay-screenshot-lightbox overlay-clip-preview"
       role="dialog"
       aria-modal="true"

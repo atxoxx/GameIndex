@@ -69,6 +69,7 @@ export default function OverlayPanelTabs({
               .filter(Boolean)
               .join(" ")}
             data-tauri-drag-region="false"
+            data-overlay-nav=""
             data-testid={`overlay-subtab-${tab.id}`}
             onClick={() => onSelect(tab.id)}
           >

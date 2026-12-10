@@ -23,7 +23,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useOverlay } from "../../context/OverlayContext";
-import { useActiveDownloadCount } from "../../context/DownloadContext";
+import * as DownloadContextModule from "../../context/DownloadContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useVisibleInterval } from "../../hooks/useVisibleInterval";
 import { Badge } from "../ui";
@@ -31,10 +31,11 @@ import OverlaySparkline from "./OverlaySparkline";
 import OverlayGauge from "./OverlayGauge";
 import OverlayAchievementToast from "./OverlayAchievementToast";
 import { useOverlayAchievementToasts } from "./useOverlayAchievementToasts";
-import { normalizeTickerLayout } from "./overlayLayout";
+import { normalizeTickerLayout, tickerWidgetEnabled } from "./overlayLayout";
 import { useOverlayGame } from "./useOverlayGame";
 import { useOverlayNotifications } from "./overlayNotifications";
 import { formatClock, useSessionElapsed } from "./overlayTime";
+import { fpsSourceHint, tempSourceHint, formatVram } from "./overlayStats";
 
 function formatPercent(value: number | undefined): string {
   return typeof value === "number" && Number.isFinite(value)
@@ -140,8 +141,24 @@ export default function OverlayTicker() {
     startReplay,
     stopReplay,
     saveReplay,
-  } = useOverlay();
-  const activeCount = useActiveDownloadCount();
+    hudCovered,
+    stackingWarning,
+    providerReady,
+  } = useOverlay() as ReturnType<typeof useOverlay> & {
+    hudCovered?: boolean;
+    stackingWarning?: boolean;
+    providerReady?: boolean;
+  };
+  const activeCount =
+    typeof DownloadContextModule.useActiveDownloadCount === "function"
+      ? DownloadContextModule.useActiveDownloadCount()
+      : 0;
+  // Live download rows for the aggregate-rate chip. Guarded so narrow test
+  // doubles that only provide the count hook keep working.
+  const downloadLive =
+    typeof DownloadContextModule.useDownloadLive === "function"
+      ? DownloadContextModule.useDownloadLive()
+      : null;
   const { unreadCount } = useOverlayNotifications();
   const { t } = useLanguage();
   const activeGame = useOverlayGame(session);
@@ -201,12 +218,27 @@ export default function OverlayTicker() {
   }, [recordingState.error]);
 
   const show = (key: string) => {
-    if (!settings.tickerWidgets.includes(key)) return false;
+    if (!tickerWidgetEnabled(settings.tickerWidgets, key)) return false;
     // Temperature chips are second-gated by the documented "Show CPU/GPU
     // temperatures" master toggle.
     if (key === "cpuTemp" || key === "gpuTemp") return settings.showTemps;
     return true;
   };
+
+  // Display order follows the persisted tickerWidgets array (legacy combined
+  // `session` expands in place to the pill + clock pair).
+  const orderedKeys = useMemo(() => {
+    const out: string[] = [];
+    for (const key of settings.tickerWidgets) {
+      if (key === "session") {
+        if (!out.includes("gameName")) out.push("gameName");
+        if (!out.includes("sessionClock")) out.push("sessionClock");
+      } else if (!out.includes(key)) {
+        out.push(key);
+      }
+    }
+    return out;
+  }, [settings.tickerWidgets]);
 
   const fps = metrics?.fps;
   const fpsClass = `overlay-ticker__chip--${fpsIntent(fps)}`;
@@ -225,6 +257,53 @@ export default function OverlayTicker() {
   const micOn = settings.videoMicrophone && (isRecording || isReplayBuffering);
   const clickThrough = Boolean(settings.tickerClickThrough);
 
+  // Wall-clock chip (current local time), ticked once a second when enabled.
+  const [wallClock, setWallClock] = useState("");
+  const wallClockOn = tickerWidgetEnabled(settings.tickerWidgets, "wallClock");
+  useVisibleInterval(
+    () =>
+      setWallClock(
+        new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      ),
+    1000,
+    wallClockOn,
+  );
+  useEffect(() => {
+    if (wallClockOn && !wallClock) {
+      setWallClock(
+        new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      );
+    }
+  }, [wallClockOn, wallClock]);
+
+  const frametimeValue: number | undefined =
+    typeof metrics?.frametimeMs === "number" && Number.isFinite(metrics.frametimeMs)
+      ? metrics.frametimeMs
+      : typeof metrics?.frametime === "number" && Number.isFinite(metrics.frametime)
+        ? metrics.frametime
+        : typeof fps === "number" && fps > 0
+          ? 1000 / fps
+          : undefined;
+  const vramPct =
+    typeof metrics?.vramUsedMb === "number" &&
+    typeof metrics?.vramTotalMb === "number" &&
+    metrics.vramTotalMb > 0
+      ? (metrics.vramUsedMb / metrics.vramTotalMb) * 100
+      : undefined;
+  const downloadRate = (downloadLive?.activeDownloads ?? []).reduce(
+    (sum, d) => sum + (typeof d.downloadSpeed === "number" && Number.isFinite(d.downloadSpeed) ? d.downloadSpeed : 0),
+    0,
+  );
+  const formatRate = (bytesPerSec: number): string => {
+    if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+    if (bytesPerSec >= 1024) return `${Math.round(bytesPerSec / 1024)} KB/s`;
+    return `${Math.round(bytesPerSec)} B/s`;
+  };
+
+  const fpsHintText = fpsSourceHint(metrics);
+  const tempHintText = tempSourceHint(metrics);
+  const covered = Boolean(hudCovered ?? stackingWarning);
+
   const handleSnap = () => {
     void captureScreenshot(activeGame?.name ?? session?.name);
   };
@@ -241,6 +320,7 @@ export default function OverlayTicker() {
       className="overlay-ticker__chip"
       data-testid={`overlay-ticker-${key}`}
       title={title}
+      aria-label={`${tag ?? key} ${value}`}
     >
       <span className="overlay-ticker__chip-icon" aria-hidden>
         {icon}
@@ -255,6 +335,8 @@ export default function OverlayTicker() {
     <span
       className={`overlay-ticker__chip overlay-ticker__chip--fps ${fpsClass}`}
       data-testid="overlay-ticker-fps"
+      title={t("overlay.metric.fpsHint")}
+      aria-label={`FPS ${typeof fps === "number" && Number.isFinite(fps) ? Math.round(fps) : "—"} (${fpsIntent(fps)})`}
     >
       <Gauge size={12} aria-hidden />
       <span className="overlay-ticker__chip-tag">{t("overlay.metric.fps")}</span>{" "}
@@ -281,6 +363,8 @@ export default function OverlayTicker() {
       }`}
       data-testid="overlay-ticker-mic"
       title={micOn ? t("overlay.ticker.micOn") : t("overlay.ticker.micOff")}
+      role="img"
+      aria-label={micOn ? t("overlay.ticker.micOn") : t("overlay.ticker.micOff")}
     >
       <Mic size={12} aria-hidden />
     </span>
@@ -432,72 +516,51 @@ export default function OverlayTicker() {
     </button>
   );
 
+  const gaugeForKey = (key: string): ReactNode => {
+    switch (key) {
+      case "fps":
+        return show("fps") ? (
+          <OverlayGauge
+            label={t("overlay.metric.fps")}
+            value={typeof fps === "number" && fps > 0 ? fps : undefined}
+            max={240}
+            intent={fpsIntent(fps)}
+            hint={t("overlay.metric.fpsHint")}
+            testId="overlay-gauge-fps"
+          />
+        ) : null;
+      case "cpu":
+        return show("cpu") ? (
+          <OverlayGauge label={t("overlay.metric.cpu")} value={metrics?.cpu} unit="%" intent="accent" hint={t("overlay.metric.cpuHint")} testId="overlay-gauge-cpu" />
+        ) : null;
+      case "gpu":
+        return show("gpu") ? (
+          <OverlayGauge label={t("overlay.metric.gpu")} value={metrics?.gpu} unit="%" intent="accent" hint={t("overlay.metric.gpuHint")} testId="overlay-gauge-gpu" />
+        ) : null;
+      case "ram":
+        return show("ram") ? (
+          <OverlayGauge label={t("overlay.metric.ram")} value={metrics?.ram} unit="%" intent="accent" hint={t("overlay.metric.ramHint")} testId="overlay-gauge-ram" />
+        ) : null;
+      case "cpuTemp":
+        return show("cpuTemp") ? (
+          <OverlayGauge label={t("overlay.metric.cpuTemp")} value={knownTemp(metrics?.cpuTemp)} unit="°" max={100} intent="default" size={46} hint={t("overlay.metric.cpuTempHint")} testId="overlay-gauge-cpuTemp" />
+        ) : null;
+      case "gpuTemp":
+        return show("gpuTemp") ? (
+          <OverlayGauge label={t("overlay.metric.gpuTemp")} value={knownTemp(metrics?.gpuTemp)} unit="°" max={100} intent="default" size={46} hint={t("overlay.metric.gpuTempHint")} testId="overlay-gauge-gpuTemp" />
+        ) : null;
+      default:
+        return null;
+    }
+  };
+  const GAUGE_KEYS = new Set(["fps", "cpu", "gpu", "ram", "cpuTemp", "gpuTemp"]);
   const gaugeCluster = (
     <div className="overlay-ticker__gauges" data-testid="overlay-ticker-gauges">
-      {show("fps") && (
-        <OverlayGauge
-          label={t("overlay.metric.fps")}
-          value={typeof fps === "number" && fps > 0 ? fps : undefined}
-          max={240}
-          intent={fpsIntent(fps)}
-          hint={t("overlay.metric.fpsHint")}
-          testId="overlay-gauge-fps"
-        />
-      )}
-      {show("cpu") && (
-        <OverlayGauge
-          label={t("overlay.metric.cpu")}
-          value={metrics?.cpu}
-          unit="%"
-          intent="accent"
-          hint={t("overlay.metric.cpuHint")}
-          testId="overlay-gauge-cpu"
-        />
-      )}
-      {show("gpu") && (
-        <OverlayGauge
-          label={t("overlay.metric.gpu")}
-          value={metrics?.gpu}
-          unit="%"
-          intent="accent"
-          hint={t("overlay.metric.gpuHint")}
-          testId="overlay-gauge-gpu"
-        />
-      )}
-      {show("ram") && (
-        <OverlayGauge
-          label={t("overlay.metric.ram")}
-          value={metrics?.ram}
-          unit="%"
-          intent="accent"
-          hint={t("overlay.metric.ramHint")}
-          testId="overlay-gauge-ram"
-        />
-      )}
-      {show("cpuTemp") && (
-        <OverlayGauge
-          label={t("overlay.metric.cpuTemp")}
-          value={knownTemp(metrics?.cpuTemp)}
-          unit="°"
-          max={100}
-          intent="default"
-          size={46}
-          hint={t("overlay.metric.cpuTempHint")}
-          testId="overlay-gauge-cpuTemp"
-        />
-      )}
-      {show("gpuTemp") && (
-        <OverlayGauge
-          label={t("overlay.metric.gpuTemp")}
-          value={knownTemp(metrics?.gpuTemp)}
-          unit="°"
-          max={100}
-          intent="default"
-          size={46}
-          hint={t("overlay.metric.gpuTempHint")}
-          testId="overlay-gauge-gpuTemp"
-        />
-      )}
+      {orderedKeys.filter((key) => GAUGE_KEYS.has(key)).map((key) => (
+        <span key={key} style={{ display: "contents" }}>
+          {gaugeForKey(key)}
+        </span>
+      ))}
     </div>
   );
 
@@ -511,7 +574,7 @@ export default function OverlayTicker() {
     .join(" ");
 
   const gamePill =
-    show("session") && session ? (
+    show("gameName") && session ? (
       <span
         className="overlay-ticker__game"
         data-testid="overlay-ticker-game"
@@ -524,12 +587,129 @@ export default function OverlayTicker() {
       </span>
     ) : null;
 
+  const sessionClockChip = show("sessionClock")
+    ? chip(
+        "sessionClock",
+        <Clock size={12} />,
+        null,
+        session ? formatClock(elapsed) : "—",
+        t("overlay.group.session"),
+      )
+    : null;
+
+  // One factory for every metric-area element, keyed by ticker widget key so
+  // the strip (and the gauges extra row) render in the persisted order.
+  const chipForKey = (key: string): ReactNode => {
+    switch (key) {
+      case "fps":
+        return fpsChip;
+      case "sparkline":
+        return spark;
+      case "gameName":
+        return gamePill;
+      case "sessionClock":
+        return sessionClockChip;
+      case "wallClock":
+        return show("wallClock")
+          ? chip("wallClock", <Clock size={12} />, null, wallClock || "—", "Current time")
+          : null;
+      case "cpu":
+        return show("cpu") ? chip("cpu", <Cpu size={12} />, "CPU", formatPercent(metrics?.cpu), t("overlay.metric.cpu")) : null;
+      case "gpu":
+        return show("gpu") ? chip("gpu", <Monitor size={12} />, "GPU", formatPercent(metrics?.gpu), t("overlay.metric.gpu")) : null;
+      case "cpuTemp":
+        return show("cpuTemp") ? chip("cpuTemp", <Thermometer size={12} />, "CPU°", formatTemp(metrics?.cpuTemp), t("overlay.metric.cpuTemp")) : null;
+      case "gpuTemp":
+        return show("gpuTemp") ? chip("gpuTemp", <ThermometerSun size={12} />, "GPU°", formatTemp(metrics?.gpuTemp), t("overlay.metric.gpuTemp")) : null;
+      case "ram":
+        return show("ram") ? chip("ram", <MemoryStick size={12} />, "RAM", formatPercent(metrics?.ram), t("overlay.metric.ram")) : null;
+      case "frametime":
+        return show("frametime")
+          ? chip(
+              "frametime",
+              <Clock size={12} />,
+              "FT",
+              frametimeValue !== undefined ? `${frametimeValue.toFixed(1)} ms` : "—",
+              "Frametime",
+            )
+          : null;
+      case "vram":
+        return show("vram")
+          ? chip(
+              "vram",
+              <MemoryStick size={12} />,
+              "VRAM",
+              vramPct !== undefined
+                ? `${Math.round(vramPct)}%`
+                : (formatVram(metrics?.vramUsedMb, metrics?.vramTotalMb) ?? "—"),
+              "VRAM",
+            )
+          : null;
+      case "downloadSpeed":
+        return show("downloadSpeed") && activeCount > 0
+          ? chip("downloadSpeed", <Download size={12} />, "DL", formatRate(downloadRate), "Download speed")
+          : null;
+      case "mic":
+        return micChip;
+      default:
+        return null;
+    }
+  };
+
+  const hintChips = (
+    <>
+      {covered && (
+        <span
+          className="overlay-ticker__chip overlay-ticker__hint overlay-ticker__hint--covered"
+          data-testid="overlay-ticker-covered"
+          role="status"
+        >
+          Covered by game — use borderless
+        </span>
+      )}
+      {show("fps") && fpsHintText && (
+        <span
+          className="overlay-ticker__chip overlay-ticker__hint"
+          data-testid="overlay-ticker-fps-hint"
+          role="status"
+        >
+          {fpsHintText}
+        </span>
+      )}
+      {(show("cpuTemp") || show("gpuTemp")) && tempHintText && (
+        <span
+          className="overlay-ticker__chip overlay-ticker__hint"
+          data-testid="overlay-ticker-temp-hint"
+          role="status"
+        >
+          {tempHintText}
+        </span>
+      )}
+    </>
+  );
+
+  if (providerReady === false) {
+    return (
+      <div
+        ref={fitRef}
+        className={classes}
+        data-testid="overlay-ticker-loading"
+        data-layout={layout}
+        data-corner={corner}
+        role="status"
+      >
+        <span className="overlay-ticker__chip">Loading…</span>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={fitRef}
       className={classes}
       data-testid="overlay-ticker"
       data-layout={layout}
+      data-locked={settings.hudLocked ? "true" : undefined}
       data-corner={corner}
       data-density={settings.panelDensity ?? "comfortable"}
       data-tauri-drag-region="deep"
@@ -567,19 +747,22 @@ export default function OverlayTicker() {
           notice={achievementToasts.current}
           pending={achievementToasts.pending}
           onDismiss={achievementToasts.dismiss}
+          fps={typeof fps === "number" && fps > 0 ? fps : undefined}
+          onPause={() => achievementToasts.pause?.()}
+          onResume={() => achievementToasts.resume?.()}
         />
       ) : layout === "gauges" ? (
         <>
           <div className="overlay-ticker__row overlay-ticker__row--gauges">
             {gaugeCluster}
-            {show("session") && (
-              <span className="overlay-ticker__chip overlay-ticker__chip--session">
-                <Clock size={12} aria-hidden />
-                <span className="overlay-ticker__chip-value">
-                  {formatClock(elapsed)}
+            {orderedKeys
+              .filter((key) => !GAUGE_KEYS.has(key))
+              .map((key) => (
+                <span key={key} style={{ display: "contents" }}>
+                  {chipForKey(key)}
                 </span>
-              </span>
-            )}
+              ))}
+            {hintChips}
           </div>
           <div className="overlay-ticker__row overlay-ticker__row--gauges-actions">
             {gamePill}
@@ -592,34 +775,12 @@ export default function OverlayTicker() {
       ) : (
         <>
           <div className="overlay-ticker__group overlay-ticker__group--metrics">
-            {gamePill}
-            {fpsChip}
-            {spark}
-            {show("cpu") &&
-              chip("cpu", <Cpu size={12} />, "CPU", formatPercent(metrics?.cpu), t("overlay.metric.cpu"))}
-            {show("gpu") &&
-              chip("gpu", <Monitor size={12} />, "GPU", formatPercent(metrics?.gpu), t("overlay.metric.gpu"))}
-            {show("cpuTemp") &&
-              chip(
-                "cpuTemp",
-                <Thermometer size={12} />,
-                "CPU°",
-                formatTemp(metrics?.cpuTemp),
-                t("overlay.metric.cpuTemp"),
-              )}
-            {show("gpuTemp") &&
-              chip(
-                "gpuTemp",
-                <ThermometerSun size={12} />,
-                "GPU°",
-                formatTemp(metrics?.gpuTemp),
-                t("overlay.metric.gpuTemp"),
-              )}
-            {show("ram") &&
-              chip("ram", <MemoryStick size={12} />, "RAM", formatPercent(metrics?.ram), t("overlay.metric.ram"))}
-            {show("session") &&
-              chip("session", <Clock size={12} />, null, formatClock(elapsed), t("overlay.group.session"))}
-            {micChip}
+            {hintChips}
+            {orderedKeys.map((key) => (
+              <span key={key} style={{ display: "contents" }}>
+                {chipForKey(key)}
+              </span>
+            ))}
           </div>
 
           <div className="overlay-ticker__group overlay-ticker__group--capture">

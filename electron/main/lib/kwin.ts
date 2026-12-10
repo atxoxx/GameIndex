@@ -102,11 +102,30 @@ async function installScript(): Promise<boolean> {
   }
 }
 
-/** Install the KWin keep-above script once per app run. */
+/** Unload the KWin keep-above script (best effort) and remove its temp file. */
+export async function unloadKwinOverlayKeepAbove(): Promise<void> {
+  installed = false;
+  lastApplied = 0;
+  if (!isKdeWayland()) return;
+  try {
+    await dbusCall("unloadScript", [SCRIPT_NAME]);
+  } catch {
+    /* best effort */
+  }
+  try {
+    fs.unlinkSync(path.join(os.tmpdir(), `${SCRIPT_NAME}.js`));
+  } catch {
+    /* already gone */
+  }
+}
+
+/** Alias matching the disable/teardown naming used by callers. */
+export const disableKwinOverlayKeepAbove = unloadKwinOverlayKeepAbove;
+
+/** Install the KWin keep-above script once per app run (marked installed only on success). */
 export async function ensureKwinOverlayKeepAbove(): Promise<void> {
   if (installed || !isKdeWayland()) return;
-  installed = true;
-  await installScript();
+  if (await installScript()) installed = true;
 }
 
 /**
@@ -116,5 +135,5 @@ export async function ensureKwinOverlayKeepAbove(): Promise<void> {
 export async function reapplyKwinOverlayKeepAbove(): Promise<void> {
   if (!isKdeWayland()) return;
   if (Date.now() - lastApplied < REAPPLY_THROTTLE_MS) return;
-  await installScript();
+  if (await installScript()) installed = true;
 }

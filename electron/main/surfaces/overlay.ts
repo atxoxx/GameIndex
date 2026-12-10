@@ -21,13 +21,20 @@
 import { BrowserWindow, Notification, app, globalShortcut, screen } from "electron";
 import os from "node:os";
 import { emit, emitTo, getWindowLabel, onEvent, setWindowLabel } from "../ipc";
-import { ensureKwinOverlayKeepAbove, reapplyKwinOverlayKeepAbove } from "../lib/kwin";
+import {
+  ensureKwinOverlayKeepAbove,
+  reapplyKwinOverlayKeepAbove,
+  unloadKwinOverlayKeepAbove,
+} from "../lib/kwin";
 import {
   displayIndexContaining,
   foregroundWindowInfo,
   monitorRects,
+  nativeHandleOf,
   nativeStackingAvailable,
+  restoreForegroundWindow,
   startStackingGuard,
+  type ForegroundWindowInfo,
   type NativeRect,
 } from "../lib/winStacking";
 import { revealMainWindow } from "./mainWindow";
@@ -221,6 +228,8 @@ export interface OverlaySession {
   exePath?: string;
   /** Display name, when the launch event carried one. */
   name?: string;
+  /** True between game-session-lost and game-session-restored (grace period). */
+  lost?: boolean;
 }
 
 let overlayWindow: BrowserWindow | null = null;
@@ -249,6 +258,8 @@ let stackingWarningShown = false;
 /** Last window rect seen for the running game, used to follow its monitor. */
 let sessionRect: NativeRect | null = null;
 let sessionRectAt = 0;
+/** Foreground window captured before the panel stole focus, restored on collapse/hide. */
+let lastForeground: ForegroundWindowInfo | null = null;
 
 function startStackingWatch(win: BrowserWindow): void {
   if (stopStackingGuard) return;
@@ -280,6 +291,75 @@ function stopStackingWatch(): void {
   stopStackingGuard = null;
 }
 
+// ── Foreground focus capture/restore ────────────────────────────────
+function captureForegroundFocus(win?: BrowserWindow | null): void {
+  try {
+    const info = foregroundWindowInfo();
+    if (!info) return;
+    const target = win ?? getOverlayWindow();
+    if (target && typeof nativeHandleOf === "function" && nativeHandleOf(target) === info.hwnd) {
+      return;
+    }
+    lastForeground = info;
+  } catch (error) {
+    console.warn("[overlay] could not capture foreground window:", error);
+  }
+}
+
+function restoreCapturedForeground(): void {
+  const captured = lastForeground;
+  lastForeground = null;
+  if (!captured) return;
+  try {
+    if (typeof restoreForegroundWindow === "function" && restoreForegroundWindow(captured)) {
+      return;
+    }
+    console.info(
+      `[overlay] foreground restore unavailable for pid ${captured.pid} (native focus refused or unsupported)`,
+    );
+  } catch (error) {
+    console.warn("[overlay] foreground restore failed:", error);
+  }
+}
+
+/** Focus the expanded panel, capturing the current foreground window first. */
+function focusOverlayPanel(win: BrowserWindow): void {
+  const settings = getOverlaySettings();
+  if (settings.panelFocusMode === "never") return;
+  captureForegroundFocus(win);
+  try {
+    win.focus();
+  } catch {
+    /* some compositors refuse focus for non-activating windows */
+  }
+}
+
+function hideOverlayWindow(win: BrowserWindow): void {
+  restoreCapturedForeground();
+  win.hide();
+}
+
+/** Display fingerprint for the display the window currently sits on. */
+function displayFingerprintForWindow(
+  win: BrowserWindow,
+): OverlaySettings["posDisplayFingerprint"] {
+  try {
+    const display = screen.getDisplayMatching(win.getBounds());
+    return {
+      id: display.id,
+      scaleFactor: display.scaleFactor || 1,
+      workArea: {
+        x: display.workArea.x,
+        y: display.workArea.y,
+        width: display.workArea.width,
+        height: display.workArea.height,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 // ── Settings store ──────────────────────────────────────────────────
 function getStore(): OverlayStore {
   if (!store) store = loadOverlayStore();
@@ -290,8 +370,51 @@ function persist(): void {
   if (store) persistOverlayStore(store);
 }
 
-export function getOverlaySettings(): OverlaySettings {
+function getGlobalSettings(): OverlaySettings {
   return getStore().settings;
+}
+
+function profileFor(gameId: string | null | undefined): Partial<OverlaySettings> | undefined {
+  if (!gameId) return undefined;
+  return getStore().profiles?.[gameId];
+}
+
+/**
+ * Effective settings: the global settings with the active session's per-game
+ * profile (when one exists) merged over them. With no profile this returns
+ * the persisted global object itself, so existing mutation paths keep working.
+ */
+export function getOverlaySettings(): OverlaySettings {
+  const global = getGlobalSettings();
+  const profile = profileFor(session?.gameId);
+  if (!profile || Object.keys(profile).length === 0) return global;
+  return normalizeOverlaySettings({ ...global, ...profile });
+}
+
+/** Object that position/size mutations should write to (profile when active, else global). */
+function mutableSettings(): OverlaySettings {
+  const profile = profileFor(session?.gameId);
+  return profile ? (profile as OverlaySettings) : getGlobalSettings();
+}
+
+/** Snapshot the current global settings as the profile for the active session game. */
+export function saveOverlayProfileForCurrentGame(): boolean {
+  const gameId = session?.gameId;
+  if (!gameId) return false;
+  const target = getStore();
+  target.profiles = target.profiles ?? {};
+  const snapshot: Record<string, unknown> = { ...getGlobalSettings() };
+  delete snapshot.profiles;
+  target.profiles[gameId] = snapshot as Partial<OverlaySettings>;
+  persist();
+  emit(EVENT_SETTINGS, getOverlaySettings());
+  const win = getOverlayWindow();
+  if (win) {
+    const effective = getOverlaySettings();
+    applyGeometry(win, effective, collapsed);
+    applyInteraction(win, effective, collapsed);
+  }
+  return true;
 }
 
 /**
@@ -307,12 +430,12 @@ export function getOverlaySession(): OverlaySession | null {
   return session;
 }
 
-/** Persist a settings change and broadcast it to every window. */
+/** Persist a settings change and broadcast the effective settings to every window. */
 function commitSettings(next: OverlaySettings): void {
   const target = getStore();
   target.settings = next;
   persist();
-  emit(EVENT_SETTINGS, next);
+  emit(EVENT_SETTINGS, getOverlaySettings());
 }
 
 // ── Geometry ────────────────────────────────────────────────────────
@@ -453,8 +576,30 @@ function resolvePosition(settings: OverlaySettings, size: [number, number]): { x
       : null;
   // A dragged position is restored on the monitor it was placed on; only a
   // corner-anchored HUD follows the cursor's display (the monitor-follow loop
-  // handles that case).
-  const workArea = workAreaForPoint(saved);
+  // handles that case). When the persisted display fingerprint no longer
+  // matches the display nearest the saved point (monitor removed/rescaled),
+  // the clamp below pulls the position into that display's work area on both
+  // axes instead of stranding the HUD off-screen.
+  let workArea = workAreaForPoint(saved);
+  const fingerprint = settings.posDisplayFingerprint;
+  if (saved && fingerprint) {
+    try {
+      const nearest = screen.getDisplayNearestPoint(saved);
+      const area = nearest.workArea;
+      const mismatch =
+        String(fingerprint.id) !== String(nearest.id) ||
+        fingerprint.scaleFactor !== (nearest.scaleFactor || 1) ||
+        fingerprint.workArea.x !== area.x ||
+        fingerprint.workArea.y !== area.y ||
+        fingerprint.workArea.width !== area.width ||
+        fingerprint.workArea.height !== area.height;
+      if (mismatch) {
+        workArea = { x: area.x, y: area.y, width: area.width, height: area.height };
+      }
+    } catch {
+      /* keep the work-area clamp already computed */
+    }
+  }
   if (saved) {
     return {
       x: Math.round(
@@ -727,10 +872,16 @@ export function createOverlayWindow(): BrowserWindow {
   return win;
 }
 
+export interface PresentOverlayOptions {
+  /** Explicit show (the `overlay_show` command) bypasses the enabled gate. */
+  force?: boolean;
+}
+
 /** Build (if needed), position and show the overlay in one presentation. */
-export function presentOverlay(isCollapsed: boolean): void {
-  collapsed = isCollapsed;
+export function presentOverlay(isCollapsed: boolean, options?: PresentOverlayOptions): void {
   const settings = getOverlaySettings();
+  if (!settings.enabled && !options?.force) return;
+  collapsed = isCollapsed;
   const win = createOverlayWindow();
 
   if (win.isMinimized()) win.restore();
@@ -751,14 +902,12 @@ export function presentOverlay(isCollapsed: boolean): void {
   applyInteraction(win, settings, isCollapsed);
 
   // The panel is the interactive surface: give it keyboard focus so notes,
-  // settings and hotkey fields work immediately. The collapsed ticker never
-  // takes focus (showInactive + non-focusable on Windows/macOS).
+  // settings and hotkey fields work immediately (unless panelFocusMode is
+  // "never"). The collapsed ticker never takes focus (showInactive +
+  // non-focusable on Windows/macOS). The prior foreground window is captured
+  // first so collapse/hide can hand focus back to the game.
   if (!isCollapsed) {
-    try {
-      win.focus();
-    } catch {
-      /* some compositors refuse focus for non-activating windows */
-    }
+    focusOverlayPanel(win);
   }
 
   // Replay the current session so a freshly built overlay renders without
@@ -772,6 +921,35 @@ export function presentOverlay(isCollapsed: boolean): void {
   startFollow();
 }
 
+/**
+ * Re-apply the full presentation after a transient hide (screenshot, capture
+ * exclusion): interaction mode, topmost, panel focus when the panel was open,
+ * the stacking guard, the monitor-follow tick, and live metrics.
+ */
+export function restoreOverlayPresentation(options?: {
+  panelWasOpen?: boolean;
+  wasVisible?: boolean;
+}): void {
+  if (options?.wasVisible === false) return;
+  const win = getOverlayWindow();
+  if (!win || win.isDestroyed()) return;
+  const settings = getOverlaySettings();
+  win.setAlwaysOnTop(true, "screen-saver");
+  applyInteraction(win, settings, collapsed);
+  if (!win.isVisible()) {
+    if (isWaylandSession()) win.show();
+    else win.showInactive();
+    if (!win.isVisible()) win.show();
+    win.setAlwaysOnTop(true, "screen-saver");
+  }
+  const panelWasOpen = options?.panelWasOpen ?? !collapsed;
+  if (panelWasOpen) focusOverlayPanel(win);
+  startStackingWatch(win);
+  void reapplyKwinOverlayKeepAbove();
+  if (session) spawnLiveMetrics(settings);
+  startFollow();
+}
+
 /** Show the HUD in the ticker presentation (surface-level entry point). */
 export function showOverlay(): void {
   presentOverlay(true);
@@ -780,7 +958,7 @@ export function showOverlay(): void {
 /** Hide the HUD without destroying it; the next show is then instant. */
 export function hideOverlay(): void {
   const win = getOverlayWindow();
-  if (win) win.hide();
+  if (win) hideOverlayWindow(win);
   stopLiveMetrics();
   stopFollow();
 }
@@ -798,7 +976,7 @@ export function toggleOverlayFromHotkey(): void {
     presentOverlay(false);
     return;
   }
-  if (win) win.hide();
+  if (win) hideOverlayWindow(win);
   stopLiveMetrics();
   stopFollow();
 }
@@ -813,17 +991,14 @@ export function setOverlayCollapsed(isCollapsed: boolean): void {
   applyInteraction(win, settings, isCollapsed);
   win.setAlwaysOnTop(true, "screen-saver");
   if (!isCollapsed && !win.isDestroyed()) {
-    try {
-      win.focus();
-    } catch {
-      /* focus is compositor-controlled on some Linux sessions */
-    }
+    focusOverlayPanel(win);
   } else if (!win.isDestroyed()) {
     try {
       win.blur();
     } catch {
       /* no-op on unsupported platforms */
     }
+    restoreCapturedForeground();
   }
 }
 
@@ -845,6 +1020,52 @@ export function setOverlayOpacity(opacity: number): boolean {
     win.setOpacity(clamp(Number(opacity) || 0, 0, 1));
     return true;
   } catch {
+    return false;
+  }
+}
+
+/**
+ * Apply a window-relative hit shape (DIP rects) so only the supplied regions
+ * receive mouse input. Null/empty clears the shape. Returns success.
+ */
+export function setOverlayHitShape(rects: unknown): boolean {
+  const win = getOverlayWindow();
+  if (!win || win.isDestroyed() || typeof win.setShape !== "function") return false;
+  const clearShape = (): boolean => {
+    try {
+      (win.setShape as (value: unknown) => void)(null);
+      return true;
+    } catch {
+      try {
+        win.setShape([]);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+  if (rects == null) return clearShape();
+  if (!Array.isArray(rects)) return false;
+  if (rects.length === 0) return clearShape();
+  const valid: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (const entry of rects) {
+    if (valid.length >= 64) break;
+    if (!entry || typeof entry !== "object") continue;
+    const r = entry as Record<string, unknown>;
+    const x = Number(r.x);
+    const y = Number(r.y);
+    const width = Number(r.width);
+    const height = Number(r.height);
+    if (![x, y, width, height].every(Number.isFinite)) continue;
+    if (width <= 0 || height <= 0) continue;
+    valid.push({ x, y, width, height });
+  }
+  if (valid.length === 0) return clearShape();
+  try {
+    win.setShape(valid);
+    return true;
+  } catch (error) {
+    console.warn("[overlay] setShape failed:", error);
     return false;
   }
 }
@@ -907,7 +1128,51 @@ function stopFollow(): void {
  */
 export function startOverlayLiveMetrics(options: {
   intervalMs?: number | null;
+  pid?: number | null;
+  exe?: string | null;
+  exePath?: string | null;
+  gameId?: string | null;
+  name?: string | null;
+  gameName?: string | null;
 } = {}): void {
+  // Honor a renderer-passed identity (detection/deep-dive): adopt it through
+  // the same setSession() path a watcher launch uses, so sampling, monitor
+  // follow, screenshot folder, and recording title all follow the game.
+  const passedPid =
+    typeof options.pid === "number" && Number.isFinite(options.pid) && options.pid > 0
+      ? Math.round(options.pid)
+      : 0;
+  const passedExe = String(options.exePath ?? options.exe ?? "").trim() || undefined;
+  const passedGameId = String(options.gameId ?? "").trim() || undefined;
+  const passedName = String(options.name ?? options.gameName ?? "").trim() || undefined;
+  if (passedPid || passedExe || passedGameId) {
+    if (!session) {
+      const gameId =
+        passedGameId ??
+        (passedPid ? `detected:${passedPid}` : `detected:${passedExe ?? "game"}`);
+      setSession({
+        gameId,
+        pid: passedPid,
+        exePath: passedExe,
+        name: passedName,
+        startedAt: Date.now(),
+      });
+    } else if (
+      (passedPid && passedPid !== session.pid) ||
+      (passedExe && passedExe !== session.exePath) ||
+      (passedName && !session.name)
+    ) {
+      const synthetic = session.gameId.startsWith("detected:");
+      setSession({
+        ...session,
+        gameId: synthetic && passedPid ? `detected:${passedPid}` : session.gameId,
+        pid: passedPid || session.pid || 0,
+        exePath: passedExe ?? session.exePath,
+        name: passedName ?? session.name,
+        lost: false,
+      });
+    }
+  }
   const win = getOverlayWindow();
   if (!win || !win.isVisible()) return;
   const settings = getOverlaySettings();
@@ -966,19 +1231,32 @@ export function saveOverlayBounds(): void {
     Math.abs(bounds.x - Math.round(cornerAnchor.x)) < 2 &&
     Math.abs(bounds.y - Math.round(cornerAnchor.y)) < 2;
 
+  const target = mutableSettings();
   if (!anchored) {
     settings.posX = bounds.x;
     settings.posY = bounds.y;
+    target.posX = bounds.x;
+    target.posY = bounds.y;
+    const fingerprint = displayFingerprintForWindow(win);
+    settings.posDisplayFingerprint = fingerprint;
+    target.posDisplayFingerprint = fingerprint;
+  } else {
+    settings.posDisplayFingerprint = null;
+    target.posDisplayFingerprint = null;
   }
   // A resize in either presentation changes the one shared width. Keeping the
   // legacy panelWidth mirror in sync also prevents an older saved value from
   // leaking back in after a downgrade or partial restore.
   settings.tickerWidth = clamp(bounds.width, MIN_TICKER_WIDTH, MAX_OVERLAY_DIM);
   settings.panelWidth = settings.tickerWidth;
+  target.tickerWidth = settings.tickerWidth;
+  target.panelWidth = settings.tickerWidth;
   if (collapsed) {
     settings.tickerHeight = clamp(bounds.height, MIN_TICKER_HEIGHT, MAX_OVERLAY_DIM);
+    target.tickerHeight = settings.tickerHeight;
   } else {
     settings.panelHeight = clamp(bounds.height, MIN_PANEL_HEIGHT, MAX_OVERLAY_DIM);
+    target.panelHeight = settings.panelHeight;
   }
   persist();
 }
@@ -1001,6 +1279,10 @@ export function fitOverlayTicker(width: number, height: number): void {
   settings.tickerWidth = nextWidth;
   settings.panelWidth = nextWidth;
   settings.tickerHeight = nextHeight;
+  const target = mutableSettings();
+  target.tickerWidth = nextWidth;
+  target.panelWidth = nextWidth;
+  target.tickerHeight = nextHeight;
   persist();
   const win = getOverlayWindow();
   if (win) applyGeometry(win, settings, true);
@@ -1046,6 +1328,12 @@ export function moveOverlayBy(dx: number, dy: number): void {
 
   settings.posX = Math.round(nextX);
   settings.posY = Math.round(nextY);
+  const target = mutableSettings();
+  target.posX = settings.posX;
+  target.posY = settings.posY;
+  const fingerprint = displayFingerprintForWindow(win);
+  settings.posDisplayFingerprint = fingerprint;
+  target.posDisplayFingerprint = fingerprint;
   persist();
   applyGeometry(win, settings, collapsed);
 }
@@ -1067,6 +1355,11 @@ export function resizeOverlayTo(width: number, height: number): void {
   } else {
     settings.panelHeight = nextHeight;
   }
+  const target = mutableSettings();
+  target.tickerWidth = nextWidth;
+  target.panelWidth = nextWidth;
+  if (collapsed) target.tickerHeight = nextHeight;
+  else target.panelHeight = nextHeight;
   persist();
   const win = getOverlayWindow();
   if (win) applyGeometry(win, settings, collapsed);
@@ -1082,14 +1375,20 @@ export function setOverlayCorner(corner: string): OverlaySettings {
   // Re-anchor to the corner: drop any dragged position.
   settings.posX = null;
   settings.posY = null;
+  settings.posDisplayFingerprint = null;
+  const target = mutableSettings();
+  target.corner = corner;
+  target.posX = null;
+  target.posY = null;
+  target.posDisplayFingerprint = null;
   persist();
-  emit(EVENT_SETTINGS, settings);
+  emit(EVENT_SETTINGS, getOverlaySettings());
   const win = getOverlayWindow();
   if (win) applyGeometry(win, settings, collapsed);
   // Clearing the dragged position re-arms corner anchoring; the follow loop
   // exited when the manual position appeared, so respawn it here.
   if (win && win.isVisible()) startFollow();
-  return settings;
+  return getOverlaySettings();
 }
 
 // ── Settings / hotkeys ──────────────────────────────────────────────
@@ -1109,16 +1408,75 @@ const bindings: Record<BindingKind, RegisteredBinding | null> = {
   replay: null,
 };
 
+function acceleratorKey(accelerator: string): string {
+  return normalizeAccelerator(String(accelerator ?? "").trim()).toLowerCase();
+}
+
+function findDuplicateBinding(
+  settings: OverlaySettings,
+): { kind: BindingKind; accelerator: string; conflictsWith: BindingKind } | null {
+  const entries: Array<[BindingKind, string]> = [
+    ["toggle", settings.hotkey],
+    ["screenshot", settings.screenshotHotkey],
+  ];
+  if (settings.videoEnabled !== false) {
+    entries.push(["record", settings.videoHotkey], ["replay", settings.replayHotkey]);
+  }
+  const seen = new Map<string, BindingKind>();
+  for (const [kind, accelerator] of entries) {
+    const trimmed = String(accelerator ?? "").trim();
+    if (!trimmed) continue;
+    const key = acceleratorKey(trimmed);
+    const other = seen.get(key);
+    if (other) return { kind, accelerator: trimmed, conflictsWith: other };
+    seen.set(key, kind);
+  }
+  return null;
+}
+
+/**
+ * "foreground-game" gate: a tracked/detected session must exist and its
+ * window must be foreground (pid, or exe when known). When the foreground
+ * window cannot be resolved, dispatch is allowed only while the HUD itself
+ * is visible (unknown → allow-if-visible, never block blindly).
+ */
+function hotkeyGateAllows(): boolean {
+  const settings = getOverlaySettings();
+  if (settings.hotkeyGate !== "foreground-game") return true;
+  const win = getOverlayWindow();
+  const overlayVisible = win?.isVisible() ?? false;
+  if (!session) return overlayVisible;
+  let foreground: ForegroundWindowInfo | null = null;
+  try {
+    foreground = foregroundWindowInfo();
+  } catch {
+    foreground = null;
+  }
+  if (!foreground) return overlayVisible;
+  if (session.pid && foreground.pid === session.pid) return true;
+  const fgExe = (foreground as { exePath?: string }).exePath;
+  if (fgExe && session.exePath) {
+    const base = (p: string) => p.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+    if (base(fgExe) && base(fgExe) === base(session.exePath)) return true;
+  }
+  if (!session.pid && !fgExe) return overlayVisible;
+  return false;
+}
+
 function dispatchBinding(kind: BindingKind): void {
   const settings = getOverlaySettings();
   // Every dispatch is gated on the master switch: a stale binding must never
   // act on a HUD the user turned off.
   if (!settings.enabled) return;
+  if (!hotkeyGateAllows()) return;
   if (kind === "toggle") {
     toggleOverlayFromHotkey();
     return;
   }
   if (kind === "screenshot") {
+    // captureScreenshot emits the overlay:screenshot-captured {error} event
+    // (and a hidden-HUD notification) before rethrowing, so this catch only
+    // logs — the renderer toast comes from that event, not console-only.
     void captureScreenshot(null).catch((error: unknown) => {
       console.error("[overlay] screenshot hotkey failed:", error);
     });
@@ -1197,6 +1555,16 @@ function registerBinding(kind: BindingKind, accelerator: string): void {
   if (previous?.raw === trimmed) return;
 
   const electronAccelerator = normalizeAccelerator(trimmed);
+  // Duplicate across kinds: never bind the same accelerator twice.
+  for (const kindKey of Object.keys(bindings) as BindingKind[]) {
+    if (kindKey === kind) continue;
+    const other = bindings[kindKey];
+    if (other && other.electron.toLowerCase() === electronAccelerator.toLowerCase()) {
+      throw new Error(
+        `accelerator '${trimmed}' is already bound to ${kindKey}`,
+      );
+    }
+  }
   let registered = false;
   try {
     registered = globalShortcut.register(electronAccelerator, () => dispatchBinding(kind));
@@ -1247,34 +1615,56 @@ function emitHotkeyError(binding: BindingKind, accelerator: string, error: unkno
  * overlay is disabled every binding is dropped so a stray Shift+F1 can never
  * pop a HUD the user turned off.
  */
-function applyHotkeys(settings: OverlaySettings): void {
+function applyHotkeys(
+  settings: OverlaySettings,
+  options?: { throwOnToggleError?: boolean },
+): void {
   if (!settings.enabled) {
     unregisterAllBindings();
     return;
   }
-  registerBinding("toggle", settings.hotkey);
+  // Every binding is attempted independently: a toggle failure must not skip
+  // the remaining bindings, and each failure is collected/reported.
+  const errors: unknown[] = [];
+  let toggleError: unknown = null;
+  try {
+    registerBinding("toggle", settings.hotkey);
+  } catch (error) {
+    toggleError = error;
+    errors.push(error);
+    emitHotkeyError("toggle", settings.hotkey, error);
+  }
   // Screenshot and video capture are best-effort; a conflict is reported,
   // never fatal (the overlay itself must stay usable).
   try {
     registerBinding("screenshot", settings.screenshotHotkey);
   } catch (error) {
+    errors.push(error);
     emitHotkeyError("screenshot", settings.screenshotHotkey, error);
   }
   if (settings.videoEnabled === false) {
-    registerBinding("record", "");
-    registerBinding("replay", "");
+    try {
+      registerBinding("record", "");
+      registerBinding("replay", "");
+    } catch (error) {
+      errors.push(error);
+    }
+    if (options?.throwOnToggleError && toggleError) throw toggleError;
     return;
   }
   try {
     registerBinding("record", settings.videoHotkey);
   } catch (error) {
+    errors.push(error);
     emitHotkeyError("record", settings.videoHotkey, error);
   }
   try {
     registerBinding("replay", settings.replayHotkey);
   } catch (error) {
+    errors.push(error);
     emitHotkeyError("replay", settings.replayHotkey, error);
   }
+  if (options?.throwOnToggleError && toggleError) throw toggleError;
 }
 
 /** Persist a full settings payload and apply the parts the backend owns. */
@@ -1283,9 +1673,22 @@ export function saveOverlaySettings(raw: Partial<OverlaySettings>): void {
     throw new Error(`invalid overlay corner: ${String(raw.corner)}`);
   }
   const settings = normalizeOverlaySettings(raw);
+  // Duplicate accelerator across kinds: reject with an error event and do
+  // not persist (or rebind anything).
+  if (settings.enabled) {
+    const duplicate = findDuplicateBinding(settings);
+    if (duplicate) {
+      const error = new Error(
+        `accelerator '${duplicate.accelerator}' is already bound to ${duplicate.conflictsWith}`,
+      );
+      emitHotkeyError(duplicate.kind, duplicate.accelerator, error);
+      throw error;
+    }
+  }
   // Apply the hotkeys first: an invalid/conflicting accelerator must reject the
-  // save instead of persisting a binding that never took effect.
-  applyHotkeys(settings);
+  // save instead of persisting a binding that never took effect. Remaining
+  // bindings are still applied (applyHotkeys collects errors) before throwing.
+  applyHotkeys(settings, { throwOnToggleError: true });
   // A settings change alters the ticker's widget set, so let the content
   // auto-fit take over again even if the user had resized manually.
   tickerAutoFit = true;
@@ -1293,25 +1696,40 @@ export function saveOverlaySettings(raw: Partial<OverlaySettings>): void {
 
   const win = getOverlayWindow();
   if (win) {
-    applyGeometry(win, settings, collapsed);
-    applyInteraction(win, settings, collapsed);
-    if (session && win.isVisible()) spawnLiveMetrics(settings);
+    const effective = getOverlaySettings();
+    applyGeometry(win, effective, collapsed);
+    applyInteraction(win, effective, collapsed);
+    if (session && win.isVisible()) spawnLiveMetrics(effective);
   }
 }
 
+const HOTKEY_SETTING_FIELDS = ["hotkey", "screenshotHotkey", "videoHotkey", "replayHotkey"] as const;
+
 /**
- * Persist a single settings patch and broadcast it. Used by the recorder's
- * ffmpeg picker; hotkeys are not re-bound (the patch never carries one).
+ * Persist a single settings patch and broadcast the effective settings. A
+ * patch carrying any hotkey field routes through the full apply path (the
+ * same duplicate/registration checks as a dedicated rebind/save).
  */
 export function updateOverlaySettings(patch: Partial<OverlaySettings>): OverlaySettings {
-  const next = normalizeOverlaySettings({ ...getOverlaySettings(), ...patch });
+  const hasHotkeyField = HOTKEY_SETTING_FIELDS.some(
+    (field) =>
+      Object.prototype.hasOwnProperty.call(patch, field) &&
+      (patch as Record<string, unknown>)[field] !== undefined,
+  );
+  if (hasHotkeyField) {
+    const merged = normalizeOverlaySettings({ ...getGlobalSettings(), ...patch });
+    saveOverlaySettings(merged);
+    return getOverlaySettings();
+  }
+  const next = normalizeOverlaySettings({ ...getGlobalSettings(), ...patch });
   commitSettings(next);
+  const effective = getOverlaySettings();
   const win = getOverlayWindow();
   if (win) {
-    applyGeometry(win, next, collapsed);
-    applyInteraction(win, next, collapsed);
+    applyGeometry(win, effective, collapsed);
+    applyInteraction(win, effective, collapsed);
   }
-  return next;
+  return effective;
 }
 
 /**
@@ -1319,14 +1737,29 @@ export function updateOverlaySettings(patch: Partial<OverlaySettings>): OverlayS
  * invalid accelerator the error is thrown and the previous binding is kept.
  */
 export function setOverlayHotkey(accelerator: string): OverlaySettings {
-  const settings = getOverlaySettings();
+  const settings = getGlobalSettings();
   const trimmed = String(accelerator ?? "").trim();
+  if (trimmed && settings.enabled) {
+    const key = acceleratorKey(trimmed);
+    const others: Array<[BindingKind, string]> = [
+      ["screenshot", settings.screenshotHotkey],
+      ["record", settings.videoHotkey],
+      ["replay", settings.replayHotkey],
+    ];
+    for (const [kind, other] of others) {
+      if (other && acceleratorKey(other) === key) {
+        const error = new Error(`accelerator '${trimmed}' is already bound to ${kind}`);
+        emitHotkeyError("toggle", trimmed, error);
+        throw error;
+      }
+    }
+  }
   // While the overlay is disabled the accelerator is recorded but NOT bound.
   if (settings.enabled) registerBinding("toggle", trimmed);
   settings.hotkey = trimmed;
   persist();
-  emit(EVENT_SETTINGS, settings);
-  return settings;
+  emit(EVENT_SETTINGS, getOverlaySettings());
+  return getOverlaySettings();
 }
 
 /**
@@ -1353,7 +1786,7 @@ export function nativeBlurSupported(): boolean {
  * tint can't be replayed.
  */
 export function setOverlayWindowEffect(enabled: boolean, color: unknown): void {
-  const settings = getOverlaySettings();
+  const settings = getGlobalSettings();
   const channels = Array.isArray(color) ? color.map(Number) : [];
   const valid = enabled && channels.length === 4 && channels.every((v) => Number.isFinite(v));
   if (enabled) settings.nativeBlur = valid;
@@ -1398,15 +1831,45 @@ function currentGameTitle(explicit?: string | null): string {
  * Serialized: two overlapping captures (a rapid F12 double-press) would
  * otherwise interleave their hide/show cycles.
  */
+/**
+ * OS notification when the HUD is currently hidden, so a hotkey capture taken
+ * with the HUD closed still confirms success/failure.
+ */
+function notifyScreenshotHidden(title: string, body: string): void {
+  try {
+    const win = getOverlayWindow();
+    if (win?.isVisible()) return;
+    if (!Notification.isSupported()) return;
+    new Notification({ title, body, silent: true }).show();
+  } catch (error) {
+    console.warn("[overlay] could not show the screenshot notification:", error);
+  }
+}
+
+function screenshotErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export async function captureScreenshot(
   gameTitle?: string | null,
 ): Promise<ScreenshotResult> {
   if (screenshotInFlight) {
-    throw new Error("another screen capture is already in progress");
+    const error = new Error("another screen capture is already in progress");
+    // Failure shape on the existing screenshot channel: {error} with no filePath.
+    emit(EVENT_SCREENSHOT, { error: error.message });
+    notifyScreenshotHidden("Screenshot failed", error.message);
+    throw error;
   }
   screenshotInFlight = true;
   try {
-    return await runScreenshot(gameTitle);
+    const result = await runScreenshot(gameTitle);
+    notifyScreenshotHidden("Screenshot saved", result.fileName);
+    return result;
+  } catch (error) {
+    const message = screenshotErrorMessage(error);
+    emit(EVENT_SCREENSHOT, { error: message });
+    notifyScreenshotHidden("Screenshot failed", message);
+    throw error;
   } finally {
     screenshotInFlight = false;
   }
@@ -1417,6 +1880,7 @@ async function runScreenshot(gameTitle?: string | null): Promise<ScreenshotResul
   const title = currentGameTitle(gameTitle);
   const win = getOverlayWindow();
   const wasVisible = win?.isVisible() ?? false;
+  const panelWasOpen = !collapsed;
   const hideOverlay = !settings.screenshotIncludeOverlay;
 
   if (hideOverlay && wasVisible && win) {
@@ -1427,17 +1891,22 @@ async function runScreenshot(gameTitle?: string | null): Promise<ScreenshotResul
   }
 
   try {
-    const result = await writeCapture(settings, title);
+    // Same display selection as recording: session -> overlay window -> cursor.
+    let overlayBounds: { x: number; y: number; width: number; height: number } | null = null;
+    try {
+      if (win && !win.isDestroyed()) overlayBounds = win.getBounds();
+    } catch {
+      overlayBounds = null;
+    }
+    const result = await writeCapture(settings, title, {
+      sessionDisplay: getSessionDisplay(),
+      overlayBounds,
+    });
     emit(EVENT_SCREENSHOT, result);
     return result;
   } finally {
-    if (hideOverlay && wasVisible && win) {
-      const target = getOverlayWindow();
-      if (target) {
-        applyInteraction(target, getOverlaySettings(), collapsed);
-        target.showInactive();
-        target.setAlwaysOnTop(true, "screen-saver");
-      }
+    if (hideOverlay && wasVisible) {
+      restoreOverlayPresentation({ panelWasOpen, wasVisible: true });
     }
   }
 }
@@ -1483,18 +1952,76 @@ function onGameStarted(payload: unknown): void {
     exePath:
       typeof value.detectedExe === "string" && value.detectedExe
         ? value.detectedExe
-        : undefined,
-    startedAt: Date.now(),
+        : typeof value.exePath === "string" && value.exePath
+          ? value.exePath
+          : undefined,
+    // A launcher hand-off re-emits game-started for the same game: keep the
+    // original start anchor instead of resetting the session clock.
+    startedAt: session?.gameId === gameId ? session.startedAt : Date.now(),
+    lost: false,
   });
+}
+
+function onGameSessionLost(payload: unknown): void {
+  if (!payload || typeof payload !== "object" || !session) return;
+  const value = payload as Record<string, unknown>;
+  const gameId = typeof value.gameId === "string" ? value.gameId : "";
+  if (gameId && gameId !== session.gameId) return;
+  setSession({ ...session, lost: true });
+}
+
+function onGameSessionRestored(payload: unknown): void {
+  if (!payload || typeof payload !== "object" || !session) return;
+  const value = payload as Record<string, unknown>;
+  const gameId = typeof value.gameId === "string" ? value.gameId : "";
+  if (gameId && gameId !== session.gameId) return;
+  const pid = typeof value.pid === "number" && value.pid > 0 ? value.pid : session.pid;
+  const exePath =
+    (typeof value.detectedExe === "string" && value.detectedExe) ||
+    (typeof value.exePath === "string" && value.exePath) ||
+    session.exePath;
+  setSession({ ...session, pid, exePath, lost: false });
 }
 
 function onGameExited(payload: unknown): void {
   const value =
     payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-  const remaining = typeof value.remainingGameName === "string" ? value.remainingGameName : "";
-  if (remaining) {
-    // Another session is still running: keep the HUD showing it.
-    if (session) setSession({ ...session, name: remaining });
+  const exitedGameId = typeof value.gameId === "string" ? value.gameId : "";
+  const remainingName =
+    typeof value.remainingGameName === "string" ? value.remainingGameName : "";
+  const remainingGameId =
+    typeof value.remainingGameId === "string" ? value.remainingGameId : "";
+  const remainingPid = typeof value.remainingPid === "number" ? value.remainingPid : 0;
+  const remainingExe =
+    (typeof value.remainingExe === "string" && value.remainingExe) ||
+    (typeof value.remainingDetectedExe === "string" && value.remainingDetectedExe) ||
+    undefined;
+  const hasRemaining = Boolean(remainingName || remainingGameId);
+  // Another game exited while we track a different one: keep our session.
+  if (exitedGameId && session && exitedGameId !== session.gameId && !hasRemaining) {
+    return;
+  }
+  if (hasRemaining) {
+    // Another session is still running: switch identity to it when the
+    // payload carries it; otherwise clear pid/exe rather than keep stale.
+    if (remainingGameId) {
+      setSession({
+        gameId: remainingGameId,
+        name: remainingName || session?.name,
+        pid: remainingPid || 0,
+        exePath: remainingExe,
+        startedAt: session?.startedAt ?? Date.now(),
+        lost: false,
+      });
+    } else if (session) {
+      setSession({
+        ...session,
+        name: remainingName,
+        pid: 0,
+        exePath: undefined,
+        lost: false,
+      });
+    }
     return;
   }
   setSession(null);
@@ -1504,7 +2031,7 @@ function onGameExited(payload: unknown): void {
   stopFollow();
   const win = getOverlayWindow();
   if (win) {
-    if (win.isVisible()) win.hide();
+    if (win.isVisible()) hideOverlayWindow(win);
     else {
       // Hiding during a session schedules disposal, but the active-session
       // guard lets that timer expire without destroying the HUD. If the HUD was
@@ -1582,10 +2109,12 @@ export function installOverlay(): void {
     // Optional auto-arm: keep a rolling replay buffer ready for every game.
     if (settings.videoEnabled !== false && settings.videoReplayAutoArm) {
       void import("../features/capture/controller")
-        .then((controller) => controller.startReplay())
+        .then((controller) => controller.startReplay({ autoArmed: true }))
         .catch((error) => console.warn("[overlay] could not auto-arm the replay buffer:", error));
     }
   });
+  onEvent("game-session-lost", onGameSessionLost);
+  onEvent("game-session-restored", onGameSessionRestored);
   onEvent("game-exited", (payload) => {
     onGameExited(payload);
     // A take must not outlive the game (and an armed buffer has nothing left
@@ -1600,6 +2129,7 @@ export function installOverlay(): void {
     unregisterAllBindings();
     stopLiveMetrics();
     stopFollow();
+    void unloadKwinOverlayKeepAbove?.();
   });
 }
 
@@ -1609,6 +2139,8 @@ export function resetOverlaySurfaces(): void {
   stopLiveMetrics();
   stopFollow();
   stopStackingWatch();
+  lastForeground = null;
+  void unloadKwinOverlayKeepAbove?.();
   const win = getOverlayWindow();
   if (win) win.destroy();
   overlayWindow = null;

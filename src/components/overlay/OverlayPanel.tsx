@@ -93,6 +93,79 @@ function clipSignature(clip: ClipInfo): string {
   return `${clip.filePath}|${clip.timestamp}`;
 }
 
+const PANEL_UI_STORAGE_KEY = "gamelib.overlay.panelUi.v1";
+const PANEL_FOCUSABLE =
+  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [data-overlay-nav]';
+
+function readPanelUi(): { subtabs: Record<string, string>; scroll: Record<string, number> } {
+  try {
+    const raw = localStorage.getItem(PANEL_UI_STORAGE_KEY);
+    if (!raw) return { subtabs: {}, scroll: {} };
+    const parsed = JSON.parse(raw) as { subtabs?: unknown; scroll?: unknown };
+    const asRecord = (v: unknown): Record<string, never> =>
+      v && typeof v === "object" ? (v as Record<string, never>) : {};
+    return {
+      subtabs: asRecord(parsed.subtabs) as Record<string, string>,
+      scroll: asRecord(parsed.scroll) as Record<string, number>,
+    };
+  } catch {
+    return { subtabs: {}, scroll: {} };
+  }
+}
+
+function writePanelUi(value: { subtabs: Record<string, string>; scroll: Record<string, number> }): void {
+  try {
+    localStorage.setItem(PANEL_UI_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Visible focusable elements inside the panel, in DOM order. */
+function panelFocusables(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(PANEL_FOCUSABLE)).filter(
+    (el) => !el.hasAttribute("disabled") && (el.offsetParent !== null || el.getClientRects().length > 0),
+  );
+}
+
+/** Spatially move focus from the active element (or the first candidate). */
+function movePanelFocus(root: HTMLElement, dx: number, dy: number): boolean {
+  const candidates = panelFocusables(root);
+  if (candidates.length === 0) return false;
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const fromEl = active && root.contains(active) ? active : candidates[0];
+  if (!root.contains(fromEl) || fromEl === candidates[0] && !active) {
+    candidates[0].focus();
+    return true;
+  }
+  const fromRect = fromEl.getBoundingClientRect();
+  const cx = fromRect.left + fromRect.width / 2;
+  const cy = fromRect.top + fromRect.height / 2;
+  let best: HTMLElement | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const el of candidates) {
+    if (el === fromEl) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    const ex = r.left + r.width / 2;
+    const ey = r.top + r.height / 2;
+    const primary = dx !== 0 ? (ex - cx) * dx : (ey - cy) * dy;
+    if (primary <= 4) continue;
+    const perpendicular = dx !== 0 ? Math.abs(ey - cy) : Math.abs(ex - cx);
+    const score = primary + perpendicular * 2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  const target = best ?? candidates[0];
+  root.querySelectorAll(".overlay-nav-focus").forEach((el) => el.classList.remove("overlay-nav-focus"));
+  target.focus();
+  target.classList.add("overlay-nav-focus");
+  target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  return true;
+}
+
 /**
  * OverlayPanel — the expanded HUD.
  *
@@ -126,7 +199,7 @@ export default function OverlayPanel() {
   } = useOverlay();
   const { t } = useLanguage();
   const activeGame = useOverlayGame(session);
-  const { unreadCount, markAllSeen } = useOverlayNotifications();
+  const { unreadCount } = useOverlayNotifications();
   const elapsed = useSessionElapsed(session?.startedAt ?? null);
   const recSeconds = useSessionElapsed(
     isRecording ? recordingState.startedAt ?? null : null,
@@ -138,15 +211,21 @@ export default function OverlayPanel() {
   });
 
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [subtabState, setSubtabState] = useState<Record<string, string>>({});
+  const [subtabState, setSubtabState] = useState<Record<string, string>>(
+    () => readPanelUi().subtabs,
+  );
+  const panelRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollMapRef = useRef<Record<string, number>>(readPanelUi().scroll);
+  const scrollWriteTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [helpOpen, setHelpOpen] = useState(false);
   const [openingFull, setOpeningFull] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
   const sections = useMemo(
-    () => availablePanelSections(settings.panelWidgets),
-    [settings.panelWidgets],
+    () => availablePanelSections(settings.panelWidgets, settings.guidesEnabled ?? true),
+    [settings.panelWidgets, settings.guidesEnabled],
   );
   const active: OverlayPanelSection =
     sections.find((section) => section.id === activeId) ??
@@ -157,17 +236,102 @@ export default function OverlayPanel() {
     (tab) => tab.id === subtabState[active.id],
   ) ?? active?.subtabs?.[0];
 
-  // Opening the notification feed is what marks it read; the rail badge and
-  // the ticker badge share the same persisted marker.
+  // NOTE: opening the notifications subtab deliberately does NOT mark items
+  // read — only an item click (markSeen) or the explicit Mark-all button does.
+
+  // Persist the last subtab per section so a reopen lands where the user left.
   useEffect(() => {
-    if (
-      active?.id === "activity" &&
-      activeSubtab?.id === "notifications" &&
-      unreadCount > 0
-    ) {
-      markAllSeen();
+    writePanelUi({ subtabs: subtabState, scroll: scrollMapRef.current });
+  }, [subtabState]);
+
+  // Restore the remembered scroll position for this section after paint.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el && active?.id) {
+        el.scrollTop = scrollMapRef.current[active.id] ?? 0;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active?.id, activeSubtab?.id]);
+
+  // Focus the remembered (or first) section tab when the panel opens,
+  // honouring panelFocusMode.
+  const focusOnOpenDoneRef = useRef(false);
+  useEffect(() => {
+    if (focusOnOpenDoneRef.current) return;
+    focusOnOpenDoneRef.current = true;
+    const mode = String(settings.panelFocusMode ?? "always").toLowerCase();
+    if (mode === "never" || mode === "none" || mode === "off") return;
+    const targetId = active?.id;
+    if (!targetId) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(`overlay-tab-${targetId}`)?.focus();
+    }, 60);
+    return () => window.clearTimeout(timer);
+    // Only on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Gamepad navigation: poll only while the panel is open (this component
+  // unmounts when collapsed). Edge-detected D-pad/stick moves focus spatially;
+  // A clicks the focused control, B collapses. Guarded for environments
+  // without the Gamepad API (tests, headless).
+  useEffect(() => {
+    if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
+      return undefined;
     }
-  }, [active?.id, activeSubtab?.id, unreadCount, markAllSeen]);
+    const prevButtons: boolean[] = [];
+    const stick = { x: false, y: false };
+    const poll = () => {
+      const root = panelRef.current;
+      if (!root) return;
+      let pad: Gamepad | null = null;
+      try {
+        for (const candidate of navigator.getGamepads()) {
+          if (candidate) {
+            pad = candidate;
+            break;
+          }
+        }
+      } catch {
+        return;
+      }
+      if (!pad) return;
+      const pressed = (index: number) => Boolean(pad?.buttons[index]?.pressed);
+      const edge = (index: number) => {
+        const now = pressed(index);
+        const was = prevButtons[index] ?? false;
+        prevButtons[index] = now;
+        return now && !was;
+      };
+      const ax = pad.axes[0] ?? 0;
+      const ay = pad.axes[1] ?? 0;
+      const stickX = ax > 0.5 ? 1 : ax < -0.5 ? -1 : 0;
+      const stickY = ay > 0.5 ? 1 : ay < -0.5 ? -1 : 0;
+      if (stickX !== 0 && !stick.x) movePanelFocus(root, stickX, 0);
+      if (stickX === 0) stick.x = false;
+      else stick.x = true;
+      if (stickY !== 0 && !stick.y) movePanelFocus(root, 0, stickY);
+      if (stickY === 0) stick.y = false;
+      else stick.y = true;
+      if (edge(14)) movePanelFocus(root, -1, 0); // D-pad left
+      if (edge(15)) movePanelFocus(root, 1, 0); // D-pad right
+      if (edge(12)) movePanelFocus(root, 0, -1); // D-pad up
+      if (edge(13)) movePanelFocus(root, 0, 1); // D-pad down
+      if (edge(0)) {
+        const el = document.activeElement;
+        if (el instanceof HTMLElement && root.contains(el)) {
+          if (el instanceof HTMLButtonElement || el.getAttribute("role") === "button") {
+            el.click();
+          }
+        }
+      }
+      if (edge(1)) collapse();
+    };
+    const timer = window.setInterval(poll, 120);
+    return () => window.clearInterval(timer);
+  }, [collapse]);
 
   const widgetKey = activeSubtab?.widgetKey ?? active?.widgetKeys[0];
   const Widget = widgetKey ? WIDGETS[widgetKey] : null;
@@ -194,17 +358,20 @@ export default function OverlayPanel() {
     : null;
 
   // The capture banner is a transient snackbar: show it when a capture lands,
-  // then auto-dismiss so it can never linger over the panel content.
+  // then auto-dismiss so it can never linger over the panel content. Hovering
+  // the toast stack pauses auto-dismiss; leaving resumes a fresh hold.
   const [toastVisible, setToastVisible] = useState(false);
+  const [toastHold, setToastHold] = useState(false);
   useEffect(() => {
     if (!lastCapturedScreenshot) {
       setToastVisible(false);
       return;
     }
     setToastVisible(true);
+    if (toastHold) return undefined;
     const timer = window.setTimeout(() => setToastVisible(false), 6000);
     return () => window.clearTimeout(timer);
-  }, [lastCapturedScreenshot]);
+  }, [lastCapturedScreenshot, toastHold]);
 
   // Clips, recorder failures and the covered-HUD hint share the same snackbar.
   // Each one is driven by a transition, never by hydrated state: the refs are
@@ -220,9 +387,10 @@ export default function OverlayPanel() {
     if (signature === lastClipSignatureRef.current) return;
     lastClipSignatureRef.current = signature;
     setClipToast(lastClip);
+    if (toastHold) return undefined;
     const timer = window.setTimeout(() => setClipToast(null), 6000);
     return () => window.clearTimeout(timer);
-  }, [lastClip]);
+  }, [lastClip, toastHold]);
 
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const lastErrorRef = useRef<string | null>(recordingState.error ?? null);
@@ -235,9 +403,10 @@ export default function OverlayPanel() {
     if (error === lastErrorRef.current) return;
     lastErrorRef.current = error;
     setErrorToast(error);
+    if (toastHold) return undefined;
     const timer = window.setTimeout(() => setErrorToast(null), 6000);
     return () => window.clearTimeout(timer);
-  }, [recordingState.error]);
+  }, [recordingState.error, toastHold]);
 
   // The native stacking guard only fires while the HUD is covered, so the
   // notice may arrive while the ticker is showing. The provider keeps it
@@ -291,10 +460,36 @@ export default function OverlayPanel() {
 
   return (
     <div
+      ref={panelRef}
       className="overlay-panel"
       data-testid="overlay-panel"
       data-density={settings.panelDensity ?? "comfortable"}
+      data-locked={settings.hudLocked ? "true" : undefined}
       style={{ opacity: `var(--overlay-opacity, ${settings.opacity})` }}
+      onKeyDown={(event) => {
+        // Spatial keyboard navigation for panel controls. The rail and
+        // sub-tabs keep their own arrow handling, text fields keep theirs,
+        // and dialogs (focus-trapped) opt out entirely.
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (!target) return;
+        if (
+          target.closest(
+            'input, textarea, select, [contenteditable="true"], .overlay-rail, .overlay-subtabs, .overlay-modal, .overlay-screenshot-lightbox',
+          )
+        ) {
+          return;
+        }
+        const dirs: Record<string, [number, number]> = {
+          ArrowLeft: [-1, 0],
+          ArrowRight: [1, 0],
+          ArrowUp: [0, -1],
+          ArrowDown: [0, 1],
+        };
+        const dir = dirs[event.key];
+        if (!dir || !panelRef.current) return;
+        event.preventDefault();
+        movePanelFocus(panelRef.current, dir[0], dir[1]);
+      }}
     >
       {flashScreen && <div className="overlay-screen-flash" aria-hidden />}
 
@@ -304,10 +499,16 @@ export default function OverlayPanel() {
           pending={achievementToasts.pending}
           onDismiss={achievementToasts.dismiss}
           floating
+          fps={typeof f === "number" && f > 0 ? f : undefined}
+          onPause={() => achievementToasts.pause?.()}
+          onResume={() => achievementToasts.resume?.()}
         />
       ) : null}
 
-      <header className="overlay-panel__head" data-tauri-drag-region="deep">
+      <header
+        className="overlay-panel__head"
+        data-tauri-drag-region={settings.hudLocked ? "false" : "deep"}
+      >
         {headerArt ? (
           <span
             className="overlay-panel__head-art"
@@ -468,7 +669,13 @@ export default function OverlayPanel() {
       clipToast ||
       errorToast ||
       coveredToast ? (
-        <div className="overlay-toast-stack">
+        <div
+          className="overlay-toast-stack"
+          onMouseEnter={() => setToastHold(true)}
+          onMouseLeave={() => setToastHold(false)}
+          onFocus={() => setToastHold(true)}
+          onBlur={() => setToastHold(false)}
+        >
           {toastVisible && lastCapturedScreenshot && (
             <div className="overlay-capture-toast" role="status">
               <div className="overlay-capture-toast__left">
@@ -657,6 +864,7 @@ export default function OverlayPanel() {
                   .filter(Boolean)
                   .join(" ")}
                 data-testid={`overlay-panel-tab-${section.id}`}
+                data-overlay-nav=""
                 onClick={() => selectSection(section.id)}
               >
                 <span className="overlay-rail__icon" aria-hidden>
@@ -732,8 +940,17 @@ export default function OverlayPanel() {
             )}
 
             <div
+              ref={scrollRef}
               className="overlay-section__scroll"
               id={`overlay-subtabpanel-${activeSubtab?.id ?? active.id}`}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                scrollMapRef.current[active.id] = el.scrollTop;
+                if (scrollWriteTimerRef.current) clearTimeout(scrollWriteTimerRef.current);
+                scrollWriteTimerRef.current = setTimeout(() => {
+                  writePanelUi({ subtabs: subtabState, scroll: scrollMapRef.current });
+                }, 250);
+              }}
             >
               {Widget ? (
                 <Suspense fallback={<WidgetFallback />}>

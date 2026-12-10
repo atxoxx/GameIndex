@@ -14,6 +14,28 @@
  *  re-exports it. */
 export const OVERLAY_HISTORY_LIMIT = 60;
 
+/** Longer stats window: ~600 samples at the 1 Hz stats rate (= 10 min cap). */
+export const OVERLAY_STATS_LIMIT = 600;
+
+/** Stats samples older than this drop out, regardless of the deep-dive rate. */
+export const OVERLAY_STATS_WINDOW_MS = 5 * 60_000;
+
+/**
+ * Cap the stats ring by age first (time-based window), then by count.
+ * Samples without a `receivedAt` stamp are treated as fresh.
+ */
+export function capStatsHistory<T extends { receivedAt?: number }>(
+  samples: T[],
+  now: number = Date.now(),
+  windowMs: number = OVERLAY_STATS_WINDOW_MS,
+  limit: number = OVERLAY_STATS_LIMIT,
+): T[] {
+  const fresh = samples.filter(
+    (sample) => typeof sample.receivedAt !== "number" || now - sample.receivedAt <= windowMs,
+  );
+  return fresh.length > limit ? fresh.slice(fresh.length - limit) : fresh;
+}
+
 /** A persisted snapshot: which game the samples belong to. */
 export interface HistorySnapshot {
   gameId: string | null;

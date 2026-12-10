@@ -23,6 +23,7 @@ import { useOptionalGames } from "../../../context/GameContext";
 import { useIncrementalList } from "../useIncrementalList";
 import { Card, Button } from "../../ui";
 import type { OverlayWidgetProps } from "./types";
+import { useOverlayFocusTrap } from "../overlayFocusTrap";
 
 const MIME_BY_EXT: Record<string, string> = {
   png: "image/png",
@@ -105,6 +106,8 @@ export default function ScreenshotsWidget({ bare = false }: OverlayWidgetProps) 
   const [previewZoomed, setPreviewZoomed] = useState(false);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
+  const lightboxRef = useRef<HTMLDivElement>(null);
+  useOverlayFocusTrap(lightboxRef, { active: Boolean(previewPath) });
 
   const previewIndex = previewPath
     ? recentScreenshots.indexOf(previewPath)
@@ -350,6 +353,7 @@ export default function ScreenshotsWidget({ bare = false }: OverlayWidgetProps) 
       {previewPath &&
         createPortal(
           <div
+            ref={lightboxRef}
             className="overlay-screenshot-lightbox"
             onClick={closePreview}
             role="dialog"

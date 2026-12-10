@@ -105,6 +105,9 @@ export interface OverlayAchievementToasts {
   current: OverlayAchievementNotice | null;
   pending: number;
   dismiss: () => void;
+  /** Pause auto-dismiss (hover/focus); resume restarts the hold timer. */
+  pause: () => void;
+  resume: () => void;
 }
 
 export function useOverlayAchievementToasts(options: {
@@ -147,14 +150,23 @@ export function useOverlayAchievementToasts(options: {
     setQueue((previous) => previous.slice(1));
   }, [current, enabled, queue]);
 
-  // Timed dismissal. Re-arms whenever a new banner becomes current.
+  const [paused, setPaused] = useState(false);
+  const pause = useCallback(() => setPaused(true), []);
+  const resume = useCallback(() => setPaused(false), []);
+
+  // Timed dismissal. Pausing (hover/focus) clears the timer via cleanup;
+  // resuming re-runs this effect and starts a fresh hold.
+  const chimedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!current) return;
-    if (sound) playAchievementChime();
+    if (!current || paused) return;
+    if (sound && chimedRef.current !== current.id) {
+      chimedRef.current = current.id;
+      playAchievementChime();
+    }
     const hold = Math.min(20, Math.max(2, Number(seconds) || 6)) * 1000;
     const timer = window.setTimeout(() => setCurrent(null), hold);
     return () => window.clearTimeout(timer);
-  }, [current, seconds, sound]);
+  }, [current, seconds, sound, paused]);
 
   // Turning notifications off clears anything already on screen.
   useEffect(() => {
@@ -164,7 +176,10 @@ export function useOverlayAchievementToasts(options: {
     }
   }, [enabled]);
 
-  const dismiss = useCallback(() => setCurrent(null), []);
+  const dismiss = useCallback(() => {
+    setPaused(false);
+    setCurrent(null);
+  }, []);
 
-  return { current, pending: queue.length, dismiss };
+  return { current, pending: queue.length, dismiss, pause, resume };
 }

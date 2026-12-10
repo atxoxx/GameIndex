@@ -87,10 +87,14 @@ export default function SessionWidget() {
     typeof metrics?.fps === "number" && metrics.fps > 0
       ? `${Math.round(metrics.fps)} FPS`
       : "—";
-  const usage =
-    typeof metrics?.cpu === "number"
-      ? `CPU ${Math.round(metrics.cpu)}% · GPU ${Math.round(metrics.gpu ?? 0)}%`
-      : t("overlay.session.live");
+  const usageParts: string[] = [];
+  if (typeof metrics?.cpu === "number" && Number.isFinite(metrics.cpu)) {
+    usageParts.push(`CPU ${Math.round(metrics.cpu)}%`);
+  }
+  if (typeof metrics?.gpu === "number" && Number.isFinite(metrics.gpu)) {
+    usageParts.push(`GPU ${Math.round(metrics.gpu)}%`);
+  }
+  const usage = usageParts.length > 0 ? usageParts.join(" · ") : t("overlay.session.live");
 
   if (!session && !game) {
     return (
@@ -169,7 +173,7 @@ export default function SessionWidget() {
             {t("overlay.session.currentSession")}
           </span>
           <strong className="overlay-session-hero__clock-value">
-            {formatClock(elapsed)}
+            {session ? formatClock(elapsed) : "—"}
           </strong>
         </div>
       </div>

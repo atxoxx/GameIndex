@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import {
   Activity,
   Camera,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Clapperboard,
   Cpu,
@@ -10,14 +12,18 @@ import {
   MemoryStick,
   Mic,
   Monitor,
+  Save,
   Thermometer,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   useOverlay,
   TICKER_WIDGETS,
+  PANEL_WIDGETS,
+  type OverlayCorner,
   type OverlaySettings,
 } from "../../../context/OverlayContext";
+import { useToastOptional } from "../../../context/ToastContext";
 import { useLanguage } from "../../../context/LanguageContext";
 import { Card } from "../../ui";
 import {
@@ -25,6 +31,9 @@ import {
   TICKER_LAYOUTS,
   normalizeDensity,
   normalizeTickerLayout,
+  tickerWidgetEnabled,
+  withTickerWidget,
+  moveTickerWidget,
 } from "../overlayLayout";
 import {
   OverlayFieldChips,
@@ -45,7 +54,40 @@ const TICKER_LABELS: Record<string, string> = {
   record: "overlay.chip.record",
   replay: "overlay.chip.replay",
   screenshot: "overlay.chip.screenshot",
+  // New keys have no i18n entries yet: English literals (see report).
+  gameName: "Game name",
+  sessionClock: "Session clock",
+  wallClock: "Wall clock",
+  frametime: "Frametime",
+  vram: "VRAM",
+  downloadSpeed: "Download speed",
 };
+
+function tickerLabel(key: string, t: (k: string) => string): string {
+  const entry = TICKER_LABELS[key];
+  if (!entry) return key;
+  return entry.startsWith("overlay.") ? t(entry) : entry;
+}
+
+const PANEL_LITERAL_LABELS: Record<string, string> = {
+  session: "Session",
+  performance: "Performance",
+  captures: "Captures",
+  recording: "Recording",
+  notes: "Notes",
+  timer: "Timer",
+  achievements: "Achievements",
+  downloads: "Downloads",
+  notifications: "Notifications",
+  settings: "Settings",
+  guides: "Guides",
+};
+
+const NEW_TICKER_KEYS = ["gameName", "sessionClock", "wallClock", "frametime", "vram", "downloadSpeed"];
+const PANEL_KEYS_FALLBACK = [
+  "session", "performance", "captures", "recording", "notes", "timer",
+  "achievements", "downloads", "notifications", "settings",
+];
 
 function tickerIcon(key: string) {
   switch (key) {
@@ -108,9 +150,33 @@ const CAPTURE_FIELDS: Record<
  * Settings → Overlay page, reachable with one button.
  */
 export default function SettingsWidget() {
-  const { settings, updateSettings, nativeBlurSupported } = useOverlay();
+  const { settings, updateSettings, nativeBlurSupported, session } = useOverlay();
   const { t } = useLanguage();
+  const toast = useToastOptional();
   const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+
+  const saveProfileForGame = async () => {
+    setProfileBusy(true);
+    setProfileMessage(null);
+    try {
+      const saved = await invoke<boolean>("overlay_save_profile_for_current_game");
+      if (saved === false) {
+        setProfileMessage("No game session to save a profile for");
+        toast?.showToast("No game session to save a profile for", "error");
+        return;
+      }
+      setProfileMessage("Saved as profile for this game");
+      toast?.showToast("Saved as profile for this game", "success");
+    } catch (err) {
+      const message = `Could not save profile: ${String(err)}`;
+      setProfileMessage(message);
+      toast?.showToast(message, "error");
+    } finally {
+      setProfileBusy(false);
+    }
+  };
 
   const density = normalizeDensity(settings.panelDensity);
   const layout = normalizeTickerLayout(settings.tickerLayout);
@@ -146,11 +212,22 @@ export default function SettingsWidget() {
   }, [recordingField, updateSettings]);
 
   const toggleTickerWidget = (key: string, on: boolean) => {
-    const next = on
-      ? [...settings.tickerWidgets, key]
-      : settings.tickerWidgets.filter((value) => value !== key);
-    void updateSettings({ tickerWidgets: next });
+    void updateSettings({ tickerWidgets: withTickerWidget(settings.tickerWidgets, key, on) });
   };
+
+  const togglePanelWidget = (key: string, on: boolean) => {
+    const current = settings.panelWidgets ?? [];
+    const next = on
+      ? Array.from(new Set([...current, key]))
+      : current.filter((value) => value !== key);
+    void updateSettings({ panelWidgets: next });
+  };
+
+  const tickerKeys = Array.from(
+    new Set([...(TICKER_WIDGETS ?? []), ...NEW_TICKER_KEYS]),
+  ) as string[];
+  const panelKeys = ((PANEL_WIDGETS as readonly string[] | undefined) ?? PANEL_KEYS_FALLBACK) as string[];
+  const orderedTickerEnabled = settings.tickerWidgets ?? [];
 
   return (
     <Card
@@ -160,6 +237,23 @@ export default function SettingsWidget() {
     >
       <section className="overlay-quick__group">
         <h4 className="overlay-quick__group-title">{t("overlay.settings.layout")}</h4>
+
+        <div className="overlay-quick__row">
+          <span className="overlay-quick__label">Screen corner</span>
+          <OverlayFieldChips
+            options={[
+              { id: "top-left", label: "Top left" },
+              { id: "top-right", label: "Top right" },
+              { id: "bottom-left", label: "Bottom left" },
+              { id: "bottom-right", label: "Bottom right" },
+            ]}
+            value={settings.corner}
+            onChange={(next) => void updateSettings({ corner: next as OverlayCorner })}
+            className="overlay-quick__chips"
+            chipClassName="overlay-quick__chip"
+            activeClassName="is-active"
+          />
+        </div>
 
         <div className="overlay-quick__row">
           <span className="overlay-quick__label">
@@ -201,8 +295,8 @@ export default function SettingsWidget() {
           <span className="overlay-quick__sublabel">
             {t("overlay.settings.tickerWidgets")}
           </span>
-          {TICKER_WIDGETS.map((key) => {
-            const on = settings.tickerWidgets.includes(key);
+          {tickerKeys.map((key) => {
+            const on = tickerWidgetEnabled(settings.tickerWidgets ?? [], key);
             return (
               <button
                 key={key}
@@ -212,10 +306,70 @@ export default function SettingsWidget() {
                 }`}
                 aria-pressed={on}
                 onClick={() => toggleTickerWidget(key, !on)}
-                title={t(TICKER_LABELS[key] ?? key)}
+                title={tickerLabel(key, t)}
               >
                 {tickerIcon(key)}
-                <span>{t(TICKER_LABELS[key] ?? key)}</span>
+                <span>{tickerLabel(key, t)}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="overlay-quick__widgets" role="group" aria-label="Ticker order">
+          <span className="overlay-quick__sublabel">Ticker order</span>
+          {orderedTickerEnabled.length === 0 ? (
+            <span className="overlay-quick__note">No ticker widgets enabled</span>
+          ) : (
+            orderedTickerEnabled.map((key, index) => (
+              <span key={`${key}-${index}`} className="overlay-quick__order-row">
+                <span className="overlay-quick__order-label">{tickerLabel(key, t)}</span>
+                <button
+                  type="button"
+                  className="overlay-quick__order-btn"
+                  aria-label={`Move ${tickerLabel(key, t)} up`}
+                  disabled={index === 0}
+                  onClick={() =>
+                    void updateSettings({
+                      tickerWidgets: moveTickerWidget(settings.tickerWidgets, key, -1),
+                    })
+                  }
+                  data-testid={`overlay-ticker-order-${key}-up`}
+                >
+                  <ChevronUp size={12} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="overlay-quick__order-btn"
+                  aria-label={`Move ${tickerLabel(key, t)} down`}
+                  disabled={index === orderedTickerEnabled.length - 1}
+                  onClick={() =>
+                    void updateSettings({
+                      tickerWidgets: moveTickerWidget(settings.tickerWidgets, key, 1),
+                    })
+                  }
+                  data-testid={`overlay-ticker-order-${key}-down`}
+                >
+                  <ChevronDown size={12} aria-hidden />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+
+        <div className="overlay-quick__widgets" role="group" aria-label="Panel widgets">
+          <span className="overlay-quick__sublabel">Panel widgets</span>
+          {panelKeys.map((key) => {
+            const on = (settings.panelWidgets ?? []).includes(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`overlay-quick__chip overlay-quick__chip--icon${on ? " is-active" : ""}`}
+                aria-pressed={on}
+                onClick={() => togglePanelWidget(key, !on)}
+                title={PANEL_LITERAL_LABELS[key] ?? key}
+              >
+                <span>{PANEL_LITERAL_LABELS[key] ?? key}</span>
               </button>
             );
           })}
@@ -233,12 +387,61 @@ export default function SettingsWidget() {
           checked={Boolean(settings.tickerClickThrough)}
           onChange={(on) => void updateSettings({ tickerClickThrough: on })}
         />
+
+        <OverlayFieldToggle
+          className="overlay-quick__toggle"
+          labelClassName="overlay-quick__toggle-label"
+          label="Lock HUD position"
+          checked={Boolean(settings.hudLocked)}
+          onChange={(on) => void updateSettings({ hudLocked: on })}
+        />
+
+        <OverlayFieldToggle
+          className="overlay-quick__toggle"
+          labelClassName="overlay-quick__toggle-label"
+          label="Auto-dim when idle"
+          checked={(settings.tickerAutoDimSeconds ?? 0) > 0}
+          onChange={(on) => void updateSettings({ tickerAutoDimSeconds: on ? 5 : 0 })}
+        />
+
+        <button
+          type="button"
+          className="overlay-quick__record"
+          onClick={() => void saveProfileForGame()}
+          disabled={!session || profileBusy}
+          title={session ? "Save current HUD settings as this game's profile" : "No game session"}
+          data-testid="overlay-save-profile-for-game"
+        >
+          <Save size={12} aria-hidden />
+          <span>Save as profile for this game</span>
+        </button>
+        {profileMessage && (
+          <p className="overlay-quick__note" role="status" data-testid="overlay-profile-message">
+            {profileMessage}
+          </p>
+        )}
       </section>
 
       <section className="overlay-quick__group">
         <h4 className="overlay-quick__group-title">
           {t("overlay.settings.appearance")}
         </h4>
+
+        <OverlayFieldSlider
+          label="Master opacity"
+          value={settings.opacity}
+          min={0.2}
+          max={1}
+          step={0.05}
+          display={`${Math.round(settings.opacity * 100)}%`}
+          onChange={(value) => void updateSettings({ opacity: value })}
+          className="overlay-quick__slider"
+          infoClassName="overlay-quick__slider-head"
+          labelClassName="overlay-quick__label"
+          valueClassName="overlay-quick__value"
+          inputClassName="overlay-quick__range"
+          ariaLabel="Master opacity"
+        />
 
         <div className="overlay-quick__row">
           <span className="overlay-quick__label">
@@ -259,7 +462,7 @@ export default function SettingsWidget() {
         </div>
 
         <OverlayFieldSlider
-          label={t("overlay.settings.bgOpacity")}
+          label="Background opacity"
           value={settings.backgroundOpacity ?? 0.72}
           min={0.2}
           max={1}
@@ -367,6 +570,36 @@ export default function SettingsWidget() {
             </button>
           </div>
         ))}
+
+        <div className="overlay-quick__row">
+          <span className="overlay-quick__label">Panel focus on open</span>
+          <OverlayFieldChips
+            options={[
+              { id: "always", label: "Always" },
+              { id: "never", label: "Never" },
+            ]}
+            value={settings.panelFocusMode ?? "always"}
+            onChange={(next) => void updateSettings({ panelFocusMode: next })}
+            className="overlay-quick__chips"
+            chipClassName="overlay-quick__chip"
+            activeClassName="is-active"
+          />
+        </div>
+
+        <div className="overlay-quick__row">
+          <span className="overlay-quick__label">Toggle hotkey gate</span>
+          <OverlayFieldChips
+            options={[
+              { id: "always", label: "Always" },
+              { id: "foreground-game", label: "Game in foreground" },
+            ]}
+            value={settings.hotkeyGate ?? "always"}
+            onChange={(next) => void updateSettings({ hotkeyGate: next })}
+            className="overlay-quick__chips"
+            chipClassName="overlay-quick__chip"
+            activeClassName="is-active"
+          />
+        </div>
       </section>
 
       <section className="overlay-quick__group">
@@ -462,6 +695,32 @@ export default function SettingsWidget() {
           checked={Boolean(settings.showGraphs)}
           onChange={(on) => void updateSettings({ showGraphs: on })}
         />
+        <OverlayFieldToggle
+          className="overlay-quick__toggle"
+          labelClassName="overlay-quick__toggle-label"
+          label="Guides"
+          checked={settings.guidesEnabled ?? true}
+          onChange={(on) => void updateSettings({ guidesEnabled: on })}
+        />
+        <OverlayFieldSlider
+          label="Poll interval"
+          value={settings.pollIntervalMs}
+          min={250}
+          max={5000}
+          step={250}
+          display={`${settings.pollIntervalMs} ms`}
+          onChange={(value) => void updateSettings({ pollIntervalMs: value })}
+          className="overlay-quick__slider"
+          infoClassName="overlay-quick__slider-head"
+          labelClassName="overlay-quick__label"
+          valueClassName="overlay-quick__value"
+          inputClassName="overlay-quick__range"
+          ariaLabel="Poll interval"
+        />
+        <p className="overlay-quick__note">
+          Lower = fresher stats but more CPU. The Performance deep-dive always
+          samples at 100 ms while it is open, regardless of this setting.
+        </p>
       </section>
     </Card>
   );

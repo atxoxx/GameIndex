@@ -250,7 +250,10 @@ export function getCachedGpu(): { percent: number | null; reading: GpuReading | 
 
 let adapterNames: string[] | null = null;
 let adapterAttemptAt = 0;
+let adapterDetectedAt = 0;
 let adapterDetecting = false;
+/** Adapter cache expires after this long (driver-change recovery re-probe). */
+const ADAPTER_CACHE_TTL_MS = 60_000;
 
 const ADAPTER_SCRIPT =
   "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " +
@@ -292,23 +295,38 @@ async function detectAdapters(): Promise<string[]> {
 export async function sampleGpuAdaptersNow(): Promise<string[]> {
   if (!IS_WINDOWS) return [];
   const names = await detectAdapters();
-  if (names.length > 0) adapterNames = names;
+  if (names.length > 0) {
+    adapterNames = names;
+    adapterDetectedAt = Date.now();
+  }
   return getGpuAdapterNames();
 }
 
-/** Kick adapter detection once; names are cached for the process lifetime. */
+/** Kick adapter detection when uncached/stale; names expire after 60 s so a driver change re-probes. */
 export function pumpGpuAdapters(now = Date.now()): void {
-  if (!IS_WINDOWS || adapterNames || adapterDetecting) return;
-  if (now - adapterAttemptAt < ADAPTER_RETRY_MS) return;
+  if (!IS_WINDOWS || adapterDetecting) return;
+  if (adapterNames && now - adapterDetectedAt < ADAPTER_CACHE_TTL_MS) return;
+  // Fresh names: only throttle retries of a failed/empty detection.
+  if (!adapterNames && now - adapterAttemptAt < ADAPTER_RETRY_MS) return;
+  if (adapterNames && now - adapterAttemptAt < REFRESH_INTERVAL_MS) return;
   adapterAttemptAt = now;
   adapterDetecting = true;
-  void detectAdapters().finally(() => {
-    adapterDetecting = false;
-  });
+  void detectAdapters()
+    .then((names) => {
+      if (names.length > 0) {
+        adapterNames = names;
+        adapterDetectedAt = Date.now();
+      }
+    })
+    .finally(() => {
+      adapterDetecting = false;
+    });
 }
 
 export function getGpuAdapterNames(): string[] {
-  return adapterNames ? [...adapterNames] : [];
+  if (!adapterNames) return [];
+  if (Date.now() - adapterDetectedAt > ADAPTER_CACHE_TTL_MS) return [];
+  return [...adapterNames];
 }
 
 export function gpuDiagnostics(): {

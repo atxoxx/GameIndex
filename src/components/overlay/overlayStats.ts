@@ -70,6 +70,76 @@ export function peakOf(values: number[]): number | null {
   return clean.reduce((max, v) => (v > max ? v : max), clean[0]);
 }
 
+/** Loose shape for hint helpers: accepts canonical metrics plus backend aliases. */
+export interface MetricsHintInput {
+  fps?: number;
+  cpuTemp?: number;
+  gpuTemp?: number;
+  health?: {
+    fpsSource?: string | null;
+    tempSource?: string | null;
+    fpsAgeSec?: number | null;
+    tempAgeSec?: number | null;
+  } | null;
+}
+
+function hasFps(metrics: MetricsHintInput | null | undefined): boolean {
+  return typeof metrics?.fps === "number" && Number.isFinite(metrics.fps) && metrics.fps > 0;
+}
+
+function hasTemps(metrics: MetricsHintInput | null | undefined): boolean {
+  const ok = (v: number | undefined) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  return ok(metrics?.cpuTemp) || ok(metrics?.gpuTemp);
+}
+
+/**
+ * Plain-language hint when no FPS source is reporting. Uses the backend
+ * `health.fpsSource`/age when present; falls back to "no FPS in the latest
+ * sample". Returns null when a source is alive and fresh.
+ */
+export function fpsSourceHint(metrics: MetricsHintInput | null | undefined): string | null {
+  const health = metrics?.health;
+  const source = health?.fpsSource;
+  const age = typeof health?.fpsAgeSec === "number" ? health.fpsAgeSec : null;
+  if (source && source !== "none" && (age === null || age <= 10)) return null;
+  if (!hasFps(metrics) || source === "none" || (age !== null && age > 10)) {
+    const stale = age !== null && age > 10 ? ` (no data for ${Math.round(age)}s)` : "";
+    return `No FPS source — start RTSS/Afterburner${stale}`;
+  }
+  return null;
+}
+
+/** Plain-language hint when no temperature sensor is reporting. */
+export function tempSourceHint(metrics: MetricsHintInput | null | undefined): string | null {
+  const health = metrics?.health;
+  const source = health?.tempSource;
+  const age = typeof health?.tempAgeSec === "number" ? health.tempAgeSec : null;
+  if (source && source !== "none" && (age === null || age <= 10)) return null;
+  if (!hasTemps(metrics) || source === "none" || (age !== null && age > 10)) {
+    return "Start LibreHardwareMonitor/Afterburner for temperatures";
+  }
+  return null;
+}
+
+/**
+ * Honest stats-window caption, e.g. "last 60s · 58 samples". Prefers the
+ * received-at span of the stats ring; falls back to count × nominal poll.
+ */
+export function statsWindowLabel(
+  samples: ReadonlyArray<{ receivedAt?: number }>,
+  pollIntervalMs = 1000,
+): string {
+  const count = samples.length;
+  if (count === 0) return "last 0s · 0 samples";
+  const first = samples[0]?.receivedAt;
+  const last = samples[count - 1]?.receivedAt;
+  const spanSec =
+    typeof first === "number" && typeof last === "number" && last >= first
+      ? Math.max(1, Math.round((last - first) / 1000))
+      : Math.max(1, Math.round((count * Math.max(1, pollIntervalMs)) / 1000));
+  return `last ${spanSec}s · ${count} samples`;
+}
+
 /** Format a megabyte count as "x.x / y.y GB" (or "x MB" without a total). */
 export function formatVram(usedMb?: number, totalMb?: number): string | null {
   if (typeof usedMb !== "number" || !Number.isFinite(usedMb)) return null;

@@ -137,9 +137,11 @@ export const PANEL_SECTIONS: OverlayPanelSection[] = [
 /** Sections whose widgets survived the user's panel-widget toggles. */
 export function availablePanelSections(
   enabled: Iterable<string>,
+  guidesEnabled = true,
 ): OverlayPanelSection[] {
   const on = new Set(enabled);
   return PANEL_SECTIONS.map((section) => {
+    if (section.id === "guides" && !guidesEnabled) return null;
     if (section.alwaysOn) return section;
     const subtabs = section.subtabs?.filter((tab) => on.has(tab.widgetKey));
     const visible = section.widgetKeys.some((key) => on.has(key));

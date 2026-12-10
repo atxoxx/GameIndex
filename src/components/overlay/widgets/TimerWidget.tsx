@@ -43,17 +43,31 @@ function formatTime(totalMs: number, includeHours = false): string {
 }
 
 export default function TimerWidget() {
-  const { session } = useOverlay();
+  const overlay = useOverlay() as ReturnType<typeof useOverlay> & {
+    timerState?: import("../../../context/OverlayContext").OverlayTimerState;
+    setTimerState?: (patch: Partial<import("../../../context/OverlayContext").OverlayTimerState>) => void;
+  };
+  const { session } = overlay;
   const { t } = useLanguage();
 
-  // Mode switcher: "stopwatch" vs "target"
-  const [activeTab, setActiveTab] = useState<"stopwatch" | "target">("stopwatch");
-
-  // Stopwatch state
-  const [running, setRunning] = useState(false);
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [laps, setLaps] = useState<number[]>([]);
-  const [targetMins, setTargetMins] = useState(60);
+  // Stopwatch/laps/target state lives in OverlayContext so it survives this
+  // widget unmounting (panel section switch); local state is only a fallback
+  // for isolated renders without the provider fields.
+  const [localTimer, setLocalTimer] = useState({
+    activeTab: "stopwatch" as "stopwatch" | "target",
+    running: false,
+    elapsedMs: 0,
+    runningSince: null as number | null,
+    laps: [] as number[],
+    targetMins: 60,
+  });
+  const timer = overlay.timerState ?? localTimer;
+  const updateTimer = (patch: Partial<typeof localTimer>) => {
+    if (overlay.setTimerState) overlay.setTimerState(patch);
+    else setLocalTimer((prev) => ({ ...prev, ...patch }));
+  };
+  const { activeTab, running, elapsedMs, laps, targetMins } = timer;
+  const setActiveTab = (next: "stopwatch" | "target") => updateTimer({ activeTab: next });
   const [clockStr, setClockStr] = useState("");
 
   const startRef = useRef(0);
@@ -71,14 +85,15 @@ export default function TimerWidget() {
     );
   }, 1000);
 
-  // Stopwatch tick
+  // Stopwatch tick. The anchor (runningSince) lives in the lifted state, so
+  // unmounting mid-run keeps counting across the gap instead of freezing.
   useEffect(() => {
     if (!running) {
       if (animRef.current) cancelAnimationFrame(animRef.current);
       return;
     }
 
-    const start = performance.now() - elapsedMs;
+    const start = timer.runningSince ?? performance.now() - elapsedMs;
     startRef.current = start;
 
     // The readout only shows tenths of a second — re-rendering once per
@@ -89,7 +104,7 @@ export default function TimerWidget() {
       const tenth = Math.floor(now / 100);
       if (tenth !== lastTenth) {
         lastTenth = tenth;
-        setElapsedMs(now);
+        updateTimer({ elapsedMs: now });
       }
       animRef.current = requestAnimationFrame(tick);
     };
@@ -98,18 +113,23 @@ export default function TimerWidget() {
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
 
-  const toggleRunning = () => setRunning((r) => !r);
+  const toggleRunning = () => {
+    if (running) {
+      updateTimer({ running: false, runningSince: null });
+    } else {
+      updateTimer({ running: true, runningSince: performance.now() - elapsedMs });
+    }
+  };
 
   const reset = () => {
-    setRunning(false);
-    setElapsedMs(0);
-    setLaps([]);
+    updateTimer({ running: false, elapsedMs: 0, laps: [], runningSince: null });
   };
 
   const addLap = () => {
-    setLaps((prev) => [elapsedMs, ...prev]);
+    updateTimer({ laps: [elapsedMs, ...laps] });
   };
 
   // Session duration from session.startedAt
@@ -251,7 +271,7 @@ export default function TimerWidget() {
                   className={`overlay-target-chip${
                     targetMins === p.mins ? " active" : ""
                   }`}
-                  onClick={() => setTargetMins(p.mins)}
+                  onClick={() => updateTimer({ targetMins: p.mins })}
                   aria-pressed={targetMins === p.mins}
                 >
                   {p.label ?? t(p.labelKey!)}

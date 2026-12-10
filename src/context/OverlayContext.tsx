@@ -26,6 +26,7 @@ import { useOverlayWindowControls } from "../hooks/useOverlayWindowControls";
 import { playOneShot } from "../utils/oneShotAudio";
 import {
   OVERLAY_HISTORY_LIMIT,
+  capStatsHistory,
   pendingFlush,
   saveableSnapshot,
 } from "../components/overlay/overlayHistory";
@@ -84,6 +85,14 @@ export interface OverlaySettings {
   showGraphs: boolean;
   /** Adopt a library game running outside GameIndex as the HUD's session. */
   detectCurrentGame?: boolean;
+  /** Whether expanding the panel focuses the HUD window: "always" | "never" (backend enum). */
+  panelFocusMode?: string;
+  /** Gate hotkey dispatch: "always" | "foreground-game" (backend enum). */
+  hotkeyGate?: string;
+  /** Lock HUD position: drag regions stop moving the window. Frontend-persisted (localStorage mirror). */
+  hudLocked?: boolean;
+  /** Show the Guides panel section. Frontend-persisted (localStorage mirror). */
+  guidesEnabled?: boolean;
   /** Saved window X, or null while the overlay stays corner-anchored. */
   posX?: number | null;
   /** Saved window Y, or null while the overlay stays corner-anchored. */
@@ -151,6 +160,17 @@ export interface OverlaySettings {
   replayBufferActive?: boolean;
 }
 
+/** Source-health block the backend may attach to each telemetry sample. */
+export interface OverlayMetricsHealth {
+  fpsSource?: string | null;
+  tempSource?: string | null;
+  gpuSource?: string | null;
+  fpsAgeSec?: number | null;
+  tempAgeSec?: number | null;
+  gpuAgeSec?: number | null;
+  helpersRunning?: unknown;
+}
+
 /** One live telemetry sample emitted on `overlay:metrics`. */
 export interface OverlayMetrics {
   cpu: number;
@@ -173,7 +193,19 @@ export interface OverlayMetrics {
   cpuPower?: number;
   /** GPU clocks in MHz. */
   gpuCoreClock?: number;
-  gpuMemClock?: number;
+  /** Backend aliases (newer payloads): watts / frametime / 1% & 0.1% lows / process RAM. */
+  gpuPowerW?: number;
+  cpuPowerW?: number;
+  frametimeMs?: number;
+  fps1Low?: number;
+  fps01Low?: number;
+  processRamMb?: number;
+  /** Local receipt stamp (ms) added by this context for window math; backends never send it. */
+  receivedAt?: number;
+  /** Which helpers produced this sample, and how stale each feed is. */
+  health?: OverlayMetricsHealth;
+  /** Extra backend fields are tolerated via the index signature below. */
+  [key: string]: unknown;
 }
 
 /** Current running session, mirrored from `overlay:session`. */
@@ -243,7 +275,33 @@ export interface AudioDeviceList {
 
 export const EMPTY_AUDIO_DEVICES: AudioDeviceList = { output: [], input: [] };
 
-/** Ticker widget keys, in fixed display order. */
+/** Timer-widget state lifted into the provider so it survives widget unmounts. */
+export interface OverlayTimerState {
+  activeTab: "stopwatch" | "target";
+  running: boolean;
+  elapsedMs: number;
+  /** Performance.now() anchor while running (so elapsed survives unmount gaps). */
+  runningSince: number | null;
+  laps: number[];
+  targetMins: number;
+}
+
+export const DEFAULT_OVERLAY_TIMER: OverlayTimerState = {
+  activeTab: "stopwatch",
+  running: false,
+  elapsedMs: 0,
+  runningSince: null,
+  laps: [],
+  targetMins: 60,
+};
+
+/**
+ * Ticker widget keys. `settings.tickerWidgets` order is the display order;
+ * this list is only the canonical catalogue (and the append order for newly
+ * enabled widgets). The old combined `session` toggle is split into
+ * `gameName` (identity pill) and `sessionClock` (elapsed clock); `session`
+ * is still honoured by the ticker/layout helpers for persisted lists.
+ */
 export const TICKER_WIDGETS = [
   "fps",
   "cpu",
@@ -252,15 +310,35 @@ export const TICKER_WIDGETS = [
   "gpuTemp",
   "ram",
   "sparkline",
-  "session",
+  "gameName",
+  "sessionClock",
+  "wallClock",
+  "frametime",
+  "vram",
+  "downloadSpeed",
   "mic",
   "record",
   "replay",
   "screenshot",
 ] as const;
 
-/** Ticker elements enabled out of the box. */
-export const DEFAULT_TICKER_WIDGETS: string[] = [...TICKER_WIDGETS];
+/** Ticker elements enabled out of the box (download speed on; frametime/VRAM/wall-clock off). */
+export const DEFAULT_TICKER_WIDGETS: string[] = [
+  "fps",
+  "cpu",
+  "gpu",
+  "cpuTemp",
+  "gpuTemp",
+  "ram",
+  "sparkline",
+  "gameName",
+  "sessionClock",
+  "downloadSpeed",
+  "mic",
+  "record",
+  "replay",
+  "screenshot",
+];
 
 /** Poll interval (ms) the performance deep-dive boosts the sampler to. */
 export const DEEP_DIVE_INTERVAL_MS = 100;
@@ -314,6 +392,41 @@ function readSelectedGpu(): { id: string; name: string } | null {
   }
 }
 
+/** Frontend-only prefs the backend may not persist yet; mirrored to localStorage. */
+const FRONTEND_PREFS_KEY = "gamelib.overlay.frontendPrefs.v1";
+
+function readFrontendPrefs(): Partial<OverlaySettings> {
+  try {
+    const raw = localStorage.getItem(FRONTEND_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<OverlaySettings>;
+    const out: Partial<OverlaySettings> = {};
+    if (typeof parsed.hudLocked === "boolean") out.hudLocked = parsed.hudLocked;
+    if (typeof parsed.guidesEnabled === "boolean") out.guidesEnabled = parsed.guidesEnabled;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeFrontendPrefs(patch: Partial<OverlaySettings>): void {
+  try {
+    const next = { ...readFrontendPrefs(), ...patch };
+    localStorage.setItem(FRONTEND_PREFS_KEY, JSON.stringify(next));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Normalize backend alias field names onto the canonical metrics shape. */
+function normalizeMetricsSample(raw: OverlayMetrics): OverlayMetrics {
+  const m = { ...raw, receivedAt: Date.now() };
+  if (typeof m.frametime !== "number" && typeof m.frametimeMs === "number") m.frametime = m.frametimeMs;
+  if (typeof m.gpuPower !== "number" && typeof m.gpuPowerW === "number") m.gpuPower = m.gpuPowerW;
+  if (typeof m.cpuPower !== "number" && typeof m.cpuPowerW === "number") m.cpuPower = m.cpuPowerW;
+  return m;
+}
+
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   enabled: false,
   hotkey: "Shift+F1",
@@ -347,6 +460,10 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   showTemps: true,
   showGraphs: true,
   detectCurrentGame: true,
+  panelFocusMode: "always",
+  hotkeyGate: "always",
+  hudLocked: false,
+  guidesEnabled: true,
   posX: null,
   posY: null,
   tickerWidth: 480,
@@ -416,6 +533,30 @@ export function normalizeOverlaySettings(
   if (legacyHide) merged.tickerAutoDimSeconds = 5;
   merged.tickerAutoHideSeconds = 0;
   merged.panelWidth = merged.tickerWidth;
+  const poll = Number(merged.pollIntervalMs);
+  merged.pollIntervalMs = Number.isFinite(poll)
+    ? Math.min(5000, Math.max(250, poll))
+    : DEFAULT_OVERLAY_SETTINGS.pollIntervalMs;
+  // Split the legacy combined `session` ticker toggle into the game-name pill
+  // and the session clock, preserving its position in the order array.
+  if (Array.isArray(merged.tickerWidgets)) {
+    const list = merged.tickerWidgets;
+    const split = list.includes("gameName") || list.includes("sessionClock");
+    const next: string[] = [];
+    for (const key of list) {
+      if (key === "session" && !split) {
+        if (!next.includes("gameName")) next.push("gameName");
+        if (!next.includes("sessionClock")) next.push("sessionClock");
+      } else if (key !== "session" && !next.includes(key)) {
+        next.push(key);
+      }
+    }
+    merged.tickerWidgets = next;
+  }
+  if (typeof merged.hudLocked !== "boolean") merged.hudLocked = false;
+  if (typeof merged.guidesEnabled !== "boolean") merged.guidesEnabled = true;
+  if (merged.panelFocusMode !== "never") merged.panelFocusMode = "always";
+  if (!merged.hotkeyGate) merged.hotkeyGate = "always";
   return merged;
 }
 
@@ -431,6 +572,15 @@ export interface OverlayContextValue {
   metrics: OverlayMetrics | null;
   /** Rolling window of recent telemetry samples (oldest first, capped). */
   history: OverlayMetrics[];
+  /** Longer, time-based stats window (≤5 min, ~1 Hz) independent of the graph ring and of deep-dive rate. */
+  statsHistory: OverlayMetrics[];
+  /** Timer stopwatch/laps/target state (survives TimerWidget unmount). */
+  timerState: OverlayTimerState;
+  setTimerState: (patch: Partial<OverlayTimerState>) => void;
+  /** True while the native stacking guard reports the HUD covered this session. Not consumed by the panel toast. */
+  hudCovered: boolean;
+  /** Effective reduce-effects flag: manual setting OR OS prefers-reduced-motion. */
+  reduceEffectsEffective: boolean;
   /** Current session, or null when no game is running. */
   session: OverlaySession | null;
   /** True once the initial settings load has settled. */
@@ -575,6 +725,22 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   );
   const [metrics, setMetrics] = useState<OverlayMetrics | null>(null);
   const [history, setHistory] = useState<OverlayMetrics[]>([]);
+  const [statsHistory, setStatsHistory] = useState<OverlayMetrics[]>([]);
+  const statsLastRef = useRef(0);
+  const [timerState, setTimerStateRaw] = useState<OverlayTimerState>(DEFAULT_OVERLAY_TIMER);
+  const setTimerState = useCallback((patch: Partial<OverlayTimerState>) => {
+    setTimerStateRaw((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const [hudCovered, setHudCovered] = useState(false);
+  const [motionReduced, setMotionReduced] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false;
+    } catch {
+      return false;
+    }
+  });
   const [session, setSession] = useState<OverlaySession | null>(null);
   // A library game detected as running outside GameIndex (see
   // `overlay_detect_game`). Used only when the watcher has no tracked
@@ -728,6 +894,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     const native =
       glass &&
       !settings.reduceEffects &&
+      !motionReduced &&
       !settings.highContrast &&
       (settings.nativeBlur ?? true) &&
       nativeBlurSupported;
@@ -763,6 +930,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     settings.backgroundOpacity,
     settings.nativeBlur,
     settings.reduceEffects,
+    motionReduced,
     settings.highContrast,
     nativeBlurSupported,
   ]);
@@ -786,6 +954,32 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       settings.panelDensity === "compact" ? "compact" : "comfortable";
   }, [settings.panelDensity]);
 
+  // Accessibility: OS reduced-motion auto-enables the reduced-effects path,
+  // merged (OR) with the manual toggle rather than overwriting it.
+  const reduceEffectsEffective = Boolean(settings.reduceEffects) || motionReduced;
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = (event: MediaQueryListEvent) => setMotionReduced(event.matches);
+    setMotionReduced(query.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.dataset.overlayEffects = reduceEffectsEffective ? "reduced" : "full";
+    root.dataset.overlayLocked = settings.hudLocked ? "true" : "false";
+  }, [reduceEffectsEffective, settings.hudLocked]);
+
+  // Text scale also drives px-sized gauge rings via this var (see overlay.css).
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const scale = Math.min(1.4, Math.max(0.9, settings.textScale ?? 1));
+    document.documentElement.style.setProperty("--overlay-text-scale", String(scale));
+  }, [settings.textScale]);
+
   // Probe whether the platform offers a native window backdrop.
   useEffect(() => {
     let disposed = false;
@@ -807,7 +1001,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     let disposed = false;
     invoke<OverlaySettings>("overlay_get_settings")
       .then((value) => {
-        if (!disposed && value) setSettings(normalizeOverlaySettings(value));
+        if (!disposed && value) {
+          setSettings({ ...normalizeOverlaySettings(value), ...readFrontendPrefs() });
+        }
       })
       .catch(() => {
         /* keep defaults */
@@ -832,6 +1028,12 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
+      if (typeof patch.hudLocked === "boolean" || typeof patch.guidesEnabled === "boolean") {
+        writeFrontendPrefs({
+          ...(typeof patch.hudLocked === "boolean" ? { hudLocked: patch.hudLocked } : {}),
+          ...(typeof patch.guidesEnabled === "boolean" ? { guidesEnabled: patch.guidesEnabled } : {}),
+        });
+      }
       void invoke("overlay_save_settings", { settings: next }).catch(() => {
         /* no-op */
       });
@@ -1066,6 +1268,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     stackingWarningSeenRef.current = false;
     setStackingWarning(false);
+    setHudCovered(false);
   }, [effectiveSession?.gameId]);
 
   // Refresh recent screenshots on session change
@@ -1157,13 +1360,24 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       },
     );
     const metricsUnlisten = listen<OverlayMetrics>("overlay:metrics", (event) => {
-      setMetrics(event.payload);
+      const sample = normalizeMetricsSample(event.payload);
+      setMetrics(sample);
+      // Perf: while the HUD document is hidden, keep only the latest sample —
+      // appending to both rings at deep-dive rates is pure churn nobody sees.
+      if (typeof document !== "undefined" && document.hidden) return;
       setHistory((prev) => {
-        const next = [...prev, event.payload];
+        const next = [...prev, sample];
         return next.length > OVERLAY_HISTORY_LIMIT
           ? next.slice(next.length - OVERLAY_HISTORY_LIMIT)
           : next;
       });
+      // Stats ring: time-based (5 min window), sampled at ~1 Hz regardless of
+      // the deep-dive rate, so avg/lows never shrink just because graphs did.
+      const now = sample.receivedAt ?? Date.now();
+      if (now - statsLastRef.current >= 1000 || statsLastRef.current === 0) {
+        statsLastRef.current = now;
+        setStatsHistory((prev) => capStatsHistory([...prev, sample], now));
+      }
     });
     // The main window (or the in-overlay controls) persist settings through
     // the backend, which broadcasts them here so an open HUD updates live.
@@ -1175,17 +1389,36 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         if (!event.payload) return;
         setSettings((prev) => {
           const next = normalizeOverlaySettings(event.payload);
+          // Backends that don't know the frontend-only prefs yet must not wipe
+          // them on every broadcast echo.
+          const payload = event.payload as Partial<OverlaySettings>;
+          if (!Object.prototype.hasOwnProperty.call(payload, "hudLocked")) {
+            next.hudLocked = prev.hudLocked ?? readFrontendPrefs().hudLocked ?? false;
+          }
+          if (!Object.prototype.hasOwnProperty.call(payload, "guidesEnabled")) {
+            next.guidesEnabled = prev.guidesEnabled ?? readFrontendPrefs().guidesEnabled ?? true;
+          }
           return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
         });
       },
     );
-    const screenshotUnlisten = listen<ScreenshotCaptureInfo>(
+    const screenshotUnlisten = listen<ScreenshotCaptureInfo & { error?: string }>(
       "overlay:screenshot-captured",
       (event) => {
-        if (event.payload) {
-          setLastCapturedScreenshot(event.payload);
+        const payload = event.payload;
+        if (!payload) return;
+        // Backend failures (in-progress, black/protected frame, hotkey
+        // dispatch) arrive on this channel as { error } with no filePath:
+        // route them through the recording-error toast instead of the
+        // recents list / success toast.
+        if (typeof payload.error === "string" && payload.error) {
+          setRecordingState((prev) => ({ ...prev, error: payload.error }));
+          return;
+        }
+        if (payload.filePath) {
+          setLastCapturedScreenshot(payload);
           setRecentScreenshots((prev) =>
-            prependCapped(prev, event.payload.filePath, RECENT_CAPTURE_LIMIT)
+            prependCapped(prev, payload.filePath, RECENT_CAPTURE_LIMIT)
           );
         }
       },
@@ -1218,6 +1451,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         if (stackingWarningSeenRef.current) return;
         stackingWarningSeenRef.current = true;
         setStackingWarning(true);
+        setHudCovered(true);
       },
     );
     return () => {
@@ -1256,6 +1490,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     historyOwnerRef.current = gameId;
     historyRef.current = [];
     setHistory([]);
+    setStatsHistory([]);
+    statsLastRef.current = 0;
+    setHudCovered(false);
     historySaveRef.current = 0;
     let disposed = false;
     invoke<string | null>("overlay_load_history")
@@ -1271,6 +1508,16 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             const seeded = parsed.samples.slice(-OVERLAY_HISTORY_LIMIT);
             historyRef.current = seeded;
             setHistory(seeded);
+            // Seed the stats ring from the same snapshot, spaced backwards at
+            // the nominal poll interval so its time window is honest.
+            const now = Date.now();
+            const poll = Math.max(250, settingsRef.current.pollIntervalMs || 1000);
+            const seededStats = seeded.map((sample, index) => ({
+              ...sample,
+              receivedAt: now - (seeded.length - 1 - index) * poll,
+            }));
+            setStatsHistory(capStatsHistory(seededStats, now));
+            statsLastRef.current = now;
           }
         } catch {
           /* ignore malformed snapshots */
@@ -1331,6 +1578,11 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       settings,
       metrics,
       history,
+      statsHistory,
+      timerState,
+      setTimerState,
+      hudCovered,
+      reduceEffectsEffective,
       session: effectiveSession,
       providerReady,
       nativeBlurSupported,
@@ -1374,6 +1626,11 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       settings,
       metrics,
       history,
+      statsHistory,
+      timerState,
+      setTimerState,
+      hudCovered,
+      reduceEffectsEffective,
       effectiveSession,
       providerReady,
       nativeBlurSupported,

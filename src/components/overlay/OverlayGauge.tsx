@@ -52,6 +52,8 @@ export default function OverlayGauge({
   const dash = circumference * ratio;
 
   const text = display ?? (hasValue ? `${Math.round(value)}${unit}` : "—");
+  const intentWord =
+    intent === "good" ? " good" : intent === "fair" ? " fair" : intent === "low" ? " low" : "";
 
   const ring = (
     <div
@@ -59,13 +61,16 @@ export default function OverlayGauge({
         hasValue ? "" : " overlay-gauge--empty"
       }`}
       data-testid={testId}
-      style={{ width: size, height: size }}
+      style={{
+        width: `calc(${size}px * var(--overlay-text-scale, 1))`,
+        height: `calc(${size}px * var(--overlay-text-scale, 1))`,
+      }}
     >
       <svg
         className="overlay-gauge__svg"
         viewBox={`0 0 ${size} ${size}`}
         role="img"
-        aria-label={`${label} ${text}`}
+        aria-label={`${label} ${text}${intentWord}`}
       >
         <circle
           className="overlay-gauge__track"

@@ -3,19 +3,71 @@ import { useAchievements } from "../../context/AchievementContext";
 import { useDownloads } from "../../context/DownloadContext";
 import type { AchievementUnlockRecord } from "../../types/game";
 import type { TorrentDownload } from "../../types/download";
+import { useOptionalGames } from "../../context/GameContext";
 
 /** A notification-worthy event surfaced from an existing store. */
 export interface OverlayNotification {
   id: string;
   kind: "achievement" | "download";
   name: string;
+  /** Game the item belongs to, when resolvable. */
+  gameName?: string;
+  gameId?: string;
   /** Unix milliseconds; 0 when the source has no usable timestamp. */
   timestamp: number;
 }
 
 /** The last moment the user looked at the notification feed. */
 const STORAGE_KEY = "gamelib.overlay.notifications.lastSeen.v1";
+const READ_IDS_KEY = "gamelib.overlay.notifications.readIds.v1";
+const DISMISSED_IDS_KEY = "gamelib.overlay.notifications.dismissedIds.v1";
 const MAX_ITEMS = 12;
+
+function readStoredIds(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStoredIds(key: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify([...ids].slice(-200)));
+  } catch {
+    /* ignore */
+  }
+}
+
+const readIds = readStoredIds(READ_IDS_KEY);
+const dismissedIds = readStoredIds(DISMISSED_IDS_KEY);
+
+function notifyNotificationListeners(): void {
+  for (const listener of listeners) listener();
+}
+
+/** Mark a single notification read (item click). */
+export function markNotificationSeen(id: string): void {
+  if (!id || readIds.has(id)) return;
+  readIds.add(id);
+  writeStoredIds(READ_IDS_KEY, readIds);
+  notifyNotificationListeners();
+}
+
+/** Dismiss one notification permanently (per-item ×). */
+export function dismissNotification(id: string): void {
+  if (!id || dismissedIds.has(id)) return;
+  dismissedIds.add(id);
+  writeStoredIds(DISMISSED_IDS_KEY, dismissedIds);
+  notifyNotificationListeners();
+}
+
+export function isNotificationDismissed(id: string): boolean {
+  return dismissedIds.has(id);
+}
 
 function readLastSeen(): number {
   const now = Date.now();
@@ -41,7 +93,7 @@ function subscribe(listener: () => void) {
 }
 
 function getSnapshot() {
-  return lastSeen;
+  return `${lastSeen}:${readIds.size}:${dismissedIds.size}`;
 }
 
 /** Advance the read marker. Never moves backwards. */
@@ -59,8 +111,12 @@ export function markNotificationsSeen(at: number = Date.now()) {
 /** Test hook: forget the persisted marker. */
 export function resetNotificationsSeenForTest() {
   lastSeen = 0;
+  readIds.clear();
+  dismissedIds.clear();
   try {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(READ_IDS_KEY);
+    localStorage.removeItem(DISMISSED_IDS_KEY);
   } catch {
     /* ignore */
   }
@@ -71,6 +127,7 @@ export function resetNotificationsSeenForTest() {
 export function buildOverlayNotifications(
   recentUnlocks: AchievementUnlockRecord[],
   completedDownloads: TorrentDownload[],
+  gameNameById?: Readonly<Record<string, string>>,
 ): OverlayNotification[] {
   const items: OverlayNotification[] = [];
 
@@ -80,16 +137,21 @@ export function buildOverlayNotifications(
       id: `achievement:${record.gameId}:${record.achievement.apiName}`,
       kind: "achievement",
       name: record.achievement.displayName,
+      gameId: record.gameId,
+      gameName: gameNameById?.[record.gameId] ?? gameNameById?.[String(record.gameId)],
       timestamp: seconds > 0 ? seconds * 1000 : 0,
     });
   }
 
   for (const download of completedDownloads) {
     const seconds = download.completedAt ?? download.addedAt ?? 0;
+    const gid = download.gameId ?? undefined;
     items.push({
       id: `download:${download.id}`,
       kind: "download",
       name: download.name,
+      gameId: gid ?? undefined,
+      gameName: gid ? gameNameById?.[gid] ?? gameNameById?.[String(gid)] : undefined,
       timestamp: seconds > 0 ? seconds * 1000 : 0,
     });
   }
@@ -99,12 +161,18 @@ export function buildOverlayNotifications(
     .slice(0, MAX_ITEMS);
 }
 
-/** Feed entries newer than the read marker. */
+/** Feed entries newer than the read marker and not individually read. */
 export function unreadOverlayNotifications(
   items: OverlayNotification[],
   readAt: number,
+  individuallyReadIds?: ReadonlySet<string>,
 ): OverlayNotification[] {
-  return items.filter((item) => item.timestamp > 0 && item.timestamp > readAt);
+  return items.filter(
+    (item) =>
+      item.timestamp > 0 &&
+      item.timestamp > readAt &&
+      !(individuallyReadIds?.has(item.id) ?? false),
+  );
 }
 
 /**
@@ -115,16 +183,32 @@ export function unreadOverlayNotifications(
 export function useOverlayNotifications() {
   const { recentUnlocks } = useAchievements();
   const { completedDownloads } = useDownloads();
-  const readAt = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const gamesCtx = useOptionalGames();
+  // Snapshot string is only the re-render trigger; the sets themselves are
+  // module state read below.
+  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const readAt = lastSeen;
 
-  const items = useMemo(
-    () => buildOverlayNotifications(recentUnlocks, completedDownloads),
-    [recentUnlocks, completedDownloads],
-  );
+  const items = useMemo(() => {
+    const byId: Record<string, string> = {};
+    for (const game of gamesCtx?.games ?? []) {
+      byId[game.id] = game.name;
+      byId[String(game.id)] = game.name;
+    }
+    return buildOverlayNotifications(recentUnlocks, completedDownloads, byId).filter(
+      (item) => !dismissedIds.has(item.id),
+    );
+  }, [recentUnlocks, completedDownloads, gamesCtx?.games]);
   const unread = useMemo(
-    () => unreadOverlayNotifications(items, readAt),
-    [items, readAt],
+    () => unreadOverlayNotifications(items, readAt, readIds),
+    // readIds/dismissedIds mutate module-side; the snapshot subscription above
+    // re-renders, and items identity changes when dismissed filtering changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, readAt, dismissedIds.size, readIds.size],
   );
+
+  const markSeen = useCallback((id: string) => markNotificationSeen(id), []);
+  const dismiss = useCallback((id: string) => dismissNotification(id), []);
 
   const markAllSeen = useCallback(() => {
     const newest = items.reduce(
@@ -145,5 +229,5 @@ export function useOverlayNotifications() {
     for (const listener of listeners) listener();
   }, [items]);
 
-  return { items, unread, unreadCount: unread.length, markAllSeen };
+  return { items, unread, unreadCount: unread.length, markAllSeen, markSeen, dismissNotification: dismiss };
 }

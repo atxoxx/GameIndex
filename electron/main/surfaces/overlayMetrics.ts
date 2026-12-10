@@ -20,7 +20,27 @@ import {
 export interface OverlayMetricsSample {
   cpu: number;
   ram: number;
-  [key: string]: number | undefined;
+  fps?: number;
+  fpsMin?: number;
+  fpsMax?: number;
+  vramUsedMb?: number;
+  vramTotalMb?: number;
+  gpuPowerW?: number;
+  cpuPowerW?: number;
+  processRamMb?: number;
+  frametimeMs?: number;
+  fps1Low?: number;
+  fps01Low?: number;
+  health?: {
+    fpsSource: string | null;
+    tempSource: string | null;
+    gpuSource: string | null;
+    fpsAgeSec?: number;
+    tempAgeSec?: number;
+    gpuAgeSec?: number;
+    helpersRunning: boolean;
+  };
+  [key: string]: unknown;
 }
 
 export interface OverlaySampleTarget {
@@ -63,6 +83,49 @@ let lastCpu: CpuTimes | null = null;
 let samplingInFlight = false;
 let samplerGeneration = 0;
 
+/** Last ~600 FPS samples (with timestamps) for frametime lows. */
+const FPS_RING_MAX = 600;
+const fpsRing: Array<{ fps: number; at: number }> = [];
+let fpsRingKey = "";
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function ageSec(at: number | null | undefined, now: number): number | undefined {
+  if (at == null || !Number.isFinite(at) || at <= 0) return undefined;
+  return Math.round(Math.max(0, (now - at) / 1000) * 10) / 10;
+}
+
+/** 1% / 0.1% lows from frametimes; below 20 samples the lows are the min FPS. */
+function computeLows(): { fps1Low?: number; fps01Low?: number; minFps?: number; maxFps?: number } {
+  if (fpsRing.length === 0) return {};
+  let min = Number.POSITIVE_INFINITY;
+  let max = 0;
+  for (const entry of fpsRing) {
+    min = Math.min(min, entry.fps);
+    max = Math.max(max, entry.fps);
+  }
+  if (fpsRing.length < 20) {
+    const low = Math.round(min * 10) / 10;
+    return { fps1Low: low, fps01Low: low, minFps: min, maxFps: max };
+  }
+  // Worst (largest) frametimes first; a low is 1000 / mean(worst frametimes).
+  const frametimes = fpsRing.map((entry) => 1000 / entry.fps).sort((a, b) => b - a);
+  const lowFor = (fraction: number): number => {
+    const count = Math.max(1, Math.ceil(frametimes.length * fraction));
+    const slice = frametimes.slice(0, count);
+    const mean = slice.reduce((sum, value) => sum + value, 0) / slice.length;
+    return Math.round((1000 / mean) * 10) / 10;
+  };
+  return {
+    fps1Low: lowFor(0.01),
+    fps01Low: lowFor(0.001),
+    minFps: min,
+    maxFps: max,
+  };
+}
+
 /** One sample, measured against the previous one for CPU utilisation. */
 export function readSample(target?: OverlaySampleTarget): OverlayMetricsSample {
   const current = readCpuTimes();
@@ -88,15 +151,58 @@ export function readSample(target?: OverlaySampleTarget): OverlayMetricsSample {
       target?.pid ?? 0,
       target?.gameId ?? undefined,
     );
-    if (telemetry.gpuPercent !== null) sample.gpu = telemetry.gpuPercent;
-    if (telemetry.fps !== null) sample.fps = telemetry.fps;
-    if (telemetry.cpuTempC !== null && telemetry.cpuTempC > 0) {
+    if (telemetry.gpuPercent !== null && telemetry.gpuPercent !== undefined) {
+      sample.gpu = telemetry.gpuPercent;
+    }
+    if (telemetry.fps !== null && telemetry.fps !== undefined && telemetry.fps > 0) {
+      sample.fps = telemetry.fps;
+      fpsRing.push({ fps: telemetry.fps, at: Date.now() });
+      if (fpsRing.length > FPS_RING_MAX) fpsRing.splice(0, fpsRing.length - FPS_RING_MAX);
+      sample.frametimeMs = round2(1000 / telemetry.fps);
+    }
+    const lows = computeLows();
+    const fpsMin = telemetry.fpsMin ?? lows.minFps;
+    const fpsMax = telemetry.fpsMax ?? lows.maxFps;
+    if (fpsMin != null && Number.isFinite(fpsMin)) sample.fpsMin = fpsMin;
+    if (fpsMax != null && Number.isFinite(fpsMax)) sample.fpsMax = fpsMax;
+    if (lows.fps1Low != null) sample.fps1Low = lows.fps1Low;
+    if (lows.fps01Low != null) sample.fps01Low = lows.fps01Low;
+    if (telemetry.vramUsedMb != null && Number.isFinite(telemetry.vramUsedMb)) {
+      sample.vramUsedMb = Math.round(telemetry.vramUsedMb);
+    }
+    if (telemetry.vramTotalMb != null && Number.isFinite(telemetry.vramTotalMb)) {
+      sample.vramTotalMb = Math.round(telemetry.vramTotalMb);
+    }
+    if (telemetry.gpuPowerW != null && Number.isFinite(telemetry.gpuPowerW)) {
+      sample.gpuPowerW = round2(telemetry.gpuPowerW);
+    }
+    if (telemetry.cpuPowerW != null && Number.isFinite(telemetry.cpuPowerW)) {
+      sample.cpuPowerW = round2(telemetry.cpuPowerW);
+    }
+    // processRamMb: the launch-session working-set source is not wired into
+    // this sampler, so the field is omitted rather than fabricated.
+    const now = Date.now();
+    const health: NonNullable<OverlayMetricsSample["health"]> = {
+      fpsSource: telemetry.fpsSource && telemetry.fpsSource !== "none" ? telemetry.fpsSource : null,
+      tempSource:
+        telemetry.tempSource && telemetry.tempSource !== "none" ? telemetry.tempSource : null,
+      gpuSource: telemetry.gpuSource && telemetry.gpuSource !== "none" ? telemetry.gpuSource : null,
+      helpersRunning: telemetry.helpersRunning ?? false,
+    };
+    const fpsAge = ageSec(telemetry.fpsAt, now);
+    if (fpsAge !== undefined) health.fpsAgeSec = fpsAge;
+    const tempAge = ageSec(telemetry.tempAt, now);
+    if (tempAge !== undefined) health.tempAgeSec = tempAge;
+    const gpuAge = ageSec(telemetry.gpuAt, now);
+    if (gpuAge !== undefined) health.gpuAgeSec = gpuAge;
+    sample.health = health;
+    if (telemetry.cpuTempC !== null && telemetry.cpuTempC !== undefined && telemetry.cpuTempC > 0) {
       sample.cpuTemp = telemetry.cpuTempC;
     }
-    if (telemetry.gpuTempC !== null && telemetry.gpuTempC > 0) {
+    if (telemetry.gpuTempC !== null && telemetry.gpuTempC !== undefined && telemetry.gpuTempC > 0) {
       sample.gpuTemp = telemetry.gpuTempC;
     }
-    if (telemetry.gpuClockMhz !== null && telemetry.gpuClockMhz > 0) {
+    if (telemetry.gpuClockMhz !== null && telemetry.gpuClockMhz !== undefined && telemetry.gpuClockMhz > 0) {
       sample.gpuClock = telemetry.gpuClockMhz;
     }
   } catch (error) {
@@ -146,6 +252,13 @@ export function startLiveMetrics(
   target?: OverlaySampleTarget,
 ): void {
   stopLiveMetrics();
+  // A new sampled game resets the frametime ring; a same-game restart
+  // (screenshot restore, re-present) keeps the accumulated lows.
+  const ringKey = `${target?.gameId ?? ""}|${target?.exePath ?? ""}|${target?.pid ?? 0}`;
+  if (ringKey !== fpsRingKey) {
+    fpsRing.length = 0;
+    fpsRingKey = ringKey;
+  }
   // Seed the baseline so the first emitted sample covers one real interval.
   lastCpu = readCpuTimes();
   startTelemetry();
