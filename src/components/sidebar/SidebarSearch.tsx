@@ -38,6 +38,7 @@ function SidebarSearchBase({
         <line x1="21" y1="21" x2="16.65" y2="16.65" />
       </svg>
       <input
+        id="sidebar-search-input"
         ref={inputRef}
         type="text"
         placeholder={t("friends.searchGames")}

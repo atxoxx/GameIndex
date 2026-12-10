@@ -45,6 +45,17 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
   const [mediaFetchSlot, setMediaFetchSlot] = useState<ImageSlot | null>(null);
   const [fetchingImageKey, setFetchingImageKey] = useState<string | null>(null);
 
+  // Snapshot taken when the editor opens. Artwork picks persist immediately,
+  // so Cancel must restore these exact refs through the same save path.
+  const originalArtwork = {
+    icon: game.iconUrl || "",
+    cover: game.coverArtUrl || "",
+    hero: game.bannerUrl || "",
+    logo: game.logoUrl || "",
+    coverSource: game.coverSourceUrl,
+    logoSource: game.logoSourceUrl,
+  };
+
   function setImageSlot(key: ArtworkSlot, value: string) {
     const slot = key === "banner" ? "hero" : key;
     if (slot === "icon") setEditIcon(value);
@@ -176,6 +187,27 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
     setArtworkFilesVersion((value) => value + 1);
   }
 
+  /** Restore the on-open artwork refs via the same immediate-save path. */
+  function restoreOriginalArtwork() {
+    if (editIcon !== originalArtwork.icon) persistImageSlot("icon", originalArtwork.icon);
+    if (editCover !== originalArtwork.cover || editCoverSource !== originalArtwork.coverSource) {
+      persistImageSlot("cover", originalArtwork.cover, originalArtwork.coverSource);
+    }
+    if (editHero !== originalArtwork.hero) persistImageSlot("hero", originalArtwork.hero);
+    if (editLogo !== originalArtwork.logo || editLogoSource !== originalArtwork.logoSource) {
+      persistImageSlot("logo", originalArtwork.logo, originalArtwork.logoSource);
+    }
+    setArtworkFilesVersion((value) => value + 1);
+  }
+
+  const artworkChangedFromOpen =
+    editIcon !== originalArtwork.icon ||
+    editCover !== originalArtwork.cover ||
+    editHero !== originalArtwork.hero ||
+    editLogo !== originalArtwork.logo ||
+    editCoverSource !== originalArtwork.coverSource ||
+    editLogoSource !== originalArtwork.logoSource;
+
   async function handleApplyIgdbImage(imageUrl: string, slot: ArtworkSlot) {
     setFetchingImageKey(slot);
     try {
@@ -212,6 +244,8 @@ export function useArtworkEditor({ game, markBaseline }: UseArtworkEditorArgs) {
     handleRemoveImage,
     clearArtworkSlots,
     handleApplyIgdbImage,
+    restoreOriginalArtwork,
+    artworkChangedFromOpen,
     // Used by the metadata hook when a search result replaces the artwork.
     applyRemoteImage,
     bumpArtworkFilesVersion: () => setArtworkFilesVersion((value) => value + 1),

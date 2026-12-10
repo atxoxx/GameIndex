@@ -348,6 +348,12 @@ function HomeHeroBase({
       aria-label={t("library.overviewAria")}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
+      onFocusCapture={() => setIsPaused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setIsPaused(false);
+        }
+      }}
     >
       <div className="home-hero__mesh" aria-hidden />
       {collage.length > 0 && (

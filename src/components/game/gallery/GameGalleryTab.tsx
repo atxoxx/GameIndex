@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   Camera,
   RefreshCw,
@@ -206,7 +207,27 @@ export function GameGalleryTab({ game, gallery }: GameGalleryTabProps) {
               <button type="button" className="profile-link" onClick={gallery.clearFilters}>
                 {t("common.clear")}
               </button>
-            ) : undefined
+            ) : (
+              <div>
+                <p>{t("game.gallery.captureHint")}</p>
+                <button
+                  type="button"
+                  className="profile-link"
+                  onClick={async () => {
+                    try {
+                      await invoke("overlay_capture_screenshot", {
+                        gameTitle: game.name ?? null,
+                      });
+                    } catch {
+                      /* overlay capture unavailable — scanning still helps */
+                    }
+                    void gallery.detect();
+                  }}
+                >
+                  {t("overlay.session.takeScreenshot")}
+                </button>
+              </div>
+            )
           }
         />
       ) : (

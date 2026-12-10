@@ -14,7 +14,13 @@ export type LibrarySort =
   | "rating"
   | "shortest"
   | "longest"
-  | "recently_completed";
+  | "recently_completed"
+  | "release_year"
+  | "size"
+  | "developer"
+  | "platform"
+  | "completion"
+  | "never_played";
 
 /** Translation key for each sort option (resolve with `t()` at the call site). */
 export const SORT_LABEL_KEYS: Record<LibrarySort, string> = {
@@ -26,6 +32,14 @@ export const SORT_LABEL_KEYS: Record<LibrarySort, string> = {
   shortest: "library.sort.shortest",
   longest: "library.sort.longest",
   recently_completed: "library.sort.recentlyCompleted",
+  // No i18n entries yet (parallel i18n worker owns those files); callers that
+  // care about the label use English literals for these new sorts.
+  release_year: "library.sort.releaseYear",
+  size: "library.sort.size",
+  developer: "library.sort.developer",
+  platform: "library.sort.platform",
+  completion: "library.sort.completion",
+  never_played: "library.sort.neverPlayed",
 };
 
 /** Every source facet value, so persistence can validate the full set. */
@@ -59,6 +73,12 @@ export const SORT_OPTIONS: readonly LibrarySort[] = [
   "shortest",
   "longest",
   "recently_completed",
+  "release_year",
+  "size",
+  "developer",
+  "platform",
+  "completion",
+  "never_played",
 ];
 
 /**
@@ -102,6 +122,15 @@ export interface LibraryFilters {
   hiddenOnly: boolean;
   /** Sort order for the filtered list. */
   sort: LibrarySort;
+  /**
+   * Shared sort direction for Library + Sidebar (single source of truth in
+   * LibraryFilterContext). Optional so older stored/test filter literals
+   * without it still parse; consumers treat `undefined` as "asc" (the
+   * natural order `sortGames` produces — "desc" reverses it).
+   */
+  sortDirection?: "asc" | "desc";
+  /** When true, only favourite games are shown. Optional for old literals. */
+  favoriteOnly?: boolean;
 }
 
 /** Validate an arbitrary value as a `LibrarySort`, falling back when unknown. */
@@ -127,6 +156,8 @@ export const EMPTY_LIBRARY_FILTERS: LibraryFilters = {
   showHidden: false,
   hiddenOnly: false,
   sort: "alphabetical",
+  sortDirection: "asc",
+  favoriteOnly: false,
 };
 
 /**
@@ -436,6 +467,9 @@ export function gameMatchesFilters(game: Game, filters: LibraryFilters): boolean
   // Recompilation/decompilation ports only
   if (filters.recompOnly && !gameIsRecomp(game)) return false;
 
+  // Favourites only
+  if (filters.favoriteOnly && !game.favorite) return false;
+
   return true;
 }
 
@@ -454,7 +488,8 @@ export function hasActiveFilters(filters: LibraryFilters): boolean {
     filters.vrOnly ||
     filters.recompOnly ||
     filters.showHidden ||
-    filters.hiddenOnly
+    filters.hiddenOnly ||
+    !!filters.favoriteOnly
   );
 }
 
@@ -493,6 +528,8 @@ export function parseStoredFilters(raw: unknown): LibraryFilters {
     // normal library after a restart rather than trapping the user there.
     hiddenOnly: false,
     sort: parseLibrarySort(obj.sort),
+    sortDirection: obj.sortDirection === "desc" ? "desc" : "asc",
+    favoriteOnly: obj.favoriteOnly === true,
   };
 }
 
@@ -508,7 +545,11 @@ export function filterGames(games: Game[], filters: LibraryFilters): Game[] {
 export function sortGames(
   games: Game[],
   sort: LibrarySort,
-  opts?: { completedAtOf?: (gameId: string) => number | undefined }
+  opts?: {
+    completedAtOf?: (gameId: string) => number | undefined;
+    /** "desc" reverses the natural order produced below (shared with sidebar). */
+    direction?: "asc" | "desc";
+  }
 ): Game[] {
   const sorted = [...games];
   switch (sort) {
@@ -560,8 +601,102 @@ export function sortGames(
       );
       break;
     }
+    case "release_year": {
+      // Newest release first; games without a parseable year sink to the bottom.
+      sorted.sort((a, b) => {
+        const ya = parseReleaseYear(a.releaseDate);
+        const yb = parseReleaseYear(b.releaseDate);
+        if (ya == null && yb == null) return 0;
+        if (ya == null) return 1;
+        if (yb == null) return -1;
+        return yb - ya;
+      });
+      break;
+    }
+    case "size": {
+      // Largest first (`sizeBytes` exists on Game); unknown sizes sink.
+      sorted.sort((a, b) => {
+        const sa = a.sizeBytes ?? null;
+        const sb = b.sizeBytes ?? null;
+        if (sa == null && sb == null) return 0;
+        if (sa == null) return 1;
+        if (sb == null) return -1;
+        return sb - sa;
+      });
+      break;
+    }
+    case "developer":
+      sorted.sort((a, b) =>
+        compareText(a.developer ?? "", b.developer ?? "")
+      );
+      break;
+    case "platform":
+      sorted.sort((a, b) => compareText(a.platform ?? "", b.platform ?? ""));
+      break;
+    case "completion": {
+      // Completed games first, then by HLTB completionist length (desc).
+      // There is no single completion-% field on Game, so completed status
+      // is the primary signal and `timeToBeat` completionist the tiebreak.
+      const completionistHours = (g: Game): number =>
+        g.timeToBeat?.completely ?? g.timeToBeat?.hltb?.completionist?.average ?? 0;
+      sorted.sort((a, b) => {
+        const ca = a.playStatus === "completed" ? 1 : 0;
+        const cb = b.playStatus === "completed" ? 1 : 0;
+        if (cb !== ca) return cb - ca;
+        return completionistHours(b) - completionistHours(a);
+      });
+      break;
+    }
+    case "never_played": {
+      const neverPlayed = (g: Game): boolean =>
+        g.lastPlayed == null && parsePlayTime(g.playTime) === 0;
+      sorted.sort((a, b) => {
+        const na = neverPlayed(a) ? 1 : 0;
+        const nb = neverPlayed(b) ? 1 : 0;
+        if (nb !== na) return nb - na;
+        return (b.addedAt ?? 0) - (a.addedAt ?? 0);
+      });
+      break;
+    }
   }
+  if (opts?.direction === "desc") sorted.reverse();
   return sorted;
+}
+
+// ─── Recently played (one shared definition) ───────────────────────────────
+
+/** Window for "recently played" everywhere (Home rail, Library resume, sidebar). */
+export const RECENTLY_PLAYED_WINDOW_DAYS = 14;
+/** Default cap for "recently played" rails. */
+export const RECENTLY_PLAYED_LIMIT = 12;
+
+/**
+ * The one recently-played definition: games with `lastPlayed` inside the
+ * last 14 days, newest first, capped. Callers pass their own `limit`
+ * (the sidebar keeps 5) but share the window/order. Does not mutate input.
+ */
+export function getRecentlyPlayedGames(
+  games: Game[],
+  opts?: {
+    limit?: number;
+    windowDays?: number;
+    now?: number;
+    excludeIds?: ReadonlySet<string>;
+  }
+): Game[] {
+  const limit = opts?.limit ?? RECENTLY_PLAYED_LIMIT;
+  const windowDays = opts?.windowDays ?? RECENTLY_PLAYED_WINDOW_DAYS;
+  const now = opts?.now ?? Date.now();
+  if (limit <= 0) return [];
+  const cutoff = now - windowDays * 24 * 60 * 60 * 1000;
+  return games
+    .filter(
+      (g) =>
+        (g.lastPlayed ?? 0) >= cutoff &&
+        !(opts?.excludeIds?.has(g.id) ?? false)
+    )
+    .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
+    .slice(0, limit);
 }
 
 // ─── Saved Presets (localStorage) ───────────────────────────────────────────
@@ -615,6 +750,8 @@ export function parseStoredPreset(raw: unknown): FilterPreset | null {
     // Presets describe library content, never the dedicated Hidden view.
     hiddenOnly: false,
     sort: filtersSort,
+    sortDirection: f.sortDirection === "desc" ? "desc" : "asc",
+    favoriteOnly: f.favoriteOnly === true,
   };
 
   return {

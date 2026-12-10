@@ -16,6 +16,7 @@ export function EditGameFooter({ onRequestClose }: { onRequestClose: () => void 
             : t("edit.noChanges")}
         </span>
         {isDirty && <span className="edit-footer-hint">{t("edit.saveHint")}</span>}
+        <span className="edit-footer-hint">{t("edit.artworkAutoSaveHint")}</span>
       </div>
       <div className="edit-footer-actions">
         <Button variant="secondary" onClick={onRequestClose}>

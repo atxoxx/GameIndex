@@ -388,6 +388,8 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     clearArtworkSlots,
     handleApplyIgdbImage,
     bumpArtworkFilesVersion,
+    restoreOriginalArtwork,
+    artworkChangedFromOpen,
   } = useArtworkEditor({ game, markBaseline });
 
 
@@ -1458,6 +1460,8 @@ export function useEditGameController({ game, onClose }: EditGameControllerArgs)
     handlePickImage,
     handleRemoveImage,
     handleApplyIgdbImage,
+    restoreOriginalArtwork,
+    artworkChangedFromOpen,
     openFolderAndDetectSize,
     clearSize,
     handleDetectVersion,

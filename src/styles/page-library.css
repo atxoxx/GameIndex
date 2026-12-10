@@ -1328,6 +1328,39 @@
   text-overflow: ellipsis;
 }
 
+/* The card name is a real <button> (stretched link covering the card):
+   reset UA button chrome and let it cover the card via ::after (the card
+   is position: relative; hover actions already sit at z-index 5). */
+.library-page .lib-card-name-link {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.library-page .lib-card-name-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.library-page .lib-card-stretched-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
 .library-page .lib-card-meta {
   display: flex;
   align-items: center;

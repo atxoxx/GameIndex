@@ -4,6 +4,7 @@ import { gameDisplayName, type Game } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import { useGameBackdropArt } from "../../hooks/useGameBackdropArt";
 import { ArtworkImage } from "../ui/ArtworkImage";
+import { getRecentlyPlayedGames } from "../../hooks/libraryFilters";
 
 interface LibraryResumeStripProps {
   games: Game[];
@@ -15,7 +16,7 @@ interface LibraryResumeStripProps {
   onLaunch: (game: Game) => void;
 }
 
-export const RESUME_WINDOW_DAYS = 30;
+export const RESUME_WINDOW_DAYS = 14;
 
 /**
  * LibraryResumeStrip — "Jump back in": the handful of games played most
@@ -27,7 +28,7 @@ export const RESUME_WINDOW_DAYS = 30;
  */
 export default function LibraryResumeStrip({
   games,
-  maxItems = 6,
+  maxItems = 12,
   windowDays = RESUME_WINDOW_DAYS,
   runningIds = [],
   onOpen,
@@ -35,13 +36,10 @@ export default function LibraryResumeStrip({
 }: LibraryResumeStripProps) {
   const { t } = useLanguage();
 
-  const recent = useMemo(() => {
-    const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000;
-    return [...games]
-      .filter((game) => (game.lastPlayed ?? 0) >= cutoff)
-      .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-      .slice(0, maxItems);
-  }, [games, maxItems, windowDays]);
+  const recent = useMemo(
+    () => getRecentlyPlayedGames(games, { limit: maxItems, windowDays }),
+    [games, maxItems, windowDays]
+  );
 
   const running = useMemo(() => new Set(runningIds), [runningIds]);
 

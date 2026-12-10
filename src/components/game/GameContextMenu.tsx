@@ -48,6 +48,8 @@ export interface GameContextMenuProps {
   onViewDetails: () => void;
   onEdit?: () => void;
   onTogglePin?: () => void;
+  /** Shown on duplicate games: jumps to the Library "Duplicates only" facet. */
+  onShowDuplicates?: () => void;
   onRemove: () => void;
 }
 
@@ -74,6 +76,7 @@ export default function GameContextMenu({
   onViewDetails,
   onEdit,
   onTogglePin,
+  onShowDuplicates,
   onRemove,
 }: GameContextMenuProps) {
   const navigate = useNavigate();
@@ -349,6 +352,14 @@ export default function GameContextMenu({
           },
         ],
       },
+      onShowDuplicates
+        ? {
+            id: "show-duplicates",
+            label: t("gameMenu.showDuplicatesOnly"),
+            icon: <Copy size={15} />,
+            onSelect: onShowDuplicates,
+          }
+        : null,
       { id: "remove-sep", separator: true },
       {
         id: "remove",
@@ -385,6 +396,7 @@ export default function GameContextMenu({
     onLaunch,
     onLaunchAdmin,
     onRemove,
+    onShowDuplicates,
     onTogglePin,
     onViewDetails,
     t,

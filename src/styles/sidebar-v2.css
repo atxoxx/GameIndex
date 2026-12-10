@@ -885,6 +885,42 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   white-space: nowrap;
 }
 
+/* The name is a real <button> (stretched link covering the row): reset the
+   UA button chrome it would otherwise inherit. */
+.sbn .sidebar-game-name__button {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.sbn .sidebar-game-name__button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* Stretched link: the button's ::after covers the whole row (the row is
+   position: relative); row actions stay clickable above it. */
+.sbn .sidebar-game-stretched-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.sbn .sidebar-game-item .sidebar-game-actions,
+.sbn .sidebar-game-item .sidebar-game-icon {
+  position: relative;
+  z-index: 1;
+}
+
 .sbn .sidebar-game-meta {
   display: flex;
   align-items: center;

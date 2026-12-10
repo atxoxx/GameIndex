@@ -1,6 +1,7 @@
 import type { Game } from "../../types/game";
 import { parsePlayTime } from "../../types/game";
 import { thumbVariantUrl } from "../../utils/artworkUrl";
+import { getRecentlyPlayedGames } from "../../hooks/libraryFilters";
 
 export interface SpotlightItem {
   id: string;
@@ -50,12 +51,8 @@ export function selectContinuePlaying(
   maxItems = 12,
   windowDays = 14,
 ): Game[] {
-  const cutoff = now - windowDays * 24 * 60 * 60 * 1000;
-  return selectTopGames(
-    games.filter((game) => (game.lastPlayed ?? 0) >= cutoff),
-    maxItems,
-    (a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0),
-  );
+  // One shared recently-played definition (14 days / 12 games by default).
+  return getRecentlyPlayedGames(games, { limit: maxItems, windowDays, now });
 }
 
 export function selectRecentlyAdded(games: Game[], maxItems = 12): Game[] {

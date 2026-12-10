@@ -6,7 +6,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useShelves } from "../../context/ShelfContext";
 import { useLibraryFilterState } from "../../context/LibraryFilterContext";
-import { rulesFromFilters, shelfRulesToFilters } from "../../hooks/shelfRules";
+import { rulesFromFilters } from "../../hooks/shelfRules";
 import { useCollapsedState } from "../../hooks/useCollapsedState";
 import { useOrderDrag } from "../../pages/settings/useOrderDrag";
 import { MAX_SHELVES, shelfDisplayName, type Shelf } from "../../types/shelf";
@@ -40,7 +40,7 @@ export function SidebarShelves({ isIconRail }: SidebarShelvesProps) {
     reorderShelves,
     updateShelf,
   } = useShelves();
-  const { filters, reset, setSearch, setGenres, setPlatforms, setYearRange, setRatingMin, setStatus, setSource, setPlayStatus, setVrOnly, setRecompOnly, setSort } =
+  const { filters, setSort, captureShelfSnapshot, restoreShelfSnapshot } =
     useLibraryFilterState();
 
   // Persisted so the user's choice survives a relaunch; defaults to
@@ -75,50 +75,27 @@ export function SidebarShelves({ isIconRail }: SidebarShelvesProps) {
 
   const applyShelf = useCallback(
     (shelf: Shelf) => {
-      const partial = shelfRulesToFilters(shelf.rules);
-      reset();
-      setSearch(shelf.rules.search ?? "");
-      if (partial.genres) setGenres(partial.genres);
-      if (partial.platforms) setPlatforms(partial.platforms);
-      if (partial.yearMin != null || partial.yearMax != null) {
-        setYearRange(partial.yearMin ?? null, partial.yearMax ?? null);
-      }
-      if (partial.ratingMin != null) setRatingMin(partial.ratingMin);
-      if (partial.status) setStatus(partial.status);
-      if (partial.source) setSource(partial.source);
-      if (partial.playStatus) setPlayStatus(partial.playStatus);
-      if (partial.vrOnly) setVrOnly(true);
-      if (partial.recompOnly) setRecompOnly(true);
+      // Merge semantics: never reset/overwrite the current facets. Shelf
+      // membership AND-s with them in both Library and sidebar (via
+      // `shelfGames`), and the pre-activation snapshot is restored verbatim
+      // on deactivate. Only the shelf's sort is applied on top.
+      captureShelfSnapshot(shelf.id);
       setSort(shelf.sort);
       setActiveShelf(shelf.id);
     },
-    [
-      reset,
-      setSearch,
-      setGenres,
-      setPlatforms,
-      setYearRange,
-      setRatingMin,
-      setStatus,
-      setSource,
-      setPlayStatus,
-      setVrOnly,
-      setRecompOnly,
-      setSort,
-      setActiveShelf,
-    ]
+    [captureShelfSnapshot, setSort, setActiveShelf]
   );
 
   const handleRowActivate = useCallback(
     (shelf: Shelf) => {
       if (activeShelfId === shelf.id) {
-        reset();
+        restoreShelfSnapshot(shelf.id);
         setActiveShelf(null);
         return;
       }
       applyShelf(shelf);
     },
-    [activeShelfId, applyShelf, reset, setActiveShelf]
+    [activeShelfId, applyShelf, restoreShelfSnapshot, setActiveShelf]
   );
 
   const openCreate = useCallback(

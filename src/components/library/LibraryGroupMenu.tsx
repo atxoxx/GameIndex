@@ -75,29 +75,59 @@ export default function LibraryGroupMenu({
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Map<LibraryGroupBy, HTMLButtonElement>>(new Map());
   const activeOption = GROUP_OPTIONS.find((opt) => opt.value === value) ?? GROUP_OPTIONS[0];
+
+  const closeAndRestore = () => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     if (!open) return;
+    const raf = window.requestAnimationFrame(() => {
+      (optionRefs.current.get(value) ?? optionRefs.current.get(GROUP_OPTIONS[0].value))
+        ?.focus({ preventScroll: true });
+    });
     function onDocClick(e: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") closeAndRestore();
     }
     document.addEventListener("mousedown", onDocClick);
     document.addEventListener("keydown", onKey);
     return () => {
+      window.cancelAnimationFrame(raf);
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onKey);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const handleListKeyDown = (e: React.KeyboardEvent) => {
+    const values = GROUP_OPTIONS.map((o) => o.value);
+    const idx = values.findIndex(
+      (v) => document.activeElement === optionRefs.current.get(v)
+    );
+    if (idx === -1) return;
+    let next = idx;
+    if (e.key === "ArrowDown") next = Math.min(values.length - 1, idx + 1);
+    else if (e.key === "ArrowUp") next = Math.max(0, idx - 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = values.length - 1;
+    else return;
+    e.preventDefault();
+    optionRefs.current.get(values[next])?.focus({ preventScroll: true });
+  };
 
   return (
     <div ref={rootRef} className={`lib-groupby${className ? " " + className : ""}`}>
       <button
+        ref={triggerRef}
         type="button"
         className={`lib-groupby-trigger${value !== "none" ? " has-value" : ""}${open ? " open" : ""}`}
         aria-haspopup="listbox"
@@ -113,15 +143,19 @@ export default function LibraryGroupMenu({
       </button>
 
       {open && (
-        <ul className="lib-groupby-list" role="listbox" aria-label={t("library.groupBy.label")}>
+        <ul className="lib-groupby-list" role="listbox" aria-label={t("library.groupBy.label")} onKeyDown={handleListKeyDown}>
           {GROUP_OPTIONS.map((opt) => (
             <li key={opt.value} role="option" aria-selected={opt.value === value}>
               <button
+                ref={(el) => {
+                  if (el) optionRefs.current.set(opt.value, el);
+                  else optionRefs.current.delete(opt.value);
+                }}
                 type="button"
                 className={`lib-groupby-option${opt.value === value ? " active" : ""}`}
                 onClick={() => {
                   onChange(opt.value);
-                  setOpen(false);
+                  closeAndRestore();
                 }}
               >
                 <span className="lib-groupby-option-icon" aria-hidden="true">{GROUP_ICONS[opt.value]}</span>

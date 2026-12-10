@@ -4,6 +4,7 @@ import {
   Route,
   Routes,
   useNavigate,
+  useParams,
 } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { ThemeProvider } from "../context/ThemeContext";
@@ -11,7 +12,7 @@ import AsyncSurface from "./AsyncSurface";
 import { LanguageProvider, useLanguage } from "../context/LanguageContext";
 import { ToastProvider } from "../context/ToastContext";
 import { SplashProvider } from "../context/SplashContext";
-import { GameProvider, useGamesHydrated } from "../context/GameContext";
+import { GameProvider, useGameActions, useGamesHydrated } from "../context/GameContext";
 import { ActivityProvider } from "../context/ActivityContext";
 import { AchievementProvider } from "../context/AchievementContext";
 import { DensityProvider } from "../context/DensityContext";
@@ -110,9 +111,84 @@ function DetailWindowSkeleton() {
  * The library page's detail view reads from the hydrated game list, so the
  * first paint waits for it instead of briefly showing "game not found".
  */
+/**
+ * Cross-window sync: when the main window changes this game, refresh its
+ * record here. Guarded — listens for the known library/game-changed event
+ * names and the `gi:event` envelope; a no-op in browser mode or when no
+ * such event is ever emitted.
+ */
+function DetailGameSync() {
+  const { gameId } = useParams<{ gameId: string }>();
+  const { loadGameDetail } = useGameActions();
+
+  useEffect(() => {
+    if (!gameId || !isTauriRuntime()) return;
+    let disposed = false;
+    const unlistens: Array<() => void> = [];
+    const refresh = () => {
+      void loadGameDetail(gameId).catch(() => {
+        /* guarded: stale detail is better than a crashed pop-out */
+      });
+    };
+    const track = (fn: () => void) => {
+      if (disposed) fn();
+      else unlistens.push(fn);
+    };
+    for (const name of [
+      "game-changed",
+      "game:changed",
+      "library-changed",
+      "library:changed",
+      "games-changed",
+    ]) {
+      void listen(name, refresh)
+        .then(track)
+        .catch(() => {
+          /* no runtime / unknown event */
+        });
+    }
+    void listen<unknown>("gi:event", (event) => {
+      const payload = event.payload;
+      const name =
+        typeof payload === "string"
+          ? payload
+          : payload && typeof payload === "object"
+            ? String(
+                ((payload as Record<string, unknown>).type ??
+                  (payload as Record<string, unknown>).event ??
+                  "") as string
+              )
+            : "";
+      if (
+        name.includes("game") &&
+        (name.includes("changed") || name.includes("updated")) ||
+        name.includes("library-changed") ||
+        name.includes("library:changed")
+      ) {
+        refresh();
+      }
+    })
+      .then(track)
+      .catch(() => {
+        /* no runtime */
+      });
+    return () => {
+      disposed = true;
+      unlistens.forEach((fn) => fn());
+    };
+  }, [gameId, loadGameDetail]);
+
+  return null;
+}
+
 function LibraryDetailRoute() {
   const gamesHydrated = useGamesHydrated();
-  return gamesHydrated ? <GamePage hideBackLink /> : <DetailWindowSkeleton />;
+  return (
+    <>
+      <DetailGameSync />
+      {gamesHydrated ? <GamePage hideBackLink /> : <DetailWindowSkeleton />}
+    </>
+  );
 }
 
 function UnknownDetailRoute() {

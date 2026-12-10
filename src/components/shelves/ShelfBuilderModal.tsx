@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "../ui/Button";
+import { ConfirmModal } from "../ui/ConfirmModal";
+import { useFocusTrap } from "../ui/useFocusTrap";
 import MultiSelectDropdown from "../ui/MultiSelectDropdown";
 import { useGames } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -139,31 +141,60 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
   const [sort, setSort] = useState<LibrarySort>("alphabetical");
   const [rules, setRules] = useState<ShelfRules>({});
   const [completedWithinDays, setCompletedWithinDays] = useState<string>("");
+  const [completedBeforeDays, setCompletedBeforeDays] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const initialSnapshotRef = useRef<string | null>(null);
 
   // Reset the form whenever the modal opens for a different shelf.
   useEffect(() => {
     if (!open) return;
+    const derivedCompletedWithin = (r: ShelfRules) =>
+      r.completedFrom != null
+        ? String(Math.max(0, Math.round((Date.now() - r.completedFrom) / DAY_MS)))
+        : "";
+    const derivedCompletedBefore = (r: ShelfRules) =>
+      r.completedTo != null
+        ? String(Math.max(0, Math.round((Date.now() - r.completedTo) / DAY_MS)))
+        : "";
     if (shelf) {
       setName(shelfDisplayName(shelf.name, t));
       setIcon(shelf.icon);
       setColor(shelf.color);
       setSort(shelf.sort);
       setRules({ ...shelf.rules });
-      setCompletedWithinDays(
-        shelf.rules.completedFrom != null
-          ? String(Math.max(0, Math.round((Date.now() - shelf.rules.completedFrom) / DAY_MS)))
-          : ""
-      );
+      setCompletedWithinDays(derivedCompletedWithin(shelf.rules));
+      setCompletedBeforeDays(derivedCompletedBefore(shelf.rules));
+      initialSnapshotRef.current = JSON.stringify({
+        name: shelfDisplayName(shelf.name, t),
+        icon: shelf.icon,
+        color: shelf.color,
+        sort: shelf.sort,
+        rules: shelf.rules,
+        completedWithinDays: derivedCompletedWithin(shelf.rules),
+        completedBeforeDays: derivedCompletedBefore(shelf.rules),
+      });
     } else {
+      const seed = initialRules ?? {};
       setName("");
       setIcon("layers");
       setColor("accent");
       setSort("alphabetical");
-      setRules({ ...(initialRules ?? {}) });
-      setCompletedWithinDays("");
+      setRules({ ...seed });
+      setCompletedWithinDays(derivedCompletedWithin(seed));
+      setCompletedBeforeDays(derivedCompletedBefore(seed));
+      initialSnapshotRef.current = JSON.stringify({
+        name: "",
+        icon: "layers",
+        color: "accent",
+        sort: "alphabetical",
+        rules: seed,
+        completedWithinDays: derivedCompletedWithin(seed),
+        completedBeforeDays: derivedCompletedBefore(seed),
+      });
     }
     setSaving(false);
+    setCloseConfirmOpen(false);
   }, [open, shelf, initialRules, t]);
 
   const availableGenres = useMemo(() => uniqSorted(games.map((g) => g.genres)), [games]);
@@ -174,18 +205,48 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
     [games]
   );
 
-  // Fold the relative completion window back into the persisted rule.
+  // Fold the relative completion windows back into the persisted rules.
+  // `completedTo` is preserved/round-tripped (previously deleted on save,
+  // which silently dropped an existing hidden rule when editing a shelf).
   const effectiveRules = useMemo<ShelfRules>(() => {
     const days = completedWithinDays.trim() === "" ? null : Number(completedWithinDays);
+    const beforeDays =
+      completedBeforeDays.trim() === "" ? null : Number(completedBeforeDays);
     const next: ShelfRules = { ...rules };
     if (days != null && Number.isFinite(days) && days > 0) {
       next.completedFrom = Date.now() - days * DAY_MS;
     } else {
       delete next.completedFrom;
     }
-    delete next.completedTo;
+    if (beforeDays != null && Number.isFinite(beforeDays) && beforeDays > 0) {
+      next.completedTo = Date.now() - beforeDays * DAY_MS;
+    } else {
+      delete next.completedTo;
+    }
     return next;
-  }, [rules, completedWithinDays]);
+  }, [rules, completedWithinDays, completedBeforeDays]);
+
+  const isDirty =
+    initialSnapshotRef.current !== null &&
+    JSON.stringify({
+      name,
+      icon,
+      color,
+      sort,
+      rules,
+      completedWithinDays,
+      completedBeforeDays,
+    }) !== initialSnapshotRef.current;
+
+  const requestClose = () => {
+    if (isDirty && !saving) setCloseConfirmOpen(true);
+    else onClose();
+  };
+
+  // Shared focus trap (parallel worker's useFocusTrap): cycles Tab inside
+  // the dialog, restores focus to the trigger on close, and routes Escape
+  // to the discard-aware requestClose (only via confirm when dirty).
+  const trapRef = useFocusTrap<HTMLDivElement>(open && !closeConfirmOpen, requestClose);
 
   const matchCount = useMemo(
     () => filterGamesByShelf(games, effectiveRules, completedAtOf).length,
@@ -308,6 +369,22 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
 
       <SectionTitle>{t("shelves.builder.rules")}</SectionTitle>
 
+      <div className="shelf-field">
+        <span className="shelf-field__label">{t("shelves.builder.searchText")}</span>
+        <input
+          type="text"
+          className="shelf-field__input"
+          value={rules.search ?? ""}
+          placeholder={t("shelves.builder.searchTextPlaceholder")}
+          onChange={(e) =>
+            setRules((r) => ({
+              ...r,
+              search: e.target.value.trim() ? e.target.value : undefined,
+            }))
+          }
+        />
+      </div>
+
       <div className="shelf-grid-2">
         <SelectField label={t("sidebarFilter.sort")} value={sort} onChange={(v) => setSort(v as LibrarySort)}>
           {SORT_OPTIONS.map((option) => (
@@ -350,22 +427,40 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
           ))}
         </SelectField>
 
-        <SelectField
-          label={t("shelves.rule.source")}
-          value={rules.sources?.[0] ?? "all"}
-          onChange={(v) =>
-            setRules((r) => ({
-              ...r,
-              sources: v === "all" ? undefined : [v as LibrarySource],
-            }))
-          }
-        >
-          {SOURCE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.labelKey ? t(o.labelKey) : o.label}
-            </option>
-          ))}
-        </SelectField>
+        <div className="shelf-field">
+          <span className="shelf-field__label">{t("shelves.rule.source")}</span>
+          <MultiSelectDropdown
+            label={t("shelves.rule.source")}
+            placeholder={t("common.all")}
+            options={SOURCE_OPTIONS.filter((o) => o.value !== "all").map(
+              (o) => o.label ?? (o.labelKey ? t(o.labelKey) : o.value)
+            )}
+            selected={(rules.sources ?? []).map((v) => {
+              const opt = SOURCE_OPTIONS.find((o) => o.value === v);
+              return opt?.label ?? (opt?.labelKey ? t(opt.labelKey) : v);
+            })}
+            onChange={(labels) =>
+              setRules((r) => ({
+                ...r,
+                sources:
+                  labels.length > 0
+                    ? labels
+                        .map(
+                          (label) =>
+                            SOURCE_OPTIONS.find(
+                              (o) =>
+                                (o.label ?? (o.labelKey ? t(o.labelKey) : o.value)) ===
+                                label
+                            )?.value as LibrarySource | undefined
+                        )
+                        .filter((v): v is LibrarySource => !!v && v !== "all")
+                    : undefined,
+              }))
+            }
+            clearLabel={t("common.clear")}
+            noResultsLabel={t("common.noResults")}
+          />
+        </div>
 
         <div className="shelf-field">
           <span className="shelf-field__label">{t("sidebarFilter.genres")}</span>
@@ -442,6 +537,12 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
           min={0}
         />
         <NumberField
+          label={t("shelves.builder.storyMinHours")}
+          value={rules.storyMinHours}
+          onChange={(v) => setRules((r) => ({ ...r, storyMinHours: v }))}
+          unit="h"
+        />
+        <NumberField
           label={t("shelves.rule.storyMax")}
           value={rules.storyMaxHours}
           onChange={(v) => setRules((r) => ({ ...r, storyMaxHours: v }))}
@@ -477,6 +578,24 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
           onChange={(v) => setCompletedWithinDays(v == null ? "" : String(v))}
           unit={t("shelves.rule.days")}
         />
+        <NumberField
+          label={t("shelves.builder.completedBeforeDays")}
+          value={completedBeforeDays.trim() === "" ? null : Number(completedBeforeDays)}
+          onChange={(v) => setCompletedBeforeDays(v == null ? "" : String(v))}
+          unit={t("shelves.rule.days")}
+        />
+        <NumberField
+          label={t("shelves.builder.addedBeforeDays")}
+          value={rules.addedBeforeDays}
+          onChange={(v) => setRules((r) => ({ ...r, addedBeforeDays: v }))}
+          unit={t("shelves.rule.days")}
+        />
+        <NumberField
+          label={t("shelves.builder.notPlayedForDays")}
+          value={rules.lastPlayedBeforeDays}
+          onChange={(v) => setRules((r) => ({ ...r, lastPlayedBeforeDays: v }))}
+          unit={t("shelves.rule.days")}
+        />
       </div>
 
       <label className="shelf-checkbox">
@@ -487,12 +606,28 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
         />
         <span>{t("library.filter.vrOnly")}</span>
       </label>
+
+      <label className="shelf-checkbox">
+        <input
+          type="checkbox"
+          checked={!!rules.recompOnly}
+          onChange={(e) => setRules((r) => ({ ...r, recompOnly: e.target.checked || undefined }))}
+        />
+        <span>{t("library.filter.recompOnly")}</span>
+      </label>
     </div>
   );
 
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={onClose} role="presentation">
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestClose();
+      }}
+      role="presentation"
+    >
       <div
+        ref={trapRef}
         className="modal shelf-builder-modal"
         role="dialog"
         aria-modal="true"
@@ -518,8 +653,8 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
           </div>
           <Button variant="ghost" size="sm" iconOnly leftIcon={<X size={18} />}
             type="button"
-            
-            onClick={onClose}
+
+            onClick={requestClose}
             aria-label={t("common.close")}
           ></Button>
         </div>
@@ -536,7 +671,7 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
             )}
           </span>
           <div className="modal-footer-actions">
-            <Button variant="secondary" onClick={onClose} disabled={saving}>
+            <Button variant="secondary" onClick={requestClose} disabled={saving}>
               {t("common.cancel")}
             </Button>
             <Button variant="primary" onClick={() => void handleSave()} disabled={saving}>
@@ -545,6 +680,20 @@ export function ShelfBuilderModal({ open, shelf, initialRules, onClose }: ShelfB
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={closeConfirmOpen}
+        title={t("edit.discardTitle")}
+        message={t("shelves.discardBody")}
+        confirmLabel={t("edit.discardChanges")}
+        cancelLabel={t("edit.keepEditing")}
+        confirmVariant="danger"
+        onConfirm={() => {
+          setCloseConfirmOpen(false);
+          onClose();
+        }}
+        onCancel={() => setCloseConfirmOpen(false)}
+      />
     </div>,
     document.body
   );

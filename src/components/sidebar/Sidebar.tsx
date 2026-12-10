@@ -1,6 +1,6 @@
 import { lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, startTransition, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { BookOpen } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -11,6 +11,8 @@ import {
 } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLibraryFilters } from "../../hooks/useLibraryFilters";
+import { getRecentlyPlayedGames } from "../../hooks/libraryFilters";
+import { ConfirmModal } from "../ui/ConfirmModal";
 import { useOsFileDrop } from "../../hooks/useOsFileDrop";
 import { commonParentDir, isImportableExecutablePath } from "../../utils/exeDrop";
 import { EXECUTABLE_DIALOG_FILTERS } from "../../utils/executableTypes";
@@ -45,6 +47,9 @@ const FolderScanProgressModal = lazy(
   () => import("../library/FolderScanProgressModal"),
 );
 const SidebarFilterPopover = lazy(() => import("../SidebarFilterPopover"));
+const EditGameModal = lazy(() =>
+  import("../game/EditGameModal").then((m) => ({ default: m.EditGameModal }))
+);
 import SidebarShelves from "../shelves/SidebarShelves";
 import SidebarHeader from "./SidebarHeader";
 import SidebarImportDropdown from "./SidebarImportDropdown";
@@ -68,8 +73,6 @@ import {
   saveSidebarViewOptions,
   loadSidebarGroupBy,
   saveSidebarGroupBy,
-  loadSidebarSortDirection,
-  saveSidebarSortDirection,
   computeSidebarStats,
   groupGames,
 } from "./utils";
@@ -77,7 +80,6 @@ import type {
   SectionCollapseMap,
   SidebarDensity,
   SidebarGroupBy,
-  SidebarSortDirection,
   SidebarViewOptions,
 } from "./types";
 
@@ -111,6 +113,7 @@ interface SidebarRevealRequest {
  */
 export default function Sidebar() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useLanguage();
   // The list still needs the library projection for filtering/grouping. All
   // action, selection and running-state reads use their narrow surfaces so
@@ -147,6 +150,9 @@ export default function Sidebar() {
     setShowHidden,
     setHiddenOnly,
     setSort,
+    sortDirection,
+    toggleSortDirection,
+    setFavoriteOnly,
     removeGenre,
     removePlatform,
     removeYear,
@@ -199,24 +205,33 @@ export default function Sidebar() {
     savePinnedIds(pinnedIds);
   }, [pinnedIds]);
 
-  // ── Group By & Sort Direction ────────────────────────────────────
+  // Library pin actions (bulk/context menu/hero) write the same storage set
+  // and broadcast this event; reload so both surfaces stay coherent.
+  useEffect(() => {
+    const reload = () => setPinnedIds(loadPinnedIds());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "gamelib.sidebar.pinned_ids:v1") reload();
+    };
+    window.addEventListener("gamelib:pinned-changed", reload);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("gamelib:pinned-changed", reload);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  // ── Group By ─────────────────────────────────────────────────────
+  // Sort direction is the single shared state in LibraryFilterContext
+  // (sortDirection/toggleSortDirection above), used by both this sidebar
+  // and the Library sort menu — no sidebar-only reverse flag anymore.
   const [groupBy, setGroupBy] = useState<SidebarGroupBy>(() => loadSidebarGroupBy());
-  const [sortDirection, setSortDirection] = useState<SidebarSortDirection>(() =>
-    loadSidebarSortDirection()
-  );
 
   const handleGroupByChange = useCallback((nextGroup: SidebarGroupBy) => {
     setGroupBy(nextGroup);
     saveSidebarGroupBy(nextGroup);
   }, []);
 
-  const handleToggleSortDirection = useCallback(() => {
-    setSortDirection((prev) => {
-      const next = prev === "asc" ? "desc" : "asc";
-      saveSidebarSortDirection(next);
-      return next;
-    });
-  }, []);
+  const handleToggleSortDirection = toggleSortDirection;
 
   // ── View Options & Display Density ───────────────────────────────
   const [viewOptions, setViewOptions] = useState<SidebarViewOptions>(() =>
@@ -257,6 +272,9 @@ export default function Sidebar() {
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
   const [showFilterPopover, setShowFilterPopover] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ game: Game; x: number; y: number } | null>(null);
+  const [editGame, setEditGame] = useState<Game | null>(null);
+  const [removeConfirmGame, setRemoveConfirmGame] = useState<Game | null>(null);
+  const [bulkRemoveConfirmOpen, setBulkRemoveConfirmOpen] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showScanProgressModal, setShowScanProgressModal] = useState(false);
   const [scanFolderPaths, setScanFolderPaths] = useState<string[]>([]);
@@ -326,6 +344,38 @@ export default function Sidebar() {
     return () => window.removeEventListener("keydown", onKey);
   }, [bulkSelectedIds.size]);
 
+  // `/` and Ctrl+F focus a library search while on library surfaces
+  // (guarded while typing in any other input).
+  useEffect(() => {
+    if (!location.pathname.startsWith("/library")) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      const isSearch =
+        target?.id === "sidebar-search-input" ||
+        target?.id === "library-search-input";
+      const isSlash = e.key === "/";
+      const isCtrlF = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f";
+      if (!isSlash && !isCtrlF) return;
+      if (typing && !isSearch) return;
+      if (isSlash && isSearch) return;
+      e.preventDefault();
+      const input = (document.getElementById("library-search-input") ??
+        document.getElementById(
+          "sidebar-search-input"
+        )) as HTMLInputElement | null;
+      input?.focus();
+      input?.select?.();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [location.pathname]);
+
   // ── Filtered Games Pipeline with Sort Direction ──────────────────
   const processedFilteredGames = useMemo(() => {
     let list = baseFilteredGames;
@@ -385,14 +435,20 @@ export default function Sidebar() {
 
   const recentlyPlayedGames = useMemo(() => {
     if (groupBy !== "none") return [];
-    return processedFilteredGames
-      .filter(
-        (g): g is Game & { lastPlayed: number } =>
-          typeof g.lastPlayed === "number" && !pinnedIds.has(g.id)
-      )
-      .sort((a, b) => b.lastPlayed - a.lastPlayed)
-      .slice(0, RECENTLY_PLAYED_COUNT);
+    // Shared recently-played definition (14 days); sidebar keeps its 5-cap.
+    return getRecentlyPlayedGames(processedFilteredGames, {
+      limit: RECENTLY_PLAYED_COUNT,
+      excludeIds: pinnedIds,
+    });
   }, [processedFilteredGames, pinnedIds, groupBy]);
+
+  // Clear bulk selection whenever filters/search/sort/group change.
+  useEffect(() => {
+    setBulkSelectedIds(new Set());
+    setLastClickedRowKey(null);
+    // filterState identity changes on any facet/sort/search change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterState, groupBy]);
 
   const mainListGames = useMemo(() => {
     if (groupBy !== "none") return filteredNonPinned;
@@ -525,7 +581,10 @@ export default function Sidebar() {
     pendingFocusKeyRef.current = null;
     setPendingFocusKey(null);
     lastFocusedRowKeyRef.current = rowKey;
-    element.focus({ preventScroll: true });
+    // Rows are no longer focusable containers; focus the name button inside.
+    const focusable =
+      element.querySelector<HTMLElement>("button.sidebar-game-name__button") ?? element;
+    focusable.focus({ preventScroll: true });
   }, []);
 
   const revealRow = useCallback(
@@ -714,6 +773,11 @@ export default function Sidebar() {
     const chosen = list[randomIndex];
 
     setRandomPickedGameId(chosen.id);
+    try {
+      sessionStorage.setItem("gamelib:return-to-library", "library");
+    } catch {
+      /* ignore */
+    }
     startTransition(() => {
       setSelectedGameId(chosen.id);
       navigate(`/library/${chosen.id}`);
@@ -938,15 +1002,30 @@ export default function Sidebar() {
 
   function handleViewDetailsFromContextMenu(game: Game) {
     setContextMenu(null);
+    try {
+      sessionStorage.setItem("gamelib:return-to-library", "library");
+    } catch {
+      /* ignore */
+    }
     setSelectedGameId(game.id);
     navigate(`/library/${game.id}`);
   }
 
+  // Single remove goes through the same ConfirmModal as the Library page.
   function handleRemoveFromContextMenu(game: Game) {
-    removeGame(game.id);
     setContextMenu(null);
-    showToast(t("gamePage.removed", { name: gameDisplayName(game) }), "info");
+    setRemoveConfirmGame(game);
   }
+
+  const handleConfirmRemove = useCallback(() => {
+    if (!removeConfirmGame) return;
+    removeGame(removeConfirmGame.id);
+    showToast(
+      t("gamePage.removed", { name: gameDisplayName(removeConfirmGame) }),
+      "info"
+    );
+    setRemoveConfirmGame(null);
+  }, [removeConfirmGame, removeGame, showToast, t]);
 
   const togglePin = useCallback((game: Game) => {
     setPinnedIds((prev) => {
@@ -994,6 +1073,11 @@ export default function Sidebar() {
       }
       setLastClickedRowKey(row.key);
       if (bulkSelectedIds.size > 0) setBulkSelectedIds(new Set());
+      try {
+        sessionStorage.setItem("gamelib:return-to-library", "library");
+      } catch {
+        /* ignore */
+      }
       startTransition(() => {
         setSelectedGameId(row.game.id);
         navigate(`/library/${row.game.id}`);
@@ -1056,10 +1140,19 @@ export default function Sidebar() {
       const target = e.target;
       if (!(target instanceof HTMLElement)) return;
       const rowEl = target.closest<HTMLElement>("[data-sidebar-row-key]");
-      if (!rowEl || rowEl !== target) return;
+      if (!rowEl) return;
       const rowKey = rowEl.dataset.sidebarRowKey;
       const row = rowKey ? rowByKey.get(rowKey) : undefined;
       if (!row) return;
+
+      // Inner action buttons (pin/play) handle their own Enter/Space; arrow
+      // navigation still works from anywhere inside the row. The row's name
+      // is a real button now, so Enter/Space on it reaches here.
+      const innerButton = target.closest("button");
+      const isNameButton = innerButton?.classList.contains("sidebar-game-name__button");
+      if (innerButton && !isNameButton && e.key !== "ArrowDown" && e.key !== "ArrowUp") {
+        return;
+      }
 
       if (e.key === "Enter") {
         e.preventDefault();
@@ -1125,6 +1218,7 @@ export default function Sidebar() {
   }, [bulkSelectedIds]);
 
   const bulkRemove = useCallback(() => {
+    setBulkRemoveConfirmOpen(false);
     const count = bulkSelectedIds.size;
     if (count === 0) return;
     const selected = new Set(bulkSelectedIds);
@@ -1328,11 +1422,16 @@ export default function Sidebar() {
                   }
                 />
                 {!collapsedSections.pinned && (
-                  <div className="sidebar-pinned-list" data-sidebar-rows-key="pinned">
-                    {pinnedGames.map((game) =>
-                      renderSidebarGame(game, `pinned:${game.id}`)
-                    )}
-                  </div>
+                  <SidebarGameRows
+                    games={pinnedGames}
+                    rowKeyPrefix="pinned"
+                    className="sidebar-pinned-list"
+                    density={viewOptions.density}
+                    layoutKey={isIconRail ? "rail" : "full"}
+                    renderRow={renderSidebarGame}
+                    focusTargetKey={pendingFocusKey}
+                    onFocusTargetMounted={handleFocusTargetMounted}
+                  />
                 )}
                 <hr className="sidebar-divider sidebar-divider--thin" />
               </>
@@ -1364,11 +1463,16 @@ export default function Sidebar() {
                   }
                 />
                 {!collapsedSections.recent && (
-                  <div className="sidebar-recent-list" data-sidebar-rows-key="recent">
-                    {recentlyPlayedGames.map((game) =>
-                      renderSidebarGame(game, `recent:${game.id}`)
-                    )}
-                  </div>
+                  <SidebarGameRows
+                    games={recentlyPlayedGames}
+                    rowKeyPrefix="recent"
+                    className="sidebar-recent-list"
+                    density={viewOptions.density}
+                    layoutKey={isIconRail ? "rail" : "full"}
+                    renderRow={renderSidebarGame}
+                    focusTargetKey={pendingFocusKey}
+                    onFocusTargetMounted={handleFocusTargetMounted}
+                  />
                 )}
                 <hr className="sidebar-divider sidebar-divider--thin" />
               </>
@@ -1480,7 +1584,7 @@ export default function Sidebar() {
                 onPin={bulkPin}
                 onUnpin={bulkUnpin}
                 onSetStatus={bulkSetPlayStatus}
-                onRemove={bulkRemove}
+                onRemove={() => setBulkRemoveConfirmOpen(true)}
                 onCancel={() => setBulkSelectedIds(new Set())}
               />
             )}
@@ -1527,6 +1631,10 @@ export default function Sidebar() {
               launchGame(contextMenu.game, exe);
             }}
             onViewDetails={() => handleViewDetailsFromContextMenu(contextMenu.game)}
+            onEdit={() => {
+              setContextMenu(null);
+              setEditGame(contextMenu.game);
+            }}
             onTogglePin={() => {
               togglePin(contextMenu.game);
               setContextMenu(null);
@@ -1594,6 +1702,8 @@ export default function Sidebar() {
             vrOnly={filterState.vrOnly}
             recompOnly={filterState.recompOnly}
             showHidden={Boolean(filterState.showHidden || filterState.hiddenOnly)}
+            favoriteOnly={!!filterState.favoriteOnly}
+            onFavoriteOnlyChange={setFavoriteOnly}
             selectedGenres={filterState.genres}
             selectedPlatforms={filterState.platforms}
             yearMin={filterState.yearMin}
@@ -1619,6 +1729,32 @@ export default function Sidebar() {
           />
         </AsyncSurface>
       )}
+
+      {editGame && (
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
+          <EditGameModal game={editGame} onClose={() => setEditGame(null)} />
+        </AsyncSurface>
+      )}
+
+      <ConfirmModal
+        open={removeConfirmGame !== null}
+        title={t("game.removeConfirmTitle", { name: removeConfirmGame?.name ?? "" })}
+        message={t("gamePage.removeConfirmBody")}
+        confirmLabel={t("common.remove")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={handleConfirmRemove}
+        onCancel={() => setRemoveConfirmGame(null)}
+      />
+
+      <ConfirmModal
+        open={bulkRemoveConfirmOpen}
+        title={t("library.bulkRemoveConfirmTitle", { count: bulkSelectedIds.size })}
+        message={t("library.bulkRemoveConfirmBody", { count: bulkSelectedIds.size })}
+        confirmLabel={t("common.remove")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={bulkRemove}
+        onCancel={() => setBulkRemoveConfirmOpen(false)}
+      />
 
       {/* Hover preview */}
       <SidebarHoverPreview

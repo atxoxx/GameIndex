@@ -68,13 +68,36 @@ export default function ContextMenu({
   className,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const [submenuIndex, setSubmenuIndex] = useState(0);
 
   const actions = items.filter((item): item is ContextMenuAction => !isContextMenuSeparator(item));
+
+  // Remember the trigger so focus can return to it on close, and focus the
+  // menu itself on open (roving-button pattern below then moves real focus
+  // to the active item, which is what screen readers announce).
+  useEffect(() => {
+    previouslyFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    menuRef.current?.focus({ preventScroll: true });
+    return () => {
+      const trigger = previouslyFocusedRef.current;
+      if (trigger && trigger.isConnected && trigger !== document.body) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
+    // Mount-only: x/y changes reposition the same menu instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!activeId) return;
+    itemRefs.current[activeId]?.focus({ preventScroll: true });
+  }, [activeId]);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -92,10 +115,13 @@ export default function ContextMenu({
   }, [x, y]);
 
   useEffect(() => {
-    setActiveId(null);
+    const first = items.find(
+      (item): item is ContextMenuAction => !isContextMenuSeparator(item) && !item.disabled
+    );
+    setActiveId(first?.id ?? null);
     setOpenSubmenu(null);
     setSubmenuIndex(0);
-  }, [x, y]);
+  }, [x, y]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -263,12 +289,15 @@ export default function ContextMenu({
           isContextMenuSeparator(item) ? (
             <div key={item.id} className="context-menu-separator" role="separator" />
           ) : (
-            <div
+            <button
               key={item.id}
+              type="button"
               ref={(el) => {
                 itemRefs.current[item.id] = el;
               }}
               role="menuitem"
+              tabIndex={activeId === item.id ? 0 : -1}
+              disabled={item.disabled || undefined}
               aria-haspopup={item.submenu ? "menu" : undefined}
               aria-expanded={item.submenu ? openSubmenu === item.id : undefined}
               aria-disabled={item.disabled || undefined}
@@ -297,7 +326,7 @@ export default function ContextMenu({
               <span className="ctx-icon">{item.icon}</span>
               <span className="ctx-label">{item.label}</span>
               {item.submenu && <ChevronRight className="ctx-chevron" size={13} aria-hidden="true" />}
-            </div>
+            </button>
           )
         )}
       </div>
@@ -359,6 +388,16 @@ function ContextSubmenu({
     return () => window.removeEventListener("resize", computePosition);
   }, [computePosition]);
 
+  // Roving focus for submenu entries (arrow keys move `activeIndex`).
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const active = panel.querySelector<HTMLElement>(
+      `[data-submenu-index="${activeIndex}"]`
+    );
+    active?.focus({ preventScroll: true });
+  }, [activeIndex]);
+
   return createPortal(
     <div
       ref={panelRef}
@@ -374,9 +413,14 @@ function ContextSubmenu({
       onContextMenu={(e) => e.preventDefault()}
     >
       {entries.map((entry, index) => (
-        <div
+        <button
           key={entry.id}
+          type="button"
           role="menuitem"
+          tabIndex={index === activeIndex ? 0 : -1}
+          data-submenu-index={index}
+          disabled={entry.disabled || undefined}
+          aria-disabled={entry.disabled || undefined}
           className={`context-menu-item ctx-submenu__item${
             index === activeIndex ? " is-active" : ""
           }${entry.active ? " is-selected" : ""}${entry.disabled ? " is-disabled" : ""}`}
@@ -394,7 +438,7 @@ function ContextSubmenu({
           )}
           <span className="ctx-label">{entry.label}</span>
           {entry.active && <Check className="ctx-check" size={13} aria-hidden="true" />}
-        </div>
+        </button>
       ))}
     </div>,
     document.body

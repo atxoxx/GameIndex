@@ -236,7 +236,7 @@ export default function HomePage() {
               </div>
             </PageWidget>
           )}
-          {!isEmpty && (
+          {!isEmpty && sectionsConfig.shelfRails !== false && (
             <PageWidget page="home" widget="homeShelves">
               <div className="ui-item-homeShelves">
                 <ShelfRails onCardClick={openGame} />

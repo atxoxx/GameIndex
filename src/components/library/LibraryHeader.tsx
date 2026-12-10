@@ -1,4 +1,4 @@
-import { ArrowDownToLine, CheckSquare, Plus, Store } from "lucide-react";
+import { ArrowDownToLine, CheckSquare, FolderSearch, Plus, Store } from "lucide-react";
 import { Button } from "../ui";
 import { PageHeader } from "../ui/PageHeader";
 import { DocsHelpButton } from "../docs/DocsHelp";
@@ -13,6 +13,8 @@ interface LibraryHeaderProps {
   onImport: () => void;
   onBrowseStore: () => void;
   onExport: () => void;
+  /** Folder-scan flow (same as the sidebar's). */
+  onScanFolder?: () => void;
 }
 
 /**
@@ -30,6 +32,7 @@ export default function LibraryHeader({
   onImport,
   onBrowseStore,
   onExport,
+  onScanFolder,
 }: LibraryHeaderProps) {
   const { t, language } = useLanguage();
 
@@ -52,6 +55,18 @@ export default function LibraryHeader({
           <Button size="sm" leftIcon={<Plus size={15} />} onClick={onImport}>
             {t("lib.hero.importGames")}
           </Button>
+
+          {onScanFolder && (
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<FolderSearch size={15} />}
+              onClick={onScanFolder}
+              title={t("library.scanFolder")}
+            >
+              {t("library.scanFolder")}
+            </Button>
+          )}
 
           <Button
             size="sm"

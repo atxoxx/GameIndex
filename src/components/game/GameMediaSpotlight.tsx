@@ -11,6 +11,8 @@ interface GameMediaSpotlightProps {
   game: Game;
   onOpenLightbox: (src: string, index?: number) => void;
   steamAppId?: number | null;
+  /** Opens the Edit → Media fetch/add flow from the empty state. */
+  onAddMedia?: () => void;
 }
 
 type SpotlightItem =
@@ -139,6 +141,7 @@ export default function GameMediaSpotlight({
   game,
   onOpenLightbox,
   steamAppId: steamAppIdProp,
+  onAddMedia,
 }: GameMediaSpotlightProps) {
   const { t, language } = useLanguage();
   const [movies, setMovies] = useState<MovieEntry[]>([]);
@@ -297,7 +300,25 @@ export default function GameMediaSpotlight({
   };
 
   if (!activeItem || items.length === 0) {
-    return null;
+    // Empty state with a fetch/add-media prompt instead of vanishing.
+    return (
+      <section className="game-section game-media-spotlight" aria-label={t("game.mediaSpotlight.title")}>
+        <div className="media-spotlight__header">
+          <div className="media-spotlight__title-row">
+            <span className="game-section-title__icon" aria-hidden>
+              <IconImage size={18} />
+            </span>
+            <h2 className="media-spotlight__title">{t("game.mediaSpotlight.title")}</h2>
+          </div>
+        </div>
+        <p>{t("game.mediaSpotlight.empty")}</p>
+        {onAddMedia && (
+          <button type="button" className="media-spotlight__action-btn" onClick={onAddMedia}>
+            {t("game.mediaSpotlight.fetchOrAdd")}
+          </button>
+        )}
+      </section>
+    );
   }
 
   return (

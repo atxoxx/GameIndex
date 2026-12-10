@@ -25,6 +25,8 @@ interface LibraryScopeBarProps {
   onSelectScope: (scope: LibraryScope) => void;
   onSelectShelf: (id: string) => void;
   onCreateShelf: () => void;
+  /** Save the current filter view as a shelf (builder pre-filled from filters). */
+  onSaveCurrentView?: () => void;
 }
 
 const SCOPE_ORDER: { id: LibraryScope; labelKey: string; dot?: string }[] = [
@@ -57,6 +59,7 @@ export default function LibraryScopeBar({
   onSelectScope,
   onSelectShelf,
   onCreateShelf,
+  onSaveCurrentView,
 }: LibraryScopeBarProps) {
   const { t } = useLanguage();
   const [shelvesOpen, setShelvesOpen] = useState(false);
@@ -96,9 +99,35 @@ export default function LibraryScopeBar({
     return status === "all" && playStatus === scope;
   };
 
+  // Roving arrow-key handling like ui/SubTabs: ←/→ move + select, Home/End ends.
+  const handleScopeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const buttons = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-scope]")
+    );
+    if (buttons.length === 0) return;
+    const current = buttons.findIndex((b) => document.activeElement === b);
+    if (current === -1) return;
+    let next = current;
+    if (event.key === "ArrowRight") next = (current + 1) % buttons.length;
+    else if (event.key === "ArrowLeft") next = (current - 1 + buttons.length) % buttons.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = buttons.length - 1;
+    else return;
+    event.preventDefault();
+    const target = buttons[next];
+    const scope = target.dataset.scope as LibraryScope | undefined;
+    if (scope) onSelectScope(scope);
+    target.focus();
+  };
+
   return (
     <div className="library-scopes">
-      <div className="library-scopes-list" role="tablist" aria-label={t("nav.library")}>
+      <div
+        className="library-scopes-list"
+        role="tablist"
+        aria-label={t("nav.library")}
+        onKeyDown={handleScopeKeyDown}
+      >
         {SCOPE_ORDER.map((scope) => {
           const active = isScopeActive(scope.id);
           return (
@@ -106,6 +135,7 @@ export default function LibraryScopeBar({
               key={scope.id}
               type="button"
               role="tab"
+              data-scope={scope.id}
               aria-selected={active}
               tabIndex={active ? 0 : -1}
               className={`library-scope${active ? " is-active" : ""}`}
@@ -129,6 +159,7 @@ export default function LibraryScopeBar({
           <button
             type="button"
             role="tab"
+            data-scope="hidden"
             aria-selected={hiddenOnly}
             tabIndex={hiddenOnly ? 0 : -1}
             className={`library-scope library-scope--hidden${hiddenOnly ? " is-active" : ""}`}
@@ -140,6 +171,18 @@ export default function LibraryScopeBar({
           </button>
         )}
       </div>
+
+      {onSaveCurrentView && (
+        <button
+          type="button"
+          className="library-scope library-scope--save-view"
+          onClick={onSaveCurrentView}
+          title={t("library.scope.saveCurrentViewTitle")}
+        >
+          <Plus size={13} aria-hidden="true" />
+          <span className="library-scope-label">{t("library.scope.saveCurrentView")}</span>
+        </button>
+      )}
 
       {shelves.length > 0 && (
         <div className="library-scope-shelves" ref={rootRef}>

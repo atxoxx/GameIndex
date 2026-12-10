@@ -156,7 +156,7 @@ function EditGameLoadError({
         <header className="edit-header modal-header">
           <div className="edit-identity-text">
             <h1 id="edit-load-error-title" className="edit-identity-title">
-              {t("store.failedToLoad")}
+              {t("edit.loadErrorTitle")}
             </h1>
             <span className="edit-identity-sub">{game.name}</span>
           </div>
@@ -168,7 +168,7 @@ function EditGameLoadError({
         </header>
         <div className="edit-content">
           <div className="edit-content-inner">
-            <p>{t("deals.errorPlaytesterDetail")}</p>
+            <p>{t("edit.loadErrorBody")}</p>
             <Button variant="primary" onClick={onRetry}>
               {t("common.retry")}
             </Button>
@@ -221,6 +221,8 @@ function EditGameShell({
     showMetadataPanel,
     handleFetchMetadata,
     handleApplyFetchedImage,
+    restoreOriginalArtwork,
+    artworkChangedFromOpen,
   } = useEditGame();
 
   const initialArea: EditAreaKey =
@@ -287,10 +289,17 @@ function EditGameShell({
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [activeSection]);
 
+  const closeRestoringArtwork = useCallback(() => {
+    // Artwork saved immediately on pick; Cancel restores the on-open refs
+    // through that same save path before closing.
+    if (artworkChangedFromOpen) restoreOriginalArtwork();
+    onClose();
+  }, [artworkChangedFromOpen, restoreOriginalArtwork, onClose]);
+
   const requestClose = useCallback(() => {
     if (isDirty) setCloseConfirmOpen(true);
-    else onClose();
-  }, [isDirty, onClose]);
+    else closeRestoringArtwork();
+  }, [isDirty, closeRestoringArtwork]);
 
   // Focus return + scroll lock for the lifetime of the editor.
   useEffect(() => {
@@ -431,7 +440,7 @@ function EditGameShell({
           confirmVariant="danger"
           onConfirm={() => {
             setCloseConfirmOpen(false);
-            onClose();
+            closeRestoringArtwork();
           }}
           onCancel={() => setCloseConfirmOpen(false)}
         />

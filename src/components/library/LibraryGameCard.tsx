@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { MoreHorizontal, Play } from "lucide-react";
 import type { Game, LibraryDensity } from "../../types/game";
 import { PLAY_STATUS_DETAILS, gameDisplayName, gameIsRecomp, gameIsVr } from "../../types/game";
@@ -29,7 +29,19 @@ interface LibraryGameCardProps {
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (game: Game) => void;
+  /** Modifier-aware activation (Ctrl/Shift multi-select) from the host page. */
+  onActivateWithModifiers?: (
+    event: React.MouseEvent | React.KeyboardEvent,
+    game: Game
+  ) => void;
 }
+
+// Coverless-card enrichment guard: debounce batches of viewport arrivals and
+// skip a game whose fetch was already attempted very recently (failed fetches
+// remount on every scroll tick otherwise).
+const enrichAttemptedAt = new Map<string, number>();
+const ENRICH_RETRY_MS = 5 * 60 * 1000;
+const ENRICH_DEBOUNCE_MS = 250;
 
 function formatRelativeTime(
   timestamp: number | undefined,
@@ -59,6 +71,7 @@ function LibraryGameCardBase({
   selectable = false,
   selected = false,
   onToggleSelect,
+  onActivateWithModifiers,
 }: LibraryGameCardProps) {
   const { enqueueEnrich, launchGame } = useGameCardActions();
   const { t, language } = useLanguage();
@@ -111,12 +124,28 @@ function LibraryGameCardBase({
   // IntersectionObserver per card, and the missing-cover fetch rides the paced
   // background queue so a 300-card import scrolling into view can't fire 300
   // concurrent IGDB pipelines.
+  const enrichTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (enrichTimerRef.current !== null) window.clearTimeout(enrichTimerRef.current);
+    },
+    []
+  );
   useSharedViewportVisibility({
     targetRef: coverRef,
     enabled: canAutoFetchCover,
     dep: game.id,
-    onVisible: () =>
-      enqueueEnrich({ id: game.id, name: game.name, steamAppId: game.steamAppId }, true),
+    onVisible: () => {
+      const now = Date.now();
+      const last = enrichAttemptedAt.get(game.id);
+      if (last !== undefined && now - last < ENRICH_RETRY_MS) return;
+      enrichAttemptedAt.set(game.id, now);
+      if (enrichTimerRef.current !== null) window.clearTimeout(enrichTimerRef.current);
+      enrichTimerRef.current = window.setTimeout(() => {
+        enrichTimerRef.current = null;
+        enqueueEnrich({ id: game.id, name: game.name, steamAppId: game.steamAppId }, true);
+      }, ENRICH_DEBOUNCE_MS);
+    },
   });
 
   const rating = game.igdbRating ?? game.criticRating;
@@ -125,7 +154,11 @@ function LibraryGameCardBase({
   const playStatus = game.playStatus || "backlog";
   const statusMeta = PLAY_STATUS_DETAILS[playStatus];
 
-  const handleActivate = () => {
+  const handleActivate = (event?: React.MouseEvent | React.KeyboardEvent) => {
+    if (event && onActivateWithModifiers) {
+      onActivateWithModifiers(event, game);
+      return;
+    }
     if (selectable && onToggleSelect) onToggleSelect(game);
     else onClick();
   };
@@ -137,32 +170,44 @@ function LibraryGameCardBase({
     else launchGame(game);
   };
 
-  const activateKey = (event: React.KeyboardEvent) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      handleActivate();
+  const handleCardFocus = () => {
+    preloadGameDetail();
+    setHovered(true);
+  };
+  const handleCardBlur = (event: React.FocusEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setHovered(false);
     }
   };
+
+  // Accessible name carries a status/platform/playtime summary, not just title.
+  const accessibleName = [
+    displayName,
+    game.platform,
+    t(statusMeta.labelKey),
+    game.playTime || "0h",
+    isRunning ? t("library.running") : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const launchLabel = isRunning ? t("game.resume") : t("game.play");
 
   if (isList) {
     return (
-      <div
-        role="button"
-        tabIndex={0}
+      <article
         className={`lib-card lib-card--list${isRunning ? " running" : ""}${selectable ? " selectable" : ""}${selected ? " selected" : ""}${className ? ` ${className}` : ""}`}
+        data-game-card={game.id}
         data-game-detail-route={`/library/${game.id}`}
         data-game-detail-title={displayName}
+        aria-current={isRunning ? "true" : undefined}
         onClick={handleActivate}
         onContextMenu={onContextMenu}
         onMouseEnter={handlePointerEnter}
         onMouseLeave={() => setHovered(false)}
         onPointerDown={() => preloadGameDetail()}
-        onFocus={preloadGameDetail}
-        onKeyDown={activateKey}
-        aria-label={displayName}
+        onFocus={handleCardFocus}
+        onBlur={handleCardBlur}
       >
         <div className={`lib-card-list-thumb${isIcon ? " has-icon" : ""}`}>
           {selectable && (
@@ -193,7 +238,14 @@ function LibraryGameCardBase({
 
         <div className="lib-card-list-info">
           <h3 className="lib-card-name" title={displayName}>
-            {displayName}
+            <button
+              type="button"
+              className="lib-card-name-link lib-card-stretched-link"
+              aria-label={accessibleName}
+              onFocus={handleCardFocus}
+            >
+              {displayName}
+            </button>
           </h3>
           {storeTransfer ? (
             <StoreInstallBar entry={storeTransfer} variant="inline" updating={game.installed} />
@@ -211,14 +263,11 @@ function LibraryGameCardBase({
         </div>
 
         <div className="lib-card-list-status">
-          {showCardBadges && badgeInstall && !isSimpleUi ? (
-            <span className={`lib-card-chip lib-card-chip--status is-${statusMeta.variant}`}>
-              <span className="lib-card-chip-dot" aria-hidden="true" />
-              {t(statusMeta.labelKey)}
-            </span>
-          ) : (
-            <span className="lib-card-list-muted">–</span>
-          )}
+          {/* List cells always show real values, regardless of card-badge settings. */}
+          <span className={`lib-card-chip lib-card-chip--status is-${statusMeta.variant}`}>
+            <span className="lib-card-chip-dot" aria-hidden="true" />
+            {t(statusMeta.labelKey)}
+          </span>
           {isRecomp && (
             <span className="lib-card-chip lib-card-chip--recomp">{t("library.recompBadge")}</span>
           )}
@@ -228,15 +277,15 @@ function LibraryGameCardBase({
         </div>
 
         <div className="lib-card-list-playtime">
-          {showCardBadges && badgePlaytime ? (
+          {game.playTime ? (
             <span className="lib-card-list-mono">{game.playTime}</span>
           ) : (
-            <span className="lib-card-list-muted">–</span>
+            <span className="lib-card-list-muted">0h</span>
           )}
         </div>
 
         <div className="lib-card-list-rating">
-          {showCardBadges && badgeRating && !isSimpleUi && rating != null && rating > 0 ? (
+          {rating != null && rating > 0 ? (
             <span className="lib-card-list-mono">{formatNumber(Math.round(rating), language)}%</span>
           ) : (
             <span className="lib-card-list-muted">–</span>
@@ -271,17 +320,16 @@ function LibraryGameCardBase({
             <MoreHorizontal size={15} aria-hidden="true" />
           </button>
         </div>
-      </div>
+      </article>
     );
   }
 
   const isCompact = density === "compact";
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
+    <article
       className={`lib-card density-${density}${isRunning ? " running" : ""}${selectable ? " selectable" : ""}${selected ? " selected" : ""}${className ? ` ${className}` : ""}`}
+      data-game-card={game.id}
       data-game-detail-route={`/library/${game.id}`}
       data-game-detail-title={displayName}
       onClick={handleActivate}
@@ -289,9 +337,8 @@ function LibraryGameCardBase({
       onMouseEnter={handlePointerEnter}
       onMouseLeave={() => setHovered(false)}
       onPointerDown={() => preloadGameDetail()}
-      onFocus={preloadGameDetail}
-      onKeyDown={activateKey}
-      aria-label={displayName}
+      onFocus={handleCardFocus}
+      onBlur={handleCardBlur}
       aria-current={isRunning ? "true" : undefined}
     >
       <div className="lib-card-cover" ref={coverRef}>
@@ -370,7 +417,15 @@ function LibraryGameCardBase({
 
       <div className="lib-card-body">
         <h3 className="lib-card-name" title={displayName}>
-          {displayName}
+          <button
+            type="button"
+            className="lib-card-name-link lib-card-stretched-link"
+            aria-label={accessibleName}
+            aria-current={isRunning ? "true" : undefined}
+            onFocus={handleCardFocus}
+          >
+            {displayName}
+          </button>
         </h3>
 
         {isCompact ? (
@@ -417,7 +472,7 @@ function LibraryGameCardBase({
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }
 

@@ -16,6 +16,8 @@ import { ShellSwitch } from "./bigscreen/routes";
 import WatchdogHealBridge from "./components/WatchdogHealBridge";
 import HandheldModeBridge from "./components/HandheldModeBridge";
 import { useRunningIds } from "./context/GameContext";
+import { useToast } from "./context/ToastContext";
+import { listen } from "@tauri-apps/api/event";
 import { useBigScreen } from "./context/BigScreenContext";
 import {
   SidebarCollapseProvider,
@@ -77,6 +79,60 @@ function AppShellLayout() {
 function AppShell() {
   const { isBigScreen } = useBigScreen();
   const runningGameIds = useRunningIds();
+  const { showToast } = useToast();
+
+  // Backend database recovery (`database:recovered` {domain, quarantinedTo},
+  // broadcast inside the `gi:event` envelope and/or as its own event).
+  // Guarded: harmless when the event never fires or there is no runtime.
+  useEffect(() => {
+    let disposed = false;
+    const unlistens: Array<() => void> = [];
+    const showRecovered = (raw: unknown) => {
+      if (disposed) return;
+      const p =
+        raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+      const domain = typeof p.domain === "string" ? p.domain : "";
+      const quarantinedTo =
+        typeof p.quarantinedTo === "string" ? p.quarantinedTo : "";
+      showToast(
+        `Database recovered${domain ? ` (${domain})` : ""}${
+          quarantinedTo ? ` — quarantined to ${quarantinedTo}` : ""
+        }`,
+        "warning"
+      );
+    };
+    const track = (fn: () => void) => {
+      if (disposed) fn();
+      else unlistens.push(fn);
+    };
+    void listen<unknown>("gi:event", (event) => {
+      const payload = event.payload;
+      if (typeof payload === "string") {
+        if (payload === "database:recovered") showRecovered(null);
+        return;
+      }
+      if (payload && typeof payload === "object") {
+        const rec = payload as Record<string, unknown>;
+        const name = String(rec.type ?? rec.event ?? "");
+        if (name === "database:recovered") showRecovered(rec);
+      }
+    })
+      .then(track)
+      .catch(() => {
+        /* no Tauri runtime */
+      });
+    void listen<Record<string, unknown>>("database:recovered", (event) =>
+      showRecovered(event.payload)
+    )
+      .then(track)
+      .catch(() => {
+        /* no Tauri runtime */
+      });
+    return () => {
+      disposed = true;
+      unlistens.forEach((fn) => fn());
+    };
+  }, [showToast]);
 
   // Warm the page chunks the user is most likely to open next, but only
   // once the app is idle — prefetching during hydration would compete with

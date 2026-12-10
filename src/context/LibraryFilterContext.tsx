@@ -60,6 +60,23 @@ interface LibraryFilterContextValue {
   setShowHidden: (v: boolean) => void;
   setHiddenOnly: (v: boolean) => void;
   setSort: (s: LibrarySort) => void;
+  /** Single shared sort direction ("asc" = natural order, "desc" = reversed). */
+  sortDirection: "asc" | "desc";
+  setSortDirection: (d: "asc" | "desc") => void;
+  toggleSortDirection: () => void;
+  setFavoriteOnly: (v: boolean) => void;
+  removeFavoriteOnly: () => void;
+  /** Replace the whole filter set (URL-param seeding, shelf snapshot restore). */
+  replaceFilters: (next: LibraryFilters) => void;
+  /**
+   * Shelf merge semantics: activating a shelf captures the exact
+   * pre-activation filters (once per shelf id); deactivating restores them.
+   * Membership itself is AND-ed by Library/Sidebar against `shelfGames`, so
+   * callers must not reset/overwrite facets on activation.
+   */
+  captureShelfSnapshot: (shelfId: string) => void;
+  restoreShelfSnapshot: (shelfId?: string) => void;
+  clearShelfSnapshot: () => void;
   removeGenre: (g: string) => void;
   removePlatform: (p: string) => void;
   removeYear: () => void;
@@ -166,6 +183,14 @@ function loadInitialFilters(): LibraryFilters {
 
 export function LibraryFilterProvider({ children }: { children: ReactNode }) {
   const [filters, setFilters] = useState<LibraryFilters>(loadInitialFilters);
+  const [shelfSnapshot, setShelfSnapshot] = useState<{
+    shelfId: string;
+    filters: LibraryFilters;
+  } | null>(null);
+  const shelfSnapshotRef = useRef(shelfSnapshot);
+  shelfSnapshotRef.current = shelfSnapshot;
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
 
   // Persist filter state to localStorage on every change so choices
   // survive app restarts. Mirrors the pattern used by useViewDensity
@@ -249,6 +274,46 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     (s: LibrarySort) => setFilters((f) => ({ ...f, sort: s })),
     []
   );
+  const setSortDirection = useCallback(
+    (d: "asc" | "desc") => setFilters((f) => ({ ...f, sortDirection: d })),
+    []
+  );
+  const toggleSortDirection = useCallback(
+    () =>
+      setFilters((f) => ({
+        ...f,
+        sortDirection: f.sortDirection === "desc" ? "asc" : "desc",
+      })),
+    []
+  );
+  const setFavoriteOnly = useCallback(
+    (v: boolean) => setFilters((f) => ({ ...f, favoriteOnly: v })),
+    []
+  );
+  const removeFavoriteOnly = useCallback(
+    () => setFilters((f) => ({ ...f, favoriteOnly: false })),
+    []
+  );
+  const replaceFilters = useCallback(
+    (next: LibraryFilters) => setFilters(next),
+    []
+  );
+  const captureShelfSnapshot = useCallback((shelfId: string) => {
+    const existing = shelfSnapshotRef.current;
+    // Switching directly from one shelf to another keeps the original
+    // pre-first-activation snapshot only when it is for the same shelf;
+    // a different shelf starts from the filters now on screen.
+    if (existing && existing.shelfId === shelfId) return;
+    setShelfSnapshot({ shelfId, filters: filtersRef.current });
+  }, []);
+  const restoreShelfSnapshot = useCallback((shelfId?: string) => {
+    const snapshot = shelfSnapshotRef.current;
+    if (!snapshot) return;
+    if (shelfId && snapshot.shelfId !== shelfId) return;
+    setFilters(snapshot.filters);
+    setShelfSnapshot(null);
+  }, []);
+  const clearShelfSnapshot = useCallback(() => setShelfSnapshot(null), []);
 
   // ── Single-value removers (used by the chips) ──────────────────────
   const removeGenre = useCallback(
@@ -322,6 +387,15 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       setShowHidden,
       setHiddenOnly,
       setSort,
+      sortDirection: filters.sortDirection === "desc" ? "desc" : "asc",
+      setSortDirection,
+      toggleSortDirection,
+      setFavoriteOnly,
+      removeFavoriteOnly,
+      replaceFilters,
+      captureShelfSnapshot,
+      restoreShelfSnapshot,
+      clearShelfSnapshot,
       removeGenre,
       removePlatform,
       removeYear,
@@ -351,6 +425,14 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       setShowHidden,
       setHiddenOnly,
       setSort,
+      setSortDirection,
+      toggleSortDirection,
+      setFavoriteOnly,
+      removeFavoriteOnly,
+      replaceFilters,
+      captureShelfSnapshot,
+      restoreShelfSnapshot,
+      clearShelfSnapshot,
       removeGenre,
       removePlatform,
       removeYear,

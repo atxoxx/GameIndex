@@ -8,6 +8,8 @@ import { EXECUTABLE_DIALOG_FILTERS } from "../../utils/executableTypes";
 
 interface LibraryEmptyStateProps {
   onImported?: () => void;
+  /** Folder-scan flow (same ImportModal/FolderScan flow the sidebar uses). */
+  onScanFolder?: () => void;
 }
 
 /**
@@ -15,7 +17,7 @@ interface LibraryEmptyStateProps {
  * A 3-card quick-action grid: import a single .exe, scan a folder, or
  * browse the Store.
  */
-export default function LibraryEmptyState({ onImported }: LibraryEmptyStateProps) {
+export default function LibraryEmptyState({ onImported, onScanFolder }: LibraryEmptyStateProps) {
   const navigate = useNavigate();
   const { importLocalGames } = useGameActions();
   const { showToast } = useToast();
@@ -45,12 +47,12 @@ export default function LibraryEmptyState({ onImported }: LibraryEmptyStateProps
   }
 
   function handleScanFolder() {
-    const sidebarImportBtn = document.querySelector<HTMLButtonElement>(".sidebar-import-btn");
-    if (sidebarImportBtn) {
-      sidebarImportBtn.scrollIntoView({ block: "center" });
-      sidebarImportBtn.click();
-      showToast(t("library.pickImportFolderHint"), "info");
+    // No DOM hunting for the sidebar button: the host page owns the flow.
+    if (onScanFolder) {
+      onScanFolder();
+      return;
     }
+    showToast(t("library.pickImportFolderHint"), "info");
   }
 
   return (

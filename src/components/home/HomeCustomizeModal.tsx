@@ -14,6 +14,8 @@ export interface HomeSectionsConfig {
   wishlist: boolean;
   deals: boolean;
   news: boolean;
+  /** Shelf rails on Home. Optional so older stored configs default to on. */
+  shelfRails?: boolean;
 }
 
 export const DEFAULT_HOME_SECTIONS: HomeSectionsConfig = {
@@ -28,6 +30,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsConfig = {
   wishlist: true,
   deals: true,
   news: true,
+  shelfRails: true,
 };
 
 const LS_KEY = "gamelib:home:section-visibility:v1";
@@ -105,6 +108,8 @@ export default function HomeCustomizeModal({
     { key: "wishlist", label: t("home.customize.wishlist") },
     { key: "deals", label: t("home.customize.deals") },
     { key: "news", label: t("home.customize.news") },
+    // No i18n key yet; English literal by design (i18n worker owns keys).
+    { key: "shelfRails", label: t("home.customize.shelfRails") },
   ];
 
   return createPortal(

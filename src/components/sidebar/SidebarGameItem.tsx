@@ -18,6 +18,12 @@ import { ArtworkImage } from "../ui/ArtworkImage";
 import HighlightedName from "./HighlightedName";
 import type { SidebarGameItemProps } from "./types";
 
+// Coverless-row enrichment guard: debounce viewport arrivals and skip a row
+// whose fetch was attempted very recently (failed fetches remount per tick).
+const enrichAttemptedAt = new Map<string, number>();
+const ENRICH_RETRY_MS = 5 * 60 * 1000;
+const ENRICH_DEBOUNCE_MS = 250;
+
 /**
  * SidebarGameItem
  * ───────────────
@@ -164,17 +170,31 @@ function SidebarGameItemBase({
   // for the lazy artwork and queues background enrichment for rows that still
   // lack art — the sidebar renders a row per game, so per-item observers
   // compounded fast.
+  const enrichTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (enrichTimerRef.current !== null) window.clearTimeout(enrichTimerRef.current);
+    },
+    []
+  );
   useSharedViewportVisibility({
     targetRef: coverRef,
     dep: game.id,
     onVisible: () => {
       setIsNearViewport(true);
-      if (needsArtwork) {
+      if (!needsArtwork) return;
+      const now = Date.now();
+      const last = enrichAttemptedAt.get(game.id);
+      if (last !== undefined && now - last < ENRICH_RETRY_MS) return;
+      enrichAttemptedAt.set(game.id, now);
+      if (enrichTimerRef.current !== null) window.clearTimeout(enrichTimerRef.current);
+      enrichTimerRef.current = window.setTimeout(() => {
+        enrichTimerRef.current = null;
         enqueueEnrich(
           { id: game.id, name: game.name, steamAppId: game.steamAppId },
           true
         );
-      }
+      }, ENRICH_DEBOUNCE_MS);
     },
   });
 
@@ -213,10 +233,18 @@ function SidebarGameItemBase({
     .filter(Boolean)
     .join(" ");
 
+  const accessibleName = [
+    displayName,
+    stateLabel,
+    showPlatformBadge ? game.platform : "",
+    showPlaytime ? game.playTime : "",
+    playStatus ? t(playStatus.labelKey) : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   return (
     <div
-      role="button"
-      tabIndex={0}
       ref={coverRef}
       data-sidebar-game-id={game.id}
       data-sidebar-row-key={resolvedRowKey}
@@ -229,9 +257,15 @@ function SidebarGameItemBase({
       }}
       onFocus={() => {
         preloadGameDetail();
+        // Keyboard focus triggers the hover preview too.
+        onPointerEnter(game, resolvedRowKey);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          onPointerLeave(game, resolvedRowKey);
+        }
       }}
       onMouseLeave={() => onPointerLeave(game, resolvedRowKey)}
-      aria-selected={isSelected}
     >
       <div className="sidebar-game-icon">
         {artSrc ? (
@@ -290,9 +324,19 @@ function SidebarGameItemBase({
               {t("library.recompBadge")}
             </span>
           )}
-          <span className="sidebar-game-name__text">
+          <button
+            type="button"
+            className="sidebar-game-name__text sidebar-game-name__button sidebar-game-stretched-link"
+            aria-label={accessibleName}
+            aria-current={isSelected ? "true" : undefined}
+            aria-selected={isSelected}
+            onFocus={() => {
+              preloadGameDetail();
+              onPointerEnter(game, resolvedRowKey);
+            }}
+          >
             <HighlightedName name={displayName} query={searchQuery} />
-          </span>
+          </button>
         </div>
 
         {density !== "compact" && (

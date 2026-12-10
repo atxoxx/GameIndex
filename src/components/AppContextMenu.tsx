@@ -2,33 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Activity,
   AppWindow,
   ArrowLeft,
   ArrowRight,
+  Clapperboard,
   Compass,
-  CircuitBoard,
-  Download,
   ExternalLink,
   FileText,
-  Gamepad2,
-  Heart,
-  Home,
-  Library,
   Link2,
   Monitor,
   Moon,
-  Newspaper,
   RotateCw,
   Search,
   Settings,
-  Store,
   Sun,
-  Tag,
-  Trophy,
-  Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { allNavTabs } from "./TopNav";
 import ContextMenu, { type ContextMenuAction, type ContextMenuItem } from "./ui/ContextMenu";
 import { useLanguage } from "../context/LanguageContext";
 import { useTheme } from "../context/ThemeContext";
@@ -36,19 +26,12 @@ import { useBigScreen } from "../context/BigScreenContext";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { findGameDetailTarget, openGameDetailWindow } from "../utils/gameDetailWindow";
 
+// Aligned to the TopNav nav-items source (single list) — this now includes
+// Storage, Saves, Community and Friends from TopNav, plus Reels, which the
+// TopNav bar itself does not pin. Settings/Docs stay at the tail as before.
 const NAV_LINKS: { path: string; labelKey: string; icon: LucideIcon }[] = [
-  { path: "/home", labelKey: "nav.home", icon: Home },
-  { path: "/library", labelKey: "nav.library", icon: Library },
-  { path: "/store", labelKey: "nav.store", icon: Store },
-  { path: "/deals", labelKey: "nav.deals", icon: Tag },
-  { path: "/wishlist", labelKey: "nav.wishlist", icon: Heart },
-  { path: "/news", labelKey: "nav.news", icon: Newspaper },
-  { path: "/downloads", labelKey: "nav.downloads", icon: Download },
-  { path: "/activity", labelKey: "nav.activity", icon: Activity },
-  { path: "/achievements", labelKey: "nav.achievements", icon: Trophy },
-  { path: "/mods", labelKey: "nav.mods", icon: Wrench },
-  { path: "/ports", labelKey: "nav.ports", icon: CircuitBoard },
-  { path: "/emulators", labelKey: "nav.emulators", icon: Gamepad2 },
+  ...allNavTabs,
+  { path: "/reels", labelKey: "nav.reels", icon: Clapperboard },
   { path: "/settings", labelKey: "nav.settings", icon: Settings },
   { path: "/docs", labelKey: "nav.docs", icon: FileText },
 ];

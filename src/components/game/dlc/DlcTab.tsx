@@ -48,6 +48,8 @@ interface GameDlcTabProps {
   game?: Game | null;
   storeAppId?: number | null;
   gameName?: string;
+  /** Opens Edit → Media so the user can set/fetch a Steam AppID. */
+  onSetSteamAppId?: () => void;
 }
 
 interface DlcTabState {
@@ -72,7 +74,7 @@ const DEFAULT_STATE: DlcTabState = {
  * renders as an art gallery or a dense table. One add-on opens in a centered
  * modal over the catalog.
  */
-export default function GameDlcTab({ game, storeAppId }: GameDlcTabProps) {
+export default function GameDlcTab({ game, storeAppId, onSetSteamAppId }: GameDlcTabProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const appId = game?.steamAppId ?? storeAppId ?? null;
@@ -317,6 +319,13 @@ export default function GameDlcTab({ game, storeAppId }: GameDlcTabProps) {
           icon={<IconSteam size={26} />}
           title={t("dlc.noSteamLinked")}
           description={t("dlc.noSteamLinkedDesc")}
+          actions={
+            onSetSteamAppId ? (
+              <Button variant="primary" size="sm" onClick={onSetSteamAppId}>
+                {t("dlc.setSteamAppIdEditMedia")}
+              </Button>
+            ) : undefined
+          }
         />
       </GameTabShell>
     );

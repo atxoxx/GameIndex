@@ -206,12 +206,15 @@ export function buildSidebarAnchorSelector(gameId: string | null): string {
  * Computes overall statistics for the sidebar footer.
  */
 export function computeSidebarStats(games: Game[], pinnedIds: Set<string>): SidebarStats {
+  void pinnedIds;
   let installed = 0;
   let playing = 0;
   let totalPlaytimeMinutes = 0;
+  let favoriteCount = 0;
 
   for (const game of games) {
     if (game.installed) installed++;
+    if (game.favorite) favoriteCount++;
     if (game.playStatus === "playing") playing++;
     if (game.playTime) {
       const mins = parsePlayTime(game.playTime);
@@ -228,7 +231,9 @@ export function computeSidebarStats(games: Game[], pinnedIds: Set<string>): Side
     installed,
     playing,
     totalPlaytimeMinutes,
-    favoriteCount: pinnedIds.size,
+    // Favourites, not pins: pinning is a sidebar ordering aid, favourite is
+    // the game's own flag (same flag the Library favourite facet filters on).
+    favoriteCount,
   };
 }
 
@@ -357,19 +362,17 @@ export function groupGames(
       }
     }
   } else if (groupBy === "genre") {
+    // First-genre semantics, matching the Library grid grouping: a game
+    // appears in exactly one genre bucket (its first), never duplicated
+    // across every genre it carries.
     for (const game of games) {
-      const genreList = game.genres && game.genres.length > 0 ? game.genres : ["Other"];
-      for (const g of genreList) {
-        const key = g.trim();
-        const existing = map.get(key);
-        if (existing) {
-          // Avoid duplicate game in the same genre bucket
-          if (!existing.games.some((x) => x.id === game.id)) {
-            existing.games.push(game);
-          }
-        } else {
-          map.set(key, { title: key, games: [game] });
-        }
+      const first = game.genres && game.genres.length > 0 ? game.genres[0] : "Other";
+      const key = first.trim() || "Other";
+      const existing = map.get(key);
+      if (existing) {
+        existing.games.push(game);
+      } else {
+        map.set(key, { title: key, games: [game] });
       }
     }
   } else if (groupBy === "letter") {

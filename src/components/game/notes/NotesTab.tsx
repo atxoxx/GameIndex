@@ -147,6 +147,18 @@ export default function NotesTab({
     [games],
   );
 
+  // Auto-refresh library-wide results whenever the All-games scope opens
+  // (the manual Refresh button stays as well).
+  const prevScopeRef = useRef(state.scope);
+  const refreshRef = useRef(searchStore.refresh);
+  refreshRef.current = searchStore.refresh;
+  useEffect(() => {
+    if (prevScopeRef.current !== "all" && state.scope === "all") {
+      refreshRef.current();
+    }
+    prevScopeRef.current = state.scope;
+  }, [state.scope]);
+
   useEffect(() => {
     if (!menuOpen) return;
     const onMouseDown = (event: MouseEvent) => {

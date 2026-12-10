@@ -4,6 +4,8 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   ChartColumn,
   ChevronDown,
@@ -108,8 +110,9 @@ const TAB_VISIBILITY_KEY: Record<string, InterfaceItemKey> = {
 };
 
 // All pages live as flat tabs in full navbar mode, sorted at render time
-// by the user's persisted navbar order.
-const allNavTabs: Tab[] = [
+// by the user's persisted navbar order. Exported as the single nav-item
+// source AppContextMenu aligns its destination list to.
+export const allNavTabs: Tab[] = [
   { path: "/home", labelKey: "nav.home", icon: Home },
   { path: "/store", labelKey: "nav.store", icon: Store },
   { path: "/library", labelKey: "nav.library", icon: Monitor },
@@ -149,6 +152,21 @@ export default function TopNav() {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const [unseenCommunity, setUnseenCommunity] = useState<number>(() => getUnseenCommunityItems());
   const [moreOpen, setMoreOpen] = useState(false);
+  const [historyIdx, setHistoryIdx] = useState<number>(() =>
+    typeof window !== "undefined"
+      ? ((window.history.state?.idx as number | undefined) ?? 0)
+      : 0
+  );
+  const maxHistoryIdxRef = useRef(historyIdx);
+  useEffect(() => {
+    const next =
+      typeof window !== "undefined"
+        ? ((window.history.state?.idx as number | undefined) ?? 0)
+        : 0;
+    maxHistoryIdxRef.current = Math.max(maxHistoryIdxRef.current, next);
+    setHistoryIdx(next);
+  }, [location.key]);
+
   const downloadBtnRef = useRef<HTMLButtonElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -288,9 +306,15 @@ export default function TopNav() {
   const displayedTabs = isCompactNavbar
     ? visibleTabs.slice(0, COMPACT_INLINE_TAB_COUNT)
     : visibleTabs;
+  // Overflow includes tabs hidden in Interface settings too: hiding a tab
+  // removes it from the bar, but it stays reachable inside "More".
   const overflowTabs = isCompactNavbar
-    ? visibleTabs.slice(COMPACT_INLINE_TAB_COUNT)
+    ? orderedTabs.filter(
+        (tab) =>
+          (tab.path !== "/saves" || savesEnabled) && !displayedTabs.includes(tab)
+      )
     : [];
+  const overflowBadgeCount = unseenCommunity + activeDownloads;
   const isOverflowActive = overflowTabs.some((tab) =>
     location.pathname.startsWith(tab.path),
   );
@@ -307,6 +331,27 @@ export default function TopNav() {
       >
         {/* Left cluster: app brand identity + nav items */}
         <div className="topnav-left" data-tauri-drag-region="false">
+          <button
+            type="button"
+            className="topnav-btn topnav-history-btn"
+            onClick={() => navigate(-1)}
+            disabled={historyIdx <= 0}
+            aria-label={t("appMenu.back")}
+            title={t("appMenu.back")}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topnav-btn topnav-history-btn"
+            onClick={() => navigate(1)}
+            disabled={historyIdx >= maxHistoryIdxRef.current}
+            aria-label={t("appMenu.forward")}
+            title={t("appMenu.forward")}
+          >
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+
           <NavLink
             to="/home"
             className="topnav-logo"
@@ -359,12 +404,13 @@ export default function TopNav() {
               playTabSound();
               setPaletteOpen(true);
             }}
-            title={t("topnav.searchPlaceholder")}
+            title={`${t("topnav.searchPlaceholder")} (Ctrl+K) — ${t("topnav.focusLibrarySearchHint")}`}
             aria-label={t("topnav.searchPlaceholder")}
           >
             <Search className="topnav-search-trigger__icon" aria-hidden="true" />
             <span className="topnav-search-trigger__text">{t("topnav.searchPlaceholder")}</span>
             <kbd className="topnav-search-trigger__kbd">Ctrl K</kbd>
+            <kbd className="topnav-search-trigger__kbd" title={t("topnav.focusLibrarySearchHint")}>/</kbd>
           </button>
 
           <span className="topnav-divider" aria-hidden="true" />
@@ -435,9 +481,13 @@ export default function TopNav() {
                   size={13}
                   aria-hidden="true"
                 />
-                {unseenCommunity > 0 && !isOverflowActive && (
-                  <span className="topnav-tab-badge" aria-hidden="true">
-                    {unseenCommunity > 99 ? "99+" : unseenCommunity}
+                {overflowBadgeCount > 0 && !isOverflowActive && (
+                  <span
+                    className="topnav-tab-badge"
+                    role="status"
+                    aria-label={`${t("topnav.newCommunityItems", { count: unseenCommunity, plural: unseenCommunity !== 1 ? "s" : "" })} ${t("topnav.activeDownloads", { count: activeDownloads })}`}
+                  >
+                    {overflowBadgeCount > 99 ? "99+" : overflowBadgeCount}
                   </span>
                 )}
               </button>
@@ -447,7 +497,11 @@ export default function TopNav() {
                   {overflowTabs.map((tab) => {
                     const Icon = tab.icon;
                     const isActive = location.pathname.startsWith(tab.path);
-                    const showBadge = tab.path === "/friends" && unseenCommunity > 0;
+                    const showBadge =
+                      (tab.path === "/friends" && unseenCommunity > 0) ||
+                      (tab.path === "/downloads" && activeDownloads > 0);
+                    const badgeCount =
+                      tab.path === "/friends" ? unseenCommunity : activeDownloads;
                     return (
                       <NavLink
                         key={tab.path}
@@ -468,7 +522,7 @@ export default function TopNav() {
                         <span className="topnav-more-item-label">{t(tab.labelKey)}</span>
                         {showBadge && (
                           <span className="topnav-tab-badge">
-                            {unseenCommunity > 99 ? "99+" : unseenCommunity}
+                            {badgeCount > 99 ? "99+" : badgeCount}
                           </span>
                         )}
                       </NavLink>

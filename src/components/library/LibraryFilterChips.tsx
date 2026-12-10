@@ -22,6 +22,10 @@ interface LibraryFilterChipsProps {
   onRemoveVrOnly: () => void;
   onRemoveRecompOnly: () => void;
   onRemoveShowHidden?: () => void;
+  onRemoveFavoriteOnly?: () => void;
+  /** Library-local duplicates facet (not part of the shared filter state). */
+  duplicatesOnly?: boolean;
+  onRemoveDuplicatesOnly?: () => void;
   onClearShelf: () => void;
   onSaveAsShelf: () => void;
   onResetAll: () => void;
@@ -56,6 +60,9 @@ export default function LibraryFilterChips({
   onRemoveVrOnly,
   onRemoveRecompOnly,
   onRemoveShowHidden,
+  onRemoveFavoriteOnly,
+  duplicatesOnly = false,
+  onRemoveDuplicatesOnly,
   onClearShelf,
   onSaveAsShelf,
   onResetAll,
@@ -75,7 +82,9 @@ export default function LibraryFilterChips({
     filters.playStatus !== "all" ||
     filters.vrOnly ||
     filters.recompOnly ||
-    filters.showHidden;
+    filters.showHidden ||
+    !!filters.favoriteOnly ||
+    duplicatesOnly;
 
   if (!hasAny) return null;
 
@@ -154,6 +163,12 @@ export default function LibraryFilterChips({
 
         {filters.showHidden && onRemoveShowHidden &&
           chip("showHidden", t("library.filter.showHidden"), onRemoveShowHidden)}
+
+        {!!filters.favoriteOnly && onRemoveFavoriteOnly &&
+          chip("favoriteOnly", t("library.filter.favouritesOnly"), onRemoveFavoriteOnly)}
+
+        {duplicatesOnly && onRemoveDuplicatesOnly &&
+          chip("duplicatesOnly", t("library.filter.duplicatesOnly"), onRemoveDuplicatesOnly)}
       </div>
 
       <div className="library-chips-actions">

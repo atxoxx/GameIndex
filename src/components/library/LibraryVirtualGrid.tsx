@@ -1,9 +1,28 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Game, LibraryDensity } from "../../types/game";
 import { PLAY_STATUS_DETAILS } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import { useWindowedRows } from "../../hooks/useWindowedRows";
+import type { LibrarySort } from "../../hooks/libraryFilters";
 import type { LibraryGroupBy } from "./LibraryGroupMenu";
+
+const COLLAPSED_GROUPS_KEY = "gamelib:library:collapsed-groups:v1";
+
+function loadCollapsedGroups(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_GROUPS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v === true || v === false) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 const VIRTUALIZE_THRESHOLD = 24;
 
@@ -14,6 +33,10 @@ interface LibraryVirtualGridProps {
   groupBy?: LibraryGroupBy;
   resetKey?: string;
   renderItem: (game: Game, index: number) => React.ReactNode;
+  /** Active sort, so list-view column headers can act as sort controls. */
+  sort?: LibrarySort;
+  sortDirection?: "asc" | "desc";
+  onSortColumn?: (sort: LibrarySort) => void;
 }
 
 interface GameGroup {
@@ -195,9 +218,20 @@ function LibraryVirtualGrid({
   groupBy = "none",
   resetKey = "",
   renderItem,
+  sort,
+  sortDirection = "asc",
+  onSortColumn,
 }: LibraryVirtualGridProps) {
   const { t } = useLanguage();
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(loadCollapsedGroups);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(collapsedGroups));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [collapsedGroups]);
   const [gridMetrics, setGridMetrics] = useState<GridMetrics | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -269,6 +303,24 @@ function LibraryVirtualGrid({
 
     const map = new Map<string, { title: string; games: Game[] }>();
 
+    // Dynamic year buckets derived from the years actually present:
+    // wide spans use decades, medium spans 5-year ranges, narrow spans
+    // single years — no hard-coded 2024–2026 / pre-2000 buckets.
+    let yearBucketSize = 10;
+    let yearMinPresent: number | null = null;
+    if (groupBy === "releaseYear") {
+      const years: number[] = [];
+      for (const g of items) {
+        const y = g.releaseDate ? parseInt(g.releaseDate.substring(0, 4), 10) : NaN;
+        if (Number.isFinite(y) && y >= 1970 && y <= 2100) years.push(y);
+      }
+      if (years.length > 0) {
+        yearMinPresent = Math.min(...years);
+        const span = Math.max(...years) - yearMinPresent;
+        yearBucketSize = span > 30 ? 10 : span > 12 ? 5 : 1;
+      }
+    }
+
     for (const g of items) {
       let key = "other";
       let title = t("library.groupBy.other");
@@ -286,24 +338,15 @@ function LibraryVirtualGrid({
         title = firstGenre || t("library.groupBy.noGenre");
       } else if (groupBy === "releaseYear") {
         const y = g.releaseDate ? parseInt(g.releaseDate.substring(0, 4), 10) : null;
-        if (!y || isNaN(y)) {
+        if (!y || isNaN(y) || y < 1970 || y > 2100) {
           key = "unknown";
           title = t("library.groupBy.noYear");
-        } else if (y >= 2024) {
-          key = "2024-2026";
-          title = "2024–2026";
-        } else if (y >= 2020) {
-          key = "2020-2023";
-          title = "2020–2023";
-        } else if (y >= 2010) {
-          key = "2010s";
-          title = "2010–2019";
-        } else if (y >= 2000) {
-          key = "2000s";
-          title = "2000–2009";
         } else {
-          key = "retro";
-          title = t("library.groupBy.before2000");
+          const start = Math.floor(y / yearBucketSize) * yearBucketSize;
+          const end = start + yearBucketSize - 1;
+          key = `year-${start}`;
+          title = yearBucketSize === 10 ? `${start}s` : yearBucketSize === 1 ? `${start}` : `${start}–${end}`;
+          void yearMinPresent;
         }
       } else if (groupBy === "alphabetical") {
         const firstChar = (g.name || "").trim().charAt(0).toUpperCase();
@@ -335,6 +378,12 @@ function LibraryVirtualGrid({
 
     if (groupBy === "alphabetical" || groupBy === "platform" || groupBy === "genre") {
       result.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (groupBy === "releaseYear") {
+      const startOf = (id: string) => {
+        const n = parseInt(id.replace("year-", ""), 10);
+        return Number.isFinite(n) ? n : -1;
+      };
+      result.sort((a, b) => startOf(b.id) - startOf(a.id));
     }
 
     return result;
@@ -460,19 +509,46 @@ function LibraryVirtualGrid({
     });
   }, [useVirtualGrouped, groups, collapsedGroups, metrics, scrollTop, viewportH]);
 
-  // List view table header component
-  const renderListHeader = () => (
-    <div className="lib-list-table-header" aria-hidden="true">
-      <div className="lib-th-thumb" />
-      <div className="lib-th-title">{t("library.table.title")}</div>
-      <div className="lib-th-platform">{t("library.table.platform")}</div>
-      <div className="lib-th-status">{t("library.table.status")}</div>
-      <div className="lib-th-playtime">{t("library.table.playtime")}</div>
-      <div className="lib-th-rating">{t("library.table.rating")}</div>
-      <div className="lib-th-last-played">{t("library.table.lastPlayed")}</div>
-      <div className="lib-th-actions">{t("library.table.actions")}</div>
-    </div>
-  );
+  // List view table header: real clickable sort controls with aria-sort.
+  const renderListHeader = () => {
+    const th = (label: string, sortKey: LibrarySort | null, className: string) => {
+      const active = sortKey !== null && sort === sortKey;
+      const ariaSort: "ascending" | "descending" | "none" = active
+        ? sortDirection === "desc"
+          ? "descending"
+          : "ascending"
+        : "none";
+      return (
+        <div className={className} role="columnheader" aria-sort={ariaSort}>
+          {sortKey && onSortColumn ? (
+            <button
+              type="button"
+              className="lib-th-sort-btn"
+              onClick={() => onSortColumn(sortKey)}
+              title={active ? (sortDirection === "desc" ? t("sidebar.sortDirection.ascending") : t("sidebar.sortDirection.descending")) : label}
+            >
+              <span>{label}</span>
+              {active && <span aria-hidden="true">{sortDirection === "desc" ? " ↓" : " ↑"}</span>}
+            </button>
+          ) : (
+            <span>{label}</span>
+          )}
+        </div>
+      );
+    };
+    return (
+      <div className="lib-list-table-header" role="row">
+        <div className="lib-th-thumb" role="columnheader" aria-sort="none" />
+        {th(t("library.table.title"), "alphabetical", "lib-th-title")}
+        {th(t("library.table.platform"), "platform", "lib-th-platform")}
+        {th(t("library.table.status"), "completion", "lib-th-status")}
+        {th(t("library.table.playtime"), "most_played", "lib-th-playtime")}
+        {th(t("library.table.rating"), "rating", "lib-th-rating")}
+        {th(t("library.table.lastPlayed"), "recently_played", "lib-th-last-played")}
+        <div className="lib-th-actions" role="columnheader" aria-sort="none">{t("library.table.actions")}</div>
+      </div>
+    );
+  };
 
   const renderGroupHeader = (group: GameGroup, isCollapsed: boolean) => (
     <div

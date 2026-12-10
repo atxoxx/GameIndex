@@ -19,6 +19,8 @@ interface LibraryCommandBarProps {
   filtersButtonRef?: RefObject<HTMLButtonElement | null>;
   sort: LibrarySort;
   onSortChange: (sort: LibrarySort) => void;
+  sortDirection?: "asc" | "desc";
+  onToggleSortDirection?: () => void;
   groupBy: LibraryGroupBy;
   onGroupByChange: (group: LibraryGroupBy) => void;
   density: LibraryDensity;
@@ -42,6 +44,8 @@ export default function LibraryCommandBar({
   filtersButtonRef,
   sort,
   onSortChange,
+  sortDirection,
+  onToggleSortDirection,
   groupBy,
   onGroupByChange,
   density,
@@ -57,12 +61,14 @@ export default function LibraryCommandBar({
         <div className={`library-search${search ? " has-value" : ""}`}>
           <Search size={15} className="library-search-icon" aria-hidden="true" />
           <input
+            id="library-search-input"
             type="search"
             className="library-search-input"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder={t("page.library.searchPlaceholder")}
             aria-label={t("page.library.searchLabel")}
+            title="/ or Ctrl+F"
           />
           {search.length > 0 && (
             <button
@@ -101,7 +107,12 @@ export default function LibraryCommandBar({
             )}
           </button>
 
-          <LibrarySortMenu value={sort} onChange={onSortChange} />
+          <LibrarySortMenu
+            value={sort}
+            onChange={onSortChange}
+            sortDirection={sortDirection}
+            onToggleSortDirection={onToggleSortDirection}
+          />
           <LibraryGroupMenu value={groupBy} onChange={onGroupByChange} />
 
           <span className="library-command-sep" aria-hidden="true" />

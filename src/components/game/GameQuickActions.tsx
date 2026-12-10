@@ -1,10 +1,13 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { AppWindow, EyeOff, Heart, Pin, RefreshCw } from "lucide-react";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useGames } from "../../context/GameContext";
 import { useSettings } from "../../context/SettingsContext";
 import { gameDisplayName, type Game } from "../../types/game";
+import { loadPinnedIds, savePinnedIds } from "../sidebar/utils";
+import { openGameDetailWindow } from "../../utils/gameDetailWindow";
 import { EDIT_GAME_TABS, type EditGameTab } from "./editGameTabs";
 
 export interface GameQuickActionsProps {
@@ -35,10 +38,74 @@ export default function GameQuickActions({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const { showToast } = useToast();
   const { t } = useLanguage();
-  const { isGameUntracked, toggleGameTracking } = useGames();
+  const { isGameUntracked, toggleGameTracking, updateGame, enrichGameMetadata } = useGames();
   const { showDeckVerified, showFullLinuxUi } = useSettings();
 
   const isUntracked = game ? (game.untracked ?? isGameUntracked(game.id)) : false;
+
+  const [isPinned, setIsPinned] = useState<boolean>(() =>
+    game ? loadPinnedIds().has(game.id) : false
+  );
+  useEffect(() => {
+    if (!game) return;
+    const reload = () => setIsPinned(loadPinnedIds().has(game.id));
+    reload();
+    window.addEventListener("gamelib:pinned-changed", reload);
+    return () => window.removeEventListener("gamelib:pinned-changed", reload);
+  }, [game?.id]);
+
+  // Same handlers as GameContextMenu (favourite/hide/pin/refresh/new window).
+  const handleToggleFavorite = useCallback(() => {
+    if (!game) return;
+    const next = !game.favorite;
+    updateGame(game.id, { favorite: next });
+    showToast(
+      next ? t("commandPalette.addedToFavorites") : t("commandPalette.removedFromFavorites"),
+      "info"
+    );
+    setOpen(false);
+  }, [game, updateGame, showToast, t]);
+
+  const handleToggleHidden = useCallback(() => {
+    if (!game) return;
+    const next = !game.hidden;
+    updateGame(game.id, { hidden: next });
+    showToast(
+      t(next ? "library.hidden.hiddenToast" : "library.hidden.unhiddenToast", {
+        name: gameDisplayName(game),
+      }),
+      "info"
+    );
+    setOpen(false);
+  }, [game, updateGame, showToast, t]);
+
+  const handleTogglePin = useCallback(() => {
+    if (!game) return;
+    const next = new Set(loadPinnedIds());
+    if (next.has(game.id)) next.delete(game.id);
+    else next.add(game.id);
+    savePinnedIds(next);
+    setIsPinned(next.has(game.id));
+    window.dispatchEvent(new CustomEvent("gamelib:pinned-changed"));
+    setOpen(false);
+  }, [game]);
+
+  const handleRefreshMetadata = useCallback(() => {
+    if (!game) return;
+    setOpen(false);
+    showToast(t("sidebar.refreshingMetadata", { name: gameDisplayName(game) }), "info");
+    void enrichGameMetadata(game.id, game.name, game.steamAppId)
+      .then(() =>
+        showToast(t("sidebar.metadataRefreshed", { name: gameDisplayName(game) }), "success")
+      )
+      .catch((err) => console.warn("Metadata refresh failed:", err));
+  }, [game, enrichGameMetadata, showToast, t]);
+
+  const handleOpenInNewWindow = useCallback(() => {
+    if (!game) return;
+    setOpen(false);
+    openGameDetailWindow(`/library/${game.id}`, gameDisplayName(game));
+  }, [game]);
 
   const handleToggleTracking = () => {
     if (!game) return;
@@ -287,6 +354,30 @@ export default function GameQuickActions({
           {!isStoreMode && (onEditTab || onRemove || game) && (
             <>
               <div className="game-quick-actions__divider" />
+              {game && (
+                <>
+                  <button type="button" className="game-quick-actions__item" role="menuitem" onClick={handleToggleFavorite}>
+                    <Heart size={15} fill={game.favorite ? "currentColor" : "none"} />
+                    <span>{game.favorite ? t("gameMenu.unfavorite") : t("gameMenu.favorite")}</span>
+                  </button>
+                  <button type="button" className="game-quick-actions__item" role="menuitem" onClick={handleToggleHidden}>
+                    <EyeOff size={15} />
+                    <span>{game.hidden ? t("gameMenu.unhideGame") : t("gameMenu.hideGame")}</span>
+                  </button>
+                  <button type="button" className="game-quick-actions__item" role="menuitem" onClick={handleTogglePin} aria-pressed={isPinned}>
+                    <Pin size={15} fill={isPinned ? "currentColor" : "none"} />
+                    <span>{isPinned ? t("sidebar.unpin") : t("sidebar.pinToTop")}</span>
+                  </button>
+                  <button type="button" className="game-quick-actions__item" role="menuitem" onClick={handleRefreshMetadata}>
+                    <RefreshCw size={15} />
+                    <span>{t("sidebar.refreshMetadata")}</span>
+                  </button>
+                  <button type="button" className="game-quick-actions__item" role="menuitem" onClick={handleOpenInNewWindow}>
+                    <AppWindow size={15} />
+                    <span>{t("gameMenu.openInNewWindow")}</span>
+                  </button>
+                </>
+              )}
               {game && (
                 <button
                   type="button"

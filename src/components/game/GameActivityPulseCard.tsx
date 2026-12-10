@@ -39,7 +39,19 @@ export default function GameActivityPulseCard({
   const achPercent = achTotal > 0 ? Math.round((achUnlocked / achTotal) * 100) : null;
 
   if (sessionCount === 0 && achTotal === 0) {
-    return null;
+    return (
+      <section className="game-section activity-pulse-card">
+        <div className="activity-pulse__header">
+          <h2 className="game-section-title">
+            <span className="game-section-title__icon" aria-hidden>
+              <IconActivity size={16} />
+            </span>
+            {t("game.activityPulse.title")}
+          </h2>
+        </div>
+        <p className="activity-pulse__empty-hint">{t("game.activityPulse.emptyHint")}</p>
+      </section>
+    );
   }
 
   return (

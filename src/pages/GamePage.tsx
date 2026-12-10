@@ -11,6 +11,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   useGameById,
   useGameActions,
+  useRunningIds,
   NO_IGDB_MATCH_SOURCE,
 } from "../context/GameContext";
 import { metadataUrlDisagreesWithName } from "../context/game/useEnrich";
@@ -43,6 +44,7 @@ import ProtonDBCard from "../components/ProtonDBCard";
 import GameRelationsCard from "../components/GameRelationsCard";
 import DeferredMount from "../components/game/DeferredMount";
 import GameHero from "../components/game/GameHero";
+import GameContextMenu from "../components/game/GameContextMenu";
 import GameTabs from "../components/game/GameTabs";
 import GameQuickActions from "../components/game/GameQuickActions";
 import GameMediaSpotlight from "../components/game/GameMediaSpotlight";
@@ -245,7 +247,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     fetchGameHltb,
     removeGame,
     updateGame,
+    forceCloseGame,
   } = useGameActions();
+  const runningIds = useRunningIds();
   const { unit: sizeUnit } = useSizeUnit();
   const { appId: heroSteamAppId } = useSteamAppId(game);
   const { isSimpleUi, showDeckVerified, showFullLinuxUi } = useSettings();
@@ -331,35 +335,26 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   }, [game.id, gallery.totalCaptures, gallerySeen]);
 
   // A tab is reachable unless it's a simple-UI-only exclusion or the user
-  // disabled that detail section in Settings → Appearance.
+  // disabled that detail section in Settings → Appearance. Gallery and DLC
+  // are ALWAYS rendered (subject only to that settings gate): their empty
+  // states carry the CTAs, instead of the tabs silently not existing until
+  // data arrives (captures present / Steam AppID resolved).
   const isTabVisible = useCallback(
     (tab: GamePageTab): boolean => {
       if (tab === "overview") return true;
-      // DLC & Add-ons are fetched from Steam's store API, so the tab only
-      // exists once a Steam app id can be resolved for this game.
-      if (tab === "dlc") return !!heroSteamAppId && detailSectionVisible.dlc;
       if (isSimpleUi && (tab === "weblinks" || tab === "news")) return false;
       if (tab === "saves") return savesEnabled && detailSectionVisible.saves;
-      if (tab === "gallery") {
-        return (
-          detailSectionVisible.gallery !== false &&
-          (gallery.totalCaptures > 0 || gallerySeen)
-        );
-      }
       return detailSectionVisible[tab as DetailSectionKey];
     },
-    [
-      isSimpleUi,
-      detailSectionVisible,
-      savesEnabled,
-      heroSteamAppId,
-      gallery.totalCaptures,
-      gallerySeen,
-    ],
+    [isSimpleUi, detailSectionVisible, savesEnabled],
   );
 
   const effectiveTab: GamePageTab =
     activeTab !== "overview" && !isTabVisible(activeTab) ? "overview" : activeTab;
+  // Deep-link / hero shortcut to a section hidden by layout settings: show
+  // an inline notice instead of silently landing on Overview.
+  const requestedHiddenTab =
+    activeTab !== "overview" && !isTabVisible(activeTab) ? activeTab : null;
 
   // Provider catalogues are only needed once the Map tab is opened. Resolving
   // them during the Overview mount made the first game page race five
@@ -490,8 +485,20 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     launchGame(game);
   };
 
+  const [heroContextMenu, setHeroContextMenu] = useState<{ x: number; y: number } | null>(null);
+
   const handleBack = () => {
-    navigate("/library");
+    // Entered from Library/sidebar: browser Back restores the exact
+    // library scroll/filter history entry (MainContent POP restore).
+    let fromLibrary = false;
+    try {
+      fromLibrary = sessionStorage.getItem("gamelib:return-to-library") === "library";
+      if (fromLibrary) sessionStorage.removeItem("gamelib:return-to-library");
+    } catch {
+      fromLibrary = false;
+    }
+    if (fromLibrary) navigate(-1);
+    else navigate("/library");
   };
 
   const handleConfirmRemove = () => {
@@ -720,6 +727,12 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             onLaunch={handleLaunch}
             onTabChange={handleTabChange}
             screenshots={game.screenshots}
+            onPosterClick={() => setEditTab("media")}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              preloadEditGameModal();
+              setHeroContextMenu({ x: event.clientX, y: event.clientY });
+            }}
           />
         </div>
       </PageWidget>
@@ -742,6 +755,16 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       {/* Tab Content Panels */}
       {effectiveTab === "overview" && (
         <>
+          {requestedHiddenTab && (
+            <section className="game-section detail-sections-note" role="status">
+              <h2 className="detail-sections-note__title">
+                {t("game.sectionsHidden.title")}
+              </h2>
+              <p className="detail-sections-note__intro">
+                {t("game.sectionsHidden.body")}
+              </p>
+            </section>
+          )}
           {/* Overview Quick Stats Command Bar */}
           <PageWidget page="game" widget="gameQuickStats">
             <div className="ui-item-gameQuickStats">
@@ -824,6 +847,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                       game={game}
                       onOpenLightbox={handleOpenScreenshot}
                       steamAppId={heroSteamAppId}
+                      onAddMedia={() => setEditTab("media")}
                     />
                   </GamePageDeferredMount>
                 </div>
@@ -1044,7 +1068,11 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
 
       {effectiveTab === "dlc" && (
         <AsyncSurface timeoutMs={10_000} fallback={<GameTabSkeleton count={6} height={210} />}>
-          <GameDlcTab game={game} storeAppId={heroSteamAppId} />
+          <GameDlcTab
+            game={game}
+            storeAppId={heroSteamAppId}
+            onSetSteamAppId={() => setEditTab("media")}
+          />
         </AsyncSurface>
       )}
 
@@ -1086,6 +1114,41 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         onSelectIndex={setLightboxIndex}
         title={gameDisplayName(game)}
       />
+
+      {heroContextMenu && (
+        <GameContextMenu
+          x={heroContextMenu.x}
+          y={heroContextMenu.y}
+          game={game}
+          isRunning={runningIds.includes(game.id)}
+          onClose={() => setHeroContextMenu(null)}
+          onLaunch={() => {
+            setHeroContextMenu(null);
+            launchGame(game);
+          }}
+          onLaunchAdmin={() => {
+            setHeroContextMenu(null);
+            launchGame({ ...game, runAsAdmin: true });
+          }}
+          onLaunchExe={(executable) => {
+            setHeroContextMenu(null);
+            launchGame(game, executable);
+          }}
+          onForceClose={() => {
+            setHeroContextMenu(null);
+            void forceCloseGame(game);
+          }}
+          onViewDetails={() => setHeroContextMenu(null)}
+          onEdit={() => {
+            setHeroContextMenu(null);
+            setEditTab("details");
+          }}
+          onRemove={() => {
+            setHeroContextMenu(null);
+            setShowRemoveConfirm(true);
+          }}
+        />
+      )}
 
       {/* Confirm Remove Modal */}
       <ConfirmModal

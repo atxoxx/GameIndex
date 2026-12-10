@@ -18,6 +18,10 @@ import "../../styles/game-hero.css";
 import { useAchievements } from "../../context/AchievementContext";
 import { useToast } from "../../context/ToastContext";
 import { HERO_ELEMENTS, type HeroElementKey } from "../../context/interfaceLayout";
+import { AppWindow, EyeOff, Heart, Pin, RefreshCw } from "lucide-react";
+import { useGameActions } from "../../context/GameContext";
+import { loadPinnedIds, savePinnedIds } from "../sidebar/utils";
+import { openGameDetailWindow } from "../../utils/gameDetailWindow";
 import {
   useSteamGridArt,
   usePrefetchImage,
@@ -102,6 +106,10 @@ interface GameHeroProps {
   screenshots?: string[];
   /** Optional custom lightbox opener (delegates to parent if provided) */
   onOpenLightbox?: (src: string, index?: number) => void;
+  /** Poster click override (Library page: open Edit at the Media section). */
+  onPosterClick?: () => void;
+  /** Right-click on the hero opens the game context menu (Library page). */
+  onContextMenu?: (event: React.MouseEvent) => void;
 }
 
 /** Content-column elements, in their shipped order. `background` and `poster`
@@ -189,6 +197,8 @@ export default function GameHero({
   onTabChange,
   screenshots,
   onOpenLightbox,
+  onPosterClick,
+  onContextMenu,
 }: GameHeroProps) {
   const { t } = useLanguage();
 
@@ -399,6 +409,10 @@ export default function GameHero({
   const posterSrc = (coverUrl && !coverFailed ? coverUrl : null) ?? sgdbGridUrl;
 
   const handleOpenPoster = useCallback(() => {
+    if (isGame && onPosterClick) {
+      onPosterClick();
+      return;
+    }
     const src = posterSrc;
     if (!src) return;
     if (onOpenLightbox) {
@@ -408,7 +422,7 @@ export default function GameHero({
     setLightboxImages([src]);
     setLightboxIdx(0);
     setInternalLightboxOpen(true);
-  }, [posterSrc, onOpenLightbox]);
+  }, [posterSrc, onOpenLightbox, isGame, onPosterClick]);
 
   const handleOpenBackdrop = useCallback(
     (e: React.MouseEvent) => {
@@ -448,6 +462,57 @@ export default function GameHero({
     },
     [isGame, navigate]
   );
+
+  // Quick toggles mirroring GameContextMenu actions (Library game only).
+  const { updateGame: heroUpdateGame, enrichGameMetadata: heroEnrich } = useGameActions();
+  const [heroPinned, setHeroPinned] = useState<boolean>(() =>
+    game ? loadPinnedIds().has(game.id) : false
+  );
+  useEffect(() => {
+    if (!game) return;
+    const reload = () => setHeroPinned(loadPinnedIds().has(game.id));
+    reload();
+    window.addEventListener("gamelib:pinned-changed", reload);
+    return () => window.removeEventListener("gamelib:pinned-changed", reload);
+  }, [game?.id]);
+  const heroToggleFavorite = () => {
+    if (!game) return;
+    const next = !game.favorite;
+    heroUpdateGame(game.id, { favorite: next });
+    showToast(
+      next ? t("commandPalette.addedToFavorites") : t("commandPalette.removedFromFavorites"),
+      "info"
+    );
+  };
+  const heroToggleHidden = () => {
+    if (!game) return;
+    const next = !game.hidden;
+    heroUpdateGame(game.id, { hidden: next });
+    showToast(
+      t(next ? "library.hidden.hiddenToast" : "library.hidden.unhiddenToast", {
+        name: gameDisplayName(game),
+      }),
+      "info"
+    );
+  };
+  const heroTogglePin = () => {
+    if (!game) return;
+    const next = new Set(loadPinnedIds());
+    if (next.has(game.id)) next.delete(game.id);
+    else next.add(game.id);
+    savePinnedIds(next);
+    setHeroPinned(next.has(game.id));
+    window.dispatchEvent(new CustomEvent("gamelib:pinned-changed"));
+  };
+  const heroRefreshMetadata = () => {
+    if (!game) return;
+    showToast(t("sidebar.refreshingMetadata", { name: gameDisplayName(game) }), "info");
+    void heroEnrich(game.id, game.name, game.steamAppId)
+      .then(() =>
+        showToast(t("sidebar.metadataRefreshed", { name: gameDisplayName(game) }), "success")
+      )
+      .catch((err) => console.warn("Metadata refresh failed:", err));
+  };
 
   // Achievement progress — prefer the multi-source cache (Steam / GOG /
   // Epic / Retro / manual) so non-Steam games surface real progress, then
@@ -660,7 +725,61 @@ export default function GameHero({
     actions: (
       <div className="game-hero__actions">
         {actions ??
-          (isGame ? <GameLaunchActions game={game!} onLaunch={onLaunch!} size="sm" /> : null)}
+          (isGame ? (
+            <>
+              <GameLaunchActions game={game!} onLaunch={onLaunch!} size="sm" />
+              <button
+                type="button"
+                className="game-hero__ctrl-btn"
+                onClick={heroToggleFavorite}
+                aria-pressed={!!game!.favorite}
+                title={game!.favorite ? t("gameMenu.unfavorite") : t("gameMenu.favorite")}
+                aria-label={game!.favorite ? t("gameMenu.unfavorite") : t("gameMenu.favorite")}
+              >
+                <Heart size={14} fill={game!.favorite ? "currentColor" : "none"} />
+              </button>
+              <button
+                type="button"
+                className="game-hero__ctrl-btn"
+                onClick={heroToggleHidden}
+                aria-pressed={!!game!.hidden}
+                title={game!.hidden ? t("gameMenu.unhideGame") : t("gameMenu.hideGame")}
+                aria-label={game!.hidden ? t("gameMenu.unhideGame") : t("gameMenu.hideGame")}
+              >
+                <EyeOff size={14} />
+              </button>
+              <button
+                type="button"
+                className="game-hero__ctrl-btn"
+                onClick={heroTogglePin}
+                aria-pressed={heroPinned}
+                title={heroPinned ? t("sidebar.unpin") : t("sidebar.pinToTop")}
+                aria-label={heroPinned ? t("sidebar.unpin") : t("sidebar.pinToTop")}
+              >
+                <Pin size={14} fill={heroPinned ? "currentColor" : "none"} />
+              </button>
+              <button
+                type="button"
+                className="game-hero__ctrl-btn"
+                onClick={heroRefreshMetadata}
+                title={t("sidebar.refreshMetadata")}
+                aria-label={t("sidebar.refreshMetadata")}
+              >
+                <RefreshCw size={14} />
+              </button>
+              <button
+                type="button"
+                className="game-hero__ctrl-btn"
+                onClick={() =>
+                  openGameDetailWindow(`/library/${game!.id}`, gameDisplayName(game!))
+                }
+                title={t("gameMenu.openInNewWindow")}
+                aria-label={t("gameMenu.openInNewWindow")}
+              >
+                <AppWindow size={14} />
+              </button>
+            </>
+          ) : null)}
       </div>
     ),
   };
@@ -820,6 +939,7 @@ export default function GameHero({
       className={heroClassName}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
+      onContextMenu={onContextMenu}
       style={
         gamePalette
           ? ({

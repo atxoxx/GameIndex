@@ -14,6 +14,11 @@ interface LibraryBulkBarProps {
   onSetPlayStatus: (status: PlayStatus) => void;
   onRemoveSelected: () => void;
   onExit: () => void;
+  onFavoriteSelected?: () => void;
+  onHideSelected?: () => void;
+  onPinSelected?: () => void;
+  onRefreshMetadataSelected?: () => void;
+  onExportSelected?: () => void;
 }
 
 const STATUS_ORDER: PlayStatus[] = ["playing", "completed", "backlog", "on_hold", "abandoned"];
@@ -32,6 +37,11 @@ export default function LibraryBulkBar({
   onSetPlayStatus,
   onRemoveSelected,
   onExit,
+  onFavoriteSelected,
+  onHideSelected,
+  onPinSelected,
+  onRefreshMetadataSelected,
+  onExportSelected,
 }: LibraryBulkBarProps) {
   const { t, language } = useLanguage();
   const statusMenu = useContextMenu();
@@ -73,6 +83,32 @@ export default function LibraryBulkBar({
             <polyline points="6 9 12 15 18 9" />
           </svg>
         </button>
+
+        {onFavoriteSelected && (
+          <button type="button" className="library-bulk-btn" disabled={disabled} onClick={onFavoriteSelected}>
+            {t("library.bulk.favourite")}
+          </button>
+        )}
+        {onHideSelected && (
+          <button type="button" className="library-bulk-btn" disabled={disabled} onClick={onHideSelected}>
+            {t("common.hide")}
+          </button>
+        )}
+        {onPinSelected && (
+          <button type="button" className="library-bulk-btn" disabled={disabled} onClick={onPinSelected}>
+            {t("library.bulk.pin")}
+          </button>
+        )}
+        {onRefreshMetadataSelected && (
+          <button type="button" className="library-bulk-btn" disabled={disabled} onClick={onRefreshMetadataSelected}>
+            {t("library.bulk.refreshMetadata")}
+          </button>
+        )}
+        {onExportSelected && (
+          <button type="button" className="library-bulk-btn" disabled={disabled} onClick={onExportSelected}>
+            {t("library.bulk.exportSelected")}
+          </button>
+        )}
 
         <button
           type="button"

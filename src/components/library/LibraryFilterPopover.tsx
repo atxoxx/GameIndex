@@ -33,6 +33,9 @@ interface LibraryFilterPopoverProps {
   onVrOnlyChange: (vrOnly: boolean) => void;
   onRecompOnlyChange: (recompOnly: boolean) => void;
   onShowHiddenChange?: (showHidden: boolean) => void;
+  onFavoriteOnlyChange?: (v: boolean) => void;
+  duplicatesOnly?: boolean;
+  onDuplicatesOnlyChange?: (v: boolean) => void;
   onReset: () => void;
   onSaveAsShelf: () => void;
 }
@@ -81,6 +84,9 @@ export default function LibraryFilterPopover({
   onVrOnlyChange,
   onRecompOnlyChange,
   onShowHiddenChange,
+  onFavoriteOnlyChange,
+  duplicatesOnly = false,
+  onDuplicatesOnlyChange,
   onReset,
   onSaveAsShelf,
 }: LibraryFilterPopoverProps) {
@@ -202,6 +208,8 @@ export default function LibraryFilterPopover({
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.clearTimeout(focusTimer);
+      // Return focus to the Filters button on close.
+      anchorRef.current?.focus({ preventScroll: true });
     };
   }, [open, close, anchorRef]);
 
@@ -449,6 +457,34 @@ export default function LibraryFilterPopover({
           <span className="library-facet-switch-label">{t("library.filter.showHidden")}</span>
           <span className="library-facet-count">{counts.hidden ?? 0}</span>
         </label>
+
+        {onFavoriteOnlyChange && (
+          <label className="library-facet-switch">
+            <input
+              type="checkbox"
+              checked={!!filters.favoriteOnly}
+              onChange={(event) => onFavoriteOnlyChange(event.target.checked)}
+            />
+            <span className="library-facet-switch-track" aria-hidden="true">
+              <span className="library-facet-switch-knob" />
+            </span>
+            <span className="library-facet-switch-label">{t("library.filter.favouritesOnly")}</span>
+          </label>
+        )}
+
+        {onDuplicatesOnlyChange && (
+          <label className="library-facet-switch">
+            <input
+              type="checkbox"
+              checked={duplicatesOnly}
+              onChange={(event) => onDuplicatesOnlyChange(event.target.checked)}
+            />
+            <span className="library-facet-switch-track" aria-hidden="true">
+              <span className="library-facet-switch-knob" />
+            </span>
+            <span className="library-facet-switch-label">{t("library.filter.duplicatesOnly")}</span>
+          </label>
+        )}
       </div>
 
       <footer className="library-popover-footer">

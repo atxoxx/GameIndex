@@ -70,6 +70,8 @@ interface SidebarFilterPopoverProps {
   recompOnly: boolean;
   /** When true hidden games are included in the sidebar list. */
   showHidden?: boolean;
+  favoriteOnly?: boolean;
+  onFavoriteOnlyChange?: (v: boolean) => void;
   /** Currently selected genres (OR). */
   selectedGenres: string[];
   /** Currently selected platforms (exact match). */
@@ -163,6 +165,8 @@ export default function SidebarFilterPopover({
   vrOnly,
   recompOnly,
   showHidden = false,
+  favoriteOnly = false,
+  onFavoriteOnlyChange,
   selectedGenres,
   selectedPlatforms,
   yearMin,
@@ -378,8 +382,10 @@ export default function SidebarFilterPopover({
     return () => {
       document.removeEventListener("keydown", handleKey);
       document.removeEventListener("mousedown", handlePointerDown);
-      // Restore focus to whatever opened the popover.
-      previouslyFocusedRef.current?.focus();
+      // Restore focus to the Filters button (or whatever opened it).
+      (anchorRef.current ?? previouslyFocusedRef.current)?.focus({
+        preventScroll: true,
+      });
     };
     // `anchorRef` is a stable ref object — intentionally excluded from
     // deps. We bind once on mount and read the live element via the
@@ -546,6 +552,22 @@ export default function SidebarFilterPopover({
             </button>
           </div>
         </section>
+
+        {onFavoriteOnlyChange && (
+          <section className="sidebar-filter-popover-section">
+            <h4 className="sidebar-filter-popover-heading">Favourites</h4>
+            <div className="sidebar-filter-popover-segmented">
+              <button
+                type="button"
+                className={`sidebar-filter-popover-segment${favoriteOnly ? " active" : ""}`}
+                aria-pressed={favoriteOnly}
+                onClick={() => onFavoriteOnlyChange(!favoriteOnly)}
+              >
+                Favourites only
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* ── Sort: compact dropdown ── */}
         <section className="sidebar-filter-popover-section">
