@@ -143,6 +143,7 @@ export default function HardwareTab() {
     <>
       <SettingsSection
         id="hw-monitor"
+        helpArticle="telemetry"
         className="hw"
         icon={<HardwareIcon />}
         title={t("settings.section.hardwareMonitoring")}

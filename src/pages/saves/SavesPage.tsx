@@ -18,6 +18,7 @@ import {
   Skeleton,
   SubTabs,
 } from "../../components/ui";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import PageWidget from "../../components/PageWidget";
 import { useGames } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -407,6 +408,7 @@ export default function SavesPage() {
           icon={<Archive size={22} />}
           actions={
             <>
+              <DocsHelpButton articleId="save-backups" />
               <Button
                 variant="secondary"
                 size="sm"

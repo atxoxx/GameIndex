@@ -657,6 +657,7 @@ export default function OverlayTab() {
     return (
       <SettingsSection
         id="overlay-general"
+        helpArticle="overlay"
         className="overlay-settings-section"
         icon={<OverlayIcon />}
         title={t("settings.overlay.sectionQuickStart")}
@@ -697,6 +698,7 @@ export default function OverlayTab() {
     <>
       <SettingsSection
         id="overlay-general"
+        helpArticle="overlay"
         className="overlay-settings-section"
         icon={<OverlayIcon />}
         title={t("settings.overlay.sectionQuickStart")}
@@ -778,6 +780,7 @@ export default function OverlayTab() {
 
       <SettingsSection
         id="overlay-appearance"
+        helpArticle="overlay"
         className="overlay-settings-section"
         icon={<Sliders />}
         title={t("settings.overlay.sectionAppearance")}
@@ -990,6 +993,7 @@ export default function OverlayTab() {
 
       <SettingsSection
         id="overlay-widgets"
+        helpArticle="overlay"
         className="overlay-settings-section"
         icon={<OverlayIcon />}
         title={t("settings.overlay.sectionWidgets")}
@@ -1082,6 +1086,7 @@ export default function OverlayTab() {
 
       <SettingsSection
         id="overlay-capture"
+        helpArticle="capture"
         className="overlay-settings-section"
         icon={<Camera />}
         title={t("settings.overlay.sectionCaptureBasics")}
@@ -1303,6 +1308,7 @@ export default function OverlayTab() {
 
       <SettingsSection
         id="overlay-behavior"
+        helpArticle="overlay"
         advanced
         className="overlay-settings-section"
         icon={<Sliders />}
@@ -1505,6 +1511,7 @@ export default function OverlayTab() {
 
       <SettingsSection
         id="overlay-capture-advanced"
+        helpArticle="capture"
         advanced
         className="overlay-settings-section"
         icon={<Camera />}

@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ConfirmModal, PageHeader, SubTabs } from "../../components/ui";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import PageWidget from "../../components/PageWidget";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -506,16 +507,21 @@ export default function DealsPage() {
             description={t("deals.description")}
             icon={<Tag size={20} aria-hidden="true" />}
             actions={
-              <button
-                type="button"
-                className="deals-page-refresh"
+              <>
+                <DocsHelpButton
+                  articleId={activeTab === "webgames" ? "webgames" : "deals"}
+                />
+                <button
+                  type="button"
+                  className="deals-page-refresh"
                 onClick={controller.reloadAll}
                 aria-label={t("deals.refreshAll")}
                 title={t("deals.refreshAll")}
               >
-                <RefreshCw size={15} aria-hidden="true" />
-                {t("common.refresh")}
-              </button>
+                  <RefreshCw size={15} aria-hidden="true" />
+                  {t("common.refresh")}
+                </button>
+              </>
             }
           />
         </div>

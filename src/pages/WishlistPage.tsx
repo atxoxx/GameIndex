@@ -31,6 +31,7 @@ import { DensityContext } from "../context/DensityContext";
 import { requestShareToFriends } from "./friendSuggestionSignal";
 import type { StoreGameSummary, WishlistEntry } from "../types/game";
 import { Button, ConfirmModal, PageHeader, Panel, StatBand, SubTabs } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import PageWidget from "../components/PageWidget";
 import { useLanguage } from "../context/LanguageContext";
 import { formatDate, formatNumber } from "../utils/localeFormat";
@@ -484,16 +485,19 @@ export default function WishlistPage() {
             description={t("wishlist.description")}
             icon={<Heart size={22} />}
             actions={
-              wishlist.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leftIcon={<Trash2 size={14} />}
-                  onClick={() => setConfirmClear(true)}
-                >
-                  {t("wishlist.clearAll")}
-                </Button>
-              )
+              <>
+                <DocsHelpButton articleId="wishlist" />
+                {wishlist.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<Trash2 size={14} />}
+                    onClick={() => setConfirmClear(true)}
+                  >
+                    {t("wishlist.clearAll")}
+                  </Button>
+                )}
+              </>
             }
           />
 

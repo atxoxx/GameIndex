@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import { ChevronDownIcon } from "./settingsIcons";
 import { useSettingsUi } from "./SettingsUiContext";
 
@@ -16,6 +17,10 @@ interface SettingsCategoryProps {
   /** Screen-reader labels for the header toggle. */
   expandLabel?: string;
   collapseLabel?: string;
+  /** Docs article id for the contextual "?" help button beside the header. */
+  helpArticle?: string;
+  /** Optional in-article heading slug for the help button's deep link. */
+  helpHeading?: string;
   children: ReactNode;
 }
 
@@ -38,6 +43,8 @@ export default function SettingsCategory({
   advanced,
   expandLabel,
   collapseLabel,
+  helpArticle,
+  helpHeading,
   children,
 }: SettingsCategoryProps) {
   const { showAdvanced } = useSettingsUi();
@@ -45,29 +52,36 @@ export default function SettingsCategory({
 
   return (
     <section className={`settings-category${open ? " is-open" : ""}`} id={id}>
-      <button
-        type="button"
-        className="settings-category__header"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-label={open ? collapseLabel : expandLabel}
-      >
-        {icon && (
-          <span className="settings-category__icon" aria-hidden>
-            {icon}
+      <div className="settings-category__head">
+        <button
+          type="button"
+          className="settings-category__header"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={open ? collapseLabel : expandLabel}
+        >
+          {icon && (
+            <span className="settings-category__icon" aria-hidden>
+              {icon}
+            </span>
+          )}
+          <span className="settings-category__text">
+            <span className="settings-category__title">{title}</span>
+            {desc && <span className="settings-category__desc">{desc}</span>}
+          </span>
+          <span
+            className={`settings-category__chevron${open ? " open" : ""}`}
+            aria-hidden
+          >
+            <ChevronDownIcon />
+          </span>
+        </button>
+        {helpArticle && (
+          <span className="settings-category__help">
+            <DocsHelpButton articleId={helpArticle} headingSlug={helpHeading} />
           </span>
         )}
-        <span className="settings-category__text">
-          <span className="settings-category__title">{title}</span>
-          {desc && <span className="settings-category__desc">{desc}</span>}
-        </span>
-        <span
-          className={`settings-category__chevron${open ? " open" : ""}`}
-          aria-hidden
-        >
-          <ChevronDownIcon />
-        </span>
-      </button>
+      </div>
       <div className="settings-category__body">
         <div className="settings-category__content" inert={!open || undefined}>
           {children}

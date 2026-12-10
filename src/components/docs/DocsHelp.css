@@ -1,0 +1,125 @@
+/* DocsHelpButton + floating card. Self-contained (theme vars only) so the
+   button can sit in any header/chrome without depending on page-docs.css.
+   Positioning mirrors src/styles/ui.css `.ui-tooltip`: portal to <body>,
+   fixed, transform-anchored per placement, z-index on the toast rung. */
+
+.docs-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: var(--radius-full, 50%);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.docs-help-btn:hover,
+.docs-help-btn[aria-expanded="true"] {
+  color: var(--color-accent);
+  border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.docs-help-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/* Slot SettingsSection renders around the button so it centers against the
+   section header (whose align-items is flex-start). */
+.settings-section-help {
+  display: inline-flex;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.docs-help-card {
+  position: fixed;
+  /* Same rung as .ui-tooltip: above modal content, below only toasts. */
+  z-index: var(--z-toast);
+  width: min(320px, 92vw);
+  transform: translate(-50%, -100%);
+  animation: docs-help-in var(--duration-fast) var(--ease-enter) both;
+}
+
+.docs-help-card--bottom {
+  transform: translate(-50%, 0);
+}
+
+.docs-help-card--left {
+  transform: translate(-100%, -50%);
+}
+
+.docs-help-card--right {
+  transform: translate(0, -50%);
+}
+
+@keyframes docs-help-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.docs-help-card__body {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-md);
+  box-shadow: var(--shadow-lg, var(--shadow-md));
+}
+
+.docs-help-card__title {
+  margin: 0 0 var(--space-3xs, 2px);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  color: var(--color-text-primary);
+}
+
+.docs-help-card__excerpt {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.docs-help-card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs, 2px);
+  margin-top: var(--space-sm);
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.docs-help-card__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.docs-help-card__link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs, 2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-help-card {
+    animation: none !important;
+    opacity: 1;
+  }
+}

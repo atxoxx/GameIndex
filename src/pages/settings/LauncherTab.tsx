@@ -44,6 +44,7 @@ export default function LauncherTab() {
     <>
       <SettingsSection
         id="launcher-startup"
+        helpArticle="launcher" helpHeading="startup"
         icon={<RocketIcon />}
         title={t("settings.launcher.groupStartup")}
         desc={t("settingsPage.bootBehaviour")}
@@ -121,6 +122,7 @@ export default function LauncherTab() {
 
       <SettingsSection
         id="launcher-window"
+        helpArticle="launcher" helpHeading="window-and-tray"
         icon={<SettingsGearIcon />}
         title={t("settings.launcher.groupWindow")}
       >
@@ -206,6 +208,7 @@ export default function LauncherTab() {
       {isWindowsHost && (
         <SettingsSection
           id="launcher-elevation"
+          helpArticle="launcher" helpHeading="elevation-prompts-windows"
           icon={<ShieldIcon />}
           title={t("settings.launcher.groupSystem")}
           advanced

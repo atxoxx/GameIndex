@@ -23,6 +23,7 @@ import {
 import { useLanguage } from "../context/LanguageContext";
 import { useToast } from "../context/ToastContext";
 import { Button, ConfirmModal, PageHeader, Panel } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import type { Clip, Reel, ReelsSnapshot } from "../types/reels";
 import { formatNumber } from "../utils/localeFormat";
 import "../styles/page-reels.css";
@@ -268,6 +269,7 @@ export default function ReelsPage() {
         description={t("reels.subtitle")}
         actions={
           <div className="reels-header-actions">
+            <DocsHelpButton articleId="reels" />
             <Button
               variant="secondary"
               leftIcon={<RefreshCw size={15} />}

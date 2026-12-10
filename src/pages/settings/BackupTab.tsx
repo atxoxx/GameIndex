@@ -670,6 +670,7 @@ export default function BackupTab() {
       {subtab === "overview" && (
         <SettingsSection
           id="backup-overview"
+          helpArticle="backup"
           icon={<Database size={18} />}
           title={t("settings.section.backupOverview")}
           desc={t("settings.backup.overviewDesc")}
@@ -1085,6 +1086,7 @@ export default function BackupTab() {
       {subtab === "create" && (
         <SettingsSection
           id="backup-create"
+          helpArticle="backup" helpHeading="creating-a-backup"
           icon={<Download size={18} />}
           title={t("settings.section.backupCreate")}
           desc={t("settings.backup.createDesc")}
@@ -1308,6 +1310,7 @@ export default function BackupTab() {
       {subtab === "restore" && (
         <SettingsSection
           id="backup-restore"
+          helpArticle="backup" helpHeading="restoring-a-backup"
           icon={<Upload size={18} />}
           title={t("settings.section.backupRestore")}
           desc={t("settings.backup.restoreDesc")}
@@ -1600,6 +1603,7 @@ export default function BackupTab() {
       {subtab === "settings" && config && (
         <SettingsSection
           id="backup-settings"
+          helpArticle="backup"
           icon={<SlidersHorizontal size={18} />}
           title={t("settings.section.backupSettings")}
           desc={t("settings.backup.settingsDesc")}

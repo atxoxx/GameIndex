@@ -12,6 +12,7 @@ export function MaintenanceSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-system"
+        helpArticle="troubleshooting"
         icon={<CompatibilityIcon />}
         title={t("settings.compatibility.sectionSystem")}
         desc={t("settings.compatibility.sectionSystemDesc")}

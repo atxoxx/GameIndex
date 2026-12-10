@@ -73,6 +73,7 @@ export default function InterfaceTab() {
 
       <SettingsSection
         id="interface-handheld"
+        helpArticle="steam-deck"
         icon={<Gamepad2 size={18} />}
         title={t("settings.handheld.title")}
       >

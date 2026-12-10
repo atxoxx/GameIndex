@@ -59,6 +59,7 @@ export default function DiscordTab() {
     <>
       <SettingsSection
         id="discord-general"
+        helpArticle="discord-presence" helpHeading="setup"
         icon={<DiscordIcon />}
         title={t("settings.discord.groupGeneral")}
         desc={t("settings.discord.tabDesc")}
@@ -153,6 +154,7 @@ export default function DiscordTab() {
 
       <SettingsSection
         id="discord-playing"
+        helpArticle="discord-presence" helpHeading="what-your-friends-see"
         icon={<GamepadIcon />}
         title={t("settings.discord.groupPlaying")}
         advanced
@@ -244,6 +246,7 @@ export default function DiscordTab() {
 
       <SettingsSection
         id="discord-browsing"
+        helpArticle="discord-presence" helpHeading="privacy"
         icon={<GlobeIcon />}
         title={t("settings.discord.groupBrowsing")}
         advanced

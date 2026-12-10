@@ -15,6 +15,7 @@ import {
   ACHIEVEMENT_SOURCES,
 } from "../components/achievements/AchievementSourceBadge";
 import { PageHeader } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import PageWidget from "../components/PageWidget";
 import { formatDate } from "../utils/localeFormat";
 
@@ -305,8 +306,10 @@ export default function AchievementsPage() {
             </svg>
           }
           actions={
-            <button
-              className="achievements-sync-btn"
+            <>
+              <DocsHelpButton articleId="achievements" />
+              <button
+                className="achievements-sync-btn"
               onClick={handleSyncAll}
               disabled={syncing}
             >
@@ -327,7 +330,8 @@ export default function AchievementsPage() {
                   {t("achievementsPage.syncAll")}
                 </>
               )}
-            </button>
+              </button>
+            </>
           }
         />
       </div>

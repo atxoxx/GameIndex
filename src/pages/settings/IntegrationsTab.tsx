@@ -374,6 +374,7 @@ export default function IntegrationsTab({
     <>
       <SettingsSection
         id="section-integrations"
+        helpArticle="keychain"
         icon={<IntegrationsIcon />}
         title={t("settings.overview.storesTitle")}
         desc={t("settings.overview.storesDesc")}
@@ -422,6 +423,7 @@ export default function IntegrationsTab({
         <IntegrationTile
           brand="steam"
           id="integration-steam"
+          helpArticle="steam" helpHeading="setup-instructions"
           icon={<SteamIcon />}
           name={t("settings.integration.steam")}
           description={t("settingsPage.steamIntegration")}
@@ -699,6 +701,7 @@ export default function IntegrationsTab({
         <IntegrationTile
           brand="epic"
           id="integration-epic"
+          helpArticle="epic" helpHeading="authorization-flow"
           icon={<EpicIcon />}
           name={t("settings.integration.epicGames")}
           description={t("settingsPage.epicIntegration")}
@@ -790,6 +793,7 @@ export default function IntegrationsTab({
         <IntegrationTile
           brand="gog"
           id="integration-gog"
+          helpArticle="gog" helpHeading="connecting-gog"
           icon={<GogIcon />}
           name={t("settings.integration.gogGalaxy")}
           description={t("settingsPage.gogIntegration")}
@@ -875,6 +879,7 @@ export default function IntegrationsTab({
         <IntegrationTile
           brand="humble"
           id="integration-humble"
+          helpArticle="humble" helpHeading="connecting-humble"
           icon={<HumbleIcon />}
           name={t("settings.integration.humbleBundle")}
           description={t("settingsPage.humbleIntegration")}
@@ -1011,6 +1016,7 @@ export default function IntegrationsTab({
         <IntegrationTile
           brand="rockstar"
           id="integration-rockstar"
+          helpArticle="other-stores"
           icon={<RockstarIcon />}
           name={t("settings.integration.rockstarGamesLauncher")}
           description={t("settings.rockstar.desc")}
@@ -1070,6 +1076,7 @@ export default function IntegrationsTab({
         <IntegrationTile
           brand="uplay"
           id="integration-uplay"
+          helpArticle="other-stores"
           icon={<UplayIcon />}
           name={t("settings.integration.ubisoftConnect")}
           description={t("settings.ubisoft.desc")}
@@ -1226,6 +1233,7 @@ export default function IntegrationsTab({
         {/* ── Mods & community — mod site API keys ── */}
         <SettingsCategory
           id="section-mods"
+          helpArticle="mods-discover"
           advanced
           icon={<ModsIcon />}
           title={t("settings.mods.title")}
@@ -1241,6 +1249,7 @@ export default function IntegrationsTab({
         {/* ── Achievements — emulated / local game achievements ── */}
         <SettingsCategory
           id="section-retro"
+          helpArticle="retroachievements"
           advanced
           icon={<RetroIcon />}
           title={t("settings.retro.title")}

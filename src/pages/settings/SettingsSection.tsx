@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import { useSettingsUi } from "./SettingsUiContext";
 
 interface SettingsSectionProps {
@@ -16,6 +17,10 @@ interface SettingsSectionProps {
   style?: CSSProperties;
   /** Optional trailing control(s) at the end of the header row. */
   actions?: ReactNode;
+  /** Docs article id for the contextual "?" help button in the header. */
+  helpArticle?: string;
+  /** Optional in-article heading slug for the help button's deep link. */
+  helpHeading?: string;
   /** Expert-only section: hidden while the rail's Essentials filter is on. */
   advanced?: boolean;
   children: ReactNode;
@@ -38,6 +43,8 @@ export default function SettingsSection({
   className,
   style,
   actions,
+  helpArticle,
+  helpHeading,
   advanced,
   children,
 }: SettingsSectionProps) {
@@ -60,6 +67,11 @@ export default function SettingsSection({
           <h2 className="settings-section-title">{title}</h2>
           {desc && <p className="settings-section-desc">{desc}</p>}
         </div>
+        {helpArticle && (
+          <span className="settings-section-help">
+            <DocsHelpButton articleId={helpArticle} headingSlug={helpHeading} />
+          </span>
+        )}
         {actions && <div className="settings-section-actions">{actions}</div>}
       </header>
       <div className="settings-section-body">{children}</div>

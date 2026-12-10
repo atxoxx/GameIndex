@@ -233,6 +233,7 @@ export default function CleanupSection() {
     <>
       <SettingsSection
         id="diagnostics-cleanup"
+        helpArticle="disk-cleanup"
         icon={<TrashIcon />}
         title={t("settings.diagnostics.cleanup.title")}
         desc={t("settings.diagnostics.cleanup.desc")}

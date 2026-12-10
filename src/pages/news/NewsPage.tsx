@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { CheckCheck, RefreshCw, Rss } from "lucide-react";
 import { Button, PageHeader } from "../../components/ui";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import PageWidget from "../../components/PageWidget";
 import { useLanguage } from "../../context/LanguageContext";
 import NewsToolbar from "../../components/news/NewsToolbar";
@@ -54,6 +55,7 @@ export default function NewsPage() {
             icon={<Rss size={20} aria-hidden />}
             actions={
               <>
+                <DocsHelpButton articleId="news" />
                 {page.unreadTotal > 0 && (
                   <Button
                     variant="ghost"

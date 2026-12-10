@@ -14,6 +14,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { Button, PageHeader } from "../../components/ui";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import PageWidget from "../../components/PageWidget";
 import ModsCockpit from "../../components/mods/ModsCockpit";
 import GameRail, { type RailFilter, type RailSort } from "../../components/mods/GameRail";
@@ -227,6 +228,9 @@ export default function ModsPage() {
             description={t("mods.subtitle")}
             actions={
               <>
+                <DocsHelpButton
+                  articleId={tab === "discover" ? "mods-discover" : "mods"}
+                />
                 <Button
                   variant="secondary"
                   size="sm"

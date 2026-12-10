@@ -1,5 +1,6 @@
 import { CalendarPlus, Check, Gamepad2, Pencil, Tag, UserPlus, Users, X } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
+import { DocsHelpButton } from "../../../components/docs/DocsHelp";
 import type { FriendsSyncPhase, ManualSyncState } from "../../../sync/friends/engine";
 import type { FriendInvitation, UserProfile } from "../friendsTypes";
 import { FriendAvatar } from "./FriendAvatar";
@@ -133,6 +134,7 @@ export function FriendsCockpit({
       )}
 
       <div className="friends-cockpit__actions">
+        <DocsHelpButton articleId="community" />
         <button type="button" className="friends-cockpit__action is-primary" onClick={onAddFriend}>
           <UserPlus size={15} aria-hidden="true" />
           {t("friends.addFriend")}

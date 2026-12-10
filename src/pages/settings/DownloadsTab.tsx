@@ -267,6 +267,7 @@ export default function DownloadsTab() {
     <>
       <SettingsSection
         id="downloads-location"
+        helpArticle="downloads"
         icon={<FolderIcon />}
         title={t("settings.section.downloadLocation")}
         desc={
@@ -335,6 +336,7 @@ export default function DownloadsTab() {
 
       <SettingsSection
         id="downloads-notifications"
+        helpArticle="downloads"
         className="settings-section--bell"
         icon={<BellIcon />}
         title={t("settings.section.notifications")}
@@ -386,6 +388,7 @@ export default function DownloadsTab() {
 
       <SettingsSection
         id="downloads-bandwidth"
+        helpArticle="torrent-controls" helpHeading="bandwidth-throttling"
         className="settings-section--gauge"
         icon={<GaugeIcon />}
         title={t("settings.section.bandwidth")}
@@ -621,6 +624,7 @@ export default function DownloadsTab() {
 
       <SettingsSection
         id="downloads-engine"
+        helpArticle="downloads" helpHeading="supported-protocols"
         icon={<DownloadIcon />}
         title={t("settings.section.downloadEngine")}
         desc={t("settings.downloads.engineDesc")}
@@ -739,6 +743,7 @@ export default function DownloadsTab() {
 
       <SettingsSection
         id="downloads-debrid"
+        helpArticle="debrid" helpHeading="supported-services"
         icon={<CloudIcon />}
         title={t("settings.section.debrid")}
         desc={t("settings.downloads.debridDesc")}

@@ -168,6 +168,7 @@ export default function BetaIntegrationTile({
       }
       open={open}
       onToggle={onToggle}
+      helpArticle="beta-stores"
       expandLabel={t("settings.aria.expand", { name: storeName })}
       collapseLabel={t("settings.aria.collapse", { name: storeName })}
     >

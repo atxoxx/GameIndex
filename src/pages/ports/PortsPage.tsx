@@ -21,6 +21,7 @@ import PageWidget from "../../components/PageWidget";
 import AsyncSurface from "../../components/AsyncSurface";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import { StatBand } from "../../components/ui/StatBand";
 import { SubTabs } from "../../components/ui/SubTabs";
 import { useLanguage } from "../../context/LanguageContext";
@@ -951,6 +952,7 @@ export default function PortsPage() {
             icon={<CircuitBoard size={22} />}
             actions={
               <>
+                <DocsHelpButton articleId="ports" />
                 {refreshing ? (
                   <span className="ports-sync" role="status">
                     <span className="ports-sync__spinner" aria-hidden />

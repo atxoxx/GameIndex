@@ -73,6 +73,7 @@ export function RunnersSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-runners"
+        helpArticle="compatibility" helpHeading="runners-and-prefixes"
         icon={<CompatibilityIcon />}
         title={t("settings.compatibility.sectionRunners")}
         desc={t("settings.compatibility.sectionRunnersDesc")}

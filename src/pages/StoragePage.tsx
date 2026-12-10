@@ -15,6 +15,7 @@ import { useSizeUnit } from "../hooks/useSizeUnit";
 import { usePersistedState } from "../hooks/usePersistedState";
 import PageWidget from "../components/PageWidget";
 import { ConfirmModal, PageHeader, SubTabs } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import type { Game } from "../types/game";
 import { gameDisplayName } from "../types/game";
 
@@ -596,6 +597,7 @@ export default function StoragePage() {
             title={t("storage.title")}
             description={t("storage.description")}
             icon={<HardDrive />}
+            actions={<DocsHelpButton articleId="storage" />}
           />
         </div>
       </PageWidget>

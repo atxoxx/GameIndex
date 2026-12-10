@@ -38,6 +38,7 @@ export default function SavesTab() {
     return (
       <SettingsSection
         id="saves-feature"
+        helpArticle="save-backups"
         icon={<BackupIcon />}
         title={t("saves.settings.title")}
         desc={ready ? t("saves.settings.unavailable") : t("saves.settings.loading")}
@@ -80,6 +81,7 @@ export default function SavesTab() {
     <>
       <SettingsSection
         id="saves-feature"
+        helpArticle="save-backups"
         icon={<BackupIcon />}
         title={t("saves.settings.title")}
         desc={t("saves.settings.desc")}
@@ -89,6 +91,7 @@ export default function SavesTab() {
 
       <SettingsSection
         id="saves-storage"
+        helpArticle="save-backups"
         icon={<FolderIcon />}
         title={t("saves.settings.storageTitle")}
         desc={t("saves.settings.storageDesc")}
@@ -98,6 +101,7 @@ export default function SavesTab() {
 
       <SettingsSection
         id="saves-maintenance"
+        helpArticle="save-backups"
         icon={<RefreshIcon />}
         title={t("saves.settings.maintenanceTitle")}
         desc={t("saves.settings.maintenanceDesc")}

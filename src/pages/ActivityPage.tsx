@@ -12,6 +12,7 @@ import { captureAndSaveScreenshot } from "../utils/screenshot";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { formatPlayTime, gameDisplayName, type Game, type GameSession } from "../types/game";
 import { PageHeader, SubTabs, ConfirmModal, Skeleton } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import AsyncSurface from "../components/AsyncSurface";
 import PageWidget from "../components/PageWidget";
 import { ActivityActions } from "../components/activity/ActivityActions";
@@ -380,7 +381,9 @@ export default function ActivityPage() {
             title={t("activity.title")}
             description={allTimeDescription}
             actions={
-              <ActivityActions
+              <>
+                <DocsHelpButton articleId="activity" />
+                <ActivityActions
                 onLogSession={() => setManualSessionOpen(true)}
                 onExport={() => {
                   setExportSessions(null);
@@ -389,12 +392,13 @@ export default function ActivityPage() {
                 onShareRecap={() => setRecapOpen(true)}
                 onCapturePage={() => void capturePage()}
                 onCopySummary={() => void copySummary()}
-                onOpenWrapped={
-                  effectiveTab === "wrapped"
-                    ? undefined
-                    : () => workspace.update({ tab: "wrapped" }, { push: true })
-                }
-              />
+                  onOpenWrapped={
+                    effectiveTab === "wrapped"
+                      ? undefined
+                      : () => workspace.update({ tab: "wrapped" }, { push: true })
+                  }
+                />
+              </>
             }
           />
         </div>

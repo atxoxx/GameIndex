@@ -300,6 +300,7 @@ export default function AppearanceTab() {
     <>
       <SettingsSection
         id="appearance-ui-styles"
+        helpArticle="themes-styling"
         icon={<LayoutTemplate size={18} />}
         title={t("settings.section.appearanceStyles")}
         desc={t("settings.appearance.stylesDesc")}
@@ -354,6 +355,7 @@ export default function AppearanceTab() {
 
       <SettingsSection
         id="appearance-font"
+        helpArticle="themes-styling"
         icon={<Type size={18} />}
         title={t("settings.section.appearanceFont")}
         desc={t("settings.font.desc")}
@@ -370,6 +372,7 @@ export default function AppearanceTab() {
 
       <SettingsSection
         id="appearance-bigscreen"
+        helpArticle="bigscreen"
         icon={<Gamepad2 size={18} />}
         title={t("bigscreen.system.layoutStyle")}
         desc={t("bigscreen.system.layoutStyleDesc")}
@@ -407,6 +410,7 @@ export default function AppearanceTab() {
 
       <SettingsSection
         id="appearance-themes"
+        helpArticle="themes-styling"
         icon={<PaletteIcon />}
         title={t("settings.section.appearanceColors")}
         desc={t("settings.appearance.colorsDesc")}
@@ -665,6 +669,7 @@ export default function AppearanceTab() {
 
       <SettingsSection
         id="appearance-motion"
+        helpArticle="themes-styling"
         icon={<Zap className="settings-section-icon" />}
         title={t("settings.appearance.motionTitle")}
         desc={t("settings.appearance.motionDesc")}

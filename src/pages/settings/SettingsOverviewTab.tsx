@@ -170,6 +170,7 @@ export default function SettingsOverviewTab({ integrations }: SettingsOverviewTa
     <>
       <SettingsSection
         id="overview-setup"
+        helpArticle="firststeps"
         icon={<Check />}
         title={t("settings.overview.setupTitle")}
         desc={t("settings.overview.setupDesc")}
@@ -227,6 +228,7 @@ export default function SettingsOverviewTab({ integrations }: SettingsOverviewTa
 
       <SettingsSection
         id="overview-stores"
+        helpArticle="firststeps"
         icon={<IntegrationsIcon />}
         title={t("settings.overview.storesTitle")}
         desc={t("settings.overview.storesDesc")}

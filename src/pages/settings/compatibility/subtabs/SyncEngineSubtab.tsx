@@ -12,6 +12,7 @@ export function SyncEngineSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-sync-engine"
+        helpArticle="graphics-flags"
         icon={<CompatibilityIcon />}
         title={t("compatibility.subtabSyncEngine")}
         desc={t("compatibility.subtabSyncEngineDesc")}

@@ -21,6 +21,7 @@ export function ToolsSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-tools"
+        helpArticle="compatibility"
         icon={<CompatibilityIcon />}
         title={t("settings.compatibility.sectionTools")}
         desc={t("settings.compatibility.sectionToolsDesc")}

@@ -26,6 +26,7 @@ export function EnvDllSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-env"
+        helpArticle="compatibility"
         icon={<CompatibilityIcon />}
         title={t("settings.compatibility.sectionEnv")}
         desc={t("settings.compatibility.sectionEnvDesc")}

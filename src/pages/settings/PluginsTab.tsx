@@ -303,6 +303,7 @@ export default function PluginsTab() {
       {/* ── Import + trust gate ─────────────────────────────────────────── */}
       <SettingsSection
         id="plugins-import"
+        helpArticle="plugins" helpHeading="installing-a-plugin"
         className="settings-section--plugins"
         icon={<PluginIcon />}
         title={t("settings.section.pluginsImport")}
@@ -484,6 +485,7 @@ export default function PluginsTab() {
       {/* ── Installed plugins ───────────────────────────────────────────── */}
       <SettingsSection
         id="plugins-installed"
+        helpArticle="plugins" helpHeading="managing-installed-plugins"
         className="settings-section--plugins"
         icon={<ListIcon />}
         title={t("settings.section.pluginsInstalled")}

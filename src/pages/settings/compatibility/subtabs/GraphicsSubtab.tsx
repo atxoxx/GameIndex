@@ -12,6 +12,7 @@ export function GraphicsSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-graphics"
+        helpArticle="graphics-flags" helpHeading="performance-toggles"
         icon={<CompatibilityIcon />}
         title={t("settings.compatibility.sectionGraphics")}
         desc={t("settings.compatibility.sectionGraphicsDesc")}

@@ -12,6 +12,7 @@ export function GamescopeSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-gamescope"
+        helpArticle="steam-deck" helpHeading="gamescope-integration"
         icon={<CompatibilityIcon />}
         title={t("compatibility.subtabGamescope")}
         desc={t("compatibility.subtabGamescopeDesc")}

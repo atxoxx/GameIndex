@@ -78,6 +78,7 @@ export default function InterfaceDefaults() {
       {/* ── Global appearance ───────────────────────────────────── */}
       <SettingsSection
         id="interface-defaults-layout"
+        helpArticle="interface"
         icon={<SlidersHorizontal size={18} />}
         title={t("settings.interface.globalAppearance")}
         desc={t("settings.interface.globalAppearanceDesc")}
@@ -168,6 +169,7 @@ export default function InterfaceDefaults() {
       {/* ── Game & store detail sections (overview only) ───────── */}
       <SettingsSection
         id="interface-defaults-detail-sections"
+        helpArticle="gamedetails"
         advanced
         icon={<List size={18} />}
         title={t("settings.detailSections.title")}

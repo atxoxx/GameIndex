@@ -170,6 +170,7 @@ export default function GeneralTab() {
     <>
       <SettingsSection
         id="general-language"
+        helpArticle="setup-wizard"
         icon={<GlobeIcon />}
         title={t("common.language")}
         desc={t("settingsPage.languageDesc")}
@@ -300,6 +301,7 @@ export default function GeneralTab() {
 
       <SettingsSection
         id="general-setup"
+        helpArticle="setup-wizard"
         icon={<Sparkles />}
         title={t("settingsPage.setupTitle")}
         desc={t("settingsPage.setupDesc")}
@@ -313,6 +315,7 @@ export default function GeneralTab() {
 
       <SettingsSection
         id="general-updates"
+        helpArticle="app-updates"
         icon={<RefreshIcon />}
         title={t("updater.title")}
       >
@@ -383,6 +386,7 @@ export default function GeneralTab() {
 
       <SettingsSection
         id="general-gamepad"
+        helpArticle="shortcuts"
         icon={<GamepadIcon />}
         title={t("settings.section.gamepad")}
         desc={t("settings.gamepad.desc")}
@@ -466,6 +470,7 @@ export default function GeneralTab() {
       {/* ── Linux & Steam Deck Support ────────────────────────── */}
       <SettingsSection
         id="general-linux"
+        helpArticle="compatibility"
         icon={<CompatibilityIcon />}
         title={t("settings.linux.title")}
         desc={t("settings.linux.desc")}

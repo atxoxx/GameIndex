@@ -99,6 +99,7 @@ export function PrefixesSubtab() {
     <div className="compat-panel" role="tabpanel">
       <SettingsSection
         id="compat-prefixes"
+        helpArticle="prefixes" helpHeading="prefix-modes"
         icon={<CompatibilityIcon />}
         title={t("compatibility.subtabPrefixes")}
         desc={t("compatibility.prefixesDesc")}

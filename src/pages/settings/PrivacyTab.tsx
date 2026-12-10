@@ -287,6 +287,7 @@ export default function PrivacyTab() {
     <>
       <SettingsSection
         id="privacy-friends"
+        helpArticle="community"
         icon={<BellIcon />}
         title={t("settings.section.friends")}
         desc={t("settings.friends.desc")}
@@ -323,6 +324,7 @@ export default function PrivacyTab() {
 
       <SettingsSection
         id="privacy-browsing"
+        helpArticle="web-previews" helpHeading="cookie-consent-handling"
         icon={<ShieldIcon />}
         title={t("settings.section.browsing")}
         desc={t("settings.webviewFilter.desc")}
@@ -343,6 +345,7 @@ export default function PrivacyTab() {
 
       <SettingsSection
         id="privacy-webgames"
+        helpArticle="webgames"
         icon={<GlobeIcon />}
         title={t("settings.webGames.title")}
         desc={t("settings.webGames.desc")}
@@ -468,6 +471,7 @@ export default function PrivacyTab() {
 
       <SettingsSection
         id="privacy-storage"
+        helpArticle="database-internals"
         icon={<TrashIcon />}
         title={t("settings.section.wipeData")}
         desc={t("settings.wipe.desc")}

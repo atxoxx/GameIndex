@@ -5,6 +5,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import type { StoreGameSummary } from "../../types/game";
 import { formatNumber } from "../../utils/localeFormat";
 import StoreSurpriseModal from "./StoreSurpriseModal";
+import { DocsHelpButton } from "../docs/DocsHelp";
 
 interface StoreHeaderProps {
   catalogue: StoreCatalogue;
@@ -40,6 +41,7 @@ export default function StoreHeader({ catalogue: c, onPickGame }: StoreHeaderPro
         </div>
 
         <div className="store-header-actions" aria-label={t("store.header.actions")}>
+          <DocsHelpButton articleId="store" />
           <button
             type="button"
             className={`store-header-action-btn${c.bulkMode ? " active" : ""}`}

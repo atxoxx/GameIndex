@@ -59,6 +59,7 @@ import {
 } from "../interfaceItems";
 import { playActionSound } from "../../../utils/soundEffects";
 import { ConfirmModal } from "../../../components/ui";
+import { DocsHelpButton } from "../../../components/docs/DocsHelp";
 import { StudioPresetsBar } from "./StudioPresetsBar";
 import { StudioRail } from "./StudioRail";
 import { StudioInspector } from "./StudioInspector";
@@ -918,6 +919,7 @@ export default function LayoutStudio() {
         </div>
 
         <div className="studio-header__actions">
+          <DocsHelpButton articleId="interface" />
           <button
             type="button"
             className="studio-tool-btn"

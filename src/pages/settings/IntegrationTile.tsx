@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { Button } from "../../components/ui";
+import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import { useLanguage } from "../../context/LanguageContext";
 import type { StoreSyncProgress } from "../../types/storeSync";
 import { ChevronDownIcon } from "./settingsIcons";
@@ -40,6 +41,10 @@ interface IntegrationTileProps {
   /** Screen-reader labels for the header toggle. */
   expandLabel?: string;
   collapseLabel?: string;
+  /** Docs article id for the contextual "?" help button beside the header. */
+  helpArticle?: string;
+  /** Optional in-article heading slug for the help button's deep link. */
+  helpHeading?: string;
 }
 
 /**
@@ -70,6 +75,8 @@ export default function IntegrationTile({
   onToggle,
   expandLabel,
   collapseLabel,
+  helpArticle,
+  helpHeading,
 }: IntegrationTileProps) {
   const { t } = useLanguage();
   const headerRef = useRef<HTMLButtonElement>(null);
@@ -109,33 +116,40 @@ export default function IntegrationTile({
       id={id}
       data-connected={connected || undefined}
     >
-      <button
-        ref={headerRef}
-        type="button"
-        className="integration-tile-toggle"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-label={open ? collapseLabel : expandLabel}
-      >
-        <span className="integration-tile-icon" aria-hidden>
-          {icon}
-        </span>
-        <span className="integration-tile-info">
-          <span className="integration-tile-name-row">
-            <span className="integration-tile-name">{name}</span>
-            {connected && (
-              <span className="integration-badge active">{badgeLabel}</span>
-            )}
-          </span>
-          <span className="integration-tile-desc">{description}</span>
-        </span>
-        <span
-          className={`integration-tile-chevron${open ? " open" : ""}`}
-          aria-hidden
+      <div className="integration-tile-head">
+        <button
+          ref={headerRef}
+          type="button"
+          className="integration-tile-toggle"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={open ? collapseLabel : expandLabel}
         >
-          <ChevronDownIcon />
-        </span>
-      </button>
+          <span className="integration-tile-icon" aria-hidden>
+            {icon}
+          </span>
+          <span className="integration-tile-info">
+            <span className="integration-tile-name-row">
+              <span className="integration-tile-name">{name}</span>
+              {connected && (
+                <span className="integration-badge active">{badgeLabel}</span>
+              )}
+            </span>
+            <span className="integration-tile-desc">{description}</span>
+          </span>
+          <span
+            className={`integration-tile-chevron${open ? " open" : ""}`}
+            aria-hidden
+          >
+            <ChevronDownIcon />
+          </span>
+        </button>
+        {helpArticle && (
+          <span className="integration-tile-help">
+            <DocsHelpButton articleId={helpArticle} headingSlug={helpHeading} />
+          </span>
+        )}
+      </div>
 
       {open && (
         <div className="integration-tile-body-wrap">

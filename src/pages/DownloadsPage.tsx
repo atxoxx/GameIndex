@@ -36,6 +36,7 @@ import DownloadsHistoryTab from "../components/downloads/DownloadsHistoryTab";
 import StoreInstallsSection from "../components/downloads/StoreInstallsSection";
 import PageWidget from "../components/PageWidget";
 import { Button, ConfirmModal, PageHeader } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import { useLanguage } from "../context/LanguageContext";
 import { useVirtualCollection } from "../hooks/useVirtualCollection";
 import { useWindowedRows } from "../hooks/useWindowedRows";
@@ -440,9 +441,11 @@ export default function DownloadsPage() {
           title={t("downloads.title")}
           description={t("downloads.description")}
           actions={
-            <Button
-              variant="primary"
-              {...addIntent}
+            <>
+              <DocsHelpButton articleId="downloads" />
+              <Button
+                variant="primary"
+                {...addIntent}
               onClick={() => setAddModalOpen(true)}
               leftIcon={
                 <svg
@@ -460,8 +463,9 @@ export default function DownloadsPage() {
                 </svg>
               }
             >
-              {t("downloads.addDownload")}
-            </Button>
+                {t("downloads.addDownload")}
+              </Button>
+            </>
           }
         />
       </div>

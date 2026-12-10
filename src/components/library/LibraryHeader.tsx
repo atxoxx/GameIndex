@@ -1,6 +1,7 @@
 import { ArrowDownToLine, CheckSquare, Plus, Store } from "lucide-react";
 import { Button } from "../ui";
 import { PageHeader } from "../ui/PageHeader";
+import { DocsHelpButton } from "../docs/DocsHelp";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatNumber } from "../../utils/localeFormat";
 
@@ -46,6 +47,8 @@ export default function LibraryHeader({
       }
       actions={
         <div className="library-header-actions">
+          <DocsHelpButton articleId="library" />
+
           <Button size="sm" leftIcon={<Plus size={15} />} onClick={onImport}>
             {t("lib.hero.importGames")}
           </Button>

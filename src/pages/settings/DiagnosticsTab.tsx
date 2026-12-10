@@ -300,6 +300,7 @@ export default function DiagnosticsTab() {
 
       <SettingsSection
         id="diagnostics-crash"
+        helpArticle="diagnostics"
         icon={<DiagnosticsIcon />}
         title={t("settings.diagnostics.crashTitle")}
         desc={t("settings.diagnostics.crashDesc")}
@@ -453,6 +454,7 @@ export default function DiagnosticsTab() {
 
       <SettingsSection
         id="diagnostics-system"
+        helpArticle="diagnostics"
         icon={<HardwareIcon />}
         title={t("settings.diagnostics.systemTitle")}
         desc={t("settings.diagnostics.systemDesc")}

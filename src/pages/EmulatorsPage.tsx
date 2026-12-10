@@ -39,6 +39,7 @@ import {
   type BiosCheckResult,
 } from "../types/emulator";
 import { Button, ConfirmModal, PageHeader, StatBand, SubTabs } from "../components/ui";
+import { DocsHelpButton } from "../components/docs/DocsHelp";
 import PageWidget from "../components/PageWidget";
 import AsyncSurface from "../components/AsyncSurface";
 import { formatBytesShort } from "../types/download";
@@ -924,6 +925,7 @@ export default function EmulatorsPage() {
             description={t("emulators.subtitle")}
             actions={
               <div className="emu-header-actions">
+                <DocsHelpButton articleId="emulators" />
                 <Button variant="primary" onClick={openAdd} leftIcon={<Plus size={16} />}>
                   {t("emulators.addEmulator")}
                 </Button>
