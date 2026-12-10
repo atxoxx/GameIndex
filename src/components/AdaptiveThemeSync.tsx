@@ -34,7 +34,7 @@ function persistAdaptivePalette(tokens: Record<string, string>) {
   } catch {
     /* ignore */
   }
-  invoke("set_adaptive_palette", { palette: json }).catch(() => {});
+  invoke("set_adaptive_palette", { palette }).catch(() => {});
   invoke("set_accent_color", { accent: palette.accent }).catch(() => {});
 }
 

@@ -842,7 +842,10 @@
                   .then(function (paletteJson) {
                     if (paletteJson) {
                       try {
-                        var parsed = JSON.parse(paletteJson);
+                        var parsed =
+                          typeof paletteJson === "string"
+                            ? JSON.parse(paletteJson)
+                            : paletteJson;
                         if (parsed && parsed.accent) {
                           applyAdaptivePalette(parsed);
                           return;
