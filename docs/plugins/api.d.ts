@@ -12,9 +12,10 @@
  * Runtime guarantees (see docs/plugins/README.md):
  *   - A fresh sandbox per search: no state survives between calls.
  *   - HTTP is GET-only by default; only http:// and https:// are allowed.
- *   - The host HTTP client keeps a cookie jar (scoped per host), so
- *     session/CSRF flows work across the requests of one search.
- *   - 20 s wall clock, 64 MiB memory and an instruction budget per search.
+ *   - Cookies: in production the HTTP transport (net.fetch) shares the app
+ *     session cookie jar, so session/CSRF flows work across requests; the
+ *     Node fallback transport has no cookie jar at all.
+ *   - 20 s wall clock, 64 MiB memory and a request budget per search.
  *   - No setTimeout, fetch, filesystem, require or DOM.
  */
 
@@ -24,6 +25,22 @@
 
 /** Broad platform class a plugin searches. */
 type PlatformCategory = "pc" | "console" | "hybrid";
+
+/** One field of the user-configurable settings form declared by `config`. */
+interface PluginConfigField {
+  /** Key the resolved value is passed under in `search`'s config argument. */
+  key: string;
+  /** Label shown above the field in the host-rendered form. */
+  label: string;
+  /** Render as a secret/password field when true. */
+  secret?: boolean;
+  /** Reject an empty value when true. */
+  required?: boolean;
+  /** Placeholder text shown in the empty field. */
+  placeholder?: string;
+  /** Longer help text shown under the field. */
+  description?: string;
+}
 
 /**
  * The object passed to `definePlugin`. `definePlugin` must be called exactly
@@ -60,14 +77,16 @@ interface PluginDescriptor {
   /** Optional capability flags declared by the plugin. */
   capabilities?: string[];
   /**
-   * Optional user-configurable settings. Described as a JSON-Schema-like
-   * object so the host can render a config form and pass the resolved values
-   * to `search` as its second argument.
+   * Optional user-configurable settings: an array of field descriptors so
+   * the host can render a config form and pass the resolved values (keyed
+   * by `key`) to `search` as its second argument.
    */
-  config?: Record<string, unknown>;
+  config?: PluginConfigField[];
   /**
    * The search entry point. Called once per query inside a fresh sandbox.
-   * Return an array of {@link PluginResult}; return `[]` when nothing matches.
+   * Must be a synchronous function returning an array of
+   * {@link PluginResult} (`async` functions are rejected); return `[]` when
+   * nothing matches.
    *
    * `context.aliases` carries alternative titles for the same game
    * (localized names, abbreviations) and `context.releaseYear` the year when
@@ -98,7 +117,7 @@ declare function definePlugin(descriptor: PluginDescriptor): void;
 
 /** One file inside a torrent, as reported by {@link httpGetTorrent}. */
 interface PluginTorrentFile {
-  path: string;
+  name: string;
   size: number;
 }
 
@@ -226,7 +245,7 @@ interface HttpHeadResult {
   contentLength: number | null;
 }
 
-/** HEAD request (falls back to GET when the server rejects HEAD). */
+/** HEAD request. Throws on non-ok responses (no GET fallback). */
 declare function httpHead(url: string, referer?: string): HttpHeadResult;
 
 /** GET a binary body and return it base64-encoded. */
@@ -247,24 +266,25 @@ declare function httpGetTorrent(url: string, referer?: string): TorrentInfo;
 // XML / HTML helpers
 // ---------------------------------------------------------------------------
 
-/** Fixed shape produced by {@link httpGetXml}. */
+/** Fixed shape produced by {@link httpGetXml}. Fields absent from the feed
+ *  are absent (`undefined`), never null. */
 interface XmlFeed {
-  title: string | null;
-  link: string | null;
-  description: string | null;
+  title?: string;
+  link?: string;
+  description?: string;
   items: XmlFeedItem[];
 }
 
 interface XmlFeedItem {
-  title: string | null;
-  link: string | null;
-  guid: string | null;
-  pubDate: string | null;
-  description: string | null;
-  size: string | null;
-  enclosure: { url: string; length?: string; type?: string } | null;
+  title?: string;
+  link?: string;
+  guid?: string;
+  pubDate?: string;
+  description?: string;
+  size?: string;
+  enclosure?: { url: string; length?: string; type?: string };
   /** `torznab:attr` / bare `<attr>` values keyed by name. */
-  attrs: Record<string, string> | null;
+  attrs?: Record<string, string>;
 }
 
 /** One element matched by {@link parseHtml}. */

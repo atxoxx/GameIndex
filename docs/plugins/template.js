@@ -28,8 +28,10 @@
 //     `globalThis` or in a module-level variable survives between calls.
 //   - HTTP is GET-only by default and restricted to http(s) URLs. The host
 //     retries transport errors and HTTP 5xx twice; 4xx fails fast.
-//   - Each search is capped at 20 s wall clock, 64 MiB of memory and an
-//     instruction budget. Keep loops bounded and requests to a handful.
+//   - Each search is capped at 20 s wall clock, 64 MiB of memory and a
+//     request budget. Keep loops bounded and requests to a handful.
+//   - `search` must be synchronous: `async` functions are rejected (the
+//     sandbox has no Promise/async runtime).
 //   - There is NO setTimeout, fetch, filesystem, require or DOM. Use
 //     `sleep(ms)` if you must yield, and `parseHtml` for HTML parsing.
 //
@@ -67,24 +69,23 @@ definePlugin({
   homepage: "https://example.com/my-source",
   // Capability flags your plugin relies on.
   capabilities: ["http", "html"],
-  // Optional user-configurable settings. The host renders a form from this
-  // JSON-Schema-like object and passes the resolved values to `search` as
-  // its second argument.
-  config: {
-    type: "object",
-    properties: {
-      category: {
-        type: "string",
-        title: "Category",
-        default: "games",
-      },
+  // Optional user-configurable settings: an ARRAY of field descriptors
+  // ({ key, label, secret?, required?, placeholder?, description? }). The
+  // host renders a form from this array and passes the resolved values
+  // (keyed by `key`) to `search` as its second argument.
+  config: [
+    {
+      key: "category",
+      label: "Category",
+      placeholder: "games",
     },
-  },
+  ],
 
   // ── Search ───────────────────────────────────────────────────────────────
-  // Called once per query in a fresh sandbox. Return an array of results
-  // (empty when nothing matches). `config` carries the resolved `config`
-  // values declared above; it is `undefined` when no config is declared.
+  // Called once per query in a fresh sandbox. Must be a synchronous function
+  // (async functions are rejected) returning an array of results (empty when
+  // nothing matches). `config` carries the resolved `config` values declared
+  // above; it is `undefined` when no config is declared.
   search: function (query, config, context) {
     var q = String(query == null ? "" : query).trim();
     if (!q) return [];
