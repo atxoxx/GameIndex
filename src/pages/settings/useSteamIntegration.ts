@@ -605,6 +605,10 @@ export function useSteamIntegration(active = true) {
         }
       }
     } catch (err) {
+      // A sync started outside this hook instance is not a failure — the
+      // running job owns the outcome, so don't record a failed status or
+      // toast over it.
+      if (String(err).includes("already running")) return;
       setSyncResult({ success: false, gamesSynced: 0, playtimeUpdated: 0, achievementsSynced: 0, syncedGames: [], installedAppids: [], error: String(err) });
       const status: StoredStoreSyncStatus = {
         lastSync: Math.floor(Date.now() / 1000),
