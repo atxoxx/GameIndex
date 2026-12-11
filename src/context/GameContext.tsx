@@ -712,7 +712,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const subscribeLiveElapsed = useCallback((cb: () => void) => {
     liveElapsedSubsRef.current.add(cb);
     return () => {
-      liveElapsedSubsRef.delete(cb);
+      liveElapsedSubsRef.current.delete(cb);
     };
   }, []);
 
