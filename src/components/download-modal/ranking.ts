@@ -8,6 +8,14 @@
 
 import type { DownloadSearchResult } from "../../types/plugins";
 
+export type RecommendationReason =
+  | "match"
+  | "swarm"
+  | "reliable"
+  | "recent"
+  | "verified"
+  | "cached";
+
 export interface RecommendationContext {
   /** Source success rate 0–1, or null when the sample is too small. */
   reliability?: number | null;
@@ -78,6 +86,35 @@ export function recommendationScore(
   const base = totalWeight > 0 ? weighted / totalWeight : 0;
   const verifiedBonus = match.verified ? 0.03 : 0;
   return clamp01(base + verifiedBonus);
+}
+
+/**
+ * Human-explainable reasons a result was recommended, in priority order
+ * (best name match first), capped at three so the detail line stays short.
+ */
+export function getRecommendationReasons(
+  match: DownloadSearchResult,
+  ctx: RecommendationContext & { cacheStatus?: string | null } = {},
+): RecommendationReason[] {
+  const reasons: RecommendationReason[] = [];
+  const push = (reason: RecommendationReason) => {
+    if (reasons.length < 3) reasons.push(reason);
+  };
+
+  if (match.matchScore >= 0.9) push("match");
+  if (match.verified) push("verified");
+  if (ctx.cacheStatus === "cached") push("cached");
+  if ((match.seeds ?? 0) >= 25) push("swarm");
+  if (ctx.reliability != null && ctx.reliability >= 0.8) push("reliable");
+  if (match.uploadDate) {
+    const parsed = Date.parse(match.uploadDate);
+    if (!Number.isNaN(parsed)) {
+      const now = ctx.now ?? Date.now();
+      if ((now - parsed) / DAY_MS < 90) push("recent");
+    }
+  }
+
+  return reasons;
 }
 
 /**

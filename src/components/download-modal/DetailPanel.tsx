@@ -13,6 +13,11 @@ import {
   parseByteSize,
 } from "./helpers";
 import type { DisplayMatch, CacheCheckStatus, IsDownloaded } from "./types";
+import type { PostAction } from "../../types/download";
+import {
+  getRecommendationReasons,
+  type RecommendationReason,
+} from "./ranking";
 import { cacheStatusLabelKey, matchTier, matchTierLabelKey } from "./statusLabels";
 import { OptionsSection } from "./OptionsSection";
 import { SavePathPicker } from "./SavePathPicker";
@@ -25,6 +30,15 @@ import {
   type DetailFactTone,
 } from "./DetailMetadata";
 import "../../styles/download-modal-details.css";
+
+const RECOMMENDATION_REASON_LABEL_KEYS: Record<RecommendationReason, string> = {
+  match: "downloadModal.whyMatch",
+  swarm: "downloadModal.whySwarm",
+  reliable: "downloadModal.whyReliable",
+  recent: "downloadModal.whyRecent",
+  verified: "downloadModal.whyVerified",
+  cached: "downloadModal.whyCached",
+};
 
 /**
  * Selected-release dossier on the right side of the modal.
@@ -57,6 +71,11 @@ function DetailPanelImpl({
   useDebrid,
   onUseDebrid,
   debridConfigured,
+  recommended = false,
+  postActions,
+  onPostActionsChange,
+  onOpenDebridSettings,
+  onDiskStateChange,
   cacheStatus,
   onOpenPage,
   onOpenBrowserResolver,
@@ -88,6 +107,16 @@ function DetailPanelImpl({
   useDebrid: boolean;
   onUseDebrid: (v: boolean) => void;
   debridConfigured: boolean;
+  recommended?: boolean;
+  postActions?: PostAction[] | null;
+  onPostActionsChange?: (next: PostAction[] | null) => void;
+  onOpenDebridSettings?: () => void;
+  onDiskStateChange?: (state: {
+    lowSpace: boolean;
+    checking: boolean;
+    available: number | null;
+    required: number | null;
+  }) => void;
   cacheStatus: CacheCheckStatus;
   onOpenPage: (url?: string) => void;
   onOpenBrowserResolver?: (url?: string) => void;
@@ -205,6 +234,13 @@ function DetailPanelImpl({
   const showOpenPage = !webUrl && !isDirect && Boolean(detailUrl) && !browserUrl;
   const debridAvailable =
     debridConfigured && (isMagnet || isTorrentFile || isDirect);
+  const showDebridSetup =
+    (isMagnet || isTorrentFile || isDirect) && !debridConfigured;
+  const recommendationReasons = recommended
+    ? getRecommendationReasons(match, { cacheStatus })
+    : [];
+  const showNoSeedsWarning =
+    (isMagnet || isTorrentFile) && match.seeds != null && match.seeds === 0;
   const hostLabel = sourceUri
     ? hostLabelForUri(sourceUri, selectedMirrorIndex)
     : null;
@@ -410,7 +446,11 @@ function DetailPanelImpl({
 
   const hasBadges = Boolean(releaseGroup || releaseVersion || meta.edition);
   const hasStateRow =
-    downloaded || Boolean(match.verified) || match.isNew || swarmLabel != null;
+    downloaded ||
+    Boolean(match.verified) ||
+    match.isNew ||
+    swarmLabel != null ||
+    showNoSeedsWarning;
   const hasSourceSection =
     mirrors.length > 1 || isDirect || Boolean(webUrl) || showOpenPage;
   const hasTechnical =
@@ -635,6 +675,17 @@ function DetailPanelImpl({
 
         <DetailFactGrid facts={facts} />
 
+        {recommended && recommendationReasons.length > 0 && (
+          <p className="dl-dossier-why">
+            <span className="dl-dossier-why-title">
+              {t("downloadModal.whyRecommendedTitle")}
+            </span>{" "}
+            {recommendationReasons
+              .map((reason) => t(RECOMMENDATION_REASON_LABEL_KEYS[reason]))
+              .join(" · ")}
+          </p>
+        )}
+
         {hasStateRow && (
           <div className="dl-dossier-state-row">
             {swarmLabel && (
@@ -655,6 +706,11 @@ function DetailPanelImpl({
                   <circle cx="9" cy="7" r="4" />
                 </svg>
                 {swarmLabel}
+              </span>
+            )}
+            {showNoSeedsWarning && (
+              <span className="dl-dossier-chip" data-tone="warning">
+                {t("downloadModal.noSeeds")}
               </span>
             )}
           </div>
@@ -714,6 +770,8 @@ function DetailPanelImpl({
             createSubfolder={createSubfolder}
             onToggleSubfolder={onToggleSubfolder}
             requiredBytes={requiredBytes}
+            onDiskStateChange={onDiskStateChange}
+            highlight={!savePath}
           />
         </DetailSection>
       )}
@@ -731,6 +789,11 @@ function DetailPanelImpl({
             useDebrid={useDebrid}
             onUseDebrid={onUseDebrid}
             debridAvailable={debridAvailable}
+            debridConfigured={debridConfigured}
+            showDebridSetup={showDebridSetup}
+            onOpenDebridSettings={onOpenDebridSettings}
+            postActions={postActions}
+            onPostActionsChange={onPostActionsChange}
             cacheStatus={cacheStatus}
           />
         </DetailSection>

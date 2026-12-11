@@ -652,3 +652,121 @@
     transition: none;
   }
 }
+
+/* Why-recommended line, warning chip tone, and missing-folder highlight. */
+
+.dlm .dl-dossier-why {
+  margin: 0;
+  color: var(--dlm-ink-2);
+  font-size: var(--dlm-font-micro);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dlm .dl-dossier-why-title {
+  color: var(--dlm-ink-3);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dlm .dl-dossier-chip[data-tone="warning"] {
+  background: color-mix(in srgb, var(--color-warning, #f5a524) 12%, transparent);
+  color: var(--color-warning, #f5a524);
+}
+
+.dlm .dl-destination-card.is-missing {
+  background: color-mix(
+    in srgb,
+    var(--color-warning, #f5a524) 7%,
+    var(--dlm-well)
+  );
+  box-shadow: inset
+    0 0 0 1px color-mix(in srgb, var(--color-warning, #f5a524) 55%, transparent);
+}
+
+/* ── Options: debrid setup card & post-action chips ────────────────────── */
+
+.dlm .dl-option-card--setup {
+  cursor: default;
+}
+
+.dlm .dl-debrid-setup-btn {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.dlm .dl-debrid-setup-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.dlm .dl-debrid-setup-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dlm .dl-post-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-sm) 0;
+}
+
+.dlm .dl-post-action-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--dlm-hairline);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--dlm-ink-2);
+  font: inherit;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.dlm .dl-post-action-chip:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  background: var(--dlm-well);
+  color: var(--color-text-primary);
+}
+
+.dlm .dl-post-action-chip.is-active {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.dlm .dl-post-actions-hint {
+  flex-basis: 100%;
+  color: var(--dlm-ink-3);
+  font-size: var(--dlm-font-micro);
+  line-height: 1.4;
+}
+
+.dlm .dl-debrid-setup-btn:focus-visible,
+.dlm .dl-post-action-chip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

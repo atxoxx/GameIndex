@@ -1,4 +1,5 @@
 import { useLanguage } from "../../context/LanguageContext";
+import type { PostAction, PostActionKind } from "../../types/download";
 import { cacheStatusLabelKey } from "./statusLabels";
 import type { CacheCheckStatus } from "./types";
 
@@ -19,6 +20,11 @@ export function OptionsSection({
   onUseDebrid,
   debridAvailable,
   cacheStatus,
+  debridConfigured = false,
+  showDebridSetup = false,
+  onOpenDebridSettings,
+  postActions = null,
+  onPostActionsChange,
 }: {
   autoExtract: boolean;
   onAutoExtract: (v: boolean) => void;
@@ -31,6 +37,11 @@ export function OptionsSection({
   onUseDebrid: (v: boolean) => void;
   debridAvailable: boolean;
   cacheStatus: CacheCheckStatus;
+  debridConfigured?: boolean;
+  showDebridSetup?: boolean;
+  onOpenDebridSettings?: () => void;
+  postActions?: PostAction[] | null;
+  onPostActionsChange?: (next: PostAction[] | null) => void;
 }) {
   const { t } = useLanguage();
   // Debrid supports per-file selection too (the list is fetched from the
@@ -39,6 +50,30 @@ export function OptionsSection({
   const showChooseFiles = !isDirect;
 
   const cacheLabel = t(cacheStatusLabelKey(cacheStatus));
+
+  const showDebridSetupCard = showDebridSetup && !debridConfigured;
+  // null = inherit the global default (neither kind forced on).
+  const inheritingPostActions = postActions === null;
+  const currentPostActions: PostAction[] = postActions ?? [];
+  const hasPostAction = (kind: PostActionKind) =>
+    currentPostActions.some((a) => a.kind === kind);
+  const togglePostAction = (kind: PostActionKind) => {
+    if (!onPostActionsChange) return;
+    // Empty result stays [] (explicit none), never null.
+    const next = hasPostAction(kind)
+      ? currentPostActions.filter((a) => a.kind !== kind)
+      : [
+          ...currentPostActions,
+          {
+            id: `pa_${Math.random().toString(36).slice(2, 10)}`,
+            kind,
+            onSuccess: true,
+            onFailure: false,
+            path: null,
+          },
+        ];
+    onPostActionsChange(next);
+  };
 
   return (
     <div className="dl-options-cards">
@@ -65,8 +100,31 @@ export function OptionsSection({
         </span>
       </label>
 
+      {/* Debrid setup prompt (replaces the toggle until a provider is configured) */}
+      {showDebridSetupCard && (
+        <div className="dl-option-card dl-option-card--debrid dl-option-card--setup">
+          <div className="dl-option-icon dl-option-icon--debrid">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
+          </div>
+          <div className="dl-option-text">
+            <span className="dl-option-heading">{t("downloadModal.debridSetupTitle")}</span>
+            <span className="dl-option-subtext">{t("downloadModal.debridSetupDesc")}</span>
+          </div>
+          <button
+            type="button"
+            className="dl-debrid-setup-btn"
+            onClick={() => onOpenDebridSettings?.()}
+            disabled={!onOpenDebridSettings}
+          >
+            {t("downloadModal.debridSetupButton")}
+          </button>
+        </div>
+      )}
+
       {/* Debrid Option */}
-      {debridAvailable && (
+      {debridAvailable && !showDebridSetupCard && (
         <label className={`dl-option-card dl-option-card--debrid${useDebrid ? " is-active" : ""}`}>
           <div className="dl-option-icon dl-option-icon--debrid">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -148,6 +206,33 @@ export function OptionsSection({
                   : t("downloadModal.selectFiles")}
               </span>
             </button>
+          )}
+        </div>
+      )}
+
+      {/* Post-download actions */}
+      {onPostActionsChange && (
+        <div className="dl-post-actions-row">
+          {(["openFolder", "launchInstaller"] as const).map((kind) => {
+            const active = hasPostAction(kind);
+            return (
+              <button
+                key={kind}
+                type="button"
+                className={`dl-post-action-chip${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                onClick={() => togglePostAction(kind)}
+              >
+                {kind === "openFolder"
+                  ? t("settings.downloads.postAction.openFolder")
+                  : t("settings.downloads.postAction.launchInstaller")}
+              </button>
+            );
+          })}
+          {inheritingPostActions && (
+            <span className="dl-post-actions-hint">
+              {t("addDownloadModal.postActionsInherit")}
+            </span>
           )}
         </div>
       )}

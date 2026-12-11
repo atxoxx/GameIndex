@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "../ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -30,6 +30,8 @@ export function SavePathPicker({
   createSubfolder = true,
   onToggleSubfolder,
   requiredBytes = null,
+  onDiskStateChange,
+  highlight = false,
 }: {
   savePath: string | null;
   gameName: string;
@@ -37,10 +39,38 @@ export function SavePathPicker({
   createSubfolder?: boolean;
   onToggleSubfolder?: (value: boolean) => void;
   requiredBytes?: number | null;
+  onDiskStateChange?: (state: {
+    lowSpace: boolean;
+    checking: boolean;
+    available: number | null;
+    required: number | null;
+  }) => void;
+  highlight?: boolean;
 }) {
   const { t } = useLanguage();
   const [disk, setDisk] = useState<DiskUsage | null>(null);
   const [checkingDisk, setCheckingDisk] = useState(false);
+  const onDiskStateChangeRef = useRef(onDiskStateChange);
+  const lastDiskStateRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onDiskStateChangeRef.current = onDiskStateChange;
+  }, [onDiskStateChange]);
+
+  const notifyDiskState = useCallback(
+    (state: {
+      lowSpace: boolean;
+      checking: boolean;
+      available: number | null;
+      required: number | null;
+    }) => {
+      const serialized = JSON.stringify(state);
+      if (lastDiskStateRef.current === serialized) return;
+      lastDiskStateRef.current = serialized;
+      onDiskStateChangeRef.current?.(state);
+    },
+    [],
+  );
 
   const resolvedFolder = downloadFolderFor(savePath, gameName, createSubfolder);
   const displayPath = resolvedFolder ? toDisplayPath(resolvedFolder) : "";
@@ -52,32 +82,57 @@ export function SavePathPicker({
     if (!savePath || !Number(requiredBytes)) {
       setDisk(null);
       setCheckingDisk(false);
+      notifyDiskState({
+        lowSpace: false,
+        checking: false,
+        available: null,
+        required: null,
+      });
       return;
     }
     let cancelled = false;
     setCheckingDisk(true);
     setDisk(null);
+    notifyDiskState({
+      lowSpace: false,
+      checking: true,
+      available: null,
+      required: requiredBytes,
+    });
     invoke<DiskUsage>("disk_usage", { path: savePath })
       .then((usage) => {
         if (cancelled) return;
         setDisk(usage);
         setCheckingDisk(false);
+        notifyDiskState({
+          lowSpace: usage.available < Number(requiredBytes),
+          checking: false,
+          available: usage.available,
+          required: requiredBytes,
+        });
       })
       .catch(() => {
         // A failed probe is not actionable — just leave the line out.
-        if (!cancelled) setCheckingDisk(false);
+        if (cancelled) return;
+        setCheckingDisk(false);
+        notifyDiskState({
+          lowSpace: false,
+          checking: false,
+          available: null,
+          required: requiredBytes,
+        });
       });
     return () => {
       cancelled = true;
     };
-  }, [savePath, requiredBytes]);
+  }, [savePath, requiredBytes, notifyDiskState]);
 
   const lowSpace = Boolean(
     disk && Number(requiredBytes) > 0 && disk.available < Number(requiredBytes),
   );
 
   return (
-    <div className="dl-destination-card">
+    <div className={`dl-destination-card${highlight ? " is-missing" : ""}`}>
       <div className="dl-destination-icon-box">
         <svg
           viewBox="0 0 24 24"
