@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { useClosingIds, useGameActions, useLaunchingIds, useLiveElapsedFor, useRunningIds } from "../../context/GameContext";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
 import { useToast } from "../../context/ToastContext";
@@ -69,6 +70,8 @@ export default function GameLaunchActions({
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const chevronRef = useRef<HTMLButtonElement | null>(null);
+  const [exeVersions, setExeVersions] = useState<Map<string, string | null>>(() => new Map());
+  const exeVersionRequestedRef = useRef<Set<string>>(new Set());
   const isLaunching = launchingGameIds.includes(game.id);
 
   // Reset the in-flight flag once the running indicator has cleared.
@@ -157,6 +160,48 @@ export default function GameLaunchActions({
     };
   }, [optionsMenuOpen]);
 
+  // Lazily probe each extra exe's file version when the chevron menu opens.
+  // The menu renders immediately; items gain their version detail as each
+  // lookup lands. Results (including null/error) are cached per path for
+  // this component's lifetime, so reopening the menu doesn't re-probe.
+  const extraExePathSignature = (game.extraExecutables ?? []).map((exe) => exe.path).join("\n");
+  useEffect(() => {
+    if (!optionsMenuOpen) return;
+    const targets = Array.from(
+      new Set(
+        (extraExePathSignature ? extraExePathSignature.split("\n") : []).filter(
+          (path) => path && path.trim() && !/^[a-z][a-z0-9+.-]*:\/\//i.test(path)
+        )
+      )
+    ).filter((path) => !exeVersionRequestedRef.current.has(path));
+    if (targets.length === 0) return;
+    targets.forEach((path) => exeVersionRequestedRef.current.add(path));
+    let cancelled = false;
+    const completed = new Set<string>();
+    const applyVersion = (path: string, version: string | null) => {
+      completed.add(path);
+      if (cancelled) return;
+      setExeVersions((prev) => {
+        const next = new Map(prev);
+        next.set(path, version);
+        return next;
+      });
+    };
+    targets.forEach((path) => {
+      void invoke<string | null>("get_exe_file_version", { path })
+        .then((version) => applyVersion(path, version?.trim() || null))
+        .catch(() => applyVersion(path, null));
+    });
+    return () => {
+      cancelled = true;
+      // Lookups that never applied (menu closed/unmounted first) become
+      // eligible again on the next open; applied ones stay cached.
+      targets.forEach((path) => {
+        if (!completed.has(path)) exeVersionRequestedRef.current.delete(path);
+      });
+    };
+  }, [optionsMenuOpen, extraExePathSignature]);
+
   const liveMinutes = liveElapsedSeconds ? Math.floor(liveElapsedSeconds / 60) : 0;
   const hasExtras = Boolean(game.extraExecutables && game.extraExecutables.length > 0);
   const runningLabel = watcherClosing
@@ -244,7 +289,9 @@ export default function GameLaunchActions({
               {(game.extraExecutables ?? []).map((exe, index) => {
                 const fileName = exe.path.split(/[/\\]/).pop() || exe.path;
                 const label = exe.label?.trim() || fileName;
+                const version = exeVersions.get(exe.path) || null;
                 const detail = [
+                  version && version !== label ? version : null,
                   label !== fileName ? fileName : null,
                   exe.runAsAdmin ? t("game.execExtras.adminBadge") : null,
                 ]

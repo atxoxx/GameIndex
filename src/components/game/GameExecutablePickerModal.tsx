@@ -72,6 +72,8 @@ export default function GameExecutablePickerModal({
   const [error, setError] = useState<AddError | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [missing, setMissing] = useState<Set<string>>(() => new Set());
+  const [exeVersions, setExeVersions] = useState<Map<string, string | null>>(() => new Map());
+  const exeVersionRequestedRef = useRef<Set<string>>(new Set());
   const [pendingPromoteIndex, setPendingPromoteIndex] = useState<number | null>(null);
   const [pendingRemoveIndex, setPendingRemoveIndex] = useState<number | null>(null);
   const copyTimer = useRef<number | null>(null);
@@ -108,6 +110,50 @@ export default function GameExecutablePickerModal({
       });
     return () => {
       cancelled = true;
+    };
+  }, [open, pathSignature]);
+
+  useEffect(() => {
+    if (!open) return;
+    // Same targets as the existence probe: file paths only (no protocol
+    // URLs like steam://, no empty entries), deduped and keyed by path so
+    // label/argument edits — which don't change `pathSignature` — and
+    // already-fetched paths elsewhere in the list never re-trigger a probe.
+    const targets = Array.from(
+      new Set(
+        (pathSignature ? pathSignature.split("\n") : []).filter(
+          (path) => path && path.trim() && !/^[a-z][a-z0-9+.-]*:\/\//i.test(path)
+        )
+      )
+    ).filter((path) => !exeVersionRequestedRef.current.has(path));
+    if (targets.length === 0) return;
+    targets.forEach((path) => exeVersionRequestedRef.current.add(path));
+    let cancelled = false;
+    const completed = new Set<string>();
+    const applyVersion = (path: string, version: string | null) => {
+      completed.add(path);
+      if (cancelled) return;
+      setExeVersions((prev) => {
+        const next = new Map(prev);
+        next.set(path, version);
+        return next;
+      });
+    };
+    // Fire every lookup up front (parallel); each result lands in the cache
+    // as it arrives. A null/error result is cached too so it isn't retried
+    // for the lifetime of this component instance.
+    targets.forEach((path) => {
+      void invoke<string | null>("get_exe_file_version", { path })
+        .then((version) => applyVersion(path, version?.trim() || null))
+        .catch(() => applyVersion(path, null));
+    });
+    return () => {
+      cancelled = true;
+      // Results that never applied (closed/unmounted/list changed first)
+      // become eligible again on the next open; applied ones stay cached.
+      targets.forEach((path) => {
+        if (!completed.has(path)) exeVersionRequestedRef.current.delete(path);
+      });
     };
   }, [open, pathSignature]);
 
@@ -288,6 +334,11 @@ export default function GameExecutablePickerModal({
               </span>
               {game.path ? renderPath(game.path, fileNameOf(game.path)) : null}
             </div>
+            {game.path && exeVersions.get(game.path) ? (
+              <span className="exe-picker-chip exe-picker-chip--args">
+                <span className="exe-picker-chip-value">{exeVersions.get(game.path)}</span>
+              </span>
+            ) : null}
             <span className="exe-picker-chip exe-picker-chip--default" title={t("game.execExtras.defaultHint")}>
               <span className="exe-picker-chip-dot" aria-hidden />
               {t("game.execExtras.main")}
@@ -337,6 +388,11 @@ export default function GameExecutablePickerModal({
                 </div>
                 <div className="exe-picker-meta">
                   {renderPath(exe.path, fileNameOf(exe.path))}
+                  {exeVersions.get(exe.path) ? (
+                    <span className="exe-picker-chip exe-picker-chip--args">
+                      <span className="exe-picker-chip-value">{exeVersions.get(exe.path)}</span>
+                    </span>
+                  ) : null}
                   {exe.runAsAdmin ? (
                     <span className="exe-picker-chip exe-picker-chip--admin">
                       <Shield size={11} aria-hidden />
