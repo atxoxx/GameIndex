@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ensureDocsLoaded, isDocsLoaded, translate, type TranslationDict } from "./index";
 import { docsDe } from "./docs/docsDe";
-import { DOC_CATEGORIES } from "../../components/docs/docsData";
+import { DOC_CATEGORIES } from "../components/docs/docsData";
 
 // Registry topic ids — docsData.ts is index-only; bodies live in the packs.
 const TOPIC_IDS: string[] = DOC_CATEGORIES.flatMap((category) =>

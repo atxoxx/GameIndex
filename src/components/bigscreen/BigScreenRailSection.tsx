@@ -3,7 +3,7 @@
 // Deals rails, any future spotlight-driven section must move the
 // same way under the D-pad or the shell feels broken on one screen.
 //
-// Contract (matches library/BigScreenRail.tsx, minus game specifics):
+// Contract for every rail:
 //   • `<section data-rail-id="…">` marks the rail for the spatial-nav
 //     engine, which keeps horizontal focus inside the track and wraps
 //     end-to-start.

@@ -14,7 +14,7 @@ interface BigScreenStoreRailProps {
   railId?: string;
   /** Visually marks the rail containing the current controller focus. */
   isActive?: boolean;
-  /** Drops the title/count row (see BigScreenRail); `title` still labels the section. */
+  /** Drops the title/count row; `title` still labels the section. */
   hideHeader?: boolean;
 }
 
@@ -31,7 +31,7 @@ export default function BigScreenStoreRail({
   const { t } = useLanguage();
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Shell restore: see BigScreenRail — the layout fires this event with
+  // Shell restore: the layout fires this event with
   // the remembered game id (and owning rail) and the rail re-focuses.
   // Scrolling is the gamepad engine's job (one scroll owner per
   // container), so this file has no focusedElement subscription.

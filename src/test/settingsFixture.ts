@@ -11,8 +11,6 @@
 //     const { createTestSettings } = await import("../test/settingsFixture");
 //     return { useSettings: () => createTestSettings({ hostPlatform: "windows" }) };
 //   });
-//
-// Or mount the real context via TestProviders' `settings` prop.
 
 import type { SettingsContextValue } from "../context/SettingsContext";
 

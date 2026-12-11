@@ -406,8 +406,9 @@ in CI. `scripts/check-electron-artifacts.mjs` validates packaged output.
 - **Never block the main thread:** async fs for big trees and yield points in
   loops; long operations must be cancellable.
 - **Routing:** React Router `HashRouter` (required — the packaged renderer is
-  `file://`). Declare routes in `src/bigscreen/registry.tsx`, not by hand in
-  `App.tsx`.
+  `file://`). Declare routes in `src/routes/routePairs.tsx` (the route pair
+  table), with the section model in `src/bigscreen/sections.tsx` and the
+  `ShellSwitch` in `src/bigscreen/routes.ts`, not by hand in `App.tsx`.
 - **Theming:** CSS custom properties only (`var(--…)`), base palette in
   `styles/theme.css`, alternate palettes in `styles/themes.css`, accent family
   `--accent*`. Never hardcode hex/rgb.
