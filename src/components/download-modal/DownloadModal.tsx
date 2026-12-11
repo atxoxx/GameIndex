@@ -37,15 +37,17 @@ import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { AlertTriangle, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "../ui";
 import { ConfirmModal } from "../ui/ConfirmModal";
-import { type OwnershipResult } from "../../types/download";
+import { type OwnershipResult, type PostAction } from "../../types/download";
 import {
   browserOnlyHoster,
   classifyUri,
   extractReleaseGroups,
   extractSourceFilters,
   filterMatches,
+  formatByteSize,
   hosterNeedsBrowser,
   mergeDuplicateResults,
   parseByteSize,
@@ -170,7 +172,10 @@ export default function DownloadModal({
     addDebridDownload,
     selectSavePath,
     startSelectedDownload,
+    pauseDownload,
+    resumeDownload,
   } = useDownloadActions();
+  const navigate = useNavigate();
   const { activeDownloads, completedDownloads } = useDownloadLive();
   const { defaultDownloadPath, debridProvider, debridApiKey } = useDownloadSettings();
   const webviewContentFilter = useWebviewContentFilterEnabled();
@@ -263,7 +268,13 @@ export default function DownloadModal({
       return true;
     }
   });
-  const [useDebrid, setUseDebrid] = useState(false);
+  const [useDebrid, setUseDebrid] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("gamelib-last-use-debrid") === "true";
+    } catch {
+      return false;
+    }
+  });
   const [tempTorrentId, setTempTorrentId] = useState<string | null>(null);
   const [browserTorrentId, setBrowserTorrentId] = useState<string | null>(null);
   const [browserTorrentMatch, setBrowserTorrentMatch] = useState<DisplayMatch | null>(null);
@@ -273,6 +284,37 @@ export default function DownloadModal({
   const [showWeakMatches, setShowWeakMatches] = useState(false);
   const [metadataTimedOut, setMetadataTimedOut] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  // Post-download actions configured in the detail panel, attached to the
+  // real start of every download this modal launches (null = none set).
+  const [postActions, setPostActions] = useState<PostAction[] | null>(null);
+  // Low-disk-space guard: SavePathPicker (via DetailPanel) reports its
+  // probe here; starting with too little space asks first unless bypassed.
+  const [diskLow, setDiskLow] = useState(false);
+  const [diskConfirmOpen, setDiskConfirmOpen] = useState(false);
+  const diskLowRef = useRef(false);
+  const diskBypassRef = useRef(false);
+  const diskRequiredRef = useRef<number | null>(null);
+  const diskAvailableRef = useRef<number | null>(null);
+  const handleDiskStateChange = useCallback(
+    (s: {
+      lowSpace: boolean;
+      checking: boolean;
+      available: number | null;
+      required: number | null;
+    }) => {
+      diskRequiredRef.current = s.required;
+      diskAvailableRef.current = s.available;
+      if (s.lowSpace !== diskLowRef.current) {
+        diskLowRef.current = s.lowSpace;
+        setDiskLow(s.lowSpace);
+      }
+    },
+    [],
+  );
+  // A new selection or folder gets a fresh disk-space decision.
+  useEffect(() => {
+    diskBypassRef.current = false;
+  }, [selectedId, savePath]);
 
   // ── Compare ───────────────────────────────────────────────────────
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -396,6 +438,14 @@ export default function DownloadModal({
 
   useEffect(() => {
     try {
+      localStorage.setItem("gamelib-last-use-debrid", String(useDebrid));
+    } catch {
+      // Storage may be unavailable; the option still applies this session.
+    }
+  }, [useDebrid]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem("gamelib-download-create-subfolder", String(createSubfolder));
     } catch {
       // Storage may be unavailable; the choice still applies this session.
@@ -478,6 +528,17 @@ export default function DownloadModal({
   }, [matches]);
 
   const availableGroups = useMemo(() => extractReleaseGroups(matches), [matches]);
+
+  // Distinct real platform ids present in the results, for the toolbar's
+  // platform filter options.
+  const platformValues = useMemo(() => {
+    const values = new Set<string>();
+    for (const m of matches) {
+      const platform = m.platform?.trim();
+      if (platform) values.add(platform);
+    }
+    return Array.from(values).sort();
+  }, [matches]);
 
   // Typing in the filter must never wait for a few hundred rows to re-match;
   // the input updates immediately and the list catches up in a transition.
@@ -699,6 +760,11 @@ export default function DownloadModal({
     [selectedMatch],
   );
 
+  // A plain download needs a folder; web/browser-resolved matches don't
+  // (they land wherever the browser flow puts them).
+  const needsSavePath =
+    Boolean(selectedMatch) && !selectedWebUrl && !selectedMatch?.browserUrl;
+
   useEffect(() => {
     const match = matches.find((m) => m.id === selectedId);
     if (!match) return;
@@ -809,7 +875,8 @@ export default function DownloadModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   /** Nested dialogs (confirm/compare) own focus while open; the trap yields. */
   const nestedDialogOpenRef = useRef(false);
-  nestedDialogOpenRef.current = confirmCancelOpen || batchConfirmOpen || compareOpen;
+  nestedDialogOpenRef.current =
+    confirmCancelOpen || batchConfirmOpen || compareOpen || diskConfirmOpen;
   // Bumped for every search. Listeners from a superseded search are ignored so
   // a slow, older stream can never flip the step or blank the visible results
   // after a newer search has taken over.
@@ -1069,6 +1136,30 @@ export default function DownloadModal({
   const handleRetrySearch = useCallback(() => {
     void runSearch();
   }, [runSearch]);
+
+  // Cancel the in-flight streaming search and land on whatever results
+  // have already been published. Bumping the generation makes the stream
+  // listener ignore any late frames from the cancelled search.
+  const cancelSearch = useCallback(() => {
+    searchGenerationRef.current += 1;
+    if (searchIdRef.current) {
+      void invoke("search_downloads_stream", {
+        searchId: searchIdRef.current,
+        cancel: true,
+        query: backendQueryRef.current,
+      }).catch(() => {});
+    }
+    if (searchTimeoutRef.current !== null) {
+      window.clearTimeout(searchTimeoutRef.current);
+      searchTimeoutRef.current = null;
+    }
+    if (publishTimerRef.current !== null) {
+      window.clearTimeout(publishTimerRef.current);
+      publishTimerRef.current = null;
+    }
+    setSearchProgress(null);
+    setStep("results");
+  }, []);
 
   const presentTorrentHandoff = useCallback((payload: ResolverTorrentSelectionRequest) => {
     const remaining = torrentHandoffQueueRef.current.filter(
@@ -1791,6 +1882,12 @@ export default function DownloadModal({
       setError(t("downloadModal.noLink"));
       return;
     }
+    // Low disk space: ask before starting (refs mirror the SavePathPicker
+    // probe so this callback's deps don't churn on every probe result).
+    if (diskLowRef.current && !diskBypassRef.current) {
+      setDiskConfirmOpen(true);
+      return;
+    }
     setError(null);
     try {
       const { isDirect, isMagnet } = classifyUri(sourceUri, match.torrentUrl);
@@ -1826,7 +1923,7 @@ export default function DownloadModal({
             debridActive,
             match.referer ?? null,
             gamePoster ?? null,
-            null,
+            postActions,
             match.checksums ?? null,
           );
         } catch (directErr) {
@@ -1848,7 +1945,7 @@ export default function DownloadModal({
 
       if (debridActive && isMagnet) {
         setStep("starting");
-        await addDebridDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, gamePoster ?? null);
+        await addDebridDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, gamePoster ?? null, null, postActions);
         showToast(
           t("downloadModal.downloadingDebrid", { title: match.title, source: match.sourceName }),
           "success",
@@ -1862,7 +1959,7 @@ export default function DownloadModal({
         let newDl;
         try {
           const knownIds = currentKnownIds();
-          newDl = await addDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, true, match.referer ?? null, gamePoster ?? null);
+          newDl = await addDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, true, match.referer ?? null, gamePoster ?? null, null);
           tempIdReusesExistingRef.current = knownIds.has(newDl.id);
         } catch (addErr) {
           if (cancelledRef.current) return;
@@ -1882,7 +1979,7 @@ export default function DownloadModal({
         setTempTorrentId(newDl.id);
       } else {
         setStep("starting");
-        await addDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, false, match.referer ?? null, gamePoster ?? null);
+        await addDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, false, match.referer ?? null, gamePoster ?? null, postActions);
         showToast(
           t("downloadModal.downloadingFrom", { title: match.title, source: match.sourceName }),
           "success",
@@ -1917,6 +2014,7 @@ export default function DownloadModal({
     step,
     t,
     currentKnownIds,
+    postActions,
   ]);
 
   const handleFetchFiles = useCallback(async () => {
@@ -2081,6 +2179,7 @@ export default function DownloadModal({
           autoExtract,
           gamePoster ?? null,
           Array.from(selectedFiles),
+          postActions,
         );
         showToast(t("downloadModal.startedWithFileSelection"), "success");
         finishOperation();
@@ -2102,6 +2201,7 @@ export default function DownloadModal({
           true,
           selectedMatch.referer ?? null,
           gamePoster ?? null,
+          null,
         );
         if (cancelledRef.current) {
           if (!knownBeforeAdd.has(dl.id)) {
@@ -2119,7 +2219,7 @@ export default function DownloadModal({
       startedTempReused = tempIdReusesExistingRef.current;
       tempIdReusesExistingRef.current = false;
       setTempTorrentId(null);
-      await startSelectedDownload(activeId, Array.from(selectedFiles), autoExtract);
+      await startSelectedDownload(activeId, Array.from(selectedFiles), autoExtract, postActions);
       showToast(t("downloadModal.startedWithFileSelection"), "success");
       finishOperation();
     } catch (err) {
@@ -2152,6 +2252,7 @@ export default function DownloadModal({
     finishOperation,
     t,
     currentKnownIds,
+    postActions,
   ]);
 
   useEffect(() => {
@@ -2446,7 +2547,7 @@ export default function DownloadModal({
             debridActive,
             match.referer ?? null,
             gamePoster ?? null,
-            null,
+            postActions,
             match.checksums ?? null,
           );
         } else if (isMagnet && debridActive) {
@@ -2457,6 +2558,8 @@ export default function DownloadModal({
             match.sourceName,
             autoExtract,
             gamePoster ?? null,
+            null,
+            postActions,
           );
         } else if (isMagnet || isTorrentFile) {
           await addDownload(
@@ -2468,6 +2571,7 @@ export default function DownloadModal({
             false,
             match.referer ?? null,
             gamePoster ?? null,
+            postActions,
           );
         } else {
           failed += 1;
@@ -2503,6 +2607,7 @@ export default function DownloadModal({
     showToast,
     onClose,
     t,
+    postActions,
   ]);
 
   return createPortal(
@@ -2549,7 +2654,15 @@ export default function DownloadModal({
 
           <div className={`dl-modal-body${step === "resolver_capture" ? " dl-modal-body--resolver" : ""}`}>
             {step !== "resolver_capture" && (
-              <OwnershipBanner ownership={ownership} step={step} />
+              <OwnershipBanner
+                ownership={ownership}
+                step={step}
+                gameName={gameName}
+                steamAppId={steamAppId}
+                onOpenStore={(url) => {
+                  void openUrl(url);
+                }}
+              />
             )}
 
             {showResultsUI && <ConfidenceWarning matches={matches} gameName={gameName} />}
@@ -2585,7 +2698,9 @@ export default function DownloadModal({
               </div>
             )}
 
-            {step === "checking" && <CheckingState searchProgress={searchProgress} />}
+            {step === "checking" && (
+              <CheckingState searchProgress={searchProgress} onCancel={cancelSearch} />
+            )}
 
             {step === "error" && <ErrorState error={error} onRetry={() => runSearch()} />}
 
@@ -2643,12 +2758,25 @@ export default function DownloadModal({
                     ref={resultsListRef}
                   >
                     {matches.length > 0 && (
+                      <>
+                      {selectedMatch && (
+                        <div className="dl-compact-summary" title={finalSavePath}>
+                          <span>{selectedMatch.sourceName}</span>
+                          <span aria-hidden>·</span>
+                          <span>{selectedMatch.fileSize}</span>
+                          <span aria-hidden>·</span>
+                          <span>{finalSavePath}</span>
+                        </div>
+                      )}
                       <DownloadToolbar
                         filters={filters}
                         onChange={handleFiltersChange}
                         onClearFilters={handleClearFilters}
                         sourceFilterOptions={sourceFilterOptions}
                         groupOptions={availableGroups}
+                        platformValues={platformValues}
+                        compareCount={compareMatches.length}
+                        onOpenCompare={() => setCompareOpen(true)}
                         installedVersion={installedVersion}
                         newerCount={newerCount}
                         shownCount={sortedMatches.length}
@@ -2666,6 +2794,7 @@ export default function DownloadModal({
                         onBackendQueryChange={setBackendQuery}
                         onBackendQuerySubmit={() => runSearch(backendQuery)}
                       />
+                      </>
                     )}
                     {sourcesNotice && matches.length === 0 ? (
                       <EmptyState kind="no-sources" onRetry={() => runSearch()} />
@@ -2740,8 +2869,26 @@ export default function DownloadModal({
                         batchRunning ||
                         Boolean(resolverSession)
                       }
+                      recommended={
+                        selectedMatch ? selectedMatch.id === recommendedId : false
+                      }
+                      postActions={postActions}
+                      onPostActionsChange={setPostActions}
+                      onOpenDebridSettings={() =>
+                        navigate("/settings/downloads?section=downloads-debrid")
+                      }
+                      onDiskStateChange={handleDiskStateChange}
                     />
-                    <QueuePreview downloads={queueDownloads} />
+                    <QueuePreview
+                      downloads={queueDownloads}
+                      onOpenDownload={(id) => {
+                        void id;
+                        onClose();
+                        navigate("/downloads");
+                      }}
+                      onPauseDownload={pauseDownload}
+                      onResumeDownload={resumeDownload}
+                    />
                   </div>
                 </div>
               </>
@@ -2781,6 +2928,7 @@ export default function DownloadModal({
                   variant={tempTorrentId ? "swarm" : "fast"}
                   peers={live?.peers ?? 0}
                   seeds={live?.seeds ?? 0}
+                  onCancel={cancelFileListing}
                 />
               );
             })()}
@@ -2804,6 +2952,7 @@ export default function DownloadModal({
                   elapsedSec={elapsedSec}
                   peers={live?.peers ?? 0}
                   seeds={live?.seeds ?? 0}
+                  onCancel={() => setConfirmCancelOpen(true)}
                 />
               );
             })()}
@@ -2866,6 +3015,11 @@ export default function DownloadModal({
                 </span>
               ) : (
                 <span className="dl-footer-count-text">&nbsp;</span>
+              )}
+              {step === "results" && !batchMode && (
+                <span className="dl-keyboard-hints">
+                  {t("downloadModal.keyboardHints")}
+                </span>
               )}
             </div>
 
@@ -3004,7 +3158,8 @@ export default function DownloadModal({
                         step === "starting" ||
                         step === "checking" ||
                         step === "fetching_metadata" ||
-                        (!resolverSession && selectedMatch == null)
+                        (!resolverSession && selectedMatch == null) ||
+                        (!resolverSession && needsSavePath && !savePath)
                       }
                       isLoading={step === "starting"}
                       leftIcon={
@@ -3073,6 +3228,24 @@ export default function DownloadModal({
         cancelLabel={t("common.cancel")}
         onConfirm={handleBatchDownload}
         onCancel={() => setBatchConfirmOpen(false)}
+      />
+
+      <ConfirmModal
+        open={diskConfirmOpen && diskLow}
+        title={t("downloadModal.diskSpaceConfirmTitle")}
+        message={t("downloadModal.diskSpaceConfirmBody", {
+          required: formatByteSize(diskRequiredRef.current),
+          available: formatByteSize(diskAvailableRef.current),
+        })}
+        confirmLabel={t("downloadModal.startDownload")}
+        confirmVariant="primary"
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          diskBypassRef.current = true;
+          setDiskConfirmOpen(false);
+          void handleStart();
+        }}
+        onCancel={() => setDiskConfirmOpen(false)}
       />
     </>,
     document.body,

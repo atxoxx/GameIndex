@@ -123,6 +123,14 @@ export function ResolverCapturePanel({
                 : t("downloadModal.resolverConfirmBody")
             : t("downloadModal.resolverConfirmBody");
 
+  const whatNow = failed
+    ? t("downloadModal.resolverWhatNowFailed")
+    : awaitingConfirmation
+      ? isTorrent
+        ? t("downloadModal.resolverWhatNowTorrent")
+        : t("downloadModal.resolverWhatNowCapture")
+      : t("downloadModal.resolverWhatNowWaiting");
+
   const tone = imported
     ? "success"
     : failed
@@ -148,6 +156,8 @@ export function ResolverCapturePanel({
           <p className="dlm-resolver-review-desc">{description}</p>
         </div>
       </header>
+
+      <p className="dlm-resolver-what-now">{whatNow}</p>
 
       {queue.length > 1 && (
         <div className="dlm-resolver-queue" aria-label={t("downloadModal.queueTitle")}>

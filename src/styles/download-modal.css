@@ -3831,3 +3831,36 @@
   gap: var(--space-3xs);
   min-width: 0;
 }
+
+/* Compact-layout selected-release summary (slice 6): hidden on wide
+   layouts where the detail column already shows source/size/path. */
+.dlm .dl-compact-summary {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .dlm .dl-compact-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs, 6px);
+    padding: var(--space-xs, 6px) var(--space-sm, 10px);
+    font-size: var(--text-sm);
+    color: var(--dlm-ink-2, var(--color-text-secondary));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Resolver panel next-step line (slice 6). */
+.dlm .dlm-resolver-what-now {
+  margin: 0 0 var(--space-sm, 10px);
+  font-size: var(--text-sm);
+  color: var(--dlm-ink-2, var(--color-text-secondary));
+}
+
+/* Footer keyboard hints (slice 6). */
+.dlm .dl-keyboard-hints {
+  font-size: var(--text-xs);
+  color: var(--dlm-ink-3, var(--color-text-muted));
+}

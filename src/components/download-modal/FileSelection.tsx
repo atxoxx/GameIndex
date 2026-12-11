@@ -48,8 +48,27 @@ export function FileSelection({
     onChange(next);
   };
 
-  const handleSelectAll = () => onChange(new Set(files.map((_, i) => i)));
+  const isFiltered = Boolean(filter) || categoryFilter !== "all";
+
+  // With a filter active, "select all" means the rows on screen; without
+  // one it means every file in the release.
+  const handleSelectAll = () => {
+    if (isFiltered) {
+      onChange(new Set(filtered.map(({ idx }) => idx)));
+    } else {
+      onChange(new Set(files.map((_, i) => i)));
+    }
+  };
   const handleDeselectAll = () => onChange(new Set());
+
+  // Invert across ALL files, not just the filtered rows.
+  const handleInvertSelection = () => {
+    const next = new Set<number>();
+    files.forEach((_, i) => {
+      if (!selectedFiles.has(i)) next.add(i);
+    });
+    onChange(next);
+  };
 
   // Select core game files (executables, disc images, archives, data)
   const handleSelectMainFiles = useCallback(() => {
@@ -215,7 +234,10 @@ export function FileSelection({
               {t("downloadFiles.selectMainFiles")}
             </Button>
             <Button variant="ghost" size="sm" onClick={handleSelectAll}>
-              {t("downloadFiles.selectAll")}
+              {isFiltered ? t("downloadFiles.selectShown") : t("downloadFiles.selectAll")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleInvertSelection}>
+              {t("downloadFiles.invertSelection")}
             </Button>
             <Button variant="ghost" size="sm" onClick={handleDeselectAll}>
               {t("common.clear")}
