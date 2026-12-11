@@ -72,6 +72,20 @@ export interface RemoteRunnerRelease {
   htmlUrl?: string;
 }
 
+/** Per-source outcome of a Proton auto-update check (mirrors the main process). */
+export interface ProtonRunnerUpdateResult {
+  source: string;
+  status: "updated" | "up-to-date" | "no-installed-runner" | "skipped" | "failed" | string;
+  tag: string | null;
+  name: string | null;
+  error: string | null;
+}
+
+export interface ProtonRunnerUpdateCheckResult {
+  enabled: boolean;
+  results: ProtonRunnerUpdateResult[];
+}
+
 export interface RunnerInstallProgress {
   runnerName: string;
   phase?: "downloading" | "extracting" | "completed" | "error" | "failed" | "cancelled" | string;
@@ -131,6 +145,12 @@ export interface CompatibilitySettings {
   // New features
   enableNtsync: boolean;
   enableDxvkAsync: boolean;
+  /** Opt-in: briefly launch a newly installed Windows game through its runner so DXVK shaders compile at install time. Default off. */
+  precompileShadersAfterInstall: boolean;
+  /** Share one DXVK/VKD3D state-cache directory between games (DXVK_STATE_CACHE_PATH / VKD3D_SHADER_CACHE_PATH at launch). Default off = per-executable caches, unchanged behavior. */
+  enableSharedShaderCache: boolean;
+  /** Shared shader-cache root; its `dxvk/` and `vkd3d/` subdirectories are used. Null = `<userData>/shadercache`. */
+  sharedShaderCacheDir: string | null;
   enableWayland: boolean;
   enableWow64: boolean;
   enableLargeAddressAware: boolean;
@@ -157,6 +177,8 @@ export interface CompatibilitySettings {
   gamescopeHdr: boolean;
   gamescopeStretch: boolean;
   gamescopeForceWindowsFullscreen: boolean;
+  /** Auto-update installed Proton runners (GE-Proton et al.) on app start. */
+  autoUpdateProtonRunners: boolean;
 }
 
 export const DEFAULT_SETTINGS: CompatibilitySettings = {
@@ -182,6 +204,9 @@ export const DEFAULT_SETTINGS: CompatibilitySettings = {
 
   enableNtsync: false,
   enableDxvkAsync: false,
+  precompileShadersAfterInstall: false,
+  enableSharedShaderCache: false,
+  sharedShaderCacheDir: null,
   enableWayland: false,
   enableWow64: false,
   enableLargeAddressAware: false,
@@ -207,6 +232,7 @@ export const DEFAULT_SETTINGS: CompatibilitySettings = {
   gamescopeHdr: false,
   gamescopeStretch: false,
   gamescopeForceWindowsFullscreen: false,
+  autoUpdateProtonRunners: false,
 };
 
 export type CompatSettingsSubtab =
