@@ -600,8 +600,8 @@ export async function checkPrefixHealth(
           layout === "proton"
             ? "Proton runner matched with a Proton prefix."
             : "Wine runner matched with a Wine prefix.",
-      },
-    );
+      });
+    }
   }
 
   const hasError = checks.some((check) => check.status === "error");
