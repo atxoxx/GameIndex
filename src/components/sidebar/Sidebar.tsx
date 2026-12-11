@@ -1246,13 +1246,13 @@ export default function Sidebar() {
         return;
       }
 
-      if (e.key.toLowerCase() === "f") {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         togglePin(row.game);
         return;
       }
 
-      if (e.key.toLowerCase() === "p") {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         handleQuickPlay(row.game);
         return;

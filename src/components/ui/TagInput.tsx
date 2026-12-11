@@ -108,6 +108,7 @@ export function TagInput({
               key={s}
               type="button"
               className="tag-suggestion"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => addToken(s)}
             >
               {s}

@@ -1,4 +1,4 @@
-import type { Game } from "../../types/game";
+import { parsePlayTime, type Game } from "../../types/game";
 import type { ParsedQueryFilters } from "./commandPaletteTypes";
 import { foldSearchText } from "../../utils/search";
 import { scoreFoldedMatch, scoreMatch, type FoldedLibrarySearchFields } from "./commandPaletteUtils";
@@ -117,7 +117,7 @@ export function applyGameFilters(
   }
   if (filters.playtimeHours !== undefined && filters.playtimeOp) {
     list = list.filter((g) => {
-      const hours = parseFloat((g.playTime || "").match(/\d+(?:\.\d+)?/)?.[0] || "0");
+      const hours = parsePlayTime(g.playTime || "") / 60;
       if (filters.playtimeOp === ">") return hours > (filters.playtimeHours || 0);
       if (filters.playtimeOp === "<") return hours < (filters.playtimeHours || 0);
       return hours === filters.playtimeHours;
@@ -146,8 +146,8 @@ export function rankGames(
   if (sort === "recent") sorted.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
   else if (sort === "playtime") {
     sorted.sort((a, b) => {
-      const ha = parseFloat((a.playTime || "").match(/\d+(?:\.\d+)?/)?.[0] || "0");
-      const hb = parseFloat((b.playTime || "").match(/\d+(?:\.\d+)?/)?.[0] || "0");
+      const ha = parsePlayTime(a.playTime || "") / 60;
+      const hb = parsePlayTime(b.playTime || "") / 60;
       return hb - ha;
     });
   } else if (sort === "rating") sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0));

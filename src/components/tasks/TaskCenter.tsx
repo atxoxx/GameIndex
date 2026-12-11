@@ -96,6 +96,10 @@ export default function TaskCenter() {
 
     const handlePointerDown = (event: MouseEvent) => {
       if (ledgerOpenRef.current) return;
+      // The ledger backdrop closes the ledger on mousedown itself, which
+      // flips the ref before this listener runs — its clicks still are not
+      // "outside" clicks for the panel.
+      if ((event.target as Element | null)?.closest?.(".ui-drawer")) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)

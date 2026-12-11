@@ -47,7 +47,9 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
 
   // Keep the selected index within bounds.
   useEffect(() => {
-    setSelectedIndex((prev) => (items.length === 0 ? 0 : Math.min(prev, items.length - 1)));
+    setSelectedIndex((prev) =>
+      items.length === 0 ? 0 : Math.min(Math.max(prev, 0), items.length - 1),
+    );
   }, [items.length, setSelectedIndex]);
 
   // Keep the active row visible while walking the list. Hover selections skip
@@ -76,7 +78,7 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
       setSelectedIndex((prev) => (prev - 1 + items.length) % Math.max(1, items.length));
     } else if (e.key === "PageDown") {
       e.preventDefault();
-      setSelectedIndex((prev) => Math.min(items.length - 1, prev + 5));
+      setSelectedIndex((prev) => Math.max(0, Math.min(items.length - 1, prev + 5)));
     } else if (e.key === "PageUp") {
       e.preventDefault();
       setSelectedIndex((prev) => Math.max(0, prev - 5));
@@ -108,6 +110,7 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     } else if (e.key === "Backspace" && rawQuery === "" && scope !== "all") {
       e.preventDefault();
       setScope("all");
+      setSelectedIndex(0);
     } else if (e.altKey && /^[1-9]$/.test(e.key)) {
       const nextScope = SCOPE_ORDER[Number(e.key) - 1];
       if (nextScope) {

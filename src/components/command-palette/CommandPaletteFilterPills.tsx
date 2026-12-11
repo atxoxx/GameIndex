@@ -35,6 +35,9 @@ interface FilterChip {
 
 const OP_PREFIX: Record<string, string> = { ">": ">", "<": "<", "=": ":" };
 
+/** Escape a user-typed filter value before interpolating it into a RegExp. */
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * Only visible when a structured filter is active. The old always-on prompt
  * row duplicated the scope bar and cost 44px of vertical space on every open.
@@ -118,7 +121,7 @@ function CommandPaletteFilterPillsBase({
       key: "platform",
       label: `platform:${parsedFilters.platform}`,
       icon: <Gamepad2 size={11} />,
-      pattern: new RegExp(`(?:\\s|^)platform:${parsedFilters.platform}(?=\\s|$)`, "gi"),
+      pattern: new RegExp(`(?:\\s|^)platform:${escapeRegExp(parsedFilters.platform)}(?=\\s|$)`, "gi"),
     });
   }
   if (parsedFilters.isWishlisted) {
@@ -135,7 +138,7 @@ function CommandPaletteFilterPillsBase({
       label: parsedFilters.source.toUpperCase(),
       icon: <Sparkles size={11} />,
       pattern: new RegExp(
-        `(?:\\s|^)(?:source|from|store):${parsedFilters.source}(?=\\s|$)`,
+        `(?:\\s|^)(?:source|from|store):${escapeRegExp(parsedFilters.source)}(?=\\s|$)`,
         "gi"
       ),
     });
@@ -145,7 +148,7 @@ function CommandPaletteFilterPillsBase({
       key: "genre",
       label: parsedFilters.genre,
       icon: <Tag size={11} />,
-      pattern: new RegExp(`(?:\\s|^)(?:genre|g):${parsedFilters.genre}(?=\\s|$)`, "gi"),
+      pattern: new RegExp(`(?:\\s|^)(?:genre|g):${escapeRegExp(parsedFilters.genre)}(?=\\s|$)`, "gi"),
     });
   }
   if (parsedFilters.tag) {
@@ -153,7 +156,7 @@ function CommandPaletteFilterPillsBase({
       key: "tag",
       label: `#${parsedFilters.tag}`,
       icon: <Tag size={11} />,
-      pattern: new RegExp(`(?:\\s|^)(?:tag|t):${parsedFilters.tag}(?=\\s|$)`, "gi"),
+      pattern: new RegExp(`(?:\\s|^)(?:tag|t):${escapeRegExp(parsedFilters.tag)}(?=\\s|$)`, "gi"),
     });
   }
   if (parsedFilters.developer) {
@@ -162,7 +165,7 @@ function CommandPaletteFilterPillsBase({
       label: parsedFilters.developer,
       icon: <Building2 size={11} />,
       pattern: new RegExp(
-        `(?:\\s|^)(?:dev|developer):${parsedFilters.developer}(?=\\s|$)`,
+        `(?:\\s|^)(?:dev|developer):${escapeRegExp(parsedFilters.developer)}(?=\\s|$)`,
         "gi"
       ),
     });
@@ -173,7 +176,7 @@ function CommandPaletteFilterPillsBase({
       label: parsedFilters.publisher,
       icon: <Building2 size={11} />,
       pattern: new RegExp(
-        `(?:\\s|^)(?:pub|publisher):${parsedFilters.publisher}(?=\\s|$)`,
+        `(?:\\s|^)(?:pub|publisher):${escapeRegExp(parsedFilters.publisher)}(?=\\s|$)`,
         "gi"
       ),
     });

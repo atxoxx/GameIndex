@@ -79,6 +79,7 @@ function CommandPaletteItemRow({
       <span className="cp-row-media" aria-hidden="true">
         {thumb ? (
           <img
+            key={thumb}
             src={thumb}
             alt=""
             className="cp-row-thumb"

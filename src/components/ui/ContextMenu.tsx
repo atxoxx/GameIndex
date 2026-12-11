@@ -172,7 +172,8 @@ export default function ContextMenu({
   const openItemSubmenu = useCallback((item: ContextMenuAction) => {
     if (!item.submenu) return;
     setOpenSubmenu(item.id);
-    setSubmenuIndex(0);
+    const firstEnabled = item.submenu.findIndex((entry) => !entry.disabled);
+    setSubmenuIndex(firstEnabled >= 0 ? firstEnabled : 0);
     setActiveId(item.id);
   }, []);
 
@@ -248,8 +249,17 @@ export default function ContextMenu({
       if (activeSubmenu && openSubmenu) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
+          if (activeSubmenu.length === 0) return;
           const delta = e.key === "ArrowDown" ? 1 : -1;
-          setSubmenuIndex((prev) => (prev + delta + activeSubmenu.length) % activeSubmenu.length);
+          setSubmenuIndex((prev) => {
+            for (let step = 1; step <= activeSubmenu.length; step++) {
+              const next =
+                ((prev + delta * step) % activeSubmenu.length + activeSubmenu.length) %
+                activeSubmenu.length;
+              if (!activeSubmenu[next].disabled) return next;
+            }
+            return prev;
+          });
           return;
         }
         if (e.key === "ArrowLeft") {
@@ -259,7 +269,8 @@ export default function ContextMenu({
         }
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          activeSubmenu[submenuIndex]?.onSelect?.();
+          const entry = activeSubmenu[submenuIndex];
+          if (entry && !entry.disabled) entry.onSelect?.();
           return;
         }
       }

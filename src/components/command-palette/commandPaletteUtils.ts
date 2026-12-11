@@ -8,7 +8,7 @@ import type {
   ParsedQueryFilters,
   LibraryStatsData,
 } from "./commandPaletteTypes";
-import type { Game } from "../../types/game";
+import { parsePlayTime, type Game } from "../../types/game";
 import {
   foldSearchText,
   scoreFoldedSearchMatch,
@@ -618,7 +618,7 @@ export function calculateLibraryStats(games: Game[]): LibraryStatsData {
   let maxPlaytimeHours = 0;
 
   games.forEach((g) => {
-    const hours = parsePlaytimeStringToHours(g.playTime || "") || 0;
+    const hours = parsePlayTime(g.playTime || "") / 60;
     totalPlaytimeHours += hours;
     if (hours === 0 && !g.lastPlayed) {
       unplayedCount++;

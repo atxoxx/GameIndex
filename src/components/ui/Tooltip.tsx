@@ -46,6 +46,7 @@ function TooltipBase({
   }, []);
 
   const show = useCallback(() => {
+    clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       setVisible(true);
     }, delay);

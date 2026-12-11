@@ -1,11 +1,9 @@
 import { useDeferredValue, useMemo, useRef } from "react";
 import type { Game } from "../types/game";
-import { gameDisplayName, parsePlayTime } from "../types/game";
 import {
   useLibraryFilterState,
   useOptionalLibraryProjection,
 } from "../context/LibraryFilterContext";
-import { compareText } from "../utils/textCompare";
 import { deriveLibraryProjection } from "./libraryProjection";
 import {
   EMPTY_LIBRARY_FILTERS,
@@ -44,39 +42,17 @@ function sortProjection(
   if (!query) return sortGames(games, filters.sort, { completedAtOf });
 
   const tokens = tokenizeSearchQuery(query);
-  const ranked = [...games];
+  // Pre-sort by the selected sort, then stable-sort by relevance so equal
+  // scores keep the selected ordering for every sort (not just the handful
+  // the old hand-written tie-break switch covered).
+  const ranked = sortGames(games, filters.sort, { completedAtOf });
   const scores = new Map<string, number>();
   for (const game of ranked) {
     scores.set(game.id, getSearchRelevanceScore(game, query, tokens));
   }
-  const playtimes =
-    filters.sort === "most_played" ? new Map<string, number>() : null;
-  if (playtimes) {
-    for (const game of ranked) playtimes.set(game.id, parsePlayTime(game.playTime));
-  }
-  ranked.sort((a, b) => {
-    const scoreDiff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
-    if (scoreDiff !== 0) return scoreDiff;
-    switch (filters.sort) {
-      case "alphabetical":
-        return compareText(gameDisplayName(a), gameDisplayName(b));
-      case "date_added":
-        return (b.addedAt ?? 0) - (a.addedAt ?? 0);
-      case "most_played":
-        return (playtimes?.get(b.id) ?? 0) - (playtimes?.get(a.id) ?? 0);
-      case "recently_played":
-        return (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0);
-      case "recently_completed":
-        return (completedAtOf?.(b.id) ?? 0) - (completedAtOf?.(a.id) ?? 0);
-      case "rating": {
-        const ratingA = a.igdbRating ?? a.criticRating ?? 0;
-        const ratingB = b.igdbRating ?? b.criticRating ?? 0;
-        return ratingB - ratingA;
-      }
-      default:
-        return 0;
-    }
-  });
+  ranked.sort(
+    (a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0),
+  );
   return ranked;
 }
 

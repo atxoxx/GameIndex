@@ -234,7 +234,7 @@ export function createSystemActions(params: CreateActionsParams): PaletteItem[] 
     category: "actions",
     title: uiSoundEnabled ? t("commandPalette.muteSound") : t("commandPalette.unmuteSound"),
     subtitle: uiSoundEnabled
-      ? `${t("commandPalette.soundOn")} (${Math.round(uiSoundVolume * 100)}%)`
+      ? `${t("commandPalette.soundOn")} (${Math.round(uiSoundVolume)}%)`
       : t("commandPalette.soundOff"),
     badge: uiSoundEnabled ? "ON" : "OFF",
     badgeType: uiSoundEnabled ? "success" : "neutral",
@@ -256,14 +256,14 @@ export function createSystemActions(params: CreateActionsParams): PaletteItem[] 
       id: "act-volume-up",
       category: "actions",
       title: t("commandPalette.volumeUp"),
-      subtitle: `${t("commandPalette.currentVolume")}: ${Math.round(uiSoundVolume * 100)}%`,
+      subtitle: `${t("commandPalette.currentVolume")}: ${Math.round(uiSoundVolume)}%`,
       icon: createElement(Volume2, { size: 16 }),
       description: t("commandPalette.volumeUpDesc"),
       actionText: "+10%",
       onSelect: () => {
-        const next = Math.min(1, Math.round((uiSoundVolume + 0.1) * 10) / 10);
+        const next = Math.min(100, uiSoundVolume + 10);
         setUiSoundVolume(next);
-        showToast(`${t("settings.sound.volumeTitle")}: ${Math.round(next * 100)}%`, "info");
+        showToast(`${t("settings.sound.volumeTitle")}: ${Math.round(next)}%`, "info");
       },
     });
 
@@ -271,14 +271,14 @@ export function createSystemActions(params: CreateActionsParams): PaletteItem[] 
       id: "act-volume-down",
       category: "actions",
       title: t("commandPalette.volumeDown"),
-      subtitle: `${t("commandPalette.currentVolume")}: ${Math.round(uiSoundVolume * 100)}%`,
+      subtitle: `${t("commandPalette.currentVolume")}: ${Math.round(uiSoundVolume)}%`,
       icon: createElement(VolumeX, { size: 16 }),
       description: t("commandPalette.volumeDownDesc"),
       actionText: "-10%",
       onSelect: () => {
-        const next = Math.max(0, Math.round((uiSoundVolume - 0.1) * 10) / 10);
+        const next = Math.max(0, uiSoundVolume - 10);
         setUiSoundVolume(next);
-        showToast(`${t("settings.sound.volumeTitle")}: ${Math.round(next * 100)}%`, "info");
+        showToast(`${t("settings.sound.volumeTitle")}: ${Math.round(next)}%`, "info");
       },
     });
   }
