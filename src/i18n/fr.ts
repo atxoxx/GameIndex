@@ -7324,7 +7324,7 @@ export const fr: TranslationDict = {
   "settings.backup.corruptedDomain": "Données de table corrompues ou erreur de lecture",
   "settings.backup.verifiedPass": "Réussi",
   "settings.backup.verifiedFail": "Échoué",
-  "nav.docs": "Documentation",
+  "nav.docs": "Aide",
   // ── Extended documentation (added articles & extra detail) ──
   // ── Extended documentation (added articles & extra detail) ──
   // ── Extended documentation (added articles & extra detail) ──

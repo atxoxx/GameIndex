@@ -516,15 +516,24 @@ function downloadableLinkUrl(link: HTMLAnchorElement): string | null {
   }
 }
 
+/** Passive registrations per scan; clicks/context-menu/native stay uncapped. */
+const MAX_PASSIVE_LINKS_PER_SCAN = 50;
+
 function scanLinks(): void {
   const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"));
+  let registered = 0;
   for (const link of links.slice(0, 300)) {
+    if (registered >= MAX_PASSIVE_LINKS_PER_SCAN) break;
+    // Never harvest the resolver's own chrome (its anchors live in the
+    // closed shadow root, but guard the light-DOM host subtree too).
+    if (link.closest("#gameindex-resolver-ui")) continue;
     const url = downloadableLinkUrl(link);
     if (!url) continue;
     const filename = link.download || link.textContent?.trim() || undefined;
     const signature = JSON.stringify([url, filename ?? null]);
     if (seenLinks.get(link) === signature) continue;
     seenLinks.set(link, signature);
+    registered++;
     void invoke("resolver_register_link", { url, filename });
   }
 }

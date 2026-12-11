@@ -83,6 +83,10 @@ interface ResolverSession {
   tempDir: string;
   captures: Map<string, ResolverCapture>;
   downloads: Map<DownloadItem, string>;
+  /** Pending confirmed replays waiting for their native download to register. */
+  replayTimers: Map<string, { startedAt: number; timer: NodeJS.Timeout }>;
+  /** Capture view ids a confirmation request was already sent for. */
+  confirmationSent: Set<string>;
   downloadListener: (event: Electron.Event, item: DownloadItem) => void;
   browserSession: Electron.Session;
   lastPageUrl: string;
@@ -101,6 +105,8 @@ let creatingResolverWindow = 0;
 // Native BrowserWindow chrome cannot read renderer CSS variables.
 // eslint-disable-next-line gameindex/no-hardcoded-colors
 const RESOLVER_BACKGROUND_COLOR = "#111113";
+/** A confirmed replay with no native download after this long has failed. */
+const REPLAY_TIMEOUT_MS = 30_000;
 
 function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
@@ -120,13 +126,20 @@ export function isResolverWindowContents(contents: Electron.WebContents): boolea
   return resolverContents.has(contents);
 }
 
-function refererOrigin(sourcePage: string | null): string | null {
-  if (!sourcePage) return null;
+/**
+ * The full source-page URL as Referer. Hosters commonly validate the page
+ * the user actually came from; an origin-only Referer gets bounced.
+ */
+function captureReferer(capture: Pick<ResolverCapture, "sourcePage">): string | undefined {
+  const sourcePage = capture.sourcePage?.trim();
+  if (!sourcePage) return undefined;
   try {
-    const origin = new URL(sourcePage).origin;
-    return origin === "null" ? null : origin;
+    const parsed = new URL(sourcePage);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.toString()
+      : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -150,6 +163,17 @@ function groupState(captures: ResolverCapture[]): ResolverCapture["state"] {
   if (captures.every((capture) => capture.state === "completed" || capture.state === "imported")) return "completed";
   if (captures.every((capture) => capture.state === "completed")) return "completed";
   return "available";
+}
+
+/**
+ * Recompute multipart groupIds over the session's captures and persist
+ * them. Called at mutation time (putCapture, progress/done handlers,
+ * confirm/import/dismiss paths) so confirmation logic reading groupId
+ * never depends on a render having happened first.
+ */
+function regroupCaptures(session: ResolverSession): void {
+  const grouped = groupMultipartCaptures(Array.from(session.captures.values()));
+  grouped.captures.forEach((capture) => session.captures.set(capture.id, capture));
 }
 
 function captureViews(session: ResolverSession): ResolverCaptureView[] {
@@ -241,6 +265,132 @@ function publishState(session: ResolverSession): void {
   }
 }
 
+function liveItemForCapture(session: ResolverSession, captureId: string): boolean {
+  for (const downloadId of session.downloads.values()) {
+    if (downloadId === captureId) return true;
+  }
+  return false;
+}
+
+/** True when a live native download already covers this (normalized) URL. */
+function hasLiveDownloadForUrl(session: ResolverSession, url: string): boolean {
+  const target = normalizeCaptureUrl(url);
+  for (const [item, captureId] of session.downloads) {
+    if (normalizeCaptureUrl(item.getURL()) === target) return true;
+    const capture = session.captures.get(captureId);
+    if (capture && normalizeCaptureUrl(capture.url) === target) return true;
+  }
+  return false;
+}
+
+function clearReplayTimeout(session: ResolverSession, captureId: string): void {
+  const pending = session.replayTimers.get(captureId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  session.replayTimers.delete(captureId);
+}
+
+/** Cancel replay deadlines for every staging capture matching `url`. */
+function clearReplayTimersForUrl(session: ResolverSession, url: string): void {
+  const target = normalizeCaptureUrl(url);
+  for (const captureId of Array.from(session.replayTimers.keys())) {
+    const capture = session.captures.get(captureId);
+    if (capture && normalizeCaptureUrl(capture.url) === target) {
+      clearReplayTimeout(session, captureId);
+    }
+  }
+}
+
+/**
+ * Arm the replay deadline for a confirmed capture replayed via
+ * `downloadURL`. If the matching native download registers
+ * (startNativeDownload clears the timer), nothing happens; otherwise the
+ * capture fails retryably instead of hanging in `staging` forever.
+ */
+function armReplayTimeout(session: ResolverSession, captureId: string): void {
+  clearReplayTimeout(session, captureId);
+  const timer = setTimeout(() => {
+    session.replayTimers.delete(captureId);
+    if (sessions.get(session.id) !== session || session.window.isDestroyed()) return;
+    const current = session.captures.get(captureId);
+    if (!current || current.state !== "staging") return;
+    if (liveItemForCapture(session, captureId)) return;
+    failCapture(
+      session,
+      captureId,
+      "The download did not start within 30 seconds — the link may have expired or returned a page instead of a file.",
+    );
+  }, REPLAY_TIMEOUT_MS);
+  timer.unref?.();
+  session.replayTimers.set(captureId, { startedAt: Date.now(), timer });
+}
+
+/**
+ * Land a capture in `failed` with a visible error and published state.
+ * Every failure path in the native-download / import pipeline funnels
+ * here so no capture silently sticks in staging/importing.
+ */
+function failCapture(
+  session: ResolverSession,
+  captureId: string,
+  message: string,
+  retryAvailable?: boolean,
+): void {
+  const current = session.captures.get(captureId);
+  if (!current || current.state === "imported" || current.state === "dismissed") return;
+  clearReplayTimeout(session, captureId);
+  let failed: ResolverCapture;
+  try {
+    failed = transitionCapture(current, "failed", {
+      now: Date.now(),
+      error: message,
+      ...(retryAvailable !== undefined ? { retryAvailable } : {}),
+    });
+  } catch {
+    // The state machine rejects a few source states (e.g. completed);
+    // force the record so the failure is still visible, never silent.
+    failed = {
+      ...current,
+      state: "failed",
+      lastError: message,
+      ...(retryAvailable !== undefined ? { retryAvailable } : {}),
+      updatedAt: Date.now(),
+    };
+  }
+  session.captures.set(failed.id, failed);
+  regroupCaptures(session);
+  publishState(session);
+}
+
+/** Guard against importing an empty/error-page staged file as the download. */
+async function assertStagedFileHasData(tempPath: string): Promise<void> {
+  let size: number;
+  try {
+    size = (await fs.promises.stat(tempPath)).size;
+  } catch {
+    throw new Error("The staged file is missing");
+  }
+  if (size <= 0) {
+    throw new Error(
+      "The captured download contained no data — the server likely returned an error page instead of the file.",
+    );
+  }
+}
+
+/** Tell the owner modal a native download was intercepted (toast/part count). */
+function emitDownloadIntercepted(session: ResolverSession, filename: string): void {
+  const owner = session.ownerWindow;
+  if (!owner || owner.isDestroyed()) return;
+  const partsCaptured = Array.from(session.captures.values()).filter(
+    (capture) => capture.state === "imported" || capture.state === "staging",
+  ).length;
+  emitTo(owner, "download-intercepted", {
+    sessionId: session.id,
+    filename,
+    partsCaptured,
+  });
+}
+
 function focusOwnerWindow(session: ResolverSession): void {
   const owner = session.ownerWindow;
   if (!owner || owner.isDestroyed()) return;
@@ -258,6 +408,11 @@ function requestCaptureConfirmation(
   if (!capture || capture.confirmed) return;
   const view = captureView(session, captureId);
   if (!view) return;
+  // Exactly one confirmation request per capture view: the same URL races
+  // in via preload click, will-navigate, and window-open, reusing the
+  // capture id — none of those may re-fire the modal prompt.
+  if (session.confirmationSent.has(view.id)) return;
+  session.confirmationSent.add(view.id);
   const payload: ResolverCaptureConfirmationRequest = {
     sessionId: session.id,
     capture: view,
@@ -286,6 +441,7 @@ function putCapture(session: ResolverSession, capture: ResolverCapture): Resolve
   session.captures.forEach((_capture, id) => {
     if (!kept.has(id)) session.captures.delete(id);
   });
+  regroupCaptures(session);
   publishState(session);
   return session.captures.get(next.id) ?? next;
 }
@@ -323,63 +479,101 @@ function updateNavigation(session: ResolverSession): void {
 
 function startNativeDownload(session: ResolverSession, item: DownloadItem): void {
   const id = newId("download");
-  const filename = sanitizeCaptureFilename(
-    item.getFilename() || extractCaptureFilename(item.getURL()) || "download.bin",
+  const url = item.getURL();
+  const mimeType = item.getMimeType();
+  let filename = sanitizeCaptureFilename(
+    item.getFilename() || extractCaptureFilename(url) || "download.bin",
   );
+  // Keep the .torrent suffix on the staged file so the torrent handoff
+  // source stays recognisable even when a server filename drops it.
+  if (
+    (/\.torrent(?:[?#]|$)/i.test(url) || /bittorrent/i.test(mimeType)) &&
+    !/\.torrent$/i.test(filename)
+  ) {
+    filename += ".torrent";
+  }
   const tempPath = path.join(session.tempDir, `${id}-${filename}`);
   item.setSavePath(tempPath);
+  // putCapture merges by normalized URL: when this native download is the
+  // landing of a confirmed replay, the records merge onto the replayed
+  // capture's id (confirmation preserved) instead of minting a second
+  // capture for the same file. A post-redirect URL that no longer matches
+  // stays a separate capture — handled by the replay guard in
+  // confirmCapture, which never re-downloads a URL with a live item.
   const capture = putCapture(session, createCapture({
     id,
-    url: item.getURL(),
+    url,
     createdAt: Date.now(),
     initialState: "staging",
     filename,
-    mimeType: item.getMimeType(),
+    mimeType,
     sourcePage: session.lastPageUrl,
     tempPath,
     expectedBytes: item.getTotalBytes(),
     receivedBytes: item.getReceivedBytes(),
     speedBytesPerSecond: item.getCurrentBytesPerSecond?.(),
-    retryAvailable: /^https?:/i.test(item.getURL()),
+    retryAvailable: /^https?:/i.test(url),
   }));
   session.downloads.set(item, capture.id);
+  clearReplayTimersForUrl(session, url);
+  emitDownloadIntercepted(session, filename);
 
   item.on("updated", () => {
-    const current = session.captures.get(capture.id);
-    if (!current) return;
-    session.captures.set(capture.id, updateCaptureProgress(current, {
-      now: Date.now(),
-      receivedBytes: item.getReceivedBytes(),
-      expectedBytes: item.getTotalBytes(),
-      speedBytesPerSecond: item.getCurrentBytesPerSecond?.(),
-      mimeType: item.getMimeType(),
-      tempPath: item.getSavePath(),
-    }));
-    publishState(session);
+    try {
+      const current = session.captures.get(capture.id);
+      if (!current) return;
+      session.captures.set(capture.id, updateCaptureProgress(current, {
+        now: Date.now(),
+        receivedBytes: item.getReceivedBytes(),
+        expectedBytes: item.getTotalBytes(),
+        speedBytesPerSecond: item.getCurrentBytesPerSecond?.(),
+        mimeType: item.getMimeType(),
+        tempPath: item.getSavePath(),
+      }));
+      regroupCaptures(session);
+      publishState(session);
+    } catch (error) {
+      failCapture(session, capture.id, error instanceof Error ? error.message : String(error));
+    }
   });
 
   item.on("done", (_event, state) => {
     session.downloads.delete(item);
-    const current = session.captures.get(capture.id);
-    if (!current) return;
-    const settled = updateCaptureProgress(current, {
-      now: Date.now(),
-      speedBytesPerSecond: 0,
-    });
-    if (state === "completed") {
-      const completed = transitionCapture(settled, "completed", { now: Date.now() });
-      session.captures.set(completed.id, completed);
+    try {
+      const current = session.captures.get(capture.id);
+      if (!current) return;
+      const settled = updateCaptureProgress(current, {
+        now: Date.now(),
+        speedBytesPerSecond: 0,
+      });
+      if (state === "completed") {
+        const completed = transitionCapture(settled, "completed", { now: Date.now() });
+        session.captures.set(completed.id, completed);
+        regroupCaptures(session);
+        publishState(session);
+        if (completed.confirmed) {
+          void importCapture(session, completed.id).catch((error: unknown) => {
+            failCapture(
+              session,
+              completed.id,
+              error instanceof Error ? error.message : String(error),
+            );
+          });
+        }
+        return;
+      }
+      clearReplayTimeout(session, capture.id);
+      const failed = transitionCapture(settled, "failed", {
+        now: Date.now(),
+        error: state === "cancelled" ? "Download cancelled" : "Download interrupted",
+        retryAvailable: /^https?:/i.test(current.url) && item.canResume(),
+      });
+      session.captures.set(failed.id, failed);
+      regroupCaptures(session);
       publishState(session);
-      if (completed.confirmed) void importCapture(session, completed.id);
-      return;
+    } catch (error) {
+      failCapture(session, capture.id, error instanceof Error ? error.message : String(error));
     }
-    const failed = transitionCapture(settled, "failed", {
-      now: Date.now(),
-      error: state === "cancelled" ? "Download cancelled" : "Download interrupted",
-      retryAvailable: /^https?:/i.test(current.url) && item.canResume(),
-    });
-    session.captures.set(failed.id, failed);
-    publishState(session);
   });
 
   if (!capture.confirmed) {
@@ -405,11 +599,15 @@ function capturesForConfirm(session: ResolverSession, captureId: string): Resolv
 }
 
 async function confirmCapture(session: ResolverSession, captureId: string): Promise<void> {
+  // Grouping is recomputed at mutation time (putCapture, progress/done),
+  // so capturesForConfirm reliably returns every part of a group.
+  regroupCaptures(session);
   const captures = capturesForConfirm(session, captureId);
   for (const capture of captures) {
     if (capture.state === "staging" && !capture.confirmed) {
       const confirmed = markCaptureConfirmed(capture);
       session.captures.set(confirmed.id, confirmed);
+      regroupCaptures(session);
       publishState(session);
       for (const [item, downloadId] of session.downloads) {
         if (downloadId === confirmed.id) item.resume();
@@ -417,21 +615,45 @@ async function confirmCapture(session: ResolverSession, captureId: string): Prom
       continue;
     }
     if (capture.state === "available" && capture.kind !== "magnet") {
+      // Never replay-download a URL that already has a live native item:
+      // those handlers drive the capture to completion on their own.
+      if (liveItemForCapture(session, capture.id) || hasLiveDownloadForUrl(session, capture.url)) {
+        continue;
+      }
       const staging = transitionCapture(capture, "staging", { now: Date.now() });
       session.captures.set(staging.id, staging);
+      regroupCaptures(session);
       publishState(session);
-      const referer = refererOrigin(capture.sourcePage);
-      session.window.webContents.downloadURL(
-        capture.url,
-        referer ? { headers: { Referer: referer } } : undefined,
-      );
+      // Arm the replay deadline BEFORE starting the download: if no
+      // will-download registers for this replay (interstitial, rejected
+      // headers, network error), the capture fails retryably instead of
+      // hanging in staging forever. startNativeDownload clears it.
+      armReplayTimeout(session, staging.id);
+      const referer = captureReferer(staging);
+      try {
+        session.window.webContents.downloadURL(
+          staging.url,
+          referer ? { headers: { Referer: referer } } : undefined,
+        );
+      } catch (error) {
+        failCapture(
+          session,
+          staging.id,
+          `Could not start the download: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       continue;
     }
     if (capture.state === "available" || capture.state === "completed") {
       const importing = transitionCapture(capture, "importing", { now: Date.now() });
       session.captures.set(importing.id, importing);
+      regroupCaptures(session);
       publishState(session);
-      await importCapture(session, importing.id);
+      try {
+        await importCapture(session, importing.id);
+      } catch (error) {
+        failCapture(session, importing.id, error instanceof Error ? error.message : String(error));
+      }
     }
   }
 }
@@ -447,6 +669,10 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
   try {
     if (capture.kind === "file") {
       if (!capture.tempPath) throw new Error("The staged file is missing");
+      // importCompletedFile happily imports a 0-byte error page as the
+      // "file"; refuse empty staging here so it lands as a failed,
+      // retryable capture instead of a bogus completed record.
+      await assertStagedFileHasData(capture.tempPath);
       const record = await getDownloadManager().importCompletedFile({
         captureId: capture.id,
         tempPath: capture.tempPath,
@@ -457,7 +683,7 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
         gamePoster: session.options.gamePoster,
         sourceName: session.options.sourceName,
         autoExtract: session.options.autoExtract,
-        referer: refererOrigin(capture.sourcePage),
+        referer: captureReferer(capture),
       });
       const current = session.captures.get(capture.id);
       if (!current || current.state !== "importing") return;
@@ -476,12 +702,19 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
       error: error instanceof Error ? error.message : String(error),
     }));
   }
+  regroupCaptures(session);
   publishState(session);
 }
 
 async function handoffTorrent(session: ResolverSession, capture: ResolverCapture): Promise<void> {
   const source = capture.kind === "magnet" ? capture.url : capture.tempPath;
   if (!source) throw new Error("The torrent file is missing");
+  // A staged .torrent must actually contain bytes before createTorrent
+  // parses it; an empty/error-page file surfaces here as a failed capture
+  // (via importCapture's catch) instead of a bogus torrent record. The
+  // temp path itself is a valid createTorrent source on every platform
+  // (absolute local path, .torrent suffix kept by startNativeDownload).
+  if (capture.kind !== "magnet") await assertStagedFileHasData(source);
   const record = await getDownloadManager().createTorrent({
     magnetUri: source,
     savePath: session.savePath,
@@ -489,7 +722,7 @@ async function handoffTorrent(session: ResolverSession, capture: ResolverCapture
     gamePoster: session.options.gamePoster,
     sourceName: session.options.sourceName,
     autoExtract: session.options.autoExtract,
-    referer: refererOrigin(capture.sourcePage),
+    referer: captureReferer(capture),
     listOnly: true,
   });
   const current = session.captures.get(capture.id);
@@ -511,7 +744,7 @@ async function handoffTorrent(session: ResolverSession, capture: ResolverCapture
     gamePoster: session.options.gamePoster,
     sourceName: session.options.sourceName,
     autoExtract: session.options.autoExtract,
-    referer: refererOrigin(capture.sourcePage),
+    referer: captureReferer(capture),
   };
   emit("resolver-torrent-selection-requested", payload);
   session.captures.set(current.id, transitionCapture(current, "imported", {
@@ -528,12 +761,16 @@ function removeCapture(session: ResolverSession, capture: ResolverCapture): void
       session.downloads.delete(item);
     }
   });
+  clearReplayTimeout(session, capture.id);
+  session.confirmationSent.delete(capture.id);
   session.captures.delete(capture.id);
   if (capture.tempPath) void fs.promises.rm(capture.tempPath, { force: true });
 }
 
 function dismissCapture(session: ResolverSession, captureId: string): void {
+  regroupCaptures(session);
   capturesForConfirm(session, captureId).forEach((capture) => removeCapture(session, capture));
+  regroupCaptures(session);
   publishState(session);
 }
 
@@ -637,6 +874,9 @@ function installContextMenu(session: ResolverSession): void {
 
 async function cleanupSession(session: ResolverSession): Promise<void> {
   session.browserSession.removeListener("will-download", session.downloadListener);
+  for (const pending of session.replayTimers.values()) clearTimeout(pending.timer);
+  session.replayTimers.clear();
+  session.confirmationSent.clear();
   sessions.delete(session.id);
   sessionsByWindow.delete(session.window.id);
   session.downloads.forEach((_captureId, item) => item.cancel());
@@ -809,6 +1049,8 @@ export async function openDownloadResolver(args: {
     tempDir,
     captures: new Map(),
     downloads: new Map(),
+    replayTimers: new Map(),
+    confirmationSent: new Set(),
     downloadListener: () => {},
     browserSession,
     lastPageUrl: url,

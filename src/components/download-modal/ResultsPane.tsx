@@ -156,7 +156,6 @@ export function ResultsPane({
     <ResultRow
       key={match.id}
       layout="table"
-      showSource={!groups?.length}
       match={match}
       selected={selectedId === (match.id ?? null)}
       onSelect={onSelect}

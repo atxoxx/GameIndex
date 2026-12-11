@@ -59,7 +59,7 @@ interface ResultRowProps {
   /** "table" renders the column-aligned row used by the grouped results
    *  table; "card" is the original two-line row. */
   layout?: "card" | "table";
-  /** Table rows hide the source capsule when a group header already names it. */
+  /** Every row shows its source capsule by default; grouped headers repeat it. */
   showSource?: boolean;
 }
 
