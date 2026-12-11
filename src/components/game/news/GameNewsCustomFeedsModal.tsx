@@ -181,7 +181,7 @@ export default function GameNewsCustomFeedsModal({
               </div>
 
               <div className="game-news-form-action">
-                <Button variant="primary" size="sm" type="submit">
+                <Button variant="primary" type="submit">
                   {t("game.news.addFeed")}
                 </Button>
               </div>

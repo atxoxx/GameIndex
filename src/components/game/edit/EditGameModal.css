@@ -475,6 +475,24 @@
   margin: 0 auto;
 }
 
+/* Keep scroll chaining inside the editor's own scroll areas (rail, content,
+   drawer body) instead of scrolling the page behind the modal. */
+.edit-content,
+.edit-rail,
+.edit-drawer-body,
+.edit-search-panel {
+  overscroll-behavior: contain;
+}
+
+/* Load-error body: text and Retry were flush against each other because the
+   global reset zeroes paragraph margins and nothing else spaced them. */
+.edit-load-error-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
 .edit-area {
   display: flex;
   flex-direction: column;
@@ -661,6 +679,10 @@
   cursor: default;
 }
 
+.edit-input--readonly:hover {
+  border-color: var(--color-border);
+}
+
 .edit-select {
   cursor: pointer;
 }
@@ -698,6 +720,12 @@
 .edit-inline-row > .edit-input-with-clear {
   flex: 1;
   min-width: 0;
+}
+
+/* Small (30px) buttons next to 36px inputs: stretch to the input height so
+   the row reads as one aligned control instead of a shorter floating button. */
+.edit-inline-row > .ui-btn {
+  min-height: 36px;
 }
 
 .edit-inline-actions {
@@ -1827,7 +1855,9 @@
 .edit-footer {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-md);
+  row-gap: var(--space-sm);
   flex-shrink: 0;
   padding: var(--space-md) var(--space-xl);
   border-top: 1px solid var(--color-border);
@@ -2086,6 +2116,15 @@
     padding: var(--space-lg) var(--space-xl) var(--space-2xl);
   }
 
+  /* The sticky section header offsets itself by the content's top padding;
+     keep them in step at this breakpoint or scrolled content slides under
+     a misaligned header band. */
+  .edit-section-header {
+    top: calc(var(--space-lg) * -1);
+    margin-top: calc(var(--space-lg) * -1);
+    padding-top: var(--space-lg);
+  }
+
   .edit-header-btn-label {
     display: none;
   }
@@ -2293,13 +2332,13 @@
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .media-fetch-search-input:focus {
   outline: none;
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 25%, transparent);
+  box-shadow: var(--ring-accent-soft);
 }
 
 .media-fetch-search-input::placeholder {

@@ -167,7 +167,7 @@ function EditGameLoadError({
           </div>
         </header>
         <div className="edit-content">
-          <div className="edit-content-inner">
+          <div className="edit-content-inner edit-load-error-inner">
             <p>{t("edit.loadErrorBody")}</p>
             <Button variant="primary" onClick={onRetry}>
               {t("common.retry")}

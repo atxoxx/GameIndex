@@ -92,25 +92,27 @@ export function CatalogSection() {
         </Field>
       </FieldGrid>
 
-      <label className="edit-checkbox-row" htmlFor="edit-is-vr">
-        <input
-          id="edit-is-vr"
-          type="checkbox"
-          checked={editIsVr}
-          onChange={(event) => setEditIsVr(event.target.checked)}
-        />
-        <span>{t("edit.label.isVr")}</span>
-      </label>
+      <div className="edit-inline-row">
+        <label className="edit-checkbox-row" htmlFor="edit-is-vr">
+          <input
+            id="edit-is-vr"
+            type="checkbox"
+            checked={editIsVr}
+            onChange={(event) => setEditIsVr(event.target.checked)}
+          />
+          <span>{t("edit.label.isVr")}</span>
+        </label>
 
-      <label className="edit-checkbox-row" htmlFor="edit-is-recomp">
-        <input
-          id="edit-is-recomp"
-          type="checkbox"
-          checked={editRecomp}
-          onChange={(event) => setEditRecomp(event.target.checked)}
-        />
-        <span>{t("edit.label.isRecomp")}</span>
-      </label>
+        <label className="edit-checkbox-row" htmlFor="edit-is-recomp">
+          <input
+            id="edit-is-recomp"
+            type="checkbox"
+            checked={editRecomp}
+            onChange={(event) => setEditRecomp(event.target.checked)}
+          />
+          <span>{t("edit.label.isRecomp")}</span>
+        </label>
+      </div>
 
       <FieldGrid>
         <Field label={t("edit.label.similarGames")} htmlFor="edit-similar-games">

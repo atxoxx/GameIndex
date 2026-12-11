@@ -111,7 +111,7 @@ export default function RatingsDetailsModal({
             {t("ratings.sourceNote")}
           </span>
           <div className="modal-footer-actions">
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" size="sm" onClick={onClose}>
               {t("common.close")}
             </Button>
             {metacriticUrl && (
