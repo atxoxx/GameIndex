@@ -21,7 +21,8 @@ export function useHumbleIntegration(active = true) {
   const [humbleAuth, setHumbleAuth] = useState<HumbleAuthState>({ isAuthenticated: false });
   const [humbleSyncResult, setHumbleSyncResult] = useState<HumbleSyncResult | null>(null);
   const [humbleSettings, setHumbleSettings] = useState<HumbleSettings>({
-    connectAccount: false,
+    // Unset means on; the stored backend value replaces this on load.
+    connectAccount: true,
     ignoreThirdPartyStoreGames: true,
     importThirdPartyDrmFree: false,
     importGeneralLibrary: true,
@@ -62,7 +63,10 @@ export function useHumbleIntegration(active = true) {
   async function loadHumbleSettings(isCancelled: () => boolean = () => false) {
     try {
       const s = await invoke<HumbleSettings>("humble_get_settings");
-      if (!isCancelled() && s) setHumbleSettings(s);
+      // Send back exactly what is stored; a missing flag means on.
+      if (!isCancelled() && s) {
+        setHumbleSettings({ ...s, connectAccount: s.connectAccount !== false });
+      }
     } catch (e) {
       console.error("Failed to load Humble settings:", e);
     }
@@ -127,12 +131,14 @@ export function useHumbleIntegration(active = true) {
         for (const entry of result.syncedGames ?? []) {
           if (!existingHumbleIds.has(entry.humbleGameId)) continue;
           const game = games.find((g) => g.humbleGameId === entry.humbleGameId);
-          if (game && entry.isInstalled && game.installed !== entry.isInstalled) {
-            updateGame(game.id, {
-              installed: true,
-              path: entry.installPath ?? game.path,
-            });
+          if (!game) continue;
+          const patch: Partial<Game> = {};
+          if (entry.isInstalled && game.installed !== entry.isInstalled) {
+            patch.installed = true;
+            patch.path = entry.installPath ?? game.path;
           }
+          if (entry.coverUrl && !game.coverArtUrl) patch.coverArtUrl = entry.coverUrl;
+          if (Object.keys(patch).length > 0) updateGame(game.id, patch);
         }
 
         if (newGames.length > 0) {

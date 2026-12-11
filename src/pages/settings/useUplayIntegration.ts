@@ -27,8 +27,9 @@ export function useUplayIntegration(active = true) {
     clientPath: "",
   });
   const [uplaySettings, setUplaySettings] = useState<UplaySettings>({
+    // Matches the backend defaults; the stored value replaces this on load.
     importInstalledGames: true,
-    importUninstalledGames: false,
+    importUninstalledGames: true,
   });
 
   useEffect(() => {
@@ -125,6 +126,9 @@ export function useUplayIntegration(active = true) {
           if (!game) continue;
           const patch: Partial<Game> = {};
           if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
+          // Cache artwork fills gaps only — never replaces custom art.
+          if (entry.coverImage && !game.coverArtUrl) patch.coverArtUrl = entry.coverImage;
+          if (entry.iconImage && !game.iconUrl) patch.iconUrl = entry.iconImage;
           if (entry.sizeBytes !== undefined) {
             patch.sizeBytes = entry.sizeBytes;
             patch.sizeRootPath = entry.sizeRootPath;

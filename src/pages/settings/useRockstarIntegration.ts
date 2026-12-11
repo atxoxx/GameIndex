@@ -90,6 +90,10 @@ export function useRockstarIntegration(active = true) {
           if (!game) continue;
           const patch: Partial<Game> = {};
           if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
+          if (entry.installPath && entry.installPath !== game.path) {
+            patch.path = entry.installPath;
+          }
+          if (entry.iconPath && !game.iconUrl) patch.iconUrl = entry.iconPath;
           if (entry.sizeBytes !== undefined) {
             patch.sizeBytes = entry.sizeBytes;
             patch.sizeRootPath = entry.sizeRootPath;
