@@ -60,11 +60,14 @@ function computeFriendsPlaying(
       (f) => !f.blocked && normalizeName(safeCurrentlyPlaying(f.currentlyPlaying)) === target
     );
 
+    // An absent/empty gameId must match on name only: comparing against ""
+    // would let any session with an empty gameId count for every game.
+    const wantedId = gameId == null || String(gameId) === "" ? null : String(gameId);
     const sessions = loadSessionsCached().filter(
       (s) =>
         !s.deleted &&
         !isAppBlacklisted(s.gameName, s.gameId) &&
-        (s.gameId === String(gameId ?? "") ||
+        ((wantedId !== null && s.gameId === wantedId) ||
           normalizeName(s.gameName) === target)
     );
 
@@ -107,6 +110,9 @@ export function useFriendsPlaying(
       setResult(EMPTY_RESULT);
       return;
     }
+    // Clear the previous game's result up front; otherwise a reused strip
+    // keeps showing the old game's friends until the idle task lands.
+    setResult(EMPTY_RESULT);
     let cancelled = false;
     const cancel = deferToIdle(() => {
       if (!cancelled) setResult(computeFriendsPlaying(gameName, gameId));

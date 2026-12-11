@@ -32,8 +32,8 @@ import type {
   FriendsTabKey,
 } from "./friendsTypes";
 import { useFriendsPageController } from "./useFriendsPageController";
-import { asPeerPubkey, classifyFriendsByConsent } from "./friendsSyncHelpers";
-import { isOnline } from "./friendsUtils";
+import { asPeerPubkey, classifyFriendsByConsent, peerPubkeyForThread } from "./friendsSyncHelpers";
+import { isOnline, safeCurrentlyPlaying } from "./friendsUtils";
 import { FriendsCockpit } from "./shared/FriendsCockpit";
 import { FriendsHeroBand, type FriendsRosterFilter } from "./shared/FriendsHeroBand";
 import { SegmentedControl } from "./shared/SegmentedControl";
@@ -245,15 +245,33 @@ export default function FriendsPage() {
   const handleMessageFriend = useCallback(
     (friend: Friend) => {
       const liveController = controllerRef.current;
-      const live = liveController.dms.find(
-        (thread) =>
-          !thread.deleted &&
+      // Threads are re-keyed onto pubkeys by the sync engine, so resolve the
+      // live thread through the peer pubkey first (as the DMs tab's new-chat
+      // picker does); matching only display names would miss a pubkey thread
+      // and open a second, name-keyed conversation beside it.
+      const peer = asPeerPubkey(friend.syncId);
+      const myPubkey = asPeerPubkey(liveController.profile.syncId);
+      const live = liveController.dms.find((thread) => {
+        if (thread.deleted) return false;
+        if (
+          peer &&
+          peerPubkeyForThread(thread, liveController.friends, {
+            myPubkey: liveController.profile.syncId,
+            myName: liveController.profile.name,
+          }) === peer
+        ) {
+          return true;
+        }
+        return (
           thread.participants.includes(liveController.profile.name) &&
           thread.participants.includes(friend.name)
-      );
+        );
+      });
       const threadId = live
         ? live.id
-        : startDmThreadId(liveController.profile.name, friend.name, liveController.dms);
+        : peer && myPubkey
+          ? startDmThreadId(myPubkey, peer, liveController.dms)
+          : startDmThreadId(liveController.profile.name, friend.name, liveController.dms);
       setSelectedDmId(threadId);
       setSelectedDmFriendName(friend.name);
       go("dms");
@@ -307,17 +325,16 @@ export default function FriendsPage() {
     if (match) launchGame(match);
   };
 
-  // One pass for both headline counts, memoised so a presence-only re-render
-  // of the page shell does not rescan the accepted list twice.
-  const { onlineCount, inGameCount } = useMemo(() => {
-    let online = 0;
-    let inGame = 0;
-    for (const friend of acceptedFriends) {
-      if (isOnline(friend)) online++;
-      if (friend.currentlyPlaying) inGame++;
-    }
-    return { onlineCount: online, inGameCount: inGame };
-  }, [acceptedFriends]);
+  // One pass for both headline counts. Deliberately not memoised on
+  // `acceptedFriends`: `isOnline` is time-derived (heartbeat age), so a memo
+  // keyed only on the list identity would freeze the counts as time passes.
+  // The in-game count uses the same blacklisted-app filter as the roster.
+  let onlineCount = 0;
+  let inGameCount = 0;
+  for (const friend of acceptedFriends) {
+    if (isOnline(friend)) onlineCount++;
+    if (safeCurrentlyPlaying(friend.currentlyPlaying)) inGameCount++;
+  }
 
   const navItems = useMemo<SubTabItem<FriendsHubTab>[]>(() => {
     const items: SubTabItem<FriendsHubTab>[] = [

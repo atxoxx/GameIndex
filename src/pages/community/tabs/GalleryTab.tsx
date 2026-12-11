@@ -116,6 +116,15 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
     if (lightboxIndex >= gallery.visibleMedia.length) setLightboxIndex(null);
   }, [gallery.visibleMedia.length, lightboxIndex]);
 
+  // Bulk selection is scoped to the open album (the bulk bar only renders
+  // there): entering or leaving an album must not carry invisible picks
+  // from another album into favourite/delete/export actions.
+  const selectedAlbumKey = gallery.selectedAlbum?.group.key ?? null;
+  useEffect(() => {
+    setSelectMode(false);
+    setSelectedPaths(new Set());
+  }, [selectedAlbumKey]);
+
   const openMedia = useCallback(
     (path: string) => {
       if (selectMode) {

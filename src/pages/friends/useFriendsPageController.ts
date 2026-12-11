@@ -127,6 +127,13 @@ export function useFriendsPageController() {
   const friendsRef = useRef<Friend[]>(friends);
   friendsRef.current = friends;
 
+  // Same live-read pattern for suggestions: bulk actions loop the reaction
+  // handler synchronously, so it must build on the previous call's array
+  // (via this ref), not the render-time closure, or only the last write
+  // would survive.
+  const suggestionsRef = useRef<GameSuggestion[]>(suggestions);
+  suggestionsRef.current = suggestions;
+
   const [deniedIds, setDeniedIds] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("gamelib.friends.denied") || "[]");
@@ -337,6 +344,14 @@ export function useFriendsPageController() {
       suggestions: nextSuggestions,
       dms: nextDms,
     });
+
+    // Refs first, matching the render-time assignments below, so a handler
+    // running before the next commit reads the reloaded lists, not the old
+    // ones.
+    friendsRef.current = nextFriends;
+    sessionsRef.current = nextSessions;
+    suggestionsRef.current = nextSuggestions;
+    dmsRef.current = nextDms;
 
     setFriends(nextFriends);
     setSessions(nextSessions);
@@ -587,6 +602,7 @@ export function useFriendsPageController() {
 
   const handleTogglePin = (friendId: string) => {
     const updated = friendsRef.current.map((f) => (f.id === friendId ? { ...f, pinned: !f.pinned } : f));
+    friendsRef.current = updated;
     setFriends(updated);
     saveFriends(updated);
   };
@@ -595,6 +611,7 @@ export function useFriendsPageController() {
     const updated = friendsRef.current.map((f) =>
       f.id === friendId ? { ...f, nickname: nickname.trim() || undefined } : f
     );
+    friendsRef.current = updated;
     setFriends(updated);
     saveFriends(updated);
   };
@@ -606,6 +623,7 @@ export function useFriendsPageController() {
     if (friend.blocked) {
       // Blocking is engine-owned; unblocking is just clearing the flag.
       const updated = friendsRef.current.map((f) => (f.id === friendId ? { ...f, blocked: false } : f));
+      friendsRef.current = updated;
       setFriends(updated);
       saveFriends(updated);
       showToast(t("friendsPage.unblockedFriend", { name: friendName }), "info");
@@ -617,6 +635,7 @@ export function useFriendsPageController() {
       blockPeer(pubkey);
     } else {
       const updated = friendsRef.current.map((f) => (f.id === friendId ? { ...f, blocked: true } : f));
+      friendsRef.current = updated;
       setFriends(updated);
       saveFriends(updated);
     }
@@ -932,13 +951,14 @@ export function useFriendsPageController() {
   // ── Wishlist suggestions ────────────────────────────────────────────
 
   const handleReactSuggestion = (sugId: string, kind: SuggestionReactionKind) => {
-    const updated = suggestions.map((s) => {
+    const updated = suggestionsRef.current.map((s) => {
       if (s.id !== sugId) return s;
       const reactions = { ...(s.reactions || {}) };
       if (reactions[profile.name] === kind) delete reactions[profile.name];
       else reactions[profile.name] = kind;
       return { ...s, reactions, updatedAt: Date.now() };
     });
+    suggestionsRef.current = updated;
     setSuggestions(updated);
     saveSuggestions(updated);
   };
@@ -962,7 +982,7 @@ export function useFriendsPageController() {
   };
 
   const handleAddSuggestionComment = (sugId: string, text: string) => {
-    const updated = suggestions.map((s) => {
+    const updated = suggestionsRef.current.map((s) => {
       if (s.id !== sugId) return s;
       const comments = [
         ...(s.comments || []),
@@ -970,6 +990,7 @@ export function useFriendsPageController() {
       ];
       return { ...s, comments, updatedAt: Date.now() };
     });
+    suggestionsRef.current = updated;
     setSuggestions(updated);
     saveSuggestions(updated);
   };
@@ -984,14 +1005,16 @@ export function useFriendsPageController() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const updated = [newSug, ...suggestions];
+    const updated = [newSug, ...suggestionsRef.current];
+    suggestionsRef.current = updated;
     setSuggestions(updated);
     saveSuggestions(updated);
     showToast(t("friendsPage.sugPostedSuccess"), "success");
   };
 
   const handleDeleteSuggestion = (sugId: string) => {
-    const updated = suggestions.map((s) => (s.id === sugId ? { ...s, deleted: true, updatedAt: Date.now() } : s));
+    const updated = suggestionsRef.current.map((s) => (s.id === sugId ? { ...s, deleted: true, updatedAt: Date.now() } : s));
+    suggestionsRef.current = updated;
     setSuggestions(updated);
     saveSuggestions(updated);
     showToast(t("friendsPage.suggestionDeleted"), "info");

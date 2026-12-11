@@ -202,7 +202,7 @@ export function usePortProjectFavourite(key: string): PortFavouriteState {
 
 /** Live snapshot of both favourite buckets. */
 export function useFavouritePortKeys(): FavouriteStore {
-  return favouriteSnapshotState();
+  return useSyncExternalStore(subscribeFavourites, favouriteSnapshotState, favouriteSnapshotState);
 }
 
 /** True when a group is favourited at game level or via any of its projects. */

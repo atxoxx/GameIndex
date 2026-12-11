@@ -436,17 +436,24 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
 
       // Refs first: a second notification arriving before React renders must
       // diff against these values, not the stale ones, or items count twice.
+      // Friends/circles are included so a handler running before the next
+      // commit cannot build a write on the pre-reload lists and overwrite
+      // what this reload just merged in.
+      const nextFriends = loadFriends();
+      const nextCircles = loadCircles();
       sessionsRef.current = next.sessions;
       recommendationsRef.current = next.recommendations;
       suggestionsRef.current = next.suggestions;
       dmsRef.current = next.dms;
+      friendsRef.current = nextFriends;
+      circlesRef.current = nextCircles;
 
       setSessions(next.sessions);
       setRecommendations(next.recommendations);
       setSuggestions(next.suggestions);
       setDms(next.dms);
-      setFriends(loadFriends());
-      setCircles(loadCircles());
+      setFriends(nextFriends);
+      setCircles(nextCircles);
       refreshUnseenCounts();
     },
     [refreshUnseenCounts],
@@ -914,7 +921,16 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
         (pairThreadId
           ? dmsRef.current.find((th) => !th.deleted && th.id === pairThreadId)
           : undefined);
-      const threadId = existingThread?.id ?? pairThreadId ?? startDmThreadId(profile.name, friendName, dmsRef.current);
+      // A tombstoned pair thread must not swallow the message: fall back to
+      // a fresh thread id (the envelope still resolves by peer pubkey).
+      const pairTombstoned = pairThreadId
+        ? dmsRef.current.some((th) => th.id === pairThreadId && th.deleted)
+        : false;
+      const threadId =
+        existingThread?.id ??
+        (pairThreadId && !pairTombstoned
+          ? pairThreadId
+          : startDmThreadId(profile.name, friendName, dmsRef.current));
 
       const msg: SessionMessage = {
         id: `dm_msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,

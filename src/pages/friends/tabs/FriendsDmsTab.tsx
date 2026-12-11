@@ -4,7 +4,7 @@ import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
 import { formatTime } from "../../../utils/localeFormat";
 import type { DmThread, Friend, UserProfile, DmAttachment } from "../friendsTypes";
-import { visibleMessages, startDmThreadId, dmThreadId } from "../../friendsStorage";
+import { visibleMessages, startDmThreadId } from "../../friendsStorage";
 import { asPeerPubkey, peerPubkeyForThread } from "../friendsSyncHelpers";
 import { pendingPeerLabel } from "../friendsSyncPresentation";
 import {
@@ -226,9 +226,12 @@ export default function FriendsDmsTab({
           th.participants.includes(profile.name) &&
           th.participants.includes(friend.name)
       );
+    // `startDmThreadId` (not the bare deterministic id) so a tombstoned
+    // pair thread yields a fresh visible id instead of reopening the
+    // deleted thread, whose messages would stay invisible.
     const pairId =
       peer && asPeerPubkey(profile.syncId)
-        ? dmThreadId(asPeerPubkey(profile.syncId) as string, peer)
+        ? startDmThreadId(asPeerPubkey(profile.syncId) as string, peer, dms)
         : null;
     const tid = existing?.id ?? pairId ?? startDmThreadId(profile.name, friend.name, dms);
     onSelectThread(tid, friend.name);

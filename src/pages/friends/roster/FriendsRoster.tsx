@@ -166,26 +166,25 @@ export function FriendsRoster({
     return list;
   }, [accepted, blocked, filter, circleId, sort, searchQuery]);
 
-  // One memoised pass-set for the filter chips: they previously rescanned
-  // the accepted list five times on every render (including each search
-  // keystroke, which cannot change the counts).
-  const filterCounts = useMemo<Record<FriendsRosterFilter, number>>(() => {
-    let online = 0;
-    let ingame = 0;
-    let pinned = 0;
-    for (const friend of accepted) {
-      if (isOnline(friend)) online++;
-      if (safeCurrentlyPlaying(friend.currentlyPlaying)) ingame++;
-      if (friend.pinned) pinned++;
-    }
-    return {
-      all: accepted.length,
-      online,
-      ingame,
-      pinned,
-      blocked: blocked.length,
-    };
-  }, [accepted, blocked]);
+  // One pass for the filter chips (they previously rescanned the accepted
+  // list five times on every render). Computed per render rather than
+  // memoised on the lists: the online count is time-derived (heartbeat
+  // age), so a list-keyed memo would freeze it as time passes.
+  let online = 0;
+  let ingame = 0;
+  let pinned = 0;
+  for (const friend of accepted) {
+    if (isOnline(friend)) online++;
+    if (safeCurrentlyPlaying(friend.currentlyPlaying)) ingame++;
+    if (friend.pinned) pinned++;
+  }
+  const filterCounts: Record<FriendsRosterFilter, number> = {
+    all: accepted.length,
+    online,
+    ingame,
+    pinned,
+    blocked: blocked.length,
+  };
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 

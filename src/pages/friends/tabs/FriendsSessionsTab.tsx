@@ -359,7 +359,14 @@ export default function FriendsSessionsTab({
     if (!pollMode && !dateTime) return;
 
     onEditSession(editingSession.id, {
-      gameId: gameId || `custom_${Date.now()}`,
+      // A custom session's id is not held in the picker state (openEdit
+      // blanks it), so preserve the existing one instead of minting a new
+      // identity on every edit.
+      gameId:
+        gameId ||
+        (editingSession.gameId.startsWith("custom_")
+          ? editingSession.gameId
+          : `custom_${Date.now()}`),
       gameName: gameName.trim(),
       scheduledAt: pollMode ? editingSession.scheduledAt || "" : dateTime,
       durationMin,

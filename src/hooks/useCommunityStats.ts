@@ -75,6 +75,9 @@ export function useCommunityStats({
     const id = igdbIdRef.current;
     const name = titleRef.current;
     if (!name && !id) {
+      // Invalidate any in-flight request for the previous title so its
+      // late result cannot repopulate state after the clear.
+      requestIdRef.current += 1;
       setState(EMPTY);
       return;
     }

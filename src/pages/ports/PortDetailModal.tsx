@@ -442,6 +442,9 @@ function PortDetailModal({
     setActiveIndex(remembered >= 0 ? remembered : 0);
     setTab("overview");
     setPreview(null);
+    // "Added to library" is per game: without this it would stick to the next
+    // game when navigating with the chevrons/arrow keys in the same modal.
+    setAddedToLibrary(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group.key]);
 

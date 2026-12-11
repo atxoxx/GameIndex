@@ -364,7 +364,17 @@ export function useFriendsData(): UseFriendsDataResult {
             timezone: existingParticipant?.timezone || detectTimezone(),
           });
         }
-        const label = rsvps[profile.name] ? t(`friendsPage.rsvp_${rsvps[profile.name]}`) : t("friendsPage.noResponse");
+        // No `friendsPage.rsvp_*` keys exist (the translator would render
+        // the raw key); mirror the social hook's labels instead.
+        const label = rsvps[profile.name]
+          ? t(
+              rsvps[profile.name] === "going"
+                ? "bigscreen.friends.going"
+                : rsvps[profile.name] === "maybe"
+                  ? "bigscreen.friends.maybe"
+                  : "bigscreen.friends.decline",
+            )
+          : t("friendsPage.noResponse");
         showToast(t("friendsPage.rsvpSet", { status: label }), "info");
         return { ...s, rsvps, attendees, participants, updatedAt: Date.now() };
       });

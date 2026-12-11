@@ -39,57 +39,54 @@ export function FriendsHeroBand({
 }: FriendsHeroBandProps) {
   const { t } = useLanguage();
 
-  // Everything here derives from friends/sessions/myGameKeys only, but the
-  // page re-renders on every sync-status tick; the shared-games scan walks
-  // every friend's whole library, so memoise the lot on its real inputs.
-  const { visibleCount, onlineCount, playingFriends, upcomingCount, sharedCount } = useMemo(() => {
-    const visibleFriends = friends.filter((f) => !f.blocked);
-    const nowSec = Math.floor(Date.now() / 1000);
-    let onlineCount = 0;
-    const playingFriends: Friend[] = [];
-    for (const f of visibleFriends) {
-      const playing = safeCurrentlyPlaying(f.currentlyPlaying);
-      if (playing) playingFriends.push(f);
-      if (
-        !!playing ||
-        f.status?.toLowerCase().includes("online") ||
-        f.status?.toLowerCase().includes("playing") ||
-        (!!f.lastActive && nowSec - f.lastActive < 180)
-      ) {
-        onlineCount++;
-      }
+  // The shared-games scan walks every friend's whole library, so it stays
+  // memoised on its real inputs. The presence/session counts are
+  // time-derived (heartbeat age, session start), so they are computed per
+  // render in one cheap pass each — a memo keyed only on the lists would
+  // freeze them while the page otherwise re-renders on sync ticks.
+  const visibleFriends = friends.filter((f) => !f.blocked);
+  const nowSec = Math.floor(Date.now() / 1000);
+  let onlineCount = 0;
+  const playingFriends: Friend[] = [];
+  for (const f of visibleFriends) {
+    const playing = safeCurrentlyPlaying(f.currentlyPlaying);
+    if (playing) playingFriends.push(f);
+    if (
+      !!playing ||
+      f.status?.toLowerCase().includes("online") ||
+      f.status?.toLowerCase().includes("playing") ||
+      (!!f.lastActive && nowSec - f.lastActive < 180)
+    ) {
+      onlineCount++;
     }
-    const now = Date.now();
-    let upcomingCount = 0;
-    for (const s of sessions) {
-      if (!s.deleted && new Date(s.scheduledAt).getTime() > now) upcomingCount++;
-    }
+  }
+  const now = Date.now();
+  let upcomingCount = 0;
+  for (const s of sessions) {
+    if (!s.deleted && new Date(s.scheduledAt).getTime() > now) upcomingCount++;
+  }
 
+  const sharedCount = useMemo(() => {
     const sharedGameKeys = new Set<string>();
-    visibleFriends.forEach((friend) => {
-      (friend.games || []).forEach((game) => {
-        if (isAppBlacklisted(game.name, game.id)) return;
-        if (!ownsSharedGame(game, myGameKeys)) return;
-        const [canonical] =
-          sharedGameIdentityKeys(game).filter((key) => !key.startsWith("id:")) ?? [];
-        if (canonical) sharedGameKeys.add(canonical);
+    friends
+      .filter((f) => !f.blocked)
+      .forEach((friend) => {
+        (friend.games || []).forEach((game) => {
+          if (isAppBlacklisted(game.name, game.id)) return;
+          if (!ownsSharedGame(game, myGameKeys)) return;
+          const [canonical] =
+            sharedGameIdentityKeys(game).filter((key) => !key.startsWith("id:")) ?? [];
+          if (canonical) sharedGameKeys.add(canonical);
+        });
       });
-    });
-
-    return {
-      visibleCount: visibleFriends.length,
-      onlineCount,
-      playingFriends,
-      upcomingCount,
-      sharedCount: sharedGameKeys.size,
-    };
-  }, [friends, sessions, myGameKeys]);
+    return sharedGameKeys.size;
+  }, [friends, myGameKeys]);
 
   const items: StatBandItem[] = [
     {
       id: "friends",
       label: t("friendsPage.friendList"),
-      value: visibleCount,
+      value: visibleFriends.length,
       icon: <Users size={14} aria-hidden="true" />,
       onClick: () => onFilter("all"),
       hint: t("friendsPage.filterAllHint"),
