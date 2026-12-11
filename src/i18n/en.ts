@@ -5424,6 +5424,8 @@ export const en: TranslationDict = {
   "settings.humbleSyncedNew": "Synced {games} Humble games · {new} new",
   "settings.integration.detected": "Detected",
   "settings.integration.epicGames": "Epic Games",
+  "settings.integrations.epicFreeTitle": "Free now on Epic",
+  "settings.integrations.epicFreeClaim": "Claim in browser",
   "settings.integration.gogGalaxy": "GOG Galaxy",
   "settings.integration.humbleBundle": "Humble Bundle",
   "settings.integration.rockstarGamesLauncher": "Rockstar Games Launcher",

@@ -59,7 +59,14 @@ import {
   syncSteamGames,
   type SteamSession,
 } from "../features/stores/steamSession";
-import { lookupSteamAppId } from "../features/stores/steamApi";
+import {
+  fetchSteamFriendsPresence,
+  fetchSteamWishlist,
+  lookupSteamAppId,
+  resolveVanityUrl,
+} from "../features/stores/steamApi";
+import { getSteamFamilyGroup } from "../features/stores/steam";
+import { fetchItchOwnedGamesViaApi } from "../features/itch/browse";
 import {
   beginSyncJob,
   cancelSyncJob,
@@ -105,6 +112,20 @@ import {
   humbleLogout,
   humbleStartLogin,
 } from "../features/integrations/humbleAuth";
+import {
+  fetchEpicFreeGames,
+  queueEpicPlaytime,
+  uploadEpicPlaytimeQueue,
+} from "../features/integrations/epicLibrary";
+import {
+  queueGogPlaytime,
+  uploadGogPlaytimeQueue,
+} from "../features/integrations/gogLibrary";
+import {
+  fetchEpicAchievements,
+  fetchGogAchievements,
+} from "../features/achievements/batch";
+import type { AchievementSyncTarget } from "../../../src/types/game";
 
 /** Read a Tauri-style camelCase arg that the renderer also spells snake_case. */
 function sessionArg(args: Record<string, unknown>): SteamSession | null {
@@ -119,6 +140,32 @@ function sessionArg(args: Record<string, unknown>): SteamSession | null {
   const stored = loadSteamSession();
   const apiKey = provided || (stored?.steamId === steamId ? stored.apiKey : "");
   return { steamId, apiKey, displayName: argString(value, "displayName") || undefined };
+}
+
+/**
+ * Steam credentials for the delegated keyed commands: explicit args win,
+ * otherwise the stored session for that SteamID (same rule as `sessionArg`).
+ */
+function steamCredentials(args: Record<string, unknown>): { apiKey: string; steamId: string } {
+  const session = loadSteamSession();
+  const steamId = argString(args, "steamId", "steam_id") || session?.steamId || "";
+  const provided = argString(args, "apiKey", "api_key").trim();
+  const apiKey =
+    provided || (session && session.steamId === steamId ? session.apiKey : "");
+  return { apiKey, steamId };
+}
+
+/** Batch achievement targets, parsed like `commands/achievements.ts` does. */
+function achievementTargets(args: Record<string, unknown>): AchievementSyncTarget[] {
+  const games = Array.isArray(args.games) ? args.games : [];
+  return games.map((game) => {
+    const entry = (game ?? {}) as { gameId?: unknown; storeId?: unknown; namespace?: unknown };
+    return {
+      gameId: String(entry.gameId ?? ""),
+      storeId: typeof entry.storeId === "string" ? entry.storeId : null,
+      namespace: typeof entry.namespace === "string" ? entry.namespace : null,
+    };
+  });
 }
 
 /** Renderer-facing session shape: never carries the API key value. */
@@ -253,25 +300,47 @@ const commands: Record<string, CommandHandler> = {
     return familyShareInfo(Math.trunc(appId));
   },
 
-  // Family Group / launch options read `localconfig.vdf` (family roster) and
-  // Steam's per-app launch config. Neither is ported yet; both degrade to the
-  // "nothing configured" shapes the UI already renders.
-  steam_get_family_group: () => null,
+  // Family Group reads `localconfig.vdf` (family roster); launch options read
+  // Steam's per-app launch config and are not ported yet (degrades to []).
+  steam_get_family_group: () => getSteamFamilyGroup(),
   steam_launch_options: () => [],
+
+  // Delegated Steam account commands (implemented in `features/stores/steamApi`).
+  steam_resolve_vanity: (args) => {
+    const { apiKey } = steamCredentials(args);
+    return resolveVanityUrl(
+      argString(args, "input", "vanity", "vanityUrl", "url", "vanity_url"),
+      apiKey,
+    );
+  },
+
+  steam_get_wishlist: (args) => {
+    const { apiKey, steamId } = steamCredentials(args);
+    return fetchSteamWishlist(apiKey, steamId);
+  },
+
+  steam_get_friends_presence: (args) => {
+    const { apiKey, steamId } = steamCredentials(args);
+    return fetchSteamFriendsPresence(apiKey, steamId);
+  },
+
+  // itch.io API-owned games (implemented in `features/itch/browse`).
+  itch_get_owned_games: (args) =>
+    fetchItchOwnedGamesViaApi(argString(args, "apiKey", "api_key")),
 
   // ── GOG ────────────────────────────────────────────────────────────
   gog_is_authenticated: () => gogIsAuthenticated(),
   gog_logout: () => gogLogout(),
   gog_start_login: () => gogStartLogin(),
   gog_sync_library: async () => runSyncJob("gog", (job) => syncGogLibrary(job)),
-  gog_fetch_achievements: (args) => {
-    const games = Array.isArray(args.games) ? args.games : [];
-    return games.map((game) => ({
-      gameId: String((game as { gameId?: unknown }).gameId ?? ""),
-      data: null,
-      error: "GOG is not authenticated — connect GOG Galaxy to fetch achievements.",
-    }));
-  },
+  gog_fetch_achievements: (args) => fetchGogAchievements(achievementTargets(args)),
+  gog_queue_playtime: (args) =>
+    queueGogPlaytime(
+      argString(args, "productId", "product_id", "gogGameId", "gog_game_id", "appId"),
+      argNumber(args, "minutes") ?? Number.NaN,
+      argNumber(args, "endedAtUnix", "ended_at_unix", "endedAt") ?? Number.NaN,
+    ),
+  gog_upload_playtime: () => uploadGogPlaytimeQueue(),
 
   // ── Epic ───────────────────────────────────────────────────────────
   epic_is_authenticated: () => epicIsAuthenticated(),
@@ -292,14 +361,19 @@ const commands: Record<string, CommandHandler> = {
     );
   },
   epic_sync_library: async () => runSyncJob("epic", (job) => syncEpicLibrary(job)),
-  epic_fetch_achievements: (args) => {
-    const games = Array.isArray(args.games) ? args.games : [];
-    return games.map((game) => ({
-      gameId: String((game as { gameId?: unknown }).gameId ?? ""),
-      data: null,
-      error: "Epic is not authenticated — connect Epic to fetch achievements.",
-    }));
-  },
+  epic_fetch_achievements: (args) => fetchEpicAchievements(achievementTargets(args)),
+  epic_get_free_games: (args) =>
+    fetchEpicFreeGames(
+      argString(args, "locale") || "en-US",
+      argString(args, "country") || "US",
+    ),
+  epic_queue_playtime: (args) =>
+    queueEpicPlaytime(
+      argString(args, "appName", "app_name", "productId", "product_id", "storeId"),
+      argNumber(args, "minutes") ?? Number.NaN,
+      argNumber(args, "endedAtUnix", "ended_at_unix", "endedAt") ?? Number.NaN,
+    ),
+  epic_upload_playtime: () => uploadEpicPlaytimeQueue(),
 
   // ── Humble ─────────────────────────────────────────────────────────
   humble_get_settings: () => getHumbleSettings(),
