@@ -15,6 +15,7 @@ import {
   Tag,
   ArrowUpDown,
   EyeOff,
+  Glasses,
   X,
 } from "lucide-react";
 import type { ParsedQueryFilters } from "./commandPaletteTypes";
@@ -114,6 +115,22 @@ function CommandPaletteFilterPillsBase({
       label: t("commandPalette.promptModded"),
       icon: <Puzzle size={11} />,
       pattern: /(?:\s|^)(?:is:modded|is:mo2|mod:true|mo2:true|\+mod|\+mo2)(?=\s|$)/gi,
+    });
+  }
+  if (parsedFilters.isVR) {
+    push({
+      key: "vr",
+      label: "VR",
+      icon: <Glasses size={11} />,
+      pattern: /(?:\s|^)(?:is:vr|vr:true)(?=\s|$)/gi,
+    });
+  }
+  if (parsedFilters.isHidden) {
+    push({
+      key: "hidden",
+      label: t("commandPalette.filterHidden"),
+      icon: <EyeOff size={11} />,
+      pattern: /(?:\s|^)(?:is:hidden|hidden:true)(?=\s|$)/gi,
     });
   }
   if (parsedFilters.platform) {

@@ -42,6 +42,9 @@ const POWER_FILTERS = [
   { token: "is:fav", descKey: "commandPalette.filterFavorite", example: "is:fav" },
   { token: "is:unplayed", descKey: "commandPalette.filterUnplayed", example: "is:unplayed is:installed" },
   { token: "is:running", descKey: "commandPalette.filterRunning", example: "is:running" },
+  { token: "is:vr", descKey: "commandPalette.filterVr", example: "is:vr" },
+  { token: "is:hidden", descKey: "commandPalette.filterHidden", example: "is:hidden" },
+  { token: "is:untracked", descKey: "commandPalette.filterUntracked", example: "is:untracked" },
   { token: "genre:rpg", descKey: "commandPalette.filterGenre", example: "genre:rpg year:>2020" },
   { token: "tag:action", descKey: "commandPalette.filterTag", example: "tag:co-op" },
   { token: "dev:valve", descKey: "commandPalette.filterDev", example: "dev:valve" },
@@ -64,6 +67,8 @@ const HOTKEYS = [
   { keys: ["Tab"], descKey: "commandPalette.hintFocusList" },
   { keys: ["Ctrl", "O"], descKey: "commandPalette.openFolder" },
   { keys: ["Ctrl", "C"], descKey: "commandPalette.copy" },
+  { keys: ["Ctrl", "Shift", "C"], descKey: "commandPalette.copyTitle" },
+  { keys: ["Ctrl", "R"], descKey: "commandPalette.reroll" },
   { keys: ["Shift", "Del"], descKey: "commandPalette.removeRecent" },
   { keys: ["Esc"], descKey: "commandPalette.hintClose" },
 ];

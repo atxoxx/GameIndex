@@ -8432,6 +8432,8 @@ export const en: TranslationDict = {
   "commandPalette.scopeMods": "Mods",
   "commandPalette.promptModded": "Modded",
   "commandPalette.filterModded": "Filter games with Mod Organizer 2 or mods",
+  "commandPalette.filterVr": "VR games only",
+  "commandPalette.filterHidden": "Hidden games",
   "commandPalette.filterPlatform": "Filter games by platform (e.g. platform:steam)",
   "commandPalette.cheatSheetPrefixMods": "Search modded & MO2 games",
   "commandPalette.launchMo2": "Launch via MO2",

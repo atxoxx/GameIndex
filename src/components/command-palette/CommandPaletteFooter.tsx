@@ -25,6 +25,8 @@ function CommandPaletteFooterBase({
   t,
 }: CommandPaletteFooterProps) {
   const canOpenActions = itemHasDrawerActions(selectedItem);
+  const gameData = selectedItem?.gameData;
+  const calcData = selectedItem?.calcData;
 
   return (
     <footer className="cp-footer">
@@ -33,7 +35,16 @@ function CommandPaletteFooterBase({
         <Hint keys="↵" label={t("commandPalette.hintSelect")} />
         {canPeek && <Hint keys="Ctrl+↵" label={t("commandPalette.hintPreview")} />}
         {canOpenActions && <Hint keys="Alt+↵" label={t("commandPalette.hintActions")} />}
+        {gameData?.path && <Hint keys="Ctrl+O" label={t("commandPalette.openFolder")} />}
+        {(gameData || calcData) && <Hint keys="Ctrl+C" label={t("commandPalette.copy")} />}
+        {gameData && <Hint keys="Ctrl+Shift+C" label={t("commandPalette.copyTitle")} />}
         {selectedItem?.pinnable && <Hint keys="Ctrl+P" label={t("commandPalette.hintPin")} />}
+        {selectedItem?.randomGameData && (
+          <Hint keys="Ctrl+R" label={t("commandPalette.reroll")} />
+        )}
+        {selectedItem?.isRecent && (
+          <Hint keys="Shift+Del" label={t("commandPalette.removeRecent")} />
+        )}
         <Hint keys="Esc" label={t("commandPalette.hintClose")} />
       </div>
 

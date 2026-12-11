@@ -2043,3 +2043,51 @@
     transition: none;
   }
 }
+
+/* ── Header typing suggestions ──────────────────────────────────────────── */
+
+.cp-panel .cp-header {
+  position: relative;
+}
+
+.cp-suggestions {
+  position: absolute;
+  top: calc(100% + var(--space-2xs));
+  left: var(--space-lg);
+  right: var(--space-lg);
+  z-index: 3;
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-4);
+  animation: cp-menu-in var(--duration-fast) var(--ease-enter) backwards;
+}
+
+.cp-suggestion {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cp-suggestion:hover,
+.cp-suggestion:focus-visible {
+  background: var(--cp-well);
+  color: var(--color-text-primary);
+}
+
+.cp-suggestion:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
