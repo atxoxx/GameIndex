@@ -229,7 +229,7 @@ body.overlay-window {
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .overlay-ticker__chip-value {
@@ -1334,7 +1334,7 @@ body.overlay-window {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  padding: 12px;
+  padding: var(--ov-card-pad);
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
   background: color-mix(in srgb, var(--color-bg-primary) 40%, var(--color-bg-secondary));
@@ -2273,7 +2273,7 @@ body.overlay-window {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3117,4 +3117,23 @@ body.overlay-window {
 .overlay-quick__order-btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* ---- Dim transparency legibility -----------------------------------------
+   Dim mode cuts the surface opacity to ~62%, and neutral ticker chips are
+   transparent by design, so their tags/icons washed out over bright games.
+   Give neutral chips (not the coloured state/hint chips) and the panel head
+   chrome a stronger surface in dim mode only. */
+:root[data-overlay-bg="dim"]
+  .overlay-ticker__chip:not(.overlay-ticker__chip--fps):not(.overlay-ticker__chip--good):not(.overlay-ticker__chip--fair):not(.overlay-ticker__chip--low):not(.overlay-ticker__chip--icon):not(.overlay-ticker__hint) {
+  background: color-mix(in srgb, var(--color-bg-secondary) 72%, transparent);
+  border-color: var(--color-border-faint);
+}
+
+:root[data-overlay-bg="dim"] .overlay-panel__head {
+  background: color-mix(in srgb, var(--color-bg-primary) 55%, transparent);
+}
+
+:root[data-overlay-bg="dim"] .overlay-panel__tools {
+  background: color-mix(in srgb, var(--color-bg-primary) 60%, transparent);
 }

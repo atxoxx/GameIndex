@@ -177,7 +177,7 @@
   display: inline-grid;
   place-items: center;
   min-width: 22px;
-  height: 20px;
+  height: 22px;
   padding: 0 var(--space-2xs);
   border-radius: var(--radius-full);
   background: var(--cp-well);
@@ -232,7 +232,7 @@
 }
 
 .cp-panel .cp-header-esc {
-  height: 20px;
+  height: 22px;
   color: var(--color-text-tertiary);
 }
 
@@ -456,6 +456,7 @@
   padding: 0 var(--space-xs);
   height: 22px;
   border: 0;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text-tertiary);
   font-family: var(--font-sans);
@@ -466,7 +467,18 @@
 }
 
 .cp-filter-clear:hover {
+  background: var(--cp-well);
   color: var(--color-text-primary);
+}
+
+/* Scope pills, filter chips and the header scope pill were the only
+   clickable chrome in the palette without a keyboard focus ring. */
+.cp-scope:focus-visible,
+.cp-filter:focus-visible,
+.cp-filter-clear:focus-visible,
+.cp-header-scope:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
 }
 
 /* ── Result list ────────────────────────────────────────────────────────── */
@@ -617,7 +629,7 @@
 
 .cp-row-text {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-xs);
   flex: 1;
   min-width: 0;
@@ -662,7 +674,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  height: 17px;
+  height: 19px;
   padding: 0 var(--space-xs);
   border: 1px solid var(--cp-hairline);
   border-radius: var(--radius-full);
@@ -1105,7 +1117,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  padding: var(--space-xs) var(--space-lg);
+  min-height: 38px;
+  padding: var(--space-2xs) var(--space-lg);
   border-top: 1px solid var(--cp-hairline);
 }
 
@@ -1313,7 +1326,7 @@
   gap: var(--space-sm);
   margin: var(--space-sm) var(--space-lg) 0;
   padding: 0 var(--space-sm);
-  height: 32px;
+  height: 34px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-bg-tertiary);
@@ -1528,8 +1541,8 @@
 .cmd-cheatsheet-close {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
