@@ -226,6 +226,13 @@
   flex: 0 0 clamp(200px, 24%, 300px);
   min-width: 0;
   scroll-snap-align: start;
+  /* Cards past the fold of the horizontal track skip layout/paint (and with
+     it backdrop decode) until scrolled near; `auto` remembers each rendered
+     size so the track extent stays stable. Widths come from the flex-basis
+     above, so snap positions are exact either way, and nothing measures
+     these cards (unlike `.lib-card`, which LibraryVirtualGrid reads). */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 170px;
   border-radius: var(--radius-lg);
   overflow: hidden;
   cursor: pointer;

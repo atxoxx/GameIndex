@@ -16,7 +16,7 @@
 // doesn't thrash on every parent render the way the previous
 // `useCallback` + cleanupRef pattern did.
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { gameDisplayName, type Game } from "../../types/game";
 import { useRunningIds } from "../../context/GameContext";
 import { useFocusable } from "../../hooks/useFocusable";
@@ -35,7 +35,7 @@ interface BigScreenGameCardProps {
   autoFocus?: boolean;
 }
 
-export default function BigScreenGameCard({
+function BigScreenGameCardBase({
   game,
   onClick,
   autoFocus = false,
@@ -119,4 +119,22 @@ export default function BigScreenGameCard({
       </div>
     </div>
   );
-}
+}
+
+// Memoised like LibraryGameCard: `game` is a stable store object, and the
+// sole production caller (GameGrid) passes `onClick={() => onSelect(game)}` —
+// a fresh closure per render derived solely from that same game object, so
+// comparing it would defeat memoisation on every parent render (focus moves,
+// running-list churn) for no semantic difference. The retained closure keeps
+// serving activation via useFocusable's ref, which is safe at the verified
+// call site: GameGrid's only caller passes a game-only handler
+// (BigScreenModsPage's setSelectedGameId, a stable state setter reached
+// through a ref-delegating context wrapper). `autoFocus` is compared because
+// GameGrid moves it as the window slides. Context subscriptions (running
+// ids, language) still re-render the card through memo when they change.
+const BigScreenGameCard = memo(
+  BigScreenGameCardBase,
+  (prev, next) => prev.game === next.game && prev.autoFocus === next.autoFocus,
+);
+
+export default BigScreenGameCard;

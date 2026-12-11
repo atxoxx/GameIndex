@@ -35,10 +35,15 @@ export default function RecentlyAddedRail({
   const { t, language } = useLanguage();
   const railRef = useRef<HTMLDivElement | null>(null);
 
-  const recent = useMemo(
-    () => recentGames ?? [...games].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, maxItems),
-    [recentGames, games, maxItems]
-  );
+  // Enforce maxItems on a caller-supplied list too (producers already cap at
+  // 12, so this is identity-preserving in practice) — the subtitle count and
+  // the fallback path both reflect this same capped length.
+  const recent = useMemo(() => {
+    if (recentGames) {
+      return recentGames.length > maxItems ? recentGames.slice(0, maxItems) : recentGames;
+    }
+    return [...games].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, maxItems);
+  }, [recentGames, games, maxItems]);
 
   const [collapsed, toggleCollapsed] = useCollapsedState(
     COLLAPSED_STORAGE_KEY,

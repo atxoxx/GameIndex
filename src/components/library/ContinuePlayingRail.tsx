@@ -40,7 +40,12 @@ export default function ContinuePlayingRail({
   const railRef = useRef<HTMLDivElement | null>(null);
 
   const recent = useMemo(() => {
-    if (recentGames) return recentGames;
+    // Producers already cap at maxItems (Home slices to 12); enforce the cap
+    // here too so a caller-supplied list can never mount unbounded cards.
+    // Identity is preserved when already within the cap.
+    if (recentGames) {
+      return recentGames.length > maxItems ? recentGames.slice(0, maxItems) : recentGames;
+    }
     const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000;
     return [...games]
       .filter((g) => (g.lastPlayed ?? 0) >= cutoff)
