@@ -303,21 +303,33 @@ function pathsFromRegistryOutput(output: string): string[] {
   return out;
 }
 
+let registryInisInflight: Promise<string[]> | null = null;
+
 /** Every `ModOrganizer.ini` the MO2 registry keys point at (Windows only). */
 export async function registryInstanceInis(): Promise<string[]> {
   if (process.platform !== "win32") return [];
-  const outputs = await Promise.all(REGISTRY_KEYS.map(runRegQuery));
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const output of outputs) {
-    for (const ini of pathsFromRegistryOutput(output)) {
-      const key = normalizePathStr(ini);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(ini);
+  // Coalesce concurrent callers onto one set of `reg.exe` spawns. The result
+  // is deliberately not cached past settlement, so a later detection always
+  // re-queries the registry.
+  const pending = (registryInisInflight ??= (async () => {
+    const outputs = await Promise.all(REGISTRY_KEYS.map(runRegQuery));
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const output of outputs) {
+      for (const ini of pathsFromRegistryOutput(output)) {
+        const key = normalizePathStr(ini);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(ini);
+      }
     }
+    return out;
+  })());
+  try {
+    return await pending;
+  } finally {
+    if (registryInisInflight === pending) registryInisInflight = null;
   }
-  return out;
 }
 
 // ── Detection ───────────────────────────────────────────────────────
@@ -390,12 +402,16 @@ function scoreInstance(instance: Mo2Instance, normGamePath: string, normGameName
 export async function detectMo2Instances(
   gamePath: string,
   gameName: string,
+  // Optional pre-fetched registry result so one operation (e.g. a mod scan
+  // that detects for Bethesda plugins and again for MO2) spawns `reg.exe`
+  // once instead of per detection. Scoring/path handling is unchanged.
+  preFetchedRegistryInis?: string[],
 ): Promise<Mo2Instance[]> {
   const instances: Mo2Instance[] = [];
   const normGamePath = normalizePathStr(gamePath);
   const normGameName = (gameName ?? "").toLowerCase();
 
-  const registryInis = await registryInstanceInis();
+  const registryInis = preFetchedRegistryInis ?? (await registryInstanceInis());
   for (const ini of registryInis) {
     pushUnique(instances, parseInstanceAt(ini, path.join(path.dirname(ini), "ModOrganizer.exe")));
   }

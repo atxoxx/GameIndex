@@ -49,6 +49,8 @@ interface FolderStats {
 }
 
 const folderStatsCache = new Map<string, FolderStats>();
+const folderStatsInflight = new Map<string, Promise<{ bytes: number; files: number }>>();
+const FOLDER_STATS_CACHE_LIMIT = 1024;
 
 async function walkStats(dir: string, depth: number): Promise<{ bytes: number; files: number }> {
   if (depth > 10) return { bytes: 0, files: 0 };
@@ -81,18 +83,38 @@ async function walkStats(dir: string, depth: number): Promise<{ bytes: number; f
   return { bytes, files };
 }
 
-async function folderStats(dir: string): Promise<{ bytes: number; files: number }> {
+async function folderStats(dir: string): Promise<{ bytes: number; files: number } | null> {
   let mtimeMs = 0;
   try {
-    mtimeMs = (await fsp.stat(dir)).mtimeMs;
+    const stat = await fsp.stat(dir);
+    if (!stat.isDirectory()) return null;
+    mtimeMs = stat.mtimeMs;
   } catch {
-    return { bytes: 0, files: 0 };
+    return null;
   }
   const cached = folderStatsCache.get(dir);
-  if (cached && cached.mtimeMs === mtimeMs) return cached;
-  const walked = await walkStats(dir, 0);
-  folderStatsCache.set(dir, { mtimeMs, ...walked });
-  return walked;
+  if (cached && cached.mtimeMs === mtimeMs) return { bytes: cached.bytes, files: cached.files };
+  // Share one walk when the same folder is measured concurrently (duplicate
+  // modlist entries or overlapping profile requests); callers get copies so
+  // nobody can mutate the cached entry.
+  const pending = folderStatsInflight.get(dir);
+  if (pending) return pending.then((walked) => ({ ...walked }));
+  const task = (async () => {
+    const walked = await walkStats(dir, 0);
+    folderStatsCache.set(dir, { mtimeMs, ...walked });
+    while (folderStatsCache.size > FOLDER_STATS_CACHE_LIMIT) {
+      const oldest = folderStatsCache.keys().next().value;
+      if (oldest === undefined) break;
+      folderStatsCache.delete(oldest);
+    }
+    return walked;
+  })();
+  folderStatsInflight.set(dir, task);
+  try {
+    return { ...(await task) };
+  } finally {
+    if (folderStatsInflight.get(dir) === task) folderStatsInflight.delete(dir);
+  }
 }
 
 interface ModMeta {
@@ -104,11 +126,11 @@ interface ModMeta {
   url?: string;
 }
 
-function parseModMeta(modPath: string): ModMeta {
+async function parseModMeta(modPath: string): Promise<ModMeta> {
   const metaFile = path.join(modPath, "meta.ini");
   let content: string;
   try {
-    content = fs.readFileSync(metaFile, "utf8");
+    content = await fsp.readFile(metaFile, "utf8");
   } catch {
     return {};
   }
@@ -155,17 +177,16 @@ export async function getProfileDetails(
   const rawLines = readModlist(profileDir).reverse();
   const modsRoot = instance.modsDir;
 
-  const folderPaths = rawLines.map((line) => {
-    const modName = line.slice(1);
-    const folder = path.join(modsRoot, modName);
-    try {
-      return fs.statSync(folder).isDirectory() ? folder : null;
-    } catch {
-      return null;
-    }
-  });
-
-  const stats = await Promise.all(folderPaths.map((folder) => (folder ? folderStats(folder) : null)));
+  // folderStats doubles as the async is-directory probe (null when the mod
+  // folder is missing or is not a directory), replacing a sync stat per mod.
+  const stats = await Promise.all(
+    rawLines.map((line) => folderStats(path.join(modsRoot, line.slice(1)))),
+  );
+  const metas: ModMeta[] = await Promise.all(
+    rawLines.map((line, index): Promise<ModMeta> =>
+      stats[index] ? parseModMeta(path.join(modsRoot, line.slice(1))) : Promise.resolve({}),
+    ),
+  );
 
   const mods: Mo2Mod[] = [];
   let activeCount = 0;
@@ -182,8 +203,7 @@ export async function getProfileDetails(
     if (isSeparator) currentCategory = displayName;
 
     const folder = path.join(modsRoot, modName);
-    const isFolder = folderPaths[index] !== null;
-    const meta = isFolder ? parseModMeta(folder) : {};
+    const meta = metas[index] ?? {};
     if (enabled && !isSeparator) activeCount += 1;
 
     const measured = stats[index];

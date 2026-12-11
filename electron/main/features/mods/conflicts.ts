@@ -7,9 +7,10 @@
  * `BepInEx/plugins/`, `Content/Paks/`) are stripped so archives packaged with
  * or without them still line up.
  */
+import fsp from "node:fs/promises";
 import path from "node:path";
 import type { ModConflict } from "./types";
-import { isDir, isFile, walkRelative } from "./util";
+import { walkRelative } from "./util";
 
 export interface ConflictCandidate {
   id: string;
@@ -99,18 +100,40 @@ export async function computeConflicts(
     else byPath.set(key, new Set([id]));
   };
 
-  for (const mod of mods) {
-    if (mod.kind === "folder") {
-      if (!isDir(mod.path)) continue;
-      // Sorted so the 5k cap keeps the same subset between runs.
-      const files = await walkRelative(mod.path, 5_000, true);
-      for (const file of files) add(normalizeConflictPath(file), mod.id);
-    } else if (isFile(mod.path)) {
+  const isDirAsync = async (candidate: string): Promise<boolean> => {
+    try {
+      return (await fsp.stat(candidate)).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const isFileAsync = async (candidate: string): Promise<boolean> => {
+    try {
+      return (await fsp.stat(candidate)).isFile();
+    } catch {
+      return false;
+    }
+  };
+
+  // Walk every mod in parallel, then add paths in the original mod order so
+  // provider insertion order (and therefore tie-breaking below) is unchanged.
+  const perModFiles = await Promise.all(
+    mods.map(async (mod): Promise<string[]> => {
+      if (mod.kind === "folder") {
+        if (!(await isDirAsync(mod.path))) return [];
+        // Sorted so the 5k cap keeps the same subset between runs.
+        return walkRelative(mod.path, 5_000, true);
+      }
       // A single-file provider replaces one deployed file: two mods shipping
       // the same DLL/plugin/PAK name collide regardless of their roots.
-      add(normalizeConflictPath(path.basename(mod.path)), mod.id);
-    }
-  }
+      return (await isFileAsync(mod.path)) ? [path.basename(mod.path)] : [];
+    }),
+  );
+  perModFiles.forEach((files, index) => {
+    const mod = mods[index];
+    if (!mod) return;
+    for (const file of files) add(normalizeConflictPath(file), mod.id);
+  });
 
   const byId = new Map(mods.map((row) => [row.id, row]));
   const conflicts: ModConflict[] = [];

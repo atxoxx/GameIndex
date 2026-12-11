@@ -20,7 +20,7 @@ import {
   findSteamInstallDir,
   parseLibraryFolders,
 } from "../launch/steam";
-import { detectMo2Instances, resolveInstanceAt } from "../mo2/instances";
+import { detectMo2Instances, registryInstanceInis, resolveInstanceAt } from "../mo2/instances";
 import { getProfileDetails } from "../mo2/profiles";
 import type { ModRow } from "./types";
 import { scanPluginsTxtStarFormat } from "./pluginsFormat";
@@ -75,11 +75,19 @@ function baseRow(
   };
 }
 
-function fileSize(file: string): number | undefined {
+async function fileSize(file: string): Promise<number | undefined> {
   try {
-    return fs.statSync(file).size;
+    return (await fsp.stat(file)).size;
   } catch {
     return undefined;
+  }
+}
+
+async function isDirAsync(candidate: string): Promise<boolean> {
+  try {
+    return (await fsp.stat(candidate)).isDirectory();
+  } catch {
+    return false;
   }
 }
 
@@ -172,6 +180,7 @@ async function scanBethesda(
   exeLower: string,
   out: ScanOutcome,
   gameName?: string | null,
+  getRegistryInis?: () => Promise<string[]>,
 ): Promise<void> {
   const data = path.join(gameDir, "Data");
   if (!isDir(data)) return;
@@ -200,7 +209,8 @@ async function scanBethesda(
 
   // An MO2 instance with a positive relevance owns the active plugins.txt.
   try {
-    const instances = await detectMo2Instances(gameDir, gameName ?? "");
+    const registryInis = getRegistryInis ? await getRegistryInis() : undefined;
+    const instances = await detectMo2Instances(gameDir, gameName ?? "", registryInis);
     const best = instances.find((instance) => instance.relevance > 0);
     if (best) {
       const candidate = path.join(best.profilesDir, best.selectedProfile, "plugins.txt");
@@ -213,19 +223,21 @@ async function scanBethesda(
   const state = pluginsTxt && isFile(pluginsTxt) ? parsePluginsTxt(pluginsTxt) : new Map();
   const hasState = state.size > 0;
 
-  const rows: ModRow[] = pluginFiles.map((file) => {
-    const fname = path.basename(file);
-    const stem = path.basename(file, path.extname(file));
-    const entry = state.get(fname.toLowerCase());
-    const enabled = entry ? entry[0] : !hasState;
-    const order = entry ? entry[1] : Number.MAX_SAFE_INTEGER;
-    const row = baseRow(gameId, stem, "bethesda", "plugin", file, enabled);
-    row.loadOrder = order;
-    const size = fileSize(file);
-    if (size !== undefined) row.sizeBytes = size;
-    row.fileCount = 1;
-    return row;
-  });
+  const rows: ModRow[] = await Promise.all(
+    pluginFiles.map(async (file) => {
+      const fname = path.basename(file);
+      const stem = path.basename(file, path.extname(file));
+      const entry = state.get(fname.toLowerCase());
+      const enabled = entry ? entry[0] : !hasState;
+      const order = entry ? entry[1] : Number.MAX_SAFE_INTEGER;
+      const row = baseRow(gameId, stem, "bethesda", "plugin", file, enabled);
+      row.loadOrder = order;
+      const size = await fileSize(file);
+      if (size !== undefined) row.sizeBytes = size;
+      row.fileCount = 1;
+      return row;
+    }),
+  );
   rows.sort(
     (a, b) => a.loadOrder - b.loadOrder || a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
   );
@@ -252,32 +264,34 @@ async function scanLooseFolder(
     return [];
   }
   entries.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-  const rows: ModRow[] = [];
 
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    const { visible, disabled } = stripDisabled(entry.name);
-    if (entry.isDirectory()) {
-      const name = path.basename(visible) || visible;
-      const { bytes, files } = await dirStats(full);
-      const row = baseRow(gameId, name, engine, "folder", full, !disabled);
-      row.sizeBytes = bytes;
-      row.fileCount = files;
-      rows.push(row);
-      continue;
-    }
-    const lower = visible.toLowerCase();
-    const isDll = lower.endsWith(".dll");
-    if (dllOnly && !isDll) continue;
-    if (!dllOnly && !isDll && lower.endsWith(".txt")) continue;
-    const stem = path.basename(visible, path.extname(visible));
-    const row = baseRow(gameId, stem, engine, isDll ? "dll" : "file", full, !disabled);
-    const size = fileSize(full);
-    if (size !== undefined) row.sizeBytes = size;
-    row.fileCount = 1;
-    rows.push(row);
-  }
-  return rows;
+  // Independent folder/file stats in parallel; Promise.all preserves the
+  // sorted entry order in the returned rows.
+  const mapped = await Promise.all(
+    entries.map(async (entry): Promise<ModRow | null> => {
+      const full = path.join(dir, entry.name);
+      const { visible, disabled } = stripDisabled(entry.name);
+      if (entry.isDirectory()) {
+        const name = path.basename(visible) || visible;
+        const { bytes, files } = await dirStats(full);
+        const row = baseRow(gameId, name, engine, "folder", full, !disabled);
+        row.sizeBytes = bytes;
+        row.fileCount = files;
+        return row;
+      }
+      const lower = visible.toLowerCase();
+      const isDll = lower.endsWith(".dll");
+      if (dllOnly && !isDll) return null;
+      if (!dllOnly && !isDll && lower.endsWith(".txt")) return null;
+      const stem = path.basename(visible, path.extname(visible));
+      const row = baseRow(gameId, stem, engine, isDll ? "dll" : "file", full, !disabled);
+      const size = await fileSize(full);
+      if (size !== undefined) row.sizeBytes = size;
+      row.fileCount = 1;
+      return row;
+    }),
+  );
+  return mapped.filter((row): row is ModRow => row !== null);
 }
 
 async function scanBepinex(gameId: string, gameDir: string, out: ScanOutcome): Promise<void> {
@@ -314,7 +328,7 @@ async function scanGeneric(gameId: string, gameDir: string, out: ScanOutcome): P
 
 // === Unreal Engine ==================================================
 
-function findPaksDir(gameDir: string): string | null {
+async function findPaksDir(gameDir: string): Promise<string | null> {
   const roots: string[] = [gameDir];
   let current = gameDir;
   for (let i = 0; i < 3; i += 1) {
@@ -325,24 +339,24 @@ function findPaksDir(gameDir: string): string | null {
   }
   for (const root of roots) {
     const direct = path.join(root, "Content", "Paks");
-    if (isDir(direct)) return direct;
+    if (await isDirAsync(direct)) return direct;
     let entries: import("node:fs").Dirent[];
     try {
-      entries = fs.readdirSync(root, { withFileTypes: true });
+      entries = await fsp.readdir(root, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const paks = path.join(root, entry.name, "Content", "Paks");
-      if (isDir(paks)) return paks;
+      if (await isDirAsync(paks)) return paks;
     }
   }
   return null;
 }
 
 async function scanUnreal(gameId: string, gameDir: string, out: ScanOutcome): Promise<void> {
-  const paks = findPaksDir(gameDir);
+  const paks = await findPaksDir(gameDir);
   if (!paks) return;
   const rows: ModRow[] = [];
   let root: string | null = null;
@@ -357,27 +371,32 @@ async function scanUnreal(gameId: string, gameDir: string, out: ScanOutcome): Pr
       continue;
     }
     entries.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      const full = path.join(dir, entry.name);
-      const { visible, disabled } = stripDisabled(entry.name);
-      if (!visible.toLowerCase().endsWith(".pak")) continue;
-      const stem = path.basename(visible, ".pak");
-      const row = baseRow(gameId, stem, "unreal", "pak", full, !disabled);
-      let bytes = fileSize(full) ?? 0;
-      let count = 1;
-      for (const ext of [".ucas", ".utoc"]) {
-        const sibling = path.join(path.dirname(full), `${path.basename(full, path.extname(full))}${ext}`);
-        const size = fileSize(sibling);
-        if (size !== undefined) {
-          bytes += size;
-          count += 1;
+    const subRows = await Promise.all(
+      entries.map(async (entry): Promise<ModRow | null> => {
+        if (!entry.isFile()) return null;
+        const full = path.join(dir, entry.name);
+        const { visible, disabled } = stripDisabled(entry.name);
+        if (!visible.toLowerCase().endsWith(".pak")) return null;
+        const stem = path.basename(visible, ".pak");
+        const row = baseRow(gameId, stem, "unreal", "pak", full, !disabled);
+        const siblingPaths = [".ucas", ".utoc"].map((ext) =>
+          path.join(path.dirname(full), `${path.basename(full, path.extname(full))}${ext}`),
+        );
+        const sizes = await Promise.all([full, ...siblingPaths].map((file) => fileSize(file)));
+        let bytes = sizes[0] ?? 0;
+        let count = 1;
+        for (const size of sizes.slice(1)) {
+          if (size !== undefined) {
+            bytes += size;
+            count += 1;
+          }
         }
-      }
-      row.sizeBytes = bytes;
-      row.fileCount = count;
-      rows.push(row);
-    }
+        row.sizeBytes = bytes;
+        row.fileCount = count;
+        return row;
+      }),
+    );
+    rows.push(...subRows.filter((row): row is ModRow => row !== null));
     root ??= dir;
   }
 
@@ -389,9 +408,9 @@ async function scanUnreal(gameId: string, gameDir: string, out: ScanOutcome): Pr
 
 // === Steam Workshop =================================================
 
-function workshopItemName(dir: string): string | null {
+async function workshopItemName(dir: string): Promise<string | null> {
   try {
-    const about = fs.readFileSync(path.join(dir, "About", "About.xml"), "utf8");
+    const about = await fsp.readFile(path.join(dir, "About", "About.xml"), "utf8");
     const match = /<name>\s*([\s\S]*?)\s*<\/name>/i.exec(about);
     if (match && match[1].trim()) return match[1].trim();
   } catch {
@@ -399,7 +418,7 @@ function workshopItemName(dir: string): string | null {
   }
   for (const candidate of ["descriptor.mod", "mod.mod"]) {
     try {
-      const text = fs.readFileSync(path.join(dir, candidate), "utf8");
+      const text = await fsp.readFile(path.join(dir, candidate), "utf8");
       const match = /^\s*name\s*=\s*"(.*?)"/m.exec(text);
       if (match) return match[1];
     } catch {
@@ -408,7 +427,7 @@ function workshopItemName(dir: string): string | null {
   }
   for (const candidate of ["modinfo.json", "mod.info", "info.json", "manifest.json", "mod.json"]) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(dir, candidate), "utf8")) as Record<
+      const parsed = JSON.parse(await fsp.readFile(path.join(dir, candidate), "utf8")) as Record<
         string,
         unknown
       >;
@@ -449,7 +468,10 @@ async function scanWorkshop(
     if (steamRoot) {
       candidates.push(path.join(steamRoot, "steamapps", "workshop", "content", appId));
       try {
-        const raw = fs.readFileSync(path.join(steamRoot, "steamapps", "libraryfolders.vdf"), "utf8");
+        const raw = await fsp.readFile(
+          path.join(steamRoot, "steamapps", "libraryfolders.vdf"),
+          "utf8",
+        );
         for (const library of parseLibraryFolders(raw)) {
           candidates.push(path.join(library, "steamapps", "workshop", "content", appId));
         }
@@ -461,9 +483,10 @@ async function scanWorkshop(
     /* Steam not installed */
   }
 
+  const existing = await Promise.all(candidates.map((dir) => isDirAsync(dir)));
   const seen = new Set<string>();
-  const contentDirs = candidates.filter((dir) => {
-    if (!isDir(dir)) return false;
+  const contentDirs = candidates.filter((dir, index) => {
+    if (!existing[index]) return false;
     const key = dir.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
@@ -483,19 +506,24 @@ async function scanWorkshop(
       continue;
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const full = path.join(contentDir, entry.name);
-      const { visible: itemId, disabled } = stripDisabled(entry.name);
-      if (!itemId) continue;
-      const name = workshopItemName(full) ?? `Workshop #${itemId}`;
-      const { bytes, files } = await dirStats(full);
-      const row = baseRow(gameId, name, "workshop", "folder", full, !disabled);
-      row.sizeBytes = bytes;
-      row.fileCount = files;
-      row.notes = `workshop:${itemId}`;
-      rows.push(row);
-    }
+    // Name probes and folder stats are independent per item; Promise.all
+    // keeps the sorted entry order in the resulting rows.
+    const itemRows = await Promise.all(
+      entries.map(async (entry): Promise<ModRow | null> => {
+        if (!entry.isDirectory()) return null;
+        const full = path.join(contentDir, entry.name);
+        const { visible: itemId, disabled } = stripDisabled(entry.name);
+        if (!itemId) return null;
+        const [foundName, stats] = await Promise.all([workshopItemName(full), dirStats(full)]);
+        const name = foundName ?? `Workshop #${itemId}`;
+        const row = baseRow(gameId, name, "workshop", "folder", full, !disabled);
+        row.sizeBytes = stats.bytes;
+        row.fileCount = stats.files;
+        row.notes = `workshop:${itemId}`;
+        return row;
+      }),
+    );
+    rows.push(...itemRows.filter((row): row is ModRow => row !== null));
   }
 
   if (rows.length === 0) return;
@@ -511,6 +539,7 @@ async function scanMo2(
   gameDir: string,
   out: ScanOutcome,
   options: ScanOptions,
+  getRegistryInis?: () => Promise<string[]>,
 ): Promise<void> {
   // Prefer the instance/profile the user linked to this game (the same
   // selection the workspace shows); fall back to detection by game folder.
@@ -530,7 +559,8 @@ async function scanMo2(
       // relevance scoring. gameDir alone can be a subfolder of the install
       // (e.g. bin\x64), where path-only scoring may never reach relevance > 0.
       const detectPath = options.gamePath?.trim() ? options.gamePath : gameDir;
-      const instances = await detectMo2Instances(detectPath, options.gameName ?? "");
+      const registryInis = getRegistryInis ? await getRegistryInis() : undefined;
+      const instances = await detectMo2Instances(detectPath, options.gameName ?? "", registryInis);
       best = instances.find((instance) => instance.relevance > 0);
     } catch {
       /* MO2 detection is an enhancement, never a blocker */
@@ -625,15 +655,21 @@ export async function scanGame(options: ScanOptions): Promise<ScanOutcome> {
 
   const cancelled = () => options.isCancelled?.() === true;
 
+  // One registry fetch per scan: scanBethesda and scanMo2 both detect MO2
+  // instances (with their own game paths/scoring), but the `reg.exe` result
+  // is the same for both. Lazy, so a scan needing no detection never spawns.
+  let registryInisPromise: Promise<string[]> | null = null;
+  const getRegistryInis = () => (registryInisPromise ??= registryInstanceInis());
+
   if (gameDir) {
     if (cancelled()) throw new Error("scan_cancelled: scan was cancelled");
-    await scanBethesda(options.gameId, gameDir, exeLower, out, options.gameName);
+    await scanBethesda(options.gameId, gameDir, exeLower, out, options.gameName, getRegistryInis);
     await scanBepinex(options.gameId, gameDir, out);
     await scanMelonLoader(options.gameId, gameDir, out);
     await scanUnreal(options.gameId, gameDir, out);
     await scanGeneric(options.gameId, gameDir, out);
     await scanWorkshop(options.gameId, exe, options.steamAppId ?? null, out);
-    await scanMo2(options.gameId, gameDir, out, options);
+    await scanMo2(options.gameId, gameDir, out, options, getRegistryInis);
     if (cancelled()) throw new Error("scan_cancelled: scan was cancelled");
   }
   if (customRoot) await scanCustomRoot(options.gameId, customRoot, out);
