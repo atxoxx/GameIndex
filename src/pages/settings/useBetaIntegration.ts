@@ -19,16 +19,17 @@ export function betaCommand(key: BetaStoreKey, command: string): string {
 }
 
 /**
- * Which beta stores actually work in this build. The backend command catalog
- * still registers stub commands for all four names, so calling connect/sync
- * would only produce "not implemented" errors — the tiles stay visible (and
- * honest) but their actions stay disabled until the backends land.
+ * Which beta stores actually work in this build. The backend implements
+ * cookie/OAuth sign-in plus local-library scans for all four stores (itch.io
+ * additionally via an optional API key, Xbox additionally via the Xbox Live
+ * token chain), so every tile's connect/sync actions are enabled. Cloud
+ * failures degrade to the local scan and surface as sync warnings.
  */
 export const BETA_INTEGRATION_AVAILABILITY: Record<BetaStoreKey, boolean> = {
-  battlenet: false,
-  ea: false,
-  xbox: false,
-  itch: false,
+  battlenet: true,
+  ea: true,
+  xbox: true,
+  itch: true,
 };
 
 /** True when the beta store's backend commands are implemented. */
@@ -36,7 +37,19 @@ export function isBetaIntegrationAvailable(key: BetaStoreKey): boolean {
   return BETA_INTEGRATION_AVAILABILITY[key];
 }
 
-const DEFAULT_SETTINGS: BetaSettings = {
+/**
+ * Renderer-side view of the beta settings blob. `apiKey` only ever travels
+ * renderer → main inside `saveApiKey` (the main process stores it encrypted
+ * and never sends the value back); `hasApiKey` tells the tile a key is
+ * stored without exposing it. The shared `BetaSettings` type in
+ * `types/betaStores.ts` does not model these fields yet.
+ */
+export type BetaSettingsWithApiKey = BetaSettings & {
+  apiKey?: string;
+  hasApiKey?: boolean;
+};
+
+const DEFAULT_SETTINGS: BetaSettingsWithApiKey = {
   connectAccount: true,
   importInstalledGames: true,
   importUninstalledGames: true,
@@ -86,7 +99,7 @@ export function useBetaIntegration(
   const { t } = useLanguage();
 
   const [auth, setAuth] = useState<BetaAuthState>({ isAuthenticated: false });
-  const [settings, setSettings] = useState<BetaSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<BetaSettingsWithApiKey>(DEFAULT_SETTINGS);
   const [syncResult, setSyncResult] = useState<BetaSyncResult | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -94,8 +107,8 @@ export function useBetaIntegration(
   const syncInfoKey = `${SYNC_INFO_PREFIX}${key}`;
 
   useEffect(() => {
-    // The backend only has stubs for these stores; skip the IPC round-trips
-    // that would otherwise reject and log on every Settings visit.
+    // Skip the IPC round-trips entirely while Settings is inactive, or for
+    // a store whose backend is not available in this build.
     if (!active || !isBetaIntegrationAvailable(key)) return;
     let cancelled = false;
     (async () => {
@@ -117,7 +130,7 @@ export function useBetaIntegration(
         /* not authenticated */
       }
       try {
-        const loaded = await invoke<BetaSettings>(betaCommand(key, "get_settings"));
+        const loaded = await invoke<BetaSettingsWithApiKey>(betaCommand(key, "get_settings"));
         if (!cancelled && loaded) setSettings({ ...DEFAULT_SETTINGS, ...loaded });
       } catch {
         /* keep defaults */
@@ -225,6 +238,8 @@ export function useBetaIntegration(
       await invoke(betaCommand(key, "logout"));
       setAuth({ isAuthenticated: false });
       setSyncResult(null);
+      // The backend clears any stored API key / Xbox tokens on logout.
+      setSettings((prev) => ({ ...prev, apiKey: undefined, hasApiKey: false }));
       localStorage.removeItem(syncInfoKey);
       showToast(t("settings.beta.disconnected", { store: platform }), "info");
     } catch (err) {
@@ -232,19 +247,47 @@ export function useBetaIntegration(
     }
   }
 
-  async function updateSetting<K extends keyof BetaSettings>(
+  async function updateSetting<K extends keyof BetaSettingsWithApiKey>(
     settingKey: K,
-    value: BetaSettings[K]
+    value: BetaSettingsWithApiKey[K]
   ) {
     const next = { ...settings, [settingKey]: value };
     setSettings(next);
     try {
-      await invoke(betaCommand(key, "save_settings"), { settings: next });
+      // Never send a stored key back: the `apiKey` field is omitted from
+      // toggle saves so the backend keeps the encrypted copy untouched
+      // (it only replaces/clears the secret when the field is present).
+      const payload: BetaSettingsWithApiKey = { ...next };
+      delete payload.apiKey;
+      await invoke(betaCommand(key, "save_settings"), { settings: payload });
     } catch (err) {
       showToast(
         t("settings.beta.saveFailed", { store: platform, error: String(err) }),
         "error"
       );
+    }
+  }
+
+  /**
+   * Save an API key (itch.io) through the existing `save_settings` command.
+   * The backend stores it encrypted and answers with `hasApiKey` only, so
+   * the plaintext is dropped from renderer state as soon as it is sent.
+   * Returns false (and toasts) when the save fails.
+   */
+  async function saveApiKey(apiKey: string): Promise<boolean> {
+    const trimmed = apiKey.trim();
+    if (!trimmed) return false;
+    try {
+      const payload: BetaSettingsWithApiKey = { ...settings, apiKey: trimmed };
+      await invoke(betaCommand(key, "save_settings"), { settings: payload });
+      setSettings((prev) => ({ ...prev, apiKey: undefined, hasApiKey: true }));
+      return true;
+    } catch (err) {
+      showToast(
+        t("settings.beta.saveFailed", { store: platform, error: String(err) }),
+        "error"
+      );
+      return false;
     }
   }
 
@@ -258,5 +301,6 @@ export function useBetaIntegration(
     handleSync,
     disconnect,
     updateSetting,
+    saveApiKey,
   };
 }

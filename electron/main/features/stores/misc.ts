@@ -1,11 +1,12 @@
 /**
  * Best-effort scanners for the remaining stores.
  *
- * Every one of these is local-only (no account): EA/Origin from the registry
- * (plus the Origin `LocalContent` XML folder when present), Battle.net from
- * the Blizzard registry hives with the Agent database as a fallback, itch.io
- * from `butler.db`, Xbox/Game Pass from the visible install folders, and the
- * Humble App from its `config.json`.
+ * Every one of these is local-only (no account): EA/Origin primarily from
+ * each install folder's `__Installer\installerdata.xml` under the default
+ * roots (registry installs merged in, legacy Origin `LocalContent` last),
+ * Battle.net primarily from the Agent `product.db` (registry hives fill in
+ * titles missing there), itch.io from `butler.db`, Xbox/Game Pass from the
+ * visible install folders, and the Humble App from its `config.json`.
  *
  * All of them are deliberately conservative: an unknown schema or a denied
  * folder yields "no installs" rather than a guessed library.
@@ -30,11 +31,156 @@ const EA_GAME_KEYS = [
   "HKCU\\SOFTWARE\\Electronic Arts\\EA Games",
 ] as const;
 
+/** Folder basename cleaned into a display name (`Dead_Space-2` → `Dead Space 2`). */
+function folderDisplayName(folder: string): string {
+  return folder.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function decodeEaXmlText(raw: string): string {
+  return raw
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match: string, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _match;
+    })
+    .replace(/&#(\d+);/g, (_match: string, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _match;
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&trade;/g, "™")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
+
+interface EaInstallerData {
+  title?: string;
+  contentIds: string[];
+}
+
+/**
+ * Parse one `__Installer\installerdata.xml`. The schema varies by era: older
+ * files carry `<gameTitle>`, newer ones locale-tagged `<title locale="en_US">`
+ * elements, and content ids live under `<contentIDs><contentID>…` (the first
+ * is the game's offer id; later ones are usually DLC/regional variants).
+ */
+function parseEaInstallerData(xml: string): EaInstallerData {
+  const contentIds = [...xml.matchAll(/<contentID[^>]*>([^<]+)<\/contentID>/gi)]
+    .map((match) => decodeEaXmlText(match[1]))
+    .filter(Boolean);
+
+  const collectTitles = (tag: string): Array<{ locale: string; text: string }> =>
+    [...xml.matchAll(new RegExp(`<${tag}([^>]*)>([^<]+)<\\/${tag}>`, "gi"))].map(
+      (match) => {
+        const locale = /locale\s*=\s*"([^"]*)"/i.exec(match[1])?.[1] ?? "";
+        return { locale: locale.toLowerCase(), text: decodeEaXmlText(match[2]) };
+      },
+    );
+  const pickTitle = (candidates: Array<{ locale: string; text: string }>) =>
+    candidates.find((candidate) =>
+      ["en_us", "en", "english"].includes(candidate.locale),
+    )?.text ?? candidates.find((candidate) => candidate.text)?.text;
+
+  const title = pickTitle(collectTitles("gameTitle")) ?? pickTitle(collectTitles("title"));
+  return { title, contentIds };
+}
+
+async function readEaInstallerData(
+  installDir: string,
+): Promise<EaInstallerData | null> {
+  try {
+    const raw = await fs.promises.readFile(
+      path.join(installDir, "__Installer", "installerdata.xml"),
+      "utf8",
+    );
+    return parseEaInstallerData(raw);
+  } catch {
+    return null;
+  }
+}
+
 export async function scanEa(): Promise<StoreScanResult> {
   const installs: DetectedInstall[] = [];
   const probed: string[] = [];
   const errors: string[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(); // lower-cased display/folder names (legacy dedupe)
+  const seenIds = new Set<string>(); // lower-cased store ids (content ids)
+  const seenDirs = new Set<string>(); // lower-cased install dirs
+
+  const addInstall = (candidate: DetectedInstall): boolean => {
+    const idKey = candidate.storeId.toLowerCase();
+    const dirKey = candidate.installDir?.toLowerCase();
+    if (seenIds.has(idKey) || (dirKey && seenDirs.has(dirKey))) return false;
+    seenIds.add(idKey);
+    if (dirKey) seenDirs.add(dirKey);
+    seen.add(candidate.name.toLowerCase());
+    installs.push(candidate);
+    return true;
+  };
+
+  // Primary source: per-install-folder `__Installer\installerdata.xml` under
+  // the default install roots. The XML carries the clean title and the
+  // content (offer) id EA itself launches with; registry-only setups (custom
+  // install locations) are merged in below, and the legacy Origin
+  // `LocalContent` folder stays as the last-resort fallback.
+  const programRoots = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(
+    (value): value is string => Boolean(value),
+  );
+  const eaRoots = [
+    ...new Set(
+      programRoots.flatMap((root) => [
+        path.join(root, "Electronic Arts", "EA Games"),
+        path.join(root, "EA Games"),
+        path.join(root, "Origin Games"),
+      ]),
+    ),
+  ];
+  for (const root of eaRoots) {
+    if (!fs.existsSync(root)) continue;
+    probed.push(root);
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = await fs.promises.readdir(root, { withFileTypes: true });
+    } catch (error) {
+      errors.push(
+        `ea: cannot read ${root} (${
+          error instanceof Error ? error.message : String(error)
+        })`,
+      );
+      continue;
+    }
+    const dirEntries = entries.filter((entry) => entry.isDirectory());
+    const facts = await mapBoundedOrder(dirEntries, 4, async (entry) => {
+      const installDir = path.join(root, entry.name);
+      const data = await readEaInstallerData(installDir);
+      if (!data) return null;
+      const name = data.title || folderDisplayName(entry.name);
+      return {
+        storeId: data.contentIds[0] ?? entry.name,
+        name,
+        installDir,
+        contentIds: data.contentIds,
+        exePath: await resolveExecutable(installDir, name),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact) continue;
+      addInstall({
+        store: "ea",
+        storeId: fact.storeId,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
+        installed: true,
+        extra: {
+          eaFolder: path.basename(fact.installDir),
+          ...(fact.contentIds[0] ? { eaContentId: fact.contentIds[0] } : {}),
+        },
+      });
+    }
+  }
 
   for (const key of EA_GAME_KEYS) {
     const subkeys = await regEnumSubkeys(key);
@@ -60,32 +206,41 @@ export async function scanEa(): Promise<StoreScanResult> {
         installed = false;
       }
       if (!installed) return null;
-      const name = cleanRegistryPath(values.DisplayName) || subkey;
+      // Enrich from the install folder's own installer data when present:
+      // its title beats the folder-ish registry fallbacks and its first
+      // content id is the stable store id.
+      const data = await readEaInstallerData(installDir);
+      const name =
+        cleanRegistryPath(values.DisplayName) || data?.title || subkey;
       return {
         subkey,
         name,
         installDir,
+        storeId: data?.contentIds[0] ?? subkey,
+        contentIds: data?.contentIds ?? [],
         exePath: await resolveExecutable(installDir, name),
       };
     });
     for (const fact of facts) {
       if (!fact) continue;
-      const id = fact.subkey.toLowerCase();
-      if (seen.has(id)) continue;
-      seen.add(id);
-      installs.push({
+      addInstall({
         store: "ea",
-        storeId: fact.subkey,
+        storeId: fact.storeId,
         name: fact.name,
         installDir: fact.installDir,
         exePath: fact.exePath,
         installed: true,
-        extra: { eaKey: fact.subkey },
+        extra: {
+          eaKey: fact.subkey,
+          ...(fact.contentIds[0] ? { eaContentId: fact.contentIds[0] } : {}),
+        },
       });
     }
   }
 
-  // Origin also writes per-game XML under `%ProgramData%\Origin\LocalContent`.
+  // Legacy fallback only: Origin also writes per-game XML under
+  // `%ProgramData%\Origin\LocalContent`. Runs last and dedupes against
+  // everything found via installerdata.xml / the registry above.
   const localContent = path.join(
     process.env.ProgramData ?? process.env.PROGRAMDATA ?? "C:\\ProgramData",
     "Origin",
@@ -104,7 +259,10 @@ export async function scanEa(): Promise<StoreScanResult> {
       );
     }
     const dirEntries = entries.filter(
-      (entry) => entry.isDirectory() && !seen.has(entry.name.toLowerCase()),
+      (entry) =>
+        entry.isDirectory() &&
+        !seen.has(entry.name.toLowerCase()) &&
+        !seenIds.has(entry.name.toLowerCase()),
     );
     const exes = await mapBoundedOrder(dirEntries, 4, (entry) =>
       resolveExecutable(path.join(localContent, entry.name), entry.name),
@@ -112,11 +270,10 @@ export async function scanEa(): Promise<StoreScanResult> {
     dirEntries.forEach((entry, index) => {
       const exe = exes[index];
       if (!exe || seen.has(entry.name.toLowerCase())) return;
-      seen.add(entry.name.toLowerCase());
-      installs.push({
+      addInstall({
         store: "ea",
         storeId: entry.name,
-        name: entry.name.replace(/[_-]+/g, " "),
+        name: folderDisplayName(entry.name),
         installDir: path.join(localContent, entry.name),
         exePath: exe,
         installed: true,
@@ -234,31 +391,59 @@ async function readBnetAgentDb(
   return out;
 }
 
+/**
+ * Display name derived from the install folder for product codes outside
+ * `BLIZZARD_PRODUCT_NAMES`. Returns null when the folder is named exactly
+ * like the (opaque) product code — then the code itself is the only name
+ * available; the install is still imported rather than skipped.
+ */
+function battlenetFolderName(installDir: string, product: string): string | null {
+  const pretty = folderDisplayName(path.basename(installDir));
+  if (!pretty || pretty.toLowerCase() === product.toLowerCase()) return null;
+  return pretty;
+}
+
 export async function scanBattlenet(): Promise<StoreScanResult> {
   const installs: DetectedInstall[] = [];
   const probed: string[] = [];
   const errors: string[] = [];
   const seen = new Set<string>();
 
-  for (const key of BLIZZARD_KEYS) {
-    const subkeys = await regEnumSubkeys(key);
-    if (subkeys.length > 0) probed.push(key);
-    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
-      regQueryValues(`${key}\\${subkey}`),
-    );
-    const facts = await mapBoundedOrder(subkeys, 4, async (subkey, index) => {
-      const values = valuesList[index];
-      const installDir = cleanRegistryPath(values.InstallPath);
-      if (!installDir) return null;
-      let installed = false;
+  // Primary source: the Agent `product.db` (then the legacy `Agent.db`).
+  // Its rows win over the registry — product identity and install path come
+  // from the client's own database, and the registry below only fills in
+  // titles the databases do not know.
+  const dbCandidates = [
+    path.join(
+      process.env.APPDATA ?? process.env.AppData ?? "",
+      "Battle.net",
+      "Agent",
+      "product.db",
+    ),
+    path.join(
+      process.env.ProgramData ?? process.env.PROGRAMDATA ?? "C:\\ProgramData",
+      "Battle.net",
+      "Agent",
+      "Agent.db",
+    ),
+  ];
+  for (const dbPath of dbCandidates) {
+    if (!dbPath || !fs.existsSync(dbPath)) continue;
+    probed.push(dbPath);
+    const rows = await readBnetAgentDb(dbPath, errors);
+    const facts = await mapBoundedOrder(rows, 4, async (row) => {
+      const installDir = row.installPath.replace(/\//g, path.sep);
       try {
-        installed = (await fs.promises.stat(installDir)).isDirectory();
+        if (!(await fs.promises.stat(installDir)).isDirectory()) return null;
       } catch {
-        installed = false;
+        return null;
       }
-      if (!installed) return null;
-      const product = (values.Product ?? subkey).toLowerCase();
-      const name = BLIZZARD_PRODUCT_NAMES[product] ?? subkey;
+      const product = row.product.toLowerCase();
+      const name =
+        row.name?.trim() ||
+        BLIZZARD_PRODUCT_NAMES[product] ||
+        battlenetFolderName(installDir, product) ||
+        row.product;
       return {
         product,
         name,
@@ -281,54 +466,47 @@ export async function scanBattlenet(): Promise<StoreScanResult> {
     }
   }
 
-  if (installs.length === 0) {
-    const candidates = [
-      path.join(
-        process.env.ProgramData ?? process.env.PROGRAMDATA ?? "C:\\ProgramData",
-        "Battle.net",
-        "Agent",
-        "Agent.db",
-      ),
-      path.join(
-        process.env.APPDATA ?? process.env.AppData ?? "",
-        "Battle.net",
-        "Agent",
-        "product.db",
-      ),
-    ];
-    for (const dbPath of candidates) {
-      if (!dbPath) continue;
-      probed.push(dbPath);
-      if (!fs.existsSync(dbPath)) continue;
-      const rows = await readBnetAgentDb(dbPath, errors);
-      const facts = await mapBoundedOrder(rows, 4, async (row) => {
-        const installDir = row.installPath.replace(/\//g, path.sep);
-        try {
-          if (!(await fs.promises.stat(installDir)).isDirectory()) return null;
-        } catch {
-          return null;
-        }
-        const product = row.product.toLowerCase();
-        const name = row.name || BLIZZARD_PRODUCT_NAMES[product] || row.product;
-        return {
-          product,
-          name,
-          installDir,
-          exePath: await resolveExecutable(installDir, name),
-        };
-      });
-      for (const fact of facts) {
-        if (!fact || seen.has(fact.product)) continue;
-        seen.add(fact.product);
-        installs.push({
-          store: "battlenet",
-          storeId: fact.product,
-          name: fact.name,
-          installDir: fact.installDir,
-          exePath: fact.exePath,
-          installed: true,
-        });
+  for (const key of BLIZZARD_KEYS) {
+    const subkeys = await regEnumSubkeys(key);
+    if (subkeys.length > 0) probed.push(key);
+    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
+      regQueryValues(`${key}\\${subkey}`),
+    );
+    const facts = await mapBoundedOrder(subkeys, 4, async (subkey, index) => {
+      const values = valuesList[index];
+      const installDir = cleanRegistryPath(values.InstallPath);
+      if (!installDir) return null;
+      let installed = false;
+      try {
+        installed = (await fs.promises.stat(installDir)).isDirectory();
+      } catch {
+        installed = false;
       }
+      if (!installed) return null;
+      const product = (values.Product ?? subkey).toLowerCase();
+      const name =
+        BLIZZARD_PRODUCT_NAMES[product] ??
+        battlenetFolderName(installDir, product) ??
+        subkey;
+      return {
+        product,
+        name,
+        installDir,
+        exePath: await resolveExecutable(installDir, name),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact || seen.has(fact.product)) continue;
+      seen.add(fact.product);
+      installs.push({
+        store: "battlenet",
+        storeId: fact.product,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
+        installed: true,
+        extra: { battlenetProduct: fact.product },
+      });
     }
   }
 

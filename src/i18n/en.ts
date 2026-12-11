@@ -15,6 +15,8 @@ export const en: TranslationDict = {
   "settings.beta.desc": "Experimental store connections. These integrations are in beta and may not work reliably.",
   "settings.beta.warning": "Beta — experimental. Sign-in and library import may not work for every account.",
   "settings.beta.integrationDesc": "Import your {store} library. Beta, experimental, and may not work.",
+  "settings.integrations.itchApiKey": "itch.io API key",
+  "settings.integrations.itchApiKeyHint": "Create one at itch.io/user/settings/api-keys",
   "settings.beta.connect": "Connect {store}",
   "settings.beta.connectPrompt": "Connect your {store} account to import games. This integration is in beta.",
   "settings.beta.connected": "Connected to {store}{display}",

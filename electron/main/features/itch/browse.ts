@@ -15,10 +15,16 @@ import { betaCookies } from "../integrations/betaAuth";
 import type {
   ItchFeed,
   ItchGameDetail,
+  ItchGameSummary,
   ItchOwnedFeed,
   ItchPriceFilter,
 } from "../../../../src/types/itch";
-import { parseItchCsrfToken, parseItchDetail, parseItchGrid } from "./parse";
+import {
+  itchSlugFromUrl,
+  parseItchCsrfToken,
+  parseItchDetail,
+  parseItchGrid,
+} from "./parse";
 import {
   extensionFromContentType,
   extensionFromDisposition,
@@ -266,6 +272,176 @@ export async function fetchItchOwnedGames(rawPage: unknown): Promise<ItchOwnedFe
     },
     { staleOnError: true },
   );
+}
+
+// ── Library via the official API ───────────────────────────────────────
+
+/**
+ * Trait → display platform label, matching the labels the HTML grid parser
+ * produces (`parse.ts`). itch reports downloadable platforms as traits
+ * (`p_windows`, `p_linux`, `p_osx`, `p_android`); web-playable games carry
+ * `type: "html"`.
+ */
+const ITCH_API_PLATFORM_TRAITS: Record<string, string> = {
+  p_windows: "Windows",
+  p_osx: "macOS",
+  p_linux: "Linux",
+  p_android: "Android",
+};
+
+interface ItchApiOwnedKeyGame {
+  id?: unknown;
+  title?: unknown;
+  url?: unknown;
+  cover_url?: unknown;
+  short_text?: unknown;
+  traits?: unknown;
+  type?: unknown;
+  min_price?: unknown;
+  user?: { username?: unknown; display_name?: unknown; url?: unknown } | null;
+}
+
+interface ItchApiOwnedKey {
+  game_id?: unknown;
+  game?: ItchApiOwnedKeyGame | null;
+}
+
+function itchApiString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * Owned games via the official server-side API
+ * (`GET https://api.itch.io/profile/owned-keys`, Bearer API key; see
+ * https://itch.io/docs/api/serverside). Returns the same `ItchOwnedFeed`
+ * DTO as the cookie-scraped `fetchItchOwnedGames`, with every page merged
+ * into one feed (`page: 1`, `hasMore: false`).
+ *
+ * Mapping decisions: a user can own several download keys for one game, so
+ * entries are deduped by game id (first/newest wins — keys sort newest
+ * first). `min_price` is cents and `0` (free) maps to the grid parser's
+ * `null` price convention. The owned-keys payload carries no genre, so
+ * `genre` stays `null`, and no sale/discount state, so prices never report
+ * a discount. Pagination follows the docs: a short page does NOT mean the
+ * end — pages are requested until one comes back empty (capped at 100
+ * pages as a runaway guard). The API key is only ever placed in the
+ * `Authorization` header; it is never logged, cached, or echoed in errors.
+ */
+export async function fetchItchOwnedGamesViaApi(
+  apiKey: string,
+): Promise<ItchOwnedFeed> {
+  const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!key) {
+    throw new Error("itch.io: an API key is required.");
+  }
+
+  const games: ItchGameSummary[] = [];
+  const seen = new Set<string>();
+  const perPage = 500;
+  const maxPages = 100;
+
+  for (let page = 1; page <= maxPages; page += 1) {
+    const url =
+      `https://api.itch.io/profile/owned-keys?page=${page}&per_page=${perPage}`;
+    const response = await schedule(() =>
+      httpText(url, {
+        headers: {
+          "user-agent": USER_AGENT,
+          accept: "application/json",
+          authorization: `Bearer ${key}`,
+        },
+        retries: 1,
+        timeoutMs: 20_000,
+        maxBytes: 8 * 1024 * 1024,
+      }),
+    );
+
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("itch.io rejected the API key. Create a new one and save it again.");
+    }
+    if (response.status === 429) {
+      throw new Error("itch.io rate-limited the owned-keys request. Wait a minute, then sync again.");
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`itch.io owned-keys returned HTTP ${response.status}.`);
+    }
+
+    let payload: { owned_keys?: unknown; errors?: unknown };
+    try {
+      payload = JSON.parse(response.text) as typeof payload;
+    } catch {
+      throw new Error("itch.io: the owned-keys response was not JSON.");
+    }
+    // itch signals API errors with an `errors` array of strings (no secrets).
+    if (Array.isArray(payload.errors) && payload.errors.length > 0) {
+      throw new Error(
+        `itch.io: ${payload.errors.map((entry) => String(entry)).join(", ")}`,
+      );
+    }
+    const ownedKeys = Array.isArray(payload.owned_keys)
+      ? (payload.owned_keys as ItchApiOwnedKey[])
+      : [];
+    // Per the docs a page may be short before the last one; only an empty
+    // page ends the walk.
+    if (ownedKeys.length === 0) break;
+
+    for (const ownedKey of ownedKeys) {
+      const game = ownedKey?.game;
+      if (!game) continue;
+      const rawId = game.id ?? ownedKey.game_id;
+      const id = rawId === undefined || rawId === null ? "" : String(rawId);
+      const title = itchApiString(game.title).trim();
+      if (!id || !title || seen.has(id)) continue;
+      seen.add(id);
+
+      const traits = Array.isArray(game.traits)
+        ? game.traits.filter((trait): trait is string => typeof trait === "string")
+        : [];
+      const platforms = traits
+        .map((trait) => ITCH_API_PLATFORM_TRAITS[trait])
+        .filter((label): label is string => Boolean(label));
+      const playableInBrowser = game.type === "html";
+      if (playableInBrowser && !platforms.includes("HTML5")) {
+        platforms.push("HTML5");
+      }
+
+      const minPrice =
+        typeof game.min_price === "number" && Number.isFinite(game.min_price)
+          ? game.min_price
+          : null;
+      const price = minPrice !== null && minPrice > 0 ? minPrice / 100 : null;
+      const gameUrl = itchApiString(game.url);
+      const authorUrl =
+        game.user && typeof game.user.url === "string" ? game.user.url : null;
+
+      games.push({
+        id,
+        slug: itchSlugFromUrl(gameUrl),
+        url: gameUrl,
+        title,
+        author: game.user ? itchApiString(game.user.username) : "",
+        authorUrl,
+        coverUrl: itchApiString(game.cover_url) || null,
+        blurb: itchApiString(game.short_text) || null,
+        price,
+        originalPrice: price,
+        discountPercent: 0,
+        onSale: false,
+        genre: null,
+        platforms,
+        playableInBrowser,
+      });
+    }
+  }
+
+  return {
+    games,
+    hasMore: false,
+    nextOffset: 1,
+    total: games.length,
+    page: 1,
+    authenticated: true,
+  };
 }
 
 // ── Downloads ──────────────────────────────────────────────────────────

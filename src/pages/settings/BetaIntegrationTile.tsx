@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -22,6 +22,8 @@ interface BetaIntegrationTileProps {
   available: boolean;
   /** Whether this store already imported games into the library. */
   hasImportedGames: boolean;
+  /** Link-aware count of this store's games, shown on the Remove button. */
+  removeCount?: number;
   open: boolean;
   onToggle: () => void;
   /** Open the confirm modal that wipes this store's imported games. */
@@ -46,6 +48,7 @@ export default function BetaIntegrationTile({
   integration,
   available,
   hasImportedGames,
+  removeCount,
   open,
   onToggle,
   onRemoveGames,
@@ -61,11 +64,32 @@ export default function BetaIntegrationTile({
     handleLogin,
     handleSync,
     updateSetting,
+    saveApiKey,
   } = integration;
 
+  // itch.io API-key entry (shown only while no key is stored backend-side).
+  const [itchApiKey, setItchApiKey] = useState("");
+  const [savingItchApiKey, setSavingItchApiKey] = useState(false);
+  const hasStoredItchApiKey = Boolean(settings.hasApiKey ?? settings.apiKey);
+
+  async function handleSaveItchApiKey() {
+    setSavingItchApiKey(true);
+    try {
+      if (await saveApiKey(itchApiKey)) setItchApiKey("");
+    } finally {
+      setSavingItchApiKey(false);
+    }
+  }
+
   const removeGamesButton = (
-    <Button variant="danger" onClick={onRemoveGames}>
-      {t("settings.integrations.removeGames")}
+    <Button
+      variant="danger"
+      onClick={onRemoveGames}
+      disabled={removeCount !== undefined && removeCount <= 0}
+    >
+      {removeCount !== undefined
+        ? t("settings.integrations.removeGamesCount", { count: removeCount })
+        : t("settings.integrations.removeGames")}
     </Button>
   );
 
@@ -83,6 +107,25 @@ export default function BetaIntegrationTile({
       description={t("settings.beta.integrationDesc", { store: storeName })}
       connected={available && auth.isAuthenticated}
       badgeLabel={t("settingsPage.connected")}
+      username={auth.username || undefined}
+      lastSyncSec={auth.lastSync || undefined}
+      lastResult={
+        isSyncing
+          ? "syncing"
+          : syncResult
+            ? syncResult.success
+              ? "success"
+              : "error"
+            : null
+      }
+      health={
+        !available || !auth.isAuthenticated
+          ? "disconnected"
+          : syncResult && !syncResult.success
+            ? "attention"
+            : "ok"
+      }
+      syncing={isSyncing}
       status={
         !available ? (
           <>
@@ -173,7 +216,41 @@ export default function BetaIntegrationTile({
       collapseLabel={t("settings.aria.collapse", { name: storeName })}
     >
       {available && (
-        <div className="humble-settings-grid">
+        <>
+          {brand === "itch" && !hasStoredItchApiKey && (
+            <div className="integration-tile-form">
+              <label className="settings-control">
+                <div className="settings-label-row">
+                  <span className="settings-label">
+                    {t("settings.integrations.itchApiKey")}
+                  </span>
+                </div>
+                <div className="settings-input-group">
+                  <input
+                    type="password"
+                    className="settings-input"
+                    value={itchApiKey}
+                    onChange={(e) => setItchApiKey(e.target.value)}
+                    autoComplete="new-password"
+                    disabled={savingItchApiKey}
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void handleSaveItchApiKey()}
+                    disabled={!itchApiKey.trim() || savingItchApiKey}
+                    isLoading={savingItchApiKey}
+                  >
+                    {t("common.save")}
+                  </Button>
+                </div>
+                <p className="settings-helper-text">
+                  {t("settings.integrations.itchApiKeyHint")}
+                </p>
+              </label>
+            </div>
+          )}
+          <div className="humble-settings-grid">
           <BetaToggle
             label={t("settings.beta.toggleConnect")}
             hint={t("settings.beta.toggleConnectHint", { store: storeName })}
@@ -195,7 +272,8 @@ export default function BetaIntegrationTile({
             disabled={!auth.isAuthenticated}
             onChange={(v) => void updateSetting("importUninstalledGames", v)}
           />
-        </div>
+          </div>
+        </>
       )}
     </IntegrationTile>
   );
