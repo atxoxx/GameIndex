@@ -14,7 +14,7 @@ import {
   revealMainWindow,
   uninstallMainWindowLifecycle,
 } from "./mainWindow";
-import { createBootSplash, closeBootSplash, getSplashWindow } from "./splash";
+import { createBootSplash, closeBootSplash, getSplashWindow, reportBootProgress } from "./splash";
 import {
   closeLaunchSplash,
   getLaunchSplashState,
@@ -67,6 +67,7 @@ export async function createSurfaces(): Promise<AppSurfaces> {
     async boot() {
       const startupSplash = Boolean(getAppSetting("startup_splash"));
       if (startupSplash) {
+        reportBootProgress(50);
         createBootSplash();
         // Never strand the user behind a splash that failed to load.
         setTimeout(() => {
@@ -78,6 +79,10 @@ export async function createSurfaces(): Promise<AppSurfaces> {
       }
 
       const main = createMainWindow();
+      reportBootProgress(60);
+      if (startupSplash) {
+        main.webContents.once("did-finish-load", () => reportBootProgress(78));
+      }
       // (Tray Show/Hide refresh is attached inside createMainWindow so
       // recreated windows get it too — not just this first one.)
 
@@ -95,6 +100,7 @@ export async function createSurfaces(): Promise<AppSurfaces> {
     getMainWindow,
     revealMainWindow,
     closeSplashscreen() {
+      reportBootProgress(100);
       closeBootSplash();
       revealMainWindow();
     },

@@ -11,7 +11,7 @@
  * `surfaces/index.ts` then reveals the main window.
  */
 import { BrowserWindow } from "electron";
-import { setWindowLabel } from "../ipc";
+import { emitTo, setWindowLabel } from "../ipc";
 import { attachWindowEvents } from "./events";
 import { loadSplashPage, preloadPath } from "./renderer";
 
@@ -20,6 +20,27 @@ const WIDTH = 520;
 const HEIGHT = 360;
 
 let splashWindow: BrowserWindow | null = null;
+
+/**
+ * Real boot progress (0-100), reported by main-process milestones and the
+ * renderer's hydration signal. Monotonic: regressions are ignored. The
+ * value is retained so a splash page that finishes loading after some
+ * milestones already passed receives the current state on `did-finish-load`.
+ */
+let bootProgressPct = 0;
+
+export function reportBootProgress(pct: number): void {
+  if (!Number.isFinite(pct)) return;
+  const next = Math.max(0, Math.min(100, Math.round(pct)));
+  if (next <= bootProgressPct) return;
+  bootProgressPct = next;
+  const win = getSplashWindow();
+  if (win) emitTo(win, "boot-progress", { pct: next });
+}
+
+export function getBootProgress(): number {
+  return bootProgressPct;
+}
 
 export function getSplashWindow(): BrowserWindow | null {
   return splashWindow && !splashWindow.isDestroyed() ? splashWindow : null;
@@ -61,6 +82,13 @@ export function createBootSplash(): BrowserWindow {
   attachWindowEvents(win);
   win.on("closed", () => {
     if (splashWindow === win) splashWindow = null;
+  });
+  // Replay the retained progress once the page (and its preload bridge
+  // listener) is up, so milestones reported before it loaded aren't lost.
+  win.webContents.once("did-finish-load", () => {
+    if (bootProgressPct > 0 && !win.isDestroyed()) {
+      emitTo(win, "boot-progress", { pct: bootProgressPct });
+    }
   });
   void loadSplashPage(win).catch((error) => {
     console.error("[splash] boot splash page load failed:", error);

@@ -13,6 +13,7 @@ import { installAssetProtocol, registerAssetScheme } from "./assetProtocol";
 import { getYouTubeEmbedOrigin, startYouTubeEmbedHost } from "./youtubeEmbedHost";
 import { registerCommand, registerIpcHandlers } from "./ipc";
 import { createSurfaces, getSurfaces } from "./surfaces";
+import { reportBootProgress } from "./surfaces/splash";
 import { registerDevProbes } from "./devProbes";
 import { cleanChromeUserAgent } from "./surfaces/authWindow";
 import { installRendererGuard } from "./rendererGuard";
@@ -102,6 +103,7 @@ if (!singleInstance) {
         }
       }, BOOT_WATCHDOG_MS);
       bootWatchdogTimer.unref?.();
+      reportBootProgress(5);
       installAssetProtocol();
       // The packaged renderer runs from file://, where YouTube rejects embeds
       // (error 153). A loopback wrapper gives its player a real http origin;
@@ -113,17 +115,25 @@ if (!singleInstance) {
       });
       await startYouTubeEmbedHost();
       registerIpcHandlers();
+      reportBootProgress(20);
       // Suspend/lock purge: hidden windows should not carry decoded caches
       // across a sleep.
       installSystemMemoryHooks();
 
       // Internal helper used by the preload shim in every build.
       registerCommand("__app_version", () => app.getVersion(), { override: true });
+      // Renderer boot milestones (WindowReveal reports hydration at 90%).
+      registerCommand("__boot_progress", (args) => {
+        reportBootProgress(Number(args.pct));
+        return null;
+      });
       // Debug/smoke probes live in their own gated registrar (devProbes.ts).
       registerDevProbes();
 
       await createSurfaces();
+      reportBootProgress(30);
       registerCommandHandlers();
+      reportBootProgress(45);
       // Telemetry probes (RTSS/MAHM PowerShell helpers) are started on demand:
       // by a session, the visible HUD or a diagnostics read. Warming them at
       // boot kept ~200 MB of helper processes alive for the whole idle day.
