@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Link } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
 import {
   useGameById,
   useGameActions,
@@ -40,6 +39,7 @@ import {
 } from "../utils/preloads";
 import { useSizeUnit } from "../hooks/useSizeUnit";
 import { useSteamAppId } from "../hooks/useSteamAppId";
+import { fetchSteamDlc } from "../components/game/useSteamDlc";
 import { deferAfterDelayToIdle } from "../utils/idle";
 import { type Game, gameDisplayName } from "../types/game";
 import CrackWatchCard from "../components/CrackWatchCard";
@@ -59,7 +59,6 @@ import InfoKpiCard, { GameInfoEssentialsStrip } from "../components/game/InfoKpi
 import { useGameCompatSummary } from "../components/game/useGameCompatSummary";
 import GameLaunchActions from "../components/game/GameLaunchActions";
 import StoreGameLoadingSkeleton from "../components/store/StoreGameLoadingSkeleton";
-import type { SteamGameDlcsResult } from "../types/steam";
 import { steamCodeForUi } from "../i18n/languages";
 import RatingsKpiCard from "../components/game/RatingsKpiCard";
 import SpecsCard from "../components/game/SpecsCard";
@@ -303,9 +302,11 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     language,
   );
 
-  // DLC owned/total for the tab badge + QuickStats tile. GamePage does not
-  // otherwise hold DLC state (the card/tab fetch their own), so this is a
-  // lightweight second fetch of the same server-cached command.
+  // DLC owned/total for the tab badge + QuickStats tile. Goes through
+  // useSteamDlc's shared fetch (module cache + in-flight dedupe keyed by
+  // appid:lang) instead of a page-local invoke, so this summary, the DLC
+  // tab and any other consumer share one `steam_get_game_dlcs` request
+  // per appid+lang rather than firing one each on mount.
   const [dlcSummary, setDlcSummary] = useState<{ owned: number; total: number } | null>(null);
   const dlcAppId = heroSteamAppId ?? game.steamAppId ?? null;
   useEffect(() => {
@@ -314,10 +315,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       return;
     }
     let cancelled = false;
-    invoke<SteamGameDlcsResult>("steam_get_game_dlcs", {
-      appId: dlcAppId,
-      lang: steamCodeForUi(language),
-    })
+    fetchSteamDlc(dlcAppId, steamCodeForUi(language))
       .then((res) => {
         if (cancelled) return;
         setDlcSummary(

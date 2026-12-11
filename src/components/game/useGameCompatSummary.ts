@@ -71,6 +71,47 @@ function readController(
   return "none";
 }
 
+interface CompatFetchResult {
+  protonStatus: ProtonDBStatus | null;
+  featurePayload: SteamStoreFeaturesPayload | null;
+}
+
+/**
+ * Module-level in-flight dedupe (mirrors `useSteamGameStats` /
+ * `useSteamDlc`): concurrent consumers for the same appid+lang — and a
+ * StrictMode remount whose first effect was cancelled mid-flight — share
+ * one IPC pair instead of firing one per mount. The entry drops as soon
+ * as it settles, so sequential visits still re-check (the commands are
+ * server-cached); no result is retained here.
+ */
+const inFlightCompat = new Map<string, Promise<CompatFetchResult>>();
+
+function requestCompatSummary(
+  steamAppId: number,
+  steamLang: string,
+): Promise<CompatFetchResult> {
+  const key = `${steamAppId}:${steamLang}`;
+  const existing = inFlightCompat.get(key);
+  if (existing) return existing;
+
+  const promise = Promise.all([
+    invoke<ProtonDBStatus>("fetch_protondb_status", {
+      appId: steamAppId,
+    }).catch(() => null),
+    invoke<SteamStoreFeaturesPayload | null>("get_steam_page_features", {
+      steamAppId,
+      lang: steamLang,
+    }).catch(() => null),
+  ]).then(([protonStatus, featurePayload]) => ({ protonStatus, featurePayload }));
+
+  inFlightCompat.set(key, promise);
+  const cleanup = () => {
+    if (inFlightCompat.get(key) === promise) inFlightCompat.delete(key);
+  };
+  void promise.then(cleanup, cleanup);
+  return promise;
+}
+
 export function useGameCompatSummary(
   steamAppId: number | null | undefined,
   enabled = true,
@@ -86,25 +127,19 @@ export function useGameCompatSummary(
     let cancelled = false;
     setSummary((prev) => ({ ...prev, loading: true, error: false }));
 
-    const proton = invoke<ProtonDBStatus>("fetch_protondb_status", {
-      appId: steamAppId,
-    }).catch(() => null);
-    const features = invoke<SteamStoreFeaturesPayload | null>(
-      "get_steam_page_features",
-      { steamAppId, lang: steamCodeForUi(language ?? "") },
-    ).catch(() => null);
-
-    void Promise.all([proton, features]).then(([protonStatus, featurePayload]) => {
-      if (cancelled) return;
-      setSummary({
-        tier: effectiveTier(protonStatus),
-        antiCheat: readAntiCheat(featurePayload),
-        controller: readController(featurePayload),
-        loading: false,
-        // Only call it an error when BOTH sources came back empty-handed.
-        error: protonStatus === null && featurePayload === null,
-      });
-    });
+    void requestCompatSummary(steamAppId, steamCodeForUi(language ?? "")).then(
+      ({ protonStatus, featurePayload }) => {
+        if (cancelled) return;
+        setSummary({
+          tier: effectiveTier(protonStatus),
+          antiCheat: readAntiCheat(featurePayload),
+          controller: readController(featurePayload),
+          loading: false,
+          // Only call it an error when BOTH sources came back empty-handed.
+          error: protonStatus === null && featurePayload === null,
+        });
+      },
+    );
 
     return () => {
       cancelled = true;

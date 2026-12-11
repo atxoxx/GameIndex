@@ -814,46 +814,81 @@ export function GameInfoEssentialsStrip({
 }) {
   const { t, language } = useLanguage();
   const update = useGameUpdateCheck(game);
-  const { displayVersion, latestVersion, updateAvailable, source, checkedAt } =
-    resolveGameVersionDisplay(game, update.installedVersion, update.latestVersion, update.status, {
-      source: update.source,
-      kind: update.kind,
-      confidence: update.confidence,
-      checkedAt: update.checkedAt,
-    });
-  const versionDetail = formatVersionDetectionDetail({ source, checkedAt, language, t });
-  const statusDetails = PLAY_STATUS_DETAILS[game.playStatus ?? "backlog"];
-  const exePath = game.path?.trim() ?? "";
-  const lastPlayedLabel = game.lastPlayed
-    ? formatDate(new Date(game.lastPlayed), language, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })
-    : null;
+  const {
+    status: updateStatus,
+    installedVersion: hookInstalledVersion,
+    latestVersion: hookLatestVersion,
+    source: hookSource,
+    kind: hookKind,
+    confidence: hookConfidence,
+    checkedAt: hookCheckedAt,
+  } = update;
 
-  const items: { label: string; value: ReactNode }[] = [
-    { label: t("hero.status"), value: t(statusDetails.labelKey) },
-    {
-      label: t("info.size"),
-      value:
-        game.sizeBytes != null ? formatSize(game.sizeBytes, sizeUnit) : "Not measured",
-    },
-  ];
-  if (displayVersion) {
-    const base =
-      updateAvailable && latestVersion ? `${displayVersion} → ${latestVersion}` : displayVersion;
-    items.push({
-      label: t("info.version"),
-      value: versionDetail ? `${base} (${versionDetail})` : base,
-    });
-  }
-  if (exePath) {
-    items.push({ label: t("info.executable"), value: shortExePath(exePath) });
-  }
-  if (lastPlayedLabel) {
-    items.push({ label: t("game.quickStats.lastPlayed"), value: lastPlayedLabel });
-  }
+  // Memoized on the strip's true inputs: resolveGameVersionDisplay reads
+  // only game.version (plus the hook fields), the rows read playStatus /
+  // sizeBytes / path / lastPlayed, and the labels go through t/language.
+  // Without this, every GameDetail re-render rebuilt the row labels and
+  // re-ran the Intl date/time formatting.
+  const items = useMemo<{ label: string; value: ReactNode }[]>(() => {
+    const { displayVersion, latestVersion, updateAvailable, source, checkedAt } =
+      resolveGameVersionDisplay(game, hookInstalledVersion, hookLatestVersion, updateStatus, {
+        source: hookSource,
+        kind: hookKind,
+        confidence: hookConfidence,
+        checkedAt: hookCheckedAt,
+      });
+    const versionDetail = formatVersionDetectionDetail({ source, checkedAt, language, t });
+    const statusDetails = PLAY_STATUS_DETAILS[game.playStatus ?? "backlog"];
+    const exePath = game.path?.trim() ?? "";
+    const lastPlayedLabel = game.lastPlayed
+      ? formatDate(new Date(game.lastPlayed), language, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        })
+      : null;
+
+    const next: { label: string; value: ReactNode }[] = [
+      { label: t("hero.status"), value: t(statusDetails.labelKey) },
+      {
+        label: t("info.size"),
+        value:
+          game.sizeBytes != null ? formatSize(game.sizeBytes, sizeUnit) : "Not measured",
+      },
+    ];
+    if (displayVersion) {
+      const base =
+        updateAvailable && latestVersion ? `${displayVersion} → ${latestVersion}` : displayVersion;
+      next.push({
+        label: t("info.version"),
+        value: versionDetail ? `${base} (${versionDetail})` : base,
+      });
+    }
+    if (exePath) {
+      next.push({ label: t("info.executable"), value: shortExePath(exePath) });
+    }
+    if (lastPlayedLabel) {
+      next.push({ label: t("game.quickStats.lastPlayed"), value: lastPlayedLabel });
+    }
+    return next;
+  }, [
+    game,
+    t,
+    language,
+    sizeUnit,
+    game.playStatus,
+    game.sizeBytes,
+    game.path,
+    game.lastPlayed,
+    game.version,
+    updateStatus,
+    hookInstalledVersion,
+    hookLatestVersion,
+    hookSource,
+    hookKind,
+    hookConfidence,
+    hookCheckedAt,
+  ]);
 
   return (
     <div className="game-info-essentials" role="group" aria-label={t("info.title")}>

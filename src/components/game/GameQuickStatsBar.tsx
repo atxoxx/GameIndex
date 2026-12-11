@@ -147,8 +147,27 @@ export default function GameQuickStatsBar({
   const completionistSeconds = ttb?.completely || 0;
   const completionistHours = completionistSeconds > 0 ? Math.round(completionistSeconds / 3600) : null;
 
-  const currentMinutes = parsePlayTime(game.playTime || "0h");
-  const currentHours = Math.round((currentMinutes / 60) * 10) / 10;
+  // Cost/playtime derivations, memoized on the game record (the helpers
+  // read purchaseCost/purchaseCurrency/playTime). The page's narrow
+  // per-game subscription keeps the record identity stable across
+  // unrelated re-renders; unmemoized, resolvePurchaseCost's fresh object
+  // identity per render defeated the items memo below on every one.
+  const { resolvedCost, valuePerHour, currentHours } = useMemo(() => {
+    const resolved = resolvePurchaseCost(game);
+    return {
+      resolvedCost: resolved,
+      valuePerHour:
+        resolved != null
+          ? costPerHour({
+              purchaseCost: resolved.cost,
+              purchaseCurrency: resolved.currency,
+              playTime: game.playTime,
+            })
+          : null,
+      currentHours: Math.round((parsePlayTime(game.playTime || "0h") / 60) * 10) / 10,
+    };
+  }, [game]);
+
   const storyProgressPercent =
     storyHours && storyHours > 0 ? Math.min(100, Math.round((currentHours / storyHours) * 100)) : null;
 
@@ -160,16 +179,8 @@ export default function GameQuickStatsBar({
   // A store price is not what this copy cost them, and guessing it (then
   // persisting the guess) would make a later real price impossible to
   // distinguish. Playtime still has to clear the noise threshold or the
-  // helper returns null.
-  const resolvedCost = resolvePurchaseCost(game);
-  const valuePerHour =
-    resolvedCost != null
-      ? costPerHour({
-          purchaseCost: resolvedCost.cost,
-          purchaseCurrency: resolvedCost.currency,
-          playTime: game.playTime,
-        })
-      : null;
+  // helper returns null. (resolvedCost/valuePerHour are derived in the
+  // memoized block above.)
 
   // 4. Last played
   const lastPlayedRelative = useMemo(() => {

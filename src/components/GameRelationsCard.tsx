@@ -238,14 +238,24 @@ function tokenizeList(str?: string): string[] {
     .filter(Boolean);
 }
 
-/** True when two tokenized lists share at least one element. */
-function hasAnyOverlap(a?: string, b?: string): boolean {
-  if (!a || !b) return false;
-  const tokensA = tokenizeList(a);
-  const tokensB = tokenizeList(b);
-  if (tokensA.length === 0 || tokensB.length === 0) return false;
-  const setA = new Set(tokensA);
-  return tokensB.some((t) => setA.has(t));
+/**
+ * Token set for one current-game field. Built once per group scan instead
+ * of re-tokenizing (split + trim + lowercase) the current game's
+ * franchise/developer/publisher for every library row.
+ */
+function tokenSet(value?: string): Set<string> {
+  return new Set(tokenizeList(value));
+}
+
+/**
+ * True when a library game's tokenized field shares at least one element
+ * with a pre-built current-game token set. Intersection existence is
+ * symmetric, so this matches the old two-list overlap check exactly
+ * (including the empty/unset → false cases).
+ */
+function hasOverlapWithTokens(value: string | undefined, tokens: Set<string>): boolean {
+  if (!value || tokens.size === 0) return false;
+  return tokenizeList(value).some((t) => tokens.has(t));
 }
 
 /** True when two strings are essentially the same, ignoring trivial
@@ -397,6 +407,12 @@ function buildLibraryGroups(
   seen.add(normalizeName(name));
   const { similarGames, collectionGames: collectionMembers } = external;
 
+  // Pre-tokenized current-game fields for the overlap groups below (built
+  // once, not per library row). See tokenSet/hasOverlapWithTokens.
+  const franchiseTokens = tokenSet(current.franchise);
+  const developerTokens = tokenSet(current.developer);
+  const publisherTokens = tokenSet(current.publisher);
+
   const groups: RelationGroup[] = [];
 
   // 1. Same Series (collection ID or collection name)
@@ -446,7 +462,7 @@ function buildLibraryGroups(
     if (current.franchise && current.franchise.trim().length > 0) {
       for (const g of library) {
         if (g.id === current.id) continue;
-        if (hasAnyOverlap(g.franchise, current.franchise)) {
+        if (hasOverlapWithTokens(g.franchise, franchiseTokens)) {
           const key = normalizeName(g.name);
           if (!seen.has(key)) {
             seen.add(key);
@@ -478,7 +494,7 @@ function buildLibraryGroups(
     if (current.developer && current.developer.trim().length > 0) {
       for (const g of library) {
         if (g.id === current.id) continue;
-        if (hasAnyOverlap(g.developer, current.developer)) {
+        if (hasOverlapWithTokens(g.developer, developerTokens)) {
           const key = normalizeName(g.name);
           if (!seen.has(key)) {
             seen.add(key);
@@ -510,7 +526,7 @@ function buildLibraryGroups(
     if (current.publisher && current.publisher.trim().length > 0) {
       for (const g of library) {
         if (g.id === current.id) continue;
-        if (hasAnyOverlap(g.publisher, current.publisher)) {
+        if (hasOverlapWithTokens(g.publisher, publisherTokens)) {
           const key = normalizeName(g.name);
           if (!seen.has(key)) {
             seen.add(key);
@@ -654,6 +670,12 @@ function buildStoreGroups(
   seen.add(normalizeName(title));
   const { similarGames, collectionGames: collectionMembers } = external;
 
+  // Pre-tokenized current-title fields for the overlap groups below (built
+  // once, not per library row). See tokenSet/hasOverlapWithTokens.
+  const franchiseTokens = tokenSet(current.franchise);
+  const developerTokens = tokenSet(current.developer);
+  const publisherTokens = tokenSet(current.publisher);
+
   const groups: RelationGroup[] = [];
 
   // 1. In Your Library (cross-ref the local library for matches by name)
@@ -749,7 +771,7 @@ function buildStoreGroups(
     const matches: RelatedGame[] = [];
     if (current.developer && current.developer.trim().length > 0) {
       for (const g of library) {
-        if (hasAnyOverlap(g.developer, current.developer)) {
+        if (hasOverlapWithTokens(g.developer, developerTokens)) {
           const key = normalizeName(g.name);
           if (!seen.has(key)) {
             seen.add(key);
@@ -780,7 +802,7 @@ function buildStoreGroups(
     const matches: RelatedGame[] = [];
     if (current.publisher && current.publisher.trim().length > 0) {
       for (const g of library) {
-        if (hasAnyOverlap(g.publisher, current.publisher)) {
+        if (hasOverlapWithTokens(g.publisher, publisherTokens)) {
           const key = normalizeName(g.name);
           if (!seen.has(key)) {
             seen.add(key);
@@ -851,7 +873,7 @@ function buildStoreGroups(
     const matches: RelatedGame[] = [];
     if (current.franchise && current.franchise.trim().length > 0) {
       for (const g of library) {
-        if (hasAnyOverlap(g.franchise, current.franchise)) {
+        if (hasOverlapWithTokens(g.franchise, franchiseTokens)) {
           const key = normalizeName(g.name);
           if (!seen.has(key)) {
             seen.add(key);

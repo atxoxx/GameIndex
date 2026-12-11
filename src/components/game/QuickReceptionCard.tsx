@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { SteamGameReviews } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import { IconStar, IconSteam } from "./icons";
@@ -18,8 +19,12 @@ interface QuickReceptionCardProps {
  * The overview's reception highlight: one compact card for the headline
  * score and the Steam positive share, with a sentiment bar. It replaces
  * the old tile that spread the same three values over a mostly empty box.
+ * Memoized: props are scalars plus the shared-cached Steam reviews object,
+ * so the card can skip re-renders when the quick-stats bar updates for
+ * unrelated reasons (its own language-context subscription still re-renders
+ * it on language change).
  */
-export function QuickReceptionCard({
+export const QuickReceptionCard = memo(function QuickReceptionCard({
   rating,
   ratingLabel,
   ratingMeta,
@@ -91,6 +96,6 @@ export function QuickReceptionCard({
       {meta && <span className="game-reception__meta">{meta}</span>}
     </article>
   );
-}
+});
 
 export default QuickReceptionCard;

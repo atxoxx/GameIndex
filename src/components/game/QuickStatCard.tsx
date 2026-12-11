@@ -1,11 +1,15 @@
+import { memo } from "react";
 import type { StatBandItem } from "../ui/StatBand";
 
 /**
  * One metric in the overview's quick-stats row. The data still comes from
  * the shared `StatBandItem` shape; only the presentation is a card now, so
  * the row can breathe and centre itself instead of stretching edge to edge.
+ * Memoized: the parent's items array is itself memoized, so a card whose
+ * item identity is unchanged can skip re-rendering on unrelated bar updates
+ * (e.g. the DLC summary or Steam reviews arriving).
  */
-export function QuickStatCard({ item }: { item: StatBandItem }) {
+export const QuickStatCard = memo(function QuickStatCard({ item }: { item: StatBandItem }) {
   const tone = item.tone ?? "accent";
   const progress =
     item.progress != null ? Math.max(0, Math.min(100, item.progress)) : null;
@@ -66,6 +70,6 @@ export function QuickStatCard({ item }: { item: StatBandItem }) {
       {content}
     </div>
   );
-}
+});
 
 export default QuickStatCard;
