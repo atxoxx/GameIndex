@@ -241,7 +241,9 @@ async function scanGameCommand(args: CommandArgs): Promise<ReturnType<typeof pay
     progress(gameId, "complete", outcome.filesExamined, payload.mods.length, true);
     return payload;
   } finally {
-    cancels.delete(gameId);
+    // A second scan for the same game may have replaced this entry while
+    // this scan ran; only drop the registration this scan installed.
+    if (cancels.get(gameId) === cancel) cancels.delete(gameId);
   }
 }
 
@@ -256,7 +258,11 @@ async function runNexusUpdatePass(gameId: string): Promise<void> {
   let lookups = 0;
   const MAX_LOOKUPS = 40;
 
-  for (const mod of mods) {
+  for (const stored of mods) {
+    // Work on a copy: the store hands out its live cached rows, and a lookup
+    // below can throw after fields were set. Mutating `stored` directly would
+    // leak those un-upserted changes into later reads (and a later flush).
+    const mod = { ...stored };
     if (mod.engine === "workshop" || lookups >= MAX_LOOKUPS) continue;
     const domain = mod.nexusDomain ?? defaultDomain ?? null;
     if (!domain) continue;

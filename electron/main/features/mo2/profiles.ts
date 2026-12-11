@@ -49,7 +49,10 @@ interface FolderStats {
 }
 
 const folderStatsCache = new Map<string, FolderStats>();
-const folderStatsInflight = new Map<string, Promise<{ bytes: number; files: number }>>();
+const folderStatsInflight = new Map<
+  string,
+  { mtimeMs: number; task: Promise<{ bytes: number; files: number }> }
+>();
 const FOLDER_STATS_CACHE_LIMIT = 1024;
 
 async function walkStats(dir: string, depth: number): Promise<{ bytes: number; files: number }> {
@@ -96,9 +99,18 @@ async function folderStats(dir: string): Promise<{ bytes: number; files: number 
   if (cached && cached.mtimeMs === mtimeMs) return { bytes: cached.bytes, files: cached.files };
   // Share one walk when the same folder is measured concurrently (duplicate
   // modlist entries or overlapping profile requests); callers get copies so
-  // nobody can mutate the cached entry.
+  // nobody can mutate the cached entry. Only join a walk that captured the
+  // same mtime this caller just stat'ed: if the folder changed after the
+  // in-flight walk started, its snapshot predates this caller's stat, so
+  // wait for it to settle and re-check (stat + cache) instead of taking it.
   const pending = folderStatsInflight.get(dir);
-  if (pending) return pending.then((walked) => ({ ...walked }));
+  if (pending && pending.mtimeMs === mtimeMs) {
+    return pending.task.then((walked) => ({ ...walked }));
+  }
+  if (pending) {
+    await pending.task.catch(() => undefined);
+    return folderStats(dir);
+  }
   const task = (async () => {
     const walked = await walkStats(dir, 0);
     folderStatsCache.set(dir, { mtimeMs, ...walked });
@@ -109,11 +121,11 @@ async function folderStats(dir: string): Promise<{ bytes: number; files: number 
     }
     return walked;
   })();
-  folderStatsInflight.set(dir, task);
+  folderStatsInflight.set(dir, { mtimeMs, task });
   try {
     return { ...(await task) };
   } finally {
-    if (folderStatsInflight.get(dir) === task) folderStatsInflight.delete(dir);
+    if (folderStatsInflight.get(dir)?.task === task) folderStatsInflight.delete(dir);
   }
 }
 
