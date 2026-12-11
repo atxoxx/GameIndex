@@ -1896,15 +1896,23 @@ html[data-game-accent] .sidebar {
   scrollbar-color: var(--color-border) transparent;
 }
 
+/* Same slim thumb as the sidebar game list above, so the two
+   sidebar scrollers read as one family. */
 .sidebar-filter-popover-body::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
+}
+.sidebar-filter-popover-body::-webkit-scrollbar-track {
+  background: transparent;
 }
 .sidebar-filter-popover-body::-webkit-scrollbar-thumb {
-  background: var(--color-border);
+  background: color-mix(in srgb, var(--color-border) 90%, transparent);
+  border: 1px solid transparent;
+  background-clip: padding-box;
   border-radius: var(--radius-full);
 }
 .sidebar-filter-popover-body::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-text-muted) 55%, transparent);
+  background-clip: padding-box;
 }
 
 .sidebar-filter-popover-section {
@@ -2105,6 +2113,13 @@ html[data-game-accent] .sidebar {
   background: var(--color-bg-tertiary);
   outline: none;
   cursor: pointer;
+}
+
+/* The track resets its outline above, so keyboard focus needs an
+   explicit ring here or the slider is invisible to tabbing. */
+.sidebar-filter-popover-slider:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-accent);
 }
 
 .sidebar-filter-popover-slider::-webkit-slider-thumb {

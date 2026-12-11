@@ -3,10 +3,16 @@
    ============================== */
 .app-layout {
   display: grid;
-  grid-template-rows: var(--topnav-height) 1fr;
+  /* The middle `auto` row is the health-banner slot (see
+     service-health.css, which restates this same grid): it measures
+     zero while the banner is absent, so the healthy shell is the
+     familiar two bands and an unhealthy one grows instead of
+     pushing the main column off-screen. */
+  grid-template-rows: var(--topnav-height) auto minmax(0, 1fr);
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   grid-template-areas:
     "topnav topnav"
+    "health health"
     "sidebar main";
   height: var(--app-h);
   width: 100vw;
@@ -65,6 +71,7 @@ html[data-sidebar-position="right"] .app-layout {
   grid-template-columns: minmax(0, 1fr) var(--sidebar-width);
   grid-template-areas:
     "topnav topnav"
+    "health health"
     "main sidebar";
 }
 
@@ -101,6 +108,7 @@ html[data-sidebar-position="right"] .app-layout.sidebar-collapsed .app-sidebar {
   grid-area: sidebar;
   overflow: hidden;
   min-width: 0;
+  min-height: 0;
   position: relative;
   z-index: 1;
 }
@@ -108,6 +116,7 @@ html[data-sidebar-position="right"] .app-layout.sidebar-collapsed .app-sidebar {
 .app-main {
   grid-area: main;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
@@ -128,6 +137,15 @@ html[data-sidebar-position="right"] .app-layout.sidebar-collapsed .app-sidebar {
   box-shadow: none;
   position: relative;
   isolation: isolate;
+}
+
+/* Right-docked: the divider belongs on the main column's right edge
+   (the sidebar's own left border sits beside it, mirroring the
+   left-docked pair). Without this the border above stayed on the
+   window's far-left edge as a stray line. */
+html[data-sidebar-position="right"] .app-main {
+  border-left: 0;
+  border-right: 1px solid var(--color-border);
 }
 
 

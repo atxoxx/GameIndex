@@ -89,7 +89,6 @@ const PINNED_SECTION_ICON = (
     viewBox="0 0 24 24"
     fill="currentColor"
     aria-hidden="true"
-    style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
   >
     <path d="M12 2 9 9 2 9.5l5.5 4.5L5 22l7-4 7 4-2.5-8 5.5-4.5L15 9z" />
   </svg>
@@ -104,7 +103,6 @@ const RECENT_SECTION_ICON = (
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
-    style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
   >
     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
     <path d="M3 3v5h5" />
@@ -120,7 +118,6 @@ const GAMES_SECTION_ICON = (
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
-    style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
   >
     <rect x="2" y="6" width="20" height="12" rx="2" />
     <path d="M6 12h4m-2-2v4m7-2h.01m3 0h.01" />

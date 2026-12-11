@@ -149,8 +149,9 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 }
 
 .sbn .sidebar-search-clear {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
 .sbn .sidebar-filter-btn {
@@ -185,6 +186,18 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   transform: none;
 }
 
+/* The base/hover `box-shadow: none` above would otherwise swallow the
+   global button focus ring, so restate it at .sbn specificity. */
+.sbn .sidebar-filter-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent);
+}
+
+.sbn .sidebar-filter-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .sbn .sidebar-filter-btn.active {
   color: var(--color-accent);
   background: var(--sbn-well);
@@ -212,6 +225,12 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 /* ── Overflow menu (portaled, so unscoped from .sbn) ───────────────────── */
 
 .sbn-menu {
+  /* Portaled to <body>, outside `.sidebar.sbn` where the wells are
+     defined — restate them here or every well below resolves to
+     nothing (transparent) in the open menu. */
+  --sbn-well: color-mix(in srgb, var(--color-text-primary) 4.5%, transparent);
+  --sbn-well-strong: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  --sbn-hairline: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
   padding: var(--space-xs);
   border: 1px solid var(--sbn-hairline, var(--color-border-light));
   border-radius: var(--radius-lg);
@@ -263,6 +282,8 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: start;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
@@ -270,6 +291,10 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 
 .sbn-menu__item:hover {
   background: var(--sbn-well);
+}
+
+.sbn-menu__item:active {
+  background: var(--sbn-well-strong);
 }
 
 .sbn-menu__item:focus-visible {
@@ -368,8 +393,8 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 }
 
 .sbn .sidebar-active-filter__remove svg {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 /* ── Shelves ───────────────────────────────────────────────────────────── */
@@ -479,7 +504,8 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   cursor: grab;
 }
 
-.sbn .shelf-row:hover .shelf-row__grip {
+.sbn .shelf-row:hover .shelf-row__grip,
+.sbn .shelf-row:focus-within .shelf-row__grip {
   opacity: 0.7;
 }
 
@@ -856,6 +882,18 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   display: flex;
   flex-direction: column;
   gap: var(--space-4xs);
+  transition: padding-inline-end var(--duration-fast) var(--ease-standard);
+}
+
+/* The hover/focus/pinned action cluster floats over the row's right
+   edge; reserve room for it (right offset + two 22px buttons + their
+   gap) so long titles re-ellipsis *before* the buttons instead of
+   being covered by them. Rail mode opts back out below — its title
+   is centred and its actions are not a floating cluster. */
+.sbn .sidebar-game-item:hover .sidebar-game-info,
+.sbn .sidebar-game-item:focus-within .sidebar-game-info,
+.sbn .sidebar-game-item.is-pinned .sidebar-game-info {
+  padding-inline-end: calc(22px + 22px + var(--space-4xs) + var(--space-2xs));
 }
 
 .sbn .sidebar-game-name {
@@ -950,9 +988,11 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   white-space: nowrap;
 }
 
+/* Separator spacing comes solely from the meta row's gap, so the
+   "·" sits the same distance from its neighbours as the leading
+   status dot does from the first fact. */
 .sbn .sbn-meta + .sbn-meta::before {
   content: "·";
-  margin-inline-end: var(--space-2xs);
   color: var(--color-text-muted);
   opacity: 0.75;
 }
@@ -1074,6 +1114,14 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 .sbn .sidebar-game-play:hover {
   background: var(--color-accent-hover);
   box-shadow: none;
+}
+
+/* Both row buttons reset `box-shadow: none` in their base rules, which
+   outranks the global button focus ring — restate it here. */
+.sbn .sidebar-game-pin-btn:focus-visible,
+.sbn .sidebar-game-play:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent);
 }
 
 .sbn .sidebar-game-play svg {
@@ -1335,6 +1383,8 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: start;
   cursor: default;
 }
@@ -1432,6 +1482,11 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   background: color-mix(in srgb, var(--color-danger) 10%, transparent);
 }
 
+.sbn .sidebar-bulk-action-bar__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* ── Inline view options (inside the "…" panel) ───────────────────────── */
 
 .sbn-menu {
@@ -1440,6 +1495,28 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--sbn-hairline, var(--color-border)) transparent;
+}
+
+/* Match the sidebar list's slim scrollbar (sidebar.css) instead of
+   the wider global thumb. */
+.sbn-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sbn-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sbn-menu::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-border) 90%, transparent);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  border-radius: var(--radius-full);
+}
+
+.sbn-menu::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-text-muted) 55%, transparent);
+  background-clip: padding-box;
 }
 
 .sbn-menu__item.is-open {
@@ -1520,6 +1597,12 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   background: var(--sbn-well-strong);
 }
 
+.sbn-view-pill:disabled,
+.sbn-view-dir:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .sbn-view-pill.is-active {
   background: var(--color-accent);
   color: var(--color-accent-contrast);
@@ -1570,6 +1653,7 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 .sbn-view-select:focus-visible {
   outline: none;
   border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  box-shadow: var(--ring-accent-soft);
 }
 
 .sbn-view-dir {
@@ -1651,6 +1735,12 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 
 .app-sidebar.sidebar-icon-rail .sbn .sidebar-game-meta {
   display: none;
+}
+
+/* Rail titles are centred cards, not a floating-cluster row — undo
+   the end-padding the full-width hover cluster reserves. */
+.app-sidebar.sidebar-icon-rail .sbn .sidebar-game-info {
+  padding-inline-end: 0;
 }
 
 /* Rail rows clamp the title to two lines. The inline ellipsis box added for
