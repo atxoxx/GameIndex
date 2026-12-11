@@ -120,7 +120,7 @@
   font-size: clamp(1.5rem, 0.9vw + 1.2rem, 1.75rem);
   font-weight: var(--font-weight-bold);
   letter-spacing: var(--tracking-display);
-  line-height: 1.15;
+  line-height: var(--line-height-tight);
   color: var(--color-text-primary);
 }
 
@@ -132,7 +132,7 @@
   height: var(--space-3xl);
   flex-shrink: 0;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  background: color-mix(in srgb, var(--color-accent) var(--accent-soft-strength, 12%), transparent);
   color: var(--color-accent);
 }
 
@@ -181,28 +181,6 @@
 }
 
 /* ── Entrance motion ───────────────────────────────────────────────────────
-   Subtle fade + lift. Staggered via the inline `--d` delay custom property.
-   Animates strictly on compositor (opacity + transform) with zero layout
-   thrashing or rasterizer stall. */
-.fade-up {
-  opacity: 0;
-  animation: fadeUp var(--duration-reveal, 200ms) var(--ease-out) both;
-  animation-delay: var(--d, 0ms);
-  /* Cap inline stagger delays (hero copy, spotlight, actions). A 300ms+
-     delay left the element invisible for half a second after the page had
-     already swapped in; the cascade still reads, it just finishes sooner.
-     The first declaration is the fallback for engines without time-valued
-     `min()`. */
-  animation-delay: min(var(--d, 0ms), 120ms);
-}
-
-@keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
+   `.fade-up` (subtle fade + lift, staggered via the inline `--d` delay) is
+   declared once in `animations.css` together with its `@keyframes fadeUp`,
+   so routed pages and components share a single definition. */

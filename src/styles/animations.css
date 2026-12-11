@@ -83,6 +83,20 @@
   70% { transform: scale(1.1); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
+
+/* Fade + lift entrance used by `.fade-up` below (moved here from page.css,
+   the single home for entrance keyframes). */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .fade-up {
   opacity: 0;
   animation: fadeUp var(--duration-reveal, 200ms) var(--ease-out) both;
@@ -93,8 +107,8 @@
 
 /* ── Utility Classes ────────────────────────────────────────────────── */
 
-.animate-fade-in     { animation: fadeIn   var(--duration-normal) var(--ease-enter) both; }
-.animate-scale-up    { animation: scaleUp  var(--duration-normal) var(--ease-bounce) both; }
+.animate-fade-in     { animation: fadeIn   var(--duration-normal, 180ms) var(--ease-enter, ease-out) both; }
+.animate-scale-up    { animation: scaleUp  var(--duration-normal, 180ms) var(--ease-bounce, ease-out) both; }
 
 /* ── Staggered Animation Delays (for lists / grids) ───────────────────
    A 24ms step (was `--duration-fast` = 120ms): the old scale put the 8th
@@ -150,5 +164,5 @@
 }
 /* Generic fade-in utility (used by download stats modal) */
 .fade-in {
-  animation: fadeIn var(--duration-normal) var(--ease-enter) both;
+  animation: fadeIn var(--duration-normal, 180ms) var(--ease-enter, ease-out) both;
 }
