@@ -514,7 +514,12 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
 
     // Apply a local detection: validate the fingerprint cache first, only
     // then (on mismatch/staleness/absence) schedule the source search.
-    const applyDetected = (detected: DetectedInstalledVersion): void => {
+    // `searchImmediately` is set when the detect itself was deferred to
+    // idle (below) — the interaction window has already passed by then.
+    const applyDetected = (
+      detected: DetectedInstalledVersion,
+      searchImmediately = false,
+    ): void => {
       if (cancelled) return;
       maybePersistDetectedVersion(
         gameId,
@@ -583,9 +588,11 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       // cold first open it blocked the main thread and the window went
       // unresponsive. Auto checks wait for the same interaction window as
       // detail/enrichment; an explicit "Check for updates" refresh
-      // (refreshKey bump) runs immediately. The local detect above is
-      // main-side cached/fast, so it runs right away on mount.
-      if (refreshKey > 0) {
+      // (refreshKey bump) runs immediately. The local detect itself is
+      // likewise deferred on auto mounts (see scheduling below) — running
+      // it on mount made every game-page open pay a full main-process
+      // store/exe scan before the page settled.
+      if (refreshKey > 0 || searchImmediately) {
         startSearchPhase(detected);
       } else {
         cancelScheduled = deferAfterDelayToIdle(() => startSearchPhase(detected), 6_000, 4_000);
@@ -594,10 +601,19 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
 
     if (explicitVersion) {
       applyDetected(manualDetection(explicitVersion));
-    } else {
+    } else if (refreshKey > 0) {
       detectInstalledVersionOnce(target).then((detected) => {
         if (!cancelled) applyDetected(detected);
       });
+    } else {
+      // Auto mounts: the optimistic cache above already paints instantly;
+      // run the (deduped) local detect in the same deferred idle window
+      // as the search phase, then search immediately after it lands.
+      cancelScheduled = deferAfterDelayToIdle(() => {
+        detectInstalledVersionOnce(target).then((detected) => {
+          if (!cancelled) applyDetected(detected, true);
+        });
+      }, 6_000, 4_000);
     }
 
     return () => {
