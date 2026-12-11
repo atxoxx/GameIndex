@@ -476,6 +476,7 @@ describe("DownloadModal browser-gated plugin rows", () => {
         "resolver-torrent",
         [0],
         false,
+        null,
       ),
     );
   });

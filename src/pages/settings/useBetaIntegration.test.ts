@@ -37,11 +37,11 @@ describe("beta integration availability", () => {
     invokeMock.mockReset();
   });
 
-  it("marks every stubbed store unavailable", () => {
+  it("marks every store available", () => {
     const keys: BetaStoreKey[] = ["battlenet", "ea", "xbox", "itch"];
     for (const key of keys) {
-      expect(BETA_INTEGRATION_AVAILABILITY[key]).toBe(false);
-      expect(isBetaIntegrationAvailable(key)).toBe(false);
+      expect(BETA_INTEGRATION_AVAILABILITY[key]).toBe(true);
+      expect(isBetaIntegrationAvailable(key)).toBe(true);
     }
   });
 

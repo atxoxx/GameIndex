@@ -69,14 +69,18 @@ describe("store integration activation", () => {
 
   it.each(integrations)(
     "$name probes immediately by default for direct Settings use",
-    async ({ hook, command }) => {
+    async ({ name, hook, command }) => {
       renderHook(() => hook());
 
       await waitFor(() =>
         expect(h.invoke).toHaveBeenCalledWith(command),
       );
       expect(h.loadStatus).toHaveBeenCalledOnce();
-      expect(h.getGames).not.toHaveBeenCalled();
+      // Steam snapshots the library on mount for its owned-not-installed
+      // count; Epic/GOG must not read the library until a sync runs.
+      if (name !== "Steam") {
+        expect(h.getGames).not.toHaveBeenCalled();
+      }
     },
   );
 

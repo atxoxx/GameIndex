@@ -50,8 +50,9 @@ describe("FileSelection", () => {
     fireEvent.click(screen.getByRole("button", { name: "downloadFiles.selectMainFiles" }));
     expect(onChange).toHaveBeenLastCalledWith(new Set([0]));
 
-    fireEvent.click(screen.getByRole("button", { name: "downloadFiles.selectAll" }));
-    expect(onChange).toHaveBeenLastCalledWith(new Set([0, 1]));
+    // With a filter active, the select button acts on the shown rows only.
+    fireEvent.click(screen.getByRole("button", { name: "downloadFiles.selectShown" }));
+    expect(onChange).toHaveBeenLastCalledWith(new Set([0]));
 
     fireEvent.click(screen.getByRole("button", { name: "common.clear" }));
     expect(onChange).toHaveBeenLastCalledWith(new Set());

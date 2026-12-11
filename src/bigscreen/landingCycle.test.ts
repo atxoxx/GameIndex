@@ -8,7 +8,7 @@ const allPages: readonly LandingPage[] = LANDING_PAGE_CYCLE;
 
 describe("LANDING_PAGE_CYCLE", () => {
   it("covers every valid landing page exactly once", () => {
-    expect(allPages).toHaveLength(11);
+    expect(allPages).toHaveLength(16);
     expect(new Set(allPages).size).toBe(allPages.length);
   });
 

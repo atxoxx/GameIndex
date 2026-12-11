@@ -113,17 +113,31 @@ describe("store integration library actions", () => {
     });
 
     const { result } = renderHook(() => useSteamIntegration());
-    expect(h.getGames).not.toHaveBeenCalled();
+    // Mount now snapshots the library for the owned-not-installed count;
+    // the sync itself must still read the LATEST rows (below).
 
     h.getGames.mockReturnValue([alpha]);
     await act(async () => {
       await result.current.handleSyncNow(steamSession, { silent: true });
     });
 
-    expect(h.getGames).toHaveBeenCalledOnce();
+    expect(h.getGames.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(h.patchGames).toHaveBeenCalledOnce();
     expect(h.patchGames).toHaveBeenCalledWith([
-      { id: "steam-7", patch: { installed: true } },
+      {
+        id: "steam-7",
+        patch: {
+          installed: true,
+          storeLinks: [
+            expect.objectContaining({
+              store: "steam",
+              storeId: "7",
+              playtimeMinutes: 0,
+              lastSeenAt: expect.any(Number),
+            }),
+          ],
+        },
+      },
     ]);
   });
 
@@ -249,6 +263,13 @@ describe("store integration library actions", () => {
       "epic-a",
       "epic-b",
     ]);
+    // First complete-sync miss only snapshots the row (tombstone grace):
+    // removal happens on the second consecutive complete miss.
+    expect(h.removeGames).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.handleEpicSync({ silent: true });
+    });
+    expect(h.removeGames).toHaveBeenCalledOnce();
     const predicate = h.removeGames.mock.calls[0][0] as (candidate: Game) => boolean;
     expect(library.filter(predicate).map((candidate) => candidate.id)).toEqual([
       "epic-old",
@@ -290,6 +311,13 @@ describe("store integration library actions", () => {
       "gog-a",
       "gog-b",
     ]);
+    // First complete-sync miss only snapshots the row (tombstone grace):
+    // removal happens on the second consecutive complete miss.
+    expect(h.removeGames).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.handleGogSync({ silent: true });
+    });
+    expect(h.removeGames).toHaveBeenCalledOnce();
     const predicate = h.removeGames.mock.calls[0][0] as (candidate: Game) => boolean;
     expect(library.filter(predicate).map((candidate) => candidate.id)).toEqual([
       "gog-old",

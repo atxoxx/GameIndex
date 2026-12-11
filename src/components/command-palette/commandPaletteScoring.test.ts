@@ -33,6 +33,7 @@ describe("command palette library search index", () => {
       "steam",
       "role playing",
       "fantasy",
+      "c games",
     ]);
   });
 
