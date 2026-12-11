@@ -17,6 +17,8 @@ export interface LibraryFacetCounts {
   hidden?: number;
 }
 
+const YEAR_RE = /^\d{4}$/;
+
 const EMPTY_PLAY_STATUS: Record<PlayStatus, number> = {
   backlog: 0,
   playing: 0,
@@ -67,7 +69,7 @@ export function useLibraryFacetCounts(games: Game[]): LibraryFacetCounts {
       }
 
       const year = game.releaseDate?.slice(0, 4);
-      if (year && /^\d{4}$/.test(year)) {
+      if (year && YEAR_RE.test(year)) {
         years[year] = (years[year] ?? 0) + 1;
       }
     }

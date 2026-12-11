@@ -1,4 +1,5 @@
 import {
+  memo,
   useState,
   useCallback,
   useEffect,
@@ -95,7 +96,10 @@ export function useToastOptional(): ToastContextType | null {
 
 /* ---- Internal toast rendering ---- */
 
-function ToastItem({
+// Memoized: toasts the user isn't touching keep their object identity in
+// state, so showing/refreshing one toast doesn't re-render the others
+// (`onDismiss` is a stable callback from the provider).
+const ToastItem = memo(function ToastItem({
   toast,
   onDismiss,
 }: {
@@ -164,7 +168,7 @@ function ToastItem({
       </div>
     </div>
   );
-}
+});
 
 function ToastContainer({
   toasts,

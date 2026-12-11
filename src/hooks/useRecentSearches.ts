@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   STORE_RECENT_SEARCHES_KEY,
   STORE_RECENT_SEARCHES_MAX,
@@ -51,5 +51,5 @@ export function useRecentSearches() {
 
   const clear = useCallback(() => setSearches([]), []);
 
-  return { searches, record, remove, clear };
+  return useMemo(() => ({ searches, record, remove, clear }), [searches, record, remove, clear]);
 }

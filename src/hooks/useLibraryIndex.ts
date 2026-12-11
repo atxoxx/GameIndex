@@ -7,11 +7,14 @@ import type { Game, StoreGameSummary } from "../types/game";
  * strip trademark/edition noise and non-alphanumerics so "Elden Ring"
  * and "ELDEN RING™" collapse to the same key.
  */
+const TRADEMARK_RE = /™|®|©/g;
+const NON_ALPHANUMERIC_RE = /[^a-z0-9]+/g;
+
 export function normalizeName(name: string): string {
   return name
     .toLowerCase()
-    .replace(/™|®|©/g, "")
-    .replace(/[^a-z0-9]+/g, "")
+    .replace(TRADEMARK_RE, "")
+    .replace(NON_ALPHANUMERIC_RE, "")
     .trim();
 }
 

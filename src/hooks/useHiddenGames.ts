@@ -45,5 +45,16 @@ export function useHiddenGames() {
 
   const clear = useCallback(() => setHidden([]), []);
 
-  return { hidden, hiddenSet, isHidden, hide, unhide, clear, count: hidden.length };
+  return useMemo(
+    () => ({
+      hidden,
+      hiddenSet,
+      isHidden,
+      hide,
+      unhide,
+      clear,
+      count: hidden.length,
+    }),
+    [hidden, hiddenSet, isHidden, hide, unhide, clear]
+  );
 }

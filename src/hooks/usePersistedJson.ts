@@ -21,8 +21,14 @@ export function usePersistedJson<T extends object>(
   const valueRef = useRef(value);
   valueRef.current = value;
 
+  // Skip the persist effect for the exact object the setter already wrote
+  // synchronously below — re-stringifying it is pure churn on filter edits.
+  const lastWrittenRef = useRef<{ key: string; value: T } | null>(null);
   useEffect(() => {
+    const last = lastWrittenRef.current;
+    if (last && last.key === key && last.value === value) return;
     writeStored(key, value);
+    lastWrittenRef.current = { key, value };
   }, [key, value]);
 
   useEffect(() => {
@@ -40,6 +46,7 @@ export function usePersistedJson<T extends object>(
         typeof next === "function" ? (next as (prev: T) => T)(valueRef.current) : next;
       setValueState(resolved);
       writeStored(key, resolved);
+      lastWrittenRef.current = { key, value: resolved };
     },
     [key],
   );

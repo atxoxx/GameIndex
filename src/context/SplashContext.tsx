@@ -168,15 +168,22 @@ export function SplashProvider({ children }: { children: ReactNode }) {
 
   const updateStatus = useCallback(
     (status: SplashStatus, errorMessage?: string) => {
+      const nextError = errorMessage ?? null;
       setRecord((prev) =>
-        prev ? { ...prev, status, errorMessage: errorMessage ?? null } : prev
+        prev && prev.status === status && prev.errorMessage === nextError
+          ? prev
+          : prev
+            ? { ...prev, status, errorMessage: nextError }
+            : prev
       );
     },
     []
   );
 
   const updateLaunchStep = useCallback((step: LaunchStep) => {
-    setRecord((prev) => (prev ? { ...prev, launchStep: step } : prev));
+    setRecord((prev) =>
+      prev && prev.launchStep !== step ? { ...prev, launchStep: step } : prev
+    );
   }, []);
 
   const close = useCallback(() => {

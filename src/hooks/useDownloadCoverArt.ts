@@ -112,6 +112,24 @@ function compactIndexFor(byTitle: ReadonlyMap<string, Game>): CompactTitleIndex 
 }
 
 /**
+ * In-flight poster fetches keyed by the normalized cache key. Rows mount in
+ * batches (the whole downloads list at once), and several rows can share a
+ * cleaned title — without this each one fired its own chained scraper
+ * searches before the cache had anything to hit.
+ */
+const posterFetchesInFlight = new Map<string, Promise<string | null>>();
+
+function fetchPosterShared(cacheKey: string, title: string): Promise<string | null> {
+  const existing = posterFetchesInFlight.get(cacheKey);
+  if (existing) return existing;
+  const task = fetchPosterMetadata(title).finally(() => {
+    posterFetchesInFlight.delete(cacheKey);
+  });
+  posterFetchesInFlight.set(cacheKey, task);
+  return task;
+}
+
+/**
  * Helper to fetch game poster from backend scraper with fallback searches.
  */
 async function fetchPosterMetadata(title: string): Promise<string | null> {
@@ -223,17 +241,23 @@ export function useDownloadCoverArt(download: TorrentDownload): {
     let isMounted = true;
     setLoading(true);
 
-    fetchPosterMetadata(cleanedName)
+    fetchPosterShared(normCleaned, cleanedName)
       .then((art) => {
         if (!isMounted) return;
-        cacheCoverArt(normCleaned, art);
-        saveCacheToStorage();
+        // Rows sharing this fetch resolve in the same microtask turn; only
+        // the first should re-serialize the whole cache to localStorage.
+        if (!coverArtCache.has(normCleaned)) {
+          cacheCoverArt(normCleaned, art);
+          saveCacheToStorage();
+        }
         setRemoteArtwork(art);
       })
       .catch((err) => {
         console.warn(`[useDownloadCoverArt] Failed to fetch poster for "${cleanedName}":`, err);
-        cacheCoverArt(normCleaned, null);
-        saveCacheToStorage();
+        if (!coverArtCache.has(normCleaned)) {
+          cacheCoverArt(normCleaned, null);
+          saveCacheToStorage();
+        }
       })
       .finally(() => {
         if (isMounted) setLoading(false);

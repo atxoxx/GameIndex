@@ -45,15 +45,16 @@ export function useWorkshopTitles(mods: GameMod[]): {
   titles: Record<string, string>;
   resolving: boolean;
 } {
-  const requestKey = useMemo(() => {
+  const requestIds = useMemo(() => {
     const ids = new Set<string>();
     for (const mod of mods) {
       if (!isWorkshopPlaceholder(mod.name)) continue;
       const id = workshopItemId(mod);
       if (id) ids.add(id);
     }
-    return [...ids].sort().join(",");
+    return [...ids].sort();
   }, [mods]);
+  const requestKey = useMemo(() => requestIds.join(","), [requestIds]);
 
   const [titles, setTitles] = useState<Record<string, string>>(loadCachedTitles);
   const [pending, setPending] = useState(false);
@@ -95,7 +96,10 @@ export function useWorkshopTitles(mods: GameMod[]): {
 
   // Copy stays disabled only while the first answer is still missing; cached
   // names are usable immediately even if a background refresh is in flight.
-  const unresolved = requestKey !== "" && requestKey.split(",").some((id) => !titles[id]);
+  const unresolved = useMemo(
+    () => requestIds.some((id) => !titles[id]),
+    [requestIds, titles]
+  );
 
   return { titles, resolving: pending && unresolved };
 }

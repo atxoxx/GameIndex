@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /**
  * `useCollapsedState` — shared persistence-and-collapse helper used by
@@ -57,7 +57,7 @@ export function useCollapsedState(
   // Single-source derived state. `false` whenever the rail has nothing
   // to show — pinning the empty-state card to "always visible".
   const isCollapsed = userCollapsed && hasContent;
-  const toggle = () => setUserCollapsed((c) => !c);
+  const toggle = useCallback(() => setUserCollapsed((c) => !c), []);
 
   return [isCollapsed, toggle, setUserCollapsed];
 }

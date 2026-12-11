@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SteamPlayerHistory } from "../types/game";
 
@@ -151,5 +151,8 @@ export function useSteamPlayerHistory(
     };
   }, [appId, rangeDays, enabled, fetchNow]);
 
-  return { data, isLoading, isRefreshing, error, lastUpdated, refresh };
+  return useMemo(
+    () => ({ data, isLoading, isRefreshing, error, lastUpdated, refresh }),
+    [data, isLoading, isRefreshing, error, lastUpdated, refresh]
+  );
 }

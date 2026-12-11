@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { Game } from "../types/game";
@@ -34,6 +34,11 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
   const gameIdRef = useRef<string | null>(null);
   gameIdRef.current = game?.id ?? null;
+  // Latest game record for callbacks: keying them on the game object would
+  // recreate every callback (and re-fire the detection effect) whenever the
+  // games context patches unrelated fields such as playtime.
+  const gameRef = useRef(game);
+  gameRef.current = game;
 
   const onSelectionChangeRef = useRef(options.onSelectionChange);
   onSelectionChangeRef.current = options.onSelectionChange;
@@ -65,7 +70,8 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
   // 1. Detect instances when game changes
   const refreshInstances = useCallback(async (force = false) => {
-    if (!game) {
+    const currentGame = gameRef.current;
+    if (!currentGame) {
       setInstances([]);
       setSelectedInstance(null);
       setSelectedProfile(null);
@@ -76,17 +82,17 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
     if (!force && lastDetectionKeyRef.current === detectionKey) return;
     lastDetectionKeyRef.current = detectionKey;
 
-    const gameId = game.id;
+    const gameId = currentGame.id;
     setLoading(true);
     setError(null);
     try {
       const detected = await invoke<Mo2Instance[]>("mo2_detect_instances", {
-        gamePath: game.path ?? "",
-        gameName: gameDisplayName(game),
+        gamePath: currentGame.path ?? "",
+        gameName: gameDisplayName(currentGame),
       });
 
       const savedCfg = getGameMo2Config(gameId);
-      const preferredPath = game.mo2InstancePath || savedCfg?.instancePath;
+      const preferredPath = currentGame.mo2InstancePath || savedCfg?.instancePath;
 
       let fullList = mergeMo2Instances(detected);
       const isKnown = (path: string) =>
@@ -96,7 +102,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         try {
           const extra = await invoke<Mo2Instance[]>("mo2_detect_instances", {
             gamePath: preferredPath,
-            gameName: gameDisplayName(game),
+            gameName: gameDisplayName(currentGame),
           });
           fullList = mergeMo2Instances(extra, fullList);
         } catch {
@@ -137,9 +143,9 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
       const resolved = resolveMo2Selection([display], {
         instancePath: display.instancePath,
-        profile: game.mo2Profile || savedCfg?.profile,
-        executable: game.mo2Executable || savedCfg?.executable,
-        gamePath: game.path,
+        profile: currentGame.mo2Profile || savedCfg?.profile,
+        executable: currentGame.mo2Executable || savedCfg?.executable,
+        gamePath: currentGame.path,
         allowUnrelatedFallback: true,
       });
 
@@ -163,7 +169,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         setLoading(false);
       }
     }
-  }, [game, detectionKey]);
+  }, [detectionKey]);
 
   useEffect(() => {
     void refreshInstances();
@@ -215,7 +221,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
   // 3. Toggle mod enabled/disabled
   const setModEnabled = useCallback(
     async (modName: string, enabled: boolean) => {
-      if (!selectedInstance || !selectedProfile) return;
+      if (!selectedInstancePath || !selectedProfile) return;
 
       // Optimistic update
       setDetails((prev) => {
@@ -233,7 +239,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
       try {
         await invoke("mo2_set_mod_enabled", {
-          instancePath: selectedInstance.instancePath,
+          instancePath: selectedInstancePath,
           profileName: selectedProfile,
           modName,
           enabled,
@@ -244,13 +250,13 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         throw e;
       }
     },
-    [selectedInstance, selectedProfile, refreshDetails]
+    [selectedInstancePath, selectedProfile, refreshDetails]
   );
 
   // Batch toggle multiple mods
   const setModsEnabled = useCallback(
     async (updates: Record<string, boolean>) => {
-      if (!selectedInstance || !selectedProfile || Object.keys(updates).length === 0) return;
+      if (!selectedInstancePath || !selectedProfile || Object.keys(updates).length === 0) return;
 
       // Optimistic update
       setDetails((prev) => {
@@ -271,7 +277,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
       try {
         await invoke("mo2_set_mods_enabled", {
-          instancePath: selectedInstance.instancePath,
+          instancePath: selectedInstancePath,
           profileName: selectedProfile,
           updates,
         });
@@ -280,13 +286,13 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         throw e;
       }
     },
-    [selectedInstance, selectedProfile, refreshDetails]
+    [selectedInstancePath, selectedProfile, refreshDetails]
   );
 
   // 4. Reorder mods (priority)
   const reorderMods = useCallback(
     async (orderedModNames: string[]) => {
-      if (!selectedInstance || !selectedProfile) return;
+      if (!selectedInstancePath || !selectedProfile) return;
 
       // Optimistic reorder
       setDetails((prev) => {
@@ -307,7 +313,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
       try {
         await invoke("mo2_reorder_mods", {
-          instancePath: selectedInstance.instancePath,
+          instancePath: selectedInstancePath,
           profileName: selectedProfile,
           orderedModNames,
         });
@@ -316,13 +322,13 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         throw e;
       }
     },
-    [selectedInstance, selectedProfile, refreshDetails]
+    [selectedInstancePath, selectedProfile, refreshDetails]
   );
 
   // 5. Toggle plugin enabled/disabled
   const setPluginEnabled = useCallback(
     async (pluginName: string, enabled: boolean) => {
-      if (!selectedInstance || !selectedProfile) return;
+      if (!selectedInstancePath || !selectedProfile) return;
 
       setDetails((prev) => {
         if (!prev) return null;
@@ -339,7 +345,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
       try {
         await invoke("mo2_set_plugin_enabled", {
-          instancePath: selectedInstance.instancePath,
+          instancePath: selectedInstancePath,
           profileName: selectedProfile,
           pluginName,
           enabled,
@@ -349,13 +355,13 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         throw e;
       }
     },
-    [selectedInstance, selectedProfile, refreshDetails]
+    [selectedInstancePath, selectedProfile, refreshDetails]
   );
 
   // 6. Reorder plugins
   const reorderPlugins = useCallback(
     async (orderedPluginNames: string[]) => {
-      if (!selectedInstance || !selectedProfile) return;
+      if (!selectedInstancePath || !selectedProfile) return;
 
       setDetails((prev) => {
         if (!prev) return null;
@@ -375,7 +381,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
 
       try {
         await invoke("mo2_reorder_plugins", {
-          instancePath: selectedInstance.instancePath,
+          instancePath: selectedInstancePath,
           profileName: selectedProfile,
           orderedPluginNames,
         });
@@ -384,7 +390,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         throw e;
       }
     },
-    [selectedInstance, selectedProfile, refreshDetails]
+    [selectedInstancePath, selectedProfile, refreshDetails]
   );
 
   // 7. Switch to another detected instance (or select a freshly located one).
@@ -395,11 +401,12 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
       instance: Mo2Instance,
       opts: { profile?: string } = {}
     ): Promise<Mo2SelectionPayload> => {
-      const savedCfg = game ? getGameMo2Config(game.id) : null;
+      const currentGame = gameRef.current;
+      const savedCfg = currentGame ? getGameMo2Config(currentGame.id) : null;
       const resolved = resolveMo2Selection([instance], {
         instancePath: instance.instancePath,
-        profile: opts.profile ?? game?.mo2Profile ?? savedCfg?.profile,
-        gamePath: game?.path,
+        profile: opts.profile ?? currentGame?.mo2Profile ?? savedCfg?.profile,
+        gamePath: currentGame?.path,
         allowUnrelatedFallback: true,
       });
 
@@ -433,7 +440,7 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
       notifySelection(selection);
       return selection;
     },
-    [game, notifySelection]
+    [notifySelection]
   );
 
   // 8. Switch active profile on the current (or an explicitly named) instance
@@ -464,22 +471,24 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
           ? selectedInstance
           : null);
 
+      const currentGame = gameRef.current;
       const persistedExecutable =
-        game?.mo2Executable || (game ? getGameMo2Config(game.id)?.executable : undefined);
+        currentGame?.mo2Executable ||
+        (currentGame ? getGameMo2Config(currentGame.id)?.executable : undefined);
 
       const executable = target
         ? resolveMo2Selection([target], {
             instancePath: targetPath,
             profile: profileName,
             executable: persistedExecutable,
-            gamePath: game?.path,
+            gamePath: currentGame?.path,
             allowUnrelatedFallback: true,
           })?.executable ?? ""
         : "";
 
       notifySelection({ instancePath: targetPath, profile: profileName, executable });
     },
-    [selectedInstance, instances, game, notifySelection]
+    [selectedInstance, instances, notifySelection]
   );
 
   // 9. Create a new profile
@@ -514,24 +523,25 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
   // 11. Launch via MO2
   const launchViaMo2 = useCallback(
     async (executableTitleOrPath: string) => {
-      if (!game || !selectedInstance || !selectedProfile) return;
+      const currentGame = gameRef.current;
+      if (!currentGame || !selectedInstance || !selectedProfile) return;
       setLaunching(true);
       try {
         const msg = await invoke<string>("mo2_launch_game", {
-          gameId: game.id,
-          gameName: gameDisplayName(game),
+          gameId: currentGame.id,
+          gameName: gameDisplayName(currentGame),
           instancePath: selectedInstance.instancePath,
           profileName: selectedProfile,
           executable: executableTitleOrPath,
           moExePath: selectedInstance.moExePath ?? null,
-          runAsAdmin: game.runAsAdmin || false,
+          runAsAdmin: currentGame.runAsAdmin || false,
         });
         return msg;
       } finally {
         setLaunching(false);
       }
     },
-    [game, selectedInstance, selectedProfile]
+    [selectedInstance, selectedProfile]
   );
 
   // 12. Validate a user-picked folder/ini/exe path and make it the selection.
@@ -579,30 +589,60 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
     return addInstanceFromPath(selected);
   }, [addInstanceFromPath]);
 
-  return {
-    instances,
-    selectedInstance,
-    setSelectedInstance,
-    selectedProfile,
-    setSelectedProfile,
-    details,
-    loading,
-    launching,
-    error,
-    clearError,
-    refreshInstances,
-    refreshDetails,
-    setModEnabled,
-    setModsEnabled,
-    reorderMods,
-    setPluginEnabled,
-    reorderPlugins,
-    selectInstance,
-    switchProfile,
-    createProfile,
-    deleteProfile,
-    launchViaMo2,
-    browseForMo2,
-    addInstanceFromPath,
-  };
+  // Stable identity between renders where nothing changed, so memoised
+  // MO2 surfaces can skip re-rendering their whole lists on unrelated state.
+  return useMemo(
+    () => ({
+      instances,
+      selectedInstance,
+      setSelectedInstance,
+      selectedProfile,
+      setSelectedProfile,
+      details,
+      loading,
+      launching,
+      error,
+      clearError,
+      refreshInstances,
+      refreshDetails,
+      setModEnabled,
+      setModsEnabled,
+      reorderMods,
+      setPluginEnabled,
+      reorderPlugins,
+      selectInstance,
+      switchProfile,
+      createProfile,
+      deleteProfile,
+      launchViaMo2,
+      browseForMo2,
+      addInstanceFromPath,
+    }),
+    [
+      instances,
+      selectedInstance,
+      setSelectedInstance,
+      selectedProfile,
+      setSelectedProfile,
+      details,
+      loading,
+      launching,
+      error,
+      clearError,
+      refreshInstances,
+      refreshDetails,
+      setModEnabled,
+      setModsEnabled,
+      reorderMods,
+      setPluginEnabled,
+      reorderPlugins,
+      selectInstance,
+      switchProfile,
+      createProfile,
+      deleteProfile,
+      launchViaMo2,
+      browseForMo2,
+      addInstanceFromPath,
+    ]
+  );
 }

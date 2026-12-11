@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { MouseEvent } from "react";
 
 export interface ContextMenuState<T> {
@@ -28,5 +28,5 @@ export function useContextMenu<T = undefined>() {
 
   const close = useCallback(() => setState(null), []);
 
-  return { state, open, openAt, close };
+  return useMemo(() => ({ state, open, openAt, close }), [state, open, openAt, close]);
 }

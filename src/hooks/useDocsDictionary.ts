@@ -8,7 +8,7 @@
 // true while the new locale's pack is still loading — callers keep the
 // previous article mounted (with a veil) instead of blanking the page.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "../context/LanguageContext";
 import { ensureDocsLoaded, isDocsLoaded } from "../i18n";
 
@@ -44,5 +44,5 @@ export function useDocsDictionary(): DocsDictionaryState {
   }, [language]);
 
   const ready = readyLang === language;
-  return { ready, switching: !ready };
+  return useMemo(() => ({ ready, switching: !ready }), [ready]);
 }

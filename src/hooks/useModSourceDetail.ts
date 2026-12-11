@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { RemoteModDetail } from "../types/mods";
 import type { ModDetailTarget } from "../components/mods/modDetailTarget";
@@ -61,5 +61,5 @@ export function useModSourceDetail(target: ModDetailTarget | null): ModSourceDet
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
-  return { detail, loading, error, retry };
+  return useMemo(() => ({ detail, loading, error, retry }), [detail, loading, error, retry]);
 }

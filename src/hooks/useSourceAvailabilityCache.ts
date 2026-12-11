@@ -161,6 +161,18 @@ export function useSourceAvailabilityCache(
     () => [...selectedSourceIds].sort().join("|"),
     [selectedSourceIds]
   );
+  // Key the probe effect on the enabled-source id set, not the `sources`
+  // array identity: an unrelated source-object patch (same enabled ids)
+  // must not rescan every game for already-resolved tasks.
+  const sourcesKey = useMemo(
+    () =>
+      sources
+        .filter((s) => s.enabled)
+        .map((s) => s.id)
+        .sort()
+        .join("|"),
+    [sources]
+  );
 
   useEffect(() => {
     if (selectedSourceIds.length === 0) {
@@ -281,7 +293,7 @@ export function useSourceAvailabilityCache(
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gamesKey, selectedKey, sources, searchSources]);
+  }, [gamesKey, selectedKey, sourcesKey, searchSources]);
 
   const visibleGames = useMemo(() => {
     if (selectedSourceIds.length === 0) return games;

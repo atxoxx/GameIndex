@@ -22,7 +22,7 @@
 // in-flight map dedupes the source search so it fires once per page
 // visit instead of once per consumer.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
 import { compareVersions, pickLatestReleaseVersion } from "../utils/gameVersions";
@@ -638,5 +638,19 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
     });
   }, [game?.id]);
 
-  return { ...result, refresh };
+  const { status, installedVersion, latestVersion, source, kind, confidence, checkedAt } =
+    result;
+  return useMemo(
+    () => ({
+      status,
+      installedVersion,
+      latestVersion,
+      source,
+      kind,
+      confidence,
+      checkedAt,
+      refresh,
+    }),
+    [status, installedVersion, latestVersion, source, kind, confidence, checkedAt, refresh]
+  );
 }

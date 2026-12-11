@@ -64,18 +64,23 @@ export function useMetacriticScore(gameName: string | undefined): MetacriticScor
 
   useEffect(() => {
     if (!gameName) {
-      setState({ data: null, loading: false });
+      setState((prev) =>
+        prev.data === null && !prev.loading ? prev : { data: null, loading: false }
+      );
       return;
     }
 
     const key = cacheKey(gameName);
     if (cache.has(key)) {
-      setState({ data: cache.get(key) ?? null, loading: false });
+      const data = cache.get(key) ?? null;
+      setState((prev) =>
+        prev.data === data && !prev.loading ? prev : { data, loading: false }
+      );
       return;
     }
 
     let cancelled = false;
-    setState((prev) => ({ data: prev.data, loading: true }));
+    setState((prev) => (prev.loading ? prev : { data: prev.data, loading: true }));
     void loadScore(gameName).then((result) => {
       if (cancelled) return;
       setState({ data: result, loading: false });

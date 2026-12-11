@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_SPEED_UNIT,
   SPEED_UNITS,
@@ -71,5 +71,8 @@ export function useSpeedUnit(): {
     [unit, language]
   );
 
-  return { unit, setUnit, formatSpeed: formatSpeedBound };
+  return useMemo(
+    () => ({ unit, setUnit, formatSpeed: formatSpeedBound }),
+    [unit, setUnit, formatSpeedBound]
+  );
 }

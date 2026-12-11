@@ -170,6 +170,12 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
   sidebarWidthRef.current = sidebarWidth;
   const hasCustomWidthRef = useRef(hasCustomWidth);
   hasCustomWidthRef.current = hasCustomWidth;
+  // Viewport width mirror: the plain `viewportWidth` state below only
+  // needs to re-render the provider while a custom width is being clamped
+  // to the window. Without one, every resize frame still updates the ref
+  // (so the clamp is fresh the moment a custom width is set) but skips
+  // the state-driven re-render and the CSS-var effect entirely.
+  const viewportWidthRef = useRef(viewportWidth);
 
   // Track the narrow breakpoint live so resizing the window down forces the
   // icon rail and widening restores the user's explicit preference.
@@ -191,7 +197,10 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        setViewportWidth(window.innerWidth);
+        viewportWidthRef.current = window.innerWidth;
+        if (hasCustomWidthRef.current) {
+          setViewportWidth(window.innerWidth);
+        }
       });
     };
     window.addEventListener("resize", onResize);
@@ -210,7 +219,7 @@ export function SidebarCollapseProvider({ children }: { children: ReactNode }) {
       root.style.removeProperty("--sidebar-width");
       return;
     }
-    const effective = clampSidebarWidthForViewport(sidebarWidth, viewportWidth);
+    const effective = clampSidebarWidthForViewport(sidebarWidth, viewportWidthRef.current);
     root.style.setProperty("--sidebar-width", `${effective}px`);
   }, [sidebarWidth, hasCustomWidth, viewportWidth, isResizing]);
 

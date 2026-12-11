@@ -161,6 +161,12 @@ const UpdateContext = createPersistentContext<UpdateContextValue | null>("__game
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const { t } = useLanguage();
+  // Latest translator behind a ref: keying `checkForUpdates` (and the
+  // hourly auto-check effect that depends on it) on `t` would tear down
+  // and re-arm the timer — firing a fresh check 3s later — on every
+  // language switch. Error copy still resolves in the active language.
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const [installInfo, setInstallInfo] = useState<UpdaterInstallInfo | null>(null);
   // Until `updater_install_info` resolves the safe default has no channel,
@@ -284,7 +290,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       if (!installInfo.target) {
         clearUpdate();
         if (manual) {
-          setError(t("updater.errorNoArtifact"));
+          setError(tRef.current("updater.errorNoArtifact"));
           setStatus("error");
         } else {
           setStatus("up-to-date");
@@ -352,7 +358,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
               setPortableFileName(artifact.fileName ?? null);
             } else {
               setStatus("error");
-              setError(t("updater.errorNoArtifact"));
+              setError(tRef.current("updater.errorNoArtifact"));
               return;
             }
           }
@@ -395,7 +401,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [installInfo, t, clearUpdate],
+    [installInfo, clearUpdate],
   );
 
   // Shared portable download: drives progress + speed/ETA, stages the file on success.
@@ -458,14 +464,14 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         setStatus("up-to-date");
       } else if (errMsg.includes("verification")) {
         setStatus("error");
-        setError(t("updater.errorVerification"));
+        setError(tRef.current("updater.errorVerification"));
       } else {
         setStatus("error");
         setError(errMsg);
       }
       return null;
     }
-  }, [portableUrl, portableSignature, portableSha256, portableSize, portableFileName, t]);
+  }, [portableUrl, portableSignature, portableSha256, portableSize, portableFileName]);
 
   const portableApply = useCallback((path: string) => {
     setStatus("restarting");

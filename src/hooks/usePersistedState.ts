@@ -38,9 +38,14 @@ export function usePersistedState<T extends string>(
   const valueRef = useRef(value);
   valueRef.current = value;
 
-  // Persist on every change.
+  // Persist on every change, except the change the setter already wrote
+  // synchronously below — rewriting the identical string is pure churn.
+  const lastWrittenRef = useRef<{ key: string; value: T } | null>(null);
   useEffect(() => {
+    const last = lastWrittenRef.current;
+    if (last && last.key === key && last.value === value) return;
     writeStored(key, value);
+    lastWrittenRef.current = { key, value };
   }, [key, value]);
 
   // Cross-tab / multi-component sync via the browser `storage` event.
@@ -59,6 +64,7 @@ export function usePersistedState<T extends string>(
       const resolved = typeof next === "function" ? (next as (prev: T) => T)(valueRef.current) : next;
       setValueState(resolved);
       writeStored(key, resolved);
+      lastWrittenRef.current = { key, value: resolved };
     },
     [key],
   );

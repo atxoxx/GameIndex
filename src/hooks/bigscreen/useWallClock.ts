@@ -9,13 +9,12 @@ export function useWallClock(language: string): string {
   const [time, setTime] = useState("");
 
   useEffect(() => {
-    const update = () =>
-      setTime(
-        new Intl.DateTimeFormat(language, {
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(new Date()),
-      );
+    // Construct the formatter once per language instead of on every tick.
+    const formatter = new Intl.DateTimeFormat(language, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const update = () => setTime(formatter.format(new Date()));
     update();
     let timer: number | undefined;
     const start = () => {

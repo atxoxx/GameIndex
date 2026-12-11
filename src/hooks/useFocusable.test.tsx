@@ -11,6 +11,7 @@ const { registerAction } = vi.hoisted(() => ({
 
 vi.mock("./GamepadProvider", () => ({
   useGamepad: () => ({ registerAction }),
+  useGamepadActions: () => ({ registerAction }),
 }));
 
 function Card({ onActivate }: { onActivate: () => void }) {

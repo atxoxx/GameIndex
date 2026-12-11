@@ -39,7 +39,7 @@
 //     fired, so the browser's own menu never covers the sheet.
 //   • The timer is cleared on unmount and whenever `disabled` turns on.
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
   MutableRefObject,
@@ -188,14 +188,16 @@ export function useLongPress({
     }
   }, []);
 
-  return {
-    handlers: {
+  const handlers = useMemo(
+    () => ({
       onPointerDown,
       onPointerMove,
       onPointerUp,
       onPointerCancel,
       onContextMenu,
-    },
-    longPressFired,
-  };
+    }),
+    [onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onContextMenu]
+  );
+
+  return useMemo(() => ({ handlers, longPressFired }), [handlers, longPressFired]);
 }

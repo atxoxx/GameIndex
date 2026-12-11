@@ -108,6 +108,45 @@ type LibraryProjectionValue = LibraryProjectionSnapshot | null;
 const LibraryProjectionContext = createContext<LibraryProjectionValue>(null);
 const EMPTY_GAMES: Game[] = [];
 
+/** Shallow equality for facet arrays, so no-op setters can bail out. */
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Field-by-field filter equality. Used to bail out of no-op updates (same
+ * search text, chip removal for an absent facet, cross-tab storage echoes,
+ * redundant restores): returning the previous filters object lets React
+ * skip the re-render, the localStorage write, and the deferred projection
+ * recompute entirely.
+ */
+function sameFilters(a: LibraryFilters, b: LibraryFilters): boolean {
+  if (a === b) return true;
+  return (
+    a.search === b.search &&
+    sameStringArray(a.genres, b.genres) &&
+    sameStringArray(a.platforms, b.platforms) &&
+    a.yearMin === b.yearMin &&
+    a.yearMax === b.yearMax &&
+    a.ratingMin === b.ratingMin &&
+    a.status === b.status &&
+    a.source === b.source &&
+    a.playStatus === b.playStatus &&
+    a.vrOnly === b.vrOnly &&
+    a.recompOnly === b.recompOnly &&
+    a.showHidden === b.showHidden &&
+    a.hiddenOnly === b.hiddenOnly &&
+    a.sort === b.sort &&
+    a.sortDirection === b.sortDirection &&
+    a.favoriteOnly === b.favoriteOnly
+  );
+}
+
 /**
  * Owns the one deferred filter/facet derivation shared by the Sidebar, Library,
  * and Big Screen. It is nested inside the existing filter provider so provider
@@ -211,7 +250,8 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== LIBRARY_FILTERS_STORAGE_KEY || !e.newValue) return;
       try {
-        setFilters(parseStoredFilters(JSON.parse(e.newValue)));
+        const parsed = parseStoredFilters(JSON.parse(e.newValue));
+        setFilters((f) => (sameFilters(f, parsed) ? f : parsed));
       } catch {
         /* stored value unreadable — keep current in-memory state */
       }
@@ -221,61 +261,78 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // ── Bulk setters (replace the whole facet) ─────────────────────────
+  // Every setter returns the previous filters object unchanged when the new
+  // value equals the current one, so redundant calls (same search text on
+  // re-render, URL seeding with current facets, …) don't churn the context.
   const setSearch = useCallback(
-    (q: string) => setFilters((f) => ({ ...f, search: q })),
+    (q: string) => setFilters((f) => (f.search === q ? f : { ...f, search: q })),
     []
   );
   const setGenres = useCallback(
-    (g: string[]) => setFilters((f) => ({ ...f, genres: g })),
+    (g: string[]) =>
+      setFilters((f) => (sameStringArray(f.genres, g) ? f : { ...f, genres: g })),
     []
   );
   const setPlatforms = useCallback(
-    (p: string[]) => setFilters((f) => ({ ...f, platforms: p })),
+    (p: string[]) =>
+      setFilters((f) => (sameStringArray(f.platforms, p) ? f : { ...f, platforms: p })),
     []
   );
   const setYearRange = useCallback(
     (min: number | null, max: number | null) =>
-      setFilters((f) => ({ ...f, yearMin: min, yearMax: max })),
+      setFilters((f) =>
+        f.yearMin === min && f.yearMax === max
+          ? f
+          : { ...f, yearMin: min, yearMax: max }
+      ),
     []
   );
   const setRatingMin = useCallback(
-    (r: number | null) => setFilters((f) => ({ ...f, ratingMin: r })),
+    (r: number | null) =>
+      setFilters((f) => (f.ratingMin === r ? f : { ...f, ratingMin: r })),
     []
   );
   const setStatus = useCallback(
-    (s: LibraryStatus) => setFilters((f) => ({ ...f, status: s })),
+    (s: LibraryStatus) =>
+      setFilters((f) => (f.status === s ? f : { ...f, status: s })),
     []
   );
   const setSource = useCallback(
-    (s: LibrarySource) => setFilters((f) => ({ ...f, source: s })),
+    (s: LibrarySource) =>
+      setFilters((f) => (f.source === s ? f : { ...f, source: s })),
     []
   );
   const setPlayStatus = useCallback(
-    (ps: PlayStatus | "all") => setFilters((f) => ({ ...f, playStatus: ps })),
+    (ps: PlayStatus | "all") =>
+      setFilters((f) => (f.playStatus === ps ? f : { ...f, playStatus: ps })),
     []
   );
   const setVrOnly = useCallback(
-    (v: boolean) => setFilters((f) => ({ ...f, vrOnly: v })),
+    (v: boolean) => setFilters((f) => (f.vrOnly === v ? f : { ...f, vrOnly: v })),
     []
   );
   const setRecompOnly = useCallback(
-    (v: boolean) => setFilters((f) => ({ ...f, recompOnly: v })),
+    (v: boolean) =>
+      setFilters((f) => (f.recompOnly === v ? f : { ...f, recompOnly: v })),
     []
   );
   const setHiddenOnly = useCallback(
-    (v: boolean) => setFilters((f) => ({ ...f, hiddenOnly: v })),
+    (v: boolean) =>
+      setFilters((f) => (f.hiddenOnly === v ? f : { ...f, hiddenOnly: v })),
     []
   );
   const setShowHidden = useCallback(
-    (v: boolean) => setFilters((f) => ({ ...f, showHidden: v })),
+    (v: boolean) =>
+      setFilters((f) => (f.showHidden === v ? f : { ...f, showHidden: v })),
     []
   );
   const setSort = useCallback(
-    (s: LibrarySort) => setFilters((f) => ({ ...f, sort: s })),
+    (s: LibrarySort) => setFilters((f) => (f.sort === s ? f : { ...f, sort: s })),
     []
   );
   const setSortDirection = useCallback(
-    (d: "asc" | "desc") => setFilters((f) => ({ ...f, sortDirection: d })),
+    (d: "asc" | "desc") =>
+      setFilters((f) => (f.sortDirection === d ? f : { ...f, sortDirection: d })),
     []
   );
   const toggleSortDirection = useCallback(
@@ -287,17 +344,19 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     []
   );
   const setFavoriteOnly = useCallback(
-    (v: boolean) => setFilters((f) => ({ ...f, favoriteOnly: v })),
+    (v: boolean) =>
+      setFilters((f) => (f.favoriteOnly === v ? f : { ...f, favoriteOnly: v })),
     []
   );
   const removeFavoriteOnly = useCallback(
-    () => setFilters((f) => ({ ...f, favoriteOnly: false })),
+    () =>
+      setFilters((f) => (!f.favoriteOnly ? f : { ...f, favoriteOnly: false })),
     []
   );
-  const replaceFilters = useCallback(
-    (next: LibraryFilters) => setFilters(next),
-    []
-  );
+  const replaceFilters = useCallback((next: LibraryFilters) => {
+    if (sameFilters(filtersRef.current, next)) return;
+    setFilters(next);
+  }, []);
   const captureShelfSnapshot = useCallback((shelfId: string) => {
     const existing = shelfSnapshotRef.current;
     // Switching directly from one shelf to another keeps the original
@@ -310,66 +369,86 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     const snapshot = shelfSnapshotRef.current;
     if (!snapshot) return;
     if (shelfId && snapshot.shelfId !== shelfId) return;
-    setFilters(snapshot.filters);
+    if (!sameFilters(filtersRef.current, snapshot.filters)) {
+      setFilters(snapshot.filters);
+    }
     setShelfSnapshot(null);
   }, []);
   const clearShelfSnapshot = useCallback(() => setShelfSnapshot(null), []);
 
   // ── Single-value removers (used by the chips) ──────────────────────
+  // Each bails out with the previous filters object when the facet is
+  // already at its cleared value, avoiding a context-wide no-op update.
   const removeGenre = useCallback(
     (g: string) =>
-      setFilters((f) => ({ ...f, genres: f.genres.filter((x) => x !== g) })),
+      setFilters((f) =>
+        f.genres.includes(g)
+          ? { ...f, genres: f.genres.filter((x) => x !== g) }
+          : f
+      ),
     []
   );
   const removePlatform = useCallback(
     (p: string) =>
-      setFilters((f) => ({
-        ...f,
-        platforms: f.platforms.filter((x) => x !== p),
-      })),
+      setFilters((f) =>
+        f.platforms.includes(p)
+          ? { ...f, platforms: f.platforms.filter((x) => x !== p) }
+          : f
+      ),
     []
   );
   const removeYear = useCallback(
-    () => setFilters((f) => ({ ...f, yearMin: null, yearMax: null })),
+    () =>
+      setFilters((f) =>
+        f.yearMin === null && f.yearMax === null
+          ? f
+          : { ...f, yearMin: null, yearMax: null }
+      ),
     []
   );
   const removeRating = useCallback(
-    () => setFilters((f) => ({ ...f, ratingMin: null })),
+    () => setFilters((f) => (f.ratingMin === null ? f : { ...f, ratingMin: null })),
     []
   );
   const removeStatus = useCallback(
-    () => setFilters((f) => ({ ...f, status: "all" })),
+    () => setFilters((f) => (f.status === "all" ? f : { ...f, status: "all" })),
     []
   );
   const removePlayStatus = useCallback(
-    () => setFilters((f) => ({ ...f, playStatus: "all" })),
+    () =>
+      setFilters((f) =>
+        f.playStatus === "all" ? f : { ...f, playStatus: "all" }
+      ),
     []
   );
   const removeSearch = useCallback(
-    () => setFilters((f) => ({ ...f, search: "" })),
+    () => setFilters((f) => (f.search === "" ? f : { ...f, search: "" })),
     []
   );
   const removeSource = useCallback(
-    () => setFilters((f) => ({ ...f, source: "all" })),
+    () => setFilters((f) => (f.source === "all" ? f : { ...f, source: "all" })),
     []
   );
   const removeVrOnly = useCallback(
-    () => setFilters((f) => ({ ...f, vrOnly: false })),
+    () => setFilters((f) => (!f.vrOnly ? f : { ...f, vrOnly: false })),
     []
   );
   const removeRecompOnly = useCallback(
-    () => setFilters((f) => ({ ...f, recompOnly: false })),
+    () => setFilters((f) => (!f.recompOnly ? f : { ...f, recompOnly: false })),
     []
   );
   const removeHiddenOnly = useCallback(
-    () => setFilters((f) => ({ ...f, hiddenOnly: false })),
+    () => setFilters((f) => (!f.hiddenOnly ? f : { ...f, hiddenOnly: false })),
     []
   );
   const removeShowHidden = useCallback(
-    () => setFilters((f) => ({ ...f, showHidden: false })),
+    () => setFilters((f) => (!f.showHidden ? f : { ...f, showHidden: false })),
     []
   );
-  const reset = useCallback(() => setFilters(EMPTY_LIBRARY_FILTERS), []);
+  const reset = useCallback(() => {
+    if (sameFilters(filtersRef.current, EMPTY_LIBRARY_FILTERS)) return;
+    setFilters(EMPTY_LIBRARY_FILTERS);
+  }, []);
 
   const value = useMemo<LibraryFilterContextValue>(
     () => ({

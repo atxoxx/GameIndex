@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
 import { extractSteamAppId, extractSteamAppIdFromWebsites } from "../types/game";
@@ -405,8 +405,10 @@ export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResul
   // duplicate logic and only fired in strict-mode double-fire
   // scenarios, where it caused a wasted render. Removed.
 
-  return {
-    appId: typeof resolved === "number" ? resolved : undefined,
-    isResolving: resolved === undefined && isResolving,
-  };
+  const appId = typeof resolved === "number" ? resolved : undefined;
+  const resolving = resolved === undefined && isResolving;
+  return useMemo(
+    () => ({ appId, isResolving: resolving }),
+    [appId, resolving]
+  );
 }

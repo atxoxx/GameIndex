@@ -54,7 +54,8 @@ export function useAnimatedGridArt(
     if (!key) return;
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-      setState({ key, url: hit.url });
+      // `shown` above already falls back to the cache entry, so writing
+      // the same value into state would only force a redundant rerender.
       return;
     }
     if (!enabled) return;
@@ -84,12 +85,20 @@ export function useAnimatedGridArt(
       inflight.set(key, task);
     }
     void task.then((url) => {
-      if (active) setState({ key, url });
+      if (active) {
+        setState((prev) =>
+          prev?.key === key && prev?.url === url ? prev : { key, url }
+        );
+      }
     });
     return () => {
       active = false;
     };
-  }, [key, enabled, appId, gameName]);
+    // `key` already encodes appId/name exactly as the backend uses them
+    // (an AppID, when present, wins over the name), so re-running on a
+    // name-only change for a Steam-keyed entry would be pure churn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled]);
 
   return shown;
 }

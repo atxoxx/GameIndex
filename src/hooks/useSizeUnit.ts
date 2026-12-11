@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_SIZE_UNIT,
   formatSize as formatSizeHelper,
@@ -86,5 +86,8 @@ export function useSizeUnit(): {
     [unit, language]
   );
 
-  return { unit, setUnit, formatSize: formatSizeBound, formatBytes: formatBytesBound };
+  return useMemo(
+    () => ({ unit, setUnit, formatSize: formatSizeBound, formatBytes: formatBytesBound }),
+    [unit, setUnit, formatSizeBound, formatBytesBound]
+  );
 }

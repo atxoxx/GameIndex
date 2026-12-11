@@ -1229,18 +1229,28 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 25;
   });
 
+  // Latest sound settings behind refs: the setters below used to key on
+  // each other's state, so dragging the volume slider minted a new
+  // `setUiSoundVolume`/`setUiSoundEnabled` identity per tick. Reading the
+  // refs keeps both callbacks permanently stable while the synchronous
+  // `updateSoundConfig` call still sees the current pair.
+  const uiSoundEnabledRef = useRef(uiSoundEnabled);
+  uiSoundEnabledRef.current = uiSoundEnabled;
+  const uiSoundVolumeRef = useRef(uiSoundVolume);
+  uiSoundVolumeRef.current = uiSoundVolume;
+
   const setUiSoundEnabled = useCallback((next: boolean) => {
     setUiSoundEnabledState(next);
     lsSet(LS_UI_SOUND_ENABLED, String(next));
-    updateSoundConfig(next, uiSoundVolume);
-  }, [uiSoundVolume]);
+    updateSoundConfig(next, uiSoundVolumeRef.current);
+  }, []);
 
   const setUiSoundVolume = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(next)));
     setUiSoundVolumeState(clamped);
     lsSet(LS_UI_SOUND_VOLUME, String(clamped));
-    updateSoundConfig(uiSoundEnabled, clamped);
-  }, [uiSoundEnabled]);
+    updateSoundConfig(uiSoundEnabledRef.current, clamped);
+  }, []);
 
   useEffect(() => {
     updateSoundConfig(uiSoundEnabled, uiSoundVolume);
@@ -1437,7 +1447,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           .filter((d) => d.length > 0),
       ),
     );
-    setBlockedSourceDomainsState(cleaned);
+    // Re-saving the same cleaned list keeps the previous array identity:
+    // a fresh-but-equal array would churn the settings value (and every
+    // consumer's memo) for a no-op edit. The persisted write is unchanged.
+    setBlockedSourceDomainsState((prev) =>
+      prev.length === cleaned.length && prev.every((d, i) => d === cleaned[i])
+        ? prev
+        : cleaned,
+    );
     lsSetJSON(LS_BLOCKED_DOMAINS, cleaned);
   }, []);
 
@@ -1717,6 +1734,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setDetailSectionVisible = useCallback(
     (key: DetailSectionKey, visible: boolean) => {
       setDetailSectionVisibleState((prev) => {
+        if (prev[key] === visible) return prev;
         const next = { ...prev, [key]: visible };
         const overrides: Partial<Record<DetailSectionKey, boolean>> = {};
         for (const k of Object.keys(next) as DetailSectionKey[]) {
@@ -1747,6 +1765,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setInterfaceVisibility = useCallback(
     (key: InterfaceItemKey, visible: boolean) => {
       setInterfaceVisibilityState((prev) => {
+        if (prev[key] === visible) return prev;
         const next = { ...prev, [key]: visible };
         const overrides: Partial<InterfaceVisibility> = {};
         for (const k of Object.keys(next) as InterfaceItemKey[]) {
@@ -1826,6 +1845,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setSidebarSectionVisible = useCallback(
     (key: SidebarSectionKey, visible: boolean) => {
       setSidebarSectionVisibleState((prev) => {
+        if (prev[key] === visible) return prev;
         const next = { ...prev, [key]: visible };
         const overrides: Partial<Record<SidebarSectionKey, boolean>> = {};
         for (const section of Object.keys(next) as SidebarSectionKey[]) {
@@ -2786,21 +2806,32 @@ export function usePageWidgetLayout(page: InterfacePageKey): {
   orderOf: (widget: PageWidgetKey) => number;
 } {
   const ctx = useContext(LayoutSettingsContext);
-  const shipped = interfacePageDef(page)?.items ?? [];
-  return {
-    isVisible: (widget) => {
-      if (!ctx) return true;
-      const globalKey = GENERIC_WIDGET_INTERFACE_KEY[widget];
-      if (globalKey && ctx.interfaceVisibility[globalKey] === false) return false;
-      return ctx.pageItemVisible[page]?.[widget] !== false;
-    },
-    orderOf: (widget) => {
-      const stored = ctx?.pageItemOrder[page]?.indexOf(widget) ?? -1;
-      if (stored >= 0) return stored;
-      const fallback = shipped.indexOf(widget);
-      return fallback >= 0 ? fallback : Number.MAX_SAFE_INTEGER;
-    },
-  };
+  // Keyed on the three layout slices this accessor actually reads (not the
+  // whole layout value), so unrelated layout edits keep the returned
+  // accessor object — and its closures — referentially stable.
+  const interfaceVisibility = ctx?.interfaceVisibility;
+  const pageItemVisible = ctx?.pageItemVisible;
+  const pageItemOrder = ctx?.pageItemOrder;
+  return useMemo<{
+    isVisible: (widget: PageWidgetKey) => boolean;
+    orderOf: (widget: PageWidgetKey) => number;
+  }>(() => {
+    const shipped = interfacePageDef(page)?.items ?? [];
+    return {
+      isVisible: (widget: PageWidgetKey) => {
+        if (!interfaceVisibility || !pageItemVisible) return true;
+        const globalKey = GENERIC_WIDGET_INTERFACE_KEY[widget];
+        if (globalKey && interfaceVisibility[globalKey] === false) return false;
+        return pageItemVisible[page]?.[widget] !== false;
+      },
+      orderOf: (widget: PageWidgetKey) => {
+        const stored = pageItemOrder?.[page]?.indexOf(widget) ?? -1;
+        if (stored >= 0) return stored;
+        const fallback = shipped.indexOf(widget);
+        return fallback >= 0 ? fallback : Number.MAX_SAFE_INTEGER;
+      },
+    };
+  }, [interfaceVisibility, pageItemVisible, pageItemOrder, page]);
 }
 
 /** Position of a widget within the page's stored order, or `undefined` when it
@@ -2840,11 +2871,23 @@ export function useHeroElementLayout(scope: HeroScope): {
   hidden: Partial<Record<HeroElementKey, boolean>>;
 } {
   const ctx = useContext(LayoutSettingsContext);
-  if (!ctx) return { order: HERO_ELEMENTS, hidden: {} };
-  return {
-    order: resolveHeroElementOrder(ctx.heroElementOrder, scope),
-    hidden: resolveHeroElementHidden(ctx.heroElementVisibility, scope),
-  };
+  const heroElementOrder = ctx?.heroElementOrder;
+  const heroElementVisibility = ctx?.heroElementVisibility;
+  // Memoized on the two slices read here: besides the wrapper object, the
+  // `hidden` fallback (`{}` from the resolver) used to be a fresh object on
+  // every render for scopes with no overrides.
+  return useMemo<{
+    order: HeroElementKey[];
+    hidden: Partial<Record<HeroElementKey, boolean>>;
+  }>(() => {
+    if (!heroElementOrder || !heroElementVisibility) {
+      return { order: HERO_ELEMENTS, hidden: {} };
+    }
+    return {
+      order: resolveHeroElementOrder(heroElementOrder, scope),
+      hidden: resolveHeroElementHidden(heroElementVisibility, scope),
+    };
+  }, [heroElementOrder, heroElementVisibility, scope]);
 }
 
 /** Effective detail-page top-bar order + OFF-only hidden entries for a scope.
@@ -2854,9 +2897,18 @@ export function useDetailTopBarLayout(scope: DetailTopBarScope): {
   hidden: Partial<Record<DetailTopBarKey, boolean>>;
 } {
   const ctx = useContext(LayoutSettingsContext);
-  if (!ctx) return { order: DETAIL_TOP_BAR[scope], hidden: {} };
-  return {
-    order: resolveDetailTopBarOrder(ctx.detailTopBarOrder, scope),
-    hidden: resolveDetailTopBarHidden(ctx.detailTopBarVisibility, scope),
-  };
+  const detailTopBarOrder = ctx?.detailTopBarOrder;
+  const detailTopBarVisibility = ctx?.detailTopBarVisibility;
+  return useMemo<{
+    order: DetailTopBarKey[];
+    hidden: Partial<Record<DetailTopBarKey, boolean>>;
+  }>(() => {
+    if (!detailTopBarOrder || !detailTopBarVisibility) {
+      return { order: DETAIL_TOP_BAR[scope], hidden: {} };
+    }
+    return {
+      order: resolveDetailTopBarOrder(detailTopBarOrder, scope),
+      hidden: resolveDetailTopBarHidden(detailTopBarVisibility, scope),
+    };
+  }, [detailTopBarOrder, detailTopBarVisibility, scope]);
 }

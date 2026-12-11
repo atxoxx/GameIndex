@@ -23,8 +23,8 @@
 // just spread `useFocusable`'s return value), `useFocusableRef` is
 // the lower-level primitive that exposes the callback directly.
 
-import { useCallback, useRef, type AriaRole, type KeyboardEvent } from "react";
-import { useGamepad } from "./GamepadProvider";
+import { useCallback, useMemo, useRef, type AriaRole, type KeyboardEvent } from "react";
+import { useGamepadActions } from "./GamepadProvider";
 
 interface FocusableProps {
   /** Callback ref. Spreads onto the focusable element. */
@@ -68,7 +68,8 @@ const NATIVE_ACTIVATION_TAGS = new Set(["BUTTON", "A", "INPUT", "SUMMARY"]);
  * call and forced a register/unregister cycle every render.
  */
 export function useFocusable(onActivate: () => void): FocusableProps {
-  const { registerAction } = useGamepad();
+  // Actions-only subscription: focus moves must not re-render every tile.
+  const { registerAction } = useGamepadActions();
 
   // Keep `onActivate` fresh without making it a hook dep — the
   // closure always reads the latest value via this ref.
@@ -106,10 +107,15 @@ export function useFocusable(onActivate: () => void): FocusableProps {
     [],
   );
 
-  return {
-    ref: refCallback,
-    tabIndex: 0,
-    onClick: () => onActivateRef.current(),
-    onKeyDown,
-  };
+  const onClick = useCallback(() => onActivateRef.current(), []);
+
+  return useMemo(
+    () => ({
+      ref: refCallback,
+      tabIndex: 0,
+      onClick,
+      onKeyDown,
+    }),
+    [refCallback, onClick, onKeyDown]
+  );
 }

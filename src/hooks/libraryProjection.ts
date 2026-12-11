@@ -1,7 +1,11 @@
 import type { Game } from "../types/game";
 import { isDetailOnlyGameUpdate } from "../utils/gameDetailFields";
 import { compareText } from "../utils/textCompare";
-import { filterGames, type LibraryFilters } from "./libraryFilters";
+import {
+  gameMatchesFilters,
+  hasActiveFilters,
+  type LibraryFilters,
+} from "./libraryFilters";
 
 export interface LibraryProjection {
   /** Filtered games in source order. Consumer-specific sorting is applied later. */
@@ -35,10 +39,16 @@ export function refreshLibraryProjectionGames(
   games: readonly Game[],
 ): LibraryProjection {
   const byId = new Map(games.map((game) => [game.id, game] as const));
-  return {
-    ...projection,
-    games: projection.games.map((game) => byId.get(game.id) ?? game),
-  };
+  let changed = false;
+  const nextGames = projection.games.map((game) => {
+    const refreshed = byId.get(game.id) ?? game;
+    if (refreshed !== game) changed = true;
+    return refreshed;
+  });
+  // No projected row changed (e.g. the detail-only update was filtered out):
+  // keep the projection identity so downstream memos keyed on `games` bail out
+  // instead of re-sorting/re-rendering the whole library for a no-op refresh.
+  return changed ? { ...projection, games: nextGames } : projection;
 }
 
 /**
@@ -52,7 +62,12 @@ export function deriveLibraryProjection(
 ): LibraryProjection {
   const genres = new Set<string>();
   const platforms = new Set<string>();
+  let hasHidden = false;
   for (const game of games) {
+    // Tracked here so the hidden-exclusion check below doesn't cost a second
+    // full-library scan on top of this facet pass (mirrors the fast path in
+    // `filterGames`, including returning the source array untouched).
+    if (game.hidden) hasHidden = true;
     if (game.genres) {
       for (const genre of game.genres) {
         if (genre) genres.add(genre);
@@ -61,8 +76,11 @@ export function deriveLibraryProjection(
     if (game.platform) platforms.add(game.platform);
   }
 
+  const needsPass = hasActiveFilters(filters) || hasHidden;
   return {
-    games: filterGames(games, filters),
+    games: needsPass
+      ? games.filter((g) => gameMatchesFilters(g, filters))
+      : games,
     availableGenres: Array.from(genres).sort(compareText),
     availablePlatforms: Array.from(platforms).sort(compareText),
   };

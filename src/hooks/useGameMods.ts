@@ -2,7 +2,7 @@
 // with optimistic updates so toggling/reordering feels instant while
 // the plugins.txt / rename write-back happens behind the scenes.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Game } from "../types/game";
@@ -296,24 +296,49 @@ export function useGameMods(game: Game | null, enabled = true) {
     if (game?.id) await invoke("mods_cancel_scan", { gameId: game.id });
   }, [game?.id]);
 
-  return {
-    payload,
-    conflicts,
-    loading,
-    scanning,
-    checkingUpdates,
-    error,
-    scanProgress,
-    scan,
-    reload,
-    cancelScan,
-    undoLast,
-    setEnabled,
-    reorder,
-    remove,
-    checkUpdates,
-    setCustomRoot,
-    setNexusDomain,
-    refreshConflicts,
-  };
+  // Stable identity between renders where nothing changed, so memoised
+  // consumers (workspace, manager, updates tab) can skip work on unrelated
+  // parent renders instead of receiving a fresh object every time.
+  return useMemo(
+    () => ({
+      payload,
+      conflicts,
+      loading,
+      scanning,
+      checkingUpdates,
+      error,
+      scanProgress,
+      scan,
+      reload,
+      cancelScan,
+      undoLast,
+      setEnabled,
+      reorder,
+      remove,
+      checkUpdates,
+      setCustomRoot,
+      setNexusDomain,
+      refreshConflicts,
+    }),
+    [
+      payload,
+      conflicts,
+      loading,
+      scanning,
+      checkingUpdates,
+      error,
+      scanProgress,
+      scan,
+      reload,
+      cancelScan,
+      undoLast,
+      setEnabled,
+      reorder,
+      remove,
+      checkUpdates,
+      setCustomRoot,
+      setNexusDomain,
+      refreshConflicts,
+    ]
+  );
 }

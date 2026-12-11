@@ -80,7 +80,13 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
   const [activityState, setActivityState] = useState<PresenceActivityState | null>(null);
 
   const handleSetStorePlatforms = useCallback((platforms: string[]) => {
-    setStorePlatforms(platforms);
+    // Keep the previous array when the same platforms are re-published
+    // (a fresh-but-equal array would churn the whole presence value).
+    setStorePlatforms((prev) =>
+      prev.length === platforms.length && prev.every((p, i) => p === platforms[i])
+        ? prev
+        : platforms,
+    );
   }, []);
 
   const handleSetModsGameName = useCallback((name: string | null) => {
@@ -97,7 +103,25 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
 
   const setActivity = useCallback(
     (owner: string, hint: PresenceActivityHint | null) => {
-      setActivityState((current) => resolveActivityState(current, owner, hint));
+      setActivityState((current) => {
+        const next = resolveActivityState(current, owner, hint);
+        // Re-publishing the same owner's hint with identical fields keeps
+        // the previous state identity instead of minting a new value
+        // object (and re-rendering every presence consumer) for no change.
+        if (
+          next &&
+          current &&
+          next.owner === current.owner &&
+          next.hint.kind === current.hint.kind &&
+          next.hint.title === current.hint.title &&
+          next.hint.subtitle === current.hint.subtitle &&
+          next.hint.url === current.hint.url &&
+          next.hint.image === current.hint.image
+        ) {
+          return current;
+        }
+        return next;
+      });
     },
     [],
   );

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { StoreCache, StoreCacheEntry, StoreGameSummary, GameMetadataResult } from "../types/game";
 import {
@@ -369,19 +369,40 @@ export function useStoreCache() {
     setCachedSearch(key, data);
   }, []);
 
-  return {
-    cache,
-    saveCache,
-    isFresh,
-    getCategoryCache,
-    setCategoryCache,
-    getDetailCache,
-    setDetailCache,
-    getSearchCache,
-    setSearchCache,
-    clearSearchCache: useCallback(() => clearSearchCache(), []),
-    isSearchCacheFresh: useCallback((key: string) => isSearchCacheFresh(key), []),
-    buildSearchCacheKey,
-    buildFiltersKey,
-  };
+  const clearSearchCacheCb = useCallback(() => clearSearchCache(), []);
+  const isSearchCacheFreshCb = useCallback(
+    (key: string) => isSearchCacheFresh(key),
+    []
+  );
+
+  return useMemo(
+    () => ({
+      cache,
+      saveCache,
+      isFresh,
+      getCategoryCache,
+      setCategoryCache,
+      getDetailCache,
+      setDetailCache,
+      getSearchCache,
+      setSearchCache,
+      clearSearchCache: clearSearchCacheCb,
+      isSearchCacheFresh: isSearchCacheFreshCb,
+      buildSearchCacheKey,
+      buildFiltersKey,
+    }),
+    [
+      cache,
+      saveCache,
+      isFresh,
+      getCategoryCache,
+      setCategoryCache,
+      getDetailCache,
+      setDetailCache,
+      getSearchCache,
+      setSearchCache,
+      clearSearchCacheCb,
+      isSearchCacheFreshCb,
+    ]
+  );
 }

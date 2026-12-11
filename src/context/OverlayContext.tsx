@@ -1117,9 +1117,18 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // In-flight mirror of `isCapturing` plus the existing `settingsRef`
+  // mirror let `captureScreenshot` keep one stable identity instead
+  // of minting a new callback (and base context value) every time a
+  // capture starts/finishes or a screenshot setting flips. The base value
+  // still publishes `isCapturing`/`settings` themselves, so consumers
+  // re-render on those changes exactly as before.
+  const isCapturingRef = useRef(false);
+
   const captureScreenshot = useCallback(
     async (gameTitle?: string): Promise<ScreenshotCaptureInfo | null> => {
-      if (isCapturing) return null;
+      if (isCapturingRef.current) return null;
+      isCapturingRef.current = true;
       setIsCapturing(true);
       try {
         const result = await invoke<ScreenshotCaptureInfo>(
@@ -1127,12 +1136,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
           { gameTitle: gameTitle ?? null },
         );
         if (result) {
-          if (settings.screenshotSound) playShutterSound();
-          if (settings.screenshotFlash) {
+          const currentSettings = settingsRef.current;
+          if (currentSettings.screenshotSound) playShutterSound();
+          if (currentSettings.screenshotFlash) {
             setFlashScreen(true);
             setTimeout(() => setFlashScreen(false), 260);
           }
-          if (settings.screenshotCopyToClipboard) {
+          if (currentSettings.screenshotCopyToClipboard) {
             navigator.clipboard?.writeText(result.filePath).catch(() => {});
           }
           setLastCapturedScreenshot(result);
@@ -1147,15 +1157,11 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         console.error("Screenshot capture failed:", err);
         return null;
       } finally {
+        isCapturingRef.current = false;
         setIsCapturing(false);
       }
     },
-    [
-      isCapturing,
-      settings.screenshotSound,
-      settings.screenshotFlash,
-      settings.screenshotCopyToClipboard,
-    ],
+    [],
   );
 
   const refreshClips = useCallback(async (gameTitle?: string) => {

@@ -80,6 +80,13 @@ const EMPTY_SOURCES: SourceLink[] = [];
 export function SourceProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast();
   const { t } = useLanguage();
+  // Latest translator behind a ref: `t` changes identity on every language
+  // switch, and keying the mutations (and the mount effect below) on it
+  // would re-publish the whole context value and re-run `sources_list`
+  // for a language change that does not touch source state. Toast copy
+  // still resolves in the language active at call time.
+  const tRef = useRef(t);
+  tRef.current = t;
   const [sources, setSources] = useState<SourceLink[]>(EMPTY_SOURCES);
   const [loading, setLoading] = useState(true);
   // Suppress toast spam if the user clicks Refresh All rapidly.
@@ -106,7 +113,7 @@ export function SourceProvider({ children }: { children: ReactNode }) {
         // Not catastrophic — the Settings page will show the empty
         // state and the user can add a source.
         console.error("[SourceContext] sources_list failed:", err);
-        showToast(t("sourceContext.loadFailed", { error: String(err) }), "error");
+        showToast(tRef.current("sourceContext.loadFailed", { error: String(err) }), "error");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -114,7 +121,7 @@ export function SourceProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [showToast, t]);
+  }, [showToast]);
 
   // ── Mutations ──────────────────────────────────────────────────────
   // Each mutation goes through a `setSources` callback to keep the
@@ -136,10 +143,10 @@ export function SourceProvider({ children }: { children: ReactNode }) {
         // be re-read right now.
         setSources((prev) => [...prev, created]);
       }
-      showToast(t("sourceContext.added", { name: created.name }), "success");
+      showToast(tRef.current("sourceContext.added", { name: created.name }), "success");
       return created;
     },
-    [showToast, t],
+    [showToast],
   );
 
   const removeSource = useCallback(
@@ -194,11 +201,11 @@ export function SourceProvider({ children }: { children: ReactNode }) {
         const list = await invoke<SourceLink[]>("sources_list");
         if (Array.isArray(list)) setSources(list);
       } catch (err) {
-        showToast(t("sourceContext.refreshFailed", { error: String(err) }), "error");
+        showToast(tRef.current("sourceContext.refreshFailed", { error: String(err) }), "error");
         throw err;
       }
     },
-    [showToast, t],
+    [showToast],
   );
 
   const refreshAllSources = useCallback(async () => {
@@ -213,9 +220,9 @@ export function SourceProvider({ children }: { children: ReactNode }) {
         await invoke("sources_refresh_all");
         const list = await invoke<SourceLink[]>("sources_list");
         if (Array.isArray(list)) setSources(list);
-        showToast(t("sourceContext.allRefreshed"), "success");
+        showToast(tRef.current("sourceContext.allRefreshed"), "success");
       } catch (err) {
-        showToast(t("sourceContext.refreshFailed", { error: String(err) }), "error");
+        showToast(tRef.current("sourceContext.refreshFailed", { error: String(err) }), "error");
         throw err;
       }
     })();
@@ -225,7 +232,7 @@ export function SourceProvider({ children }: { children: ReactNode }) {
     } finally {
       inFlightRefresh.current = null;
     }
-  }, [showToast, t]);
+  }, [showToast]);
 
   const searchSources = useCallback(
     async (query: string, steamAppId?: number): Promise<MatchedDownload[]> => {

@@ -288,10 +288,25 @@ const APP_FONT_STORAGE_KEY = "gamelib-app-font";
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
+// Parse cache keyed on the raw storage string: `loadCustomThemes` runs on
+// mount and on every cross-window `storage` event for the custom-themes
+// key, and re-parsing/re-sanitizing identical content minted fresh theme
+// objects (and a fresh `themes` array + stylesheet rewrite) each time.
+// Identical raw text always sanitizes to the identical result, so
+// returning the cached array is behavior-preserving; any real change
+// arrives as different raw text and misses the cache.
+let customThemesCacheRaw: string | null | undefined;
+let customThemesCache: ThemeConfig[] = [];
+
 function loadCustomThemes(): ThemeConfig[] {
   try {
     const raw = localStorage.getItem(CUSTOM_THEMES_KEY);
-    if (!raw) return [];
+    if (raw === customThemesCacheRaw) return customThemesCache;
+    if (!raw) {
+      customThemesCacheRaw = raw;
+      customThemesCache = [];
+      return customThemesCache;
+    }
     const parsed: Array<{ id?: string; meta?: ThemeMeta; colors?: unknown; mode?: string }> =
       JSON.parse(raw);
     const custom: ThemeConfig[] = [];
@@ -305,6 +320,8 @@ function loadCustomThemes(): ThemeConfig[] {
         mode: entry.mode === "light" || entry.mode === "dark" ? entry.mode : detectMode(colors),
       });
     }
+    customThemesCacheRaw = raw;
+    customThemesCache = custom;
     return custom;
   } catch {
     return [];
@@ -643,6 +660,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Active theme behind a ref so `removeCustomTheme` keeps a stable
+  // identity across theme switches (the context value still publishes
+  // `currentTheme` itself, so consumers re-render on switch regardless).
+  const currentThemeRef = useRef(currentTheme);
+  currentThemeRef.current = currentTheme;
+
   const removeCustomTheme = useCallback((themeId: string) => {
     // Never remove builtins
     if (BUILTIN_THEMES.some((b) => b.id === themeId)) return;
@@ -652,10 +675,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return next;
     });
     // If the removed theme was active, fall back to dark
-    if (currentTheme === themeId) {
+    if (currentThemeRef.current === themeId) {
       setTheme("dark");
     }
-  }, [currentTheme, setTheme]);
+  }, [setTheme]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({

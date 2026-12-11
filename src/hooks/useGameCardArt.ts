@@ -128,20 +128,43 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
   const [coverThumbFailed, setCoverThumbFailed] = useState(false);
   const [iconFailed, setIconFailed] = useState(false);
 
-  const steamAppId = useMemo(
-    () => resolveSteamAppId(game, explicitAppId),
-    [game, explicitAppId]
-  );
-
-  useEffect(() => {
-    setSgdbAnimatedFailed(false);
-    setSgdbStaticFailed(false);
-    setSgdbStaticThumbFailed(false);
-    setSgdbIconFailed(false);
-    setCoverFailed(false);
-    setCoverThumbFailed(false);
-    setIconFailed(false);
-  }, [steamAppId, game]);
+  // Resolve the AppID from the primitive identity fields only, so an
+  // unrelated library patch that recreates the `game` object (same
+  // AppID/path/websites) does not recompute it — or reset the image
+  // failure flags below — on every card in the grid.
+  const gameSteamAppId: unknown =
+    game && "steamAppId" in game ? game.steamAppId : null;
+  const gamePath =
+    game && "path" in game && typeof game.path === "string" ? game.path : null;
+  const gameWebsites =
+    game && "websites" in game && Array.isArray(game.websites)
+      ? game.websites
+      : null;
+  const steamAppId = useMemo(() => {
+    if (explicitAppId != null) {
+      const n =
+        typeof explicitAppId === "number"
+          ? explicitAppId
+          : parseInt(String(explicitAppId), 10);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    if (gameSteamAppId != null) {
+      const n =
+        typeof gameSteamAppId === "number"
+          ? gameSteamAppId
+          : parseInt(String(gameSteamAppId), 10);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    if (gamePath) {
+      const fromPath = extractSteamAppId(gamePath);
+      if (fromPath != null) return fromPath;
+    }
+    if (gameWebsites) {
+      const fromWebsites = extractSteamAppIdFromWebsites(gameWebsites);
+      if (fromWebsites != null) return fromWebsites;
+    }
+    return null;
+  }, [explicitAppId, gameSteamAppId, gamePath, gameWebsites]);
 
   const sgdb = useSteamGridArt(lazySgdb && !isListOrSmall ? null : steamAppId);
 
@@ -185,6 +208,20 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     if ("iconUrl" in game && game.iconUrl) return game.iconUrl;
     return null;
   }, [defaultIconUrl, game]);
+
+  // Reset the image-failure flags only when the artwork identity changes
+  // (AppID or own cover/icon URL), not on every new `game` object identity.
+  // Keyed on the pre-fallback URLs (`ownCoverFull`, not the thumb-resolved
+  // `ownCover`) so a thumb -> full fallback cannot retrigger the reset.
+  useEffect(() => {
+    setSgdbAnimatedFailed(false);
+    setSgdbStaticFailed(false);
+    setSgdbStaticThumbFailed(false);
+    setSgdbIconFailed(false);
+    setCoverFailed(false);
+    setCoverThumbFailed(false);
+    setIconFailed(false);
+  }, [steamAppId, ownCoverFull, ownIcon]);
 
   const sgdbStaticFull = sgdb?.gridUrl && !sgdbStaticFailed ? sgdb.gridUrl : null;
   // Community grids go up to ~1000×1500; SGDB exposes a small `thumb`
@@ -306,15 +343,30 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     [sgdbAnimated, sgdbStatic, sgdbStaticThumb, sgdbIcon, ownCoverThumb, ownIcon, steamAppId]
   );
 
-  return {
-    displayUrl,
-    isAnimated,
-    isIcon,
-    staticPosterUrl: resolvedStaticPoster,
-    animatedPosterUrl: sgdbAnimated,
-    iconUrl: resolvedIcon,
-    steamAppId,
-    handleError,
-    sgdbFailed: Boolean(sgdbAnimatedFailed && sgdbStaticFailed),
-  };
+  const sgdbFailed = Boolean(sgdbAnimatedFailed && sgdbStaticFailed);
+
+  return useMemo(
+    () => ({
+      displayUrl,
+      isAnimated,
+      isIcon,
+      staticPosterUrl: resolvedStaticPoster,
+      animatedPosterUrl: sgdbAnimated,
+      iconUrl: resolvedIcon,
+      steamAppId,
+      handleError,
+      sgdbFailed,
+    }),
+    [
+      displayUrl,
+      isAnimated,
+      isIcon,
+      resolvedStaticPoster,
+      sgdbAnimated,
+      resolvedIcon,
+      steamAppId,
+      handleError,
+      sgdbFailed,
+    ]
+  );
 }

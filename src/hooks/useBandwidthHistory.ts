@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   getBandwidthSamples,
   startBandwidthSampling,
@@ -22,5 +22,10 @@ export function useBandwidthHistory(maxSamples = 300): BandwidthPoint[] {
     getBandwidthSamples,
     getBandwidthSamples,
   );
-  return maxSamples < samples.length ? samples.slice(samples.length - maxSamples) : samples;
+  // Memoized slice: a fresh array per render forced every chart consumer
+  // to treat unchanged samples as new data.
+  return useMemo(
+    () => (maxSamples < samples.length ? samples.slice(samples.length - maxSamples) : samples),
+    [samples, maxSamples],
+  );
 }

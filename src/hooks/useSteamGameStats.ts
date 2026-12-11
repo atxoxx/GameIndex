@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SteamGameStats } from "../types/game";
 
@@ -175,7 +175,7 @@ export function useSteamGameStats(
     await load(false, true);
   }, [load]);
 
-  return { data, isLoading, error, refresh };
+  return useMemo(() => ({ data, isLoading, error, refresh }), [data, isLoading, error, refresh]);
 }
 
 /**

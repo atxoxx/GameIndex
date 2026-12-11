@@ -304,7 +304,6 @@ export function useGamepadInternal(enabled: boolean): GamepadState {
   const holdDirectionRef = useRef<{ h: number; v: number } | null>(null);
   const holdStartRef = useRef<number>(0);
   const lastRepeatRef = useRef<number>(0);
-  const prevRightAxesRef = useRef<{ h: number; v: number }>({ h: 0, v: 0 });
   const prevButtonsRef = useRef<{
     a: boolean;
     b: boolean;
@@ -850,7 +849,10 @@ export function useGamepadInternal(enabled: boolean): GamepadState {
 
         // Magnetic aim-assist: halve the cursor speed while the pointer
         // is over a registered focusable so small targets feel sticky.
-        if (isPointOverFocusable(vm.x, vm.y, entriesRef.current)) {
+        // Skipped while the cursor is hidden: the velocity below is
+        // only consumed when `vm.visible`, so the registry scan would
+        // be per-frame waste on every right-stick deflection.
+        if (vm.visible && isPointOverFocusable(vm.x, vm.y, entriesRef.current)) {
           speed *= MAGNETIC_SLOWDOWN;
         }
 
@@ -873,7 +875,6 @@ export function useGamepadInternal(enabled: boolean): GamepadState {
       } else {
         vm.moving = false;
       }
-      prevRightAxesRef.current = { h: rightH, v: rightV };
 
       // ── A button (index 0) → click at cursor (if visible) or ──
       //    activate focused element (legacy mode).

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 /**
  * App-wide speedrun.com username.
@@ -78,5 +78,8 @@ export function useSpeedrunUsername(): SpeedrunUsernameState {
   const clearUsername = useCallback(() => {
     setSpeedrunUsername("");
   }, []);
-  return { username, setUsername, clearUsername };
+  return useMemo(
+    () => ({ username, setUsername, clearUsername }),
+    [username, setUsername, clearUsername]
+  );
 }

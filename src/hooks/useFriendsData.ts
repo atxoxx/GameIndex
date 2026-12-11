@@ -112,10 +112,12 @@ export function useFriendsData(): UseFriendsDataResult {
   // companion social hook can re-read storage even without a sync cycle.
   const [dbLoadVersion, setDbLoadVersion] = useState(0);
 
+  // Latest-value refs, assigned during render so handlers never read a list
+  // one commit behind; mutations below also write them synchronously.
   const friendsRef = useRef(friends);
-  useEffect(() => {
-    friendsRef.current = friends;
-  }, [friends]);
+  friendsRef.current = friends;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
 
   // Dynamic self library stats
   const selfStats = useMemo(() => {
@@ -175,8 +177,12 @@ export function useFriendsData(): UseFriendsDataResult {
   useEffect(() => {
     const reload = createCommitCoalescer<void>(
       () => {
-        setFriends(loadFriends());
-        setSessions(loadSessions());
+        const nextFriends = loadFriends();
+        const nextSessions = loadSessions();
+        friendsRef.current = nextFriends;
+        sessionsRef.current = nextSessions;
+        setFriends(nextFriends);
+        setSessions(nextSessions);
       },
       {},
     );
@@ -233,15 +239,18 @@ export function useFriendsData(): UseFriendsDataResult {
 
   // ── Handlers ─────────────────────────────────────────────────────
 
-  const handleSaveProfile = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    // The write notifies the engine, which republishes on its own debounce.
-    saveUserProfile(profile);
-    showToast(t("friendsPage.profileUpdated"), "success");
-  };
+  const handleSaveProfile = useCallback(
+    async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      // The write notifies the engine, which republishes on its own debounce.
+      saveUserProfile(profile);
+      showToast(t("friendsPage.profileUpdated"), "success");
+    },
+    [profile, showToast, t],
+  );
 
   // Add a friend: persist an outgoing request and let the engine deliver it.
-  const handleAddFriend = () => {
+  const handleAddFriend = useCallback(() => {
     if (!decodedFriend) return;
     const pubkey = asPeerPubkey(decodedFriend.syncId);
     if (!pubkey) {
@@ -265,118 +274,148 @@ export function useFriendsData(): UseFriendsDataResult {
       ...friendsRef.current,
       { ...decodedFriend, consent: "pending" as const, requestedAt: Date.now() },
     ];
+    friendsRef.current = updatedFriends;
     setFriends(updatedFriends);
     saveFriends(updatedFriends);
     sendFriendRequest(pubkey);
     showToast(t("friendsPage.friendAdded", { name: decodedFriend.name }), "success");
     setFriendCodeInput("");
-  };
+  }, [decodedFriend, profile.syncId, sendFriendRequest, showToast, t]);
 
   // Delete a friend (the engine drops every cached rev for the peer).
-  const handleDeleteFriend = (friendId: string, friendName: string) => {
-    const friend = friendsRef.current.find((f) => f.id === friendId);
-    if (!friend) return;
-    const pubkey = asPeerPubkey(friend.syncId);
-    if (pubkey) {
-      removePeer(pubkey);
-    } else {
-      const updated = friendsRef.current.filter((f) => f.id !== friendId);
-      setFriends(updated);
-      saveFriends(updated);
-    }
-    showToast(t("friendsPage.removedFromFriends", { name: friendName }), "info");
-  };
+  const handleDeleteFriend = useCallback(
+    (friendId: string, friendName: string) => {
+      const friend = friendsRef.current.find((f) => f.id === friendId);
+      if (!friend) return;
+      const pubkey = asPeerPubkey(friend.syncId);
+      if (pubkey) {
+        removePeer(pubkey);
+      } else {
+        const updated = friendsRef.current.filter((f) => f.id !== friendId);
+        friendsRef.current = updated;
+        setFriends(updated);
+        saveFriends(updated);
+      }
+      showToast(t("friendsPage.removedFromFriends", { name: friendName }), "info");
+    },
+    [removePeer, showToast, t],
+  );
 
   // Toggle pin (favorite) for a friend — local only, never synced.
-  const handleTogglePin = (friendId: string) => {
+  const handleTogglePin = useCallback((friendId: string) => {
     const updated = friendsRef.current.map((f) =>
       f.id === friendId ? { ...f, pinned: !f.pinned } : f
     );
+    friendsRef.current = updated;
     setFriends(updated);
     saveFriends(updated);
-  };
+  }, []);
 
   // Block / unblock a peer. Blocking goes through the engine so its caches
   // and in-flight jobs for that peer are dropped immediately.
-  const handleToggleBlock = (friendId: string, friendName: string) => {
-    const friend = friendsRef.current.find((f) => f.id === friendId);
-    if (!friend) return;
-    const blocking = !friend.blocked;
-    const updated = friendsRef.current.map((f) =>
-      f.id === friendId ? { ...f, blocked: blocking } : f
-    );
-    setFriends(updated);
-    saveFriends(updated);
-    const pubkey = asPeerPubkey(friend.syncId);
-    if (blocking && pubkey) blockPeer(pubkey);
-    showToast(
-      blocking
-        ? t("friendsPage.blockedFriend", { name: friendName })
-        : t("friendsPage.unblockedFriend", { name: friendName }),
-      "info"
-    );
-  };
+  const handleToggleBlock = useCallback(
+    (friendId: string, friendName: string) => {
+      const friend = friendsRef.current.find((f) => f.id === friendId);
+      if (!friend) return;
+      const blocking = !friend.blocked;
+      const updated = friendsRef.current.map((f) =>
+        f.id === friendId ? { ...f, blocked: blocking } : f
+      );
+      friendsRef.current = updated;
+      setFriends(updated);
+      saveFriends(updated);
+      const pubkey = asPeerPubkey(friend.syncId);
+      if (blocking && pubkey) blockPeer(pubkey);
+      showToast(
+        blocking
+          ? t("friendsPage.blockedFriend", { name: friendName })
+          : t("friendsPage.unblockedFriend", { name: friendName }),
+        "info"
+      );
+    },
+    [blockPeer, showToast, t],
+  );
 
   // Set an RSVP status (going / maybe / declined) for the current user.
-  const handleSetRsvp = async (sessionId: string, status: RsvpStatus) => {
-    const updated = sessions.map((s) => {
-      if (s.id !== sessionId) return s;
-      const rsvps = { ...(s.rsvps || {}) };
-      // Toggling the same status clears it back to no response.
-      if (rsvps[profile.name] === status) {
-        delete rsvps[profile.name];
-      } else {
-        rsvps[profile.name] = status;
-      }
-      const isGoing = rsvps[profile.name] === "going";
-      const attendees = isGoing
-        ? Array.from(new Set([...(s.attendees || []), profile.name]))
-        : (s.attendees || []).filter((n) => n !== profile.name);
-      // Keep the participant record in sync with the RSVP without demoting us:
-      // an RSVP toggle must preserve the role/note already recorded.
-      const existingParticipant = (s.participants || []).find((p) => p.name === profile.name);
-      const participants = (s.participants || []).filter((p) => p.name !== profile.name);
-      if (isGoing) {
-        participants.unshift({
-          ...(existingParticipant || {}),
-          name: profile.name,
-          role: existingParticipant?.role ?? "player",
-          timezone: existingParticipant?.timezone || detectTimezone(),
-        });
-      }
-      const label = rsvps[profile.name] ? t(`friendsPage.rsvp_${rsvps[profile.name]}`) : t("friendsPage.noResponse");
-      showToast(t("friendsPage.rsvpSet", { status: label }), "info");
-      return { ...s, rsvps, attendees, participants, updatedAt: Date.now() };
-    });
+  const handleSetRsvp = useCallback(
+    async (sessionId: string, status: RsvpStatus) => {
+      const updated = sessionsRef.current.map((s) => {
+        if (s.id !== sessionId) return s;
+        const rsvps = { ...(s.rsvps || {}) };
+        // Toggling the same status clears it back to no response.
+        if (rsvps[profile.name] === status) {
+          delete rsvps[profile.name];
+        } else {
+          rsvps[profile.name] = status;
+        }
+        const isGoing = rsvps[profile.name] === "going";
+        const attendees = isGoing
+          ? Array.from(new Set([...(s.attendees || []), profile.name]))
+          : (s.attendees || []).filter((n) => n !== profile.name);
+        // Keep the participant record in sync with the RSVP without demoting us:
+        // an RSVP toggle must preserve the role/note already recorded.
+        const existingParticipant = (s.participants || []).find((p) => p.name === profile.name);
+        const participants = (s.participants || []).filter((p) => p.name !== profile.name);
+        if (isGoing) {
+          participants.unshift({
+            ...(existingParticipant || {}),
+            name: profile.name,
+            role: existingParticipant?.role ?? "player",
+            timezone: existingParticipant?.timezone || detectTimezone(),
+          });
+        }
+        const label = rsvps[profile.name] ? t(`friendsPage.rsvp_${rsvps[profile.name]}`) : t("friendsPage.noResponse");
+        showToast(t("friendsPage.rsvpSet", { status: label }), "info");
+        return { ...s, rsvps, attendees, participants, updatedAt: Date.now() };
+      });
 
-    setSessions(updated);
-    saveSessions(updated);
-  };
+      sessionsRef.current = updated;
+      setSessions(updated);
+      saveSessions(updated);
+    },
+    [profile.name, showToast, t],
+  );
 
   // Remove a session entirely (hard delete from local list)
-  const handleDeleteSession = async (sessionId: string) => {
-    const updated = sessions.map((s) =>
-      s.id === sessionId ? { ...s, deleted: true, updatedAt: Date.now() } : s
-    );
-    setSessions(updated);
-    saveSessions(updated);
-    showToast(t("friendsPage.sessionRemoved"), "info");
-  };
+  const handleDeleteSession = useCallback(
+    async (sessionId: string) => {
+      const updated = sessionsRef.current.map((s) =>
+        s.id === sessionId ? { ...s, deleted: true, updatedAt: Date.now() } : s
+      );
+      sessionsRef.current = updated;
+      setSessions(updated);
+      saveSessions(updated);
+      showToast(t("friendsPage.sessionRemoved"), "info");
+    },
+    [showToast, t],
+  );
 
   // Append a chat message to a session's shared thread.
-  const handleSendMessage = async (sessionId: string, text: string) => {
-    const msg: SessionMessage = {
-      id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-      author: profile.name,
-      text,
-      timestamp: Date.now(),
-    };
-    const updated = sessions.map((s) =>
-      s.id === sessionId ? { ...s, messages: [...(s.messages || []), msg], updatedAt: Date.now() } : s
-    );
-    setSessions(updated);
-    saveSessions(updated);
-  };
+  const handleSendMessage = useCallback(
+    async (sessionId: string, text: string) => {
+      const msg: SessionMessage = {
+        id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+        author: profile.name,
+        text,
+        timestamp: Date.now(),
+      };
+      const updated = sessionsRef.current.map((s) =>
+        s.id === sessionId ? { ...s, messages: [...(s.messages || []), msg], updatedAt: Date.now() } : s
+      );
+      sessionsRef.current = updated;
+      setSessions(updated);
+      saveSessions(updated);
+    },
+    [profile.name],
+  );
+
+  const requestFriendByPubkey = useCallback(
+    (pubkey: string) => {
+      const peer = asPeerPubkey(pubkey);
+      if (peer) sendFriendRequest(peer);
+    },
+    [sendFriendRequest],
+  );
 
   return {
     profile,
@@ -398,10 +437,7 @@ export function useFriendsData(): UseFriendsDataResult {
     lastSyncError: status.lastError,
     pendingPublish: status.pendingPublish,
     performSync,
-    sendFriendRequest: (pubkey: string) => {
-      const peer = asPeerPubkey(pubkey);
-      if (peer) sendFriendRequest(peer);
-    },
+    sendFriendRequest: requestFriendByPubkey,
     handleSetRsvp,
     handleDeleteSession,
     handleSendMessage,

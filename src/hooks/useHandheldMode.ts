@@ -5,7 +5,7 @@
 // and any future toggle all read the same value without another provider
 // in an already deep tree.
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import {
   detectHandheldHost,
   loadHandheldPref,
@@ -74,11 +74,17 @@ export function useHandheldMode(): {
   const prefValue = rawPref as HandheldPref;
   const detectedValue = rawDetected === "1";
   const toggle = useCallback(() => toggleHandheldMode(), []);
-  return {
-    enabled: resolveHandheldEnabled(prefValue, detectedValue),
-    pref: prefValue,
-    detected: detectedValue,
-    toggle,
-    setPref: setHandheldPref,
-  };
+  const enabled = resolveHandheldEnabled(prefValue, detectedValue);
+  // Stable identity across unrelated consumer renders: only a real
+  // pref/detection change produces a new object.
+  return useMemo(
+    () => ({
+      enabled,
+      pref: prefValue,
+      detected: detectedValue,
+      toggle,
+      setPref: setHandheldPref,
+    }),
+    [enabled, prefValue, detectedValue, toggle],
+  );
 }

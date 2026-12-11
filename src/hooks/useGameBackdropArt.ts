@@ -125,20 +125,29 @@ export function useGameBackdropArt(
   // master switch; when off we return the static layer only.
   const animatedMediaEnabled = useAnimatedMediaEnabled();
 
-  return useMemo(() => {
-    // The Steam CDN fallback is deliberately gated on Steam-platform
-    // titles: a name-matched appid for a GOG/Epic game can be wrong,
-    // and a wrong `library_hero.jpg` is worse than the cover.
-    const platform = readPlatform(game);
-    const steamHeroUrl =
-      platform === "Steam" ? steamLibraryHeroUrl(steamAppId) : null;
+  // Depend on the resolved primitive URLs, not the `game`/`sgdb` object
+  // identities: an unrelated patch that recreates either object with the
+  // same URLs must keep returning the same `BackdropArt` reference.
+  const heroAnimatedUrl = animatedMediaEnabled ? sgdb?.heroAnimatedUrl ?? null : null;
+  const heroUrl = sgdb?.heroUrl ?? null;
+  const bannerUrl = readBannerUrl(game);
+  const coverArtUrl = readCoverArtUrl(game);
+  // The Steam CDN fallback is deliberately gated on Steam-platform
+  // titles: a name-matched appid for a GOG/Epic game can be wrong,
+  // and a wrong `library_hero.jpg` is worse than the cover.
+  const platform = readPlatform(game);
+  const steamHeroUrl =
+    platform === "Steam" ? steamLibraryHeroUrl(steamAppId) : null;
 
-    return pickBackdropArt({
-      heroAnimatedUrl: animatedMediaEnabled ? sgdb?.heroAnimatedUrl ?? null : null,
-      heroUrl: sgdb?.heroUrl ?? null,
-      bannerUrl: readBannerUrl(game),
-      steamHeroUrl,
-      coverArtUrl: readCoverArtUrl(game),
-    });
-  }, [game, sgdb, steamAppId, animatedMediaEnabled]);
+  return useMemo(
+    () =>
+      pickBackdropArt({
+        heroAnimatedUrl,
+        heroUrl,
+        bannerUrl,
+        steamHeroUrl,
+        coverArtUrl,
+      }),
+    [heroAnimatedUrl, heroUrl, bannerUrl, steamHeroUrl, coverArtUrl]
+  );
 }

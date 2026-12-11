@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useVisibleInterval } from "./useVisibleInterval";
 
@@ -25,7 +25,9 @@ export function useEmbeddedWebviewNav(
   useEffect(() => {
     historyRef.current = initialUrl ? [initialUrl] : [];
     indexRef.current = 0;
-    setNavState({ back: false, forward: false });
+    setNavState((prev) =>
+      !prev.back && !prev.forward ? prev : { back: false, forward: false }
+    );
   }, [initialUrl, label]);
 
   // Poll the live URL. `useVisibleInterval` stops the timer outright while the
@@ -55,10 +57,13 @@ export function useEmbeddedWebviewNav(
           indexRef.current = truncated.length - 1;
         }
 
-        setNavState({
-          back: indexRef.current > 0,
-          forward: indexRef.current < historyRef.current.length - 1,
-        });
+        const back = indexRef.current > 0;
+        const forward = indexRef.current < historyRef.current.length - 1;
+        setNavState((prev) =>
+          prev.back === back && prev.forward === forward
+            ? prev
+            : { back, forward }
+        );
       } catch {
         // webview closed or mid-navigation
       }
@@ -87,7 +92,7 @@ export function useEmbeddedWebviewNav(
     invoke("webview_history_navigate", { label, direction: "forward" }).catch(() => {});
   }, [label]);
 
-  return { navState, goBack, goForward };
+  return useMemo(() => ({ navState, goBack, goForward }), [navState, goBack, goForward]);
 }
 
 /** Re-run the consent-banner dismissal inside an embedded webview. */

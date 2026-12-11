@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   STORE_RECENTLY_VIEWED_KEY,
   STORE_RECENTLY_VIEWED_MAX,
@@ -47,5 +47,5 @@ export function useRecentlyViewed() {
 
   const clear = useCallback(() => setItems([]), []);
 
-  return { items, record, clear };
+  return useMemo(() => ({ items, record, clear }), [items, record, clear]);
 }

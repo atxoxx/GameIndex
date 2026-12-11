@@ -292,6 +292,25 @@ function mergeGameUpdates(prev: Game[], ids: ReadonlySet<string>, updates: Parti
 }
 
 /**
+ * Single-row variant of `mergeGameUpdates` for the frequent `updateGame`
+ * path (enrichment/size probes): `findIndex` early-exits at the row and no
+ * id Set is allocated per call. Returns `prev` itself on a missing id or a
+ * no-op patch, exactly like the bulk helper.
+ */
+function mergeGameUpdate(prev: Game[], id: string, updates: Partial<Game>): Game[] {
+  const idx = prev.findIndex((game) => game.id === id);
+  if (idx < 0) return prev;
+  const game = prev[idx];
+  const current = game as unknown as Record<string, unknown>;
+  if (!Object.entries(updates).some(([key, value]) => !Object.is(current[key], value))) {
+    return prev;
+  }
+  const next = prev.slice();
+  next[idx] = { ...game, ...updates };
+  return next;
+}
+
+/**
  * Rebase a full detail response over the row that is current when the request
  * settles. Summary/evicted rows carry `undefined` heavy placeholders; those
  * accept the fetched arrays. A field changed locally while the request was in
@@ -417,9 +436,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (keepId?: string) => {
       const evicted = findDetailEvictions(keepId);
       if (evicted.size === 0) return;
-      setGames((prev) =>
-        prev.map((g) => (evicted.has(g.id) ? stripHeavyGameFields(g) : g))
-      );
+      setGames((prev) => {
+        // `map` unconditionally allocated a new library array (waking every
+        // `games` subscriber) even when an evicted row was already stripped.
+        // Copy lazily and return `prev` itself when nothing actually strips.
+        let next: Game[] | null = null;
+        for (let i = 0; i < prev.length; i++) {
+          const game = prev[i];
+          if (!evicted.has(game.id)) continue;
+          if (!DETAIL_GAME_FIELDS.some((field) => game[field] !== undefined)) continue;
+          next ??= prev.slice();
+          next[i] = stripHeavyGameFields(game);
+        }
+        return next ?? prev;
+      });
     },
     [findDetailEvictions, setGames]
   );
@@ -849,7 +879,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // ── Update helper (used by enrich and library mutations) ─────────
   const updateGame = useCallback((id: string, updates: Partial<Game>) => {
-    setGames((prev) => mergeGameUpdates(prev, new Set([id]), updates));
+    setGames((prev) => mergeGameUpdate(prev, id, updates));
     // Artwork/metadata responses are frequent; only process-matching fields
     // need the O(library) watcher fingerprint/rebuild pass.
     if (touchesWatcherMatchFields(updates)) scheduleWatcherIndexRebuild();
@@ -879,6 +909,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (existing) Object.assign(existing, patch);
         else patchesById.set(id, { ...patch });
       }
+      // Resolve each patch's entries once; the scan below previously rebuilt
+      // them for every matched row.
+      const entriesById = new Map<string, Array<[string, unknown]>>();
+      for (const [id, patch] of patchesById) {
+        entriesById.set(id, Object.entries(patch));
+      }
 
       setGames((prev) => {
         let next: Game[] | null = null;
@@ -887,7 +923,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           const patch = patchesById.get(game.id);
           if (!patch) continue;
           const current = game as unknown as Record<string, unknown>;
-          const changed = Object.entries(patch).some(
+          const changed = entriesById.get(game.id)!.some(
             ([key, value]) => !Object.is(current[key], value),
           );
           if (!changed) continue;
@@ -1089,21 +1125,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
         }
       }
       setGames((prev) => {
-        if (!prev.some(predicate)) return prev;
-        const removed = prev.filter(predicate);
-        if (removed.length > 0) {
-          sessions.setUntrackedGameIds((oldUntracked) => {
-            const next = new Set(oldUntracked);
-            for (const g of removed) {
-              next.delete(g.id);
-            }
-            try {
-              localStorage.setItem("gamelib.untracked_games", JSON.stringify([...next]));
-            } catch (e) {}
-            return next;
-          });
+        // Single pass: the predicate previously ran up to 3x per row here
+        // (`some` + two `filter`s), on top of the snapshot pass above. The
+        // copy is still lazy, so a no-match removal keeps `prev` identity.
+        let next: Game[] | null = null;
+        const removed: Game[] = [];
+        for (let i = 0; i < prev.length; i++) {
+          const game = prev[i];
+          if (!predicate(game)) {
+            next?.push(game);
+            continue;
+          }
+          removed.push(game);
+          if (next === null) next = prev.slice(0, i);
         }
-        return prev.filter((g) => !predicate(g));
+        if (next === null) return prev;
+        sessions.setUntrackedGameIds((oldUntracked) => {
+          const nextUntracked = new Set(oldUntracked);
+          for (const g of removed) {
+            nextUntracked.delete(g.id);
+          }
+          try {
+            localStorage.setItem("gamelib.untracked_games", JSON.stringify([...nextUntracked]));
+          } catch (e) {}
+          return nextUntracked;
+        });
+        return next;
       });
       // Refresh the index so removed exes stop matching (a harmless no-op
       // rebuild when the predicate matched nothing).
@@ -1117,17 +1164,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // `gamesRef.current = games` above).
   removeGamesRef.current = removeGames;
 
+  // Reads the render-assigned `gamesRef` (assigned during this provider's
+  // render, before any child renders), so a stable identity is safe: callers
+  // in render/effects/handlers all see the current array. Depending on
+  // `games` re-created this on every library mutation and re-ran consumer
+  // effects keyed on it (e.g. AdaptiveThemeSync) for unrelated patches.
   const getGame = useCallback(
-    (id: string) => games.find((g) => g.id === id),
-    [games]
+    (id: string) => gamesRef.current.find((g) => g.id === id),
+    []
   );
 
   const getGames = useCallback(() => gamesRef.current, []);
 
   const addStoreGame = useCallback(async (metadata: GameMetadataResult): Promise<string> => {
-    // Duplicate check — normalized name comparison
+    // Duplicate check — normalized name comparison. Via `gamesRef` (same
+    // render snapshot the `[games]` closure captured) so this callback's
+    // identity does not churn on every library mutation.
     const normName = metadata.title.toLowerCase().trim();
-    const existing = games.find(
+    const existing = gamesRef.current.find(
       (g) => g.name.toLowerCase().trim() === normName
     );
     if (existing) {
@@ -1218,15 +1272,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
     );
 
     return newGame.id;
-  }, [games, showToast, fetchGameReviews, fetchAllImages, scheduleWatcherIndexRebuild, t, markDetailLoaded]);
+  }, [showToast, fetchGameReviews, fetchAllImages, scheduleWatcherIndexRebuild, t, markDetailLoaded]);
 
   const importLocalGames = useCallback(async (
     items: { path: string; metadata: GameMetadataResult | null }[]
   ) => {
     const imported: Game[] = [];
+    // Snapshot via ref (same array the old `[games]` closure captured when
+    // this callback was created) to keep the callback identity stable.
+    const currentGames = gamesRef.current;
     for (const item of items) {
       const pathNorm = item.path.toLowerCase().trim();
-      const duplicate = games.find((g) => (g.path || "").toLowerCase().trim() === pathNorm);
+      const duplicate = currentGames.find((g) => (g.path || "").toLowerCase().trim() === pathNorm);
       if (duplicate) {
         continue;
       }
@@ -1361,7 +1418,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     } else {
       showToast(t("gameContext.noNewImports"), "info");
     }
-  }, [games, showToast, fetchGameReviews, updateGame, fetchAllImages, scheduleWatcherIndexRebuild, enqueueEnrich, t, markManyDetailLoaded]);
+  }, [showToast, fetchGameReviews, updateGame, fetchAllImages, scheduleWatcherIndexRebuild, enqueueEnrich, t, markManyDetailLoaded]);
 
   // The broad action surface, ref-forwarded for the same reason as the card
   // actions: most of these callbacks close over `games` / session state and
@@ -1569,10 +1626,11 @@ export function useLibraryTitleIndex(): LibraryTitleIndex {
   return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_LIBRARY_TITLE_INDEX);
 }
 
-/** Narrow selector: returns the list of running game ids without subscribing to full games array changes. */
+/** Narrow selector: returns the list of running game ids without subscribing to full games array changes.
+ *  Delegates to `useRunningIds` (same underlying array) so consumers no
+ *  longer re-render on every library mutation via the wide context. */
 export function useRunningGames(): string[] {
-  const { runningGameIds } = useGames();
-  return runningGameIds;
+  return useRunningIds();
 }
 
 /**

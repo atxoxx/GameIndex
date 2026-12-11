@@ -279,11 +279,23 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     }, 2500);
   }, [refreshOverview]);
 
+  // The summary getter reads through a ref so its identity stays stable:
+  // keying it on the whole `overview` object would mint a new callback on
+  // every refresh. This is safe here (unlike `getGameAchievements` below,
+  // whose identity is the details value's only change signal) because the
+  // overview value still changes whenever `overview` itself changes.
+  const overviewRef = useRef(overview);
+  overviewRef.current = overview;
+
   const getAchievementSummary = useCallback(
-    (gameId: string): AchievementSummary | null => overview?.summaries[gameId] ?? null,
-    [overview]
+    (gameId: string): AchievementSummary | null => overviewRef.current?.summaries[gameId] ?? null,
+    []
   );
 
+  // NOTE: intentionally keyed on `details`. `getGameAchievements` is read
+  // during render by detail surfaces, and its changing identity is the
+  // only signal that a lazily-loaded payload has landed — stabilizing it
+  // via `detailsRef` would leave mounted tabs showing stale data.
   const getGameAchievements = useCallback(
     (gameId: string): GameAchievementData | null => details[gameId] ?? null,
     [details]
@@ -514,6 +526,11 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
 
   const { showToast } = useToast();
   const { t } = useLanguage();
+  // Latest translator behind a ref so the `achievement-unlocked` listener
+  // below subscribes once instead of tearing down/re-subscribing (and
+  // potentially missing an unlock in the gap) on every language switch.
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const syncLocalAchievements = useCallback(
     async (gameId: string, steamAppId?: number) => {
@@ -846,8 +863,8 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
       if (!achievements?.length) return;
       const label =
         achievements.length === 1
-          ? t("achievementsTab.unlockedSingular", { name: achievements[0].displayName, game: gameName })
-          : t("achievementsTab.unlockedPlural", { count: achievements.length, game: gameName });
+          ? tRef.current("achievementsTab.unlockedSingular", { name: achievements[0].displayName, game: gameName })
+          : tRef.current("achievementsTab.unlockedPlural", { count: achievements.length, game: gameName });
       showToast(label, "success");
     });
 
@@ -855,7 +872,7 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
       unlistenUpdated.then((fn) => fn());
       unlistenUnlocked.then((fn) => fn());
     };
-  }, [reloadCache, showToast, t]);
+  }, [reloadCache, showToast]);
 
   // Push the persisted local-achievement toggle to the backend watcher after
   // the shell is revealed so the two stay in sync across restarts. It is a
@@ -979,10 +996,19 @@ export function useAchievements(): AchievementContextType {
   const details = useContext(AchievementDetailsContext);
   const sync = useContext(AchievementSyncContext);
   const actions = useContext(AchievementActionsContext);
-  if (!overview || !details || !sync || !actions) {
+  // Memoized so the merged object keeps its identity while none of the
+  // four slices change (the hook itself is still called unconditionally).
+  const value = useMemo<AchievementContextType | null>(
+    () =>
+      overview && details && sync && actions
+        ? { ...overview, ...details, ...sync, ...actions }
+        : null,
+    [overview, details, sync, actions],
+  );
+  if (!value) {
     throw new Error("useAchievements must be used within AchievementProvider");
   }
-  return { ...overview, ...details, ...sync, ...actions };
+  return value;
 }
 
 /** Compact cross-game overview and showcase lists. */

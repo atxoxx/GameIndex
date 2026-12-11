@@ -102,6 +102,10 @@ interface ShelfContextValue {
 
 const ShelfContext = createPersistentContext<ShelfContextValue | null>("__gamelib_shelf_context__", null);
 
+/** Shared empty result for shelves with no members, so `shelfGames` keeps a
+ *  stable identity for missing ids instead of minting a fresh array per call. */
+const EMPTY_SHELF_GAMES: Game[] = [];
+
 /** Build a shelf from a legacy localStorage filter preset. */
 function shelfFromPreset(preset: FilterPreset): Shelf {
   return {
@@ -541,6 +545,21 @@ export function ShelfProvider({ children }: { children: ReactNode }) {
     const next = prev
       ? updateMembership(prev, shelves, games, completedAtOf)
       : buildMembership(shelves, games, completedAtOf);
+    // `updateMembership` always builds a fresh outer Map even when every
+    // per-shelf array was reused. Publishing that new Map would mint new
+    // `shelfGames`/`shelfCount` callbacks (and a new context value) on every
+    // library tick — including ticks no shelf could observe. When each
+    // shelf's array is referentially unchanged, keep the previous Map.
+    if (prev && prev.membership.size === next.membership.size) {
+      let unchanged = true;
+      for (const [id, members] of next.membership) {
+        if (prev.membership.get(id) !== members) {
+          unchanged = false;
+          break;
+        }
+      }
+      if (unchanged) next.membership = prev.membership;
+    }
     membershipCacheRef.current = next;
     return next.membership;
   }, [shelves, games, completedAtOf]);
@@ -618,6 +637,12 @@ export function ShelfProvider({ children }: { children: ReactNode }) {
 
   const setCompletion = useCallback(async (gameId: string, completedAt: number) => {
     setCompletions((prev) => {
+      // Re-asserting the recorded value (the status-flip effect can re-run
+      // for the same transition) must not mint a new Map: that identity is
+      // what `completedAtOf` — and therefore the membership memo — keys on.
+      if (completedAt === 0 ? !prev.has(gameId) : prev.get(gameId) === completedAt) {
+        return prev;
+      }
       const next = new Map(prev);
       if (completedAt === 0) next.delete(gameId);
       else next.set(gameId, completedAt);
@@ -650,7 +675,7 @@ export function ShelfProvider({ children }: { children: ReactNode }) {
     previousStatusRef.current = next;
   }, [games, setCompletion]);
 
-  const shelfGames = useCallback((id: string) => membership.get(id) ?? [], [membership]);
+  const shelfGames = useCallback((id: string) => membership.get(id) ?? EMPTY_SHELF_GAMES, [membership]);
   const shelfCount = useCallback((id: string) => membership.get(id)?.length ?? 0, [membership]);
   const getShelf = useCallback((id: string) => shelves.find((s) => s.id === id), [shelves]);
 

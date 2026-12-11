@@ -335,6 +335,18 @@ const DownloadActionsContext =
   (globalDownloadSplitObj.__gamelib_download_actions_context__ =
     createContext<DownloadActionsValue | null>(null));
 
+// The persistent ledger gets its own narrow surface for the same reason as
+// the count context above: `history` only changes when a download finishes
+// or is removed, so history-only consumers (the History tab, source
+// reliability) must not re-render on every live progress tick.
+const globalDownloadHistoryObj = globalThis as unknown as {
+  __gamelib_download_history_context__?: React.Context<DownloadHistoryValue | null>;
+};
+const DownloadHistoryContext =
+  globalDownloadHistoryObj.__gamelib_download_history_context__ ??
+  (globalDownloadHistoryObj.__gamelib_download_history_context__ =
+    createContext<DownloadHistoryValue | null>(null));
+
 /** The progress-driven slice: everything that changes on an engine tick. */
 export type DownloadLiveValue = Pick<
   DownloadContextValue,
@@ -345,6 +357,12 @@ export type DownloadLiveValue = Pick<
   | "historyLoading"
   | "activeCount"
   | "loading"
+>;
+
+/** Persistent ledger slice; changes only when history (re)loads. */
+export type DownloadHistoryValue = Pick<
+  DownloadContextValue,
+  "history" | "historyLoading" | "loading"
 >;
 
 /** User preferences; changes only when a setting is edited. */
@@ -1626,15 +1644,36 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // ── Derived state ──────────────────────────────────────────────────
-  const sorted = useMemo(() => [...downloads].sort(sortDownloads), [downloads]);
-  const activeDownloads = useMemo(
+  // Each derived list keeps its previous array identity while its rows are
+  // the same objects in the same order (the same trick `presenceDownloads`
+  // below uses). A tick that only moves an *active* download would
+  // otherwise hand `completedDownloads` a fresh array every 2 s, which
+  // invalidates every memo keyed on it — e.g. the download modal's
+  // already-downloaded index, and with it every memoized result row.
+  const sortedRaw = useMemo(() => [...downloads].sort(sortDownloads), [downloads]);
+  const sortedRef = useRef<TorrentDownload[]>(sortedRaw);
+  if (!sameDownloadRows(sortedRef.current, sortedRaw)) {
+    sortedRef.current = sortedRaw;
+  }
+  const sorted = sortedRef.current;
+  const activeDownloadsRaw = useMemo(
     () => sorted.filter((d) => isActiveStatus(d.status)),
     [sorted],
   );
-  const completedDownloads = useMemo(
+  const activeDownloadsRef = useRef<TorrentDownload[]>(activeDownloadsRaw);
+  if (!sameDownloadRows(activeDownloadsRef.current, activeDownloadsRaw)) {
+    activeDownloadsRef.current = activeDownloadsRaw;
+  }
+  const activeDownloads = activeDownloadsRef.current;
+  const completedDownloadsRaw = useMemo(
     () => sorted.filter((d) => isCompletedStatus(d.status)),
     [sorted],
   );
+  const completedDownloadsRef = useRef<TorrentDownload[]>(completedDownloadsRaw);
+  if (!sameDownloadRows(completedDownloadsRef.current, completedDownloadsRaw)) {
+    completedDownloadsRef.current = completedDownloadsRaw;
+  }
+  const completedDownloads = completedDownloadsRef.current;
   const activeCount = activeDownloads.length;
 
   const presenceCandidates = useMemo(
@@ -1661,6 +1700,11 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       loading,
     }),
     [sorted, activeDownloads, completedDownloads, history, historyLoading, activeCount, loading],
+  );
+
+  const historyValue = useMemo<DownloadHistoryValue>(
+    () => ({ history, historyLoading, loading }),
+    [history, historyLoading, loading],
   );
 
   const settingsValue = useMemo<DownloadSettingsValue>(
@@ -1783,7 +1827,9 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           <DownloadActionsContext.Provider value={actionsValue}>
             <ActiveDownloadCountContext.Provider value={activeCount}>
               <PresenceDownloadsContext.Provider value={presenceDownloads}>
-                {children}
+                <DownloadHistoryContext.Provider value={historyValue}>
+                  {children}
+                </DownloadHistoryContext.Provider>
               </PresenceDownloadsContext.Provider>
             </ActiveDownloadCountContext.Provider>
           </DownloadActionsContext.Provider>
@@ -1849,6 +1895,19 @@ export function useDownloadLive(): DownloadLiveValue {
   const ctx = useContext(DownloadLiveContext);
   if (!ctx) {
     throw new Error("useDownloadLive must be used within a DownloadProvider");
+  }
+  return ctx;
+}
+
+/**
+ * Persistent-ledger slice only. Re-renders when history (or the initial
+ * loading flag) changes, not on live progress ticks — the History tab and
+ * source-reliability derivation consume history exclusively.
+ */
+export function useDownloadHistory(): DownloadHistoryValue {
+  const ctx = useContext(DownloadHistoryContext);
+  if (!ctx) {
+    throw new Error("useDownloadHistory must be used within a DownloadProvider");
   }
   return ctx;
 }

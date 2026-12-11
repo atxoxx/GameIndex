@@ -1,4 +1,4 @@
-import { useContext, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useContext, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { createPersistentContext } from "./createPersistentContext";
 
 interface SessionNote {
@@ -14,6 +14,10 @@ interface SessionNotesContextType {
 }
 
 const STORAGE_KEY = "gamelib-session-notes";
+
+/** Shared fallback for sessions without a note, so `getNote` returns a
+ *  stable identity instead of minting a fresh `{tags: [], note: ""}` per call. */
+const EMPTY_SESSION_NOTE: SessionNote = { tags: [], note: "" };
 
 const SessionNotesContext = createPersistentContext<SessionNotesContextType | null>("__gamelib_session_notes_context__", null);
 
@@ -38,11 +42,17 @@ export function SessionNotesProvider({ children }: { children: ReactNode }) {
     saveAll(notes);
   }, [notes]);
 
+  // Latest notes behind a ref so `getNote` keeps a stable identity;
+  // `getAllNotes` below still keys on `notes`, so the context value
+  // changes (and consumers re-read) whenever any note changes.
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+
   const getNote = useCallback(
     (sessionId: string): SessionNote => {
-      return notes[sessionId] ?? { tags: [], note: "" };
+      return notesRef.current[sessionId] ?? EMPTY_SESSION_NOTE;
     },
-    [notes]
+    []
   );
 
   const setTags = useCallback((sessionId: string, tags: string[]) => {

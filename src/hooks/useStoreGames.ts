@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStoreCache } from "./useStoreCache";
 import {
@@ -498,36 +498,58 @@ export function useStoreGames() {
     requestIdRef.current += 1;
   }, []);
 
-  return {
-    games,
-    loading,
-    error,
-    hasMore,
-    loadMore,
-    category,
-    setCategory,
-    searchQuery,
-    setSearchQuery,
-    /** Immediate flush (Enter bypass) — cancels debounce and fetches now. */
-    flushSearch: flushSearchImmediate,
-    /** Alias for setSearchQuery with immediate:true (URL sync / Enter). */
-    setSearchQueryImmediate: flushSearchImmediate,
-    /** Apply an external query (e.g. from ?q=) and fetch immediately. */
-    applyExternalQuery,
-    /** Clear the search box without triggering a fetch. */
-    clearSearch,
-    isSearching,
-    /** Apply the supplied filter set and re-fetch from the active category. */
-    applyFilters,
-    /** Clear all filters and re-fetch the un-narrowed category list. */
-    resetFilters,
-    /** True when any filter facet is currently active. */
-    hasFilters,
-    /** Active sort order for category browsing. */
-    sort,
-    /** Change the sort order and re-fetch the active category. */
-    setSort,
-    /** Shared debounce window (280ms) — single source of truth for grid + suggestions. */
-    SEARCH_DEBOUNCE_MS,
-  };
+  return useMemo(
+    () => ({
+      games,
+      loading,
+      error,
+      hasMore,
+      loadMore,
+      category,
+      setCategory,
+      searchQuery,
+      setSearchQuery,
+      /** Immediate flush (Enter bypass) — cancels debounce and fetches now. */
+      flushSearch: flushSearchImmediate,
+      /** Alias for setSearchQuery with immediate:true (URL sync / Enter). */
+      setSearchQueryImmediate: flushSearchImmediate,
+      /** Apply an external query (e.g. from ?q=) and fetch immediately. */
+      applyExternalQuery,
+      /** Clear the search box without triggering a fetch. */
+      clearSearch,
+      isSearching,
+      /** Apply the supplied filter set and re-fetch from the active category. */
+      applyFilters,
+      /** Clear all filters and re-fetch the un-narrowed category list. */
+      resetFilters,
+      /** True when any filter facet is currently active. */
+      hasFilters,
+      /** Active sort order for category browsing. */
+      sort,
+      /** Change the sort order and re-fetch the active category. */
+      setSort,
+      /** Shared debounce window (280ms) — single source of truth for grid + suggestions. */
+      SEARCH_DEBOUNCE_MS,
+    }),
+    [
+      games,
+      loading,
+      error,
+      hasMore,
+      loadMore,
+      category,
+      setCategory,
+      searchQuery,
+      setSearchQuery,
+      flushSearchImmediate,
+      applyExternalQuery,
+      clearSearch,
+      isSearching,
+      applyFilters,
+      resetFilters,
+      hasFilters,
+      sort,
+      setSort,
+    ]
+  );
 }

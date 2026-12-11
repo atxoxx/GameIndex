@@ -9,6 +9,9 @@ export interface GameMapsLookup {
   sources: MapSourceResult[];
 }
 
+/** Shared empty result so repeated ready/loading resets can bail out. */
+const EMPTY_SOURCES: MapSourceResult[] = [];
+
 export interface GameMapsOptions {
   /**
    * Resolve the providers only when the surface that needs them is open.
@@ -36,18 +39,22 @@ export function useGameMaps(
   const { enabled = true } = options;
   const [lookup, setLookup] = useState<GameMapsLookup>({
     status: "loading",
-    sources: [],
+    sources: EMPTY_SOURCES,
   });
   const completedNameRef = useRef("");
-  const completedSourcesRef = useRef<MapSourceResult[]>([]);
+  const completedSourcesRef = useRef<MapSourceResult[]>(EMPTY_SOURCES);
 
   const name = gameName?.trim() ?? "";
 
   useEffect(() => {
     if (!name) {
       completedNameRef.current = "";
-      completedSourcesRef.current = [];
-      setLookup({ status: "ready", sources: [] });
+      completedSourcesRef.current = EMPTY_SOURCES;
+      setLookup((prev) =>
+        prev.status === "ready" && prev.sources.length === 0
+          ? prev
+          : { status: "ready", sources: EMPTY_SOURCES }
+      );
       return;
     }
 
@@ -65,7 +72,13 @@ export function useGameMaps(
     // instead of refetching the provider catalogues on every tab revisit.
     if (!enabled) {
       if (completedNameRef.current === name) restoreCompleted();
-      else setLookup({ status: "loading", sources: [] });
+      else {
+        setLookup((prev) =>
+          prev.status === "loading" && prev.sources.length === 0
+            ? prev
+            : { status: "loading", sources: EMPTY_SOURCES }
+        );
+      }
       return;
     }
 
@@ -78,20 +91,24 @@ export function useGameMaps(
     }
 
     let cancelled = false;
-    setLookup({ status: "loading", sources: [] });
+    setLookup((prev) =>
+      prev.status === "loading" && prev.sources.length === 0
+        ? prev
+        : { status: "loading", sources: EMPTY_SOURCES }
+    );
 
     invoke<MapSourceResult[]>("fetch_game_maps", { gameName: name })
       .then((result) => {
         if (cancelled) return;
         completedNameRef.current = name;
-        completedSourcesRef.current = result ?? [];
+        completedSourcesRef.current = result ?? EMPTY_SOURCES;
         setLookup({ status: "ready", sources: completedSourcesRef.current });
       })
       .catch(() => {
         if (cancelled) return;
         completedNameRef.current = name;
-        completedSourcesRef.current = [];
-        setLookup({ status: "ready", sources: [] });
+        completedSourcesRef.current = EMPTY_SOURCES;
+        setLookup({ status: "ready", sources: EMPTY_SOURCES });
       });
 
     return () => {

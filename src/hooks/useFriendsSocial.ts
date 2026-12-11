@@ -76,6 +76,7 @@ import {
   peerPubkeyForThread,
 } from "../pages/friends/friendsSyncHelpers";
 import { countNewRemoteItems } from "./friendsUnseen";
+import { createCommitCoalescer } from "../utils/coalesce";
 import { getStoreCoverBySlug } from "../utils/storeCoverCache";
 
 // ── Shared result types ──────────────────────────────────────────
@@ -361,30 +362,25 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
 
   // ── Refs (async handlers read the freshest values) ──────────────
 
+  // Latest-value refs, assigned during render (the pattern used elsewhere in
+  // this codebase) so handlers never read a list one commit behind and no
+  // per-collection sync effects run after every change. Mutations below also
+  // write these refs synchronously before setState, so back-to-back writes
+  // before the next render still build on the newest array.
   const friendsRef = useRef(friends);
-  useEffect(() => {
-    friendsRef.current = friends;
-  }, [friends]);
+  friendsRef.current = friends;
   const profileRef = useRef(profile);
-  useEffect(() => {
-    profileRef.current = profile;
-  }, [profile]);
+  profileRef.current = profile;
   const dmsRef = useRef(dms);
-  useEffect(() => {
-    dmsRef.current = dms;
-  }, [dms]);
+  dmsRef.current = dms;
   const sessionsRef = useRef(sessions);
-  useEffect(() => {
-    sessionsRef.current = sessions;
-  }, [sessions]);
+  sessionsRef.current = sessions;
   const recommendationsRef = useRef(recommendations);
-  useEffect(() => {
-    recommendationsRef.current = recommendations;
-  }, [recommendations]);
+  recommendationsRef.current = recommendations;
   const suggestionsRef = useRef(suggestions);
-  useEffect(() => {
-    suggestionsRef.current = suggestions;
-  }, [suggestions]);
+  suggestionsRef.current = suggestions;
+  const circlesRef = useRef(circles);
+  circlesRef.current = circles;
 
   // ── Reload from storage ─────────────────────────────────────────
 
@@ -458,7 +454,17 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
 
   // The engine writes merged remote data through friendsStorage, which fans
   // out a change notification — that is the reload trigger (no polling).
-  useEffect(() => subscribeFriendsDbChange(() => reloadAll(true)), [reloadAll]);
+  // A merge burst fires several notifications back to back, and each reload
+  // re-parses every collection; coalesce to one reload per frame (the first
+  // notification still commits immediately), mirroring `useFriendsData`.
+  useEffect(() => {
+    const reload = createCommitCoalescer<void>(() => reloadAll(true), {});
+    const unsubscribe = subscribeFriendsDbChange(() => reload.push());
+    return () => {
+      reload.cancel();
+      unsubscribe();
+    };
+  }, [reloadAll]);
 
   // The disk-DB load can land after mount; useFriendsData bumps its version.
   const prevDbLoadVersion = useRef(fd.dbLoadVersion);
@@ -515,6 +521,7 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
   // ── Friend mutations (authoritative here) ───────────────────────
 
   const persistFriends = useCallback((updated: Friend[]) => {
+    friendsRef.current = updated;
     setFriends(updated);
     saveFriends(updated);
   }, []);
@@ -669,7 +676,7 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
       await persistSessions(updated);
       return true;
     },
-    [profile, games, persistSessions, showToast, t],
+    [profile.name, games, persistSessions, showToast, t],
   );
 
   const handleSetRsvp = useCallback(
@@ -1216,50 +1223,49 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
 
   // ── Circles ─────────────────────────────────────────────────────
 
-  const handleCreateCircle = useCallback(
-    (name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const circle: FriendCircle = {
-        id: `circle_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-        name: trimmed,
-      };
-      const updated = [...circles, circle];
-      setCircles(updated);
-      saveCircles(updated);
-    },
-    [circles],
-  );
+  const handleCreateCircle = useCallback((name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const circle: FriendCircle = {
+      id: `circle_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      name: trimmed,
+    };
+    const updated = [...circlesRef.current, circle];
+    circlesRef.current = updated;
+    setCircles(updated);
+    saveCircles(updated);
+  }, []);
 
-  const handleRenameCircle = useCallback(
-    (circleId: string, name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const updated = circles.map((c) => (c.id === circleId ? { ...c, name: trimmed } : c));
-      setCircles(updated);
-      saveCircles(updated);
-    },
-    [circles],
-  );
+  const handleRenameCircle = useCallback((circleId: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const updated = circlesRef.current.map((c) => (c.id === circleId ? { ...c, name: trimmed } : c));
+    circlesRef.current = updated;
+    setCircles(updated);
+    saveCircles(updated);
+  }, []);
 
   const handleDeleteCircle = useCallback(
     (circleId: string) => {
-      const updatedCircles = circles.filter((c) => c.id !== circleId);
+      const updatedCircles = circlesRef.current.filter((c) => c.id !== circleId);
+      circlesRef.current = updatedCircles;
       setCircles(updatedCircles);
       saveCircles(updatedCircles);
-      const updatedFriends = friends.map((f) => ({
-        ...f,
-        groups: (f.groups || []).filter((g) => g !== circleId),
-      }));
-      setFriends(updatedFriends);
-      saveFriends(updatedFriends);
+      // Only friends actually in the circle get a new record; spreading every
+      // friend would defeat the roster rows' identity memo for the whole list.
+      const updatedFriends = friendsRef.current.map((f) =>
+        (f.groups || []).includes(circleId)
+          ? { ...f, groups: (f.groups || []).filter((g) => g !== circleId) }
+          : f,
+      );
+      persistFriends(updatedFriends);
     },
-    [circles, friends],
+    [persistFriends],
   );
 
   const handleToggleFriendCircle = useCallback(
     (friendId: string, circleId: string) => {
-      const updated = friends.map((f) => {
+      const updated = friendsRef.current.map((f) => {
         if (f.id !== friendId) return f;
         const groups = f.groups || [];
         return {
@@ -1269,10 +1275,9 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
             : [...groups, circleId],
         };
       });
-      setFriends(updated);
-      saveFriends(updated);
+      persistFriends(updated);
     },
-    [friends],
+    [persistFriends],
   );
 
   // ── Derived feeds ───────────────────────────────────────────────
@@ -1343,11 +1348,16 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
       });
     });
     const unlockWindow = 30 * 24 * 60 * 60 * 1000;
+    // One index for the unlock scan instead of a library find per unlock.
+    const gameById = new Map<string, Game>();
+    for (const g of games) {
+      if (!gameById.has(g.id)) gameById.set(g.id, g);
+    }
     recentUnlocks.forEach((r) => {
       const a = r.achievement;
       if (!(a.achieved && a.unlockTime > 0)) return;
       if (Date.now() - a.unlockTime * 1000 >= unlockWindow) return;
-      const game = games.find((g) => g.id === r.gameId);
+      const game = gameById.get(r.gameId);
       if (!game) return;
       items.push({
         key: `ach_${r.gameId}_${a.apiName}`,
@@ -1585,25 +1595,35 @@ export function useFriendsSocial(fd: UseFriendsDataResult): UseFriendsSocialResu
   const comparisonSummary = useMemo<CompareSummary | null>(() => {
     if (!comparisonData.length) return null;
     let sharedCount = 0;
+    let myOwned = 0;
+    let friendOwned = 0;
+    let meOnlyCount = 0;
+    let friendOnlyCount = 0;
     let myPlaytime = 0;
     let friendPlaytime = 0;
     let myAchievementsSum = 0;
     let friendAchievementsSum = 0;
     comparisonData.forEach((item) => {
       if (item.ownedByMe && item.ownedByFriend) sharedCount++;
+      if (item.ownedByMe) {
+        myOwned++;
+        if (!item.ownedByFriend) meOnlyCount++;
+      }
+      if (item.ownedByFriend) {
+        friendOwned++;
+        if (!item.ownedByMe) friendOnlyCount++;
+      }
       myPlaytime += item.playTimeMe;
       friendPlaytime += item.playTimeFriend;
       myAchievementsSum += item.achievementMe;
       friendAchievementsSum += item.achievementFriend;
     });
-    const myOwned = comparisonData.filter((i) => i.ownedByMe).length;
-    const friendOwned = comparisonData.filter((i) => i.ownedByFriend).length;
     return {
       sharedCount,
       myOwned,
       friendOwned,
-      meOnlyCount: comparisonData.filter((i) => i.ownedByMe && !i.ownedByFriend).length,
-      friendOnlyCount: comparisonData.filter((i) => !i.ownedByMe && i.ownedByFriend).length,
+      meOnlyCount,
+      friendOnlyCount,
       myPlaytime,
       friendPlaytime,
       averageMyAchievements: Math.round(myAchievementsSum / (myOwned || 1)),

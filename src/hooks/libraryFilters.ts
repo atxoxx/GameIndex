@@ -374,6 +374,22 @@ function loweredGenres(game: Game): string[] {
   return lowered;
 }
 
+/**
+ * Lower-cased selected genres per filter array identity. The facet check ran
+ * `g.toLowerCase()` for every selected genre on every game on every keystroke;
+ * filter objects are spread-copied per change but keep the same `genres`
+ * array reference until the facet itself changes, so identity is a safe key.
+ */
+const loweredFilterGenresCache = new WeakMap<string[], string[]>();
+
+function loweredFilterGenres(genres: string[]): string[] {
+  const cached = loweredFilterGenresCache.get(genres);
+  if (cached) return cached;
+  const lowered = genres.map((g) => g.toLowerCase());
+  loweredFilterGenresCache.set(genres, lowered);
+  return lowered;
+}
+
 /** True if `game` passes every active facet in `filters`. */
 export function gameMatchesFilters(game: Game, filters: LibraryFilters): boolean {
   // Hidden entries never mix with the normal library unless the user ticks
@@ -410,8 +426,8 @@ export function gameMatchesFilters(game: Game, filters: LibraryFilters): boolean
   if (filters.genres.length > 0) {
     const gameGenres = loweredGenres(game);
     if (gameGenres.length === 0) return false;
-    const hasMatch = filters.genres.some((g) =>
-      gameGenres.includes(g.toLowerCase())
+    const hasMatch = loweredFilterGenres(filters.genres).some((g) =>
+      gameGenres.includes(g)
     );
     if (!hasMatch) return false;
   }
@@ -527,9 +543,16 @@ export function sortGames(
 ): Game[] {
   const sorted = [...games];
   switch (sort) {
-    case "alphabetical":
-      sorted.sort((a, b) => compareText(gameDisplayName(a), gameDisplayName(b)));
+    case "alphabetical": {
+      // `gameDisplayName` trims on every call; the comparator would run it
+      // twice per comparison (n log n), so resolve each name once up front.
+      const displayNames = new Map<string, string>();
+      for (const g of sorted) displayNames.set(g.id, gameDisplayName(g));
+      sorted.sort((a, b) =>
+        compareText(displayNames.get(a.id) ?? "", displayNames.get(b.id) ?? "")
+      );
       break;
+    }
     case "date_added":
       sorted.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
       break;
@@ -577,9 +600,12 @@ export function sortGames(
     }
     case "release_year": {
       // Newest release first; games without a parseable year sink to the bottom.
+      // Parse each year once instead of twice per comparison.
+      const years = new Map<string, number | null>();
+      for (const g of sorted) years.set(g.id, parseReleaseYear(g.releaseDate));
       sorted.sort((a, b) => {
-        const ya = parseReleaseYear(a.releaseDate);
-        const yb = parseReleaseYear(b.releaseDate);
+        const ya = years.get(a.id) ?? null;
+        const yb = years.get(b.id) ?? null;
         if (ya == null && yb == null) return 0;
         if (ya == null) return 1;
         if (yb == null) return -1;
@@ -622,11 +648,17 @@ export function sortGames(
       break;
     }
     case "never_played": {
-      const neverPlayed = (g: Game): boolean =>
-        g.lastPlayed == null && parsePlayTime(g.playTime) === 0;
+      // `parsePlayTime` runs two regex matches; evaluating it in the
+      // comparator re-parsed every game O(log n) times.
+      const neverPlayedIds = new Set<string>();
+      for (const g of sorted) {
+        if (g.lastPlayed == null && parsePlayTime(g.playTime) === 0) {
+          neverPlayedIds.add(g.id);
+        }
+      }
       sorted.sort((a, b) => {
-        const na = neverPlayed(a) ? 1 : 0;
-        const nb = neverPlayed(b) ? 1 : 0;
+        const na = neverPlayedIds.has(a.id) ? 1 : 0;
+        const nb = neverPlayedIds.has(b.id) ? 1 : 0;
         if (nb !== na) return nb - na;
         return (b.addedAt ?? 0) - (a.addedAt ?? 0);
       });

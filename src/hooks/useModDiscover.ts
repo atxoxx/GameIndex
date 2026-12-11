@@ -170,14 +170,20 @@ export function useModBrowse(source: string | null, externalId: string | null) {
     void run(page + 1, true, query, sort);
   }, [hasMore, loading, loadingMore, page, query, run, sort]);
 
+  // Refresh/flush read the latest query/sort/run through refs so their
+  // identity stays stable while typing (consumers memoise on them).
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const sortRef = useRef(sort);
+  sortRef.current = sort;
+  const runRef = useRef(run);
+  runRef.current = run;
   const refresh = useCallback(() => {
-    void run(1, false, query, sort);
-  }, [query, run, sort]);
+    void runRef.current(1, false, queryRef.current, sortRef.current);
+  }, []);
 
   /** Run the search immediately (Enter), bypassing the debounce. */
-  const flush = useCallback(() => {
-    void run(1, false, query, sort);
-  }, [query, run, sort]);
+  const flush = refresh;
 
   return {
     query,
@@ -270,7 +276,8 @@ export function useRemoteInstall() {
     [],
   );
 
-  return { busy, result, install, reset: () => setResult(null) };
+  const reset = useCallback(() => setResult(null), []);
+  return { busy, result, install, reset };
 }
 
 /** Live download/install progress while a remote install is running. */

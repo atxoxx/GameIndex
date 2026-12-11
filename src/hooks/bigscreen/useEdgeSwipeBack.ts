@@ -28,7 +28,7 @@
 //   • `pointerdown` is never `preventDefault`ed — touch scrolling and
 //     text selection keep their native behaviour.
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 export interface UseEdgeSwipeBackOptions {
@@ -154,12 +154,15 @@ export function useEdgeSwipeBack({
     [reset],
   );
 
-  return {
-    handlers: {
+  const handlers = useMemo(
+    () => ({
       onPointerDown,
       onPointerMove,
       onPointerUp,
       onPointerCancel,
-    },
-  };
+    }),
+    [onPointerDown, onPointerMove, onPointerUp, onPointerCancel]
+  );
+
+  return useMemo(() => ({ handlers }), [handlers]);
 }

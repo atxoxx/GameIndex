@@ -659,10 +659,19 @@ export function useActivity(): ActivityContextType {
   const hardware = useContext(ActivityHardwareContext);
   const stats = useContext(ActivityStatsContext);
   const actions = useContext(ActivityActionsContext);
-  if (!sessions || !hardware || !stats || !actions) {
+  // Memoized so the merged object keeps its identity while none of the
+  // four slices change (the hook itself is still called unconditionally).
+  const value = useMemo<ActivityContextType | null>(
+    () =>
+      sessions && hardware && stats && actions
+        ? { ...sessions, ...hardware, ...stats, ...actions }
+        : null,
+    [sessions, hardware, stats, actions],
+  );
+  if (!value) {
     throw new Error("useActivity must be used within an ActivityProvider");
   }
-  return { ...sessions, ...hardware, ...stats, ...actions };
+  return value;
 }
 
 /** Non-throwing variant of `useActivity` for surfaces that can render
@@ -673,8 +682,13 @@ export function useOptionalActivity(): ActivityContextType | null {
   const hardware = useContext(ActivityHardwareContext);
   const stats = useContext(ActivityStatsContext);
   const actions = useContext(ActivityActionsContext);
-  if (!sessions || !hardware || !stats || !actions) return null;
-  return { ...sessions, ...hardware, ...stats, ...actions };
+  return useMemo<ActivityContextType | null>(
+    () =>
+      sessions && hardware && stats && actions
+        ? { ...sessions, ...hardware, ...stats, ...actions }
+        : null,
+    [sessions, hardware, stats, actions],
+  );
 }
 
 /** Session history and lazy per-sample hydration. */

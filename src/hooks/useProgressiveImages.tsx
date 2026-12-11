@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 
 /**
  * How long a cover takes to fade up once its bitmap is decoded. Matching
@@ -77,5 +77,8 @@ export function useProgressiveImage(
     };
   }, []);
 
-  return [url, refCallback];
+  return useMemo(
+    () => [url, refCallback] as [string | null, (node: HTMLElement | null) => void | (() => void)],
+    [url, refCallback]
+  );
 }

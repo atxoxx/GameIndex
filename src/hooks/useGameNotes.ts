@@ -320,5 +320,8 @@ export function useGameNotes(
 
   const sortedNotes = useMemo(() => sortNotes(notes), [notes]);
 
-  return { notes: sortedNotes, loading, error, reload, createNote, updateNote, deleteNote };
+  return useMemo(
+    () => ({ notes: sortedNotes, loading, error, reload, createNote, updateNote, deleteNote }),
+    [sortedNotes, loading, error, reload, createNote, updateNote, deleteNote]
+  );
 }
