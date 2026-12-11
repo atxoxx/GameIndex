@@ -7,7 +7,7 @@ import { useLanguage } from "../context/LanguageContext";
 import type { GameMetadataResult, IgdbReview, Game, StoreGameSummary } from "../types/game";
 import { useWishlistContext } from "../context/WishlistContext";
 import { usePresence } from "../context/PresenceContext";
-import { useSettings, useLayoutSettings, useDetailTabOrder, useDetailTopBarLayout, useWidgetVisible, type DetailSectionKey } from "../context/SettingsContext";
+import { useSettings, useLayoutSettings, useDetailTabOrder, useDetailTopBarLayout, type DetailSectionKey } from "../context/SettingsContext";
 import { isDetailTopBarKeyAvailable } from "../context/interfaceLayout";
 import { useSizeUnit } from "../hooks/useSizeUnit";
 import { setActiveGameArtwork } from "../utils/activeGameArtwork";
@@ -21,7 +21,6 @@ import GameRelationsCard from "../components/GameRelationsCard";
 import DeferredMount from "../components/game/DeferredMount";
 import { readPersistedLookupFound } from "../components/game/mapLookupStorage";
 import StoreGameLoadingSkeleton from "../components/store/StoreGameLoadingSkeleton";
-import StoreActionBar from "../components/store/StoreActionBar";
 import StorePurchasePanel from "../components/store/StorePurchasePanel";
 import StoreWishlistButton from "../components/store/StoreWishlistButton";
 import { useGameMaps } from "../hooks/useGameMaps";
@@ -148,10 +147,6 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
   // Top-bar order/visibility, resolved before the loading/error early returns
   // so the hook order stays stable.
   const { order: topBarOrder, hidden: topBarHidden } = useDetailTopBarLayout("store");
-  // With the hero switched off in the Layout Studio there is nothing to
-  // scroll past, so the docked bar has to carry the actions on its own.
-  const heroVisible = useWidgetVisible("storeGame", "gameHero");
-
   const [data, setData] = useState<GameMetadataResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -159,23 +154,6 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
   const [matchedLibraryGameId, setMatchedLibraryGameId] = useState<string | null>(null);
-
-  // The docked action bar duplicates the hero's action cluster, so it only
-  // appears once that cluster has scrolled out of view.
-  const [heroInView, setHeroInView] = useState(true);
-  const heroObserverRef = useRef<IntersectionObserver | null>(null);
-  const heroRef = useCallback((node: HTMLDivElement | null) => {
-    heroObserverRef.current?.disconnect();
-    heroObserverRef.current = null;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) =>
-      setHeroInView(entry.isIntersecting)
-    );
-    observer.observe(node);
-    heroObserverRef.current = observer;
-  }, []);
-
-  useEffect(() => () => heroObserverRef.current?.disconnect(), []);
 
   const mountedRef = useRef(true);
   const enrichedSlugRef = useRef<string | null>(null);
@@ -610,7 +588,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
 
       {/* Cinematic Hero */}
       <PageWidget page="storeGame" widget="gameHero">
-        <div className="ui-item-gameHero store-detail-hero" ref={heroRef}>
+        <div className="ui-item-gameHero store-detail-hero">
           <GameHero
             name={data.title}
             bannerUrl={data.images.hero ?? data.images.banner ?? null}
@@ -988,20 +966,6 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
         title={data.title}
       />
 
-      {/* Docked actions, once the hero cluster is out of view */}
-      <StoreActionBar
-        visible={(!heroVisible || !heroInView) && !lightboxOpen}
-        title={data.title}
-        coverUrl={data.images.cover ?? data.images.hero ?? data.images.banner ?? null}
-        steamAppId={steamAppId}
-        isInLibrary={isInLibrary}
-        libraryGameId={libraryGameId}
-        wishlisted={wishlisted}
-        onToggleWishlist={handleToggleWishlist}
-        onAdd={handleAddToLibrary}
-        adding={adding}
-        onOpenLibrary={() => navigate(`/library/${libraryGameId}`)}
-      />
     </div>
   );
 }

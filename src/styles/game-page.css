@@ -2,10 +2,9 @@
 .game-page {
   width: 100%;
   padding: var(--page-padding, var(--space-2xl));
-  /* Clearance for the fixed docked bars (library .game-docked-bar and
-   * store .store-action-bar both float above the bottom edge, the store
-   * one portaled out of this subtree so :has() cannot target it). Reserved unconditionally so
-   * the last cards can always scroll clear of the bars. NOTE: --page-padding
+  /* Clearance for the fixed docked play bar (.game-docked-bar floats
+   * above the bottom edge). Reserved unconditionally so
+   * the last cards can always scroll clear of the bar. NOTE: --page-padding
    * is a 3-value shorthand, so it cannot be used inside calc() — use the
    * bottom spacing token (+88px clearance) directly. */
   padding-bottom: calc(var(--space-3xl) + 88px);
@@ -2822,10 +2821,10 @@
   max-width: 22rem;
 }
 
-/* ── Docked Play bar (Library page, mirrors the store docked bar) ─────
-   Same floating capsule as `.store-action-bar`: lifted off the bottom
-   edge, capped width, full border, 36px action buttons — so the two
-   detail pages dock their primary action the same way. */
+/* ── Docked Play bar (Library page) ────────────────────────────────────
+   Floating capsule lifted off the bottom edge, capped width, full
+   border, 36px action buttons. The store detail page has no docked bar;
+   its purchase panel carries the actions instead. */
 .game-docked-bar {
   position: fixed;
   inset-inline: var(--space-lg);

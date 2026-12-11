@@ -142,7 +142,6 @@ vi.mock("../components/GameRelationsCard", () => ({ default: () => null }));
 vi.mock("../components/CrackWatchCard", () => ({ default: () => null }));
 vi.mock("../components/ProtonDBCard", () => ({ default: () => null }));
 vi.mock("../components/store/StoreGameLoadingSkeleton", () => ({ default: () => <div>loading</div> }));
-vi.mock("../components/store/StoreActionBar", () => ({ default: () => null }));
 vi.mock("../components/store/StorePurchasePanel", () => ({ default: () => null }));
 vi.mock("../components/store/StoreWishlistButton", () => ({ default: () => null }));
 
