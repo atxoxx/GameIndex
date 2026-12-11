@@ -108,4 +108,26 @@ export interface GameProgressPayload {
 export interface LaunchProgressPayload {
   gameId: string;
   step: string;
+  /** Real milestone percentage (0-100) for the splash progress bar. */
+  pct?: number;
+}
+
+/**
+ * Milestone percentage per launch-progress step. The final step stays
+ * below 100: the bar only completes when the watcher confirms the game
+ * actually started (the renderer's "started" status flip).
+ */
+export const LAUNCH_PROGRESS_PCT: Record<string, number> = {
+  resolvingPaths: 10,
+  preLaunchScript: 25,
+  elevating: 40,
+  compatibilityRunner: 40,
+  startingGame: 55,
+  loadingAssets: 70,
+  companionApps: 85,
+  launching: 95,
+};
+
+export function launchProgressPct(step: string): number | undefined {
+  return LAUNCH_PROGRESS_PCT[step];
 }

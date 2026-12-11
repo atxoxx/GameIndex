@@ -38,7 +38,7 @@ import { deriveSteamAppId } from "../compatibility/steamConfig";
 import { readOnlineFixAppId } from "../compatibility/onlineFix";
 import { steamWineLogDirForGame } from "../compatibility/logs";
 import { resolveGameExe } from "./exeResolve";
-import type { CompanionApp, LaunchProgressPayload } from "./types";
+import { launchProgressPct, type CompanionApp, type LaunchProgressPayload } from "./types";
 
 const IS_WINDOWS = process.platform === "win32";
 const IS_LINUX = process.platform === "linux";
@@ -55,7 +55,7 @@ const ELEVATION_BLOCKED_IMPLICIT =
   'Enable the setting or unset "Run as administrator" on the game to launch.';
 
 function emitProgress(gameId: string, step: string): void {
-  const payload: LaunchProgressPayload = { gameId, step };
+  const payload: LaunchProgressPayload = { gameId, step, pct: launchProgressPct(step) };
   emit("launch-progress", payload);
 }
 

@@ -17,13 +17,14 @@ import { registerLaunchedSession } from "../launch/sessions";
 import { parseInstanceAt, normalizePathStr } from "./instances";
 import { switchProfile } from "./profiles";
 import type { Mo2Instance } from "./types";
+import { launchProgressPct } from "../launch/types";
 
 const ELEVATION_BLOCKED =
   'Launch with admin elevation is blocked by Settings → Disable UAC elevation prompts. ' +
   'Enable the setting or unset "Run as administrator" on the game to launch.';
 
 function emitProgress(gameId: string, step: string): void {
-  emit("launch-progress", { gameId, step });
+  emit("launch-progress", { gameId, step, pct: launchProgressPct(step) });
 }
 
 export function buildLaunchArgs(
