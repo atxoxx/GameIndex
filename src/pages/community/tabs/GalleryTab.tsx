@@ -460,7 +460,9 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
                     {album.group.gameName}
                   </span>
                   <span className="profile-album-card__meta">
-                    {album.latest > 0 ? formatCaptureDate(album.latest, language) : t("profile.noDate")}
+                    <span className="profile-album-card__meta-text">
+                      {album.latest > 0 ? formatCaptureDate(album.latest, language) : t("profile.noDate")}
+                    </span>
                     {album.group.source && <span className="profile-source">{sourceLabel(album.group.source)}</span>}
                   </span>
                 </span>

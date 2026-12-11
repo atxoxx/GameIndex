@@ -21,7 +21,7 @@
 }
 
 .profile-subtabs {
-  padding: 0 var(--space-2xs);
+  padding: 0;
 }
 
 .profile-subtabs .ui-subtabs__strip {
@@ -56,6 +56,9 @@
   bottom: var(--space-4xs);
   left: 50%;
   transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.4;
   padding: 0 var(--space-xs);
   border-radius: var(--radius-full);
   background: var(--color-accent);
@@ -98,6 +101,14 @@
   background: color-mix(in srgb, var(--color-warning) 18%, transparent);
 }
 
+.profile-streak svg {
+  flex: none;
+}
+
+.profile-header__identity .profile-streak {
+  flex: none;
+}
+
 .profile-header__actions {
   display: flex;
   align-items: center;
@@ -128,6 +139,7 @@
   color: var(--color-text-secondary);
   font-family: inherit;
   font-size: var(--text-xs);
+  line-height: 1.35;
   font-weight: var(--font-weight-semibold);
   padding: var(--space-2xs) var(--space-md);
   border-radius: var(--radius-sm);
@@ -211,9 +223,14 @@
 .profile-section__head,
 .profile-card__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-md);
+}
+
+.profile-card__head > div:first-child {
+  min-width: 0;
 }
 
 .profile-section__head h2 {
@@ -324,8 +341,8 @@
 
 .profile-card__action {
   position: absolute;
-  top: var(--space-md);
-  right: var(--space-md);
+  top: var(--space-lg);
+  right: var(--space-lg);
   border: 0;
   background: transparent;
   color: var(--color-text-tertiary);
@@ -574,7 +591,9 @@
 .profile-source {
   display: inline-flex;
   align-items: center;
-  margin-left: var(--space-xs);
+  flex: none;
+  line-height: 1.4;
+  white-space: nowrap;
   padding: var(--space-4xs) var(--space-xs);
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);

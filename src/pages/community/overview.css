@@ -39,8 +39,9 @@
 .profile-goal__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3xs);
+  gap: var(--space-xs);
   min-width: 0;
+  flex: 1;
 }
 
 .profile-goal__edit {
@@ -91,7 +92,6 @@
   display: block;
   width: 100%;
   height: 26px;
-  margin: var(--space-2xs) 0;
   overflow: visible;
 }
 
@@ -101,7 +101,6 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
-  margin-top: var(--space-2xs);
   padding: var(--space-2xs);
   margin-inline: calc(var(--space-2xs) * -1);
   border-radius: var(--radius-md);
@@ -131,6 +130,7 @@
 }
 
 .profile-top-game__cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -153,7 +153,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin: var(--space-2xs) 0;
 }
 
 .profile-milestone-card__icon {
@@ -178,7 +177,7 @@
 }
 
 .profile-ranked {
-  padding: var(--space-sm) var(--space-lg);
+  padding: var(--space-lg);
 }
 
 .profile-ranked__list {
@@ -235,6 +234,7 @@
 }
 
 .profile-ranked__cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
