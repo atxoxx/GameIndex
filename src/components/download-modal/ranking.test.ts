@@ -58,24 +58,30 @@ describe("recommendationScore", () => {
     expect(verified).toBeGreaterThan(base);
   });
 
-  it("down-ranks a release whose year conflicts with the game", () => {
+  it("does not rank by the year in the title (the backend matchScore already carries it)", () => {
     const now = Date.parse("2026-01-01T00:00:00Z");
     const right = recommendationScore(
       match({ title: "Elden Ring (2022)", seeds: 90 }),
-      { now, gameYear: 2022 },
+      { now },
     );
     const wrong = recommendationScore(
       match({ title: "Elden Ring (2019) Trainer", seeds: 90 }),
-      { now, gameYear: 2022 },
+      { now },
     );
-    expect(right).toBeGreaterThan(wrong);
+    expect(right).toBe(wrong);
+    // Same signals either way: match 0.6 * 0.8, swarm saturates at 1 for
+    // 90 seeds ((90 * 0.8) / 25 > 1), renormalised over 0.6 + 0.12 = 0.72.
+    expect(right).toBeCloseTo((0.6 * 0.8 + 0.12 * 1) / 0.72, 10);
   });
 
-  it("ignores the year signal when the title carries no year", () => {
-    const now = Date.parse("2026-01-01T00:00:00Z");
-    const base = recommendationScore(match({}), { now });
-    const withYear = recommendationScore(match({}), { now, gameYear: 2022 });
-    expect(withYear).toBe(base);
+  it("rewards recent uploads independently of swarm health", () => {
+    const now = Date.parse("2026-06-01T00:00:00Z");
+    const plain = recommendationScore(match({}), { now });
+    const recent = recommendationScore(
+      match({ uploadDate: "2026-05-30T00:00:00Z" }),
+      { now },
+    );
+    expect(recent).toBeGreaterThan(plain);
   });
 });
 
@@ -89,23 +95,30 @@ describe("rankByRecommendation", () => {
     expect(ranked.map((m) => m.title)).toEqual(["C", "B", "A"]);
   });
 
-  it("lets the year-correct but smaller swarm win over the wrong year", () => {
+  it("lets the larger swarm win regardless of the year in the title", () => {
     const now = Date.parse("2026-01-01T00:00:00Z");
-    const rightGame = match({
+    const smallSwarm = match({
       title: "Elden Ring (2022) FitGirl",
       matchScore: 0.95,
       seeds: 8,
     });
-    const wrongGame = match({
+    const largeSwarm = match({
       title: "Elden Ring (2019) chiptuneOST",
       matchScore: 0.95,
       seeds: 400,
       peers: 120,
     });
     const ranked = rankByRecommendation(
-      [wrongGame, rightGame],
-      () => ({ now, gameYear: 2022 }),
+      [largeSwarm, smallSwarm],
+      () => ({ now }),
     );
-    expect(ranked[0].title).toContain("(2022)");
+    expect(ranked[0].title).toContain("(2019)");
+    // Both matchScores are 0.95, so the swarm term decides: small swarm is
+    // (8 * 0.8) / 25 = 0.256 while the large swarm saturates at 1, giving
+    // (0.6 * 0.95 + 0.12 * 0.256) / 0.72 ≈ 0.834 vs
+    // (0.6 * 0.95 + 0.12 * 1) / 0.72 ≈ 0.958.
+    expect(recommendationScore(largeSwarm, { now })).toBeGreaterThan(
+      recommendationScore(smallSwarm, { now }),
+    );
   });
 });

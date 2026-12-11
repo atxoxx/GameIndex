@@ -58,6 +58,8 @@ describe("ResultsPane", () => {
         weakCount={1}
         showWeakMatches={false}
         onToggleWeak={() => {}}
+        sortBy="recommended"
+        onSortChange={vi.fn()}
       />,
     );
     expect(screen.getByText(/Elden Ring \[FitGirl Repack\]/)).toBeInTheDocument();
@@ -125,6 +127,8 @@ describe("ResultsPane", () => {
       weakCount: 0,
       showWeakMatches: false,
       onToggleWeak: () => {},
+      sortBy: "recommended" as const,
+      onSortChange: vi.fn(),
       groups,
       expandedGroups: new Set<string>(),
       onToggleGroup,
@@ -174,6 +178,8 @@ describe("ResultsPane", () => {
         hiddenWeakCount={2}
         showWeakMatches={false}
         onToggleWeak={onToggleWeak}
+        sortBy="recommended"
+        onSortChange={vi.fn()}
       />,
     );
     expect(screen.getByText("Only strong matches shown")).toBeInTheDocument();
@@ -204,6 +210,8 @@ describe("ResultsPane", () => {
         weakCount={0}
         showWeakMatches={false}
         onToggleWeak={() => {}}
+        sortBy="recommended"
+        onSortChange={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole("checkbox"));
@@ -233,9 +241,17 @@ describe("DownloadToolbar", () => {
         batchMode={false}
         onToggleBatchMode={() => {}}
         selectedCount={0}
+        backendQuery=""
+        onBackendQueryChange={vi.fn()}
+        onBackendQuerySubmit={vi.fn()}
       />,
     );
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "elden" } });
+    // The toolbar now also renders a backend-query textbox; target the
+    // filter-results box (aria-label from downloadModal.filterPlaceholder)
+    // so this still exercises onChange with { searchQuery }.
+    fireEvent.change(screen.getByRole("textbox", { name: /Filter results/ }), {
+      target: { value: "elden" },
+    });
     expect(onChange).toHaveBeenCalledWith({ searchQuery: "elden" });
     expect(screen.queryByText("Filter by source")).not.toBeInTheDocument();
   });
