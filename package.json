@@ -1,7 +1,7 @@
 {
   "name": "gameindex",
   "private": true,
-  "version": "2.7.0",
+  "version": "2.8.0",
   "type": "module",
   "main": "out/main/index.cjs",
   "description": "A unified game library application",
