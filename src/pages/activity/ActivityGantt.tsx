@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useCallback } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { captureAndSaveScreenshot } from "../../utils/screenshot";
 import { useToast } from "../../context/ToastContext";
 import { useSessionNotes } from "../../context/SessionNotesContext";
@@ -371,6 +371,20 @@ export function ActivityGantt({
     (id: string) => colorMap.get(id) ?? PALETTE[0],
     [colorMap],
   );
+
+  // The hover tooltip holds a segment object from the previous buckets;
+  // when filters/sessions change under a stationary cursor the segment may
+  // be gone entirely and its mouse-leave will never fire. Drop it, and drop
+  // a legend highlight whose game left the legend (it would dim every bar
+  // with no visible chip left to clear it).
+  useEffect(() => {
+    setHover(null);
+  }, [buckets]);
+  useEffect(() => {
+    if (highlightGame !== null && !topGames.some(([id]) => id === highlightGame)) {
+      setHighlightGame(null);
+    }
+  }, [highlightGame, topGames]);
 
   const totalPlayedMinutes = useMemo(
     () => Math.round(buckets.reduce((sum, b) => sum + b.totalMin, 0)),

@@ -207,6 +207,15 @@ function LineChartBase({
       .join(" ");
   }
 
+  // Ignore a hover index left pointing past the end after the series shrank
+  // under a stationary cursor (it rendered an empty-label, all-zero tooltip).
+  const safeHoverIndex =
+    hoverIndex !== null &&
+    hoverIndex < labels.length &&
+    hoverIndex < (series[0]?.data.length ?? labels.length)
+      ? hoverIndex
+      : null;
+
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<SVGSVGElement>) => {
       const svg = svgRef.current;
@@ -233,10 +242,10 @@ function LineChartBase({
   }, []);
 
   const handleClick = useCallback(() => {
-    if (hoverIndex !== null && onPointClick && labels[hoverIndex]) {
-      onPointClick(hoverIndex, labels[hoverIndex]);
+    if (safeHoverIndex !== null && onPointClick && labels[safeHoverIndex]) {
+      onPointClick(safeHoverIndex, labels[safeHoverIndex]);
     }
-  }, [hoverIndex, onPointClick, labels]);
+  }, [safeHoverIndex, onPointClick, labels]);
 
   // Compute point positions for each series
   const pointPositions = useMemo(() => {
@@ -251,18 +260,18 @@ function LineChartBase({
 
   // Tooltip values for hovered point
   const tooltipValues = useMemo(() => {
-    if (hoverIndex === null) return null;
+    if (safeHoverIndex === null) return null;
     return visibleSeries.map((s) => ({
       label: s.label,
-      value: s.data[hoverIndex] ?? 0,
+      value: s.data[safeHoverIndex] ?? 0,
       color: s.color,
-      y: pointPositions[s.originalIndex]?.[hoverIndex]?.y ?? 0,
+      y: pointPositions[s.originalIndex]?.[safeHoverIndex]?.y ?? 0,
     }));
-  }, [hoverIndex, visibleSeries, pointPositions]);
+  }, [safeHoverIndex, visibleSeries, pointPositions]);
 
   const crosshairX =
-    hoverIndex !== null && pointPositions[0]?.[hoverIndex]
-      ? pointPositions[0][hoverIndex].x
+    safeHoverIndex !== null && pointPositions[0]?.[safeHoverIndex]
+      ? pointPositions[0][safeHoverIndex].x
       : null;
 
   // Paths are O(points) string builds; hover re-renders must not rebuild them.
@@ -560,8 +569,8 @@ function LineChartBase({
           visibleSeries.map((s) => {
             const points = pointPositions[s.originalIndex] ?? [];
             return points.map(({ x, y }, i) => {
-              const isActive = hoverIndex === i;
-              const isDimmed = hoverIndex !== null && hoverIndex !== i;
+              const isActive = safeHoverIndex === i;
+              const isDimmed = safeHoverIndex !== null && safeHoverIndex !== i;
               return (
                 <circle
                   key={`dot-${s.originalIndex}-${i}`}
@@ -581,7 +590,7 @@ function LineChartBase({
           })}
 
         {/* Crosshair vertical guide line */}
-        {crosshairX !== null && hoverIndex !== null && (
+        {crosshairX !== null && safeHoverIndex !== null && (
           <line
             x1={crosshairX}
             y1={padding.top}
@@ -595,9 +604,9 @@ function LineChartBase({
         )}
 
         {/* Active hover multi-ring target dot on each series intersection */}
-        {hoverIndex !== null &&
+        {safeHoverIndex !== null &&
           visibleSeries.map((s) => {
-            const pt = pointPositions[s.originalIndex]?.[hoverIndex];
+            const pt = pointPositions[s.originalIndex]?.[safeHoverIndex];
             if (!pt) return null;
             return (
               <g key={`cross-${s.originalIndex}`}>
@@ -624,7 +633,7 @@ function LineChartBase({
         {labels.map((label, i) => {
           if (!visibleLabelIndices.has(i)) return null;
           const x = padding.left + (i / Math.max(labels.length - 1, 1)) * chartW;
-          const isActive = hoverIndex === i;
+          const isActive = safeHoverIndex === i;
           const isFirst = i === 0;
           const isLast = i === labels.length - 1;
           const anchor = isFirst ? "start" : isLast ? "end" : "middle";
@@ -646,7 +655,7 @@ function LineChartBase({
       </svg>
 
       {/* Floating tooltip card */}
-      {hoverIndex !== null && tooltipValues && (
+      {safeHoverIndex !== null && tooltipValues && (
         <div
           className="chart-tooltip-card"
           style={{
@@ -679,7 +688,7 @@ function LineChartBase({
               <line x1="8" y1="2" x2="8" y2="6" />
               <line x1="3" y1="10" x2="21" y2="10" />
             </svg>
-            {labels[hoverIndex]}
+            {labels[safeHoverIndex]}
           </div>
           <div className="chart-tooltip-values">
             {tooltipValues.map((tv, i) => (

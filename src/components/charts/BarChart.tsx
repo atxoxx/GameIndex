@@ -128,19 +128,24 @@ function BarChartBase({
     [onBarClick, labels, data]
   );
 
+  // Ignore a hover index left pointing past the end after the data shrank
+  // under a stationary cursor (it would dim every bar with nothing hovered).
+  const safeHoverIndex =
+    hoverIndex !== null && hoverIndex < data.length ? hoverIndex : null;
+
   // Stats for hover tooltip diff vs avg
   const hoveredDiffVsAvg = useMemo(() => {
-    if (hoverIndex === null || averageVal <= 0) return null;
-    const val = data[hoverIndex] ?? 0;
+    if (safeHoverIndex === null || averageVal <= 0) return null;
+    const val = data[safeHoverIndex] ?? 0;
     const diffPct = Math.round(((val - averageVal) / averageVal) * 100);
     return diffPct;
-  }, [hoverIndex, data, averageVal]);
+  }, [safeHoverIndex, data, averageVal]);
 
   const hoveredPctOfTotal = useMemo(() => {
-    if (hoverIndex === null || totalSum <= 0) return null;
-    const val = data[hoverIndex] ?? 0;
+    if (safeHoverIndex === null || totalSum <= 0) return null;
+    const val = data[safeHoverIndex] ?? 0;
     return Math.round((val / totalSum) * 100);
-  }, [hoverIndex, data, totalSum]);
+  }, [safeHoverIndex, data, totalSum]);
 
   return (
     <div
@@ -296,8 +301,8 @@ function BarChartBase({
           const barH = (value / maxVal) * chartH;
           const x = padding.left + i * (barW + barGap);
           const y = padding.top + chartH - barH;
-          const isHovered = hoverIndex === i;
-          const isDimmed = hoverIndex !== null && hoverIndex !== i;
+          const isHovered = safeHoverIndex === i;
+          const isDimmed = safeHoverIndex !== null && safeHoverIndex !== i;
           const isPeak = showExtremes && i === peakIndex && value > 0;
 
           const isStrideTick = i % labelStride === 0;
@@ -407,14 +412,14 @@ function BarChartBase({
       </svg>
 
       {/* Modern Glassmorphic Tooltip */}
-      {hoverIndex !== null && data[hoverIndex] !== undefined && (
+      {safeHoverIndex !== null && (
         <div
           className="chart-bar-tooltip"
           style={{
             position: "absolute",
             top: "6px",
             left: `${clampTooltipPosition(
-              ((hoverIndex + 0.5) / (data.length || 1)) * 100,
+              ((safeHoverIndex + 0.5) / (data.length || 1)) * 100,
               12,
               88
             )}%`,
@@ -438,10 +443,10 @@ function BarChartBase({
               <line x1="8" y1="2" x2="8" y2="6" />
               <line x1="3" y1="10" x2="21" y2="10" />
             </svg>
-            {labels[hoverIndex]}
+            {labels[safeHoverIndex]}
           </div>
           <div className="bar-tooltip-value">
-            {formatValue(data[hoverIndex])}
+            {formatValue(data[safeHoverIndex])}
           </div>
           <div className="bar-tooltip-meta">
             {hoveredPctOfTotal !== null && (

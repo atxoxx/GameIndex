@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { gameDisplayName, type Game, type SessionMetrics } from "../../types/game";
@@ -6,6 +6,7 @@ import { useActivity } from "../../context/ActivityContext";
 import { useSessionNotes } from "../../context/SessionNotesContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { localDayKey } from "../../utils/activity/range";
 import { GameThumbnail } from "./GameThumbnail";
 import { useFocusProps, useFocusableNative } from "./focusable";
 import * as Icons from "./Icons";
@@ -35,7 +36,9 @@ export function ManualSessionModal({
     preselectedGameId || (games[0]?.id ?? ""),
   );
   const [gameSearch, setGameSearch] = useState("");
-  const [dateStr, setDateStr] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  // Local day key, not UTC: pairing a UTC date with the local time below
+  // logged sessions a day early/late around midnight in non-UTC zones.
+  const [dateStr, setDateStr] = useState<string>(() => localDayKey(new Date()));
   const [timeStr, setTimeStr] = useState<string>(() => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -50,6 +53,37 @@ export function ManualSessionModal({
   const [tagInput, setTagInput] = useState("");
   const [tagsList, setTagsList] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  // Parents keep this mounted and toggle `isOpen`, so the form state would
+  // otherwise survive between logs: reopening tomorrow showed yesterday's
+  // date/time and the previous session's game/notes. Reset on each open,
+  // matching the conditionally-mounted modals elsewhere on the page.
+  const wasOpenRef = useRef(isOpen);
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (!isOpen || wasOpen) return;
+    const now = new Date();
+    setSelectedGameId(
+      preselectedGameId && games.some((g) => g.id === preselectedGameId)
+        ? preselectedGameId
+        : (games[0]?.id ?? ""),
+    );
+    setGameSearch("");
+    setDateStr(localDayKey(now));
+    setTimeStr(
+      `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
+    );
+    setDurationHours("1");
+    setDurationMinutes("0");
+    setAvgFps("");
+    setAvgCpu("");
+    setAvgGpu("");
+    setResolution("");
+    setNoteText("");
+    setTagInput("");
+    setTagsList([]);
+  }, [isOpen, preselectedGameId, games]);
 
   const selectedGame = useMemo(() => {
     return games.find((g) => g.id === selectedGameId) ?? null;

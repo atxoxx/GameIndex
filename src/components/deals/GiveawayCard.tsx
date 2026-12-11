@@ -6,6 +6,7 @@ import {
   formatCountdown,
   steamAppIdFromUrl,
   storeTint,
+  titleToSlug,
 } from "../../pages/deals/dealsConstants";
 import { useLanguage } from "../../context/LanguageContext";
 import { useWishlistContext } from "../../context/WishlistContext";
@@ -46,7 +47,7 @@ function GiveawayCard({
     () => steamAppIdFromUrl(giveaway.dealUrl),
     [giveaway.dealUrl],
   );
-  const wishlisted = isWishlisted(giveaway.title);
+  const wishlisted = isWishlisted(titleToSlug(giveaway.title));
   const owned = isOwned(giveaway.title);
   const countdown = formatCountdown(giveaway.expiry, t, now);
 

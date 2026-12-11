@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 
 export interface DonutSlice {
@@ -40,6 +40,9 @@ function DonutChartBase({
   onSliceClick,
 }: DonutChartProps) {
   const { t } = useLanguage();
+  // Unique per instance: several donuts share a page, and a shared filter id
+  // would make every chart's hover glow resolve to the first chart's filter.
+  const glowIdPrefix = `donut-glow-${useId().replace(/:/g, "")}`;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const total = useMemo(() => {
@@ -108,7 +111,11 @@ function DonutChartBase({
       });
   }, [slices, total, size, innerRadius]);
 
-  const activeArc = hoveredIndex !== null ? arcs[hoveredIndex] : null;
+  // A stale index (slices shrank/reordered under a stationary cursor) must
+  // not dim every arc or spotlight a different slice than the one hovered.
+  const safeHoveredIndex =
+    hoveredIndex !== null && hoveredIndex < arcs.length ? hoveredIndex : null;
+  const activeArc = safeHoveredIndex !== null ? arcs[safeHoveredIndex] : null;
 
   return (
     <div
@@ -130,7 +137,7 @@ function DonutChartBase({
             {arcs.map((arc, i) => (
               <filter
                 key={`donut-glow-${i}`}
-                id={`donut-glow-${i}`}
+                id={`${glowIdPrefix}-${i}`}
                 x="-20%"
                 y="-20%"
                 width="140%"
@@ -148,8 +155,8 @@ function DonutChartBase({
           </defs>
 
           {arcs.map((arc, i) => {
-            const isHovered = hoveredIndex === i;
-            const isDimmed = hoveredIndex !== null && !isHovered;
+            const isHovered = safeHoveredIndex === i;
+            const isDimmed = safeHoveredIndex !== null && !isHovered;
 
             return (
               <g
@@ -169,7 +176,7 @@ function DonutChartBase({
                   opacity={isDimmed ? 0.35 : 1}
                   stroke="var(--color-bg-primary)"
                   strokeWidth="2.5"
-                  filter={isHovered ? `url(#donut-glow-${i})` : "none"}
+                  filter={isHovered ? `url(#${glowIdPrefix}-${i})` : "none"}
                   style={{
                     transition: "opacity 160ms, filter 160ms",
                   }}
@@ -250,8 +257,8 @@ function DonutChartBase({
       {showLegend && (
         <div className="donut-chart-legend">
           {arcs.map((arc, i) => {
-            const isHovered = hoveredIndex === i;
-            const isDimmed = hoveredIndex !== null && !isHovered;
+            const isHovered = safeHoveredIndex === i;
+            const isDimmed = safeHoveredIndex !== null && !isHovered;
 
             return (
               <button

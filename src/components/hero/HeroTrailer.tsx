@@ -62,6 +62,12 @@ function HeroTrailerBase({
   const { t } = useLanguage();
   const parsed = useMemo(() => parseSource(src), [src]);
   const [activated, setActivated] = useState(false);
+  // A click-to-play activation belongs to the trailer it was made on: the
+  // hero reuses this instance across rotations, so carry-over would autoplay
+  // the next game's trailer (unmuted on YouTube) without a click.
+  useEffect(() => {
+    setActivated(false);
+  }, [src]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isInView, setIsInView] = useState(true);

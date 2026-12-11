@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import type { GameSession } from "../../types/game";
 import { formatPlayTime } from "../../types/game";
@@ -49,6 +49,26 @@ export function SessionComparisonModal({
     }
     return candidateSessions[1]?.id ?? candidateSessions[0]?.id ?? "";
   });
+
+  // The page keeps this mounted and passes the chosen pair via the initial*
+  // props on every open; without resyncing here, later opens kept comparing
+  // the pair captured at first mount instead of the sessions just selected.
+  const wasOpenRef = useRef(isOpen);
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (!isOpen || wasOpen) return;
+    setSessionAId(
+      initialSessionAId && candidateSessions.some((s) => s.id === initialSessionAId)
+        ? initialSessionAId
+        : (candidateSessions[0]?.id ?? ""),
+    );
+    setSessionBId(
+      initialSessionBId && candidateSessions.some((s) => s.id === initialSessionBId)
+        ? initialSessionBId
+        : (candidateSessions[1]?.id ?? candidateSessions[0]?.id ?? ""),
+    );
+  }, [isOpen, initialSessionAId, initialSessionBId, candidateSessions]);
 
   const sessionA = useMemo(() => candidateSessions.find((s) => s.id === sessionAId) ?? null, [candidateSessions, sessionAId]);
   const sessionB = useMemo(() => candidateSessions.find((s) => s.id === sessionBId) ?? null, [candidateSessions, sessionBId]);

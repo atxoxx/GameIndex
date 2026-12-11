@@ -214,6 +214,10 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
 
     const cached = cacheGet(source, key);
     if (cached) {
+      // Invalidate any in-flight request from the previous portal/query:
+      // its response would otherwise pass the request check below and
+      // overwrite this cached feed with the previous portal's games.
+      requestRef.current += 1;
       setState(cached);
       return;
     }

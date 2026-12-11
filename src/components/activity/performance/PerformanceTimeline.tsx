@@ -40,10 +40,25 @@ export function PerformanceTimeline({
     [gameAverages]
   );
 
+  // A range/source change can drop the selected game (or session) from the
+  // scoped data while this stays mounted. Fall back to the aggregate rather
+  // than blanking the selects and emptying the timeline for a stale id.
+  const effectiveGameFilter =
+    selectedGameFilter === "all" ||
+    gameAverages.some((g) => g.gameId === selectedGameFilter)
+      ? selectedGameFilter
+      : "all";
+
   const sessionsForSelectedGame = useMemo(() => {
-    if (selectedGameFilter === "all") return [];
-    return sessions.filter((s) => s.gameId === selectedGameFilter);
-  }, [sessions, selectedGameFilter]);
+    if (effectiveGameFilter === "all") return [];
+    return sessions.filter((s) => s.gameId === effectiveGameFilter);
+  }, [sessions, effectiveGameFilter]);
+
+  const effectiveSessionId =
+    selectedSessionId === "all" ||
+    sessionsForSelectedGame.some((s) => s.id === selectedSessionId)
+      ? selectedSessionId
+      : "all";
 
   const i18n = useMemo(
     () => ({
@@ -62,12 +77,12 @@ export function PerformanceTimeline({
       buildTimelineBundle({
         sessions,
         gameAverages,
-        gameId: selectedGameFilter,
-        sessionId: selectedSessionId === "all" ? null : selectedSessionId,
+        gameId: effectiveGameFilter,
+        sessionId: effectiveSessionId === "all" ? null : effectiveSessionId,
         i18n,
         pts: PTS,
       }),
-    [sessions, gameAverages, selectedGameFilter, selectedSessionId, i18n]
+    [sessions, gameAverages, effectiveGameFilter, effectiveSessionId, i18n]
   );
 
   return (
@@ -95,7 +110,7 @@ export function PerformanceTimeline({
               <select
                 className="performance-timeline__game-select"
                 aria-label={t("activityPerf.gameLabel")}
-                value={selectedGameFilter}
+                value={effectiveGameFilter}
                 onChange={(e) => {
                   setSelectedGameFilter(e.target.value);
                   setSelectedSessionId("all");
@@ -110,13 +125,13 @@ export function PerformanceTimeline({
               </select>
             </div>
 
-            {selectedGameFilter !== "all" && sessionsForSelectedGame.length > 1 && (
+            {effectiveGameFilter !== "all" && sessionsForSelectedGame.length > 1 && (
               <div className="performance-timeline__session-selector">
                 <span className="performance-timeline__session-selector-label">{t("activityPerf.sessionLabel")}</span>
                 <select
                   className="performance-timeline__session-select"
                   aria-label={t("activityPerf.sessionLabel")}
-                  value={selectedSessionId}
+                  value={effectiveSessionId}
                   onChange={(e) => setSelectedSessionId(e.target.value)}
                 >
                   <option value="all">{t("activityPerf.allSessionsAvg")}</option>
