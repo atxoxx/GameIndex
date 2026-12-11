@@ -1,11 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useToast } from "../../../context/ToastContext";
 
-import type { CompatibilityRunner, LinuxSystemStatus } from "./types";
+import {
+  DEFAULT_SETTINGS,
+  type CompatibilityRunner,
+  type CompatibilitySettings,
+  type LinuxSystemStatus,
+} from "./types";
 import { useCompatibilitySettings } from "./useCompatibilitySettings";
+
+export type CompatibilityProfileImportMode = "merge" | "replace";
+
+/** Result of the `import_compatibility_profile` command. */
+export interface CompatibilityProfileImportResult {
+  mode: CompatibilityProfileImportMode;
+  settings: CompatibilitySettings;
+  customPrefixes: string[];
+  gamesApplied: number;
+  gamesCleared: number;
+  gamesSkippedMissing: number;
+}
 
 /**
  * Core compatibility state: the global settings store, detected runners, the
@@ -29,6 +46,7 @@ export function useCompatibilityCore() {
   const [runningMaintenance, setRunningMaintenance] = useState(false);
   const [installingRuntimes, setInstallingRuntimes] = useState(false);
   const [killingWineserver, setKillingWineserver] = useState(false);
+  const [profileTransferBusy, setProfileTransferBusy] = useState(false);
 
   // New env var inputs
   const [newEnvKey, setNewEnvKey] = useState("");
@@ -185,6 +203,86 @@ export function useCompatibilityCore() {
     }
   };
 
+  // ── Compatibility profile transfer ────────────────────────────────────
+  // Same shape as the emulator-config transfer: the backend serializes the
+  // document, the renderer picks the destination with the save dialog and
+  // writes it through `save_text_file` (and symmetrically on import). The
+  // Maintenance subtab owns the merge/replace choice and its confirmation;
+  // these handlers only move bytes and apply a confirmed import.
+
+  const handleExportCompatibilityProfile = useCallback(async () => {
+    setProfileTransferBusy(true);
+    try {
+      const json = await invoke<string>("export_compatibility_profile");
+      const target = await saveDialog({
+        title: t("compatibility.exportProfile"),
+        defaultPath: "gameindex-compatibility-profile.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!target || typeof target !== "string") return;
+      await invoke("save_text_file", { filePath: target, contents: json });
+      showToast(t("compatibility.profileExportDone", { path: target }), "success");
+    } catch (err) {
+      showToast(t("compatibility.profileExportFailed", { error: String(err) }), "error");
+    } finally {
+      setProfileTransferBusy(false);
+    }
+  }, [showToast, t]);
+
+  /** Pick an import file and read its contents; `null` when cancelled/failed. */
+  const pickCompatibilityProfileForImport = useCallback(async (): Promise<string | null> => {
+    try {
+      const picked = await openDialog({
+        multiple: false,
+        title: t("compatibility.importProfile"),
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!picked || typeof picked !== "string") return null;
+      return await invoke<string>("read_text_file", { filePath: picked });
+    } catch (err) {
+      showToast(t("compatibility.profileImportFailed", { error: String(err) }), "error");
+      return null;
+    }
+  }, [showToast, t]);
+
+  /**
+   * Apply a picked profile. The backend validates the whole file before
+   * writing, so a rejection leaves the current setup untouched. On success
+   * the in-memory settings copy is replaced with the resulting settings.
+   */
+  const applyCompatibilityProfileImport = useCallback(
+    async (json: string, mode: CompatibilityProfileImportMode): Promise<boolean> => {
+      setProfileTransferBusy(true);
+      try {
+        const result = await invoke<CompatibilityProfileImportResult>("import_compatibility_profile", {
+          json,
+          mode,
+        });
+        replaceSettings({ ...DEFAULT_SETTINGS, ...result.settings });
+        showToast(
+          result.mode === "replace"
+            ? t("compatibility.profileImportDoneReplace", {
+                applied: result.gamesApplied,
+                cleared: result.gamesCleared,
+                skipped: result.gamesSkippedMissing,
+              })
+            : t("compatibility.profileImportDoneMerge", {
+                applied: result.gamesApplied,
+                skipped: result.gamesSkippedMissing,
+              }),
+          "success",
+        );
+        return true;
+      } catch (err) {
+        showToast(t("compatibility.profileImportFailed", { error: String(err) }), "error");
+        return false;
+      } finally {
+        setProfileTransferBusy(false);
+      }
+    },
+    [replaceSettings, showToast, t],
+  );
+
   return {
     // state
     settings,
@@ -198,7 +296,9 @@ export function useCompatibilityCore() {
     newDllName,
     newDllMode,
     killingWineserver,
+    profileTransferBusy,
     // setters
+    setRunners,
     setNewEnvKey,
     setNewEnvVal,
     setNewDllName,
@@ -217,6 +317,9 @@ export function useCompatibilityCore() {
     handleRemoveDllOverride,
     handleRunTool,
     handleKillAllWineservers,
+    handleExportCompatibilityProfile,
+    pickCompatibilityProfileForImport,
+    applyCompatibilityProfileImport,
   };
 }
 

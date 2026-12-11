@@ -31,12 +31,12 @@ export type RunnerSource =
  * installs / cancels / deletes and the live install-progress event listener.
  */
 export function useRunnerManager(
-  core: Pick<CompatibilityCore, "runners" | "fetchRunners" | "settings">,
+  core: Pick<CompatibilityCore, "runners" | "fetchRunners" | "settings" | "setRunners">,
   activeSubtab: CompatSettingsSubtab,
 ) {
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const { runners, fetchRunners } = core;
+  const { runners, fetchRunners, setRunners } = core;
 
   const [runnerViewMode, setRunnerViewMode] = usePersistedState<RunnerViewMode>(
     "gamelib.settings.compatibility.runner_view_mode_v1",
@@ -55,6 +55,7 @@ export function useRunnerManager(
   const [runnerToDelete, setRunnerToDelete] = useState<CompatibilityRunner | null>(null);
   const [isDeletingRunner, setIsDeletingRunner] = useState(false);
   const [installingRunners, setInstallingRunners] = useState<Record<string, boolean>>({});
+  const [scanningInstalledRunners, setScanningInstalledRunners] = useState(false);
 
   const totalRunnerStorage = useMemo(() => {
     return runners.reduce((acc, r) => acc + (r.sizeBytes || 0), 0);
@@ -150,6 +151,36 @@ export function useRunnerManager(
       fetchReleases(activeSource);
     }
   }, [activeSubtab, runnerViewMode, activeSource, fetchReleases]);
+
+  // Deep auto-detection: the backend returns listRunners() plus anything
+  // found only by scanning the other well-known install roots. Merge by
+  // path (existing entries win, in place) so the scan only ever appends.
+  const handleScanInstalledRunners = useCallback(async () => {
+    if (scanningInstalledRunners) return;
+    setScanningInstalledRunners(true);
+    try {
+      const scanned = await invoke<CompatibilityRunner[]>("scan_installed_runners");
+      const seen = new Set(runners.map((r) => r.path.toLowerCase()));
+      const merged = [...runners];
+      let added = 0;
+      for (const runner of scanned) {
+        const key = runner.path.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(runner);
+        added += 1;
+      }
+      if (added > 0) setRunners(merged);
+      showToast(
+        t("compatibility.scanInstalledRunnersResult", { added, total: merged.length }),
+        "success",
+      );
+    } catch (err) {
+      showToast(t("compatibility.scanInstalledRunnersError", { error: String(err) }), "error");
+    } finally {
+      setScanningInstalledRunners(false);
+    }
+  }, [runners, scanningInstalledRunners, setRunners, showToast, t]);
 
   const handleInstallRelease = async (rel: RemoteRunnerRelease) => {
     try {
@@ -266,6 +297,7 @@ export function useRunnerManager(
     runnerToDelete,
     isDeletingRunner,
     installingRunners,
+    scanningInstalledRunners,
     // derived
     totalRunnerStorage,
     activeDefaultRunner,
@@ -282,6 +314,7 @@ export function useRunnerManager(
     setRunnerToDelete,
     // handlers
     fetchReleases,
+    handleScanInstalledRunners,
     handleInstallRelease,
     handleCancelInstall,
     handleInstallCustomUrl,

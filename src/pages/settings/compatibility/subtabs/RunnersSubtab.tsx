@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -8,23 +9,61 @@ import {
   HardDrive,
   Layers,
   Loader2,
+  Play,
   RefreshCw,
   Search,
   Sliders,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 
 import { useLanguage } from "../../../../context/LanguageContext";
+import { useToast } from "../../../../context/ToastContext";
 import { formatDate } from "../../../../utils/localeFormat";
 import { Button, Badge, ConfirmModal } from "../../../../components/ui";
 import SettingsSection from "../../SettingsSection";
+import SettingsToggleCard from "../../SettingsToggleCard";
 import { CompatibilityIcon } from "../../settingsIcons";
-import { formatBytes, PROTON_SOURCES } from "../types";
+import { formatBytes, PROTON_SOURCES, type ProtonRunnerUpdateCheckResult } from "../types";
 import { useCompatibility } from "../CompatibilityContext";
+
+/** Mirror of the backend `get_recommended_runner` result (recommend.ts). */
+interface RunnerRecommendationResult {
+  runner: { path: string; name: string } | null;
+  reasonCode: string;
+  reason: string;
+  confidence: "strong" | "weak" | "none";
+}
+
+/** Mirror of the backend `RunnerTestResult` (runners.ts `testRunner`). */
+interface RunnerTestResult {
+  ok: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
+  output: string;
+  reason: string | null;
+  command: string;
+  args: string[];
+  durationMs: number;
+}
+
+const RECOMMENDATION_REASON_KEYS: Record<string, string> = {
+  windows_proton: "compatibility.recommendedReason.windowsProton",
+  windows_ge_fallback: "compatibility.recommendedReason.windowsGeFallback",
+  windows_wine_only: "compatibility.recommendedReason.windowsWineOnly",
+  anti_cheat_ge: "compatibility.recommendedReason.antiCheatGe",
+  anti_cheat_proton: "compatibility.recommendedReason.antiCheatProton",
+  anti_cheat_wine_only: "compatibility.recommendedReason.antiCheatWineOnly",
+  native_no_runner: "compatibility.recommendedReason.nativeNoRunner",
+  unknown_game_type: "compatibility.recommendedReason.unknownGameType",
+  no_runners: "compatibility.recommendedReason.noRunners",
+};
 
 export function RunnersSubtab() {
   const { t, language } = useLanguage();
+  const { showToast } = useToast();
   const {
     settings,
     runners,
@@ -51,11 +90,13 @@ export function RunnersSubtab() {
     setCustomTargetType,
     activeProgress,
     installingRunners,
+    scanningInstalledRunners,
     runnerToDelete,
     isDeletingRunner,
     updateSettings,
     fetchRunners,
     fetchReleases,
+    handleScanInstalledRunners,
     handleInstallRelease,
     handleCancelInstall,
     handleInstallCustomUrl,
@@ -68,6 +109,126 @@ export function RunnersSubtab() {
     handleBrowseDefaultPrefix,
     handleSetDefaultPrefix,
   } = useCompatibility();
+
+  // Generic suggestion ("best installed runner for a Windows game"). The
+  // per-game suggestion lives in the edit dialog's Runner section; here
+  // there is no single game, so the backend is asked with Windows traits
+  // only and the already-scanned runner list is passed through.
+  const [genericRecommendation, setGenericRecommendation] =
+    useState<RunnerRecommendationResult | null>(null);
+  const runnerPathsSignature = useMemo(
+    () => runners.map((runner) => runner.path).join("|"),
+    [runners],
+  );
+  useEffect(() => {
+    if (runners.length === 0) {
+      setGenericRecommendation(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<RunnerRecommendationResult>("get_recommended_runner", {
+      isWindowsBinary: true,
+      runners,
+    })
+      .then((result) => {
+        if (!cancelled) setGenericRecommendation(result ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setGenericRecommendation(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Re-ask only when the installed set changes, not on every render.
+  }, [runnerPathsSignature, runners]);
+  const genericReasonKey = genericRecommendation
+    ? RECOMMENDATION_REASON_KEYS[genericRecommendation.reasonCode]
+    : undefined;
+  const genericReason = genericRecommendation
+    ? (genericReasonKey ? t(genericReasonKey) : "") || genericRecommendation.reason
+    : "";
+
+  // Per-row runner probe state, keyed by runner path (the row's React key).
+  const [testingRunners, setTestingRunners] = useState<Record<string, boolean>>({});
+  const [runnerTestResults, setRunnerTestResults] = useState<Record<string, RunnerTestResult>>(
+    {},
+  );
+
+  const handleTestRunner = async (runner: { path: string; isProton: boolean; kind: string }) => {
+    if (testingRunners[runner.path]) return;
+    setTestingRunners((prev) => ({ ...prev, [runner.path]: true }));
+    setRunnerTestResults((prev) => {
+      const next = { ...prev };
+      delete next[runner.path];
+      return next;
+    });
+    try {
+      const result = await invoke<RunnerTestResult>("test_compatibility_runner", {
+        runnerPath: runner.path,
+        isProton: runner.isProton,
+        kind: runner.kind,
+      });
+      setRunnerTestResults((prev) => ({ ...prev, [runner.path]: result }));
+    } catch (err) {
+      setRunnerTestResults((prev) => ({
+        ...prev,
+        [runner.path]: {
+          ok: false,
+          exitCode: null,
+          timedOut: false,
+          output: "",
+          reason: String(err),
+          command: runner.path,
+          args: [],
+          durationMs: 0,
+        },
+      }));
+    } finally {
+      setTestingRunners((prev) => ({ ...prev, [runner.path]: false }));
+    }
+  };
+
+  // Proton auto-update ("Check now"): the backend re-reads the toggle and
+  // installs nothing while it is off; installs stream through the shared
+  // runner-install-progress banner above (and its success/failure toasts).
+  const [checkingProtonUpdates, setCheckingProtonUpdates] = useState(false);
+  const handleCheckProtonUpdates = async () => {
+    if (checkingProtonUpdates) return;
+    if (!settings.autoUpdateProtonRunners) {
+      showToast(t("compatibility.autoUpdateProtonDisabled"), "info");
+      return;
+    }
+    setCheckingProtonUpdates(true);
+    try {
+      const result = await invoke<ProtonRunnerUpdateCheckResult>("check_proton_runner_updates", {
+        forceRefresh: true,
+      });
+      if (!result.enabled) {
+        showToast(t("compatibility.autoUpdateProtonDisabled"), "info");
+        return;
+      }
+      const failed = result.results.find((entry) => entry.status === "failed");
+      const updated = result.results.filter((entry) => entry.status === "updated");
+      if (failed) {
+        showToast(
+          t("compatibility.autoUpdateProtonCheckFailed", {
+            error: failed.error || failed.source,
+          }),
+          "error",
+        );
+      } else if (updated.length === 0) {
+        showToast(t("compatibility.autoUpdateProtonUpToDate"), "success");
+      }
+      fetchRunners();
+    } catch (err) {
+      showToast(
+        t("compatibility.autoUpdateProtonCheckFailed", { error: String(err) }),
+        "error",
+      );
+    } finally {
+      setCheckingProtonUpdates(false);
+    }
+  };
 
   return (
     <div className="compat-panel" role="tabpanel">
@@ -159,6 +320,18 @@ export function RunnersSubtab() {
                   {t("compatibility.installFromArchive")}
                 </Button>
                 <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleScanInstalledRunners}
+                  disabled={scanningInstalledRunners || loadingRunners}
+                  title={t("compatibility.scanInstalledRunners")}
+                >
+                  <Search size={14} className={scanningInstalledRunners ? "runner-spin" : ""} />
+                  {scanningInstalledRunners
+                    ? t("common.scanning")
+                    : t("compatibility.scanInstalledRunners")}
+                </Button>
+                <Button
                   variant="ghost"
                   size="sm"
                   onClick={fetchRunners}
@@ -231,9 +404,47 @@ export function RunnersSubtab() {
           </div>
         )}
 
+        {/* Proton auto-update (opt-in; installs nothing while off) */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-sm)" }}>
+          <SettingsToggleCard
+            title={t("compatibility.autoUpdateProtonRunners")}
+            desc={t("compatibility.autoUpdateProtonRunnersDesc")}
+            checked={settings.autoUpdateProtonRunners}
+            disabled={checkingProtonUpdates}
+            onChange={(v) => updateSettings((prev) => ({ ...prev, autoUpdateProtonRunners: v }))}
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleCheckProtonUpdates}
+              disabled={checkingProtonUpdates}
+            >
+              {checkingProtonUpdates ? (
+                <>
+                  <Loader2 size={14} className="runner-spin" />
+                  {t("compatibility.autoUpdateProtonChecking")}
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={14} />
+                  {t("compatibility.checkProtonUpdatesNow")}
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+
         {/* View 1: Installed Runners */}
         {runnerViewMode === "installed" && (
           <div className="settings-behavior-card" style={{ padding: "var(--space-md)" }}>
+            {genericRecommendation?.runner && genericRecommendation.confidence !== "none" && (
+              <p className="settings-helper-lead" style={{ marginBottom: "var(--space-sm)" }}>
+                <Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+                <strong>{t("compatibility.recommendedRunner")}:</strong>{" "}
+                {genericRecommendation.runner.name} — {genericReason}
+              </p>
+            )}
             {/* Search & Filter Toolbar */}
             <div className="runner-toolbar">
               <div className="runner-search-box">
@@ -304,8 +515,16 @@ export function RunnersSubtab() {
               ) : (
                 filteredRunners.map((r) => {
                   const isDefault = settings.defaultRunnerPath === r.path;
-                  const sizeStr = r.sizeBytes && r.sizeBytes > 0 ? formatBytes(r.sizeBytes) : null;
+                  const sizeStr =
+                    typeof r.sizeBytes === "number" ? formatBytes(r.sizeBytes) : null;
                   const openTarget = r.installDir || r.path;
+                  const testResult = runnerTestResults[r.path];
+                  const isTesting = !!testingRunners[r.path];
+                  const testFirstLine =
+                    testResult?.output
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .find(Boolean) ?? "";
 
                   return (
                     <div key={r.path} className={`runner-card ${isDefault ? "is-default" : ""}`}>
@@ -325,6 +544,16 @@ export function RunnersSubtab() {
                                 {t("compatibility.activeDefault")}
                               </Badge>
                             )}
+                            {genericRecommendation?.runner?.path === r.path &&
+                              genericRecommendation.confidence !== "none" && (
+                                <Badge
+                                  variant="accent"
+                                  title={genericReason || undefined}
+                                >
+                                  <Sparkles size={11} style={{ marginRight: 2 }} />
+                                  {t("compatibility.recommendedRunner")}
+                                </Badge>
+                              )}
                           </div>
                         </div>
 
@@ -334,9 +563,49 @@ export function RunnersSubtab() {
                           </div>
                           <div className="runner-card-footprint">
                             <HardDrive size={12} />
-                            <span>{sizeStr ? `${t("compatibility.sizeDisk")}: ${sizeStr}` : ""}</span>
+                            <span>
+                              {t("compatibility.sizeDisk")}: {sizeStr ?? t("downloadModal.unknownSize")}
+                            </span>
                           </div>
                         </div>
+
+                        {testResult && (
+                          <div
+                            aria-live="polite"
+                            style={{
+                              fontSize: "var(--text-xs)",
+                              color: testResult.ok
+                                ? "var(--color-success, #22c55e)"
+                                : "var(--color-danger, #ef4444)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                            title={
+                              testResult.ok
+                                ? [
+                                    testResult.output,
+                                    testResult.exitCode !== null
+                                      ? `exit ${testResult.exitCode}`
+                                      : "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join("\n")
+                                : (testResult.reason ?? testResult.output)
+                            }
+                          >
+                            {testResult.ok
+                              ? `${t("compatibility.runnerWorks")}${testFirstLine ? ` — ${testFirstLine}` : ""}`
+                              : t("compatibility.runnerBroken", {
+                                  reason:
+                                    testResult.reason ||
+                                    testFirstLine ||
+                                    (testResult.exitCode !== null
+                                      ? `exit code ${testResult.exitCode}`
+                                      : "unknown error"),
+                                })}
+                          </div>
+                        )}
                       </div>
 
                       <div className="runner-card-actions">
@@ -354,6 +623,25 @@ export function RunnersSubtab() {
                           </Button>
                         ) : null}
 
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isTesting}
+                          onClick={() => handleTestRunner(r)}
+                          title={t("compatibility.testRunner")}
+                        >
+                          {isTesting ? (
+                            <Loader2 size={13} className="runner-spin" />
+                          ) : (
+                            <Play size={13} />
+                          )}
+                          <span>
+                            {isTesting
+                              ? t("compatibility.testingRunner")
+                              : t("compatibility.testRunner")}
+                          </span>
+                        </Button>
+
                         {openTarget && (
                           <Button
                             variant="ghost"
@@ -365,20 +653,17 @@ export function RunnersSubtab() {
                           </Button>
                         )}
 
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="runner-delete-btn"
-                          disabled={!r.isDeletable}
-                          onClick={() => setRunnerToDelete(r)}
-                          title={
-                            r.isDeletable
-                              ? t("compatibility.uninstall")
-                              : t("compatibility.uninstallSystemWarning")
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </Button>
+                        {r.isDeletable && !isDefault && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="runner-delete-btn"
+                            onClick={() => setRunnerToDelete(r)}
+                            title={t("compatibility.uninstall")}
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );
@@ -744,11 +1029,11 @@ export function RunnersSubtab() {
         title={t("compatibility.uninstallConfirmTitle")}
         message={t("compatibility.uninstallConfirmDesc", {
           name: runnerToDelete?.name || "",
-          size: runnerToDelete?.sizeBytes && runnerToDelete.sizeBytes > 0
-            ? formatBytes(runnerToDelete.sizeBytes)
-            : "",
+          size:
+            typeof runnerToDelete?.sizeBytes === "number"
+              ? formatBytes(runnerToDelete.sizeBytes)
+              : t("downloadModal.unknownSize"),
         })}
-        warning={t("compatibility.uninstallSystemWarning")}
         confirmLabel={t("compatibility.uninstall")}
         cancelLabel={t("compatibility.cancelInstall")}
         busy={isDeletingRunner}
