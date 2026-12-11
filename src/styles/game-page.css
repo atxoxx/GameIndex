@@ -1459,8 +1459,8 @@
 /* ==============================
    Reception card
    ============================== */
-/* Undelimited treatment (matches `.game-section`): tint only — no border,
-   no top tick, no gradient wash. */
+/* Delimited card surface: tone-keyed hairline border, gradient wash from
+   the top, and a short accent tick in the top-start corner. */
 .game-reception {
   --reception-tone: var(--color-success);
   --quick-card-tone: var(--reception-tone);
@@ -1471,13 +1471,26 @@
   gap: var(--space-xs);
   padding: var(--space-md);
   overflow: hidden;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--quick-card-tone) 14%, var(--color-border));
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--quick-card-tone) 7%, var(--panel-tint));
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--quick-card-tone) 7%, transparent) 0%,
+      transparent 58%
+    ),
+    var(--panel-tint);
 }
 
 .game-reception::before {
-  content: none;
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 2.5rem;
+  height: var(--space-3xs);
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  background: var(--quick-card-tone);
+  opacity: 0.65;
 }
 
 .game-reception--warning {
@@ -1638,16 +1651,29 @@
   min-height: 6rem;
   padding: var(--space-md);
   overflow: hidden;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--quick-card-tone) 14%, var(--color-border));
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--quick-card-tone) 7%, var(--panel-tint));
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--quick-card-tone) 7%, transparent) 0%,
+      transparent 58%
+    ),
+    var(--panel-tint);
   color: inherit;
   font: inherit;
   text-align: left;
 }
 
 .quick-stat-card::before {
-  content: none;
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 2.5rem;
+  height: var(--space-3xs);
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  background: var(--quick-card-tone);
+  opacity: 0.65;
 }
 
 .quick-stat-card--accent {
@@ -1678,7 +1704,14 @@
 }
 
 .quick-stat-card--action:hover {
-  background: color-mix(in srgb, var(--quick-card-tone) 12%, var(--panel-tint-raised));
+  border-color: color-mix(in srgb, var(--quick-card-tone) 28%, var(--color-border));
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--quick-card-tone) 10%, transparent) 0%,
+      transparent 58%
+    ),
+    var(--panel-tint-raised);
 }
 
 .quick-stat-card--action:focus-visible {
