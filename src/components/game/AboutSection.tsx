@@ -177,6 +177,7 @@ export default function AboutSection({
       return;
     }
     const myCounter = ++fetchCounter.current;
+    let completed = false;
 
     const cancelDeferredFetch = deferAfterDelayToIdle(() => {
       getAboutBundle(steam, name)
@@ -184,11 +185,13 @@ export default function AboutSection({
           // Last-write-wins: ignore a stale response from a prior
           // mount (e.g. user navigated between games quickly).
           if (myCounter !== fetchCounter.current) return;
+          completed = true;
           setBundle(result);
           setLoaded(true);
         })
         .catch(() => {
           if (myCounter !== fetchCounter.current) return;
+          completed = true;
           setBundle(null);
           setLoaded(true);
         });
@@ -196,6 +199,13 @@ export default function AboutSection({
     return () => {
       cancelDeferredFetch();
       if (fetchCounter.current === myCounter) fetchCounter.current += 1;
+      // The deferred fetch was cancelled before it completed (unmount or
+      // StrictMode remount): forget the identity key so the remount's
+      // effect reschedules instead of hitting the guard above and never
+      // fetching at all.
+      if (!completed && lastFetchedKey.current === identityKey) {
+        lastFetchedKey.current = null;
+      }
     };
     // `identityKey` already captures `igdbSlug`; the individual
     // props are listed for clarity / lint-narrowing documentation
