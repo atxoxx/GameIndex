@@ -121,15 +121,16 @@ function parseLocaleKeys(filePath) {
   const body = text.slice(openIdx + 1, closeIdx);
 
   // Match `"key": "value",` entries (single or double quoted keys and
-  // values, including multi-line values). We walk line-by-line so each
-  // entry is captured atomically regardless of embedded quotes.
+  // values, including multi-line values). The key pattern runs against the
+  // remaining body rather than a single line, because prettier wraps long
+  // entries as `"key":\n  "value"` — the opening quote then sits on the
+  // following line.
   const entries = new Map();
   let pos = 0;
+  const keyRe = /^\s*(?:\/\/[^\r\n]*)?\s*(["'])([a-zA-Z0-9_.]+)\1\s*:\s*(["'])/;
   while (pos < body.length) {
     const lineEnd = body.indexOf("\n", pos);
-    const line = lineEnd === -1 ? body.slice(pos) : body.slice(pos, lineEnd);
-    const keyRe = /^\s*(?:\/\/[^\r\n]*)?\s*(["'])([a-zA-Z0-9_.]+)\1\s*:\s*(["'])/;
-    const m = keyRe.exec(line);
+    const m = keyRe.exec(body.slice(pos));
     if (m) {
       const quote = m[3];
       // Find the closing quote of the value (respecting escapes), possibly
