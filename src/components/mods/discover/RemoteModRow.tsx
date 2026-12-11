@@ -25,7 +25,10 @@ function RemoteModRow({
   onQuickInstall,
 }: RemoteModRowProps) {
   const { t, language } = useLanguage();
-  const [broken, setBroken] = useState(false);
+  // Keyed by URL: a plain boolean would also suppress a later, different
+  // thumbnail when this slot is reused for refreshed results.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const broken = brokenUrl !== null && brokenUrl === mod.thumbnailUrl;
   const updated = relativeTime(mod.updatedAt, language);
 
   return (
@@ -42,7 +45,7 @@ function RemoteModRow({
               src={mod.thumbnailUrl}
               alt=""
               loading="lazy"
-              onError={() => setBroken(true)}
+              onError={() => setBrokenUrl(mod.thumbnailUrl ?? null)}
             />
           ) : (
             <span className="mods-discover-card-thumb-fallback">

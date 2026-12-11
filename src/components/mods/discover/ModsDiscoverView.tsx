@@ -344,12 +344,17 @@ export default function ModsDiscoverView({
 
   const handleQuickInstall = useCallback(
     async (mod: RemoteModSummary) => {
-    if (!gameId || !selectedSourceExternalId) return;
+    // Resolve the external id for the mod's OWN source, not the currently
+    // browsed one: quick-install also runs from Bookmarks, whose mods can
+    // belong to a different source than the browse selection.
+    const externalId =
+      sources.find((s) => s.id === mod.source)?.externalId ?? null;
+    if (!gameId || !externalId) return;
     try {
       const res = await quickInstallRemote({
         gameId,
         source: mod.source,
-        externalId: selectedSourceExternalId,
+        externalId,
         modId: mod.id,
         name: mod.name,
         author: mod.author,
@@ -373,7 +378,7 @@ export default function ModsDiscoverView({
       showToast(String(err), "error");
     }
     },
-    [gameId, selectedSourceExternalId, quickInstallRemote, handleInstalled, showToast, t]
+    [gameId, sources, quickInstallRemote, handleInstalled, showToast, t]
   );
 
   const handleToggleBookmark = useCallback(
@@ -418,6 +423,12 @@ export default function ModsDiscoverView({
   );
   const handleClearAllBookmarks = useCallback(() => clearBookmarks(), [clearBookmarks]);
   const handleNavigateBrowse = useCallback(() => setSubtab("browse"), []);
+
+  // The detail modal must query the mod's own source external id: a mod
+  // opened from Bookmarks may not belong to the currently browsed source.
+  const activeModExternalId = activeMod
+    ? (sources.find((s) => s.id === activeMod.source)?.externalId ?? null)
+    : null;
 
   return (
     <div className={`mods-discover-view-root mods-discover-view--${variant}`}>
@@ -837,12 +848,12 @@ export default function ModsDiscoverView({
       />
 
       {/* Mod Detail Modal */}
-      {activeMod && selectedSource && selectedSource.externalId && (
+      {activeMod && activeModExternalId && (
         <RemoteModDetailModal
           open
           gameId={activeGame?.id ?? ""}
           source={activeMod.source}
-          externalId={selectedSource.externalId}
+          externalId={activeModExternalId}
           summary={activeMod}
           isBookmarked={isBookmarked(activeMod.source, activeMod.id)}
           onClose={handleCloseActiveMod}

@@ -260,6 +260,18 @@ function RemoteModGrid({
         </div>
       )}
 
+      {/* A failed page append keeps the loaded results, but pagination is
+          disabled while `error` is set — surface the failure with a retry
+          instead of leaving a dead Load more button and no explanation. */}
+      {error && (
+        <div className="mods-discover-load-more-row" role="alert">
+          <span>{error}</span>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            {t("mods.discover.retry")}
+          </Button>
+        </div>
+      )}
+
       {hasMore && !loadingMore && (
         <div className="mods-discover-load-more-row">
           <Button variant="ghost" size="sm" onClick={requestLoadMore}>

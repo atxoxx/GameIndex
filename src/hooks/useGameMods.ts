@@ -134,7 +134,7 @@ export function useGameMods(game: Game | null, enabled = true) {
     } finally {
       if (gameIdRef.current === gameId) setScanning(false);
     }
-  }, [game?.id, game?.path, game?.steamAppId, refreshConflicts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [game?.id, game?.path, game?.steamAppId, game?.mo2InstancePath, game?.mo2Profile, refreshConflicts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setEnabled = useCallback(async (modId: string, enabled: boolean) => {
     // Optimistic flip; reconcile with the authoritative row after.

@@ -25,7 +25,10 @@ function DiscoverSpotlight({
   onQuickInstall,
 }: DiscoverSpotlightProps) {
   const { t, language } = useLanguage();
-  const [broken, setBroken] = useState(false);
+  // Keyed by URL: the spotlight slot is reused across mods (search/source
+  // changes), so a plain boolean would hide the next mod's thumbnail too.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const broken = brokenUrl !== null && brokenUrl === mod.thumbnailUrl;
   const updated = relativeTime(mod.updatedAt, language);
 
   return (
@@ -137,7 +140,7 @@ function DiscoverSpotlight({
             src={mod.thumbnailUrl}
             alt=""
             loading="lazy"
-            onError={() => setBroken(true)}
+            onError={() => setBrokenUrl(mod.thumbnailUrl ?? null)}
           />
         ) : (
           <div className="mods-discover-thumb-fallback">

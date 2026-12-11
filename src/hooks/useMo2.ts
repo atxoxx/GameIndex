@@ -501,7 +501,9 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         profileName,
         cloneFrom: cloneFrom || null,
       });
-      await refreshInstances();
+      // Force: the detection-key guard would otherwise skip this refresh
+      // (same game) and the new profile would never enter the instance list.
+      await refreshInstances(true);
       await switchProfile(profileName, instancePath);
     },
     [selectedInstance, refreshInstances, switchProfile]
@@ -515,7 +517,9 @@ export function useMo2(game: Game | null, options: UseMo2Options = {}) {
         instancePath: selectedInstance.instancePath,
         profileName,
       });
-      await refreshInstances();
+      // Force: see createProfile — without it the deleted profile would
+      // keep showing in the (cached) instance list.
+      await refreshInstances(true);
     },
     [selectedInstance, refreshInstances]
   );

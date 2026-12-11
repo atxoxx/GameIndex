@@ -497,14 +497,17 @@ function ModManager({
         const updates: Record<string, boolean> = {};
         // Lookup indexes built once for the bulk pass (was a linear find in
         // both lists per selected id — quadratic on a full-library select).
-        const sortedById = new Map(sortedMods.map((m) => [m.id, m]));
+        // Built from the full merged list, not the filtered view: selected
+        // ids can be hidden by the current filter/search, and the standard
+        // pass below still toggles those, so the MO2 pass must reach them too.
+        const modsById = new Map(mods.map((m) => [m.id, m]));
         const mo2ModByLowerName = new Map<string, Mo2Mod>();
         for (const m of mo2.details.mods) {
           const key = m.name.toLowerCase().trim();
           if (!mo2ModByLowerName.has(key)) mo2ModByLowerName.set(key, m);
         }
         for (const id of ids) {
-          const mod = sortedById.get(id);
+          const mod = modsById.get(id);
           if (mod) {
             const lowerName = mod.name.toLowerCase().trim();
             const withoutExt = lowerName.replace(/\.(zip|7z|rar|tar|gz|pak|esp|esm|esl)$/, "");
@@ -563,7 +566,7 @@ function ModManager({
     } finally {
       setBulkProcessing(false);
     }
-  }, [selectedIds, isMo2Detected, mo2.details, mo2.setModsEnabled, sortedMods, setEnabled, showToast, t, onChanged]);
+  }, [selectedIds, isMo2Detected, mo2.details, mo2.setModsEnabled, mods, setEnabled, showToast, t, onChanged]);
 
   const handleBulkDelete = async () => {
     const ids = Array.from(selectedIds);

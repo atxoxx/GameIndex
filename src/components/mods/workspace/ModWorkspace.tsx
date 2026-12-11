@@ -2,7 +2,7 @@
 // game-detail Mods subtab. Owns the workspace header, the tab strip and the
 // active body, so the two surfaces can never drift apart.
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -66,16 +66,24 @@ function ModWorkspace({
     [controlledTab, onTabChange]
   );
 
+  // Sequenced like the conflicts refresh in useGameMods: overlapping runs
+  // (mount + a mutation landing while the first is in flight) must never
+  // let the older snapshot overwrite the newer one.
+  const diagnosticsReqRef = useRef(0);
   const refreshDiagnostics = useCallback(async () => {
+    const request = ++diagnosticsReqRef.current;
+    const isCurrent = () => diagnosticsReqRef.current === request;
     try {
       const [conflictList, healthReport] = await Promise.all([
         invoke<ModConflict[]>("mods_conflicts", { gameId: game.id }),
         invoke<ModHealthReport>("mods_health_check", { gameId: game.id }),
       ]);
+      if (!isCurrent()) return;
       setConflicts(conflictList);
       setHealth(healthReport);
       setDiagnosticsError(null);
     } catch (err) {
+      if (!isCurrent()) return;
       // Diagnostics failure must surface (counts would otherwise read as a
       // fake "no issues"), but it must not break the workspace itself.
       setDiagnosticsError(String(err));

@@ -5,7 +5,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { Button } from "../ui";
 import type { Game } from "../../types/game";
-import type { GameMod } from "../../types/mods";
+import type { GameMod, ModProfile } from "../../types/mods";
 import type { useMo2 } from "../../hooks/useMo2";
 import { formatDate } from "../../utils/localeFormat";
 import { ModPresetExportModal } from "./ModPresetExportModal";
@@ -78,14 +78,19 @@ function ModPresetsModal({
       } else {
         setActiveTab("standard");
       }
-      invoke<ModPreset[]>("mods_profiles_list", { gameId: game.id })
+      // Backend rows carry `loadOrder` (ModProfileRow), not the modal's
+      // `order` — mapping p.order dropped the saved order of every
+      // DB-backed preset, so applying one never restored load order.
+      invoke<ModProfile[]>("mods_profiles_list", { gameId: game.id })
         .then((rows) => setPresets(rows.map((p) => ({
           id: p.id,
           name: p.name,
-          createdAt: p.createdAt,
+          // Same seconds→ms normalisation the Profiles tab applies, so
+          // legacy rows don't render as 1970 dates here.
+          createdAt: p.createdAt < 1e12 ? p.createdAt * 1000 : p.createdAt,
           gameId: p.gameId,
           modStates: (p.modStates ?? {}) as Record<string, boolean>,
-          order: p.order,
+          order: p.loadOrder,
         }))))
         .catch(() => setPresets(getGamePresets(game.id)));
     }
@@ -177,12 +182,26 @@ function ModPresetsModal({
       if (parsed.name && parsed.modStates) {
         const imported: ModPreset = {
           ...parsed,
-          id: `preset_${Date.now()}`,
+          id: `preset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           gameId: game.id,
         };
         const next = [...presets, imported];
         saveGamePresets(game.id, next);
         setPresets(next);
+        // Mirror to the DB like handleSaveCurrent does: the reopen fetch
+        // replaces the local list with DB rows, so a localStorage-only
+        // import would vanish on the next open.
+        void invoke("mods_profile_save", {
+          profile: {
+            id: imported.id,
+            gameId: game.id,
+            name: imported.name,
+            modStates: imported.modStates,
+            loadOrder: imported.order ?? [],
+            createdAt: imported.createdAt || Date.now(),
+            updatedAt: imported.createdAt || Date.now(),
+          },
+        });
         showToast(t("mods.presets.imported"), "success");
       }
     } catch {

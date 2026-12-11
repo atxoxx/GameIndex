@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect, useCallback } from "react";
+import { memo, useMemo, useRef, useState, useEffect, useCallback } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Copy, FolderOpen, Info, Trash2 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -65,11 +65,17 @@ function ModDetailPane({
       .trim();
   }, []);
 
+  // Reset the draft only when the selected mod actually changes: `selected`
+  // gets a fresh object on every toggle/scan, and re-running on identity
+  // alone would silently discard an in-progress note edit.
+  const notesModIdRef = useRef<string | null>(null);
   useEffect(() => {
+    if (notesModIdRef.current === (selected?.id ?? null)) return;
+    notesModIdRef.current = selected?.id ?? null;
     setNotesDraft(getCleanUserNotes(selected));
     setNotesEditing(false);
     setCopiedPath(false);
-  }, [selected?.id, selected, getCleanUserNotes]);
+  }, [selected, getCleanUserNotes]);
 
   const workshopItemIdForSelected = selected ? workshopItemId(selected) : null;
 
@@ -198,7 +204,7 @@ function ModDetailPane({
 
       {detailTarget && (
         <ModSourceDetail
-          key={`${detailTarget.source}:${detailTarget.modId}`}
+          key={`${detailTarget.source}:${detailTarget.externalId}:${detailTarget.modId}`}
           mod={selected}
           mods={mods}
           target={detailTarget}
@@ -320,7 +326,9 @@ function ModDetailPane({
         <ModConflictVisualizer selectedMod={selected} conflicts={selectedConflicts} mods={mods} />
       </div>
 
-      <ModFileInspector mod={selected} />
+      {/* Keyed by mod: its loaded file list/search/open state belong to the
+          previously selected mod and must not carry over. */}
+      <ModFileInspector key={selected.id} mod={selected} />
     </div>
   );
 }

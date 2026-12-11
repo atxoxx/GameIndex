@@ -1,7 +1,7 @@
 import type { Game } from "../../types/game";
 import { gameDisplayName } from "../../types/game";
 import type { GameMod } from "../../types/mods";
-import { exportModName } from "./modNames";
+import { exportModName, workshopItemId } from "./modNames";
 import {
   toCsv,
   toHtmlTable,
@@ -96,7 +96,9 @@ export function buildModExport(
       kind: mod.kind,
       sizeBytes: mod.sizeBytes ?? null,
       loadOrder: mod.loadOrder,
-      workshopItemId: mod.engine === "workshop" ? mod.notes?.match(/workshop:(\d+)/)?.[1] ?? null : null,
+      // Same derivation as the display name: older rows only carry the id
+      // as their folder name (no `workshop:<id>` note to regex).
+      workshopItemId: workshopItemId(mod),
     })),
   });
 }
