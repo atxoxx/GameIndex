@@ -74,6 +74,15 @@
   margin-top: calc(-1 * var(--space-md));
 }
 
+/* The hero launch chevron menu (.game-quick-actions__menu, z-popover) opens
+ * downward over the sticky tab strip, but `.game-hero`'s `isolation: isolate`
+ * confines it to the hero's own stacking context — which paints below the
+ * strip. Lift the whole hero (same rung as the floating top bar) for as long
+ * as the menu is open so the dropdown is not swallowed by the tabs. */
+.game-page--immersive .game-hero:has(.game-quick-actions__menu) {
+  z-index: calc(var(--z-sticky) + 1);
+}
+
 /* ── Page-specific hero profiles ─────────────────────────────────────
  * Both detail pages keep the full-bleed art, but neither needs a 600px
  * billboard now that the content below carries real structure. The library
