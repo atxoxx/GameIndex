@@ -604,12 +604,23 @@ button.game-hero-genre-chip:hover {
   color: var(--hero-ink-faint);
 }
 
+/* Two stacked, always right-aligned rows: the small buttons (status +
+ * toggles, `order: -1` so they paint above) over the launch cluster
+ * (Play split + download/update). DOM order keeps Play first for tabs. */
 .game-hero__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+.game-hero__actions-small {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-sm);
   flex-wrap: wrap;
+  gap: var(--space-sm);
+  order: -1;
 }
 
 /* ── Artwork rail (right edge) ────────────────────────────────────────── */
@@ -785,9 +796,7 @@ button.game-hero-genre-chip:hover {
     flex-direction: column;
     align-items: stretch;
   }
-  .game-hero__actions {
-    justify-content: flex-start;
-  }
+  /* Actions stay right-aligned (base rule) even when the hero stacks. */
   /* Narrow: keep an icon-only backdrop-view button instead of stranding
      the feature — cycle/prev/next/copy hide, view stays. */
   .game-hero__backdrop-controls {

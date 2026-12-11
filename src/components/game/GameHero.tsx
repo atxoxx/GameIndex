@@ -810,6 +810,9 @@ export default function GameHero({
           (isGame ? (
             <>
               <GameLaunchActions game={game!} onLaunch={onLaunch!} onLaunchOptions={onLaunchOptions} size="sm" />
+              {/* Small buttons (status + toggles): DOM order stays after Play
+                  for tab order; CSS `order` paints this row above it. */}
+              <div className="game-hero__actions-small">
               <span className="game-hero__status-toggle">
                 <GameStatusDropdown
                   game={game!}
@@ -866,6 +869,7 @@ export default function GameHero({
               >
                 <AppWindow size={14} />
               </button>
+              </div>
             </>
           ) : null)}
       </div>
