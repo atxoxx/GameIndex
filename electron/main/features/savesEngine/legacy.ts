@@ -215,10 +215,12 @@ export function reconcileLegacySnapshots(backupDir: string): number {
 
   const cacheKey = scanRoots.map((root) => store.pathKey(root)).sort().join("|");
   if (reconciledRoots.has(cacheKey)) return 0;
-  reconciledRoots.add(cacheKey);
 
   const discovered = discoverSnapshots(scanRoots);
-  if (discovered.length === 0) return 0;
+  if (discovered.length === 0) {
+    reconciledRoots.add(cacheKey);
+    return 0;
+  }
 
   const existing = store.listBackups();
   const knownPaths = new Set(existing.map((row) => store.pathKey(row.rootPath)).filter(Boolean));
@@ -241,6 +243,9 @@ export function reconcileLegacySnapshots(backupDir: string): number {
       console.error(`[saves] could not import legacy snapshot ${snapshot.rootPath}:`, error);
     }
   }
+  // Mark reconciled only after the scan completed: marking first would
+  // poison the cache for the whole process if anything above threw.
+  reconciledRoots.add(cacheKey);
   return added;
 }
 
@@ -331,10 +336,17 @@ export async function reconcileLegacySnapshotsAsync(backupDir: string): Promise<
 
   const cacheKey = scanRoots.map((root) => store.pathKey(root)).sort().join("|");
   if (reconciledRoots.has(cacheKey)) return 0;
-  reconciledRoots.add(cacheKey);
 
+  // Mark reconciled only once the scan below has completed. Marking first
+  // (the sync twin's order) lets a concurrent first list return before any
+  // legacy rows are imported, and poisons the cache if the scan throws.
+  // Duplicate concurrent scans are harmless: inserts use deterministic ids
+  // with INSERT OR REPLACE.
   const discovered = await discoverSnapshotsAsync(scanRoots);
-  if (discovered.length === 0) return 0;
+  if (discovered.length === 0) {
+    reconciledRoots.add(cacheKey);
+    return 0;
+  }
 
   const existing = store.listBackups();
   const knownPaths = new Set(existing.map((row) => store.pathKey(row.rootPath)).filter(Boolean));
@@ -361,5 +373,6 @@ export async function reconcileLegacySnapshotsAsync(backupDir: string): Promise<
     checked += 1;
     if (checked % 16 === 0) await yieldToEventLoop();
   }
+  reconciledRoots.add(cacheKey);
   return added;
 }

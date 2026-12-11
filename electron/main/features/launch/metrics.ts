@@ -280,7 +280,11 @@ export function createSessionMetrics(
   };
 
   const snapshot = (): SessionMetricsSnapshot => {
-    const count = samples.length;
+    // cpuTotal/ramTotal accumulate every sample ever taken, while `samples`
+    // is capped (old entries shift out), so the averages must divide by the
+    // total taken — dividing by the retained count inflates them without
+    // bound on sessions longer than MAX_SAMPLES.
+    const count = taken;
     const snapshot: SessionMetricsSnapshot = {
       avgFps: fpsCount > 0 ? Math.round(fpsTotal / fpsCount) : 0,
       minFps: fpsCount > 0 ? Math.round(minFps) : 0,

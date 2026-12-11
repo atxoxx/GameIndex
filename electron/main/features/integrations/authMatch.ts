@@ -62,7 +62,8 @@ export function isBattleNetOverview(url: URL): boolean {
 }
 
 export function isItchLoggedIn(url: URL): boolean {
-  if (!url.hostname.toLowerCase().endsWith("itch.io")) return false;
+  const host = url.hostname.toLowerCase();
+  if (host !== "itch.io" && !host.endsWith(".itch.io")) return false;
   const path = url.pathname.replace(/\/+$/, "") || "/";
   return path === "/" || path === "/dashboard" || path.startsWith("/my-collections");
 }

@@ -35,22 +35,29 @@ async function folderSignature(folder: string): Promise<Signature | null> {
   } catch {
     return null;
   }
-  // Stats are independent per entry; `Promise.all` keeps the entry order
-  // (the signature is sorted below anyway) without serializing one libuv
-  // round-trip per ROM on every full sweep.
-  const statted = await Promise.all(
-    entries.map(async (entry): Promise<[string, number, number] | null> => {
-      try {
-        const stat = await fsp.stat(path.join(folder, entry.name));
-        return [entry.name, stat.size, Math.floor(stat.mtimeMs)];
-      } catch {
-        return null;
-      }
-    }),
-  );
-  const signature: Signature = statted.filter(
-    (row): row is [string, number, number] => row !== null,
-  );
+  // Stats are independent per entry, but a ROM folder can hold tens of
+  // thousands of files: stat them in bounded chunks (like the library scan)
+  // instead of queuing every entry on libuv at once. Chunk order and the
+  // per-entry failure handling are unchanged.
+  const CHUNK = 16;
+  const signature: Signature = [];
+  for (let start = 0; start < entries.length; start += CHUNK) {
+    const statted = await Promise.all(
+      entries.slice(start, start + CHUNK).map(
+        async (entry): Promise<[string, number, number] | null> => {
+          try {
+            const stat = await fsp.stat(path.join(folder, entry.name));
+            return [entry.name, stat.size, Math.floor(stat.mtimeMs)];
+          } catch {
+            return null;
+          }
+        },
+      ),
+    );
+    for (const row of statted) {
+      if (row !== null) signature.push(row);
+    }
+  }
   signature.sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
   return signature;
 }

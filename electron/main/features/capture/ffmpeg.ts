@@ -162,6 +162,13 @@ let detection: Promise<CaptureCapabilities> | null = null;
 let encoderCache: Set<string> | null = null;
 /** Shared in-flight `-encoders` probe (status card + recording start can race). */
 let encoderInFlight: Promise<Set<string>> | null = null;
+/**
+ * Bumped by `resetCapabilities`. A probe started before a reset must not
+ * write its (now stale) answer into the caches the reset just cleared —
+ * otherwise a settings change or ffmpeg install is silently undone by
+ * whichever in-flight probe lands last.
+ */
+let capabilitiesGeneration = 0;
 
 /**
  * Set by `controller.ts` so this module can read the user's configured binary
@@ -274,13 +281,14 @@ async function detect(): Promise<CaptureCapabilities> {
 export async function detectCapabilities(): Promise<CaptureCapabilities> {
   if (capabilities) return capabilities;
   if (!detection) {
+    const generation = capabilitiesGeneration;
     detection = detect()
       .then((result) => {
-        capabilities = result;
+        if (generation === capabilitiesGeneration) capabilities = result;
         return result;
       })
       .catch((error: unknown) => {
-        capabilities = {
+        const fallback: CaptureCapabilities = {
           supported: false,
           backend: null,
           ffmpeg: null,
@@ -292,10 +300,11 @@ export async function detectCapabilities(): Promise<CaptureCapabilities> {
           managedDir: managedFfmpegDir(),
           canInstall: process.platform === "win32",
         };
-        return capabilities;
+        if (generation === capabilitiesGeneration) capabilities = fallback;
+        return fallback;
       })
       .finally(() => {
-        detection = null;
+        if (generation === capabilitiesGeneration) detection = null;
       });
   }
   return detection;
@@ -311,6 +320,7 @@ export function resetCapabilities(): void {
   detection = null;
   encoderCache = null;
   encoderInFlight = null;
+  capabilitiesGeneration += 1;
 }
 
 /**
@@ -324,13 +334,17 @@ export async function availableEncoders(caps: CaptureCapabilities): Promise<Set<
     encoderCache = new Set();
     return encoderCache;
   }
+  const generation = capabilitiesGeneration;
   const pending = (async (): Promise<Set<string>> => {
     const result = await run(caps.ffmpeg as string, ["-hide_banner", "-encoders"], 10_000);
-    encoderCache =
+    const encoders =
       result.code === 0
         ? parseAvailableEncoders(`${result.stdout}\n${result.stderr}`)
         : new Set<string>();
-    return encoderCache;
+    // A reset while this probe ran means the binary changed underneath it;
+    // the caller still gets its own answer, but it must not become the cache.
+    if (generation === capabilitiesGeneration) encoderCache = encoders;
+    return encoders;
   })();
   encoderInFlight = pending;
   const release = (): void => {
@@ -635,6 +649,8 @@ let audioCache: { at: number; list: AudioDeviceList } | null = null;
 const AUDIO_CACHE_MS = 60_000;
 /** Shared in-flight enumeration so concurrent non-force callers spawn ffmpeg once. */
 let audioListInFlight: Promise<AudioDeviceList> | null = null;
+/** Bumped by `resetAudioDevices`; stale in-flight probes must not re-cache. */
+let audioGeneration = 0;
 
 /**
  * Enumerate dshow audio endpoints. ffmpeg does not say which are playback and
@@ -648,6 +664,7 @@ export async function listAudioDevices(force = false): Promise<AudioDeviceList> 
     return audioCache.list;
   }
   if (!force && audioListInFlight) return audioListInFlight;
+  const generation = audioGeneration;
   const pending = (async (): Promise<AudioDeviceList> => {
     const caps = await detectCapabilities();
     if (!caps.supported || !caps.ffmpeg) return { output: [], input: [] };
@@ -667,7 +684,7 @@ export async function listAudioDevices(force = false): Promise<AudioDeviceList> 
       }
     }
     const list = { output, input };
-    audioCache = { at: Date.now(), list };
+    if (generation === audioGeneration) audioCache = { at: Date.now(), list };
     return list;
   })();
   audioListInFlight = pending;
@@ -701,6 +718,7 @@ export async function probeAudioDevice(device: string): Promise<boolean> {
   const inFlight = audioProbeInFlight.get(name);
   if (inFlight) return inFlight;
 
+  const generation = audioGeneration;
   const pending = (async (): Promise<boolean> => {
     const caps = await detectCapabilities();
     if (!caps.supported || !caps.ffmpeg) return false;
@@ -710,7 +728,7 @@ export async function probeAudioDevice(device: string): Promise<boolean> {
       6_000,
     );
     const ok = result.code === 0;
-    audioProbeCache?.set(name, { ok, at: Date.now() });
+    if (generation === audioGeneration) audioProbeCache?.set(name, { ok, at: Date.now() });
     if (!ok) {
       console.warn(
         `[capture] audio endpoint "${name}" could not be opened:`,
@@ -731,6 +749,7 @@ export async function probeAudioDevice(device: string): Promise<boolean> {
 export function resetAudioDevices(): void {
   audioCache = null;
   audioListInFlight = null;
+  audioGeneration += 1;
   audioProbeInFlight.clear();
   audioProbeCache?.clear();
   audioProbeCache = null;
