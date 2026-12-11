@@ -3,6 +3,14 @@ import { Button, Card } from "../../../../components/ui";
 import SettingsSection from "../../SettingsSection";
 import { CompatibilityIcon } from "../../settingsIcons";
 import { useCompatibility } from "../CompatibilityContext";
+import {
+  ENV_PRESETS,
+  formatEnvPresetVars,
+  isEnvPresetActive,
+  withEnvPreset,
+  withoutEnvPreset,
+  type EnvPreset,
+} from "./envPresets";
 
 export function EnvDllSubtab() {
   const { t } = useLanguage();
@@ -20,7 +28,25 @@ export function EnvDllSubtab() {
     handleRemoveEnvVar,
     handleAddDllOverride,
     handleRemoveDllOverride,
+    updateSettings,
   } = useCompatibility();
+
+  // Preset chips toggle only their own variables inside
+  // customEnvironmentVariables (or the mirrored mangohudHidden boolean);
+  // every other user variable is left exactly as it was.
+  const handleTogglePreset = (preset: EnvPreset) => {
+    if (preset.kind === "setting") {
+      updateSettings((prev) => ({ ...prev, [preset.setting]: !prev[preset.setting] }));
+      return;
+    }
+    const active = isEnvPresetActive(preset.vars, settings.customEnvironmentVariables);
+    updateSettings((prev) => ({
+      ...prev,
+      customEnvironmentVariables: active
+        ? withoutEnvPreset(preset.vars, prev.customEnvironmentVariables)
+        : withEnvPreset(preset.vars, prev.customEnvironmentVariables),
+    }));
+  };
 
   return (
     <div className="compat-panel" role="tabpanel">
@@ -36,6 +62,55 @@ export function EnvDllSubtab() {
           <div className="settings-control">
             <label className="settings-label">{t("compatibility.environmentVariables")}</label>
             <p className="settings-helper-lead">{t("compatibility.environmentVariablesDesc")}</p>
+
+            {/* Environment presets: one click toggles a whole variable group. */}
+            <div style={{ marginTop: "var(--space-sm)" }}>
+              <div className="settings-label">Presets</div>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "var(--space-sm)",
+                  marginTop: "var(--space-xs)",
+                }}
+              >
+                {ENV_PRESETS.map((preset) => {
+                  if (preset.kind === "setting") {
+                    const active = settings[preset.setting];
+                    return (
+                      <Button
+                        key={preset.id}
+                        variant="secondary"
+                        size="sm"
+                        active={active}
+                        aria-pressed={active}
+                        title={t(preset.descKey)}
+                        onClick={() => handleTogglePreset(preset)}
+                      >
+                        {t(preset.labelKey)}
+                      </Button>
+                    );
+                  }
+                  const active = isEnvPresetActive(
+                    preset.vars,
+                    settings.customEnvironmentVariables,
+                  );
+                  return (
+                    <Button
+                      key={preset.id}
+                      variant="secondary"
+                      size="sm"
+                      active={active}
+                      aria-pressed={active}
+                      title={formatEnvPresetVars(preset.vars)}
+                      onClick={() => handleTogglePreset(preset)}
+                    >
+                      {preset.label} <code>{formatEnvPresetVars(preset.vars)}</code>
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="compat-item-list">
               {Object.entries(settings.customEnvironmentVariables).map(([k, v]) => (

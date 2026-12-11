@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { COMPAT_SUBTABS } from "./types";
 import { useCompatibility } from "./CompatibilityContext";
@@ -9,6 +10,9 @@ import { GamescopeSubtab } from "./subtabs/GamescopeSubtab";
 import { ToolsSubtab } from "./subtabs/ToolsSubtab";
 import { EnvDllSubtab } from "./subtabs/EnvDllSubtab";
 import { MaintenanceSubtab } from "./subtabs/MaintenanceSubtab";
+import { LogsPanel } from "./subtabs/LogsPanel";
+import { LaunchPreviewPanel } from "./subtabs/LaunchPreviewPanel";
+import { SystemCheckPanel } from "./subtabs/SystemCheckPanel";
 
 /**
  * The root tab is intentionally thin: it owns the pill navigation and chooses
@@ -17,35 +21,58 @@ import { MaintenanceSubtab } from "./subtabs/MaintenanceSubtab";
 export function CompatibilityTabContent() {
   const { t } = useLanguage();
   const { activeSubtab, setActiveSubtab } = useCompatibility();
+  // Additive local override: the system-ready checklist is an extra panel
+  // pill, kept out of the persisted subtab type so existing deep links and
+  // saved subtab values keep working unchanged.
+  const [showSystemCheck, setShowSystemCheck] = useState(false);
 
   return (
     <div className="compat-tab-shell">
       {/* ── Subtab Pill Navigation ────────────────────────────────────────── */}
       <nav className="compat-subtab-bar" aria-label={t("compatibility.categoryNav")}>
         {COMPAT_SUBTABS.map((sub) => {
-          const isActive = activeSubtab === sub.key;
+          const isActive = !showSystemCheck && activeSubtab === sub.key;
           return (
             <button
               key={sub.key}
               type="button"
               className={`compat-subtab-btn ${isActive ? "active" : ""}`}
-              onClick={() => setActiveSubtab(sub.key)}
+              onClick={() => {
+                setShowSystemCheck(false);
+                setActiveSubtab(sub.key);
+              }}
               aria-pressed={isActive}
             >
               {t(sub.labelKey)}
             </button>
           );
         })}
+        <button
+          type="button"
+          className={`compat-subtab-btn ${showSystemCheck ? "active" : ""}`}
+          onClick={() => setShowSystemCheck(true)}
+          aria-pressed={showSystemCheck}
+        >
+          System Check
+        </button>
       </nav>
 
-      {activeSubtab === "runners" && <RunnersSubtab />}
-      {activeSubtab === "prefixes" && <PrefixesSubtab />}
-      {activeSubtab === "graphics" && <GraphicsSubtab />}
-      {activeSubtab === "sync_engine" && <SyncEngineSubtab />}
-      {activeSubtab === "gamescope" && <GamescopeSubtab />}
-      {activeSubtab === "tools" && <ToolsSubtab />}
-      {activeSubtab === "env_dll" && <EnvDllSubtab />}
-      {activeSubtab === "maintenance" && <MaintenanceSubtab />}
+      {showSystemCheck ? (
+        <SystemCheckPanel />
+      ) : (
+        <>
+          {activeSubtab === "runners" && <RunnersSubtab />}
+          {activeSubtab === "prefixes" && <PrefixesSubtab />}
+          {activeSubtab === "graphics" && <GraphicsSubtab />}
+          {activeSubtab === "sync_engine" && <SyncEngineSubtab />}
+          {activeSubtab === "gamescope" && <GamescopeSubtab />}
+          {activeSubtab === "tools" && <ToolsSubtab />}
+          {activeSubtab === "env_dll" && <EnvDllSubtab />}
+          {activeSubtab === "maintenance" && <MaintenanceSubtab />}
+          <LogsPanel />
+          <LaunchPreviewPanel />
+        </>
+      )}
     </div>
   );
 }

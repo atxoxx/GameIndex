@@ -3,10 +3,11 @@ import SettingsSection from "../../SettingsSection";
 import SettingsToggleCard from "../../SettingsToggleCard";
 import { CompatibilityIcon } from "../../settingsIcons";
 import { useCompatibility } from "../CompatibilityContext";
+import { NotInstalledBadge } from "./NotInstalledBadge";
 
 export function GamescopeSubtab() {
   const { t } = useLanguage();
-  const { settings, updateSettings } = useCompatibility();
+  const { settings, systemStatus, updateSettings } = useCompatibility();
 
   return (
     <div className="compat-panel" role="tabpanel">
@@ -19,7 +20,12 @@ export function GamescopeSubtab() {
       >
         <div className="settings-behavior-card">
           <SettingsToggleCard
-            title={t("compatibility.enableGamescope")}
+            title={
+              <>
+                {t("compatibility.enableGamescope")}
+                <NotInstalledBadge available={systemStatus?.gamescopeAvailable} />
+              </>
+            }
             desc={t("compatibility.enableGamescopeDesc")}
             checked={settings.enableGamescope}
             onChange={(v) => updateSettings((prev) => ({ ...prev, enableGamescope: v }))}
