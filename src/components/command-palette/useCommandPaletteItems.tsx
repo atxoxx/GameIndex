@@ -46,7 +46,12 @@ import {
   sortRecentItems,
   togglePinnedItem,
 } from "./commandPaletteUtils";
-import { applyGameFilters, countMatches, rankGames } from "./commandPaletteScoring";
+import {
+  applyGameFilters,
+  countMatches,
+  getGameMatchReasons,
+  rankGames,
+} from "./commandPaletteScoring";
 import {
   buildDocsPaletteItems,
   buildSettingsPaletteItems,
@@ -61,6 +66,8 @@ interface UseCommandPaletteItemsParams {
   rawQuery: string;
   cleanQuery: string;
   scope: PaletteCategory;
+  expandedGroups?: Partial<Record<PaletteGroup, boolean>>;
+  currentPath?: string;
   parsedFilters: ParsedQueryFilters;
   calcResult: CalculationResult | null;
   randomGame: Game | null;
@@ -130,6 +137,8 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     rawQuery,
     cleanQuery,
     scope,
+    expandedGroups,
+    currentPath,
     parsedFilters,
     calcResult,
     randomGame,
@@ -169,6 +178,8 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
   const q = cleanQuery;
   const lowerRaw = rawQuery.toLowerCase().trim();
   const isBlank = q === "" && Object.keys(parsedFilters).length <= 1;
+
+  const lim = (group: PaletteGroup, base: number) => (expandedGroups?.[group] ? 600 : base);
 
   const wishlistNames = useMemo(
     () => new Set(wishlistItems.map((w) => w.name.toLowerCase())),
@@ -295,10 +306,20 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
           : undefined;
 
       const isMo2Configured = game.mo2LaunchEnabled || !!game.mo2Profile;
+      const reasons = q ? getGameMatchReasons(game, q) : [];
+      const platform = game.platform || "PC";
+      const seenReasons = new Set([platform.toLowerCase()]);
+      const dedupedReasons = reasons.filter((reason) => {
+        const key = reason.toLowerCase();
+        if (seenReasons.has(key)) return false;
+        seenReasons.add(key);
+        return true;
+      });
       const subParts = [
         isMo2Configured && game.mo2Profile ? `MO2: ${game.mo2Profile}` : null,
-        game.platform || "PC",
+        platform,
         game.playTime || "0h",
+        ...dedupedReasons,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -419,6 +440,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     },
     [
       achievementsCache,
+      q,
       launchGame,
       navigate,
       onClose,
@@ -474,12 +496,9 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     return downloads
       .filter((d) => {
         if (isBlank) return true;
-        return (
-          d.name.toLowerCase().includes(q.toLowerCase()) ||
-          d.status.kind.toLowerCase().includes(q.toLowerCase())
-        );
+        return scoreMatch(q, d.name, [d.status.kind]) > 0;
       })
-      .slice(0, scope === "downloads" ? downloads.length : ALL_LIMITS.downloads)
+      .slice(0, scope === "downloads" ? downloads.length : lim("downloads", ALL_LIMITS.downloads))
       .map((d) => {
         const isPaused = d.status.kind === "paused";
         const percent = Math.round((d.progress ?? 0) * 100);
@@ -512,7 +531,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
           },
         });
       });
-  }, [downloads, scope, isBlank, q, t, resumeDownload, pauseDownload, navigate, onClose, decorate]);
+  }, [downloads, scope, isBlank, q, expandedGroups, t, resumeDownload, pauseDownload, navigate, onClose, decorate]);
 
   const { items, downloadsAt } = useMemo<{ items: PaletteItem[]; downloadsAt: number }>(() => {
     const result: PaletteItem[] = [];
@@ -673,6 +692,14 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     }
 
     const sortedRecentItems = sortRecentItems(recentItems);
+
+    // 0da. On the Settings page itself, surface its tabs first.
+    if (currentPath?.startsWith("/settings") && (scope === "all" || scope === "settings")) {
+      settingsItems
+        .filter((item) => item.settingsData?.sectionId === undefined)
+        .slice(0, 4)
+        .forEach((item) => push({ ...item, group: "settings" }));
+    }
 
     // 0e. Pinned rows that match the active query lead their categories, while
     // the calculator and a running game keep the very top slots.
@@ -846,7 +873,30 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
       if (!(isBlank && scope === "all")) {
         const scopedGames = scope === "mods" ? rankedModdedGames : rankedGames;
         const focused = scope === "games" || scope === "mods";
-        const limit = isBlank ? (focused ? 40 : 0) : focused ? 50 : ALL_LIMITS.games;
+        const limit = isBlank
+          ? (focused
+              ? scope === "mods"
+                ? lim("mods", 40)
+                : lim("games", 40)
+              : 0)
+          : focused
+            ? scope === "mods"
+              ? lim("mods", 50)
+              : lim("games", 50)
+            : scope === "mods"
+              ? lim("mods", ALL_LIMITS.games)
+              : lim("games", ALL_LIMITS.games);
+
+        // On this game's own page, surface it first (push() dedupes by id, so
+        // the slice loop below will not add it again). filteredGames already
+        // excludes the running game.
+        if (scope === "all" || scope === "games") {
+          const currentGameId = currentPath?.match(/^\/library\/([^/]+)/)?.[1];
+          const currentGame = currentGameId
+            ? filteredGames.find((game) => game.id === currentGameId)
+            : undefined;
+          if (currentGame) push(makeGameItem(currentGame));
+        }
 
         scopedGames
           .slice(0, limit)
@@ -865,7 +915,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
             if (isBlank) return true;
             return scoreMatch(q, w.name, [w.genres?.join(" "), w.summary || undefined]) > 0;
           })
-          .slice(0, scope === "wishlist" ? 25 : ALL_LIMITS.wishlist);
+          .slice(0, scope === "wishlist" ? lim("wishlist", 25) : lim("wishlist", ALL_LIMITS.wishlist));
 
         matchedWishlist.forEach((w) => {
           push({
@@ -989,7 +1039,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     // 8. Downloads are spliced into the list after this memo (see below):
     // their rows change on every progress tick, so they must not invalidate
     // the library/settings/docs scoring above. Remember where they belong.
-    const downloadsAt = result.length;
+    const downloadsAt = currentPath?.startsWith("/downloads") ? 0 : result.length;
 
     // 9. IGDB online catalog results.
     if ((scope === "all" || scope === "store") && igdbResults.length > 0) {
@@ -1080,7 +1130,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
           .map((entry) => ({ entry, score: scoreSettingsEntry(entry, q) }))
           .filter((item) => item.score > 0)
           .sort((a, b) => b.score - a.score)
-          .slice(0, scope === "settings" ? 24 : ALL_LIMITS.settings);
+          .slice(0, scope === "settings" ? lim("settings", 24) : lim("settings", ALL_LIMITS.settings));
 
         const byId = new Map(settingsItems.map((item) => [item.id, item]));
         matchedSettings = scored
@@ -1100,7 +1150,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
           .map((entry) => ({ entry, score: scoreDocsEntry(entry, q) }))
           .filter((item) => item.score > 0)
           .sort((a, b) => b.score - a.score)
-          .slice(0, scope === "docs" ? 24 : ALL_LIMITS.docs);
+          .slice(0, scope === "docs" ? lim("docs", 24) : lim("docs", ALL_LIMITS.docs));
 
         const byId = new Map(docsItems.map((item) => [item.id, item]));
         matchedDocs = scored
@@ -1116,6 +1166,8 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     calcResult,
     lowerRaw,
     scope,
+    expandedGroups,
+    currentPath,
     randomGame,
     libraryStats,
     runningGame,
@@ -1133,6 +1185,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
     isGameUntracked,
     runningGameIds,
     wishlistNames,
+    filteredGames,
     rankedGames,
     rankedModdedGames,
     recentItems,

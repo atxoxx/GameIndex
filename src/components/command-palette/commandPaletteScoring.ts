@@ -1,6 +1,6 @@
-import { parsePlayTime, type Game } from "../../types/game";
+import { gameIsVr, parsePlayTime, type Game } from "../../types/game";
 import type { ParsedQueryFilters } from "./commandPaletteTypes";
-import { foldSearchText } from "../../utils/search";
+import { foldSearchText, searchTokenMatches } from "../../utils/search";
 import { scoreFoldedMatch, scoreMatch, type FoldedLibrarySearchFields } from "./commandPaletteUtils";
 
 export interface GameFilterContext {
@@ -15,6 +15,12 @@ const librarySearchFields = new WeakMap<Game, FoldedLibrarySearchFields>();
 export function getLibraryGameSearchFields(game: Game): FoldedLibrarySearchFields {
   const cached = librarySearchFields.get(game);
   if (cached) return cached;
+  const folderTerms = [game.path, game.romPath].map((path) => {
+    if (!path) return "";
+    const segments = path.split(/[/\\]/).filter(Boolean);
+    segments.pop();
+    return segments.slice(-2).join(" ");
+  });
   const fields: FoldedLibrarySearchFields = {
     target: foldSearchText(game.name),
     extraTerms: [
@@ -23,12 +29,56 @@ export function getLibraryGameSearchFields(game: Game): FoldedLibrarySearchField
       game.platform,
       ...(game.genres ?? []),
       ...(game.themes ?? []),
+      game.description,
+      game.storyline,
+      ...(game.alternativeNames ?? []),
+      game.collection,
+      game.franchise,
+      ...(game.gameModes ?? []),
+      game.notes,
+      game.compatNotes,
+      String(game.steamAppId ?? ""),
+      ...folderTerms,
     ]
       .map((value) => foldSearchText(value))
       .filter(Boolean),
   };
   librarySearchFields.set(game, fields);
   return fields;
+}
+
+/** Labels explaining why a game matched the query, for the row subtitle. */
+export function getGameMatchReasons(game: Game, query: string): string[] {
+  const tokens = foldSearchText(query)
+    .split(" ")
+    .filter((t) => t.length >= 3);
+  if (tokens.length === 0) return [];
+  const candidates: (string | undefined)[] = [
+    ...(game.genres ?? []),
+    ...(game.themes ?? []),
+    game.developer,
+    game.publisher,
+    game.platform,
+  ];
+  const reasons: string[] = [];
+  const seen = new Set<string>();
+  for (const value of candidates) {
+    if (reasons.length >= 2) break;
+    if (typeof value !== "string" || !value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    const folded = foldSearchText(value);
+    const matched = tokens.some(
+      (token) =>
+        folded === token ||
+        folded.includes(token) ||
+        folded.split(" ").some((w) => searchTokenMatches(token, w))
+    );
+    if (!matched) continue;
+    seen.add(key);
+    reasons.push(value);
+  }
+  return reasons;
 }
 
 /** Applies every structured power-filter token to a library slice. */
@@ -52,6 +102,7 @@ export function applyGameFilters(
   if (filters.isModded) {
     list = list.filter((g) => g.mo2LaunchEnabled || !!g.mo2Profile || !!g.mo2InstancePath);
   }
+  if (filters.isVR) list = list.filter((g) => gameIsVr(g));
   if (filters.platform) {
     const pf = filters.platform.toLowerCase();
     list = list.filter((g) => g.platform?.toLowerCase().includes(pf));
