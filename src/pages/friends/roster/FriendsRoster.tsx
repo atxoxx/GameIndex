@@ -166,15 +166,28 @@ export function FriendsRoster({
     return list;
   }, [accepted, blocked, filter, circleId, sort, searchQuery]);
 
-  const filterCount = (key: FriendsRosterFilter) => {
-    if (key === "all") return accepted.length;
-    if (key === "online") return accepted.filter((friend) => isOnline(friend)).length;
-    if (key === "ingame") {
-      return accepted.filter((friend) => !!safeCurrentlyPlaying(friend.currentlyPlaying)).length;
+  // One memoised pass-set for the filter chips: they previously rescanned
+  // the accepted list five times on every render (including each search
+  // keystroke, which cannot change the counts).
+  const filterCounts = useMemo<Record<FriendsRosterFilter, number>>(() => {
+    let online = 0;
+    let ingame = 0;
+    let pinned = 0;
+    for (const friend of accepted) {
+      if (isOnline(friend)) online++;
+      if (safeCurrentlyPlaying(friend.currentlyPlaying)) ingame++;
+      if (friend.pinned) pinned++;
     }
-    if (key === "pinned") return accepted.filter((friend) => friend.pinned).length;
-    return blocked.length;
-  };
+    return {
+      all: accepted.length,
+      online,
+      ingame,
+      pinned,
+      blocked: blocked.length,
+    };
+  }, [accepted, blocked]);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const pendingCount = groups.incoming.length + groups.outgoing.length + groups.pending.length;
 
@@ -286,7 +299,7 @@ export function FriendsRoster({
             aria-pressed={filter === key}
           >
             {t(`friendsPage.filter.${key}`)}
-            <span>{filterCount(key)}</span>
+            <span>{filterCounts[key]}</span>
           </button>
         ))}
       </div>
@@ -495,7 +508,7 @@ export function FriendsRoster({
               density={density}
               selected={selectedFriendId === friend.id}
               selectMode={selectMode}
-              checked={selectedIds.includes(friend.id)}
+              checked={selectedIdSet.has(friend.id)}
               onSelect={() => onSelectFriend(friend.id)}
               onToggleChecked={() => toggleChecked(friend.id)}
               onMessage={() => onMessageFriend(friend)}

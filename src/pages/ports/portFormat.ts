@@ -3,49 +3,76 @@ import { formatDate as formatLocaleDate } from "../../utils/localeFormat";
 
 export type PortTone = "success" | "warning" | "info" | "accent" | "default";
 
+/**
+ * The tone/rank helpers below are pure functions of one string, but the grid
+ * calls them per card per render and the sort comparators call `statusRank`
+ * O(n log n) times per re-sort. Distinct status/origin strings in a catalog
+ * are few, so memoise by input (bounded by a clear past the cap).
+ */
+const TONE_CACHE_MAX = 512;
+const statusToneCache = new Map<string, PortTone>();
+const originToneCache = new Map<string, PortTone>();
+const statusRankCache = new Map<string, number>();
+
+function cacheTone(cache: Map<string, PortTone>, key: string, tone: PortTone): PortTone {
+  if (cache.size > TONE_CACHE_MAX) cache.clear();
+  cache.set(key, tone);
+  return tone;
+}
+
 /** Colour bucket for a wiki status value. */
 export function statusTone(status: string): PortTone {
+  const cached = statusToneCache.get(status);
+  if (cached !== undefined) return cached;
   const value = status.toLowerCase();
   if (
     value.includes("playable") ||
     value.includes("released") ||
     value.includes("complete")
   ) {
-    return "success";
+    return cacheTone(statusToneCache, status, "success");
   }
   if (value.includes("develop") || value.includes("progress") || value.includes("%"))
-    return "warning";
-  if (value.includes("planned") || value.includes("announce")) return "info";
-  if (value.includes("cancel") || value.includes("abandon")) return "default";
-  return "default";
+    return cacheTone(statusToneCache, status, "warning");
+  if (value.includes("planned") || value.includes("announce"))
+    return cacheTone(statusToneCache, status, "info");
+  return cacheTone(statusToneCache, status, "default");
 }
 
 /** Colour bucket for the port's origin. */
 export function originTone(origin: string): PortTone {
+  const cached = originToneCache.get(origin);
+  if (cached !== undefined) return cached;
   const value = origin.toLowerCase();
-  if (value.includes("recomp")) return "accent";
-  if (value.includes("decomp") || value.includes("disassem")) return "info";
+  if (value.includes("recomp")) return cacheTone(originToneCache, origin, "accent");
+  if (value.includes("decomp") || value.includes("disassem"))
+    return cacheTone(originToneCache, origin, "info");
   if (value.includes("recreat") || value.includes("re-build") || value.includes("rebuild"))
-    return "warning";
-  return "default";
+    return cacheTone(originToneCache, origin, "warning");
+  return cacheTone(originToneCache, origin, "default");
 }
 
 /** Sort rank for status: playable/finished first, then work in progress, then planned. */
 export function statusRank(status: string): number {
+  const cached = statusRankCache.get(status);
+  if (cached !== undefined) return cached;
   const value = status.toLowerCase();
+  let rank: number;
   if (
     value.includes("playable") ||
     value.includes("complete") ||
     value.includes("released")
   ) {
-    return 0;
-  }
-  if (value.includes("progress")) return 1;
-  if (value.includes("develop")) return 2;
-  if (value.includes("pre-release")) return 3;
-  if (value.includes("planned")) return 4;
-  if (!value) return 6;
-  return 5;
+    rank = 0;
+  } else if (value.includes("progress")) rank = 1;
+  else if (value.includes("develop")) rank = 2;
+  else if (value.includes("pre-release")) rank = 3;
+  else if (value.includes("planned")) rank = 4;
+  else if (!value) rank = 6;
+  else rank = 5;
+  if (statusRankCache.size > TONE_CACHE_MAX) statusRankCache.clear();
+  statusRankCache.set(status, rank);
+  return rank;
 }
 
 const PLATFORM_SHORT: Record<string, string> = {
@@ -135,13 +162,24 @@ export function projectCreatedAt(project: PortProject): string | null {
   return extendedProject(project).createdAt || null;
 }
 
-/** Parse a comma/semicolon separated language string into trimmed parts. */
+const languagesCache = new Map<string, string[]>();
+
+/**
+ * Parse a comma/semicolon separated language string into trimmed parts.
+ * Results are cached by the raw string (catalog language strings repeat a
+ * lot) and shared between callers, who only read the returned array.
+ */
 export function parseLanguages(value: string | null | undefined): string[] {
   if (!value) return [];
-  return value
+  const cached = languagesCache.get(value);
+  if (cached) return cached;
+  const parsed = value
     .split(/[,;]/)
     .map((part) => part.trim())
     .filter(Boolean);
+  if (languagesCache.size > 256) languagesCache.clear();
+  languagesCache.set(value, parsed);
+  return parsed;
 }
 
 /** Link kinds that mean "there is something to download here". */
@@ -198,8 +236,13 @@ export function formatBytes(value: number | null | undefined): string | null {
   return `${size >= 100 ? Math.round(size) : size.toFixed(1)} ${unit}`;
 }
 
+const repoKeyByProject = new WeakMap<PortProject, string>();
+
 /** `host/owner/repo` identity for a project's repo link, or its stable id. */
 export function projectRepoKey(project: PortProject): string {
+  const cached = repoKeyByProject.get(project);
+  if (cached !== undefined) return cached;
+  let result = project.id;
   const repo = (project.links ?? []).find((link) => {
     const kind = linkKind(link);
     return kind === "github" || kind === "gitlab";
@@ -208,13 +251,16 @@ export function projectRepoKey(project: PortProject): string {
     try {
       const url = new URL(repo.url);
       const parts = url.pathname.split("/").filter(Boolean);
-      if (parts.length >= 2) return `${url.hostname}/${parts[0]}/${parts[1]}`;
-      return `${url.hostname}${url.pathname}`;
+      result =
+        parts.length >= 2
+          ? `${url.hostname}/${parts[0]}/${parts[1]}`
+          : `${url.hostname}${url.pathname}`;
     } catch {
       /* fall through to the project id */
     }
   }
-  return project.id;
+  repoKeyByProject.set(project, result);
+  return result;
 }
 
 /** ``owner/repo`` plus host kind, for building clone URLs. */

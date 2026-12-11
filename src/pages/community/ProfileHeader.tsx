@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { Camera, Clock, Download, Flame, Gamepad2, Library, Share2, Snowflake, Trophy } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -43,7 +43,7 @@ function rangeLabel(range: TimeframePreset, t: (key: string) => string): string 
  * the page sits in the app rather than beside it. The only bespoke part is
  * the level chip on the persona glyph and the XP track underneath.
  */
-export function ProfileHeader({
+export const ProfileHeader = memo(function ProfileHeader({
   levelInfo,
   persona,
   streak,
@@ -263,4 +263,4 @@ export function ProfileHeader({
       />
     </div>
   );
-}
+});

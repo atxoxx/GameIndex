@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { GameRecommendation, ReactionKind } from "../friendsTypes";
 import {
@@ -24,7 +24,7 @@ interface RecommendationCardProps {
   onOpenGame?: (gameId: string, gameName: string, slug?: string) => void;
 }
 
-export default function RecommendationCard({
+function RecommendationCardBase({
   rec,
   currentUserName,
   gameCover,
@@ -228,3 +228,8 @@ export default function RecommendationCard({
     </div>
   );
 }
+
+// Shallow memo: the recs tab re-renders on search/modal/cover-lookup state
+// changes without touching most cards' props. Callback identity compares, so
+// a skip never retains a stale handler.
+export default memo(RecommendationCardBase);

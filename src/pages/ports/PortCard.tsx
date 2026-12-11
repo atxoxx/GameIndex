@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Check, Clock, Download, Layers, Star } from "lucide-react";
 
 import { ArtworkImage } from "../../components/ui/ArtworkImage";
@@ -22,7 +22,7 @@ import { RepoMark } from "./portIcons";
 import { usePortCover, useReveal } from "./usePortCover";
 import "./PortCard.css";
 
-const CARD_TARGET_PLATFORMS = [
+const CARD_TARGET_PLATFORMS = new Set([
   "Windows",
   "macOS",
   "Linux",
@@ -30,7 +30,7 @@ const CARD_TARGET_PLATFORMS = [
   "Nintendo Switch",
   "Android",
   "iOS",
-] as const;
+]);
 
 interface PortCardProps {
   group: PortGameGroup;
@@ -53,8 +53,10 @@ function PortCard({ group, onOpen, isNew = false, inLibrary = false }: PortCardP
   const { t } = useLanguage();
   const { ref, revealed } = useReveal<HTMLButtonElement>();
   const { isFavourite, toggle } = usePortFavourite(group.key);
-  const directImage =
-    group.primary.imageUrl ?? group.projects.find((p) => p.imageUrl)?.imageUrl ?? null;
+  const directImage = useMemo(
+    () => group.primary.imageUrl ?? group.projects.find((p) => p.imageUrl)?.imageUrl ?? null,
+    [group],
+  );
   const cover = usePortCover(group.game, { enabled: revealed, initialUrl: directImage });
   const [src, setSrc] = useState<string | null>(
     () => directImage ?? cover?.thumbUrl ?? cover?.url ?? null,
@@ -70,35 +72,66 @@ function PortCard({ group, onOpen, isNew = false, inLibrary = false }: PortCardP
   const status = group.status || t("ports.status.unknown");
   const origin = group.origin || t("ports.origin.mixed");
   const originKey = group.origin ? originTone(group.origin) : "default";
-  const count = group.projects.length;
-  const sourceCount = group.sources?.length ?? 0;
-  const sourceNames = (group.sources ?? []).map((source) => source.name);
-  const repoLink = group.primary.links?.find((link) => link.kind !== "website") ?? null;
-  const extraPlatforms = Math.max(0, group.originalPlatforms.length - 1);
-  const platformLabel =
-    extraPlatforms > 0 ? `${group.platform} +${extraPlatforms}` : group.platform;
-  const cardPlatforms = group.platforms.filter((platform) =>
-    (CARD_TARGET_PLATFORMS as readonly string[]).includes(platform),
-  );
+  const favouriteLabel = t(isFavourite ? "ports.favourite.remove" : "ports.favourite.add");
+
+  // Everything below only depends on the (memo-stable) group, so derive it once
+  // per group instead of per render: a card also re-renders when its cover
+  // arrives or its star flips. `sourceLabel` was previously built twice.
+  const derived = useMemo(() => {
+    const count = group.projects.length;
+    const sourceNames = (group.sources ?? []).map((source) => source.name);
+    const sourceLabel =
+      sourceNames.length > 2
+        ? `${sourceNames.slice(0, 2).join(", ")} +${sourceNames.length - 2}`
+        : sourceNames.length > 0
+          ? sourceNames.slice(0, 2).join(", ")
+          : t("ports.card.sources", { count: group.sources?.length ?? 0 });
+    const extraPlatforms = Math.max(0, group.originalPlatforms.length - 1);
+    const updatedDate = group.updatedAt ?? projectUpdatedAt(project) ?? group.createdAt;
+    const languages =
+      group.languagesList?.length > 0
+        ? group.languagesList
+        : parseLanguages(project.languages);
+    return {
+      count,
+      sourceCount: group.sources?.length ?? 0,
+      sourceLabel,
+      repoLink: group.primary.links?.find((link) => link.kind !== "website") ?? null,
+      platformLabel:
+        extraPlatforms > 0 ? `${group.platform} +${extraPlatforms}` : group.platform,
+      cardPlatforms: group.platforms.filter((platform) => CARD_TARGET_PLATFORMS.has(platform)),
+      updatedDate,
+      updatedLabel:
+        relativeUpdatedLabel(updatedDate) ??
+        extendedProject(project).activityLabel ??
+        null,
+      downloadable: group.hasDownload || group.projects.some((item) => hasDownloadLink(item)),
+      languages,
+      languageLabel:
+        languages.length > 2
+          ? `${languages.slice(0, 2).join(", ")} +${languages.length - 2}`
+          : languages.join(", "),
+    };
+  }, [group, project, t]);
+
+  const {
+    count,
+    sourceCount,
+    sourceLabel,
+    repoLink,
+    platformLabel,
+    cardPlatforms,
+    updatedDate,
+    updatedLabel,
+    downloadable,
+    languages,
+    languageLabel,
+  } = derived;
+
   const title =
     count > 1
       ? `${group.game} - ${t("ports.projectCount", { count })}`
       : `${group.game} - ${project.portName}`;
-  const favouriteLabel = t(isFavourite ? "ports.favourite.remove" : "ports.favourite.add");
-
-  const updatedDate = group.updatedAt ?? projectUpdatedAt(project) ?? group.createdAt;
-  const updatedLabel =
-    relativeUpdatedLabel(updatedDate) ??
-    extendedProject(project).activityLabel ??
-    null;
-  const downloadable =
-    group.hasDownload || group.projects.some((item) => hasDownloadLink(item));
-  const languages =
-    group.languagesList?.length > 0
-      ? group.languagesList
-      : parseLanguages(project.languages);
-  const languageLabel =
-    languages.length > 2 ? `${languages.slice(0, 2).join(", ")} +${languages.length - 2}` : languages.join(", ");
 
   return (
     <div className="ports-card-wrap">
@@ -203,23 +236,9 @@ function PortCard({ group, onOpen, isNew = false, inLibrary = false }: PortCardP
                 </span>
               ) : null}
               {sourceCount > 0 ? (
-                <span
-                  className="ports-card__sources"
-                  title={
-                    sourceNames.length > 0
-                      ? sourceNames.slice(0, 2).join(", ") +
-                        (sourceNames.length > 2 ? ` +${sourceNames.length - 2}` : "")
-                      : t("ports.card.sources", { count: sourceCount })
-                  }
-                >
+                <span className="ports-card__sources" title={sourceLabel}>
                   <Layers size={10} aria-hidden />
-                  <span className="ports-card__sources-text">
-                    {sourceNames.length > 2
-                      ? `${sourceNames.slice(0, 2).join(", ")} +${sourceNames.length - 2}`
-                      : sourceNames.length > 0
-                        ? sourceNames.slice(0, 2).join(", ")
-                        : t("ports.card.sources", { count: sourceCount })}
-                  </span>
+                  <span className="ports-card__sources-text">{sourceLabel}</span>
                 </span>
               ) : null}
             </span>

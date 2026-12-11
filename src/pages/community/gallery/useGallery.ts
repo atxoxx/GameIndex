@@ -617,6 +617,9 @@ export function useGallery(
     setMediaKind("all");
   }, []);
 
+  const openAddFolder = useCallback(() => setIsAddFolderOpen(true), []);
+  const closeAddFolder = useCallback(() => setIsAddFolderOpen(false), []);
+
   return {
     albums,
     selectedAlbum,
@@ -629,8 +632,8 @@ export function useGallery(
     isDetecting,
     isScanning,
     isAddFolderOpen,
-    openAddFolder: () => setIsAddFolderOpen(true),
-    closeAddFolder: () => setIsAddFolderOpen(false),
+    openAddFolder,
+    closeAddFolder,
     addFolder,
     removeFolder,
     deleteMedia,

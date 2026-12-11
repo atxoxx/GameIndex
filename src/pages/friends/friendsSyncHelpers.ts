@@ -34,17 +34,16 @@ export type ThreadPeerContext = {
  * a pair, or an identity that is not loaded yet. Callers keep the local
  * message and skip the network send in that case.
  */
-export function peerPubkeyForThread(
-  thread: Pick<DmThread, "participants">,
-  friends: readonly Friend[],
-  context: ThreadPeerContext = {}
-): string | null {
-  const participants = thread?.participants ?? [];
-  if (participants.length !== 2) return null;
+// The name -> pubkey(s) index is a pure function of the friends array, and
+// callers resolve every DM thread against the same list on each render.
+// Friend lists are treated immutably (state is replaced, never mutated), so
+// cache the index per array identity in a WeakMap: rebuilt only when a new
+// list lands, and garbage-collected with the old one.
+const pubkeyByNameCache = new WeakMap<readonly Friend[], Map<string, Set<string>>>();
 
-  const myPubkey = asPeerPubkey(context.myPubkey);
-  const myName = context.myName?.trim() || "";
-
+function pubkeyByName(friends: readonly Friend[]): Map<string, Set<string>> {
+  const cached = pubkeyByNameCache.get(friends);
+  if (cached) return cached;
   const byName = new Map<string, Set<string>>();
   for (const friend of friends) {
     const pubkey = asPeerPubkey(friend.syncId);
@@ -57,6 +56,22 @@ export function peerPubkeyForThread(
       byName.set(key, known);
     }
   }
+  pubkeyByNameCache.set(friends, byName);
+  return byName;
+}
+
+export function peerPubkeyForThread(
+  thread: Pick<DmThread, "participants">,
+  friends: readonly Friend[],
+  context: ThreadPeerContext = {}
+): string | null {
+  const participants = thread?.participants ?? [];
+  if (participants.length !== 2) return null;
+
+  const myPubkey = asPeerPubkey(context.myPubkey);
+  const myName = context.myName?.trim() || "";
+
+  const byName = pubkeyByName(friends);
 
   const candidates = new Set<string>();
   for (const raw of participants) {

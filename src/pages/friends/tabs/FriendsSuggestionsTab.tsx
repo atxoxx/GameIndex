@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { GameSuggestion, UserProfile, Friend, SuggestionReactionKind } from "../friendsTypes";
@@ -131,6 +131,28 @@ export default function FriendsSuggestionsTab({
     return list;
   }, [activeSuggestions, searchQuery, filterMode, profile.name, myWishlistGameIds]);
 
+  // Resolve each card's cover once per data change instead of spreading a
+  // fresh suggestion object for every card on every render — the memoised
+  // cards compare the suggestion by identity.
+  const decoratedSuggestions = useMemo(
+    () =>
+      filteredSuggestions.map((sug) => ({
+        ...sug,
+        coverUrl: coverFor(sug),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filteredSuggestions, localCovers, wishlistCovers],
+  );
+
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const chosenGame = wishlistGames.find((g) => String(g.id || g.slug || g.name) === selectedWishlistGameId);
@@ -257,10 +279,10 @@ export default function FriendsSuggestionsTab({
             </span>
           </div>
           <div className="suggestions-feed-grid">
-            {filteredSuggestions.map((sug) => (
+            {decoratedSuggestions.map((sug) => (
               <SuggestionCard
                 key={sug.id}
-                suggestion={{ ...sug, coverUrl: coverFor(sug) }}
+                suggestion={sug}
                 currentUserName={profile.name}
                 inMyWishlist={myWishlistGameIds.has(sug.gameId)}
                 onReact={onReact}
@@ -269,14 +291,7 @@ export default function FriendsSuggestionsTab({
                 onDelete={onDeleteSuggestion}
                 onOpenGame={onOpenGame}
                 selected={selectedIds.has(sug.id)}
-                onToggleSelected={(id) =>
-                  setSelectedIds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(id)) next.delete(id);
-                    else next.add(id);
-                    return next;
-                  })
-                }
+                onToggleSelected={toggleSelected}
               />
             ))}
           </div>

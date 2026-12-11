@@ -299,14 +299,29 @@ export default function VrModsTab() {
     [],
   );
 
+  const closeSelected = useCallback(() => setSelected(null), []);
+
   // The modal navigates through the list currently on screen (sorted, filtered).
-  const selectedIndex = selected
-    ? sortedGroups.findIndex((group) => group.key === selected.key)
-    : -1;
-  const canNavigate = {
-    prev: selectedIndex > 0,
-    next: selectedIndex >= 0 && selectedIndex < sortedGroups.length - 1,
-  };
+  const selectedIndex = useMemo(
+    () => (selected ? sortedGroups.findIndex((group) => group.key === selected.key) : -1),
+    [selected, sortedGroups],
+  );
+  const canNavigate = useMemo(
+    () => ({
+      prev: selectedIndex > 0,
+      next: selectedIndex >= 0 && selectedIndex < sortedGroups.length - 1,
+    }),
+    [selectedIndex, sortedGroups.length],
+  );
+
+  // Stable so the memoised virtual grid can skip remapping mounted rows on
+  // unrelated tab renders (search typing, star toggles).
+  const renderGroup = useCallback(
+    (group: VrModGameGroup) => (
+      <VrModCard group={group} isNew={newKeys.has(group.key)} onOpen={openGroup} />
+    ),
+    [newKeys, openGroup],
+  );
   const navigateSelected = useCallback(
     (step: -1 | 1) => {
       setSelected((current) => {
@@ -607,13 +622,7 @@ export default function VrModsTab() {
           <PortsVirtualGrid
             sections={sections}
             resetKey={resetKey}
-            renderGroup={(group) => (
-              <VrModCard
-                group={group}
-                isNew={newKeys.has(group.key)}
-                onOpen={openGroup}
-              />
-            )}
+            renderGroup={renderGroup}
           />
         </div>
       )}
@@ -621,7 +630,7 @@ export default function VrModsTab() {
       {selected ? (
         <VrModDetailModal
           group={selected}
-          onClose={() => setSelected(null)}
+          onClose={closeSelected}
           onNavigate={navigateSelected}
           canNavigate={canNavigate}
         />

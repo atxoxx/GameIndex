@@ -1,4 +1,4 @@
-import { memo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties } from "react";
 import { Layers, Star } from "lucide-react";
 
 import { ArtworkImage } from "../../../components/ui/ArtworkImage";
@@ -10,6 +10,8 @@ import { useVrModFavourite } from "./vrModPrefs";
 import { formatVrRelativeDate, vrKindLabelKey, vrKindTone } from "./vrModFormat";
 import "../PortCard.css";
 import "./VrModCard.css";
+
+const CARD_PLATFORMS = new Set(["Windows", "macOS", "Linux", "PCVR", "Quest", "Pico"]);
 
 interface VrModCardProps {
   group: VrModGameGroup;
@@ -32,14 +34,18 @@ function VrModCard({ group, onOpen, isNew = false }: VrModCardProps) {
   const primaryKind = group.kinds[0] ?? "unknown";
   const modCount = group.entries.length;
   const platform = group.platforms[0] ?? "PCVR";
-  const cardPlatforms = group.platforms.filter((value) =>
-    ["Windows", "macOS", "Linux", "PCVR", "Quest", "Pico"].includes(value),
+  const cardPlatforms = useMemo(
+    () => group.platforms.filter((value) => CARD_PLATFORMS.has(value)),
+    [group.platforms],
   );
   const repoCount = group.githubLinks.length;
   // Catalog data only: repository/README metadata stays in the modal, which is
   // the only place that makes the rate-limited GitHub requests.
   const sourceCount = group.sources.length;
-  const entryDate = formatVrRelativeDate(group.date, language);
+  const entryDate = useMemo(
+    () => formatVrRelativeDate(group.date, language),
+    [group.date, language],
+  );
   const title = `${group.title} - ${t("ports.vrMods.modCount", { count: modCount })}`;
   const favouriteLabel = t(isFavourite ? "ports.favourite.remove" : "ports.favourite.add");
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { MediaThumb } from "./MediaThumb";
 import type { MediaFile } from "../statsTypes";
@@ -22,7 +22,7 @@ interface MediaWallProps {
  * 24-item batches keeps the first paint light; an IntersectionObserver pulls
  * the next batch before the user reaches the end.
  */
-export function MediaWall({
+export const MediaWall = memo(function MediaWall({
   media,
   albumLabel,
   favorites,
@@ -60,7 +60,7 @@ export function MediaWall({
             key={file.path}
             media={file}
             label={albumLabel}
-            onOpen={() => onOpen(file.path)}
+            onOpen={onOpen}
             isFavorite={favorites.has(file.path)}
             onToggleFavorite={onToggleFavorite}
             onDelete={onDelete}
@@ -86,4 +86,4 @@ export function MediaWall({
       )}
     </>
   );
-}
+});

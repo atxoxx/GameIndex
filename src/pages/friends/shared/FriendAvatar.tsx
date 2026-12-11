@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { getInitials, getProceduralAvatarStyle, isOnline, safeCurrentlyPlaying } from "../friendsUtils";
 import type { Friend } from "../friendsTypes";
 
@@ -18,7 +19,7 @@ interface FriendAvatarProps {
  * One avatar treatment for the roster, the detail pane, the presence rail
  * and the cockpit. Sizes map to fixed square tokens so rows line up.
  */
-export function FriendAvatar({
+export const FriendAvatar = memo(function FriendAvatar({
   name,
   avatar,
   size = "md",
@@ -50,4 +51,4 @@ export function FriendAvatar({
       />
     </span>
   );
-}
+});

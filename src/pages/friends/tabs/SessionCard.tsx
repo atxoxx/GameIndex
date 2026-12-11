@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { memo, useMemo, useState, useRef, useEffect } from "react";
 import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { GameSession, UserProfile, Friend, SessionRole, RsvpStatus } from "../friendsTypes";
@@ -46,7 +46,7 @@ interface SessionCardProps {
   onTogglePinMessage: (sessionId: string, messageId: string) => void;
 }
 
-export default function SessionCard({
+function SessionCardBase({
   session,
   profile,
   friends,
@@ -94,56 +94,81 @@ export default function SessionCard({
     isCreator ||
     session.participants?.some((p) => p.name === profile.name && (p.role === "host" || p.role === "cohost"));
 
-  const going = Object.entries(session.rsvps || {}).filter(([, v]) => v === "going").map(([n]) => n);
-  const maybe = Object.entries(session.rsvps || {}).filter(([, v]) => v === "maybe").map(([n]) => n);
-  const declined = Object.entries(session.rsvps || {}).filter(([, v]) => v === "declined").map(([n]) => n);
+  // Derivations depend only on the session record + friend list; memoising
+  // them keeps the card's own 30s countdown tick (and parent re-renders) from
+  // rebuilding the roster and message splits every time.
+  const { going, maybe, declined } = useMemo(() => {
+    const going: string[] = [];
+    const maybe: string[] = [];
+    const declined: string[] = [];
+    for (const [name, value] of Object.entries(session.rsvps || {})) {
+      if (value === "going") going.push(name);
+      else if (value === "maybe") maybe.push(name);
+      else if (value === "declined") declined.push(name);
+    }
+    return { going, maybe, declined };
+  }, [session.rsvps]);
 
-  // Collect all unique user names involved in the session
-  const allUserNames = new Set<string>();
-  if (session.creatorName) allUserNames.add(session.creatorName);
-  (session.participants || []).forEach((p) => allUserNames.add(p.name));
-  (session.attendees || []).forEach((n) => allUserNames.add(n));
-  (session.invited || []).forEach((n) => allUserNames.add(n));
-  Object.keys(session.rsvps || {}).forEach((n) => allUserNames.add(n));
+  const playerList = useMemo(() => {
+    // Collect all unique user names involved in the session
+    const allUserNames = new Set<string>();
+    if (session.creatorName) allUserNames.add(session.creatorName);
+    (session.participants || []).forEach((p) => allUserNames.add(p.name));
+    (session.attendees || []).forEach((n) => allUserNames.add(n));
+    (session.invited || []).forEach((n) => allUserNames.add(n));
+    Object.keys(session.rsvps || {}).forEach((n) => allUserNames.add(n));
 
-  const playerList = Array.from(allUserNames).map((name) => {
-    const participant = session.participants?.find((p) => p.name === name);
-    const rsvpStatus: RsvpStatus | "invited" = participant?.guest
-      ? "going"
-      : session.rsvps?.[name]
-      ? session.rsvps[name]
-      : (session.attendees || []).includes(name) || name === session.creatorName
-      ? "going"
-      : "invited";
+    // One name index instead of a friend-list scan per player.
+    const friendByName = new Map<string, Friend>();
+    for (const f of friends) {
+      if (!friendByName.has(f.name)) friendByName.set(f.name, f);
+    }
 
-    const role: SessionRole = participant?.role || (name === session.creatorName ? "host" : "player");
-    const isGuest = !!participant?.guest;
-    const note = participant?.note || "";
-    const friend = friends.find((f) => f.name === name);
-    const online = name === profile.name ? true : friend ? isOnline(friend) : false;
+    const list = Array.from(allUserNames).map((name) => {
+      const participant = session.participants?.find((p) => p.name === name);
+      const rsvpStatus: RsvpStatus | "invited" = participant?.guest
+        ? "going"
+        : session.rsvps?.[name]
+        ? session.rsvps[name]
+        : (session.attendees || []).includes(name) || name === session.creatorName
+        ? "going"
+        : "invited";
 
+      const role: SessionRole = participant?.role || (name === session.creatorName ? "host" : "player");
+      const isGuest = !!participant?.guest;
+      const note = participant?.note || "";
+      const friend = friendByName.get(name);
+      const online = name === profile.name ? true : friend ? isOnline(friend) : false;
+
+      return {
+        name,
+        rsvp: rsvpStatus,
+        role,
+        isGuest,
+        note,
+        online,
+      };
+    });
+
+    const rsvpWeight: Record<string, number> = { going: 0, maybe: 1, invited: 2, declined: 3 };
+    list.sort((a, b) => {
+      const roleDiff = SESSION_ROLE_ORDER.indexOf(a.role) - SESSION_ROLE_ORDER.indexOf(b.role);
+      if (roleDiff !== 0) return roleDiff;
+      const rsvpDiff = (rsvpWeight[a.rsvp] ?? 9) - (rsvpWeight[b.rsvp] ?? 9);
+      if (rsvpDiff !== 0) return rsvpDiff;
+      return a.name.localeCompare(b.name);
+    });
+    return list;
+  }, [session, friends, profile.name]);
+
+  const { messages, pinned, thread } = useMemo(() => {
+    const messages = visibleMessages(session.messages);
     return {
-      name,
-      rsvp: rsvpStatus,
-      role,
-      isGuest,
-      note,
-      online,
+      messages,
+      pinned: messages.filter((m) => m.pinned),
+      thread: messages.filter((m) => !m.pinned),
     };
-  });
-
-  const rsvpWeight: Record<string, number> = { going: 0, maybe: 1, invited: 2, declined: 3 };
-  playerList.sort((a, b) => {
-    const roleDiff = SESSION_ROLE_ORDER.indexOf(a.role) - SESSION_ROLE_ORDER.indexOf(b.role);
-    if (roleDiff !== 0) return roleDiff;
-    const rsvpDiff = (rsvpWeight[a.rsvp] ?? 9) - (rsvpWeight[b.rsvp] ?? 9);
-    if (rsvpDiff !== 0) return rsvpDiff;
-    return a.name.localeCompare(b.name);
-  });
-
-  const messages = visibleMessages(session.messages);
-  const pinned = messages.filter((m) => m.pinned);
-  const thread = messages.filter((m) => !m.pinned);
+  }, [session.messages]);
 
   const showTimeForViewer =
     viewerTimezone && session.creatorTimezone && viewerTimezone !== session.creatorTimezone;
@@ -551,3 +576,9 @@ export default function SessionCard({
     </div>
   );
 }
+
+// Default (shallow) memo: the sessions tab re-renders on toolbar/modal typing
+// and its per-minute tick, neither of which changes a card's props. Callback
+// identity is part of the comparison, so a skipped render never keeps a
+// stale handler — the parent only passes the same handler references down.
+export default memo(SessionCardBase);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -62,14 +62,14 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  const togglePathSelected = (path: string) => {
+  const togglePathSelected = useCallback((path: string) => {
     setSelectedPaths((prev) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
     });
-  };
+  }, []);
 
   const addToReels = async (media: MediaFile) => {
     try {
@@ -116,16 +116,22 @@ export function GalleryTab({ games, range, onCountChange }: GalleryTabProps) {
     if (lightboxIndex >= gallery.visibleMedia.length) setLightboxIndex(null);
   }, [gallery.visibleMedia.length, lightboxIndex]);
 
-  const openMedia = (path: string) => {
-    if (selectMode) {
-      togglePathSelected(path);
-      return;
-    }
-    const index = pathIndex.get(path);
-    if (index !== undefined) setLightboxIndex(index);
-  };
+  const openMedia = useCallback(
+    (path: string) => {
+      if (selectMode) {
+        togglePathSelected(path);
+        return;
+      }
+      const index = pathIndex.get(path);
+      if (index !== undefined) setLightboxIndex(index);
+    },
+    [selectMode, togglePathSelected, pathIndex],
+  );
 
-  const shownCaptures = gallery.albums.reduce((sum, album) => sum + album.media.length, 0);
+  const shownCaptures = useMemo(
+    () => gallery.albums.reduce((sum, album) => sum + album.media.length, 0),
+    [gallery.albums],
+  );
   const selected = gallery.selectedAlbum;
   const isRefreshing = gallery.isDetecting || gallery.isScanning;
 

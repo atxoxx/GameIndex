@@ -191,9 +191,14 @@ function useHostPlatform(): HostPlatform {
   }
 }
 
+/** One collator reused by every comparator instead of one per comparison. */
+const textCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
 function compareText(a: string, b: string): number {
-  return a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+  return textCollator.compare(a, b);
 }
+
+const EMPTY_PROJECTS: PortsCatalog["projects"] = [];
 
 interface PortSection {
   key: string;
@@ -377,74 +382,79 @@ export default function PortsPage() {
     };
   }, []);
 
-  const projects = catalog?.projects ?? [];
+  const projects = catalog?.projects ?? EMPTY_PROJECTS;
 
-  const platforms = useMemo(() => {
-    const set = new Set(projects.map((project) => project.platform).filter(Boolean));
-    return [...set].sort(compareText);
-  }, [projects]);
-
-  const statuses = useMemo(() => {
-    const set = new Set(projects.map((project) => project.status).filter(Boolean));
-    return [...set].sort((a, b) => statusRank(a) - statusRank(b) || compareText(a, b));
-  }, [projects]);
-
-  const origins = useMemo(() => {
-    const set = new Set(projects.map((project) => project.origin).filter(Boolean));
-    return [...set].sort(compareText);
-  }, [projects]);
-
-  const targets = useMemo(
-    () => orderTargets(projects.flatMap((project) => project.platforms ?? [])),
-    [projects],
-  );
-
-  const languagesList = useMemo(() => {
-    const set = new Set<string>();
+  // Every facet list and count in one pass over the catalog: a background
+  // sync replaces `projects` wholesale, and deriving each facet separately
+  // used to walk the same rows a dozen times per sync event.
+  const facets = useMemo(() => {
+    const platformSet = new Set<string>();
+    const statusSet = new Set<string>();
+    const originSet = new Set<string>();
+    const targetSet = new Set<string>();
+    const languageSet = new Set<string>();
+    const platformCounts: Record<string, number> = {};
+    const statusCounts: Record<string, number> = {};
+    const originCounts: Record<string, number> = {};
+    const sourceCounts: Record<string, number> = {};
+    const targetCounts: Record<string, number> = {};
+    const languageCounts: Record<string, number> = {};
+    const bump = (counts: Record<string, number>, value: string) => {
+      counts[value] = (counts[value] ?? 0) + 1;
+    };
     for (const project of projects) {
-      for (const language of parseLanguages(project.languages)) set.add(language);
-    }
-    return [...set].sort(compareText);
-  }, [projects]);
-
-  const countBy = useCallback(
-    (values: string[]): Record<string, number> => {
-      const counts: Record<string, number> = {};
-      for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
-      return counts;
-    },
-    [],
-  );
-
-  const platformCounts = useMemo(
-    () => countBy(projects.map((project) => project.platform).filter(Boolean)),
-    [projects, countBy],
-  );
-  const statusCounts = useMemo(
-    () => countBy(projects.map((project) => project.status).filter(Boolean)),
-    [projects, countBy],
-  );
-  const originCounts = useMemo(
-    () => countBy(projects.map((project) => project.origin).filter(Boolean)),
-    [projects, countBy],
-  );
-  const sourceCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const project of projects) {
-      for (const source of project.sources ?? []) {
-        counts[source.id] = (counts[source.id] ?? 0) + 1;
+      if (project.platform) {
+        platformSet.add(project.platform);
+        bump(platformCounts, project.platform);
+      }
+      if (project.status) {
+        statusSet.add(project.status);
+        bump(statusCounts, project.status);
+      }
+      if (project.origin) {
+        originSet.add(project.origin);
+        bump(originCounts, project.origin);
+      }
+      for (const source of project.sources ?? []) bump(sourceCounts, source.id);
+      for (const target of project.platforms ?? []) {
+        bump(targetCounts, target);
+        if (target) targetSet.add(target);
+      }
+      for (const language of parseLanguages(project.languages)) {
+        languageSet.add(language);
+        bump(languageCounts, language);
       }
     }
-    return counts;
+    return {
+      platforms: [...platformSet].sort(compareText),
+      statuses: [...statusSet].sort(
+        (a, b) => statusRank(a) - statusRank(b) || compareText(a, b),
+      ),
+      origins: [...originSet].sort(compareText),
+      targets: orderTargets([...targetSet]),
+      languagesList: [...languageSet].sort(compareText),
+      platformCounts,
+      statusCounts,
+      originCounts,
+      sourceCounts,
+      targetCounts,
+      languageCounts,
+    };
   }, [projects]);
-  const targetCounts = useMemo(
-    () => countBy(projects.flatMap((project) => project.platforms ?? [])),
-    [projects, countBy],
-  );
-  const languageCounts = useMemo(
-    () => countBy(projects.flatMap((project) => parseLanguages(project.languages))),
-    [projects, countBy],
-  );
+
+  const {
+    platforms,
+    statuses,
+    origins,
+    targets,
+    languagesList,
+    platformCounts,
+    statusCounts,
+    originCounts,
+    sourceCounts,
+    targetCounts,
+    languageCounts,
+  } = facets;
 
   // A saved filter can point at a platform/status/source that no longer exists
   // (renamed sections, a project removed, a source offline). Reset just those
@@ -490,7 +500,14 @@ export default function PortsPage() {
   const searchIndex = useMemo(() => {
     const index = new Map<
       string,
-      { game: string; portName: string; other: string; haystack: string }
+      {
+        game: string;
+        portName: string;
+        other: string;
+        haystack: string;
+        /** Lowercased parsed languages, for the language facet filter. */
+        languages: string[];
+      }
     >();
     for (const project of projects) {
       const game = foldSearchText(project.game);
@@ -511,6 +528,7 @@ export default function PortsPage() {
         portName,
         other,
         haystack: `${game} ${portName} ${other}`,
+        languages: parseLanguages(project.languages).map((value) => value.toLowerCase()),
       });
     }
     return index;
@@ -571,6 +589,7 @@ export default function PortsPage() {
   const filtered = useMemo(() => {
     if (!hasProjectFilters) return projects;
     const query = searchQuery.trim();
+    const wantedLanguages = languageFilters.map((value) => value.toLowerCase());
     return projects.filter((project) => {
       if (platformFilter !== "all" && project.platform !== platformFilter) return false;
       if (statusFilters.length > 0 && !statusFilters.includes(project.status)) return false;
@@ -587,9 +606,9 @@ export default function PortsPage() {
       ) {
         return false;
       }
-      if (languageFilters.length > 0) {
-        const own = parseLanguages(project.languages).map((value) => value.toLowerCase());
-        if (!languageFilters.some((value) => own.includes(value.toLowerCase()))) return false;
+      if (wantedLanguages.length > 0) {
+        const own = searchIndex.get(project.id)?.languages ?? [];
+        if (!wantedLanguages.some((value) => own.includes(value))) return false;
       }
       if (forThisPc) {
         if (!hostTarget) return false;
@@ -691,6 +710,13 @@ export default function PortsPage() {
 
   const sortedGroups = useMemo(() => {
     const direction = filters.direction === "asc" ? 1 : -1;
+    // Parse each updated-at once instead of per comparison (n log n parses).
+    const updatedTimes = new Map<string, number>();
+    if (filters.sort === "updated") {
+      for (const group of filteredGroups) {
+        updatedTimes.set(group.key, group.updatedAt ? new Date(group.updatedAt).getTime() : 0);
+      }
+    }
     const compare = (a: PortGameGroup, b: PortGameGroup): number => {
       switch (filters.sort) {
         case "port":
@@ -717,8 +743,8 @@ export default function PortsPage() {
           return stars !== 0 ? stars : compareText(a.game, b.game);
         }
         case "updated": {
-          const ta = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-          const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+          const ta = updatedTimes.get(a.key) ?? 0;
+          const tb = updatedTimes.get(b.key) ?? 0;
           return ta !== tb ? ta - tb : compareText(a.game, b.game);
         }
         default:
@@ -785,11 +811,13 @@ export default function PortsPage() {
   }, [sortedGroups, filters.sort, filters.direction, t]);
 
   const stats = useMemo(() => {
-    const playable = allGroups.filter((group) => statusRank(group.status) === 0).length;
-    const building = allGroups.filter((group) => {
+    let playable = 0;
+    let building = 0;
+    for (const group of allGroups) {
       const rank = statusRank(group.status);
-      return rank >= 1 && rank <= 4;
-    }).length;
+      if (rank === 0) playable += 1;
+      else if (rank >= 1 && rank <= 4) building += 1;
+    }
     return {
       games: allGroups.length,
       projects: projects.length,
@@ -834,14 +862,41 @@ export default function PortsPage() {
     [libraryTitles],
   );
 
+  const closeSelected = useCallback(() => setSelected(null), []);
+
+  const handleCatalog = useCallback((next: PortsCatalog) => {
+    setCatalog(next);
+    // A successful source retry means the page is no longer showing a
+    // failure; drop the refresh banner without waiting for a full sync.
+    setError(null);
+  }, []);
+
   // The modal navigates through the list currently on screen (sorted, filtered).
-  const selectedIndex = selected
-    ? sortedGroups.findIndex((group) => group.key === selected.key)
-    : -1;
-  const canNavigate = {
-    prev: selectedIndex > 0,
-    next: selectedIndex >= 0 && selectedIndex < sortedGroups.length - 1,
-  };
+  const selectedIndex = useMemo(
+    () => (selected ? sortedGroups.findIndex((group) => group.key === selected.key) : -1),
+    [selected, sortedGroups],
+  );
+  const canNavigate = useMemo(
+    () => ({
+      prev: selectedIndex > 0,
+      next: selectedIndex >= 0 && selectedIndex < sortedGroups.length - 1,
+    }),
+    [selectedIndex, sortedGroups.length],
+  );
+
+  // Stable so the memoised virtual grid can skip remapping mounted rows on
+  // unrelated page renders (search typing, sync progress, star toggles).
+  const renderGroup = useCallback(
+    (group: PortGameGroup) => (
+      <PortCard
+        group={group}
+        isNew={newKeys.has(group.key)}
+        inLibrary={isInLibrary(group)}
+        onOpen={openGroup}
+      />
+    ),
+    [newKeys, isInLibrary, openGroup],
+  );
   const navigateSelected = useCallback(
     (direction: -1 | 1) => {
       setSelected((current) => {
@@ -1004,12 +1059,7 @@ export default function PortsPage() {
         <SourceHealthPanel
           sources={catalog.sources}
           refreshing={refreshing}
-          onCatalog={(next) => {
-            setCatalog(next);
-            // A successful source retry means the page is no longer showing a
-            // failure; drop the refresh banner without waiting for a full sync.
-            setError(null);
-          }}
+          onCatalog={handleCatalog}
         />
       ) : null}
 
@@ -1385,14 +1435,7 @@ export default function PortsPage() {
               <PortsVirtualGrid
                 sections={sections}
                 resetKey={resetKey}
-                renderGroup={(group) => (
-                  <PortCard
-                    group={group}
-                    isNew={newKeys.has(group.key)}
-                    inLibrary={isInLibrary(group)}
-                    onOpen={openGroup}
-                  />
-                )}
+                renderGroup={renderGroup}
               />
             </div>
           )}
@@ -1402,7 +1445,7 @@ export default function PortsPage() {
       {selected ? (
         <PortDetailModal
           group={selected}
-          onClose={() => setSelected(null)}
+          onClose={closeSelected}
           onNavigate={navigateSelected}
           canNavigate={canNavigate}
           inLibrary={isInLibrary(selected)}

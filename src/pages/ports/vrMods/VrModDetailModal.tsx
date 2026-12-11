@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -196,7 +196,7 @@ function defaultItemIndex(entries: VrModEntry[]): number {
 }
 
 /** Detail view for one VR mod game, mirroring the Ports project modal. */
-export default function VrModDetailModal({
+function VrModDetailModal({
   group,
   onClose,
   onNavigate,
@@ -231,11 +231,16 @@ export default function VrModDetailModal({
   // over (CSS also swaps to it on narrow screens).
   const useModTabs = group.entries.length >= 2 && group.entries.length <= 6;
   const modOptions = useMemo(() => {
-    const buckets = new Map<string, { entry: VrModEntry; index: number }[]>();
+    const buckets = new Map<
+      string,
+      { entry: VrModEntry; index: number; itemLabel: string }[]
+    >();
     group.entries.forEach((entry, index) => {
       const label = t(vrKindLabelKey(entry.kind));
       const bucket = buckets.get(label) ?? [];
-      bucket.push({ entry, index });
+      // Precompute the dropdown label (repo find + URL parse) once per entry
+      // shape instead of on every modal render.
+      bucket.push({ entry, index, itemLabel: itemLabel(entry) });
       buckets.set(label, bucket);
     });
     return [...buckets.entries()];
@@ -470,21 +475,29 @@ export default function VrModDetailModal({
     }
   };
 
-  const facts: { label: string; value: string }[] = [
-    { label: t("ports.vrMods.facts.type"), value: t(vrKindLabelKey(primaryKind)) },
-    { label: t("ports.vrMods.filter.vrPlatform"), value: platforms.join(", ") },
-    ...(activeEntry?.author ? [{ label: t("ports.vrMods.facts.author"), value: activeEntry.author }] : []),
-    ...(activeEntry?.compatibility
-      ? [{ label: t("ports.vrMods.facts.compatibility"), value: activeEntry.compatibility }]
-      : []),
-    ...(activeEntry?.date
-      ? [{ label: t("ports.vrMods.facts.date"), value: formatVrDate(activeEntry.date, language) ?? activeEntry.date }]
-      : []),
-    {
-      label: t("ports.vrMods.facts.source"),
-      value: sources.map((source) => source.name).join(", "),
-    },
-  ];
+  const facts: { label: string; value: string }[] = useMemo(
+    () => [
+      { label: t("ports.vrMods.facts.type"), value: t(vrKindLabelKey(primaryKind)) },
+      { label: t("ports.vrMods.filter.vrPlatform"), value: platforms.join(", ") },
+      ...(activeEntry?.author ? [{ label: t("ports.vrMods.facts.author"), value: activeEntry.author }] : []),
+      ...(activeEntry?.compatibility
+        ? [{ label: t("ports.vrMods.facts.compatibility"), value: activeEntry.compatibility }]
+        : []),
+      ...(activeEntry?.date
+        ? [{ label: t("ports.vrMods.facts.date"), value: formatVrDate(activeEntry.date, language) ?? activeEntry.date }]
+        : []),
+      {
+        label: t("ports.vrMods.facts.source"),
+        value: sources.map((source) => source.name).join(", "),
+      },
+    ],
+    [t, primaryKind, platforms, activeEntry, language, sources],
+  );
+  // Reuse the rendered README across unrelated modal state changes.
+  const readmeMarkdown = useMemo(
+    () => (readme?.markdown ? <Markdown text={readme.markdown} /> : null),
+    [readme?.markdown],
+  );
 
   return createPortal(
     <div
@@ -622,16 +635,16 @@ export default function VrModDetailModal({
                     {modOptions.length > 1
                       ? modOptions.map(([kindLabel, items]) => (
                           <optgroup key={kindLabel} label={kindLabel}>
-                            {items.map(({ entry, index }) => (
+                            {items.map(({ entry, index, itemLabel: label }) => (
                               <option key={entry.id} value={index} title={entry.modName}>
-                                {itemLabel(entry)}
+                                {label}
                               </option>
                             ))}
                           </optgroup>
                         ))
-                      : group.entries.map((entry, index) => (
+                      : (modOptions[0]?.[1] ?? []).map(({ entry, index, itemLabel: label }) => (
                           <option key={entry.id} value={index} title={entry.modName}>
-                            {itemLabel(entry)}
+                            {label}
                           </option>
                         ))}
                   </select>
@@ -799,7 +812,7 @@ export default function VrModDetailModal({
                         </button>
                       ) : null}
                     </div>
-                    <Markdown text={readme.markdown} />
+                    {readmeMarkdown}
                   </>
                 ) : (
                   <div className="ports-modal__readme-empty">
@@ -987,3 +1000,8 @@ export default function VrModDetailModal({
     document.body,
   );
 }
+
+/** Memoised: the tab re-renders behind the modal (search debounce, reload
+ *  ticks); with stable callbacks from the tab, only a new group or navigation
+ *  state should repaint the dialog. */
+export default memo(VrModDetailModal);

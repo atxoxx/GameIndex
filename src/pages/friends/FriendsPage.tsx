@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -143,20 +143,27 @@ export default function FriendsPage() {
     return queued;
   };
 
-  const handleResendRequest = (syncId: string) => {
-    const pubkey = asPeerPubkey(syncId) ?? syncId;
-    sendFriendRequest(pubkey);
-    showToast(t("friendsPage.requestResent"), "success");
-  };
+  const handleResendRequest = useCallback(
+    (syncId: string) => {
+      const pubkey = asPeerPubkey(syncId) ?? syncId;
+      sendFriendRequest(pubkey);
+      showToast(t("friendsPage.requestResent"), "success");
+    },
+    [sendFriendRequest, showToast, t],
+  );
 
-  const handleCancelRequest = (syncId: string) => {
-    const pubkey = asPeerPubkey(syncId) ?? syncId;
-    removePeer(pubkey);
-    if (requestedPubkey === pubkey) setRequestedPubkey(null);
-    showToast(t("friendsPage.requestCancelled"), "info");
-  };
+  const handleCancelRequest = useCallback(
+    (syncId: string) => {
+      const pubkey = asPeerPubkey(syncId) ?? syncId;
+      removePeer(pubkey);
+      if (requestedPubkey === pubkey) setRequestedPubkey(null);
+      showToast(t("friendsPage.requestCancelled"), "info");
+    },
+    [removePeer, requestedPubkey, showToast, t],
+  );
 
-  const go = (tab: FriendsTabKey) => {
+  const go = useCallback(
+    (tab: FriendsTabKey) => {
     if (tab === "dms") {
       setActiveTab("messages");
       return;
@@ -186,8 +193,10 @@ export default function FriendsPage() {
       setActiveTab("stats");
       return;
     }
-    setActiveTab(tab);
-  };
+      setActiveTab(tab);
+    },
+    [setActiveTab, setPlaySegment, setStatsSegment],
+  );
 
   // Opening a destination consumes its badge. Activity owns every social
   // feed, so opening it clears their counters in one go.
@@ -233,45 +242,60 @@ export default function FriendsPage() {
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
 
-  const handleMessageFriend = (friend: Friend) => {
-    const liveController = controllerRef.current;
-    const live = liveController.dms.find(
-      (thread) =>
-        !thread.deleted &&
-        thread.participants.includes(liveController.profile.name) &&
-        thread.participants.includes(friend.name)
-    );
-    const threadId = live
-      ? live.id
-      : startDmThreadId(liveController.profile.name, friend.name, liveController.dms);
-    setSelectedDmId(threadId);
-    setSelectedDmFriendName(friend.name);
-    go("dms");
-  };
+  const handleMessageFriend = useCallback(
+    (friend: Friend) => {
+      const liveController = controllerRef.current;
+      const live = liveController.dms.find(
+        (thread) =>
+          !thread.deleted &&
+          thread.participants.includes(liveController.profile.name) &&
+          thread.participants.includes(friend.name)
+      );
+      const threadId = live
+        ? live.id
+        : startDmThreadId(liveController.profile.name, friend.name, liveController.dms);
+      setSelectedDmId(threadId);
+      setSelectedDmFriendName(friend.name);
+      go("dms");
+    },
+    [go],
+  );
 
-  const handleInviteToSession = (friend: Friend) => {
-    setPendingSessionInvite(friend.name);
-    setCreateSessionSignal((value) => value + 1);
-    go("sessions");
-    showToast(t("friendsPage.invitingToSession", { name: friend.name }), "info");
-  };
+  const handleInviteToSession = useCallback(
+    (friend: Friend) => {
+      setPendingSessionInvite(friend.name);
+      setCreateSessionSignal((value) => value + 1);
+      go("sessions");
+      showToast(t("friendsPage.invitingToSession", { name: friend.name }), "info");
+    },
+    [go, showToast, t],
+  );
 
-  const handleOpenFriend = (friend: Friend) => {
-    setSelectedFriendId(friend.id);
-    go("friends");
-  };
+  const handleOpenFriend = useCallback(
+    (friend: Friend) => {
+      setSelectedFriendId(friend.id);
+      go("friends");
+    },
+    [go],
+  );
 
-  const handleCompareFromCard = (friend: Friend) => {
-    setSelectedCompareFriendId(friend.id);
-    setStatsSegment("compare");
-    go("compare");
-  };
+  const handleCompareFromCard = useCallback(
+    (friend: Friend) => {
+      setSelectedCompareFriendId(friend.id);
+      setStatsSegment("compare");
+      go("compare");
+    },
+    [go, setStatsSegment],
+  );
 
-  const handleCompareById = (friendId: string) => {
-    setSelectedCompareFriendId(friendId);
-    setStatsSegment("compare");
-    go("compare");
-  };
+  const handleCompareById = useCallback(
+    (friendId: string) => {
+      setSelectedCompareFriendId(friendId);
+      setStatsSegment("compare");
+      go("compare");
+    },
+    [go, setStatsSegment],
+  );
 
   const handleOpenGame = async (gameId: string, gameName: string, slug?: string) => {
     const next = await controller.handleOpenRecGame(gameId, gameName, slug);
@@ -283,57 +307,68 @@ export default function FriendsPage() {
     if (match) launchGame(match);
   };
 
-  const onlineCount = acceptedFriends.filter((friend) => isOnline(friend)).length;
-  const inGameCount = acceptedFriends.filter((friend) => !!friend.currentlyPlaying).length;
+  // One pass for both headline counts, memoised so a presence-only re-render
+  // of the page shell does not rescan the accepted list twice.
+  const { onlineCount, inGameCount } = useMemo(() => {
+    let online = 0;
+    let inGame = 0;
+    for (const friend of acceptedFriends) {
+      if (isOnline(friend)) online++;
+      if (friend.currentlyPlaying) inGame++;
+    }
+    return { onlineCount: online, inGameCount: inGame };
+  }, [acceptedFriends]);
 
-  let navItems: SubTabItem<FriendsHubTab>[] = [
-    {
-      id: "friends",
-      label: t("friendsPage.friendList"),
-      icon: Users,
-      count: acceptedFriends.length,
-    },
-    {
-      id: "activity",
-      label: t("friends.tab.activity"),
-      icon: Activity,
-      count: controller.unseenCounts.sessions + controller.unseenCounts.recs + controller.unseenCounts.suggestions,
-    },
-    {
-      id: "messages",
-      label: t("friends.tab.messages"),
-      icon: MessageSquare,
-      count: controller.unseenCounts.dms,
-    },
-  ];
-
-  if (subtabsVisible) {
-    navItems = [
-      ...navItems,
+  const navItems = useMemo<SubTabItem<FriendsHubTab>[]>(() => {
+    const items: SubTabItem<FriendsHubTab>[] = [
       {
-        id: "sessions",
-        label: t("friendsPage.hubSessions"),
-        icon: CalendarDays,
-        count: controller.unseenCounts.sessions,
-        className: "ui-complete-only",
+        id: "friends",
+        label: t("friendsPage.friendList"),
+        icon: Users,
+        count: acceptedFriends.length,
       },
       {
-        id: "play",
-        label: t("friends.tab.play"),
-        icon: Gamepad2,
-        count: controller.unseenCounts.recs + controller.unseenCounts.suggestions,
-        className: "ui-complete-only",
+        id: "activity",
+        label: t("friends.tab.activity"),
+        icon: Activity,
+        count: controller.unseenCounts.sessions + controller.unseenCounts.recs + controller.unseenCounts.suggestions,
       },
       {
-        id: "stats",
-        label: t("friends.tab.stats"),
-        icon: ChartNoAxesColumn,
-        className: "ui-complete-only",
+        id: "messages",
+        label: t("friends.tab.messages"),
+        icon: MessageSquare,
+        count: controller.unseenCounts.dms,
       },
     ];
-  }
 
-  navItems.push({ id: "profile", label: t("friendsPage.hubProfile"), icon: User });
+    if (subtabsVisible) {
+      items.push(
+        {
+          id: "sessions",
+          label: t("friendsPage.hubSessions"),
+          icon: CalendarDays,
+          count: controller.unseenCounts.sessions,
+          className: "ui-complete-only",
+        },
+        {
+          id: "play",
+          label: t("friends.tab.play"),
+          icon: Gamepad2,
+          count: controller.unseenCounts.recs + controller.unseenCounts.suggestions,
+          className: "ui-complete-only",
+        },
+        {
+          id: "stats",
+          label: t("friends.tab.stats"),
+          icon: ChartNoAxesColumn,
+          className: "ui-complete-only",
+        },
+      );
+    }
+
+    items.push({ id: "profile", label: t("friendsPage.hubProfile"), icon: User });
+    return items;
+  }, [acceptedFriends.length, controller.unseenCounts, subtabsVisible, t]);
 
   return (
     <div className="friends-page page">

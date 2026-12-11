@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -41,7 +41,7 @@ interface RetryFailure {
  * source without rebuilding the other four. It is collapsible so the grid
  * stays the page's focus, and the open state lives in component state.
  */
-export default function SourceHealthPanel({
+function SourceHealthPanel({
   sources,
   refreshing,
   onCatalog,
@@ -58,6 +58,7 @@ export default function SourceHealthPanel({
     () => sources.filter((source) => !source.ok),
     [sources],
   );
+  const failedNames = failedSources.map((source) => source.name).join(", ");
 
   // Auto-expand when any source failed/degraded so the failure is visible
   // without hunting for the panel; the user can still collapse it after.
@@ -98,8 +99,8 @@ export default function SourceHealthPanel({
             {t("ports.health.summary", { ok: healthy, total: sources.length })}
           </span>
           {failedSources.length > 0 ? (
-            <span className="ports-health__failed-names" title={failedSources.map((s) => s.name).join(", ")}>
-              {failedSources.map((s) => s.name).join(", ")}
+            <span className="ports-health__failed-names" title={failedNames}>
+              {failedNames}
             </span>
           ) : null}
         </span>
@@ -169,3 +170,7 @@ export default function SourceHealthPanel({
     </section>
   );
 }
+
+/** Memoised: the page re-renders on every keystroke/sync tick, the panel's
+ *  inputs (catalog sources, refreshing flag, stable retry callback) rarely change. */
+export default memo(SourceHealthPanel);

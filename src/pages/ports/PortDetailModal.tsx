@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -271,7 +271,7 @@ function describeError(error: unknown): string {
  * (`PortLinkPreview`); the small external icon next to each row keeps the old
  * "hand it to the OS browser" action one click away.
  */
-export default function PortDetailModal({
+function PortDetailModal({
   group,
   onClose,
   onNavigate,
@@ -374,11 +374,24 @@ export default function PortDetailModal({
     tab === "readme" &&
     !!repoUrl &&
     (readmeLoadingId === project.id || readme === null);
+  // Reuse the rendered Markdown element across unrelated modal state changes
+  // (preview open, copied tick, repo facts arriving) instead of re-rendering
+  // every block. `Markdown` itself only depends on its text.
+  const aboutMarkdown = useMemo(
+    () => (aboutText ? <Markdown text={aboutText} /> : null),
+    [aboutText],
+  );
+  const readmeMarkdown = useMemo(
+    () => (readme?.markdown ? <Markdown text={readme.markdown} /> : null),
+    [readme?.markdown],
+  );
 
   const projectFavKey = projectRepoKey(project);
   const { isFavourite: isProjectFavourite, toggle: toggleProjectFavourite } =
     usePortProjectFavourite(projectFavKey);
-  const screenshots = extendedProject(project).screenshots ?? [];
+  const extended = extendedProject(project);
+  const screenshots = useMemo(() => extended.screenshots ?? [], [extended]);
+  const activityRelative = relativeUpdatedLabel(extended.updatedAt ?? null);
   const activeScreenshot = screenshots[Math.min(screenshotIndex, Math.max(0, screenshots.length - 1))] ?? null;
   const releases =
     releasesState?.id === project.id ? releasesState.releases : null;
@@ -400,7 +413,7 @@ export default function PortDetailModal({
         archived?: boolean | null;
       })
     | null;
-  const cloneUrl = (() => {
+  const cloneUrl = useMemo(() => {
     const coords = repoCoordinates(project);
     if (!coords) return null;
     const base = repo?.url ?? repoLink?.url ?? null;
@@ -415,7 +428,7 @@ export default function PortDetailModal({
     return coords.host === "gitlab"
       ? `https://gitlab.com/${coords.owner}/${coords.repo}.git`
       : `https://github.com/${coords.owner}/${coords.repo}.git`;
-  })();
+  }, [project, repo?.url, repoLink?.url]);
 
   // Opening another group (same mounted modal) starts on the project the user
   // read last for that game, when it is still part of the catalog.
@@ -722,20 +735,23 @@ export default function PortDetailModal({
     if (cloneUrl) await copyText(cloneUrl);
   };
 
-  const facts: { label: string; value: string }[] = [
-    { label: t("ports.facts.platform"), value: project.platform },
-    ...(project.group && project.group !== project.platform
-      ? [{ label: t("ports.facts.family"), value: project.group }]
-      : []),
-    ...(project.origin ? [{ label: t("ports.facts.origin"), value: project.origin }] : []),
-    { label: t("ports.facts.status"), value: project.status || t("ports.status.unknown") },
-    ...(project.languages
-      ? [{ label: t("ports.facts.language"), value: project.languages }]
-      : []),
-    ...(project.platforms.length
-      ? [{ label: t("ports.facts.platforms"), value: project.platforms.join(", ") }]
-      : []),
-  ];
+  const facts: { label: string; value: string }[] = useMemo(
+    () => [
+      { label: t("ports.facts.platform"), value: project.platform },
+      ...(project.group && project.group !== project.platform
+        ? [{ label: t("ports.facts.family"), value: project.group }]
+        : []),
+      ...(project.origin ? [{ label: t("ports.facts.origin"), value: project.origin }] : []),
+      { label: t("ports.facts.status"), value: project.status || t("ports.status.unknown") },
+      ...(project.languages
+        ? [{ label: t("ports.facts.language"), value: project.languages }]
+        : []),
+      ...(project.platforms.length
+        ? [{ label: t("ports.facts.platforms"), value: project.platforms.join(", ") }]
+        : []),
+    ],
+    [project, t],
+  );
 
   return createPortal(
     <div
@@ -833,12 +849,10 @@ export default function PortDetailModal({
                     : t("ports.modal.runsOnUnknown")}
               </p>
             ) : null}
-            {extendedProject(project).activityLabel ? (
+            {extended.activityLabel ? (
               <p className="ports-modal__verdict is-muted">
-                {extendedProject(project).activityLabel}
-                {relativeUpdatedLabel(extendedProject(project).updatedAt ?? null)
-                  ? ` · ${relativeUpdatedLabel(extendedProject(project).updatedAt ?? null)}`
-                  : ""}
+                {extended.activityLabel}
+                {activityRelative ? ` · ${activityRelative}` : ""}
               </p>
             ) : null}
 
@@ -1076,7 +1090,7 @@ export default function PortDetailModal({
                   <section className="ports-modal__section">
                     <h3>{t("ports.about.title")}</h3>
                     <div className="ports-modal__description">
-                      <Markdown text={aboutText} />
+                      {aboutMarkdown}
                     </div>
                   </section>
                 ) : null}
@@ -1194,7 +1208,7 @@ export default function PortDetailModal({
                         </button>
                       ) : null}
                     </div>
-                    <Markdown text={readme.markdown} />
+                    {readmeMarkdown}
                   </>
                 ) : (
                   <div className="ports-modal__readme-empty">
@@ -1515,3 +1529,8 @@ export default function PortDetailModal({
     document.body,
   );
 }
+
+/** Memoised: the page re-renders behind the modal (search debounce, sync
+ *  progress); with stable callbacks from the page, only a new group or
+ *  navigation state should repaint the (Markdown-heavy) dialog. */
+export default memo(PortDetailModal);

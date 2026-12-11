@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -38,7 +38,7 @@ interface VrSourceHealthPanelProps {
  * Collapsed by default so the grid stays the page's focus; the open state is
  * local, like the Ports health strip.
  */
-export default function VrSourceHealthPanel({
+function VrSourceHealthPanel({
   sources,
   generatedAt,
   reloading,
@@ -130,3 +130,7 @@ export default function VrSourceHealthPanel({
     </section>
   );
 }
+
+/** Memoised: the tab re-renders on every keystroke, the panel's inputs
+ *  (snapshot sources/generatedAt, reloading flag, stable reload) rarely change. */
+export default memo(VrSourceHealthPanel);

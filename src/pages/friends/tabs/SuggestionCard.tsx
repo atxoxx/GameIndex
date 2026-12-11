@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { GameSuggestion, SuggestionReactionKind } from "../friendsTypes";
 import {
@@ -27,7 +27,7 @@ interface SuggestionCardProps {
   onToggleSelected?: (id: string) => void;
 }
 
-export default function SuggestionCard({
+function SuggestionCardBase({
   suggestion,
   currentUserName,
   inMyWishlist = false,
@@ -244,3 +244,8 @@ export default function SuggestionCard({
     </div>
   );
 }
+
+// Shallow memo: the suggestions tab re-renders on search/selection state
+// changes without touching most cards' props. Callback identity compares, so
+// a skip never retains a stale handler.
+export default memo(SuggestionCardBase);

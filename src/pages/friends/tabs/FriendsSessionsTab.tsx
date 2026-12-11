@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -247,7 +247,16 @@ export default function FriendsSessionsTab({
     setShowCreateModal(true);
   }, [openCreateSignal]);
 
-  const openEdit = (session: GameSession) => {
+  // Stable handlers so the memoised SessionCards keep their props across
+  // this tab's local re-renders (search/modal typing).
+  const handleLaunch = useCallback(
+    (session: GameSession) => {
+      onLaunchGame?.(session.gameId);
+    },
+    [onLaunchGame],
+  );
+
+  const openEdit = useCallback((session: GameSession) => {
     setEditingSession(session);
     setGameId(session.gameId.startsWith("custom_") ? "" : session.gameId);
     setGameName(session.gameName);
@@ -263,7 +272,7 @@ export default function FriendsSessionsTab({
     setPollMode(!!session.poll?.options?.length);
     setPollOptions((session.poll?.options || []).map((o) => o.label));
     setShowCreateModal(true);
-  };
+  }, []);
 
   const addPollOption = () => {
     if (pollOptions.length >= 4) return;
@@ -481,7 +490,7 @@ export default function FriendsSessionsTab({
                   onRsvp={onRsvp}
                   onEdit={openEdit}
                   onDelete={onDeleteSession}
-                  onLaunch={onLaunchGame ? (s) => onLaunchGame(s.gameId) : undefined}
+                  onLaunch={onLaunchGame ? handleLaunch : undefined}
                   onVotePoll={onVotePoll}
                   onFinalizePoll={onFinalizePoll}
                   onSetRole={onSetRole}
@@ -584,7 +593,7 @@ export default function FriendsSessionsTab({
                   onRsvp={onRsvp}
                   onEdit={openEdit}
                   onDelete={onDeleteSession}
-                  onLaunch={onLaunchGame ? (s) => onLaunchGame(s.gameId) : undefined}
+                  onLaunch={onLaunchGame ? handleLaunch : undefined}
                   onVotePoll={onVotePoll}
                   onFinalizePoll={onFinalizePoll}
                   onSetRole={onSetRole}

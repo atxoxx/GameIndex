@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { CalendarPlus, Gamepad2, MessageCircle, Users } from "lucide-react";
 import { StatBand, type StatBandItem } from "../../../components/ui/StatBand";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -38,35 +39,57 @@ export function FriendsHeroBand({
 }: FriendsHeroBandProps) {
   const { t } = useLanguage();
 
-  const visibleFriends = friends.filter((f) => !f.blocked);
-  const online = visibleFriends.filter((f) => {
-    const playing = safeCurrentlyPlaying(f.currentlyPlaying);
-    return (
-      !!playing ||
-      f.status?.toLowerCase().includes("online") ||
-      f.status?.toLowerCase().includes("playing") ||
-      (!!f.lastActive && Math.floor(Date.now() / 1000) - f.lastActive < 180)
-    );
-  });
-  const playingFriends = visibleFriends.filter((f) => !!safeCurrentlyPlaying(f.currentlyPlaying));
-  const upcoming = sessions.filter((s) => !s.deleted && new Date(s.scheduledAt).getTime() > Date.now());
+  // Everything here derives from friends/sessions/myGameKeys only, but the
+  // page re-renders on every sync-status tick; the shared-games scan walks
+  // every friend's whole library, so memoise the lot on its real inputs.
+  const { visibleCount, onlineCount, playingFriends, upcomingCount, sharedCount } = useMemo(() => {
+    const visibleFriends = friends.filter((f) => !f.blocked);
+    const nowSec = Math.floor(Date.now() / 1000);
+    let onlineCount = 0;
+    const playingFriends: Friend[] = [];
+    for (const f of visibleFriends) {
+      const playing = safeCurrentlyPlaying(f.currentlyPlaying);
+      if (playing) playingFriends.push(f);
+      if (
+        !!playing ||
+        f.status?.toLowerCase().includes("online") ||
+        f.status?.toLowerCase().includes("playing") ||
+        (!!f.lastActive && nowSec - f.lastActive < 180)
+      ) {
+        onlineCount++;
+      }
+    }
+    const now = Date.now();
+    let upcomingCount = 0;
+    for (const s of sessions) {
+      if (!s.deleted && new Date(s.scheduledAt).getTime() > now) upcomingCount++;
+    }
 
-  const sharedGameKeys = new Set<string>();
-  visibleFriends.forEach((friend) => {
-    (friend.games || []).forEach((game) => {
-      if (isAppBlacklisted(game.name, game.id)) return;
-      if (!ownsSharedGame(game, myGameKeys)) return;
-      const [canonical] =
-        sharedGameIdentityKeys(game).filter((key) => !key.startsWith("id:")) ?? [];
-      if (canonical) sharedGameKeys.add(canonical);
+    const sharedGameKeys = new Set<string>();
+    visibleFriends.forEach((friend) => {
+      (friend.games || []).forEach((game) => {
+        if (isAppBlacklisted(game.name, game.id)) return;
+        if (!ownsSharedGame(game, myGameKeys)) return;
+        const [canonical] =
+          sharedGameIdentityKeys(game).filter((key) => !key.startsWith("id:")) ?? [];
+        if (canonical) sharedGameKeys.add(canonical);
+      });
     });
-  });
+
+    return {
+      visibleCount: visibleFriends.length,
+      onlineCount,
+      playingFriends,
+      upcomingCount,
+      sharedCount: sharedGameKeys.size,
+    };
+  }, [friends, sessions, myGameKeys]);
 
   const items: StatBandItem[] = [
     {
       id: "friends",
       label: t("friendsPage.friendList"),
-      value: visibleFriends.length,
+      value: visibleCount,
       icon: <Users size={14} aria-hidden="true" />,
       onClick: () => onFilter("all"),
       hint: t("friendsPage.filterAllHint"),
@@ -74,7 +97,7 @@ export function FriendsHeroBand({
     {
       id: "online",
       label: t("friendsPage.onlineNow"),
-      value: online.length,
+      value: onlineCount,
       tone: "success",
       onClick: () => onFilter("online"),
       hint: t("friendsPage.filterOnlineHint"),
@@ -90,7 +113,7 @@ export function FriendsHeroBand({
     {
       id: "sessions",
       label: t("friendsPage.upcomingSessions"),
-      value: upcoming.length,
+      value: upcomingCount,
       tone: "warning",
       onClick: onOpenSessions,
       hint: t("friendsPage.openSessionsHint"),
@@ -98,7 +121,7 @@ export function FriendsHeroBand({
     {
       id: "shared",
       label: t("friendsPage.sharedGames"),
-      value: sharedGameKeys.size,
+      value: sharedCount,
       tone: "info",
       onClick: onOpenCompare,
       hint: t("friendsPage.openCompareHint"),

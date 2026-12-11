@@ -52,6 +52,7 @@ import {
   clearUnseenTabItems,
 } from "../friendsStorage";
 import { nextOccurrence, detectTimezone, libraryGameKeys } from "./friendsUtils";
+import { createCommitCoalescer } from "../../utils/coalesce";
 import { formatTime } from "../../utils/localeFormat";
 import { transferableCoverUrl } from "../../sync/friends/sharedGames";
 import {
@@ -111,18 +112,20 @@ export function useFriendsPageController() {
     dms: getUnseenTabItems("dms"),
   }));
 
+  // Latest-value refs, assigned during render so background callbacks and
+  // roster-row handlers never read a collection one commit behind (and no
+  // sync effects run after every change). Handlers that write through a ref
+  // also assign it synchronously before setState.
   const dmsRef = useRef<DmThread[]>(dms);
-  useEffect(() => {
-    dmsRef.current = dms;
-  }, [dms]);
+  dmsRef.current = dms;
+  const sessionsRef = useRef<GameSession[]>(sessions);
+  sessionsRef.current = sessions;
 
   // Roster rows are memoised with a data-only comparator, so the callbacks they
   // keep may predate the latest `friends` array. Read it through a ref: a
   // toggle must not write back an array captured before an earlier change.
   const friendsRef = useRef<Friend[]>(friends);
-  useEffect(() => {
-    friendsRef.current = friends;
-  }, [friends]);
+  friendsRef.current = friends;
 
   const [deniedIds, setDeniedIds] = useState<string[]>(() => {
     try {
@@ -198,9 +201,7 @@ export function useFriendsPageController() {
 
   // Keeps the background callbacks off a stale render's profile name.
   const profileRef = useRef(profile);
-  useEffect(() => {
-    profileRef.current = profile;
-  }, [profile]);
+  profileRef.current = profile;
 
   const reminderNotifiedRef = useRef<Map<string, number>>(new Map());
   const notifiedMsgIdsRef = useRef<Set<string>>(new Set());
@@ -280,6 +281,18 @@ export function useFriendsPageController() {
     const nextSuggestions = loadSuggestions();
     const nextDms = loadDms();
 
+    // First-match index by syncId and by name (the semantics of the find it
+    // replaces), so a thread burst does not rescan the friend list per thread.
+    const friendBySyncIdOrName = new Map<string, Friend>();
+    for (const candidate of nextFriends) {
+      if (candidate.syncId && !friendBySyncIdOrName.has(candidate.syncId)) {
+        friendBySyncIdOrName.set(candidate.syncId, candidate);
+      }
+      if (candidate.name && !friendBySyncIdOrName.has(candidate.name)) {
+        friendBySyncIdOrName.set(candidate.name, candidate);
+      }
+    }
+
     const freshSessions = nextSessions.filter(
       (s) => !s.deleted && !knownSessionIds.current.has(s.id) && s.creatorName !== myName
     );
@@ -310,9 +323,7 @@ export function useFriendsPageController() {
       const other = (thread.participants || []).find(
         (participant) => participant !== myName && participant !== myPubkey
       );
-      const friend = nextFriends.find(
-        (candidate) => candidate.syncId === other || candidate.name === other
-      );
+      const friend = friendBySyncIdOrName.get(other ?? "");
       freshMessages.push({
         name: friend?.name || other || "Friend",
         text: fresh[fresh.length - 1].text || "",
@@ -360,7 +371,16 @@ export function useFriendsPageController() {
   reloadRef.current = reloadFromStorage;
   useEffect(() => {
     primeKnownIds({ sessions, recommendations, suggestions, dms });
-    return subscribeFriendsDbChange(() => reloadRef.current());
+    // A merge burst notifies once per written collection; coalesce to one
+    // reload per frame (the first notification still commits immediately),
+    // mirroring `useFriendsData`, instead of re-parsing everything per write.
+    const reload = createCommitCoalescer<void>(() => reloadRef.current(), {});
+    const unsubscribe = subscribeFriendsDbChange(() => reload.push());
+    return () => {
+      reload.cancel();
+      unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Initial load ────────────────────────────────────────────────────
@@ -506,7 +526,8 @@ export function useFriendsPageController() {
   // ── Friend actions ──────────────────────────────────────────────────
 
   const removeFriendRecords = (friendIds: string[]) => {
-    const targets = friends.filter((friend) => friendIds.includes(friend.id));
+    const idSet = new Set(friendIds);
+    const targets = friends.filter((friend) => idSet.has(friend.id));
     const legacyIds = new Set<string>();
 
     targets.forEach((friend) => {
@@ -654,10 +675,13 @@ export function useFriendsPageController() {
     const updatedCircles = circles.filter((c) => c.id !== circleId);
     setCircles(updatedCircles);
     saveCircles(updatedCircles);
-    const updatedFriends = friends.map((f) => ({
-      ...f,
-      groups: (f.groups || []).filter((g) => g !== circleId),
-    }));
+    // Only friends actually in the circle get a new record; spreading every
+    // friend would defeat the roster rows' identity memo for the whole list.
+    const updatedFriends = friends.map((f) =>
+      (f.groups || []).includes(circleId)
+        ? { ...f, groups: (f.groups || []).filter((g) => g !== circleId) }
+        : f,
+    );
     setFriends(updatedFriends);
     saveFriends(updatedFriends);
   };
@@ -1166,14 +1190,17 @@ export function useFriendsPageController() {
     reader.readAsDataURL(file);
   };
 
-  // Session start reminders.
+  // Session start reminders. Reads the live session list through a ref so a
+  // storage reload (which replaces the array even when nothing about the
+  // sessions changed) does not tear down and recreate the 30s interval and
+  // re-run the whole check on every merge notification.
   useEffect(() => {
     if (!friendsNotifications) return;
     const check = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       const now = Date.now();
       const windowMs = 15 * 60 * 1000;
-      sessions.forEach((s) => {
+      sessionsRef.current.forEach((s) => {
         if (s.deleted) return;
         const involved =
           s.rsvps?.[profile.name] === "going" || s.invited?.includes(profile.name) || s.attendees?.includes(profile.name);
@@ -1199,7 +1226,7 @@ export function useFriendsPageController() {
     const iv = setInterval(check, 30_000);
     check();
     return () => clearInterval(iv);
-  }, [sessions, friendsNotifications, profile.name, t, language]);
+  }, [friendsNotifications, profile.name, t, language]);
 
   const retryInit = async () => {
     try {

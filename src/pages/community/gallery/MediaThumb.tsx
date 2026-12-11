@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Camera, Star, Trash2 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { fileName, isVideoPath } from "./mediaUtils";
@@ -9,7 +9,9 @@ interface MediaThumbProps {
   media: MediaFile;
   /** Accessible name for the tile. */
   label: string;
-  onOpen: () => void;
+  /** Receives the tile's path; path-based so callers can pass one stable
+   *  handler for the whole wall instead of a fresh closure per tile. */
+  onOpen: (path: string) => void;
   isFavorite?: boolean;
   onToggleFavorite?: (path: string) => void;
   /** Permanent delete, offered on hover with a confirmation upstream. */
@@ -22,7 +24,7 @@ interface MediaThumbProps {
  * One capture tile: image or muted video preview, clip badge, optional
  * favorite toggle. Shared by the album wall and the Overview digest.
  */
-export function MediaThumb({
+export const MediaThumb = memo(function MediaThumb({
   media,
   label,
   onOpen,
@@ -64,7 +66,7 @@ export function MediaThumb({
         type="button"
         className="gallery-thumb__open"
         aria-label={label}
-        onClick={onOpen}
+        onClick={() => onOpen(media.path)}
       >
       {!failed ? (
         isVideo ? (
@@ -138,4 +140,4 @@ export function MediaThumb({
       )}
     </div>
   );
-}
+});

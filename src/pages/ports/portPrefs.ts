@@ -113,8 +113,6 @@ const subscribeFavourites = (listener: () => void): (() => void) => {
   };
 };
 
-const favouriteVersionSnapshot = (): number => favouriteVersion;
-
 function favouriteSnapshotState(): FavouriteStore {
   if (!favouriteSnapshot || favouriteSnapshot.version !== favouriteVersion) {
     const loaded = favouriteLoad();
@@ -165,11 +163,22 @@ interface PortFavouriteState {
   toggle: () => void;
 }
 
-/** One card's game-level favourite state, live across every card and filter. */
+/**
+ * One card's game-level favourite state, live across every card and filter.
+ *
+ * The snapshot is this key's own boolean, not the store version: starring one
+ * card must not re-render every other mounted card that happens to subscribe.
+ * Booleans are value-stable snapshots, so React bails out when this key's
+ * membership did not change.
+ */
 export function usePortFavourite(key: string): PortFavouriteState {
-  useSyncExternalStore(subscribeFavourites, favouriteVersionSnapshot, favouriteVersionSnapshot);
+  const isFavourite = useSyncExternalStore(
+    subscribeFavourites,
+    () => favouriteLoad().games.has(key),
+    () => favouriteLoad().games.has(key),
+  );
   return {
-    isFavourite: favouriteLoad().games.has(key),
+    isFavourite,
     toggle: () => {
       toggleFavouritePort(key);
     },
@@ -178,9 +187,13 @@ export function usePortFavourite(key: string): PortFavouriteState {
 
 /** One project's favourite state, for the detail modal star. */
 export function usePortProjectFavourite(key: string): PortFavouriteState {
-  useSyncExternalStore(subscribeFavourites, favouriteVersionSnapshot, favouriteVersionSnapshot);
+  const isFavourite = useSyncExternalStore(
+    subscribeFavourites,
+    () => favouriteLoad().projects.has(key),
+    () => favouriteLoad().projects.has(key),
+  );
   return {
-    isFavourite: favouriteLoad().projects.has(key),
+    isFavourite,
     toggle: () => {
       toggleFavouriteProject(key);
     },

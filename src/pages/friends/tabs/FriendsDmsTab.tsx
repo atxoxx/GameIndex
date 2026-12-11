@@ -174,6 +174,36 @@ export default function FriendsDmsTab({
     return visibleMessages(thread.messages).filter((m) => m.author !== profile.name && m.timestamp > lastRead).length;
   };
 
+  // Per-thread row derivations (friend lookup, label, last message, unread
+  // scan) run only when the thread/friend data changes — not on composer or
+  // search keystrokes, which re-render this tab constantly.
+  const threadRows = useMemo(
+    () =>
+      filteredThreads.map((thread) => {
+        const friend = friendForThread(thread);
+        return {
+          thread,
+          friend,
+          label: threadLabel(thread),
+          lastMsg: visibleMessages(thread.messages).slice(-1)[0],
+          online: friend ? isOnline(friend) : false,
+          unread: unreadCount(thread),
+        };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filteredThreads, friends, profile.name, profile.syncId],
+  );
+
+  const newChatOptions = useMemo(
+    () => [
+      { value: "", label: `+ ${t("friendsPage.newConversation")}` },
+      ...friends
+        .filter((f) => !f.blocked)
+        .map((f) => ({ value: f.id, label: displayName(f) })),
+    ],
+    [friends, t],
+  );
+
   const handleSend = () => {
     const text = messageDraft.trim();
     if ((!text && !pendingAttachment) || !selectedDmId) return;
@@ -215,9 +245,9 @@ export default function FriendsDmsTab({
     });
   };
 
-  const messages = visibleMessages(activeThread?.messages);
-  const pinnedMessages = messages.filter((m) => m.pinned);
-  const regularMessages = messages.filter((m) => !m.pinned);
+  const messages = useMemo(() => visibleMessages(activeThread?.messages), [activeThread]);
+  const pinnedMessages = useMemo(() => messages.filter((m) => m.pinned), [messages]);
+  const regularMessages = useMemo(() => messages.filter((m) => !m.pinned), [messages]);
   const otherPeer = peerForThread(activeThread);
   const friendReadAt = Math.max(
     activeThread?.lastReadAt?.[otherPeer ?? ""] ?? 0,
@@ -246,12 +276,7 @@ export default function FriendsDmsTab({
                 setNewChatFriendId(val);
                 if (val) handleStartNewChat(val);
               }}
-              options={[
-                { value: "", label: `+ ${t("friendsPage.newConversation")}` },
-                ...friends
-                  .filter((f) => !f.blocked)
-                  .map((f) => ({ value: f.id, label: displayName(f) })),
-              ]}
+              options={newChatOptions}
             />
           </div>
         </div>
@@ -285,13 +310,8 @@ export default function FriendsDmsTab({
               <p>{t("friendsPage.noConversationsYet")}</p>
             </div>
           ) : (
-            filteredThreads.map((thread) => {
-              const friend = friendForThread(thread);
-              const friendDisplay = threadLabel(thread);
+            threadRows.map(({ thread, friend, label: friendDisplay, lastMsg, online, unread }) => {
               const isCurr = thread.id === selectedDmId;
-              const lastMsg = visibleMessages(thread.messages).slice(-1)[0];
-              const online = friend ? isOnline(friend) : false;
-              const unread = unreadCount(thread);
 
               return (
                 <div

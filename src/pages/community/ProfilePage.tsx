@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Camera, ChartColumn, Sparkles, Trophy } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import PageWidget from "../../components/PageWidget";
@@ -41,28 +42,31 @@ export default function ProfilePage() {
     setCaptureCount,
   } = controller;
 
-  const tabs: SubTabItem<StatsSubtab>[] = [
-    { id: "overview", label: t("profile.tab.overview"), icon: ChartColumn },
-    ...(showSecondaryTabs
-      ? [{ id: "insights" as const, label: t("profile.tab.insights"), icon: Sparkles }]
-      : []),
-    {
-      id: "achievements",
-      label: t("profile.tab.achievements"),
-      icon: Trophy,
-      count: hideAchievementProgress ? null : totals.achievementUnlocked,
-    },
-    ...(showSecondaryTabs
-      ? [
-          {
-            id: "gallery" as const,
-            label: t("profile.tab.gallery"),
-            icon: Camera,
-            count: totals.captureCount,
-          },
-        ]
-      : []),
-  ];
+  const tabs = useMemo<SubTabItem<StatsSubtab>[]>(
+    () => [
+      { id: "overview", label: t("profile.tab.overview"), icon: ChartColumn },
+      ...(showSecondaryTabs
+        ? [{ id: "insights" as const, label: t("profile.tab.insights"), icon: Sparkles }]
+        : []),
+      {
+        id: "achievements",
+        label: t("profile.tab.achievements"),
+        icon: Trophy,
+        count: hideAchievementProgress ? null : totals.achievementUnlocked,
+      },
+      ...(showSecondaryTabs
+        ? [
+            {
+              id: "gallery" as const,
+              label: t("profile.tab.gallery"),
+              icon: Camera,
+              count: totals.captureCount,
+            },
+          ]
+        : []),
+    ],
+    [hideAchievementProgress, showSecondaryTabs, t, totals.achievementUnlocked, totals.captureCount],
+  );
 
   return (
     <div className="profile-page">

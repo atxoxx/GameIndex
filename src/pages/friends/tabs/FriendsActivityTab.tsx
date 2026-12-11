@@ -74,6 +74,12 @@ export default function FriendsActivityTab({
 
   const timelineItems = useMemo<ActivityItem[]>(() => {
     const items: ActivityItem[] = [];
+    // First-match name index (the semantics of the per-item finds below) so
+    // building the feed is one pass over friends, not one scan per item.
+    const friendByName = new Map<string, Friend>();
+    for (const candidate of friends) {
+      if (!friendByName.has(candidate.name)) friendByName.set(candidate.name, candidate);
+    }
 
     friends.forEach((friend) => {
       if (friend.blocked) return;
@@ -95,7 +101,7 @@ export default function FriendsActivityTab({
 
     sessions.forEach((session) => {
       if (session.deleted) return;
-      const friend = friends.find((candidate) => candidate.name === session.creatorName);
+      const friend = friendByName.get(session.creatorName);
       const mine = session.creatorName === profile.name;
       items.push({
         id: `sess_${session.id}`,
@@ -115,7 +121,7 @@ export default function FriendsActivityTab({
 
     recommendations.forEach((rec) => {
       if (rec.deleted) return;
-      const friend = friends.find((candidate) => candidate.name === rec.recommendedBy);
+      const friend = friendByName.get(rec.recommendedBy);
       const mine = rec.recommendedBy === profile.name;
       items.push({
         id: `rec_${rec.id}`,
@@ -135,7 +141,7 @@ export default function FriendsActivityTab({
 
     suggestions.forEach((suggestion) => {
       if (suggestion.deleted) return;
-      const friend = friends.find((candidate) => candidate.name === suggestion.suggestedBy);
+      const friend = friendByName.get(suggestion.suggestedBy);
       const mine = suggestion.suggestedBy === profile.name;
       items.push({
         id: `sug_${suggestion.id}`,
@@ -173,10 +179,16 @@ export default function FriendsActivityTab({
   const incremental = useIncrementalList(filtered, 40);
 
   const counts = useMemo(() => {
-    const map = new Map<ActivityFilter, number>([["all", timelineItems.length]]);
-    (["playing", "session", "recommendation", "suggestion"] as ActivityKind[]).forEach((kind) => {
-      map.set(kind, timelineItems.filter((item) => item.type === kind).length);
-    });
+    const map = new Map<ActivityFilter, number>([
+      ["all", timelineItems.length],
+      ["playing", 0],
+      ["session", 0],
+      ["recommendation", 0],
+      ["suggestion", 0],
+    ]);
+    for (const item of timelineItems) {
+      map.set(item.type, (map.get(item.type) ?? 0) + 1);
+    }
     return map;
   }, [timelineItems]);
 

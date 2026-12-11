@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -247,7 +248,7 @@ function containerViewportHeight(container: HTMLElement | Window): number {
 
 /* -- Component ------------------------------------------------------------- */
 
-export default function PortsVirtualGrid<T extends VirtualGroup = PortGameGroup>({
+function PortsVirtualGrid<T extends VirtualGroup = PortGameGroup>({
   sections,
   renderGroup,
   resetKey = "",
@@ -512,3 +513,11 @@ export default function PortsVirtualGrid<T extends VirtualGroup = PortGameGroup>
     </div>
   );
 }
+
+/**
+ * Memoised so page renders that do not touch the sections (typing in the
+ * search box before the debounce lands, sync progress ticks, a star toggle)
+ * skip remapping every mounted row. Callers keep `renderGroup` stable with
+ * `useCallback`; the cast preserves the generic call signature.
+ */
+export default memo(PortsVirtualGrid) as typeof PortsVirtualGrid;
