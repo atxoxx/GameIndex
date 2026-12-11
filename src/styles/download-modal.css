@@ -3747,3 +3747,87 @@
 .dlm.dl-modal:focus {
   outline: none;
 }
+
+/* Queue preview row actions + clickable names (slice 4). Reset the button
+   chrome while keeping the name's micro type and ellipsis behaviour. */
+.dlm .dl-queue-preview-name-btn {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--dlm-font-micro);
+  font-weight: var(--font-weight-semibold);
+  line-height: inherit;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dlm .dl-queue-preview-name-btn:hover {
+  color: var(--color-accent);
+}
+
+.dlm .dl-queue-preview-name-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent);
+}
+
+.dlm .dl-queue-preview-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.dlm .dl-queue-preview-actions .ui-btn {
+  height: 20px;
+  min-width: 20px;
+  padding: 0 var(--space-3xs);
+  font-size: var(--dlm-font-micro);
+  line-height: 1;
+}
+
+.dlm .dl-queue-preview-more {
+  margin-top: var(--space-2xs);
+  font-size: var(--dlm-font-micro);
+  color: var(--dlm-ink-3);
+}
+
+/* Ownership banner: open the owned game's Steam store page. Mirrors the
+   sibling store badges so it reads as part of the same pill row. */
+.dlm .dl-ownership-store-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-4xs) var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  color: var(--color-warning);
+  font: inherit;
+  font-size: var(--dlm-font-micro);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.dlm .dl-ownership-store-btn:hover {
+  background: color-mix(in srgb, var(--color-warning) 26%, transparent);
+}
+
+.dlm .dl-ownership-store-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent);
+}
+
+/* Confidence card: confidence line and dead-seed line stack. */
+.dlm .dl-confidence-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}

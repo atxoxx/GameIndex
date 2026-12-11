@@ -10,12 +10,43 @@ import { useLanguage } from "../../context/LanguageContext";
 function OwnershipBannerImpl({
   ownership,
   step,
+  gameName,
+  steamAppId,
+  onOpenStore,
 }: {
   ownership: OwnershipResult | null;
   step: DownloadStep;
+  gameName?: string;
+  steamAppId?: number;
+  onOpenStore?: (url: string) => void;
 }) {
   const { t } = useLanguage();
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState<boolean>(() => {
+    if (!gameName) return false;
+    try {
+      return (
+        localStorage.getItem(
+          `gamelib-ownership-dismissed:${gameName.toLowerCase()}`,
+        ) === "true"
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  const dismiss = () => {
+    setDismissed(true);
+    if (!gameName) return;
+    try {
+      localStorage.setItem(
+        `gamelib-ownership-dismissed:${gameName.toLowerCase()}`,
+        "true",
+      );
+    } catch {
+      // Storage unavailable (private mode / quota) — session dismissal above
+      // still applies for this mount.
+    }
+  };
 
   if (dismissed) return null;
 
@@ -55,6 +86,11 @@ function OwnershipBannerImpl({
       ? ` · ${t("downloadModal.alsoOwnedOn", { stores: others.map((o) => o.store).join(", ") })}`
       : "";
   const detailsText = primary?.details ? ` (${primary.details})` : "";
+  const showStoreButton =
+    primary != null &&
+    /steam/i.test(primary.store) &&
+    steamAppId != null &&
+    onOpenStore !== undefined;
 
   return (
     <div className="dl-ownership-card dl-ownership-card--owned">
@@ -91,12 +127,25 @@ function OwnershipBannerImpl({
               {s.store}
             </span>
           ))}
+          {showStoreButton && (
+            <button
+              type="button"
+              className="dl-ownership-store-btn"
+              onClick={() =>
+                onOpenStore?.(
+                  `https://store.steampowered.com/app/${steamAppId}`,
+                )
+              }
+            >
+              {t("gamePage.steamStorePage")}
+            </button>
+          )}
         </div>
       </div>
       <button
         type="button"
         className="dl-ownership-close-btn"
-        onClick={() => setDismissed(true)}
+        onClick={dismiss}
         aria-label={t("common.close")}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

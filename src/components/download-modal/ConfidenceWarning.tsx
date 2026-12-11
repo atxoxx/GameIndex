@@ -6,27 +6,46 @@ import { isHighConfidence, matchTier } from "./statusLabels";
 /**
  * Confidence warning alert. Surfaces an explicit warning when the best available
  * result is not a high-confidence match (score < 0.8) so the user double-checks
- * before downloading the wrong game.
+ * before downloading the wrong game. Also flags a best match that is a
+ * magnet/torrent with zero seeds, which would never start.
+ *
+ * `seeds`/`torrentUrl` ride along on the modal's display matches
+ * (`DownloadSearchResult`), which extends `MatchedDownload`.
  */
+type ConfidenceMatch = MatchedDownload & {
+  seeds?: number;
+  torrentUrl?: string;
+};
+
 function ConfidenceWarningImpl({
   matches,
   gameName,
 }: {
-  matches: MatchedDownload[];
+  matches: ConfidenceMatch[];
   gameName: string;
 }) {
   const { t } = useLanguage();
   if (matches.length === 0) return null;
   const best = matches.reduce((acc, m) => (m.matchScore > acc ? m.matchScore : acc), 0);
-  if (isHighConfidence(best)) return null;
+  const bestMatch = matches.find((m) => m.matchScore === best);
+  const showConfidence = !isHighConfidence(best);
+  const showNoSeeds =
+    bestMatch != null &&
+    Boolean(bestMatch.magnet || bestMatch.torrentUrl) &&
+    bestMatch.seeds === 0;
+  if (!showConfidence && !showNoSeeds) return null;
   // The card is a sentence, not a row label, so it keeps its own two phrases.
-  const label =
-    matchTier(best) === "partial"
+  const label = showConfidence
+    ? matchTier(best) === "partial"
       ? t("downloadModal.partialMatch")
-      : t("downloadModal.lowConfidenceMatch");
+      : t("downloadModal.lowConfidenceMatch")
+    : "";
 
   return (
-    <div className="dl-confidence-card" role="alert">
+    <div
+      className="dl-confidence-card"
+      role={showConfidence ? "alert" : "status"}
+    >
       <div className="dl-confidence-icon">
         <svg
           viewBox="0 0 24 24"
@@ -43,10 +62,17 @@ function ConfidenceWarningImpl({
         </svg>
       </div>
       <div className="dl-confidence-body">
-        <span className="dl-confidence-text">
-          {t("downloadModal.confidenceBefore")} <strong>{label}</strong>{" "}
-          {t("downloadModal.confidenceAfter", { gameName, tier: label })}
-        </span>
+        {showConfidence && (
+          <span className="dl-confidence-text">
+            {t("downloadModal.confidenceBefore")} <strong>{label}</strong>{" "}
+            {t("downloadModal.confidenceAfter", { gameName, tier: label })}
+          </span>
+        )}
+        {showNoSeeds && (
+          <span className="dl-confidence-text">
+            {t("downloadModal.noSeeds")}
+          </span>
+        )}
       </div>
     </div>
   );
