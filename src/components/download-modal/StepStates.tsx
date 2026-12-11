@@ -128,6 +128,7 @@ function FileSkeletons({ rows = 4 }: { rows?: number }) {
 
 export function CheckingState({
   searchProgress,
+  onCancel,
 }: {
   searchProgress?: {
     completed: number;
@@ -135,6 +136,7 @@ export function CheckingState({
     activeSource: string;
     isDone: boolean;
   } | null;
+  onCancel?: () => void;
 } = {}) {
   const { t } = useLanguage();
   const hasProgress = !!searchProgress && searchProgress.total > 0;
@@ -170,6 +172,13 @@ export function CheckingState({
             : t("downloadModal.checkingState")
         }
         description={t("downloadModal.checkingHint")}
+        actions={
+          onCancel ? (
+            <Button variant="secondary" size="sm" onClick={onCancel}>
+              {t("downloadModal.stopSearch")}
+            </Button>
+          ) : undefined
+        }
       >
         {multiSource && searchProgress && (
           <div
@@ -242,12 +251,14 @@ export function FetchingMetadataState({
   variant = "swarm",
   peers = 0,
   seeds = 0,
+  onCancel,
 }: {
   /** Swarm = waiting for P2P metadata; fast = parsing the .torrent or
    *  asking the debrid provider (no peers involved). */
   variant?: "swarm" | "fast";
   peers?: number;
   seeds?: number;
+  onCancel?: () => void;
 }) {
   const { t } = useLanguage();
   const fast = variant === "fast";
@@ -268,6 +279,13 @@ export function FetchingMetadataState({
           fast
             ? t("downloadModal.fetchingFileListFast")
             : t("downloadModal.fetchingPeersHint")
+        }
+        actions={
+          onCancel ? (
+            <Button variant="secondary" size="sm" onClick={onCancel}>
+              {t("common.cancel")}
+            </Button>
+          ) : undefined
         }
       >
         {!fast && hasSwarm && (
@@ -293,11 +311,13 @@ export function StartingStatus({
   elapsedSec,
   peers = 0,
   seeds = 0,
+  onCancel,
 }: {
   match: MatchedDownload | null;
   elapsedSec: number;
   peers?: number;
   seeds?: number;
+  onCancel?: () => void;
 }) {
   const { t } = useLanguage();
   const uri = resolveSourceUri(match ?? undefined, 0);
@@ -336,6 +356,12 @@ export function StartingStatus({
             seedPlural: seeds !== 1 ? "s" : "",
           })}
         </span>
+      )}
+
+      {onCancel && (
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
       )}
     </div>
   );

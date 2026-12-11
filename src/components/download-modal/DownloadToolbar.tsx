@@ -45,6 +45,9 @@ export function DownloadToolbar({
   backendQuery,
   onBackendQueryChange,
   onBackendQuerySubmit,
+  platformValues,
+  compareCount,
+  onOpenCompare,
 }: {
   filters: DownloadFilters;
   onChange: (patch: Partial<DownloadFilters>) => void;
@@ -68,6 +71,10 @@ export function DownloadToolbar({
   backendQuery: string;
   onBackendQueryChange: (value: string) => void;
   onBackendQuerySubmit: () => void;
+  /** Extra platform values present in the loaded results, beyond pc/console. */
+  platformValues?: string[];
+  compareCount?: number;
+  onOpenCompare?: () => void;
 }) {
   const { t } = useLanguage();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -75,15 +82,31 @@ export function DownloadToolbar({
   const popoverId = useId();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [showPresets, setShowPresets] = useState(false);
+  // Last query actually submitted to the backend search (manually or by the
+  // debounced effect below), so the same text never triggers a second run.
+  const lastSubmittedRef = useRef(backendQuery);
 
-  const platformOptions: { id: PlatformFilter; label: string }[] = useMemo(
-    () => [
+  const platformOptions: { id: string; label: string }[] = useMemo(() => {
+    const options: { id: string; label: string }[] = [
       { id: "all", label: t("downloadModal.filterAll") },
       { id: "pc", label: t("downloadModal.platformPc") },
       { id: "console", label: t("downloadModal.platformConsole") },
-    ],
-    [t],
-  );
+    ];
+    // Real platform values found in the results (e.g. "PS5") join the fixed
+    // pc/console options; matching is case-insensitive so a "PC" entry does
+    // not duplicate the built-in chip.
+    const seen = new Set(options.map((option) => option.id.toLowerCase()));
+    for (const value of platformValues ?? []) {
+      const platform = value.trim();
+      if (!platform) continue;
+      const key = platform.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ id: platform, label: platform });
+    }
+    return options;
+  }, [t, platformValues]);
 
   const typeOptions: { id: DownloadTypeFilter; label: string }[] = useMemo(
     () => [
@@ -210,6 +233,21 @@ export function DownloadToolbar({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Debounced backend re-search: after typing pauses, a changed query re-runs
+  // the source search on its own. Manual submit marks the query as submitted
+  // first, so the effect never fires a second time for the same text. On first
+  // mount the query still equals the ref's initial value, so nothing runs.
+  useEffect(() => {
+    if (backendQuery === lastSubmittedRef.current || !backendQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      lastSubmittedRef.current = backendQuery;
+      onBackendQuerySubmit();
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [backendQuery, onBackendQuerySubmit]);
+
+  const activePresetName = presets.find((preset) => preset.id === activePresetId)?.name;
+
   const totalResultsLabel = t("downloadModal.sourceResults", {
     count: totalCount,
     s: totalCount === 1 ? "" : "s",
@@ -219,10 +257,12 @@ export function DownloadToolbar({
     <div className="dl-modal-toolbar dlm-toolbar-refined">
       {/* Backend query: editing and submitting re-runs the source search.
           The filter box below only narrows already-loaded results. */}
+      <p className="dlm-toolbar-caption">{t("downloadModal.backendSearchLabel")}</p>
       <form
         className="dlm-query-row"
         onSubmit={(e) => {
           e.preventDefault();
+          lastSubmittedRef.current = backendQuery;
           onBackendQuerySubmit();
         }}
       >
@@ -256,6 +296,7 @@ export function DownloadToolbar({
         </button>
       </form>
 
+      <p className="dlm-toolbar-caption">{t("downloadModal.filterResultsLabel")}</p>
       <div className="dlm-toolbar-search-row">
         <div
           className={`dl-search-box${searchFocused ? " is-focused" : ""}`}
@@ -439,6 +480,19 @@ export function DownloadToolbar({
             )}
           </button>
 
+          {onOpenCompare && (
+            <button
+              type="button"
+              className="dl-toolbar-filter-toggle dlm-compare-btn"
+              onClick={() => onOpenCompare?.()}
+              disabled={(compareCount ?? 0) < 1}
+              title={(compareCount ?? 0) < 2 ? t("downloadModal.compareHint") : undefined}
+            >
+              <span>{t("downloadModal.compare")}</span>
+              <span className="dl-toolbar-filter-count">{compareCount ?? 0}</span>
+            </button>
+          )}
+
           <button
             type="button"
             className={`dl-toolbar-batch-toggle${batchMode ? " is-active" : ""}`}
@@ -488,7 +542,7 @@ export function DownloadToolbar({
                         filters.platformFilter === opt.id ? " active" : ""
                       }`}
                       aria-pressed={filters.platformFilter === opt.id}
-                      onClick={() => onChange({ platformFilter: opt.id })}
+                      onClick={() => onChange({ platformFilter: opt.id as PlatformFilter })}
                     >
                       {opt.label}
                     </button>
@@ -649,18 +703,35 @@ export function DownloadToolbar({
         )}
       </div>
 
-      <FilterPresetBar
-        presets={presets}
-        activeId={activePresetId}
-        canSave={
-          activeFilterCount > 0 ||
-          Boolean(filters.searchQuery.trim()) ||
-          filters.sortBy !== "recommended"
-        }
-        onApply={onApplyPreset}
-        onSave={onSavePreset}
-        onDelete={onDeletePreset}
-      />
+      <div className="dlm-presets-block">
+        <button
+          type="button"
+          className="dlm-presets-toggle"
+          onClick={() => setShowPresets((v) => !v)}
+          aria-expanded={showPresets}
+        >
+          <span>{t("downloadModal.presets")}</span>
+          {activePresetName && (
+            <span className="dlm-presets-active-name" title={activePresetName}>
+              {activePresetName}
+            </span>
+          )}
+        </button>
+        {showPresets && (
+          <FilterPresetBar
+            presets={presets}
+            activeId={activePresetId}
+            canSave={
+              activeFilterCount > 0 ||
+              Boolean(filters.searchQuery.trim()) ||
+              filters.sortBy !== "recommended"
+            }
+            onApply={onApplyPreset}
+            onSave={onSavePreset}
+            onDelete={onDeletePreset}
+          />
+        )}
+      </div>
     </div>
   );
 }
