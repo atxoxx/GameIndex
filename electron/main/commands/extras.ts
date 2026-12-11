@@ -42,6 +42,7 @@ import {
   dismissResolverSessionCapture,
   retryResolverSessionCapture,
   focusResolverSession,
+  detachResolverSession,
 } from "../features/extras/resolver";
 import { overlayDetectGame } from "../features/extras/overlayDetect";
 
@@ -158,6 +159,10 @@ export function registerExtrasCommands(): void {
   }, { override: true });
   registerTypedCommand("resolver_focus_session", (args) => {
     focusResolverSession(args.sessionId);
+    return null;
+  }, { override: true });
+  registerTypedCommand("resolver_detach_session", (args) => {
+    detachResolverSession(args.sessionId);
     return null;
   }, { override: true });
 }

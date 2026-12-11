@@ -145,6 +145,7 @@ export interface CommandMap {
     null
   >;
   resolver_focus_session: CommandSpec<{ sessionId: string }, null>;
+  resolver_detach_session: CommandSpec<{ sessionId: string }, null>;
 }
 
 /** Every command name covered by the typed contract. */

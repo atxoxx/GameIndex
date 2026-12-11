@@ -87,6 +87,10 @@ interface ResolverSession {
   replayTimers: Map<string, { startedAt: number; timer: NodeJS.Timeout }>;
   /** Capture view ids a confirmation request was already sent for. */
   confirmationSent: Set<string>;
+  /** True once the owner modal detached (hidden window, ownerless). */
+  detached: boolean;
+  /** Capture ids with a placeholder download record begun in the manager. */
+  placeholderBegun: Set<string>;
   downloadListener: (event: Electron.Event, item: DownloadItem) => void;
   browserSession: Electron.Session;
   lastPageUrl: string;
@@ -360,6 +364,7 @@ function failCapture(
   session.captures.set(failed.id, failed);
   regroupCaptures(session);
   publishState(session);
+  maybeCleanupDetached(session);
 }
 
 /** Guard against importing an empty/error-page staged file as the download. */
@@ -532,6 +537,18 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
       }));
       regroupCaptures(session);
       publishState(session);
+      if (session.placeholderBegun.has(capture.id)) {
+        try {
+          getDownloadManager().updateCapturedDownloadProgress(
+            capture.id,
+            item.getReceivedBytes(),
+            item.getTotalBytes(),
+            item.getCurrentBytesPerSecond?.() ?? 0,
+          );
+        } catch {
+          // Progress mirroring is cosmetic; staging continues regardless.
+        }
+      }
     } catch (error) {
       failCapture(session, capture.id, error instanceof Error ? error.message : String(error));
     }
@@ -552,6 +569,9 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
         regroupCaptures(session);
         publishState(session);
         if (completed.confirmed) {
+          // importCapture transitions to importing synchronously before
+          // its first await, so the detached-cleanup check below sees the
+          // active state and keeps the hidden window alive.
           void importCapture(session, completed.id).catch((error: unknown) => {
             failCapture(
               session,
@@ -560,6 +580,7 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
             );
           });
         }
+        maybeCleanupDetached(session);
         return;
       }
       clearReplayTimeout(session, capture.id);
@@ -571,6 +592,7 @@ function startNativeDownload(session: ResolverSession, item: DownloadItem): void
       session.captures.set(failed.id, failed);
       regroupCaptures(session);
       publishState(session);
+      maybeCleanupDetached(session);
     } catch (error) {
       failCapture(session, capture.id, error instanceof Error ? error.message : String(error));
     }
@@ -607,6 +629,7 @@ async function confirmCapture(session: ResolverSession, captureId: string): Prom
     if (capture.state === "staging" && !capture.confirmed) {
       const confirmed = markCaptureConfirmed(capture);
       session.captures.set(confirmed.id, confirmed);
+      beginPlaceholder(session, confirmed);
       regroupCaptures(session);
       publishState(session);
       for (const [item, downloadId] of session.downloads) {
@@ -622,6 +645,7 @@ async function confirmCapture(session: ResolverSession, captureId: string): Prom
       }
       const staging = transitionCapture(capture, "staging", { now: Date.now() });
       session.captures.set(staging.id, staging);
+      beginPlaceholder(session, staging);
       regroupCaptures(session);
       publishState(session);
       // Arm the replay deadline BEFORE starting the download: if no
@@ -669,6 +693,16 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
   try {
     if (capture.kind === "file") {
       if (!capture.tempPath) throw new Error("The staged file is missing");
+      // The user removed the placeholder record mid-staging: never
+      // resurrect it. Delete the staged file and land as failed below.
+      if (
+        session.placeholderBegun.has(capture.id) &&
+        !getDownloadManager().hasDownload(capture.id)
+      ) {
+        session.placeholderBegun.delete(capture.id);
+        await fs.promises.rm(capture.tempPath, { force: true }).catch(() => {});
+        throw new Error("Download cancelled");
+      }
       // importCompletedFile happily imports a 0-byte error page as the
       // "file"; refuse empty staging here so it lands as a failed,
       // retryable capture instead of a bogus completed record.
@@ -691,12 +725,14 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
         now: Date.now(),
         importedDownloadId: record.id,
       }));
+      session.placeholderBegun.delete(capture.id);
     } else {
       await handoffTorrent(session, capture);
     }
   } catch (error) {
     const current = session.captures.get(capture.id);
     if (!current || current.state !== "importing") return;
+    session.placeholderBegun.delete(capture.id);
     session.captures.set(current.id, transitionCapture(current, "failed", {
       now: Date.now(),
       error: error instanceof Error ? error.message : String(error),
@@ -704,6 +740,7 @@ async function importCapture(session: ResolverSession, captureId: string): Promi
   }
   regroupCaptures(session);
   publishState(session);
+  maybeCleanupDetached(session);
 }
 
 async function handoffTorrent(session: ResolverSession, capture: ResolverCapture): Promise<void> {
@@ -772,6 +809,7 @@ function dismissCapture(session: ResolverSession, captureId: string): void {
   capturesForConfirm(session, captureId).forEach((capture) => removeCapture(session, capture));
   regroupCaptures(session);
   publishState(session);
+  maybeCleanupDetached(session);
 }
 
 function retryCapture(session: ResolverSession, captureId: string): ResolverCapture | null {
@@ -891,6 +929,73 @@ async function cleanupSession(session: ResolverSession): Promise<void> {
   });
 }
 
+/**
+ * Begin the manager placeholder record for a just-confirmed file capture
+ * so the downloads badge/popover shows live staging progress. File kind
+ * only: magnet/torrent captures get their record from the selection
+ * handoff instead. Best-effort — progress mirroring is cosmetic and must
+ * never break staging.
+ */
+function beginPlaceholder(session: ResolverSession, capture: ResolverCapture): void {
+  if (capture.kind !== "file") return;
+  try {
+    getDownloadManager().beginCapturedFileDownload({
+      captureId: capture.id,
+      filename: capture.filename,
+      sourceUrl: capture.url,
+      destinationDirectory: session.savePath,
+      gameId: session.options.gameId,
+      gamePoster: session.options.gamePoster,
+      sourceName: session.options.sourceName,
+      referer: captureReferer(capture),
+      totalBytes: capture.expectedBytes > 0 ? capture.expectedBytes : undefined,
+      autoExtract: session.options.autoExtract,
+    });
+    session.placeholderBegun.add(capture.id);
+  } catch {
+    // Staging continues without a placeholder; import still works.
+  }
+}
+
+/**
+ * A detached session whose captures have all settled has no reason to
+ * keep its hidden window alive: close it so the existing closed-handler
+ * cleanup runs. Guarded against use-after-cleanup races.
+ */
+function maybeCleanupDetached(session: ResolverSession): void {
+  if (!session.detached) return;
+  if (sessions.get(session.id) !== session || session.window.isDestroyed()) return;
+  const active = Array.from(session.captures.values()).some(
+    (capture) => capture.state === "staging" || capture.state === "importing",
+  );
+  if (active) return;
+  session.window.close();
+}
+
+/**
+ * `resolver_detach_session`: the owner modal confirmed a file download and
+ * closed. Keep the BrowserWindow + partition session alive (hidden) so
+ * Chromium staging finishes in the background, drop the owner link, and
+ * dismiss every capture that was never confirmed (it can no longer be
+ * confirmed). Auto-cleanup closes the window once nothing is active.
+ */
+export function detachResolverSession(sessionId: string): boolean {
+  const session = sessions.get(sessionId);
+  if (!session || session.window.isDestroyed()) return false;
+  session.detached = true;
+  session.ownerWindow = null;
+  for (const capture of Array.from(session.captures.values())) {
+    if (!capture.confirmed && capture.state !== "importing") {
+      removeCapture(session, capture);
+    }
+  }
+  regroupCaptures(session);
+  if (!session.window.isDestroyed()) session.window.hide();
+  publishState(session);
+  maybeCleanupDetached(session);
+  return true;
+}
+
 function resolverScopeKey(
   ownerWindow: BrowserWindow | null,
   gameId: unknown,
@@ -978,6 +1083,12 @@ export async function openDownloadResolver(args: {
     } catch {
       navigated = true;
     }
+    // Reopening a detached (background) session re-attaches it: restore
+    // the owner and show the hidden window again.
+    if (existing.detached) {
+      existing.detached = false;
+      if (ownerWindow) existing.ownerWindow = ownerWindow;
+    }
     existing.window.show();
     existing.window.focus();
     publishState(existing);
@@ -1051,6 +1162,8 @@ export async function openDownloadResolver(args: {
     downloads: new Map(),
     replayTimers: new Map(),
     confirmationSent: new Set(),
+    detached: false,
+    placeholderBegun: new Set(),
     downloadListener: () => {},
     browserSession,
     lastPageUrl: url,

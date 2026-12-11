@@ -303,6 +303,9 @@ export default function DownloadModal({
   const [resolverCaptureBusy, setResolverCaptureBusy] = useState(false);
   const [resolverCaptureError, setResolverCaptureError] = useState<string | null>(null);
   const resolverSessionIdRef = useRef<string | null>(null);
+  // Sessions detached by a file-capture confirm: unmount cleanup must not
+  // close them, or the background staging download would be cancelled.
+  const detachedSessionIdsRef = useRef<Set<string>>(new Set());
   const resolverOpeningRef = useRef(false);
   const resolverCaptureQueueRef = useRef(resolverCaptureQueue);
   const activeResolverCaptureIdRef = useRef(activeResolverCaptureId);
@@ -1487,7 +1490,7 @@ export default function DownloadModal({
   useEffect(() => {
     return () => {
       const sessionId = resolverSessionIdRef.current;
-      if (!sessionId) return;
+      if (!sessionId || detachedSessionIdsRef.current.has(sessionId)) return;
       void invoke("close_download_resolver", { sessionId }).catch((err) => {
         console.error("[DownloadModal] close owned resolver failed:", err);
       });
@@ -1532,6 +1535,32 @@ export default function DownloadModal({
         sessionId: pending.request.sessionId,
         captureId: pending.capture.id,
       });
+      const isFileCapture =
+        pending.capture.kind === "file" || pending.capture.kind === "multipart";
+      // File captures finish in the background: detach the resolver
+      // session (hidden window keeps staging; progress shows in the
+      // downloads popover via the placeholder record) and close — unless
+      // a torrent handoff is being presented, whose selection flow owns
+      // closing. Torrent/magnet confirms stay for file selection.
+      if (isFileCapture && !activeTorrentHandoffIdRef.current) {
+        await invoke("resolver_detach_session", {
+          sessionId: pending.request.sessionId,
+        });
+        detachedSessionIdsRef.current.add(pending.request.sessionId);
+        showToast(
+          t("downloadModal.downloadingDirect", {
+            fileName: pending.capture.filename,
+            source: pending.capture.host || pending.capture.filename,
+          }),
+          "success",
+        );
+        if (torrentHandoffQueueRef.current.length > 0) {
+          finishOperation();
+        } else {
+          onClose();
+        }
+        return;
+      }
       replaceResolverCaptureQueue(resolverCaptureQueueRef.current.map((entry) =>
         entry.capture.id === pending.capture.id
           ? { ...entry, request: { ...entry.request, paused: false, started: false } }
@@ -1545,7 +1574,7 @@ export default function DownloadModal({
       resolverCaptureBusyRef.current = false;
       setResolverCaptureBusy(false);
     }
-  }, [replaceResolverCaptureQueue]);
+  }, [replaceResolverCaptureQueue, showToast, t, onClose, finishOperation]);
 
   const handleResolverRetry = useCallback(async () => {
     const pending = resolverCaptureRef.current;

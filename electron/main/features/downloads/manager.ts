@@ -268,6 +268,25 @@ export interface ImportCompletedFileOptions {
   referer?: string | null;
 }
 
+/**
+ * Placeholder record for a Browser-resolver capture that is still staging
+ * its file inside Chromium. The record exists (id = captureId) purely so
+ * the downloads badge/popover can show live progress; no transfer engine
+ * runs against it. {@link importCompletedFile} finalizes it in place.
+ */
+export interface BeginCapturedFileOptions {
+  captureId: string;
+  filename: string;
+  sourceUrl: string;
+  destinationDirectory: string;
+  gameId?: string | null;
+  gamePoster?: string | null;
+  sourceName: string;
+  referer?: string | null;
+  totalBytes?: number | null;
+  autoExtract?: boolean;
+}
+
 export interface AddDebridOptions {
   id: string;
   magnet: string;
@@ -1804,12 +1823,103 @@ export class DownloadManager {
     return this.record(record.id) ?? record;
   }
 
+  /** True when a record (placeholder or otherwise) exists for this id. */
+  hasDownload(id: string): boolean {
+    const key = typeof id === "string" ? id.trim() : "";
+    return Boolean(key && this.records.has(this.resolveId(key)));
+  }
+
+  /**
+   * Begin the placeholder record for a resolver capture that is staging
+   * in Chromium. Idempotent by captureId. Deliberately does NOT request a
+   * transfer start — the HTTP engine must never also download this file;
+   * progress is mirrored in via updateCapturedDownloadProgress and the
+   * record is finalized by importCompletedFile.
+   */
+  beginCapturedFileDownload(options: BeginCapturedFileOptions): DownloadRecord {
+    const captureId = options.captureId.trim();
+    if (!captureId) throw new Error("A capture ID is required to begin a captured download.");
+    const existing = this.records.get(this.resolveId(captureId));
+    if (existing) return existing;
+    const destinationDirectory = path.resolve((options.destinationDirectory ?? "").trim());
+    const filename = sanitizeFilename(path.basename(options.filename) || "download");
+    const total =
+      options.totalBytes != null && options.totalBytes > 0
+        ? Math.round(options.totalBytes)
+        : null;
+    const record: DownloadRecord = {
+      id: captureId,
+      kind: "direct",
+      name: filename,
+      sourceUri: options.sourceUrl,
+      // Provisional: importCompletedFile finalizes the real destination
+      // via reserveImportDestination.
+      savePath: path.join(destinationDirectory, filename),
+      downloaded: 0,
+      totalSize: total,
+      progress: 0,
+      downloadSpeed: 0,
+      uploadSpeed: 0,
+      peers: 0,
+      seeds: 0,
+      status: { kind: "downloading" },
+      gameId: options.gameId ?? null,
+      gamePoster: options.gamePoster ?? undefined,
+      sourceName: options.sourceName,
+      addedAt: unixNow(),
+      files: [{ name: filename, size: total ?? 0, downloaded: 0, progress: 0, selected: true }],
+      autoExtract: options.autoExtract ?? false,
+      extracted: false,
+      referer: options.referer ?? undefined,
+      priority: 0,
+      uploaded: 0,
+    };
+    const stored = this.insert(record);
+    if (stored !== record) return stored;
+    this.emitProgress(true);
+    return this.record(captureId) ?? record;
+  }
+
+  /**
+   * Mirror Chromium staging progress onto a placeholder record. No-ops
+   * unless the record exists, is a direct download, and is currently
+   * `downloading` — a user pause from the popover freezes the numbers
+   * (staging continues underneath; import still finalizes the file).
+   */
+  updateCapturedDownloadProgress(
+    captureId: string,
+    receivedBytes: number,
+    totalBytes: number,
+    speedBytesPerSecond: number,
+  ): void {
+    const record = this.record(captureId.trim());
+    if (!record || record.kind !== "direct" || record.status.kind !== "downloading") return;
+    const received = Math.max(0, Math.floor(receivedBytes || 0));
+    record.downloaded = received;
+    if (totalBytes > 0) record.totalSize = Math.round(totalBytes);
+    record.downloadSpeed = Math.max(0, Math.floor(speedBytesPerSecond || 0));
+    const file = record.files[0];
+    if (file) {
+      if (totalBytes > 0) file.size = Math.round(totalBytes);
+      file.downloaded = received;
+      file.progress = fileProgress(file.size, received);
+    }
+    record.progress = file ? file.progress : fileProgress(record.totalSize ?? 0, received);
+    this.markDirty();
+    this.emitProgress();
+  }
+
   async importCompletedFile(
     options: ImportCompletedFileOptions,
   ): Promise<DownloadRecord> {
     const captureId = options.captureId.trim();
     if (!captureId) throw new Error("A capture ID is required to import a download.");
-    if (this.records.has(this.resolveId(captureId))) {
+    // A placeholder begun for this capture is finalized in place below;
+    // any other record shape with this id keeps the legacy refusal.
+    const existingForCapture = this.records.get(this.resolveId(captureId));
+    const placeholder =
+      existingForCapture && existingForCapture.kind === "direct" ? existingForCapture : null;
+    if (existingForCapture && !placeholder) {
       throw new Error(`A download already exists for capture ${captureId}.`);
     }
 
@@ -1859,7 +1969,11 @@ export class DownloadManager {
     const filename = sanitizeFilename(path.basename(options.filename) || "download");
     const savePath = await reserveImportDestination(realDestinationDirectory, filename);
 
-    const record: DownloadRecord = {
+    // Reuse the staging placeholder when one was begun for this capture:
+    // keep its identity/addedAt, refresh the import-owned fields, and let
+    // the move + finishTransfer below finalize it (status flips to
+    // completed there even if the user paused the placeholder meanwhile).
+    const record: DownloadRecord = placeholder ?? {
       id: captureId,
       kind: "direct",
       name: filename,
@@ -1884,6 +1998,18 @@ export class DownloadManager {
       priority: 0,
       uploaded: 0,
     };
+    if (placeholder) {
+      record.name = filename;
+      record.sourceUri = options.sourceUrl;
+      record.savePath = savePath;
+      record.gameId = options.gameId ?? null;
+      record.gamePoster = options.gamePoster ?? undefined;
+      record.sourceName = options.sourceName;
+      record.autoExtract = options.autoExtract ?? false;
+      record.referer = options.referer ?? undefined;
+      if (record.files[0]) record.files[0].name = filename;
+      else record.files = [{ name: filename, size, downloaded: 0, progress: 0, selected: true }];
+    }
 
     let importedSize = size;
     try {
