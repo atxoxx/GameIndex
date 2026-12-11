@@ -298,6 +298,13 @@ export const fileCommands: Record<string, CommandHandler> = {
       if (!pending) {
         pending = usageFor(mountPoint);
         usageByMount.set(mountPoint, pending);
+        // A failed probe must not poison this mount for the rest of the
+        // call: drop the rejected promise so the next path on the same
+        // mount retries (concurrent awaiters of this attempt still fail
+        // together, as they did when each path probed independently).
+        void pending.catch(() => {
+          if (usageByMount.get(mountPoint) === pending) usageByMount.delete(mountPoint);
+        });
       }
       return pending;
     };

@@ -201,7 +201,9 @@ export function parseLibraryFolders(raw: string): SteamLibraryFolder[] {
     if (typeof value !== "string") return;
     const path = value.trim();
     if (!isAbsolutePath(path)) return;
-    const key = path.toLowerCase();
+    // Case folds only on win32 (case-insensitive filesystem), matching
+    // `steamLibraries`; POSIX paths that differ only by case are distinct.
+    const key = process.platform === "win32" ? path.toLowerCase() : path;
     if (seen.has(key)) return;
     seen.add(key);
     const apps: Record<number, number> = {};
@@ -223,9 +225,14 @@ export function parseLibraryFolders(raw: string): SteamLibraryFolder[] {
     }
     const path = vdfString(value, "path");
     if (path) {
+      const before = folders.length;
       push(path, vdfObject(value, "apps"));
-      const added = folders[folders.length - 1];
-      if (added) added.label = vdfString(value, "label") ?? "";
+      // `push` may have dropped this entry as a duplicate (or non-absolute);
+      // only a folder it actually added may receive this entry's label —
+      // otherwise the label lands on whichever folder was added last before it.
+      if (folders.length > before) {
+        folders[folders.length - 1].label = vdfString(value, "label") ?? "";
+      }
     }
   }
 

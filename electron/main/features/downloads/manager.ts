@@ -2866,8 +2866,11 @@ export class DownloadManager {
     );
     // Deletes are independent network calls: probe them a few at a time
     // instead of one round-trip after another. Outcomes are collected by
-    // index so `remaining` keeps the original probe order.
-    const probeIds = [...this.state.allDebridProbeIds];
+    // index so `remaining` keeps the original probe order. The snapshot is
+    // deduped first: concurrent workers could otherwise both "succeed" at
+    // deleting one duplicated id and double-count it (sequentially, the
+    // second attempt failed as invalid/not-found and was dropped uncounted).
+    const probeIds = [...new Set(this.state.allDebridProbeIds)];
     const outcome: Array<"deleted" | "keep" | "drop"> = new Array(probeIds.length);
     let cursor = 0;
     const worker = async (): Promise<void> => {
@@ -2903,7 +2906,17 @@ export class DownloadManager {
       if (outcome[index] === "deleted") deleted += 1;
       else if (outcome[index] === "keep") remaining.push(probeIds[index]);
     }
-    this.state = updateState((state) => ({ ...state, allDebridProbeIds: remaining }));
+    // Merge back against the live state rather than overwriting it: a probe
+    // recorded while the deletes were in flight is not in this snapshot and
+    // must not be lost when the snapshot is replaced.
+    const snapshot = new Set(probeIds);
+    this.state = updateState((state) => ({
+      ...state,
+      allDebridProbeIds: [
+        ...remaining,
+        ...state.allDebridProbeIds.filter((id) => !snapshot.has(id)),
+      ],
+    }));
     return deleted;
   }
 

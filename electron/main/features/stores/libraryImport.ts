@@ -170,6 +170,25 @@ function findExisting(
   return null;
 }
 
+// Imports are serialized: the pre-async version was atomic by
+// run-to-completion, so a second concurrent scan could only start from a
+// `listGames()` snapshot that already included the first import's writes.
+// `buildPatch` now awaits a stat per existing game, so without this chain
+// two in-flight imports would both read the stale snapshot and
+// double-create the same rows.
+let importChain: Promise<void> = Promise.resolve();
+
+export async function importDetectedInstalls(
+  installs: DetectedInstall[],
+): Promise<ImportSummary> {
+  const run = importChain.then(() => importDetectedInstallsInner(installs));
+  importChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 /**
  * Merge every detected install into the library.
  *
@@ -177,7 +196,7 @@ function findExisting(
  * `getGame` is re-read from the store, so concurrent enrichment writes are not
  * clobbered (the store merges keys).
  */
-export async function importDetectedInstalls(
+async function importDetectedInstallsInner(
   installs: DetectedInstall[],
 ): Promise<ImportSummary> {
   const created: Game[] = [];
