@@ -161,6 +161,9 @@ function ResultRowImpl({
   const peers = match.peers ?? 0;
   const hasSwarm = match.seeds != null && match.peers != null;
   const swarmHealthy = seeds >= 5;
+  // A magnet/torrent with a known zero seed count will almost certainly
+  // stall; surface it as a warning flag beside the other row flags.
+  const hasNoSeeds = (isMagnet || isTorrentFile) && match.seeds === 0;
 
   const downloaded = isDownloaded(match);
   const cacheChecked =
@@ -290,6 +293,13 @@ function ResultRowImpl({
                 label={cacheLabel}
                 title={cacheLabel}
                 icon={cacheStatus === "cached" ? "bolt" : undefined}
+              />
+            )}
+            {hasNoSeeds && (
+              <EntryFlag
+                tone={noSeedsTone}
+                label={t("downloadModal.noSeeds")}
+                title={t("downloadModal.noSeeds")}
               />
             )}
             {reliability && hasReliabilitySample(reliability) && (
@@ -493,6 +503,13 @@ function ResultRowImpl({
                 label={cacheLabel}
                 title={cacheLabel}
                 icon={cacheStatus === "cached" ? "bolt" : undefined}
+              />
+            )}
+            {hasNoSeeds && (
+              <EntryFlag
+                tone={noSeedsTone}
+                label={t("downloadModal.noSeeds")}
+                title={t("downloadModal.noSeeds")}
               />
             )}
           </div>

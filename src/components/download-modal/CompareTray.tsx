@@ -41,6 +41,9 @@ export function CompareTray({
           </span>
         ))}
       </div>
+      {matches.length === 1 && (
+        <span className="dl-compare-tray-hint">{t("downloadModal.compareTrayHint")}</span>
+      )}
       <div className="dl-compare-tray-actions">
         <button type="button" className="dl-compare-clear-btn" onClick={onClear} title={t("common.clear")}>
           {t("common.clear")}

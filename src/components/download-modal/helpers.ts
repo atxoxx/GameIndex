@@ -825,9 +825,17 @@ export function filterMatches(
 
   if (platformFilter && platformFilter !== "all") {
     list = list.filter((m) => {
-      const cat = platformCategoryOf(m);
-      if (platformFilter === "pc") return cat !== "console";
-      return cat !== "pc";
+      switch (platformFilter) {
+        case "pc":
+          // Preserved exactly: hybrid-category rows pass both "pc" and
+          // "console" (platformCategoryOf yields "hybrid", which is
+          // neither "console" nor "pc").
+          return platformCategoryOf(m) !== "console";
+        case "console":
+          return platformCategoryOf(m) !== "pc";
+        default:
+          return (m.platform ?? "").toLowerCase() === platformFilter.toLowerCase();
+      }
     });
   }
 

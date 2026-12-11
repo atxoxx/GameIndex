@@ -14,6 +14,7 @@ export type EntryFlagTone =
   | "plain"
   | "update"
   | "done"
+  | "warning"
   | "cache-cached"
   | "cache-uncached"
   | "cache-checking";

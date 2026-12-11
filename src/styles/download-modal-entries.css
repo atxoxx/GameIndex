@@ -682,3 +682,20 @@
     display: none;
   }
 }
+
+/* ── Low-seed warning flag + single-pin compare hint ────────────────────── */
+
+/* EntryFlag tone "warning" (cast in ResultRow until EntryBadges' union
+   gains it) generates dl-flag--warning; render it amber, like the other
+   warning-toned facts in this file. */
+.dl-result-card.dlm-entry .dl-flag--warning {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+}
+
+.dl-compare-tray-hint {
+  flex-shrink: 0;
+  font-size: var(--dlm-font-micro, var(--text-2xs));
+  color: var(--dlm-ink-3, var(--color-text-muted));
+  white-space: nowrap;
+}

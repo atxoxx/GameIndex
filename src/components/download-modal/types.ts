@@ -30,8 +30,9 @@ export type SortKey =
 /** Debrid cache availability filter for the results list. */
 export type CacheFilter = "all" | "cached";
 
-/** Broad platform class filter for the results list. */
-export type PlatformFilter = "all" | "pc" | "console";
+/** Platform filter for the results list: "all" | "pc" | "console", or a
+ *  real platform value (e.g. "PS2") — hence the widened string alias. */
+export type PlatformFilter = string;
 
 /** Download method filter for the results list. */
 export type DownloadTypeFilter = "all" | "torrent" | "magnet" | "direct";
