@@ -3,7 +3,7 @@
 // Selection lives in the page (the inspector is a sibling column), so this
 // component only reports which ROM the user pointed at.
 
-import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -108,6 +108,39 @@ function EmulatorRomBrowserBase({
   const [selectedDupIds, setSelectedDupIds] = useState<Set<string>>(new Set());
   const [confirmBulkLaunch, setConfirmBulkLaunch] = useState(false);
   const [bulkLaunching, setBulkLaunching] = useState(false);
+
+  // This browser stays mounted across emulator switches, so state tied to
+  // the previous system's ROMs must not carry over: checkbox selection is
+  // pruned to ids that exist in the current list (also drops ids deleted or
+  // renamed under us, which would otherwise inflate the bulk bar and make
+  // bulk delete act on another system's ROMs), and per-system filters /
+  // duplicate results / pending bulk confirms are reset.
+  const emulatorIdRef = useRef(emulator.id);
+  useLayoutEffect(() => {
+    if (emulatorIdRef.current !== emulator.id) {
+      emulatorIdRef.current = emulator.id;
+      setRegion("");
+      setLanguage("");
+      setDuplicates(null);
+      setSelectedDupIds(new Set());
+      setConfirmBulkDelete(false);
+      setConfirmBulkLaunch(false);
+      setBulkLaunching(false);
+    }
+    setSelectedGameIds((prev) => {
+      if (prev.size === 0) return prev;
+      const ids = new Set(games.map((g) => g.id));
+      let stale = false;
+      for (const id of prev) {
+        if (!ids.has(id)) {
+          stale = true;
+          break;
+        }
+      }
+      return stale ? new Set([...prev].filter((id) => ids.has(id))) : prev;
+    });
+  }, [emulator.id, games]);
+
   const moreRef = useRef<HTMLButtonElement | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -140,7 +173,10 @@ function EmulatorRomBrowserBase({
     () => new Map(games.map((game, index) => [game.id, index])),
     [games]
   );
-  const viewResetKey = `${deferredSearch}:${favoritesOnly}:${region}:${language}:${sortKey}:${sortDir}:${groupMode}`;
+  // Include the system: the virtual lists stay mounted across emulator
+  // switches, and without this their scroll window (and row measurements)
+  // would carry over to a completely different ROM list.
+  const viewResetKey = `${emulator.id}:${deferredSearch}:${favoritesOnly}:${region}:${language}:${sortKey}:${sortDir}:${groupMode}`;
 
   const grouped = useMemo(
     () => (groupDiscs ? groupMultiDiscRoms(filtered) : null),
@@ -174,13 +210,20 @@ function EmulatorRomBrowserBase({
     });
   }, []);
 
+  // Only the table header wires this up, and the table lists `filtered`
+  // (every disc), not the grid's grouped representatives in `displayGames`.
+  // Selecting from `displayGames` would leave discs unselectable from the
+  // header and its checked/indeterminate state permanently wrong; testing
+  // by set size would also misfire when hidden selections pad the count.
   const toggleSelectAll = useCallback(() => {
-    if (selectedGameIds.size === displayGames.length && displayGames.length > 0) {
+    const allSelected =
+      filtered.length > 0 && filtered.every((g) => selectedGameIds.has(g.id));
+    if (allSelected) {
       setSelectedGameIds(new Set());
     } else {
-      setSelectedGameIds(new Set(displayGames.map((g) => g.id)));
+      setSelectedGameIds(new Set(filtered.map((g) => g.id)));
     }
-  }, [selectedGameIds, displayGames]);
+  }, [selectedGameIds, filtered]);
 
   const toggleSelectDup = useCallback((id: string) => {
     setSelectedDupIds((prev) => {
@@ -201,13 +244,18 @@ function EmulatorRomBrowserBase({
   }, [selectedGames, onOpenLocation]);
 
   const findDuplicates = useCallback(async () => {
+    const emuId = emulator.id;
     setFindingDups(true);
     try {
       const groups = await invoke<DuplicateGroup[]>("find_duplicate_roms", {
-        emulatorId: emulator.id,
+        emulatorId: emuId,
       });
-      setDuplicates(groups);
-      setSelectedDupIds(new Set());
+      // The user may have switched systems while this ran; groups fetched
+      // for the previous system must not open under the new one.
+      if (emulatorIdRef.current === emuId) {
+        setDuplicates(groups);
+        setSelectedDupIds(new Set());
+      }
     } catch (err) {
       showToast(String(err), "error");
     } finally {

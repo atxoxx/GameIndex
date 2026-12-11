@@ -40,6 +40,9 @@ function EmulatorFirmwareTabBase({
   const [result, setResult] = useState<BiosCheckResult | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // biosFolder/platform are deps (not read in the body) so saving an edit
+  // to the same-id emulator re-runs the check instead of leaving the
+  // pre-edit verdict on screen until the manual refresh is pressed.
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -52,7 +55,7 @@ function EmulatorFirmwareTabBase({
     } finally {
       setLoading(false);
     }
-  }, [emulator.id, showToast]);
+  }, [emulator.id, emulator.biosFolder, emulator.platform, showToast]);
 
   useEffect(() => {
     setResult(null);
@@ -72,6 +75,19 @@ function EmulatorFirmwareTabBase({
 
   const handleCheck = useCallback((emu: Emulator) => onCheckBios(emu), [onCheckBios]);
   const handleFix = useCallback((emu: Emulator) => onEditEmulator(emu), [onEditEmulator]);
+
+  // The board only refetches on mount, so remount it when the emulator
+  // set (or a BIOS-relevant field) changes — otherwise rows for added or
+  // deleted systems linger and edited folders keep their old verdict.
+  // Keying on field values (not object identity) avoids a refetch when
+  // the page merely reloads the same list on window focus.
+  const boardKey = useMemo(
+    () =>
+      emulators
+        .map((e) => `${e.id}\u0000${e.name}\u0000${e.platform}\u0000${e.biosFolder ?? ""}`)
+        .join("\u0000"),
+    [emulators]
+  );
 
   return (
     <div className="emu-wb-tab-body emu-wb-firmware">
@@ -188,6 +204,7 @@ function EmulatorFirmwareTabBase({
 
       <Panel tone="plain">
         <EmulatorBiosBoard
+          key={boardKey}
           emulators={emulators}
           onCheck={handleCheck}
           onFix={handleFix}

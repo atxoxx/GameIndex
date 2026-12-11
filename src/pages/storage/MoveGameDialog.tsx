@@ -8,7 +8,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { formatSize, gameDisplayName, type Game } from "../../types/game";
 import { Button } from "../../components/ui";
-import { createCommitCoalescer } from "../../utils/coalesce";
+import { createCommitCoalescer, type CommitCoalescer } from "../../utils/coalesce";
 import { relocateExe, gameTotalBytes } from "./utils";
 import type { DriveUsage } from "./useDriveUsage";
 
@@ -42,6 +42,7 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
   const [done, setDone] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
   const unlistenRef = useRef<UnlistenFn | null>(null);
+  const commitProgressRef = useRef<CommitCoalescer<MoveProgressPayload> | null>(null);
 
   const totalRequiredBytes = useMemo(
     () => games.reduce((sum, g) => sum + gameTotalBytes(g), 0),
@@ -60,6 +61,7 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
       },
       { deferWhileHidden: true },
     );
+    commitProgressRef.current = commitProgress;
     listen<MoveProgressPayload>("game-move-progress", (e) => {
       if (cancelled) return;
       commitProgress.push(e.payload);
@@ -70,6 +72,7 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
     return () => {
       cancelled = true;
       commitProgress.cancel();
+      commitProgressRef.current = null;
       unlistenRef.current?.();
     };
   }, []);
@@ -99,9 +102,17 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
     setRunning(true);
     setErrors([]);
     const failed: string[] = [];
+    // Local counter for the completion toasts: the `done` state variable is
+    // the render-time snapshot from when `run` was created and never advances
+    // inside this loop.
+    let movedCount = 0;
 
     for (let i = 0; i < games.length; i++) {
       const g = games[i];
+      // Apply any trailing progress from the previous game before resetting,
+      // so a frame-buffered payload cannot land after the reset and repaint
+      // the previous game's totals under this game's header.
+      commitProgressRef.current?.flush();
       setCurrent(i);
       setCopied(0);
       setTotal(0);
@@ -118,6 +129,7 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
         );
         const newExe = relocateExe(g.path, fromRoot, result.toPath);
         onMoved(g, result.toPath, newExe);
+        movedCount += 1;
         setDone((d) => d + 1);
       } catch (err) {
         const msg = typeof err === "string" ? err : String(err);
@@ -130,14 +142,14 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
     setPhase("idle");
     if (failed.length === 0) {
       showToast(
-        t("storageMove.movedTo", { count: done, plural: done === 1 ? "" : "s", dest: destDir }),
+        t("storageMove.movedTo", { count: movedCount, plural: movedCount === 1 ? "" : "s", dest: destDir }),
         "success"
       );
       onClose();
     } else {
       setErrors(failed);
       showToast(
-        t("storageMove.movedPartial", { done, total: games.length, failed: failed.length }),
+        t("storageMove.movedPartial", { done: movedCount, total: games.length, failed: failed.length }),
         "error"
       );
     }

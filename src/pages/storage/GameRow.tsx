@@ -28,6 +28,7 @@ import {
   type TableColumn,
 } from "./utils";
 import { useStorageMenuItems } from "./storageMenu";
+import { useMountVersion } from "./mounts";
 
 export interface GameRowMenuState {
   game: Game;
@@ -91,6 +92,10 @@ function GameRowBase({
   const { showToast } = useToast();
   const { t, language } = useLanguage();
   const { unit } = useSizeUnit();
+  // The drive cell reads the module-level mount cache via `driveOf`. Subscribe
+  // so resolved mounts re-render the row even though its props are unchanged
+  // (the memo below would otherwise keep the heuristic label forever).
+  useMountVersion();
   const [detecting, setDetecting] = useState(false);
 
   const { displayUrl, handleError } = useGameCardArt({ game, isListOrSmall: true });

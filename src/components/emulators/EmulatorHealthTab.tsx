@@ -234,6 +234,31 @@ function EmulatorHealthTabBase({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Findings snapshot the emulator configs at scan time. When a config is
+  // edited (or a system added/deleted) while this tab is open, rescan so
+  // e.g. a "missing BIOS" finding cleared in the editor does not linger.
+  // Keyed on field values, so a focus reload of identical data is a no-op.
+  const emulatorSig = useMemo(
+    () =>
+      emulators
+        .map(
+          (e) =>
+            `${e.id}\u0000${e.name}\u0000${e.platform}\u0000${e.executablePath}\u0000${e.romFolder}\u0000${e.biosFolder ?? ""}`,
+        )
+        .join("\u0000"),
+    [emulators],
+  );
+  const emulatorSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (emulatorSigRef.current === null) {
+      emulatorSigRef.current = emulatorSig;
+      return;
+    }
+    if (emulatorSigRef.current === emulatorSig) return;
+    emulatorSigRef.current = emulatorSig;
+    void scan(deep);
+  }, [emulatorSig, scan, deep]);
+
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;

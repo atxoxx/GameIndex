@@ -218,8 +218,12 @@ export default function EmulatorsPage() {
   }, [emulatorId, localSelectedId, selectedOverride, emulators, emulatorById]);
 
   // Keep the local selection in sync with deep links and back/forward.
+  // The inspected ROM belongs to the previous system, so drop it too —
+  // the rail's click handler already clears it, this covers URL-driven
+  // switches (otherwise the old selection resurrects on the way back).
   useEffect(() => {
     if (emulatorId) setLocalSelectedId(emulatorId);
+    setSelectedRomId(null);
   }, [emulatorId]);
 
   // BIOS status is rechecked whenever the selected system changes (rail
