@@ -373,7 +373,8 @@
   padding: 0 var(--space-md);
   flex-shrink: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  /* Same corner as the hero launch button it mirrors. */
+  border-radius: var(--radius-md);
   background: var(--color-accent);
   color: var(--color-accent-contrast, #fff);
   font-size: var(--text-sm);
@@ -514,7 +515,7 @@
   padding: 0 var(--space-md);
   flex-shrink: 0;
   border: 1px solid var(--color-accent);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);
   font-size: var(--text-sm);

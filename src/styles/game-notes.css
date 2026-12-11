@@ -799,6 +799,21 @@ h6.note-markdown__heading {
   border-radius: var(--radius-2xl);
 }
 
+/* The editor pane got missed by the workspace pass: it still wore the
+   old boxed card (surface fill, hairline border, `xl` radius) next to
+   the undelimited sidebar. Same panel language as its twin, with the
+   toolbar/footer bands stepping up inside it. */
+.note-editor {
+  background: var(--panel-tint);
+  border: 0;
+  border-radius: var(--radius-2xl);
+}
+
+.note-editor__toolbar,
+.note-editor__footer {
+  background: var(--panel-tint-raised);
+}
+
 .notes-sidebar__count {
   padding: var(--space-2xs) var(--space-md) 0;
   background: transparent;
@@ -819,13 +834,16 @@ h6.note-markdown__heading {
   background: var(--panel-tint-raised);
 }
 
+/* Rows sit quiet on the sidebar tint and step up on hover, like the
+   News brief rows — the raised-at-rest / tint-on-hover pairing read
+   backwards (hovering dissolved the row into the sidebar). */
 .note-list-item {
   border-color: transparent;
-  background: var(--panel-tint-raised);
+  background: transparent;
 }
 
 .note-list-item:hover {
-  background: var(--panel-tint);
+  background: var(--panel-tint-raised);
 }
 
 .note-list-item.is-active {
@@ -910,6 +928,24 @@ h6.note-markdown__heading {
   padding: var(--space-sm) var(--space-md);
   font-size: var(--text-xs);
   color: var(--color-danger);
+}
+
+/* Retry affordance in the load/search error block — a quiet pill
+   like the tag filters above it, instead of a bare default button. */
+.notes-sidebar__retry {
+  margin-top: var(--space-xs);
+  padding: var(--space-3xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--panel-tint-raised);
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.notes-sidebar__retry:hover {
+  background: var(--panel-tint-sunken);
 }
 
 .notes-drawer__meta {

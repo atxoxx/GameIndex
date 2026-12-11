@@ -161,7 +161,7 @@
   flex-direction: column;
   gap: var(--space-sm);
   padding: var(--space-md);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
   background: var(--panel-tint);
 }
 
@@ -411,6 +411,10 @@
   width: 100%;
   height: clamp(560px, 76vh, 1040px);
   min-height: 420px;
+  /* The opened-map view renders outside `.game-tab` (no shell header
+     above it), so it carries the shell's own top/bottom padding —
+     otherwise opening a map dropped the tab's breathing room. */
+  padding: clamp(var(--space-lg), 2.2vw, var(--space-2xl)) 0 var(--space-3xl);
 }
 
 .map-browser__bar {
@@ -517,7 +521,7 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
   overflow: hidden;
   background: var(--color-bg-primary);
 }

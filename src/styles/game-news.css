@@ -1125,6 +1125,17 @@
   pointer-events: none;
 }
 
+/* Skeleton line hierarchy for the timeline/list placeholders — the
+   `title`/`subtitle` size classes had no rules (only the base
+   `.skeleton-line` height applied, flattening every line). */
+.skeleton-title {
+  height: 18px;
+}
+
+.skeleton-subtitle {
+  height: 12px;
+}
+
 .skeleton-pulse {
   background: color-mix(in srgb, var(--color-text-primary) 8%, var(--color-bg-secondary)) !important;
   position: relative;
@@ -2004,14 +2015,16 @@
   border-color: transparent;
 }
 
-/* Grid article cards (NewsArticleCard) and list rows. */
-.game-page--immersive .news-article-card {
-  background: var(--panel-tint-raised);
-  border-color: transparent;
+/* Grid article cards and list rows. (The grid card's class is
+   `.game-news-grid-card` — an earlier `.news-article-card` selector
+   here matched nothing, so grid cards kept their own wash while the
+   list/timeline densities used the panel tints.) */
+.game-page--immersive .game-news-grid-card {
+  background: var(--panel-tint);
 }
 
-.game-page--immersive .news-article-card:hover {
-  border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+.game-page--immersive .game-news-grid-card:hover {
+  background: var(--panel-tint-raised);
 }
 
 .game-page--immersive .game-news-list-row {

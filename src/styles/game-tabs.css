@@ -401,6 +401,22 @@
   gap: var(--space-md);
 }
 
+/* Placeholder cards resolve into detail panels, so they take the
+   panel radius (not the text-skeleton `xs`) and no stray bottom
+   margin from the `.ui-skeleton--text` shape. */
+.game-tab-skeleton .ui-skeleton {
+  border-radius: var(--radius-2xl);
+  margin-bottom: 0;
+}
+
+/* Page-level lazy fallbacks render straight into the tab panel with
+   no `.game-tab` shell around them; give them the shell's own top
+   padding so content does not jump up when the tab chunk lands. */
+.game-tab-panel > .game-tab-skeleton {
+  padding-top: clamp(var(--space-lg), 2.2vw, var(--space-2xl));
+  padding-bottom: var(--space-3xl);
+}
+
 @media (max-width: 900px) {
   .game-tab__head {
     align-items: flex-start;
@@ -478,6 +494,19 @@
 
 .game-page--immersive .ui-subtabs--sticky.is-stuck .ui-subtabs__count {
   color: var(--color-text-secondary);
+}
+
+/* The capsule now carries the surface, so the per-tab artwork pills
+   (needed at rest, over the hero) would read as discs inside a disc.
+   Inactive tabs go transparent here; the active tab keeps its accent
+   pill, and hover gets the same quiet tint as `.game-tab-views`. */
+.game-page--immersive .ui-subtabs--sticky.is-stuck .ui-subtabs__tab:not(.is-active) {
+  background: transparent;
+}
+
+.game-page--immersive .ui-subtabs--sticky.is-stuck .ui-subtabs__tab:not(.is-active):hover {
+  background: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
+  box-shadow: none;
 }
 
 

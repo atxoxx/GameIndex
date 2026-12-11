@@ -2,9 +2,9 @@
 .game-page {
   width: 100%;
   padding: var(--page-padding, var(--space-2xl));
-  /* Clearance for the fixed docked bars (library .game-docked-bar flush at
-   * the bottom; store .store-action-bar floating above it, portaled out of
-   * this subtree so :has() cannot target it). Reserved unconditionally so
+  /* Clearance for the fixed docked bars (library .game-docked-bar and
+   * store .store-action-bar both float above the bottom edge, the store
+   * one portaled out of this subtree so :has() cannot target it). Reserved unconditionally so
    * the last cards can always scroll clear of the bars. NOTE: --page-padding
    * is a 3-value shorthand, so it cannot be used inside calc() — use the
    * bottom spacing token (+88px clearance) directly. */
@@ -370,7 +370,11 @@
    Overview tab when the user has disabled one or more sections. */
 .detail-sections-note {
   /* Real border (the base `.game-section` has none, so border-color alone
-     was dead). Mirrors `.game-section--notice` usage on deep-link notices. */
+     was dead). Mirrors `.game-section--notice` usage on deep-link notices.
+     The bottom margin is the separation from whatever follows (quick
+     stats or the content grid) — without it the note sat flush against
+     the next block. */
+  margin-bottom: var(--space-xl);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border-light));
   background: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface));
 }
@@ -1528,6 +1532,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+  /* Same floor as `.quick-stat-card` so the reception tile matches its
+     row-mates when the row wraps it onto a line of its own. */
+  min-height: 6rem;
   padding: var(--space-md);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--quick-card-tone) 14%, var(--color-border));
@@ -1664,6 +1671,9 @@
   display: flex;
   width: 100%;
   height: var(--space-2xs);
+  /* Pin the bar (and the meta line under it) to the card's bottom edge,
+     level with the quick-stat cards' bars in the same row. */
+  margin-top: auto;
   overflow: hidden;
   border-radius: var(--radius-full);
   background: var(--color-bg-hover);
@@ -2419,8 +2429,10 @@
    Restored after the quick-stats cleanup removed them by accident.
    ============================================================================ */
 .game-media-spotlight {
-  padding: var(--space-lg);
-  margin-bottom: var(--space-xl);
+  /* Same padding as every other `.game-section`; the main column's flex
+     gap owns the spacing after it, so no bottom margin on top. */
+  padding: var(--space-xl);
+  margin-bottom: 0;
   outline: none;
 }
 
@@ -2441,11 +2453,15 @@
 }
 
 .media-spotlight__title {
+  /* Match `.game-section-title` so the media panel heads like every
+     other section on the page. */
   margin: 0;
+  font-family: var(--font-display);
   font-size: var(--text-lg);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
   color: var(--color-text-primary);
-  letter-spacing: -0.2px;
+  letter-spacing: -0.01em;
 }
 
 .media-spotlight__counter {
@@ -2570,6 +2586,45 @@
 
 .media-spotlight__image-container:hover .media-spotlight__image {
   transform: scale(1.02);
+}
+
+/* Broken-screenshot placeholder: a centred icon + caption in the
+   theater's place (the span carries `.media-spotlight__image` too,
+   which only sizes <img> boxes). */
+.media-spotlight__broken {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  width: 100%;
+  height: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Slim alert/fetch affordance under the theater (trailer fetch failed,
+   or one media type missing). */
+.media-spotlight__fetch-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+/* Empty-state copy and buttons sit directly under the header; space
+   them like the header's own bottom margin does elsewhere. */
+.game-media-spotlight > p {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.game-media-spotlight > .media-spotlight__action-btn + .media-spotlight__action-btn {
+  margin-left: var(--space-sm);
 }
 
 .media-spotlight__image-overlay {
@@ -2767,37 +2822,84 @@
   max-width: 22rem;
 }
 
-/* ── Docked Play bar (Library page, mirrors the store docked bar) ───── */
+/* ── Docked Play bar (Library page, mirrors the store docked bar) ─────
+   Same floating capsule as `.store-action-bar`: lifted off the bottom
+   edge, capped width, full border, 36px action buttons — so the two
+   detail pages dock their primary action the same way. */
 .game-docked-bar {
   position: fixed;
-  inset-inline: 0;
-  bottom: 0;
+  inset-inline: var(--space-lg);
+  bottom: var(--space-lg);
+  margin-inline: auto;
+  max-width: 780px;
   z-index: calc(var(--z-sticky, 100) + 2);
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-sm) var(--space-lg);
-  background: color-mix(in srgb, var(--color-surface-raised) 88%, transparent);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border-top: 1px solid var(--color-border-light);
-  box-shadow: var(--elevation-3, 0 -8px 32px rgba(0, 0, 0, 0.35));
+  gap: var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
+  background: color-mix(in srgb, var(--color-bg-secondary) 92%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-4, 0 -8px 32px rgba(0, 0, 0, 0.35));
   animation: cardFadeIn 220ms var(--ease-standard) both;
 }
 
 .game-docked-bar__poster {
   width: 34px;
-  aspect-ratio: 2 / 3;
+  height: 46px;
   object-fit: cover;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 
 .game-docked-bar__text {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3xs);
   min-width: 0;
   flex: 1;
+}
+
+/* The cluster stays on one line (the title truncates instead), at the
+   store bar's 36px button size rather than the hero's 42px. */
+.game-docked-bar .game-launch-actions {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.game-docked-bar .game-launch-btn {
+  min-height: 36px;
+  padding: 0 var(--space-lg);
+  font-size: var(--text-sm);
+}
+
+.game-docked-bar .game-launch-btn--chevron {
+  padding-inline: var(--space-sm);
+}
+
+.game-docked-bar .game-download-btn {
+  height: 36px;
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 640px) {
+  .game-docked-bar__status {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .game-docked-bar {
+    gap: var(--space-md);
+  }
+
+  .game-docked-bar__poster {
+    display: none;
+  }
 }
 
 .game-docked-bar__title {
@@ -2951,6 +3053,11 @@
   justify-content: center;
   width: 22px;
   height: 22px;
+  /* Tuck into the achievements stat's trailing padding so it reads as
+     part of that stat — otherwise it sat stranded between the stat and
+     the next stat's divider. */
+  margin-inline-start: calc(var(--space-2xs) - var(--space-md));
+  margin-inline-end: var(--space-2xs);
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
