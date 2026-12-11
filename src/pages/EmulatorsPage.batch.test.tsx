@@ -101,6 +101,7 @@ vi.mock("../components/ui", () => ({
   ),
   StatBand: () => null,
   SubTabs: () => null,
+  Skeleton: () => null,
 }));
 vi.mock("../components/emulators/EmulatorSystemsRail", () => ({ default: () => null }));
 vi.mock("../components/emulators/EmulatorSystemHeader", () => ({ default: () => null }));

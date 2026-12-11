@@ -7,6 +7,9 @@ import type { Game } from "../../../types/game";
 vi.mock("../../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),
 }));
+vi.mock("../../../context/ToastContext", () => ({
+  useToast: () => ({ showToast: vi.fn() }),
+}));
 vi.mock("../../ui", () => ({
   Button: ({ children }: { children?: React.ReactNode }) => <button>{children}</button>,
   ConfirmModal: () => null,

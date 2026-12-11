@@ -82,7 +82,6 @@ describe("settings catalog", () => {
     ]);
     expect(advanced).toEqual([
       "overlay-behavior",
-      "overlay-accessibility",
       "overlay-capture-advanced",
     ]);
   });

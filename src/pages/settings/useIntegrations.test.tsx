@@ -63,7 +63,7 @@ describe("useIntegrations library snapshot", () => {
   });
 
   it("counts the latest snapshot without a wide useGames subscription", () => {
-    const games = [game("one", "Steam")];
+    let games = [game("one", "Steam")];
     h.getGames.mockImplementation(() => games);
     h.useGames.mockImplementation(() => {
       throw new Error("wide subscription is not needed for integration counts");
@@ -73,7 +73,10 @@ describe("useIntegrations library snapshot", () => {
     expect(h.useGames).not.toHaveBeenCalled();
     expect(result.current.platformGameCount("Steam")).toBe(1);
 
-    games.push(game("two", "Steam"), game("three", "GOG"));
+    // GameContext replaces the games array immutably on change, and
+    // platformGameCount caches against that array identity — so a new
+    // snapshot arrives as a new array, not an in-place push on the old one.
+    games = [...games, game("two", "Steam"), game("three", "GOG")];
     expect(result.current.platformGameCount("Steam")).toBe(2);
     expect(result.current.platformGameCount("GOG")).toBe(1);
   });

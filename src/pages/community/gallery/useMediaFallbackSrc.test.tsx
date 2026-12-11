@@ -111,7 +111,7 @@ describe("useMediaFallbackSrc thumbnail option", () => {
     expect(mocks.invoke).toHaveBeenCalledWith("read_media_file", { filePath: capture });
   });
 
-  it("shows a placeholder for videos without a poster derivative", async () => {
+  it("streams the original for videos without a poster derivative", async () => {
     const clip = "C:/captures/clip-a.mp4";
     mockBatch({});
 
@@ -119,8 +119,12 @@ describe("useMediaFallbackSrc thumbnail option", () => {
       useMediaFallbackSrc(clip, { thumbnail: true }),
     );
 
-    await waitFor(() => expect(result.current.failed).toBe(true));
-    expect(result.current.src).toBeNull();
+    // No placeholder/failed state: the tile streams the original clip with
+    // range requests + preload="metadata" so its first frame acts as the
+    // poster. `failed` only lands if that original then errors (covered by
+    // "never blob-falls-back for video" below).
+    await waitFor(() => expect(result.current.src).toBe(`giasset://local/${clip}`));
+    expect(result.current.failed).toBe(false);
   });
 
   it("never blob-falls-back for video", async () => {

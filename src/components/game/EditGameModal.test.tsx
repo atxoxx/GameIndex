@@ -154,7 +154,8 @@ describe("editor shell", () => {
       />,
     );
 
-    expect(await screen.findByText("Failed to load game details.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load game details")).toBeTruthy();
+    expect(screen.getByText(/Couldn't load the full game record/)).toBeTruthy();
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save Changes" })).toBeNull();
     expect(loadGameDetailMock).toHaveBeenCalledWith("game-1");

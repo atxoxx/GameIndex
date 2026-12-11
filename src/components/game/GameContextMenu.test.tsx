@@ -36,6 +36,13 @@ vi.mock("../../context/ToastContext", () => ({
 vi.mock("../../context/SettingsContext", () => ({
   useSettings: () => ({ isWindowsHost: false }),
 }));
+// ConfirmModal (and the context menu shell) register focusables via
+// useFocusable, which reads useGamepadActions — stub the provider surface
+// the same way ConfirmModal.test.tsx does.
+vi.mock("../../hooks/GamepadProvider", () => ({
+  useGamepad: () => ({ registerAction: () => () => {} }),
+  useGamepadActions: () => ({ registerAction: () => () => {} }),
+}));
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigateMock,
 }));

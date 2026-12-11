@@ -91,12 +91,17 @@ describe("DocsPage", () => {
   });
 
   it("honours an &h= heading deep link without crashing", () => {
-    renderDocsPage("/docs?article=welcome&h=why-gameindex");
+    // The welcome article's first heading is now "What you can do"
+    // (slug what-you-can-do); there is no "Why GameIndex" heading any more.
+    // Query by heading role: the TOC chips repeat the same text as buttons.
+    renderDocsPage("/docs?article=welcome&h=what-you-can-do");
     expect(
       screen.getByRole("heading", { level: 1, name: "Documentation" })
     ).toBeInTheDocument();
     // The heading itself renders (scroll attempt is best-effort in jsdom).
-    expect(screen.getByText(/Why GameIndex/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /What you can do/ })
+    ).toBeInTheDocument();
   });
 
   it("renders recents and a working bookmark toggle", () => {

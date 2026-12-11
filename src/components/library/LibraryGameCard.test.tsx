@@ -77,6 +77,11 @@ vi.mock("../../utils/soundEffects", () => ({
   playLaunchSound: vi.fn(),
 }));
 
+// The card root is an <article>; its stretched-link button carries a
+// composite accessible name (title, platform, status, playtime) — see
+// `accessibleName` in LibraryGameCard.
+const CARD_ACCESSIBLE_NAME = "Hades II, Steam, Playing, 42h";
+
 const game: Game = {
   id: "game-1",
   name: "Hades II",
@@ -132,7 +137,9 @@ describe("LibraryGameCard", () => {
     };
     renderCard();
 
-    const card = screen.getByRole("button", { name: "Hades II" });
+    const card = screen
+      .getByRole("button", { name: CARD_ACCESSIBLE_NAME })
+      .closest("article") as HTMLElement;
     const animated = () => card.querySelector("img.lib-card-cover-animated");
     expect(animated()).toBeNull();
 
@@ -168,7 +175,7 @@ describe("LibraryGameCard", () => {
   it("opens the details view when the card itself is clicked", () => {
     const { onClick } = renderCard();
 
-    fireEvent.click(screen.getByRole("button", { name: "Hades II" }));
+    fireEvent.click(screen.getByRole("button", { name: CARD_ACCESSIBLE_NAME }));
 
     expect(onClick).toHaveBeenCalled();
   });
@@ -184,7 +191,7 @@ describe("LibraryGameCard", () => {
   it("toggles selection instead of navigating in bulk mode", () => {
     const { onClick, onToggleSelect } = renderCard({ selectable: true });
 
-    fireEvent.click(screen.getByRole("button", { name: "Hades II" }));
+    fireEvent.click(screen.getByRole("button", { name: CARD_ACCESSIBLE_NAME }));
 
     expect(onToggleSelect).toHaveBeenCalledWith(game);
     expect(onClick).not.toHaveBeenCalled();

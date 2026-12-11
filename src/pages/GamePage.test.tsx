@@ -49,6 +49,8 @@ vi.mock("../context/GameContext", async () => {
   };
   return {
     NO_IGDB_MATCH_SOURCE: "Steam (no IGDB match)",
+    useGamesHydrated: () => true,
+    useRunningIds: () => [],
     useGames: () => ({ loadGameDetail: loadGameDetailMock }),
     useGameById: (id: string) =>
       useSyncExternalStore(subscribe, () => gameStore.games.find((game) => game.id === id)),
@@ -205,7 +207,10 @@ vi.mock("../components/game/GameQuickStatsBar", () => ({ default: () => null }))
 vi.mock("../components/game/GameActivityPulseCard", () => ({ default: () => null }));
 vi.mock("../components/game/GameValueCard", () => ({ default: () => null }));
 vi.mock("../components/game/ImageLightbox", () => ({ default: () => null }));
-vi.mock("../components/game/InfoKpiCard", () => ({ default: () => null }));
+vi.mock("../components/game/InfoKpiCard", () => ({
+  default: () => null,
+  GameInfoEssentialsStrip: () => null,
+}));
 vi.mock("../components/game/SpecsCard", () => ({ default: () => null }));
 vi.mock("../components/game/TimeToBeatCard", () => ({ default: () => null }));
 vi.mock("../components/game/ReleasesCard", () => ({ default: () => null }));
@@ -379,20 +384,36 @@ describe("GamePage narrow subscriptions and deferred rail", () => {
     expect(screen.getByText("about")).toBeInTheDocument();
     expect(loadGameDetailMock).toHaveBeenCalledWith("game-1");
     expect(setSelectedGameIdMock).toHaveBeenCalledWith("game-1");
-    expect(invokeMock).not.toHaveBeenCalled();
+    // The glance-zone summaries (compat tier/features for the collapsed rail
+    // header, DLC counts for the tab badge) are above-the-fold fetches now;
+    // the rail cards' own requests are still deferred behind the viewport.
+    expect(invokeMock).toHaveBeenCalledWith("fetch_protondb_status", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("get_recommended_config", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("ratings_request", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("saves_list_backups", expect.anything());
 
     fireEvent.click(screen.getByRole("button", { name: "game.rail.game" }));
-    expect(screen.queryByText("dlc card")).not.toBeInTheDocument();
-    expect(invokeMock).not.toHaveBeenCalled();
+    // Opening the rail group alone does not mount its deferred cards.
+    expect(screen.queryByText("steam features")).not.toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("get_recommended_config", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("ratings_request", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("saves_list_backups", expect.anything());
 
     act(() => FakeIntersectionObserver.instances[0].intersectAll());
 
-    await waitFor(() => expect(screen.getByText("dlc card")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("steam features")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("system requirements")).toBeInTheDocument());
-    expect(invokeMock).toHaveBeenCalledWith("steam_get_game_dlcs");
+    // DeferredMount drains its queue one card per animation frame, so the
+    // last rail cards land a few frames after the first ones.
+    await waitFor(() => expect(screen.getByText("crackwatch")).toBeInTheDocument());
     expect(invokeMock).toHaveBeenCalledWith("get_steam_page_features");
     expect(invokeMock).toHaveBeenCalledWith("get_recommended_config");
+    expect(invokeMock).toHaveBeenCalledWith("ratings_request");
+    // CrackWatch mounts last in the deferred queue (one card per frame), so
+    // its request lands after the cards asserted above.
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("fetch_crackwatch_status"),
+    );
   });
 
   it("shows the Gallery tab when the game has captures", async () => {
@@ -413,11 +434,13 @@ describe("GamePage narrow subscriptions and deferred rail", () => {
     );
   });
 
-  it("hides Gallery when nothing was detected or seen", async () => {
+  it("shows Gallery even when nothing was detected or seen", async () => {
+    // Gallery is always rendered (subject to the settings gate) so its
+    // empty state can carry the capture CTA — see isTabVisible in GamePage.
     renderPage();
 
     await waitFor(() => expect(screen.getByText("game hero")).toBeInTheDocument());
-    expect(screen.queryByText("game.tab.gallery")).toBeNull();
+    expect(screen.getByText("game.tab.gallery")).toBeInTheDocument();
   });
 
   it("rerenders for the selected game but not for unrelated library patches", async () => {

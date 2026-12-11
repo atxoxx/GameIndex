@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { DetailPagePreview } from "./DetailPagePreview";
 import { WIDGET_ICON } from "./widgetIcons";
 import { interfacePageDef } from "../../../context/interfaceLayout";
@@ -26,7 +27,10 @@ function pageItems(page: "game" | "storeGame"): OrderListItem[] {
 const noop = () => {};
 
 function renderPreview(page: "game" | "storeGame") {
+  // MemoryRouter: the preview mounts DetailSectionsHiddenNote, which
+  // renders a react-router <Link> (throws without a Router context).
   return render(
+    <MemoryRouter>
     <DetailPagePreview
       scope={page === "game" ? "game" : "store"}
       inspectMode={false}
@@ -42,7 +46,8 @@ function renderPreview(page: "game" | "storeGame") {
       onToggleDetailTab={noop}
       onReorderDetailTopBar={noop}
       onToggleDetailTopBar={noop}
-    />,
+    />
+    </MemoryRouter>,
   );
 }
 

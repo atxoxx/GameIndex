@@ -15,6 +15,22 @@ vi.mock("../../../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
+// In game scope the shared screenshot/custom cache now loads after a
+// deferred idle window (2s + idle) so parsing it never blocks first paint;
+// only the clip registry loads immediately, so without this the scoped
+// merge stalls at the clip alone. Run the deferred load immediately here
+// (same pattern as GamePage.test.tsx) while keeping the other idle
+// helpers real.
+vi.mock("../../../utils/idle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../utils/idle")>();
+  return {
+    ...actual,
+    deferAfterDelayToIdle: (task: () => void) => {
+      task();
+      return () => {};
+    },
+  };
+});
 import { invoke } from "@tauri-apps/api/core";
 
 const mockedInvoke = vi.mocked(invoke);

@@ -13,6 +13,7 @@ vi.mock("./useWebGameCover", () => ({
 }));
 vi.mock("../../utils/webGamePrefs", () => ({
   rememberWebGamePlayed: vi.fn(),
+  hideWebGame: vi.fn(),
   useRecentWebGames: () => [],
   useWebGameFavourite: () => ({ isFavourite: false, toggle: vi.fn() }),
   webGameKey: (source: string, id: string) => `${source}:${id}`,
@@ -67,12 +68,16 @@ describe("WebGameCard", () => {
     expect(screen.queryByText("webgames.adultBadge")).toBeNull();
   });
 
-  it("routes an 18+ card play through the detail modal", () => {
+  it("delegates card play to onPlay, which owns the 18+ gate", () => {
+    // The card no longer gates 18+ itself: it forwards every play to the
+    // parent's onPlay (DealsPage.handlePlayWebGame), which confirms adults
+    // before starting the player. Inspect is only for opening the card.
     const onPlay = vi.fn();
     const onInspect = vi.fn();
+    const item = game({ minAge: 18 });
     render(
       <WebGameCard
-        game={game({ minAge: 18 })}
+        game={item}
         density="cozy"
         index={0}
         onOpenUrl={vi.fn()}
@@ -83,7 +88,8 @@ describe("WebGameCard", () => {
 
     fireEvent.click(screen.getByText("webgames.play"));
 
-    expect(onInspect).toHaveBeenCalledTimes(1);
-    expect(onPlay).not.toHaveBeenCalled();
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(onPlay).toHaveBeenCalledWith(item);
+    expect(onInspect).not.toHaveBeenCalled();
   });
 });

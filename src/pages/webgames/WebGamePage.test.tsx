@@ -56,15 +56,131 @@ vi.mock("../../hooks/useCopyToClipboard", () => ({
   useCopyToClipboard: () => copyMock,
 }));
 
-const prefsMock = vi.hoisted(() => ({
-  rememberWebGamePlayed: vi.fn(),
-  toggle: vi.fn(),
-}));
-vi.mock("../../utils/webGamePrefs", () => ({
-  rememberWebGamePlayed: prefsMock.rememberWebGamePlayed,
-  useRecentWebGames: () => [],
-  useWebGameFavourite: () => ({ isFavourite: false, toggle: prefsMock.toggle }),
-}));
+// Stateful stand-in for the real external stores in webGamePrefs: the page
+// reads `useWebGameFavourites().isFavourite/toggle(summary)` and
+// `useWebGameHidden()`, so the mock starts empty and flips on toggle
+// (a static stub would pass the call-count assertion but never flip the
+// favourite button's add/remove label).
+const prefsMock = vi.hoisted(() => {
+  const store = {
+    entries: [] as { key: string; summary: unknown }[],
+    keys: new Set<string>(),
+    hiddenKeys: new Set<string>(),
+    listeners: new Set<() => void>(),
+  };
+  const emit = () => {
+    for (const listener of [...store.listeners]) listener();
+  };
+  const toggle = vi.fn((summary?: unknown) => {
+    const game = summary as { source?: string; id?: string } | undefined;
+    if (!game?.source || !game?.id) return false;
+    const key = `${game.source}:${game.id}`;
+    const isFavourite = !store.keys.has(key);
+    store.keys = new Set(store.keys);
+    if (isFavourite) {
+      store.keys.add(key);
+      store.entries = [{ key, summary }, ...store.entries];
+    } else {
+      store.keys.delete(key);
+      store.entries = store.entries.filter((entry) => entry.key !== key);
+    }
+    emit();
+    return isFavourite;
+  });
+  const hide = vi.fn((key: string) => {
+    if (store.hiddenKeys.has(key)) return;
+    store.hiddenKeys = new Set([...store.hiddenKeys, key]);
+    emit();
+  });
+  const unhide = vi.fn((key: string) => {
+    if (!store.hiddenKeys.has(key)) return;
+    store.hiddenKeys = new Set(
+      [...store.hiddenKeys].filter((hidden) => hidden !== key),
+    );
+    emit();
+  });
+  const clearHidden = vi.fn(() => {
+    if (store.hiddenKeys.size === 0) return;
+    store.hiddenKeys = new Set();
+    emit();
+  });
+  const reset = () => {
+    store.entries = [];
+    store.keys = new Set<string>();
+    store.hiddenKeys = new Set<string>();
+    // mockClear (not mockReset) so toggle keeps its flipping implementation.
+    toggle.mockClear();
+    hide.mockClear();
+    unhide.mockClear();
+    clearHidden.mockClear();
+    emit();
+  };
+  return {
+    rememberWebGamePlayed: vi.fn(),
+    toggle,
+    hide,
+    unhide,
+    clearHidden,
+    store,
+    reset,
+  };
+});
+vi.mock("../../utils/webGamePrefs", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    prefsMock.store.listeners.add(listener);
+    return () => {
+      prefsMock.store.listeners.delete(listener);
+    };
+  };
+  return {
+    rememberWebGamePlayed: prefsMock.rememberWebGamePlayed,
+    useRecentWebGames: () => [],
+    webGameKey: (source: string, id: string) => `${source}:${id}`,
+    useWebGameFavourites: () => {
+      const entries = useSyncExternalStore(
+        subscribe,
+        () => prefsMock.store.entries,
+        () => prefsMock.store.entries,
+      );
+      return {
+        entries,
+        keys: prefsMock.store.keys,
+        toggle: prefsMock.toggle,
+        isFavourite: (key: string) =>
+          entries.some((entry) => entry.key === key),
+      };
+    },
+    useWebGameFavourite: (source: string, id: string) => {
+      const entries = useSyncExternalStore(
+        subscribe,
+        () => prefsMock.store.entries,
+        () => prefsMock.store.entries,
+      );
+      const key = `${source}:${id}`;
+      return {
+        isFavourite: entries.some((entry) => entry.key === key),
+        toggle: prefsMock.toggle,
+      };
+    },
+    useWebGameHidden: () => {
+      const hiddenKeys = useSyncExternalStore(
+        subscribe,
+        () => prefsMock.store.hiddenKeys,
+        () => prefsMock.store.hiddenKeys,
+      );
+      return {
+        hiddenKeys,
+        hide: prefsMock.hide,
+        unhide: prefsMock.unhide,
+        clearHidden: prefsMock.clearHidden,
+      };
+    },
+    hideWebGame: prefsMock.hide,
+    unhideWebGame: prefsMock.unhide,
+    clearHiddenWebGames: prefsMock.clearHidden,
+  };
+});
 
 const DETAIL: WebGameDetail = {
   source: "gx",
@@ -136,7 +252,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   invokeMock.mockReset();
   prefsMock.rememberWebGamePlayed.mockReset();
-  prefsMock.toggle.mockReset();
+  prefsMock.reset();
   copyMock.mockReset().mockResolvedValue(true);
   invokeMock.mockImplementation((command: string) => {
     if (command === "fetch_webgame_detail") return Promise.resolve(DETAIL);
@@ -223,6 +339,18 @@ describe("WebGamePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "ports.favourite.add" }));
 
     expect(prefsMock.toggle).toHaveBeenCalledTimes(1);
+    expect(prefsMock.toggle).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "gx", id: "abc", title: "Test Game" }),
+    );
+    // The mock store flips, so the hero button reflects the new state.
+    const remove = screen.getByRole("button", { name: "ports.favourite.remove" });
+    expect(remove).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(remove);
+    expect(prefsMock.toggle).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole("button", { name: "ports.favourite.add" }),
+    ).toHaveAttribute("aria-pressed", "false");
   });
 
   it("shows the friendly failure state with diagnostics and retry", async () => {

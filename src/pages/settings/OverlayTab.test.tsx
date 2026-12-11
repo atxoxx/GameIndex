@@ -32,9 +32,12 @@ const ESSENTIAL_SECTIONS = [
   "settings.overlay.sectionCaptureBasics",
 ];
 
+// The former standalone accessibility section no longer exists (its
+// reduce-effects / high-contrast / text-scale controls now live in the
+// Appearance section); behavior + capture-advanced are the advanced
+// sections hidden from the essentials view.
 const ADVANCED_SECTIONS = [
   "settings.overlay.sectionBehavior",
-  "overlay.settings.accessibility",
   "settings.overlay.sectionCaptureAdvanced",
 ];
 

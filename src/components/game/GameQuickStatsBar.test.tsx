@@ -19,6 +19,15 @@ vi.mock("../../hooks/useSteamGameStats", () => ({
   useSteamGameStats: vi.fn(),
 }));
 
+// The bar now folds in the shared achievement summary, whose real hook
+// requires AchievementProvider (useAchievementOverview/useAchievementActions)
+// plus the optional games context. These tests pin the reception/stat
+// cards, not achievements, so stub the summary hook itself — the same
+// hook-module stubbing pattern as useSteamGameStats above.
+vi.mock("../achievements/useAchievementSummary", () => ({
+  useGameAchievementSummary: () => null,
+}));
+
 const mockedUseSteamGameStats = vi.mocked(useSteamGameStats);
 
 const steamStats: SteamGameStats = {

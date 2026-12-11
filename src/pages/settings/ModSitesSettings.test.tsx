@@ -13,6 +13,15 @@ vi.mock("../../context/ToastContext", () => ({
   useToast: () => ({ showToast: showToastMock }),
 }));
 
+// ConfirmModal (mounted for the clear-key confirmation, even while closed)
+// registers its buttons via useFocusable -> useGamepadActions, which throws
+// without a GamepadProvider. Stub the actions surface like
+// ConfirmModal.test.tsx does instead of mounting the whole provider.
+vi.mock("../../hooks/GamepadProvider", () => ({
+  useGamepad: () => ({ registerAction: () => () => {} }),
+  useGamepadActions: () => ({ registerAction: () => () => {} }),
+}));
+
 import { invoke } from "@tauri-apps/api/core";
 import ModSitesSettings from "./ModSitesSettings";
 

@@ -22,7 +22,15 @@ vi.mock("../context/DownloadContext", () => ({
 }));
 vi.mock("../context/ToastContext", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("../context/LanguageContext", () => ({
-  useLanguage: () => ({ t: (key: string) => key, language: "en" }),
+  useLanguage: () => ({
+    // Mirror the real en strings that are asserted on, with {param}
+    // interpolation; every other key falls back to the key itself.
+    t: (key: string, params?: Record<string, string | number>) =>
+      key === "downloads.downloadSpeedAria"
+        ? `Download speed: ${params?.speed ?? ""}`
+        : key,
+    language: "en",
+  }),
 }));
 vi.mock("../hooks/useSizeUnit", () => ({ useSizeUnit: () => ({ unit: "bytes" }) }));
 vi.mock("../hooks/useSpeedUnit", () => ({ useSpeedUnit: () => ({ unit: "bytes" }) }));

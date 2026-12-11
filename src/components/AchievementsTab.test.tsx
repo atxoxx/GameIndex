@@ -54,12 +54,28 @@ vi.mock("../context/BigScreenContext", () => ({
 }));
 vi.mock("../context/GameContext", () => ({
   useGameActions: () => ({ updateGame: vi.fn() }),
+  // `useGameAchievementSummary` reads the library only optionally.
+  useOptionalGames: () => null,
 }));
 vi.mock("../context/ToastContext", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
 vi.mock("../context/AchievementContext", () => ({
+  // `useGameAchievementSummary` (used by the tab hero) reads the overview
+  // surface; mock it at the pre-load shape with no cached summary.
+  useAchievementOverview: () => ({
+    overview: null,
+    summaries: {},
+    stats: null,
+    monthly: [],
+    recentUnlocks: [],
+    rarestUnlocks: [],
+    perfectGames: [],
+    nearCompletion: [],
+    getAchievementSummary: () => null,
+    refreshOverview: vi.fn().mockResolvedValue(undefined),
+  }),
   useAchievementDetails: () => ({
     getGameAchievements,
     loadGameAchievements,

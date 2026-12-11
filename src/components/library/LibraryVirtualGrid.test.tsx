@@ -19,6 +19,9 @@ class NoopResizeObserver {
 
 beforeEach(() => {
   observedElements.length = 0;
+  // Collapsed-group state persists to localStorage; without clearing it the
+  // collapse test leaks "Steam collapsed" into every later grouped mount.
+  localStorage.clear();
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
 });
 

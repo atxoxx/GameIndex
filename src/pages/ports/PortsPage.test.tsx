@@ -194,23 +194,26 @@ describe("PortsPage", () => {
   it("filters by catalog source and supported platform", async () => {
     await renderPage();
 
-    const sourceSelect = screen.getByRole("combobox", {
-      name: "ports.filter.source",
-    }) as HTMLSelectElement;
-    fireEvent.change(sourceSelect, { target: { value: "gameport" } });
-
-    await waitFor(() => {
-      expect(screen.queryByText("Zelda 64")).not.toBeInTheDocument();
-    });
-    expect(screen.getByText("Super Mario World")).toBeInTheDocument();
-
-    const runsSelect = screen.getByRole("combobox", {
-      name: "ports.filter.runsOn",
-    }) as HTMLSelectElement;
-    fireEvent.change(runsSelect, { target: { value: "macOS" } });
+    // Source/runs-on are MultiSelectDropdowns now (button trigger + portaled
+    // listbox options), not native <select>s. Their options are derived from
+    // the catalog, so pick values that actually exist in the fixture:
+    // PCGamingWiki projects have no supported platforms, so adding a
+    // runs-on filter excludes every remaining row.
+    fireEvent.click(screen.getByRole("button", { name: "ports.filter.source" }));
+    fireEvent.click(screen.getByRole("option", { name: /PCGamingWiki/ }));
 
     await waitFor(() => {
       expect(screen.queryByText("Super Mario World")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Zelda 64")).toBeInTheDocument();
+
+    // Menus stay open while picking; close this one before opening the next.
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "ports.filter.runsOn" }));
+    fireEvent.click(screen.getByRole("option", { name: /Windows/ }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Zelda 64")).not.toBeInTheDocument();
     });
     expect(screen.getByText("ports.empty.title")).toBeInTheDocument();
   });
