@@ -459,6 +459,7 @@
 }
 
 .ports-modal__release-name {
+  min-width: 0;
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold, 600);
   color: var(--color-text-primary);

@@ -38,6 +38,11 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ports-health__head > svg {
+  flex-shrink: 0;
 }
 
 .ports-health__heading > svg {
@@ -46,12 +51,15 @@
 }
 
 .ports-health__title {
+  flex-shrink: 0;
   font-weight: var(--font-weight-semibold, 600);
   color: var(--color-text-primary);
   white-space: nowrap;
 }
 
 .ports-health__summary {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: var(--space-4xs) var(--space-sm);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-success) 12%, transparent);
@@ -62,6 +70,8 @@
 }
 
 .ports-health__failed-names {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -103,6 +113,7 @@
 }
 
 .ports-health__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

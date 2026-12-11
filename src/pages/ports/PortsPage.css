@@ -388,6 +388,7 @@
 }
 
 .ports-section__head h2 {
+  min-width: 0;
   margin: 0;
   font-size: var(--text-md);
   font-weight: var(--font-weight-bold);
@@ -396,6 +397,7 @@
 }
 
 .ports-section__count {
+  flex-shrink: 0;
   padding: var(--space-4xs) var(--space-sm);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--port-accent, var(--color-accent)) 14%, transparent);
@@ -564,7 +566,6 @@
   bottom: 8px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2xs);
   min-width: 0;
 }
@@ -589,10 +590,14 @@
 }
 
 .ports-card__signal svg {
+  flex-shrink: 0;
   color: var(--color-warning);
 }
 
 .ports-card__signal--rating {
+  /* Keeps the rating in the right corner when it is the only signal,
+     instead of jumping to the left where the stars badge sits. */
+  margin-left: auto;
   color: var(--color-accent);
   border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
   background: color-mix(in srgb, var(--color-accent) 20%, var(--scrim-dark-soft));
@@ -1054,12 +1059,15 @@
 }
 
 .ports-modal__facts dt {
+  flex-shrink: 0;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
 
 .ports-modal__facts dd {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold, 600);
   color: var(--color-text-primary);
@@ -1130,6 +1138,10 @@
 }
 
 .ports-link-row__host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
 }
@@ -1302,10 +1314,16 @@
   }
 
   .ports-modal__body {
+    grid-template-rows: minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .ports-modal__main {
+    min-height: 0;
+  }
+
   .ports-modal__side {
+    min-height: 0;
     border-left: 0;
     border-top: 1px solid var(--color-border);
     max-height: 44%;

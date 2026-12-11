@@ -155,8 +155,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   min-width: 20px;
-  padding: var(--space-xs);
+  /* Same pill rhythm as the health/in-library badges elsewhere. */
+  padding: var(--space-4xs) var(--space-xs);
+  line-height: 1.5;
   border-radius: var(--radius-full);
   background: var(--color-accent-badge);
   color: var(--color-text-secondary);
@@ -220,6 +223,8 @@
 }
 
 .dl-store-install-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);

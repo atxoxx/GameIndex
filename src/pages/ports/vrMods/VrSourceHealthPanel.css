@@ -39,6 +39,11 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.vrmods-health__head > svg {
+  flex-shrink: 0;
 }
 
 .vrmods-health__heading > svg {
@@ -47,12 +52,15 @@
 }
 
 .vrmods-health__title {
+  flex-shrink: 0;
   font-weight: var(--font-weight-semibold, 600);
   color: var(--color-text-primary);
   white-space: nowrap;
 }
 
 .vrmods-health__summary {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: var(--space-4xs) var(--space-sm);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-success) 12%, transparent);
@@ -99,6 +107,7 @@
 }
 
 .vrmods-health__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -151,11 +160,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-md);
   padding: 0 var(--space-lg) var(--space-md);
 }
 
 .vrmods-health__snapshot {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;

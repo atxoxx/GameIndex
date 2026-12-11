@@ -322,6 +322,7 @@
 }
 
 .store-hero-meta-dot {
+  flex: 0 0 auto;
   width: 4px;
   height: 4px;
   background: var(--color-text-muted);

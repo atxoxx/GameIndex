@@ -165,6 +165,7 @@
 
 .itch-hero__title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: clamp(26px, 3.4vw, 42px);
   line-height: 1.08;
@@ -174,6 +175,7 @@
 
 .itch-hero__author {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
 }
@@ -204,10 +206,18 @@
   color: var(--color-text-tertiary);
 }
 
+/* Rendered by the hero meta row but never styled: give the updated /
+   platform items the same shrink-and-wrap behaviour as the rating. */
+.itch-hero__meta-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .itch-rating {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
+  flex-shrink: 0;
   color: var(--color-warning);
   font-weight: 700;
 }
@@ -318,6 +328,7 @@
   display: block;
   height: 150px;
   width: auto;
+  max-width: min(320px, 80vw);
   object-fit: cover;
 }
 
@@ -463,8 +474,16 @@
 }
 
 .itch-upload__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-2xs);
   color: var(--color-text-tertiary);
+}
+
+/* Keep the download button its full width beside a long file name. */
+.itch-upload > button {
+  flex-shrink: 0;
 }
 
 .itch-tags {
@@ -532,6 +551,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-lg);
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-lg);
@@ -581,12 +601,49 @@
   }
 }
 
-.itch-tag--button{cursor:pointer;font:inherit}
-.itch-tag--button:hover{border-color:var(--color-accent)}
-.itch-shot-lightbox-backdrop{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:var(--space-lg)}
-.itch-shot-lightbox{width:min(920px,100%);display:flex;flex-direction:column;gap:var(--space-xs);color:#fff}
-.itch-shot-lightbox img{width:100%;max-height:75vh;object-fit:contain;border-radius:var(--radius-lg);background:#000}
-.itch-shot-lightbox__head{display:flex;align-items:center;justify-content:space-between}
-.itch-shot-lightbox__nav{display:flex;align-items:center;justify-content:space-between;gap:var(--space-sm)}
-.itch-trailer__placeholder{display:flex;align-items:center;justify-content:center;min-height:180px;color:var(--color-text-muted);font-size:var(--text-xs)}
-.itch-badge--owned{background:color-mix(in srgb,var(--color-success,#2e7d32) 25%,transparent)}
+.itch-tag--button { cursor: pointer; font: inherit; }
+.itch-tag--button:hover { border-color: var(--color-accent); }
+.itch-shot-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 120);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg);
+  background: var(--color-scrim);
+  backdrop-filter: var(--blur-scrim);
+  -webkit-backdrop-filter: var(--blur-scrim);
+}
+.itch-shot-lightbox {
+  width: min(920px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: var(--scrim-text);
+}
+.itch-shot-lightbox img {
+  width: 100%;
+  min-height: 0;
+  max-height: 75vh;
+  object-fit: contain;
+  border-radius: var(--radius-lg);
+  background: var(--scrim-dark);
+}
+.itch-shot-lightbox__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-xs); }
+.itch-shot-lightbox__nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm); }
+.itch-trailer__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 180px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+.itch-badge--owned {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-success) 32%, transparent);
+}

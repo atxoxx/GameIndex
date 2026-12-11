@@ -484,7 +484,9 @@
   font-weight: 600;
   color: var(--scrim-text-muted);
   background: var(--scrim-pill);
-  padding: var(--space-3xs) var(--space-sm);
+  /* Same block padding as the tag/rating/trailer pills beside them, so
+     every badge in the cluster resolves to one height. */
+  padding: var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-xs);
   border: 1px solid var(--scrim-border);
 }
@@ -1395,6 +1397,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-xs);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
 }
@@ -1927,6 +1932,12 @@
   overflow: hidden;
 }
 
+/* Whole chips clip at the cell edge instead of their text spilling
+   across the chip background when the row runs out of room. */
+.store-card-list-genres .store-card-genre {
+  flex: 0 0 auto;
+}
+
 .store-card-genre {
   font-size: var(--text-2xs);
   padding: var(--space-3xs) var(--space-xs);
@@ -2120,6 +2131,9 @@
 }
 
 .store-filter-preset-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
   padding: var(--space-3xs) var(--space-sm);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
@@ -3495,6 +3509,18 @@
   margin-right: var(--space-2xs);
 }
 
+/* Let the genre span actually give up width (flex items default to
+   min-content) so a long genre ellipsises instead of widening the card. */
+.store-quick-pick-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-quick-pick-meta > span:first-child {
+  flex-shrink: 0;
+}
+
 /* ── Card hierarchy + persistent actions ────────────────────────────────── */
 
 .store-card-cover-scrim {
@@ -3881,6 +3907,9 @@
 }
 
 .store-purchase-panel__release {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
@@ -4013,7 +4042,10 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
-  justify-self: center;
+  /* The panel is a flex column, so cross-axis centering is align-self;
+     justify-self is ignored there and left the link stretched to a
+     full-width row with its label stuck at the start edge. */
+  align-self: center;
   padding: var(--space-2xs) var(--space-sm);
   border: 0;
   background: transparent;

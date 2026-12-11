@@ -122,7 +122,7 @@
   align-items: center;
   gap: var(--space-3xs);
   max-width: 55%;
-  padding: 0 var(--space-2xs);
+  padding: var(--space-4xs) var(--space-2xs);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
@@ -192,13 +192,20 @@
 
 .ports-card__updated {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--space-3xs);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--color-text-tertiary);
   font-size: var(--text-2xs);
   line-height: 1.25;
   white-space: nowrap;
+}
+
+.ports-card__updated svg {
+  flex: 0 0 auto;
 }
 
 .ports-card__lang {
