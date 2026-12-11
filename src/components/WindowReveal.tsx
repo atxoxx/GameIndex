@@ -55,6 +55,9 @@ export default function WindowReveal() {
   // the reveal must never depend on rAF firing.
   useEffect(() => {
     if (!gamesHydrated) return;
+    // Real boot milestone for the splash percentage (best-effort: the
+    // close_splashscreen call in reveal() reports 100% right after).
+    void invoke("__boot_progress", { pct: 90 }).catch(() => {});
     let first = 0;
     let second = 0;
     const cap = setTimeout(reveal, MIN_HOLD_MS);

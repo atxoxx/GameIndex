@@ -1249,11 +1249,11 @@
             progressPctEl.textContent = Math.round(currentPct) + "%";
           }
 
-          if (currentPct < 25) {
+          if (currentPct < 20) {
             updateStep(0);
-          } else if (currentPct < 60) {
+          } else if (currentPct < 50) {
             updateStep(1);
-          } else if (currentPct < 85) {
+          } else if (currentPct < 80) {
             updateStep(2);
           } else if (currentPct < 99) {
             updateStep(3);
@@ -1319,12 +1319,33 @@
         window.addEventListener("pageshow", startAnimation);
         startAnimation();
 
-        // Sequence of realistic initialization progress
-        setTimeout(function () { targetPct = 28; }, 60);
-        setTimeout(function () { targetPct = 58; }, 220);
-        setTimeout(function () { targetPct = 82; }, 440);
-        setTimeout(function () { targetPct = 95; }, 620);
-        setTimeout(function () { targetPct = 100; }, 760);
+        // Real progress from the main process: monotonic "boot-progress"
+        // events over the preload bridge (see surfaces/splash.ts). The
+        // bar only moves when a boot milestone actually lands; the timed
+        // crawl below is a fallback for preview/older hosts with no
+        // bridge, capped below 100 so it never claims "Ready" early.
+        var gotRealProgress = false;
+        function applyRealProgress(pct) {
+          var next = Number(pct);
+          if (!isFinite(next)) return;
+          gotRealProgress = true;
+          targetPct = Math.max(targetPct, Math.min(100, next));
+        }
+        window.__setSplashProgress = applyRealProgress;
+        try {
+          if (window.__giBridge && typeof window.__giBridge.listen === "function") {
+            window.__giBridge.listen("boot-progress", function (payload) {
+              if (payload && typeof payload.pct === "number") {
+                applyRealProgress(payload.pct);
+              }
+            });
+          }
+        } catch (e) {}
+        setTimeout(function () { if (!gotRealProgress) targetPct = Math.max(targetPct, 28); }, 60);
+        setTimeout(function () { if (!gotRealProgress) targetPct = Math.max(targetPct, 58); }, 900);
+        setTimeout(function () { if (!gotRealProgress) targetPct = Math.max(targetPct, 78); }, 1800);
+        setTimeout(function () { if (!gotRealProgress) targetPct = Math.max(targetPct, 88); }, 3000);
+        setTimeout(function () { if (!gotRealProgress) targetPct = Math.max(targetPct, 94); }, 5000);
       })();
     </script>
   </body>
