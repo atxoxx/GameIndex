@@ -25,6 +25,8 @@ interface ModWorkspaceProps {
   variant: "page" | "subtab";
   onChanged?: () => void;
   onModsSized?: (info: { totalBytes: number; folder?: string }) => void;
+  /** Merged mod counts (DB rows + MO2-only mods) for the installed tab. */
+  onStatsChange?: (gameId: string, stats: ModWorkspaceStats) => void;
   initialTab?: WorkspaceTab;
   /** Controlled tab, used by the page so the URL stays shareable. */
   tab?: WorkspaceTab;
@@ -36,6 +38,7 @@ export default function ModWorkspace({
   variant,
   onChanged,
   onModsSized,
+  onStatsChange,
   initialTab = "installed",
   tab: controlledTab,
   onTabChange,
@@ -84,6 +87,18 @@ export default function ModWorkspace({
   }, [refreshDiagnostics]);
 
   const reloadShared = sharedMods.reload;
+
+  // Installed-tab stats describe the merged list the user sees (DB rows plus
+  // MO2-only mods); forward them so the page rail can remember the counts
+  // even when the DB overview cannot see MO2-only mods yet.
+  const handleStats = useCallback(
+    (stats: ModWorkspaceStats) => {
+      setStats(stats);
+      onStatsChange?.(game.id, stats);
+    },
+    [game.id, onStatsChange]
+  );
+
   const handleChanged = useCallback(() => {
     void refreshDiagnostics();
     void reloadShared();
@@ -136,13 +151,14 @@ export default function ModWorkspace({
             game={game}
             onChanged={handleChanged}
             onModsSized={onModsSized}
-            onStats={setStats}
+            onStats={handleStats}
             hideMo2Switcher={variant === "page"}
             sharedMods={sharedMods}
           />
         )}
 
         {tab === "discover" && (
+
           <ModsDiscoverView key={game.id} game={game} variant="subtab" />
         )}
 

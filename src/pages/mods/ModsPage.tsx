@@ -20,7 +20,7 @@ import ModsCockpit from "../../components/mods/ModsCockpit";
 import GameRail, { type RailFilter, type RailSort } from "../../components/mods/GameRail";
 import ModWorkspace from "../../components/mods/workspace/ModWorkspace";
 import type { WorkspaceTab } from "../../components/mods/workspace/WorkspaceHeader";
-import type { ModsOverviewEntry } from "../../types/mods";
+import type { ModsOverviewEntry, ModWorkspaceStats } from "../../types/mods";
 import { gameDisplayName, type Game } from "../../types/game";
 import "../../styles/page-mods.css";
 import "../../styles/page-mods-workspace-v2.css";
@@ -58,6 +58,48 @@ export default function ModsPage() {
   const [isRailCollapsed, setIsRailCollapsed] = useState(false);
   const { setModsGameName } = usePresence();
 
+  // Counts reported by the workspace for the game being viewed. The DB
+  // overview cannot see MO2-only mods (they live in the MO2 profile until a
+  // rescan persists them), so overlay the merged counts the workspace header
+  // shows — and keep them for the session so the rail/cockpit stay truthful
+  // across overview refreshes.
+  const [liveStats, setLiveStats] = useState<Map<string, ModWorkspaceStats>>(new Map());
+  const rememberStats = useCallback((gameId: string, stats: ModWorkspaceStats) => {
+    setLiveStats((prev) => {
+      const existing = prev.get(gameId);
+      if (
+        existing &&
+        existing.total === stats.total &&
+        existing.enabled === stats.enabled &&
+        existing.updates === stats.updates &&
+        existing.sizeBytes === stats.sizeBytes
+      ) {
+        return prev;
+      }
+      const next = new Map(prev);
+      next.set(gameId, stats);
+      return next;
+    });
+  }, []);
+
+  const effectiveOverview = useMemo(() => {
+    if (liveStats.size === 0) return overview;
+    const merged = new Map(overview);
+    for (const [gameId, stats] of liveStats) {
+      const base = merged.get(gameId);
+      merged.set(gameId, {
+        gameId,
+        total: stats.total,
+        enabled: stats.enabled,
+        updates: stats.updates,
+        engines: base?.engines ?? [],
+        modsRoot: base?.modsRoot,
+        totalSizeBytes: Math.max(base?.totalSizeBytes ?? 0, stats.sizeBytes),
+      });
+    }
+    return merged;
+  }, [overview, liveStats]);
+
   const gameParam = searchParams.get("game");
   const tabParam = searchParams.get("tab");
   const tab: WorkspaceTab = TABS.includes(tabParam as WorkspaceTab)
@@ -70,10 +112,10 @@ export default function ModsPage() {
         .filter(
           (g) =>
             (g.installed !== false && (!!g.path || g.steamAppId != null)) ||
-            (overview.get(g.id)?.total ?? 0) > 0
+            (effectiveOverview.get(g.id)?.total ?? 0) > 0
         )
         .sort((a, b) => gameDisplayName(a).localeCompare(gameDisplayName(b))),
-    [games, overview]
+    [games, effectiveOverview]
   );
 
   const refreshOverview = useCallback(() => {
@@ -123,7 +165,7 @@ export default function ModsPage() {
     let totalStorageBytes = 0;
 
     for (const g of candidates) {
-      const entry = overview.get(g.id);
+      const entry = effectiveOverview.get(g.id);
       if (entry && entry.total > 0) {
         moddedGames++;
         totalMods += entry.total;
@@ -136,16 +178,16 @@ export default function ModsPage() {
     const activeRatio = totalMods > 0 ? Math.round((enabledMods / totalMods) * 100) : 0;
 
     return { moddedGames, totalMods, enabledMods, activeRatio, totalUpdates, totalStorageBytes };
-  }, [candidates, overview]);
+  }, [candidates, effectiveOverview]);
 
   const selectedGame: Game | null = useMemo(() => {
     if (gameParam) {
       const hit = games.find((g) => g.id === gameParam);
       if (hit) return hit;
     }
-    const withMods = candidates.find((g) => (overview.get(g.id)?.total ?? 0) > 0);
+    const withMods = candidates.find((g) => (effectiveOverview.get(g.id)?.total ?? 0) > 0);
     return withMods ?? candidates[0] ?? games[0] ?? null;
-  }, [gameParam, games, candidates, overview]);
+  }, [gameParam, games, candidates, effectiveOverview]);
 
   // Canonicalise the URL once the default game resolves.
   useEffect(() => {
@@ -200,9 +242,9 @@ export default function ModsPage() {
     let list = q ? games : candidates;
 
     if (railFilter === "modded") {
-      list = list.filter((g) => (overview.get(g.id)?.total ?? 0) > 0);
+      list = list.filter((g) => (effectiveOverview.get(g.id)?.total ?? 0) > 0);
     } else if (railFilter === "updates") {
-      list = list.filter((g) => (overview.get(g.id)?.updates ?? 0) > 0);
+      list = list.filter((g) => (effectiveOverview.get(g.id)?.updates ?? 0) > 0);
     }
 
     if (q) {
@@ -213,14 +255,14 @@ export default function ModsPage() {
         )
           return true;
         if (g.platform.toLowerCase().includes(q)) return true;
-        const engines = overview.get(g.id)?.engines ?? [];
+        const engines = effectiveOverview.get(g.id)?.engines ?? [];
         return engines.some((e) => e.toLowerCase().includes(q));
       });
     }
 
     return [...list].sort((a, b) => {
-      const aEntry = overview.get(a.id);
-      const bEntry = overview.get(b.id);
+      const aEntry = effectiveOverview.get(a.id);
+      const bEntry = effectiveOverview.get(b.id);
       const aMods = aEntry?.total ?? 0;
       const bMods = bEntry?.total ?? 0;
 
@@ -238,7 +280,7 @@ export default function ModsPage() {
       if (ai !== bi) return ai ? -1 : 1;
       return gameDisplayName(a).localeCompare(gameDisplayName(b));
     });
-  }, [candidates, games, overview, deferredSearch, railFilter, railSort]);
+  }, [candidates, games, effectiveOverview, deferredSearch, railFilter, railSort]);
 
   useEffect(() => {
     setModsGameName(selectedGame ? gameDisplayName(selectedGame) : null);
@@ -355,7 +397,7 @@ export default function ModsPage() {
               <GameRail
                 games={ordered}
                 totalGames={candidates.length}
-                overview={overview}
+                overview={effectiveOverview}
                 selectedGameId={selectedGame?.id ?? null}
                 onSelect={selectGame}
                 search={search}
@@ -384,6 +426,7 @@ export default function ModsPage() {
                   tab={tab}
                   onTabChange={setTab}
                   onChanged={refreshOverview}
+                  onStatsChange={rememberStats}
                   onModsSized={(info) =>
                     updateGame(selectedGame.id, {
                       modsSizeBytes: info.totalBytes > 0 ? info.totalBytes : undefined,

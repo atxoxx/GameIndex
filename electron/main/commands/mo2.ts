@@ -159,6 +159,8 @@ async function scanGameCommand(args: CommandArgs): Promise<ReturnType<typeof pay
       gamePath,
       steamAppId: appId,
       customRoot,
+      mo2InstancePath: game?.mo2InstancePath ?? null,
+      mo2Profile: game?.mo2Profile ?? null,
       isCancelled: () => cancel.cancelled,
       onProgress: (files, mods) => progress(gameId, "scanning", files, mods, false),
     });

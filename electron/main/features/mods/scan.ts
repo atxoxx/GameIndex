@@ -4,7 +4,8 @@
  * Ported from `src-tauri/src/mods/detect.rs`. Detection is read-only: it
  * identifies which modding "engines" an install uses and enumerates the mods
  * each one carries (Bethesda plugins, BepInEx/MelonLoader DLLs, Unreal paks,
- * Steam Workshop items and loose `Mods/` folders). The custom-root scan is
+ * Steam Workshop items, loose `Mods/` folders and the active Mod Organizer 2
+ * profile's mods). The custom-root scan is
  * layered on top and wins the "Open mods folder" target.
  *
  * Differences from the Rust scanner, both deliberate:
@@ -19,7 +20,8 @@ import {
   findSteamInstallDir,
   parseLibraryFolders,
 } from "../launch/steam";
-import { detectMo2Instances } from "../mo2/instances";
+import { detectMo2Instances, resolveInstanceAt } from "../mo2/instances";
+import { getProfileDetails } from "../mo2/profiles";
 import type { ModRow } from "./types";
 import { scanPluginsTxtStarFormat } from "./pluginsFormat";
 import { dirStats, isDir, isFile, modIdFor, nowSecs, stripDisabled } from "./util";
@@ -39,6 +41,10 @@ export interface ScanOptions {
   gamePath: string;
   steamAppId?: string | null;
   customRoot?: string | null;
+  /** MO2 instance the user linked to this game, when one is saved. */
+  mo2InstancePath?: string | null;
+  /** MO2 profile the user selected for this game, when one is saved. */
+  mo2Profile?: string | null;
   isCancelled?: () => boolean;
   onProgress?: (filesExamined: number, modsFound: number) => void;
 }
@@ -495,6 +501,93 @@ async function scanWorkshop(
   out.mods.push(...rows);
 }
 
+// === Mod Organizer 2 ================================================
+
+async function scanMo2(
+  gameId: string,
+  gameDir: string,
+  out: ScanOutcome,
+  options: { mo2InstancePath?: string | null; mo2Profile?: string | null },
+): Promise<void> {
+  // Prefer the instance/profile the user linked to this game (the same
+  // selection the workspace shows); fall back to detection by game folder.
+  let best: Awaited<ReturnType<typeof detectMo2Instances>>[number] | undefined;
+  const preferredPath = options.mo2InstancePath?.trim();
+  if (preferredPath) {
+    try {
+      best = resolveInstanceAt(preferredPath);
+    } catch {
+      /* saved path no longer usable: fall through to detection */
+    }
+  }
+  if (!best) {
+    try {
+      const instances = await detectMo2Instances(gameDir, "");
+      best = instances.find((instance) => instance.relevance > 0);
+    } catch {
+      /* MO2 detection is an enhancement, never a blocker */
+    }
+  }
+  if (!best) return;
+
+  const profilesToTry = [
+    ...new Set(
+      [options.mo2Profile?.trim(), best.selectedProfile].filter(
+        (profile): profile is string => !!profile,
+      ),
+    ),
+  ];
+  let details: Awaited<ReturnType<typeof getProfileDetails>> | undefined;
+  for (const profile of profilesToTry) {
+    try {
+      const candidate = await getProfileDetails(best.instancePath, profile);
+      details = candidate;
+      if (candidate.totalModCount > 0) break;
+    } catch {
+      /* try the next profile candidate */
+    }
+  }
+  if (!details) return;
+
+  // The workspace merges MO2 mods by name, so a mod already found by another
+  // engine (same display name, different folder) must not be counted twice.
+  const stripExt = (value: string) =>
+    value.toLowerCase().trim().replace(/\.(zip|7z|rar|tar|gz|pak|esp|esm|esl)$/, "");
+  const existingNames = new Set<string>();
+  for (const row of out.mods) {
+    existingNames.add(row.name.toLowerCase().trim());
+    existingNames.add(stripExt(row.name));
+  }
+
+  const rows: ModRow[] = [];
+  for (const mod of details.mods) {
+    if (mod.isSeparator) continue;
+    const lower = mod.name.toLowerCase().trim();
+    if (existingNames.has(lower) || existingNames.has(stripExt(mod.name))) continue;
+    const row = baseRow(
+      gameId,
+      mod.name,
+      "mo2",
+      mod.isUnmanaged ? "unmanaged" : "archive",
+      mod.path,
+      mod.enabled,
+    );
+    row.loadOrder = mod.priority;
+    if (mod.sizeBytes !== undefined) row.sizeBytes = mod.sizeBytes;
+    if (mod.fileCount !== undefined) row.fileCount = mod.fileCount;
+    if (mod.version) row.version = mod.version;
+    if (mod.author) row.author = mod.author;
+    if (mod.nexusModId !== undefined) row.nexusModId = mod.nexusModId;
+    if (mod.nexusDomain) row.nexusDomain = mod.nexusDomain;
+    rows.push(row);
+  }
+
+  if (rows.length === 0) return;
+  if (!out.engines.includes("mo2")) out.engines.push("mo2");
+  out.modsRoot ??= best.modsDir;
+  out.mods.push(...rows);
+}
+
 // === Entry point ====================================================
 
 async function scanCustomRoot(gameId: string, root: string, out: ScanOutcome): Promise<void> {
@@ -532,6 +625,10 @@ export async function scanGame(options: ScanOptions): Promise<ScanOutcome> {
     await scanUnreal(options.gameId, gameDir, out);
     await scanGeneric(options.gameId, gameDir, out);
     await scanWorkshop(options.gameId, exe, options.steamAppId ?? null, out);
+    await scanMo2(options.gameId, gameDir, out, {
+      mo2InstancePath: options.mo2InstancePath,
+      mo2Profile: options.mo2Profile,
+    });
     if (cancelled()) throw new Error("scan_cancelled: scan was cancelled");
   }
   if (customRoot) await scanCustomRoot(options.gameId, customRoot, out);

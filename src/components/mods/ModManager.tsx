@@ -207,34 +207,28 @@ export default function ModManager({
   const supportsReorder = payload?.supportsReorder ?? false;
   const canScan = !!game.path || game.steamAppId != null;
 
-  // Persist total footprint
+  // Persist total footprint. Sum the merged list (DB rows + MO2-only mods),
+  // not just the DB payload, so MO2-managed games report their real size.
   const onModsSizedRef = useRef(onModsSized);
   onModsSizedRef.current = onModsSized;
   useEffect(() => {
     if (!onModsSizedRef.current) return;
-    const total = (payload?.mods ?? []).reduce(
-      (sum, m) => sum + (m.sizeBytes ?? 0),
-      0
-    );
+    const total = mods.reduce((sum, m) => sum + (m.sizeBytes ?? 0), 0);
     const folder =
       payload?.settings?.modsRoot ?? payload?.settings?.customRoot ?? undefined;
     onModsSizedRef.current({ totalBytes: total, folder });
-  }, [payload]);
+  }, [mods, payload]);
 
   // Report a compact summary for the workspace header.
   const onStatsRef = useRef(onStats);
   onStatsRef.current = onStats;
   useEffect(() => {
     if (!onStatsRef.current) return;
-    const sizeBytes = (payload?.mods ?? []).reduce(
-      (sum, m) => sum + (m.sizeBytes ?? 0),
-      0
-    );
     onStatsRef.current({
       total: mods.length,
       enabled: mods.filter((m) => m.enabled).length,
       updates: mods.filter((m) => m.updateAvailable).length,
-      sizeBytes,
+      sizeBytes: mods.reduce((sum, m) => sum + (m.sizeBytes ?? 0), 0),
     });
   }, [mods, payload]);
 
