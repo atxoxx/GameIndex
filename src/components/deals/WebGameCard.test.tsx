@@ -33,6 +33,7 @@ function game(overrides: Partial<WebGameSummary> = {}): WebGameSummary {
     ratingCount: null,
     plays: null,
     releasedAt: null,
+    playMode: "top-level",
     playable: true,
     ...overrides,
   };

@@ -80,6 +80,7 @@ const DETAIL: WebGameDetail = {
   ratingCount: 12,
   plays: 1000,
   releasedAt: "2025-01-01T00:00:00Z",
+  playMode: "framed",
   playable: true,
   descriptionHtml: "<p>Long description</p>",
   screenshots: [
@@ -107,6 +108,7 @@ const SPAWN_DETAIL: WebGameDetail = {
   likes: 42,
   minAge: 18,
   releasedAt: "2025-01-01T00:00:00Z",
+  playMode: "top-level",
   playable: true,
   descriptionHtml: "<p>Spawn description</p>",
   screenshots: [],

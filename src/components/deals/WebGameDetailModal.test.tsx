@@ -80,6 +80,7 @@ const SUMMARY: WebGameSummary = {
   ratingCount: 12,
   plays: 1000,
   releasedAt: "2025-01-01T00:00:00Z",
+  playMode: "framed",
   playable: true,
 };
 
@@ -111,6 +112,7 @@ const SPAWN_SUMMARY: WebGameSummary = {
   likes: 42,
   minAge: 18,
   releasedAt: "2025-01-01T00:00:00Z",
+  playMode: "top-level",
   playable: true,
 };
 

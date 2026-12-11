@@ -29,6 +29,7 @@ function game(id: string, source: WebGameSummary["source"] = "gx"): WebGameSumma
     ratingCount: null,
     plays: null,
     releasedAt: null,
+    playMode: "framed",
     playable: true,
   };
 }

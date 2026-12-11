@@ -60,8 +60,7 @@ function sourceRow(title: string): MatchedDownload {
 function deps(overrides: Partial<DownloadSearchDeps> = {}): DownloadSearchDeps {
   return {
     listPlugins: () => [{ id: "p1", name: "Plugin One", platformCategory: "pc" }],
-    searchPlugin: async () => [],
-    pluginError: () => null,
+    searchPlugin: async () => ({ rows: [], error: null }),
     searchSources: () => [],
     ...overrides,
   };
@@ -69,7 +68,7 @@ function deps(overrides: Partial<DownloadSearchDeps> = {}): DownloadSearchDeps {
 
 describe("runDownloadSearch plugin retries", () => {
   it("retries with the cleaned query when a plugin simply found nothing", async () => {
-    const searchPlugin = vi.fn(async () => []);
+    const searchPlugin = vi.fn(async () => ({ rows: [], error: null }));
     await runDownloadSearch({ query: "Stellar Odyssey (2020)" }, deps({ searchPlugin }));
 
     expect(searchPlugin).toHaveBeenCalledTimes(2);
@@ -82,13 +81,13 @@ describe("runDownloadSearch plugin retries", () => {
   });
 
   it("does not retry a plugin that just failed", async () => {
-    const searchPlugin = vi.fn(async () => []);
+    const searchPlugin = vi.fn(async () => ({
+      rows: [],
+      error: "plugin p1 timed out after 20s",
+    }));
     const outcome = await runDownloadSearch(
       { query: "Stellar Odyssey (2020)" },
-      deps({
-        searchPlugin,
-        pluginError: () => "plugin p1 timed out after 20s",
-      }),
+      deps({ searchPlugin }),
     );
 
     // A second sandbox would only duplicate the upstream traffic; the recorded
@@ -125,7 +124,9 @@ describe("download search metadata merge", () => {
 describe("runDownloadSearch aliases", () => {
   it("retries an empty plugin with the first alternative name", async () => {
     const searchPlugin = vi.fn(async (_plugin, query: string) =>
-      query === "Star Odyssey" ? [pluginRow("Star Odyssey")] : [],
+      query === "Star Odyssey"
+        ? { rows: [pluginRow("Star Odyssey")], error: null }
+        : { rows: [], error: null },
     );
     const outcome = await runDownloadSearch(
       { query: "Stellar Odyssey", aliases: ["Star Odyssey"] },

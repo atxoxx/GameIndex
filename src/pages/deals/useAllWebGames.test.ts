@@ -28,6 +28,7 @@ function game(
     ratingCount: null,
     plays: null,
     releasedAt: null,
+    playMode: "framed",
     playable: true,
     ...overrides,
   };
