@@ -632,7 +632,9 @@
 }
 
 .wl-preview-standard {
-  height: 500px;
+  /* Fill the tab like Map/Notes do instead of a fixed 500px box leaving a
+     dead gap under the footnote on tall windows. */
+  height: clamp(560px, 76dvh, 1040px);
   min-height: 420px;
 }
 
