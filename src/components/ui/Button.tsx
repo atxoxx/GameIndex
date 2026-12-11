@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, memo, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { playActionSound } from "../../utils/soundEffects";
 
 type ButtonVariant = "primary" | "secondary" | "tertiary" | "ghost" | "danger";
@@ -28,7 +28,7 @@ const sizeClasses: Record<ButtonSize, string> = {
   lg: "ui-btn--lg",
 };
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
+const ButtonBase = forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
       variant = "primary",
@@ -82,5 +82,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     );
   }
 );
+
+export const Button = memo(ButtonBase);
 
 Button.displayName = "Button";

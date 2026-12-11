@@ -1,4 +1,5 @@
 import {
+  memo,
   useState,
   useRef,
   useCallback,
@@ -25,7 +26,7 @@ export interface TooltipProps {
 
 const TOOLTIP_ID = "ui-tooltip-active";
 
-export function Tooltip({
+function TooltipBase({
   children,
   content,
   placement = "top",
@@ -94,8 +95,8 @@ export function Tooltip({
     if (place === "top") y = Math.max(y, bubble.height + margin);
     if (place === "bottom") y = Math.min(y, window.innerHeight - margin - bubble.height);
 
-    setFlipped(place);
-    setPos({ x, y });
+    setFlipped((prev) => (prev === place ? prev : place));
+    setPos((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
   }, [visible, placement, content, maxWidth]);
 
   const tooltip = visible ? (
@@ -128,7 +129,9 @@ export function Tooltip({
       >
         {children}
       </span>
-      {createPortal(tooltip, document.body)}
+      {visible ? createPortal(tooltip, document.body) : null}
     </>
   );
 }
+
+export const Tooltip = memo(TooltipBase);

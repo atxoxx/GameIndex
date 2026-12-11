@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { PaletteCategory, PaletteItem } from "./commandPaletteTypes";
 import { SCOPE_ORDER } from "./commandPaletteScopes";
@@ -63,7 +63,7 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     activeEl?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex, listRef, scrollOnSelectRef]);
 
-  const handleInputKeyDown = (e: React.KeyboardEvent) => {
+  const handleInputKeyDown = useCallback((e: React.KeyboardEvent) => {
     // Any keyboard navigation re-enables scrolling, including after a hover.
     scrollOnSelectRef.current = true;
     const currentItem = items[selectedIndex];
@@ -147,13 +147,30 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
         showToast(t("commandPalette.copiedToClipboard"), "info");
       }
     }
-  };
+  }, [
+    items,
+    selectedIndex,
+    scope,
+    rawQuery,
+    setSelectedIndex,
+    setScope,
+    setPeekOpen,
+    setActionDrawerOpen,
+    setCheatSheetOpen,
+    setRandomGameKey,
+    showToast,
+    t,
+    listRef,
+    inputRef,
+    onExecute,
+    scrollOnSelectRef,
+  ]);
 
   /**
    * Keyboard handler for the list itself, so arrows/Enter keep working once
    * focus has moved off the input. Tab walks into the selected row's buttons.
    */
-  const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleListKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Tab") {
       const list = listRef.current;
       const selectedButton = list?.querySelector<HTMLElement>(
@@ -177,7 +194,10 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     if (e.target !== e.currentTarget) return;
 
     handleInputKeyDown(e);
-  };
+  }, [handleInputKeyDown, listRef, inputRef]);
 
-  return { handleInputKeyDown, handleListKeyDown };
+  return useMemo(
+    () => ({ handleInputKeyDown, handleListKeyDown }),
+    [handleInputKeyDown, handleListKeyDown],
+  );
 }

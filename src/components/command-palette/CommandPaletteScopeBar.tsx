@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { PaletteCategory } from "./commandPaletteTypes";
 import { PRIMARY_SCOPES, SCOPE_ORDER, SECONDARY_SCOPES } from "./commandPaletteScopes";
+
+/** Scope shortcut labels ("Alt 1"…) resolved once instead of an indexOf scan per tab per render. */
+const SHORTCUT_BY_SCOPE = new Map<PaletteCategory, string>();
+SCOPE_ORDER.forEach((id, index) => {
+  if (index < 9) SHORTCUT_BY_SCOPE.set(id, `Alt ${index + 1}`);
+});
 
 interface CommandPaletteScopeBarProps {
   scope: PaletteCategory;
@@ -10,7 +16,7 @@ interface CommandPaletteScopeBarProps {
   t: (key: string, vars?: Record<string, unknown>) => string;
 }
 
-export default function CommandPaletteScopeBar({
+function CommandPaletteScopeBarBase({
   scope,
   onSelectScope,
   scopeCounts,
@@ -43,10 +49,7 @@ export default function CommandPaletteScopeBar({
     setMoreOpen(false);
   };
 
-  const shortcutFor = (id: PaletteCategory) => {
-    const index = SCOPE_ORDER.indexOf(id);
-    return index >= 0 && index < 9 ? `Alt ${index + 1}` : undefined;
-  };
+  const shortcutFor = (id: PaletteCategory) => SHORTCUT_BY_SCOPE.get(id);
 
   const renderCount = (id: PaletteCategory) => {
     if (id === "all") return null;
@@ -141,3 +144,5 @@ export default function CommandPaletteScopeBar({
     </div>
   );
 }
+
+export default memo(CommandPaletteScopeBarBase);

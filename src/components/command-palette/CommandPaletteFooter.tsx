@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { PaletteItem } from "./commandPaletteTypes";
 import { itemHasDrawerActions } from "./commandPaletteUtils";
 
@@ -17,7 +18,7 @@ function Hint({ keys, label }: { keys: string; label: string }) {
   );
 }
 
-export default function CommandPaletteFooter({
+function CommandPaletteFooterBase({
   selectedItem,
   itemCount,
   canPeek,
@@ -42,3 +43,5 @@ export default function CommandPaletteFooter({
     </footer>
   );
 }
+
+export default memo(CommandPaletteFooterBase);

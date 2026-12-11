@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import {
   Building2,
   Calendar,
@@ -39,13 +39,14 @@ const OP_PREFIX: Record<string, string> = { ">": ">", "<": "<", "=": ":" };
  * Only visible when a structured filter is active. The old always-on prompt
  * row duplicated the scope bar and cost 44px of vertical space on every open.
  */
-export default function CommandPaletteFilterPills({
+function CommandPaletteFilterPillsBase({
   rawQuery,
   parsedFilters,
   onSetRawQuery,
   t,
 }: CommandPaletteFilterPillsProps) {
-  const chips: FilterChip[] = [];
+  const chips = useMemo<FilterChip[]>(() => {
+    const chips: FilterChip[] = [];
   const push = (chip: FilterChip) => chips.push(chip);
 
   if (parsedFilters.isInstalled) {
@@ -222,6 +223,9 @@ export default function CommandPaletteFilterPills({
     });
   }
 
+    return chips;
+  }, [parsedFilters, t]);
+
   if (chips.length === 0) return null;
 
   const remove = (pattern: RegExp) => {
@@ -250,3 +254,5 @@ export default function CommandPaletteFilterPills({
     </div>
   );
 }
+
+export default memo(CommandPaletteFilterPillsBase);

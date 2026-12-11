@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -40,6 +40,9 @@ import {
   type EntryLedgerAction,
   type EntryLedgerEntry,
 } from "../notifications/EntryLedgerModal";
+
+const EMPTY_TASKS: AppTask[] = [];
+const EMPTY_LEDGER_ENTRIES: EntryLedgerEntry[] = [];
 
 /**
  * Activity button + dropdown for background tasks.
@@ -137,15 +140,27 @@ export default function TaskCenter() {
     };
   }, [open, closeAndRestoreFocus]);
 
-  const hasFinished = tasks.some((task) => isFinished(task.status));
+  const hasFinished = useMemo(() => tasks.some((task) => isFinished(task.status)), [tasks]);
   // Active work first, then history; both keep the store's newest-first order.
-  const orderedTasks = [
-    ...tasks.filter((task) => !isFinished(task.status)),
-    ...tasks.filter((task) => isFinished(task.status)),
-  ];
+  // Only materialized while a panel that renders the list is open: task
+  // progress ticks re-render this centre constantly, and ordering the whole
+  // list for a closed dropdown (and its closed ledger) is pure waste.
+  const orderedTasks = useMemo<AppTask[]>(
+    () =>
+      open || ledgerOpen
+        ? [
+            ...tasks.filter((task) => !isFinished(task.status)),
+            ...tasks.filter((task) => isFinished(task.status)),
+          ]
+        : EMPTY_TASKS,
+    [tasks, open, ledgerOpen],
+  );
 
   // One list for the whole activity feed; the dropdown rows stay compact.
-  const ledgerEntries: EntryLedgerEntry[] = orderedTasks.map((task) => {
+  // Built only while the ledger is open (see EMPTY_TASKS rationale above).
+  const ledgerEntries: EntryLedgerEntry[] = useMemo(() => {
+    if (!ledgerOpen) return EMPTY_LEDGER_ENTRIES;
+    return orderedTasks.map((task) => {
     const link = task.link;
     const actions: EntryLedgerAction[] = [
       {
@@ -218,7 +233,8 @@ export default function TaskCenter() {
       error: task.error,
       actions,
     };
-  });
+    });
+  }, [ledgerOpen, orderedTasks, t, language, copyToClipboard, navigate, showToast]);
 
   return (
     <div ref={containerRef} className={`task-center${open ? " is-open" : ""}`}>
@@ -301,7 +317,7 @@ function isFinished(status: AppTask["status"]): boolean {
   return status === "done" || status === "failed" || status === "cancelled";
 }
 
-function TaskRow({ task, locale }: { task: AppTask; locale: string }) {
+function TaskRowBase({ task, locale }: { task: AppTask; locale: string }) {
   const { t } = useLanguage();
   const active = !isFinished(task.status);
   const time = formatDateTime(task.finishedAt ?? task.startedAt, locale);
@@ -357,7 +373,9 @@ function TaskRow({ task, locale }: { task: AppTask; locale: string }) {
   );
 }
 
-function TaskProgress({ task }: { task: AppTask }) {
+const TaskRow = memo(TaskRowBase);
+
+function TaskProgressBase({ task }: { task: AppTask }) {
   const indeterminate = task.total <= 0;
   const percent = indeterminate
     ? 0
@@ -383,6 +401,8 @@ function TaskProgress({ task }: { task: AppTask }) {
     </div>
   );
 }
+
+const TaskProgress = memo(TaskProgressBase);
 
 function statusLabel(status: AppTask["status"], t: (key: string) => string): string {
   switch (status) {

@@ -32,7 +32,7 @@
 // confirmation read as part of the same design language as the rest
 // of the app.
 
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
 import { useFocusTrap } from "./useFocusTrap";
@@ -69,7 +69,7 @@ export interface ConfirmModalProps {
   onCancel: () => void;
 }
 
-export function ConfirmModal({
+function ConfirmModalBase({
   open,
   title,
   message,
@@ -249,3 +249,5 @@ export function ConfirmModal({
     document.body,
   );
 }
+
+export const ConfirmModal = memo(ConfirmModalBase);

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   Calendar,
   Check,
@@ -61,7 +62,7 @@ function Meta({ icon, label, value }: { icon: React.ReactNode; label: string; va
   );
 }
 
-export default function CommandPalettePreview({
+function CommandPalettePreviewBase({
   item,
   t,
   locale,
@@ -496,3 +497,5 @@ export default function CommandPalettePreview({
     </aside>
   );
 }
+
+export default memo(CommandPalettePreviewBase);

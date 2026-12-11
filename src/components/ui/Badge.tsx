@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import { memo, type HTMLAttributes, type ReactNode } from "react";
 
 type BadgeVariant = "default" | "success" | "warning" | "danger" | "info" | "accent";
 type BadgeSize = "sm" | "md";
@@ -20,7 +20,7 @@ const variantClasses: Record<BadgeVariant, string> = {
   accent: "ui-badge--accent",
 };
 
-export function Badge({
+function BadgeBase({
   variant = "default",
   size = "sm",
   dot = false,
@@ -46,3 +46,5 @@ export function Badge({
     </span>
   );
 }
+
+export const Badge = memo(BadgeBase);

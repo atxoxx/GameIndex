@@ -82,6 +82,51 @@ import type {
   SidebarViewOptions,
 } from "./types";
 
+// Static section-header glyphs, hoisted so the memoized headers keep a stable
+// `icon` prop across the sidebar's frequent re-renders (hover, selection).
+const PINNED_SECTION_ICON = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
+  >
+    <path d="M12 2 9 9 2 9.5l5.5 4.5L5 22l7-4 7 4-2.5-8 5.5-4.5L15 9z" />
+  </svg>
+);
+
+const RECENT_SECTION_ICON = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
+  >
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </svg>
+);
+
+const GAMES_SECTION_ICON = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
+  >
+    <rect x="2" y="6" width="20" height="12" rx="2" />
+    <path d="M6 12h4m-2-2v4m7-2h.01m3 0h.01" />
+  </svg>
+);
+
 interface SidebarRowDescriptor {
   key: string;
   game: Game;
@@ -172,6 +217,8 @@ export default function Sidebar() {
     },
     [setHiddenOnly, setShowHidden]
   );
+
+  const handleClearSearch = useCallback(() => setSearch(""), [setSearch]);
 
   // ── Icon-rail & Resizing Context ──────────────────────────────────
   const { isIconRail, toggle: toggleIconRail } = useSidebarCollapse();
@@ -266,6 +313,22 @@ export default function Sidebar() {
     });
   }, []);
 
+  // Stable per-section toggle callbacks (cached by key) so the memoized
+  // section headers don't receive a fresh onToggleCollapse on every render.
+  const sectionToggleCacheRef = useRef(new Map<string, () => void>());
+  const toggleForSection = useCallback(
+    (sectionKey: string) => {
+      const cache = sectionToggleCacheRef.current;
+      let toggle = cache.get(sectionKey);
+      if (!toggle) {
+        toggle = () => toggleSectionCollapse(sectionKey);
+        cache.set(sectionKey, toggle);
+      }
+      return toggle;
+    },
+    [toggleSectionCollapse],
+  );
+
   // ── UI state ─────────────────────────────────────────────────────
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
@@ -299,6 +362,14 @@ export default function Sidebar() {
   const lastFocusedRowKeyRef = useRef<string | null>(null);
   const previousListLayoutKeyRef = useRef<string | null>(null);
   const [revealRequest, setRevealRequest] = useState<SidebarRevealRequest | null>(null);
+
+  const handleToggleFilterPopover = useCallback(() => setShowFilterPopover((v) => !v), []);
+  const closeImportMenu = useCallback(() => setShowImportMenu(false), []);
+  const handleImportMenuClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    setImportMenuAnchor(e.currentTarget);
+    setShowImportMenu(true);
+  }, []);
 
   // The import, filter and scan dialogs are lazy chunks. Their triggers live in
   // memoized children (and the import menus portal into <body>), so this rail
@@ -845,6 +916,10 @@ export default function Sidebar() {
     [deferredGames, pinnedIds]
   );
 
+  const handleFilterInstalledToggle = useCallback(() => {
+    setStatus(filterState.status === "installed" ? "all" : "installed");
+  }, [filterState.status, setStatus]);
+
   useLayoutEffect(() => {
     if (pendingFocusKey && !rowByKey.has(pendingFocusKey)) {
       pendingFocusKeyRef.current = null;
@@ -869,7 +944,7 @@ export default function Sidebar() {
   }, [showImportMenu, contextMenu]);
 
   // ── Import handlers ──────────────────────────────────────────────
-  async function handleImportExe() {
+  const handleImportExe = useCallback(async () => {
     preloadImportModal();
     setShowImportMenu(false);
     try {
@@ -897,9 +972,9 @@ export default function Sidebar() {
     } catch (err) {
       console.error("Failed to import exe:", err);
     }
-  }
+  }, [games, showToast, t]);
 
-  async function handleImportFolder() {
+  const handleImportFolder = useCallback(async () => {
     preloadFolderScanModal();
     setShowImportMenu(false);
     try {
@@ -920,7 +995,7 @@ export default function Sidebar() {
     } catch (err) {
       console.error("Failed to select folders for scan:", err);
     }
-  }
+  }, [t]);
 
   // ── Drop-to-import (OS file explorer) ────────────────────────────
   const handleFileDrop = useCallback(
@@ -1258,6 +1333,11 @@ export default function Sidebar() {
     }
   }, [bulkSelectedIds.size, visibleGameIds]);
 
+  const openBulkRemoveConfirm = useCallback(() => setBulkRemoveConfirmOpen(true), []);
+  const cancelBulkSelection = useCallback(() => setBulkSelectedIds(new Set()), []);
+  const closeRemoveConfirm = useCallback(() => setRemoveConfirmGame(null), []);
+  const closeBulkRemoveConfirm = useCallback(() => setBulkRemoveConfirmOpen(false), []);
+
   const renderSidebarGame = useCallback(
     (game: Game, rowKey: string) => (
       <SidebarGameItem
@@ -1307,10 +1387,10 @@ export default function Sidebar() {
         gameCount={games.length}
         searchQuery={filterState.search}
         onSearchChange={setSearch}
-        onClearSearch={() => setSearch("")}
+        onClearSearch={handleClearSearch}
         advancedFilterCount={advancedFilterCount}
         showFilterPopover={showFilterPopover}
-        onToggleFilterPopover={() => setShowFilterPopover((v) => !v)}
+        onToggleFilterPopover={handleToggleFilterPopover}
         filterButtonRef={filterBtnRef}
         onImportExe={handleImportExe}
         onImportFolder={handleImportFolder}
@@ -1334,7 +1414,7 @@ export default function Sidebar() {
       {showImportMenu && (
         <SidebarImportDropdown
           anchorEl={importMenuAnchor}
-          onClose={() => setShowImportMenu(false)}
+          onClose={closeImportMenu}
           onImportExe={handleImportExe}
           onImportFolder={handleImportFolder}
         />
@@ -1381,17 +1461,8 @@ export default function Sidebar() {
                   count={pinnedGames.length}
                   collapsible
                   isCollapsed={!!collapsedSections.pinned}
-                  onToggleCollapse={() => toggleSectionCollapse("pinned")}
-                  icon={
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      aria-hidden="true"
-                      style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
-                    >
-                      <path d="M12 2 9 9 2 9.5l5.5 4.5L5 22l7-4 7 4-2.5-8 5.5-4.5L15 9z" />
-                    </svg>
-                  }
+                  onToggleCollapse={toggleForSection("pinned")}
+                  icon={PINNED_SECTION_ICON}
                 />
                 {!collapsedSections.pinned && (
                   <SidebarGameRows
@@ -1417,22 +1488,8 @@ export default function Sidebar() {
                   count={recentlyPlayedGames.length}
                   collapsible
                   isCollapsed={!!collapsedSections.recent}
-                  onToggleCollapse={() => toggleSectionCollapse("recent")}
-                  icon={
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                      style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
-                    >
-                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                      <path d="M3 3v5h5" />
-                    </svg>
-                  }
+                  onToggleCollapse={toggleForSection("recent")}
+                  icon={RECENT_SECTION_ICON}
                 />
                 {!collapsedSections.recent && (
                   <SidebarGameRows
@@ -1462,7 +1519,7 @@ export default function Sidebar() {
                         count={group.count}
                         collapsible
                         isCollapsed={isCollapsed}
-                        onToggleCollapse={() => toggleSectionCollapse(group.key)}
+                        onToggleCollapse={toggleForSection(group.key)}
                         badgeColor={group.badgeColor}
                       />
                       {!isCollapsed && (
@@ -1497,21 +1554,7 @@ export default function Sidebar() {
                         })
                       : undefined
                   }
-                  icon={
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                      style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: 4 }}
-                    >
-                      <rect x="2" y="6" width="20" height="12" rx="2" />
-                      <path d="M6 12h4m-2-2v4m7-2h.01m3 0h.01" />
-                    </svg>
-                  }
+                  icon={GAMES_SECTION_ICON}
                 />
 
                 {mainListGames.length === 0 ? (
@@ -1519,11 +1562,7 @@ export default function Sidebar() {
                     <SidebarEmptyState
                       hasZeroLibraryGames={games.length === 0}
                       isFilteringActive={isFilteringActive}
-                      onImportClick={(e) => {
-                        e.stopPropagation();
-                        setImportMenuAnchor(e.currentTarget);
-                        setShowImportMenu(true);
-                      }}
+                      onImportClick={handleImportMenuClick}
                       onClearFilters={reset}
                     />
                   ) : null
@@ -1556,8 +1595,8 @@ export default function Sidebar() {
                 onPin={bulkPin}
                 onUnpin={bulkUnpin}
                 onSetStatus={bulkSetPlayStatus}
-                onRemove={() => setBulkRemoveConfirmOpen(true)}
-                onCancel={() => setBulkSelectedIds(new Set())}
+                onRemove={openBulkRemoveConfirm}
+                onCancel={cancelBulkSelection}
               />
             )}
           </div>
@@ -1577,9 +1616,7 @@ export default function Sidebar() {
         <SidebarStatsFooter
           stats={sidebarStats}
           isFilteringActive={isFilteringActive}
-          onFilterInstalled={() =>
-            setStatus(filterState.status === "installed" ? "all" : "installed")
-          }
+          onFilterInstalled={handleFilterInstalledToggle}
         />
       )}
 
@@ -1715,7 +1752,7 @@ export default function Sidebar() {
         confirmLabel={t("common.remove")}
         cancelLabel={t("common.cancel")}
         onConfirm={handleConfirmRemove}
-        onCancel={() => setRemoveConfirmGame(null)}
+        onCancel={closeRemoveConfirm}
       />
 
       <ConfirmModal
@@ -1725,7 +1762,7 @@ export default function Sidebar() {
         confirmLabel={t("common.remove")}
         cancelLabel={t("common.cancel")}
         onConfirm={bulkRemove}
-        onCancel={() => setBulkRemoveConfirmOpen(false)}
+        onCancel={closeBulkRemoveConfirm}
       />
 
       {/* Hover preview */}

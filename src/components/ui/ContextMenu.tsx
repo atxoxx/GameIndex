@@ -1,7 +1,9 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -74,8 +76,16 @@ export default function ContextMenu({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const [submenuIndex, setSubmenuIndex] = useState(0);
+  // Latest onClose read through a ref so the dismissal listeners below stay
+  // mounted for the menu's whole life even when callers pass an inline
+  // onClose that is recreated on every parent render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  const actions = items.filter((item): item is ContextMenuAction => !isContextMenuSeparator(item));
+  const actions = useMemo(
+    () => items.filter((item): item is ContextMenuAction => !isContextMenuSeparator(item)),
+    [items],
+  );
 
   // Remember the trigger so focus can return to it on close, and focus the
   // menu itself on open (roving-button pattern below then moves real focus
@@ -129,19 +139,19 @@ export default function ContextMenu({
       if (!target) return;
       if (menuRef.current?.contains(target)) return;
       if (target.closest("[data-context-menu]")) return;
-      onClose();
+      onCloseRef.current();
     };
     const onContextMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("[data-context-menu]")) return;
-      onClose();
+      onCloseRef.current();
     };
     const onScroll = (e: Event) => {
       const target = e.target as HTMLElement | null;
       if (target && (menuRef.current?.contains(target) || target.closest?.("[data-context-menu]"))) {
         return;
       }
-      onClose();
+      onCloseRef.current();
     };
     document.addEventListener("mousedown", onPointerDown, true);
     document.addEventListener("contextmenu", onContextMenu, true);
@@ -155,7 +165,7 @@ export default function ContextMenu({
       window.removeEventListener("blur", onScroll);
       document.removeEventListener("scroll", onScroll, true);
     };
-  }, [onClose]);
+  }, []);
 
   const activeSubmenu = actions.find((item) => item.id === openSubmenu)?.submenu ?? null;
 
@@ -166,10 +176,58 @@ export default function ContextMenu({
     setActiveId(item.id);
   }, []);
 
+  // Stable per-item ref callbacks: an inline ref on every row is a new
+  // callback identity per render, which makes React detach/reattach every
+  // row ref on each active-item move. Cached by id, only the callback for a
+  // row that actually mounts/unmounts ever changes identity.
+  const itemRefCallbacks = useRef(new Map<string, (el: HTMLButtonElement | null) => void>());
+  const getItemRef = useCallback((id: string) => {
+    const cache = itemRefCallbacks.current;
+    let callback = cache.get(id);
+    if (!callback) {
+      callback = (el) => {
+        itemRefs.current[id] = el;
+      };
+      cache.set(id, callback);
+    }
+    return callback;
+  }, []);
+
+  const handleItemClick = useCallback(
+    (item: ContextMenuAction) => {
+      if (item.disabled) return;
+      if (item.submenu) {
+        if (openSubmenu === item.id) setOpenSubmenu(null);
+        else openItemSubmenu(item);
+      } else {
+        item.onSelect?.();
+      }
+    },
+    [openItemSubmenu, openSubmenu],
+  );
+
+  const handleItemHover = useCallback(
+    (item: ContextMenuAction) => {
+      setActiveId(item.id);
+      if (item.submenu) openItemSubmenu(item);
+      else setOpenSubmenu(null);
+    },
+    [openItemSubmenu],
+  );
+
+  const getTriggerElement = useCallback(
+    () => (openSubmenu ? itemRefs.current[openSubmenu] : null),
+    [openSubmenu],
+  );
+
+  const handleSubmenuSelect = useCallback((entry: ContextMenuAction) => {
+    entry.onSelect?.();
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Tab") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === "Escape") {
@@ -177,7 +235,7 @@ export default function ContextMenu({
         if (openSubmenu) {
           setOpenSubmenu(null);
         } else {
-          onClose();
+          onCloseRef.current();
         }
         return;
       }
@@ -241,7 +299,13 @@ export default function ContextMenu({
           break;
         case "End": {
           e.preventDefault();
-          const last = [...actions].reverse().find((item) => !item.disabled);
+          let last: ContextMenuAction | undefined;
+          for (let i = actions.length - 1; i >= 0; i--) {
+            if (!actions[i].disabled) {
+              last = actions[i];
+              break;
+            }
+          }
           setActiveId(last?.id ?? null);
           setOpenSubmenu(null);
           break;
@@ -267,7 +331,7 @@ export default function ContextMenu({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [actions, activeId, activeSubmenu, onClose, openItemSubmenu, openSubmenu, submenuIndex]);
+  }, [actions, activeId, activeSubmenu, openItemSubmenu, openSubmenu, submenuIndex]);
 
   return createPortal(
     <>
@@ -289,55 +353,26 @@ export default function ContextMenu({
           isContextMenuSeparator(item) ? (
             <div key={item.id} className="context-menu-separator" role="separator" />
           ) : (
-            <button
+            <ContextMenuItemRow
               key={item.id}
-              type="button"
-              ref={(el) => {
-                itemRefs.current[item.id] = el;
-              }}
-              role="menuitem"
-              tabIndex={activeId === item.id ? 0 : -1}
-              disabled={item.disabled || undefined}
-              aria-haspopup={item.submenu ? "menu" : undefined}
-              aria-expanded={item.submenu ? openSubmenu === item.id : undefined}
-              aria-disabled={item.disabled || undefined}
-              className={`context-menu-item${item.accent ? " play-action" : ""}${
-                item.danger ? " remove-action" : ""
-              }${item.disabled ? " is-disabled" : ""}${
-                activeId === item.id ? " is-active" : ""
-              }${item.submenu ? " has-submenu" : ""}${
-                openSubmenu === item.id ? " submenu-open" : ""
-              }`}
-              onClick={() => {
-                if (item.disabled) return;
-                if (item.submenu) {
-                  if (openSubmenu === item.id) setOpenSubmenu(null);
-                  else openItemSubmenu(item);
-                } else {
-                  item.onSelect?.();
-                }
-              }}
-              onMouseEnter={() => {
-                setActiveId(item.id);
-                if (item.submenu) openItemSubmenu(item);
-                else setOpenSubmenu(null);
-              }}
-            >
-              <span className="ctx-icon">{item.icon}</span>
-              <span className="ctx-label">{item.label}</span>
-              {item.submenu && <ChevronRight className="ctx-chevron" size={13} aria-hidden="true" />}
-            </button>
+              item={item}
+              isActive={activeId === item.id}
+              submenuOpen={openSubmenu === item.id}
+              setRef={getItemRef(item.id)}
+              onClick={handleItemClick}
+              onHover={handleItemHover}
+            />
           )
         )}
       </div>
 
       {activeSubmenu && openSubmenu && (
         <ContextSubmenu
-          triggerRef={() => itemRefs.current[openSubmenu]}
+          triggerRef={getTriggerElement}
           entries={activeSubmenu}
           activeIndex={submenuIndex}
           onHoverEntry={setSubmenuIndex}
-          onSelect={(entry) => entry.onSelect?.()}
+          onSelect={handleSubmenuSelect}
         />
       )}
     </>,
@@ -345,7 +380,47 @@ export default function ContextMenu({
   );
 }
 
-function ContextSubmenu({
+const ContextMenuItemRow = memo(function ContextMenuItemRow({
+  item,
+  isActive,
+  submenuOpen,
+  setRef,
+  onClick,
+  onHover,
+}: {
+  item: ContextMenuAction;
+  isActive: boolean;
+  submenuOpen: boolean;
+  setRef: (el: HTMLButtonElement | null) => void;
+  onClick: (item: ContextMenuAction) => void;
+  onHover: (item: ContextMenuAction) => void;
+}) {
+  return (
+    <button
+      type="button"
+      ref={setRef}
+      role="menuitem"
+      tabIndex={isActive ? 0 : -1}
+      disabled={item.disabled || undefined}
+      aria-haspopup={item.submenu ? "menu" : undefined}
+      aria-expanded={item.submenu ? submenuOpen : undefined}
+      aria-disabled={item.disabled || undefined}
+      className={`context-menu-item${item.accent ? " play-action" : ""}${
+        item.danger ? " remove-action" : ""
+      }${item.disabled ? " is-disabled" : ""}${isActive ? " is-active" : ""}${
+        item.submenu ? " has-submenu" : ""
+      }${submenuOpen ? " submenu-open" : ""}`}
+      onClick={() => onClick(item)}
+      onMouseEnter={() => onHover(item)}
+    >
+      <span className="ctx-icon">{item.icon}</span>
+      <span className="ctx-label">{item.label}</span>
+      {item.submenu && <ChevronRight className="ctx-chevron" size={13} aria-hidden="true" />}
+    </button>
+  );
+});
+
+const ContextSubmenu = memo(function ContextSubmenu({
   triggerRef,
   entries,
   activeIndex,
@@ -443,4 +518,4 @@ function ContextSubmenu({
     </div>,
     document.body
   );
-}
+});

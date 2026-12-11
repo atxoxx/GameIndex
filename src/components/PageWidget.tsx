@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { usePageWidgetOrder, useWidgetVisible } from "../context/SettingsContext";
 import type { InterfacePageKey, PageWidgetKey } from "../context/interfaceLayout";
 
@@ -45,9 +45,13 @@ interface PageWidgetSlotProps {
 export function PageWidgetSlot({ page, widget, className, style, children }: PageWidgetSlotProps) {
   const visible = useWidgetVisible(page, widget);
   const order = usePageWidgetOrder(page, widget);
+  const mergedStyle = useMemo(
+    () => (order === undefined ? style : { ...style, order }),
+    [order, style],
+  );
   if (!visible) return null;
   return (
-    <div className={className} style={order === undefined ? style : { ...style, order }}>
+    <div className={className} style={mergedStyle}>
       {children}
     </div>
   );

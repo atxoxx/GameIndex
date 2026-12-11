@@ -24,6 +24,7 @@ const { searchManualSteam, createManualLink, syncManualAchievements } = vi.hoist
 
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction }),
+  useGamepadActions: () => ({ registerAction }),
 }));
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),

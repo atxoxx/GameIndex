@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Bell, CheckCheck, Copy, Eraser, ExternalLink, List, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
@@ -27,6 +27,8 @@ import {
   type EntryLedgerAction,
   type EntryLedgerEntry,
 } from "./EntryLedgerModal";
+
+const EMPTY_LEDGER_ENTRIES: EntryLedgerEntry[] = [];
 
 /**
  * Bell + dropdown for the persistent notification log.
@@ -134,8 +136,12 @@ export default function NotificationCenter() {
       : t("notifications.open");
 
   // One list for the whole log: the ledger owns copy/jump/dismiss actions, so
-  // the dropdown rows stay single-purpose and readable.
-  const ledgerEntries: EntryLedgerEntry[] = notifications.map((notification) => {
+  // the dropdown rows stay single-purpose and readable. Built only while the
+  // ledger is open: this centre re-renders on every store update, and mapping
+  // every entry (facts, timeline, action icons) for a closed dialog is waste.
+  const ledgerEntries: EntryLedgerEntry[] = useMemo(() => {
+    if (!ledgerOpen) return EMPTY_LEDGER_ENTRIES;
+    return notifications.map((notification) => {
     const link = notification.link;
     const actions: EntryLedgerAction[] = [
       {
@@ -191,7 +197,8 @@ export default function NotificationCenter() {
       timeline: notificationTimeline(notification, t),
       actions,
     };
-  });
+    });
+  }, [ledgerOpen, notifications, t, language, copyToClipboard, navigate, showToast]);
 
   return (
     <div
@@ -277,7 +284,7 @@ export default function NotificationCenter() {
   );
 }
 
-function NotificationRow({
+function NotificationRowBase({
   notification,
   locale,
 }: {
@@ -300,3 +307,5 @@ function NotificationRow({
     </li>
   );
 }
+
+const NotificationRow = memo(NotificationRowBase);

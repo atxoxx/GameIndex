@@ -1,4 +1,4 @@
-import { forwardRef, type SelectHTMLAttributes } from "react";
+import { forwardRef, memo, type SelectHTMLAttributes } from "react";
 import { ChevronDown } from "lucide-react";
 import "./Select.css";
 
@@ -23,7 +23,7 @@ export interface SelectProps
  * accessibility behaviour, while the wrapper supplies a consistent
  * chevron, height, radius and focus ring instead of the OS arrow.
  */
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
+export const Select = memo(forwardRef<HTMLSelectElement, SelectProps>(function Select(
   { options, placeholder, size = "md", className, selectClassName, ...rest },
   ref,
 ) {
@@ -57,4 +57,4 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
       <ChevronDown className="ui-select__chevron" size={14} aria-hidden="true" />
     </span>
   );
-});
+}));

@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import { memo, type HTMLAttributes, type ReactNode } from "react";
 
 type CardVariant = "surface" | "glass" | "raised";
 type CardElevation = "none" | "1" | "2" | "3" | "glow";
@@ -28,7 +28,7 @@ const elevationClasses: Record<CardElevation, string> = {
   glow: "elevation-glow",
 };
 
-export function Card({
+function CardBase({
   variant = "surface",
   elevation = "none",
   hoverLift = false,
@@ -55,3 +55,5 @@ export function Card({
     </div>
   );
 }
+
+export const Card = memo(CardBase);

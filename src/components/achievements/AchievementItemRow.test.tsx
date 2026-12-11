@@ -19,6 +19,7 @@ const { registerAction, registered } = vi.hoisted(() => {
 
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction }),
+  useGamepadActions: () => ({ registerAction }),
 }));
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ t: (key: string) => key }),

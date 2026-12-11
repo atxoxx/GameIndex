@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
   HelpCircle,
   Search,
@@ -75,6 +75,11 @@ export default function CommandPaletteCheatSheet({
   t,
 }: CommandPaletteCheatSheetProps) {
   const [filterText, setFilterText] = useState("");
+  // Latest onClose via ref: the palette re-renders per keystroke, and an
+  // inline onClose would otherwise churn this listener on every render
+  // while the sheet is open.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Reset the filter when reopened, and allow Escape to dismiss.
   useEffect(() => {
@@ -84,12 +89,12 @@ export default function CommandPaletteCheatSheet({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const filteredPrefixes = useMemo(() => {
     if (!filterText) return PREFIXES;

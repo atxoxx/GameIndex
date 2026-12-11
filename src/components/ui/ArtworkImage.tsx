@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ImgHTMLAttributes, type Ref } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ImgHTMLAttributes, type Ref } from "react";
 
 /**
  * Shared IntersectionObserver for every artwork image on screen. One observer
@@ -45,7 +45,7 @@ interface ArtworkImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, "s
  * drops the decoded image (and, with the minimal WebKit cache model the app
  * sets on Linux, the cached resource with it), then restores it on scroll-in.
  */
-export function ArtworkImage({
+export const ArtworkImage = memo(function ArtworkImage({
   src,
   unloadDelay = 3000,
   keepLoaded = false,
@@ -100,4 +100,4 @@ export function ArtworkImage({
   }, [inView, keepLoaded, unloadDelay]);
 
   return <img ref={setRef} src={showSrc ? src ?? undefined : undefined} alt={alt} loading="eager" decoding="async" {...rest} />;
-}
+});

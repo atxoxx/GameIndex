@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { HelpCircle, Loader2, Search, X } from "lucide-react";
 import type { PaletteCategory } from "./commandPaletteTypes";
 import { PALETTE_SCOPES } from "./commandPaletteScopes";
@@ -20,7 +21,7 @@ interface CommandPaletteHeaderProps {
   compact?: boolean;
 }
 
-export default function CommandPaletteHeader({
+function CommandPaletteHeaderBase({
   inputId,
   inputRef,
   rawQuery,
@@ -116,3 +117,5 @@ export default function CommandPaletteHeader({
     </div>
   );
 }
+
+export default memo(CommandPaletteHeaderBase);

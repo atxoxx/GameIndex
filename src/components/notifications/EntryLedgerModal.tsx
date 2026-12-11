@@ -60,14 +60,12 @@ export function EntryLedgerModal({
 }: EntryLedgerModalProps) {
   const { t, language } = useLanguage();
 
-  return (
-    <DetailDrawer
-      open={open}
-      onClose={onClose}
-      title={title}
-      closeLabel={t("common.close")}
-      className="entry-ledger"
-    >
+  // DetailDrawer renders nothing while closed, but the children JSX is
+  // evaluated by the caller either way — building elements for every entry
+  // (facts, timelines, actions) on each parent render while the ledger is
+  // shut is pure waste, so only materialize the list when open.
+  const body = (
+    <>
       {entries.length === 0 ? (
         <p className="entry-detail__empty">{emptyLabel}</p>
       ) : (
@@ -164,6 +162,18 @@ export function EntryLedgerModal({
           ))}
         </ol>
       )}
+    </>
+  );
+
+  return (
+    <DetailDrawer
+      open={open}
+      onClose={onClose}
+      title={title}
+      closeLabel={t("common.close")}
+      className="entry-ledger"
+    >
+      {open ? body : null}
     </DetailDrawer>
   );
 }

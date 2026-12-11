@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import SidebarSearch from "./SidebarSearch";
 import SidebarOverflowMenu from "./SidebarOverflowMenu";
@@ -46,6 +46,39 @@ function SidebarHeaderBase({
   const { t } = useLanguage();
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflowButtonRef = useRef<HTMLButtonElement>(null);
+  const closeOverflow = useCallback(() => setOverflowOpen(false), []);
+  const overflowViewOptions = useMemo(
+    () => ({
+      groupBy,
+      onGroupByChange,
+      sort,
+      onSortChange,
+      sortDirection,
+      onToggleSortDirection,
+      density,
+      onDensityChange,
+      options: viewOptions,
+      onToggleOption: onToggleViewOption,
+      onExpandAllGroups,
+      onCollapseAllGroups,
+      hasGroups,
+    }),
+    [
+      groupBy,
+      onGroupByChange,
+      sort,
+      onSortChange,
+      sortDirection,
+      onToggleSortDirection,
+      density,
+      onDensityChange,
+      viewOptions,
+      onToggleViewOption,
+      onExpandAllGroups,
+      onCollapseAllGroups,
+      hasGroups,
+    ],
+  );
 
   return (
     <div className="sidebar-header">
@@ -128,25 +161,11 @@ function SidebarHeaderBase({
       {overflowOpen && !isIconRail && (
         <SidebarOverflowMenu
           anchorEl={overflowButtonRef.current}
-          onClose={() => setOverflowOpen(false)}
+          onClose={closeOverflow}
           onImportExe={onImportExe}
           onImportFolder={onImportFolder}
           onRandomGame={onRandomGame}
-          viewOptions={{
-            groupBy,
-            onGroupByChange,
-            sort,
-            onSortChange,
-            sortDirection,
-            onToggleSortDirection,
-            density,
-            onDensityChange,
-            options: viewOptions,
-            onToggleOption: onToggleViewOption,
-            onExpandAllGroups,
-            onCollapseAllGroups,
-            hasGroups,
-          }}
+          viewOptions={overflowViewOptions}
         />
       )}
     </div>
