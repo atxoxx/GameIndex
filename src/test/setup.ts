@@ -35,3 +35,44 @@ if (!globalThis.localStorage) {
     configurable: true,
   });
 }
+
+// jsdom implements neither `window.matchMedia` nor `ResizeObserver`; install
+// guarded no-op stubs (only when absent) so components that consult them
+// render instead of throwing in the harness.
+if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
+if (typeof globalThis.ResizeObserver === "undefined") {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    value: ResizeObserverStub,
+    configurable: true,
+    writable: true,
+  });
+  if (typeof window !== "undefined" && typeof window.ResizeObserver === "undefined") {
+    Object.defineProperty(window, "ResizeObserver", {
+      value: ResizeObserverStub,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+

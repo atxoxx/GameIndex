@@ -46,7 +46,9 @@ describe("sidebar utils", () => {
   describe("computeSidebarStats", () => {
     it("computes stats correctly for mixed game collection", () => {
       const games: Game[] = [
-        mockGame({ id: "1", installed: true, playTime: "1h" }),
+        // `favoriteCount` counts the games' own favourite flag, not pins
+        // (pins are only a sidebar ordering aid) — see computeSidebarStats.
+        mockGame({ id: "1", installed: true, playTime: "1h", favorite: true }),
         mockGame({ id: "2", installed: false, playTime: "3h" }),
         mockGame({ id: "3", installed: true, playTime: "0h" }),
       ];

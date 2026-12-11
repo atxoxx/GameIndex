@@ -14,7 +14,20 @@ vi.mock("../../context/OverlayContext", () => ({
   useOverlay: vi.fn(),
   TICKER_WIDGETS: ["fps", "cpu", "gpu", "session"],
 }));
-vi.mock("../../context/DownloadContext", () => ({ useActiveDownloadCount: vi.fn() }));
+vi.mock("../../context/DownloadContext", () => ({
+  useActiveDownloadCount: vi.fn(),
+  // OverlayTicker reads `activeDownloads[].downloadSpeed` off the live slice
+  // (DownloadLiveValue); an empty live list keeps the rate chip at zero.
+  useDownloadLive: vi.fn(() => ({
+    downloads: [],
+    activeDownloads: [],
+    completedDownloads: [],
+    history: [],
+    historyLoading: false,
+    activeCount: 0,
+    loading: false,
+  })),
+}));
 vi.mock("../../context/LanguageContext", () => ({ useLanguage: vi.fn() }));
 const { notificationState } = vi.hoisted(() => ({
   notificationState: { unreadCount: 0 },

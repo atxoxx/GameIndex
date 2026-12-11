@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Game } from "../../types/game";
+import { MemoryRouter } from "react-router-dom";
 import Sidebar from "./Sidebar";
 
 const mocks = vi.hoisted(() => ({
@@ -38,6 +39,19 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../hooks/useOsFileDrop", () => ({ useOsFileDrop: () => false }));
+// ConfirmModal (rendered by Sidebar) registers focusables via useFocusable,
+// which needs the GamepadProvider actions surface — stub it like
+// ConfirmModal.test.tsx does.
+vi.mock("../../hooks/GamepadProvider", () => {
+  // Stable identity, like the real provider's useCallback([]): useFocusable
+  // memoizes its ref callback on registerAction, so a fresh closure per
+  // render would churn registration (and re-render) forever.
+  const registerAction = () => () => {};
+  return {
+    useGamepad: () => ({ registerAction }),
+    useGamepadActions: () => ({ registerAction }),
+  };
+});
 vi.mock("../../utils/preloads", () => ({
   preloadFolderScanModal: vi.fn(),
   preloadImportModal: vi.fn(),
@@ -75,22 +89,27 @@ vi.mock("../../context/SidebarCollapseContext", () => ({
     setIsResizing: vi.fn(),
   }),
 }));
-vi.mock("../../hooks/useLibraryFilters", () => ({
+vi.mock("../../hooks/useLibraryFilters", () => {
+  // Stable identity, like the real hook's memoized state: Sidebar clears
+  // bulk selection in an effect keyed on the filters object, so minting a
+  // fresh object per render would loop effect -> setState -> render forever.
+  const filters = {
+    search: "",
+    status: "all",
+    source: "",
+    playStatus: "all",
+    genres: [] as string[],
+    platforms: [] as string[],
+    yearMin: null,
+    yearMax: null,
+    ratingMin: null,
+    vrOnly: false,
+    recompOnly: false,
+    sort: "alphabetical",
+  };
+  return {
   useLibraryFilters: (games: Game[]) => ({
-    filters: {
-      search: "",
-      status: "all",
-      source: "",
-      playStatus: "all",
-      genres: [],
-      platforms: [],
-      yearMin: null,
-      yearMax: null,
-      ratingMin: null,
-      vrOnly: false,
-      recompOnly: false,
-      sort: "alphabetical",
-    },
+    filters,
     filteredGames: games,
     availableGenres: [],
     availablePlatforms: [],
@@ -115,7 +134,8 @@ vi.mock("../../hooks/useLibraryFilters", () => ({
     removeRecompOnly: vi.fn(),
     reset: vi.fn(),
   }),
-}));
+  };
+});
 
 vi.mock("../shelves/SidebarShelves", () => ({ default: () => null }));
 vi.mock("./SidebarActiveFilters", () => ({ default: () => null }));
@@ -273,6 +293,20 @@ function list(container: HTMLElement): HTMLElement {
   return container.querySelector<HTMLElement>(".sidebar-list")!;
 }
 
+// Sidebar calls useLocation()/useNavigate(); MemoryRouter supplies the
+// location context (useNavigate stays mocked above to capture assertions).
+function sidebarTree() {
+  return (
+    <MemoryRouter>
+      <Sidebar />
+    </MemoryRouter>
+  );
+}
+
+function renderSidebar() {
+  return render(sidebarTree());
+}
+
 function rect(height: number, top: number, width = 280): DOMRect {
   return {
     x: 0,
@@ -368,7 +402,7 @@ afterEach(() => {
 
 describe("Sidebar section-preserving windowing", () => {
   it("mounts a bounded main window with measured top and bottom spacers", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const rows = mountedRows(container);
     const scrollList = list(container);
 
@@ -397,9 +431,9 @@ describe("Sidebar section-preserving windowing", () => {
   it("keeps pinned/recent rows, headers and dividers in normal flow", () => {
     localStorage.setItem("gamelib.sidebar.pinned_ids:v1", JSON.stringify(["g0", "g1"]));
     mocks.games = games(120).map((item, index) =>
-      index >= 2 && index <= 6 ? { ...item, lastPlayed: 1000 - index } : item,
+      index >= 2 && index <= 6 ? { ...item, lastPlayed: Date.now() - index * 60_000 } : item,
     );
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     expect(row(container, "pinned:g0")).toBeInTheDocument();
     expect(row(container, "pinned:g1")).toBeInTheDocument();
@@ -422,13 +456,18 @@ describe("Sidebar section-preserving windowing", () => {
   });
 
   it("windows each expanded group, preserves headers, and uses occurrence-stable keys", () => {
-    mocks.games = games(120).map((item) => ({ ...item, genres: ["Action", "RPG"] }));
-    const { container } = render(<Sidebar />);
+    // Genre grouping is first-genre-only now, so alternate the first genre
+    // to populate both groups (even -> Action, odd -> RPG, g0 in Action).
+    mocks.games = games(120).map((item, index) => ({
+      ...item,
+      genres: index % 2 === 0 ? ["Action", "RPG"] : ["RPG", "Action"],
+    }));
+    const { container } = renderSidebar();
     fireEvent.change(screen.getByLabelText("group-by"), { target: { value: "genre" } });
 
     expect(screen.getAllByTestId("section-header")).toHaveLength(2);
     expect(row(container, "group:Action:g0")).toBeInTheDocument();
-    expect(row(container, "group:RPG:g0")).toBeInTheDocument();
+    expect(row(container, "group:RPG:g1")).toBeInTheDocument();
     expect(container.querySelectorAll('[data-sidebar-windowed="true"]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-sidebar-spacer="bottom"]')).toHaveLength(2);
     expect(mountedRows(container).length).toBeLessThan(50);
@@ -436,12 +475,12 @@ describe("Sidebar section-preserving windowing", () => {
     fireEvent.click(screen.getByRole("button", { name: "toggle Action" }));
     expect(row(container, "group:Action:g0")).toBeUndefined();
     expect(screen.getByText("Action")).toBeInTheDocument();
-    expect(row(container, "group:RPG:g0")).toBeInTheDocument();
+    expect(row(container, "group:RPG:g1")).toBeInTheDocument();
   });
 
   it("fully mounts small sections without spacers", () => {
     mocks.games = games(40);
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     expect(mountedRows(container)).toHaveLength(40);
     expect(container.querySelector('[data-sidebar-rows-key="main"]')).toHaveAttribute(
@@ -452,7 +491,7 @@ describe("Sidebar section-preserving windowing", () => {
   });
 
   it("moves keyboard focus across a window boundary and restores it after mount", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const boundary = row(container, "main:g17")!;
     boundary.focus();
     expect(boundary).toHaveFocus();
@@ -469,7 +508,7 @@ describe("Sidebar section-preserving windowing", () => {
   });
 
   it("does not reclaim focus or scroll for an ordinary background library patch", () => {
-    const view = render(<Sidebar />);
+    const view = renderSidebar();
     const focusedRow = row(view.container, "main:g0")!;
     focusedRow.focus();
     expect(focusedRow).toHaveFocus();
@@ -479,7 +518,7 @@ describe("Sidebar section-preserving windowing", () => {
     const scrollBefore = list(view.container).scrollTop;
 
     mocks.games = games(120).map((item) => ({ ...item, description: "patched" }));
-    view.rerender(<Sidebar />);
+    view.rerender(sidebarTree());
 
     expect(document.activeElement).toBe(document.body);
     expect(list(view.container).scrollTop).toBe(scrollBefore);
@@ -488,9 +527,9 @@ describe("Sidebar section-preserving windowing", () => {
   it("uses logical indexes to cross pinned/recent headers without sibling navigation", () => {
     localStorage.setItem("gamelib.sidebar.pinned_ids:v1", JSON.stringify(["g0"]));
     mocks.games = games(30).map((item, index) =>
-      index === 1 ? { ...item, lastPlayed: 2000 } : item,
+      index === 1 ? { ...item, lastPlayed: Date.now() } : item,
     );
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const pinned = row(container, "pinned:g0")!;
     pinned.focus();
 
@@ -505,7 +544,7 @@ describe("Sidebar section-preserving windowing", () => {
       ...item,
       name: `${index === 119 ? "Z" : String.fromCharCode(65 + (index % 4))} Game ${index}`,
     }));
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     expect(row(container, "main:g119")).toBeUndefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Jump to Z" }));
@@ -522,9 +561,9 @@ describe("Sidebar section-preserving windowing", () => {
     mocks.games = games(120).map((item, index) => ({
       ...item,
       name: `${index === 119 ? "Z" : String.fromCharCode(65 + (index % 4))} Game ${index}`,
-      lastPlayed: index === 119 ? 5000 : undefined,
+      lastPlayed: index === 119 ? Date.now() : undefined,
     }));
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     expect(row(container, "recent:g119")).toBeUndefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Jump to Z" }));
@@ -534,7 +573,7 @@ describe("Sidebar section-preserving windowing", () => {
 
   it("reveals and highlights an initially unmounted random roll target", () => {
     vi.mocked(Math.random).mockReturnValue(0.999);
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     expect(row(container, "main:g119")).toBeUndefined();
 
     fireEvent.click(screen.getByTestId("random-game"));
@@ -546,14 +585,14 @@ describe("Sidebar section-preserving windowing", () => {
 
   it("scrolls an initially unmounted selected row into view", () => {
     mocks.selectedGameId = "g119";
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     expect(row(container, "main:g119")).toBeInTheDocument();
     expect(list(container).scrollTop).toBeGreaterThan(0);
   });
 
   it("preserves Ctrl/Shift selection, select-all, context menus and bulk actions", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const first = row(container, "main:g0")!;
     const third = row(container, "main:g2")!;
 
@@ -569,6 +608,8 @@ describe("Sidebar section-preserving windowing", () => {
     fireEvent.click(screen.getByTitle("sidebar.selectAll"));
     expect(screen.getByText("120 / 120")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("sidebar.removeFromLibrary"));
+    // Bulk remove now asks for confirmation first.
+    fireEvent.click(screen.getByRole("button", { name: "common.remove" }));
     expect(mocks.actions.removeGames).toHaveBeenCalledTimes(1);
     const predicate = mocks.actions.removeGames.mock.calls[0][0] as (item: Game) => boolean;
     expect(mocks.games.filter(predicate)).toHaveLength(120);
@@ -589,7 +630,7 @@ describe("Sidebar section-preserving windowing", () => {
   });
 
   it("keeps Space selection on the delegated list root", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const target = row(container, "main:g4")!;
     target.focus();
 
@@ -600,7 +641,7 @@ describe("Sidebar section-preserving windowing", () => {
   });
 
   it("remeasures real row height and margin after a density change", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const scrollList = list(container);
     scrollList.scrollTop = 4200;
     fireEvent.scroll(scrollList);
@@ -618,7 +659,7 @@ describe("Sidebar section-preserving windowing", () => {
   });
 
   it("anchors hover previews to the section-qualified occurrence key", () => {
-    const { container, unmount } = render(<Sidebar />);
+    const { container, unmount } = renderSidebar();
     fireEvent.mouseEnter(row(container, "main:g0")!);
     expect(screen.getByTestId("hover-preview")).toHaveAttribute(
       "data-anchor",
@@ -626,14 +667,19 @@ describe("Sidebar section-preserving windowing", () => {
     );
     unmount();
 
-    mocks.games = games(120).map((item) => ({ ...item, genres: ["Action", "RPG"] }));
-    const grouped = render(<Sidebar />);
+    // First-genre grouping: even games land in Action (g0 first), odd in
+    // RPG (g1 first), so a game appears under exactly one group key.
+    mocks.games = games(120).map((item, index) => ({
+      ...item,
+      genres: index % 2 === 0 ? ["Action", "RPG"] : ["RPG", "Action"],
+    }));
+    const grouped = renderSidebar();
     fireEvent.change(screen.getByLabelText("group-by"), { target: { value: "genre" } });
-    fireEvent.mouseEnter(row(grouped.container, "group:RPG:g0")!);
+    fireEvent.mouseEnter(row(grouped.container, "group:RPG:g1")!);
     expect(screen.getByTestId("hover-preview")).toHaveAttribute(
       "data-anchor",
-      '[data-sidebar-row-key="group:RPG:g0"]',
+      '[data-sidebar-row-key="group:RPG:g1"]',
     );
-    expect(within(grouped.container).getAllByText("Game 000")).toHaveLength(3);
+    expect(within(grouped.container).getAllByText("Game 000")).toHaveLength(1);
   });
 });

@@ -21,6 +21,19 @@ vi.mock("../../../context/OverlayContext", () => ({
     "replay",
     "screenshot",
   ],
+  // Mirrors the real PANEL_WIDGETS catalogue in OverlayContext.
+  PANEL_WIDGETS: [
+    "session",
+    "performance",
+    "captures",
+    "recording",
+    "notes",
+    "timer",
+    "achievements",
+    "downloads",
+    "notifications",
+    "settings",
+  ],
 }));
 vi.mock("../../../context/LanguageContext", () => ({ useLanguage: vi.fn() }));
 
