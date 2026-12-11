@@ -405,8 +405,10 @@
 .bs-preset[data-focused="true"],
 .bs-preset:focus-visible {
   outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 0.16rem var(--color-bg-primary), 0 0 0 0.32rem var(--color-accent);
+  /* Big Screen tokens when the shell is up (preset-aware gap colour);
+     the desktop tokens remain the fallback on the settings page. */
+  border-color: var(--bs-accent, var(--color-accent));
+  box-shadow: var(--bs-focus-ring, 0 0 0 0.16rem var(--color-bg-primary), 0 0 0 0.32rem var(--color-accent));
   transform: translateY(-2px);
 }
 
@@ -496,7 +498,8 @@
   grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
   gap: var(--space-sm);
   overflow-y: auto;
-  padding: 0.2rem;
+  /* Room for the focused choice's ring; the scroller clips it otherwise. */
+  padding: 0.4rem;
 }
 
 .bst-layout-choice {
@@ -524,8 +527,10 @@
 .bst-layout-choice[data-focused="true"],
 .bst-layout-choice:focus-visible {
   outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 0.16rem var(--color-bg-primary), 0 0 0 0.32rem var(--color-accent);
+  /* Big Screen tokens when the shell is up (preset-aware gap colour);
+     the desktop tokens remain the fallback on the settings page. */
+  border-color: var(--bs-accent, var(--color-accent));
+  box-shadow: var(--bs-focus-ring, 0 0 0 0.16rem var(--color-bg-primary), 0 0 0 0.32rem var(--color-accent));
   transform: translateY(-3px);
 }
 

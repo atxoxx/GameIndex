@@ -69,12 +69,20 @@
   min-width: 11rem;
 }
 
+/* Active (has a query) is a quiet state, not focus: it keeps the soft
+   halo so the solid ring below still means "you are here". */
+.bst-filter-search[data-active="true"] {
+  border-color: var(--bs-accent);
+  box-shadow: 0 0 0 0.14rem var(--bs-accent-soft);
+  color: var(--bs-text);
+}
+
 .bst-filter-search[data-focused="true"],
-.bst-filter-search[data-active="true"],
 .bst-filter-search:focus-within {
   outline: none;
   border-color: var(--bs-accent);
-  box-shadow: 0 0 0 0.14rem var(--bs-accent-soft);
+  /* The shared solid ring, same visibility as every other layout control. */
+  box-shadow: var(--bs-focus-ring);
   color: var(--bs-text);
 }
 
@@ -125,7 +133,8 @@
   outline: none;
   color: var(--bs-text);
   border-color: var(--bs-accent);
-  box-shadow: 0 0 0 0.14rem var(--bs-accent-soft);
+  /* The shared solid ring, same visibility as every other layout control. */
+  box-shadow: var(--bs-focus-ring);
 }
 
 .bst-filter-chip--reset {
@@ -184,7 +193,8 @@
   width: 2.2rem;
   height: 2.2rem;
   border: 1px solid var(--bs-border);
-  border-radius: 50%;
+  /* Same rounded-square close as Quick Settings and the drawer modal. */
+  border-radius: var(--bs-radius-sm);
   background: transparent;
   color: var(--bs-text-dim);
   font: inherit;
@@ -883,8 +893,8 @@
   padding: 0.42rem 0.75rem;
   cursor: pointer;
   transition:
-    background-color var(--bs-fast, 120ms) var(--bs-ease),
-    color var(--bs-fast, 120ms) var(--bs-ease);
+    background-color var(--bs-dur-fast) var(--bs-ease),
+    color var(--bs-dur-fast) var(--bs-ease);
 }
 
 .bstd-tab-glyph {
@@ -1203,6 +1213,10 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* Match the still behind it (center 28%, settled at the same scale)
+     so the animated swap never reframes the hero. */
+  object-position: center 28%;
+  transform: scale(1.03);
 }
 
 .bstd-hero-veil {
@@ -1557,6 +1571,10 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* Match the still behind it (center 30%, settled at the same scale)
+     so the animated swap never reframes the hero. */
+  object-position: center 30%;
+  transform: scale(1.03);
 }
 
 .bstd-phero-veil {

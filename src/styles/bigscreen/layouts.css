@@ -15,10 +15,10 @@
 
 :root {
   /* Deep cinematic base used by the PlayStation-style pages. */
-  --bs-layout-deep: var(--bs-layout-deep);
+  --bs-layout-deep: var(--bs-bg-deep);
   --bs-layout-deep-2: #060a10;
   /* Text placed directly on artwork. */
-  --bs-layout-ink: var(--bs-layout-ink)fff;
+  --bs-layout-ink: #fff;
   --bs-layout-ink-soft: color-mix(in srgb, var(--bs-layout-ink) 72%, transparent);
   --bs-layout-ink-faint: color-mix(in srgb, var(--bs-layout-ink) 46%, transparent);
 }
@@ -329,6 +329,9 @@
 
 .bst-tile[data-focused="true"],
 .bst-tile:focus-visible {
+  /* The box-shadow ring below is the ring; the shared shell outline
+     would sit exactly on it and double the band. */
+  outline: none;
   transform: scale(var(--bs-card-lift, 1.02));
   box-shadow: var(--bs-focus-ring), var(--bs-focus-glow);
   z-index: 3;
@@ -360,7 +363,9 @@
   display: flex;
   align-items: baseline;
   gap: var(--bs-space-3);
-  padding: 0 0.15rem;
+  /* Matches the track's inline padding so the title aligns with the
+     first tile's edge, not with its focus-ring room. */
+  padding: 0 0.5rem;
 }
 
 .bst-shelf-eyebrow {
@@ -393,7 +398,9 @@
   gap: var(--bs-card-gap);
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.35rem 0.2rem 0.9rem;
+  /* Same ring room as the shared rail track: the focused tile's lift,
+     scale and ring need to clear the scroller's clip on every edge. */
+  padding: 0.7rem 0.5rem 0.9rem;
   scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
@@ -530,6 +537,10 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* Match the still behind it (center 28%, settled at the same scale)
+     so the animated swap never reframes the hero. */
+  object-position: center 28%;
+  transform: scale(1.03);
 }
 
 .bst-hero-veil {
@@ -941,6 +952,10 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* Match the still behind it (center 32%, settled at the same scale)
+     so the animated swap never reframes the hero. */
+  object-position: center 32%;
+  transform: scale(1.03);
 }
 
 .bst-phero-veil {
@@ -1047,7 +1062,7 @@
 }
 
 .bst-shelf--switch-recent .bst-shelf-track {
-  padding-bottom: 0.4rem;
+  padding-bottom: 0.65rem;
 }
 
 .bst-home--switch .bst-shelf-track[data-wrap="true"] {

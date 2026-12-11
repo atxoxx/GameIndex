@@ -246,7 +246,7 @@
   gap: 0.3rem;
   width: 100%;
   min-width: 0;
-  padding: 0.55rem 0.3rem;
+  padding: 0.55rem 0.4rem;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -815,6 +815,7 @@ html:not([data-bs-preset="playstation"]) .bs-shell[data-nav-mode="compact"] .bs-
 }
 
 .bs-quick-segment-btn {
+  min-height: 2.2rem;
   padding: 0.45rem 0.9rem;
   border: 1px solid var(--bs-border-soft);
   border-radius: var(--bs-radius-pill);

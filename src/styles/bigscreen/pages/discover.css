@@ -229,7 +229,7 @@
   gap: var(--bs-space-1);
   min-width: 0;
   /* Room for the focus ring; the scroller clips it otherwise. */
-  padding: 0.35rem 0.2rem;
+  padding: 0.35rem;
   margin-left: auto;
   overflow-x: auto;
   scrollbar-width: none;

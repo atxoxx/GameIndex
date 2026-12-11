@@ -63,7 +63,7 @@ export default function BigScreenGameSummary({
             src={coverUrl}
             alt=""
             loading="lazy"
-            style={{ maxWidth: "min(32rem, 90vw)", borderRadius: "var(--radius-md)", marginBottom: "var(--space-md)" }}
+            style={{ display: "block", maxWidth: "min(32rem, 90vw)", borderRadius: "var(--bs-radius-md)", marginBottom: "var(--bs-space-4)" }}
           />
         ) : null}
         {description ? (
@@ -72,7 +72,7 @@ export default function BigScreenGameSummary({
           </p>
         ) : null}
         {primaryLabel && onPrimary ? (
-          <div style={{ display: "flex", gap: "var(--space-sm)", marginTop: "var(--space-md)", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "var(--bs-space-2)", marginTop: "var(--bs-space-4)", flexWrap: "wrap" }}>
             <SummaryAction label={primaryLabel} onActivate={onPrimary} primary />
             {secondaryLabel && onSecondary ? (
               <SummaryAction label={secondaryLabel} onActivate={onSecondary} />

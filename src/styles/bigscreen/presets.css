@@ -124,8 +124,10 @@ html[data-bs-preset="steam"] .bs-shell .bs-nav-track {
   flex: 1;
   min-height: 0;
   /* Room for the focus ring: the track clips horizontally (it is a
-     scroller) and the items span its full width. */
-  padding: 0 0.35rem;
+     scroller) and the items span its full width. The top row needs the
+     same room or the first item's ring is clipped away entirely
+     (the 1rem bottom room comes from layouts.css). */
+  padding: 0.35rem;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
@@ -424,6 +426,36 @@ html[data-bs-preset="switch"] .bs-shell .bs-frame.bigscreen-page-enter {
 html[data-bs-preset="switch"] .bs-shell [data-focused="true"],
 html[data-bs-preset="switch"] .bs-shell :focus-visible {
   box-shadow: none;
+}
+
+/* Controls whose only ring is that shadow (they set `outline: none` for
+   it) would be left with no visible focus at all above, so they keep
+   the shared shell outline instead — flat, like everything else here. */
+html[data-bs-preset="switch"] .bs-shell .bst-tile[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-tile:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-btn[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-btn:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-library-link[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-library-link:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-filter-search[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-filter-chip[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-filter-chip:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-filter-drawer-close[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-filter-drawer-close:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-layout-close[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-layout-close:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-filter-option[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-filter-option:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bstd-back[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bstd-back:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bstd-nav-tab[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bstd-nav-tab:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bs-preset[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bs-preset:focus-visible,
+html[data-bs-preset="switch"] .bs-shell .bst-layout-choice[data-focused="true"],
+html[data-bs-preset="switch"] .bs-shell .bst-layout-choice:focus-visible {
+  outline: 0.14rem solid var(--bs-accent);
+  outline-offset: 0.16rem;
 }
 
 /* ============================================================

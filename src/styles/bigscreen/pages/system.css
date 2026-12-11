@@ -193,6 +193,7 @@
 
 .setting-cycle-btn {
   flex: 0 0 auto;
+  min-height: 2.4rem;
   padding: var(--bs-space-2) var(--bs-space-4);
   border: 1px solid var(--bs-border);
   border-radius: var(--bs-radius-pill);
@@ -303,6 +304,7 @@
 }
 
 .dl-action-btn {
+  min-height: 2.4rem;
   padding: var(--bs-space-1) var(--bs-space-3);
   border: 1px solid var(--bs-border);
   border-radius: var(--bs-radius-pill);

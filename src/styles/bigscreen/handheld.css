@@ -772,6 +772,9 @@ html[data-bs-preset="handheld"] .bs-shell .system-setting-row {
 [data-bigscreen-perf="low"] .bigscreen-game-card:focus-visible,
 [data-bigscreen-perf="low"] .bs-actionsheet__item:focus-visible,
 [data-bigscreen-perf="low"] .bs-actionsheet__cancel:focus-visible {
+  /* The ring below replaces the shared outline; keeping both would
+     stack two rings on the same band. */
+  outline: none;
   box-shadow: var(--bs-focus-ring);
 }
 

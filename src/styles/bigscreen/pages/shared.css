@@ -86,7 +86,9 @@
   display: flex;
   align-items: center;
   gap: var(--bs-space-2);
-  padding: 0 0.15rem;
+  /* Matches the track's inline padding so the title aligns with the
+     first card's edge, not with its focus-ring room. */
+  padding: 0 0.5rem;
 }
 
 .bigscreen-rail-icon {
@@ -190,7 +192,9 @@
   display: flex;
   gap: var(--bs-space-3);
   overflow-x: auto;
-  padding: 0.5rem 0.3rem 0.8rem;
+  /* Same ring room as the rail track above: a focused card's lift,
+     scale and outline must clear the scroller's clip on every edge. */
+  padding: 0.7rem 0.5rem 0.8rem;
   scrollbar-width: none;
 }
 
@@ -396,7 +400,8 @@
   gap: 0.25rem;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0.4rem 0.15rem;
+  /* Inline room so the first tab's focus outline is not clipped. */
+  padding: 0.4rem 0.35rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
