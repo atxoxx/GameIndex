@@ -86,6 +86,8 @@
 
 .mods-discover-search-icon {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   left: var(--space-md);
   color: var(--color-text-muted);
   pointer-events: none;
@@ -179,6 +181,7 @@
 .mods-discover-card-main {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: var(--space-sm);
   padding: 0;
   border: none;
@@ -215,6 +218,10 @@
   position: absolute;
   top: var(--space-sm);
   left: var(--space-sm);
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: var(--space-3xs) var(--space-sm);
   font-size: var(--text-xs);
   border-radius: var(--radius-full);
@@ -226,6 +233,7 @@
 .mods-discover-card-body {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: var(--space-3xs);
   padding: 0 var(--space-md) var(--space-md);
 }
@@ -243,6 +251,9 @@
 .mods-discover-card-author {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mods-discover-card-summary {
@@ -258,10 +269,12 @@
 .mods-discover-card-meta {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  flex-wrap: wrap;
+  gap: var(--space-sm);
   margin-top: var(--space-sm);
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .mods-discover-card-meta span {
@@ -271,9 +284,10 @@
 }
 
 .mods-discover-card-updated {
-  margin-top: var(--space-xs);
+  flex-shrink: 0;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .mods-discover-card:hover .mods-discover-card-external,
@@ -297,6 +311,8 @@
 .mods-discover-progress-head {
   display: flex;
   justify-content: space-between;
+  gap: var(--space-sm);
+  min-width: 0;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
@@ -304,6 +320,10 @@
 .mods-discover-progress-label {
   font-weight: 600;
   color: var(--color-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mods-discover-progress-track {
@@ -332,8 +352,10 @@
 .mods-discover-progress-meta {
   display: flex;
   justify-content: space-between;
+  gap: var(--space-sm);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Source config modal ──────────────────────────────────────────── */
@@ -381,9 +403,9 @@
 }
 
 .mods-source-card {
-  padding: var(--space-md);
+  padding: var(--space-lg);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--color-bg-tertiary);
   display: flex;
   flex-direction: column;
@@ -402,6 +424,14 @@
   font-size: var(--text-md);
 }
 
+.mods-source-card-head > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
 .mods-source-link {
   display: inline-flex;
   align-items: center;
@@ -415,7 +445,8 @@
 }
 
 .mods-source-status {
-  font-size: var(--text-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
   padding: var(--space-3xs) var(--space-sm);
   border-radius: var(--radius-full);
   white-space: nowrap;
@@ -459,7 +490,8 @@
 
 .mods-source-input {
   flex: 1;
-  height: 34px;
+  min-width: 0;
+  height: 36px;
   padding: 0 var(--space-md);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -468,12 +500,23 @@
   font-size: var(--text-sm);
 }
 
+.mods-source-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+/* Keep the sm action button level with the 36px input/clear controls. */
+.mods-source-field-row .ui-btn {
+  height: 36px;
+}
+
 .mods-source-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: transparent;
@@ -604,7 +647,7 @@
   color: var(--color-text-muted);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   padding: var(--space-4xs) var(--space-xs);
 }
 
@@ -636,6 +679,11 @@
 }
 
 /* Stats Row */
+.mods-discover-modal-stats:empty,
+.mods-remote-modal-stats:empty {
+  display: none;
+}
+
 .mods-discover-modal-stats,
 .mods-remote-modal-stats {
   display: grid;
@@ -651,6 +699,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+  min-width: 0;
   padding: var(--space-sm) var(--space-md);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -669,10 +718,16 @@
 .mods-remote-stat-value {
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .mods-discover-modal-stat-label,
 .mods-remote-stat-label {
+  flex-shrink: 0;
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
   margin-left: auto;
@@ -686,6 +741,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
+  overflow-x: auto;
   padding: 0 var(--space-xl);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -695,6 +751,8 @@
 .mods-remote-modal-tab {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   gap: var(--space-sm);
   padding: var(--space-md) var(--space-lg);
   border: none;
@@ -737,6 +795,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-variant-numeric: tabular-nums;
   padding: var(--space-4xs) var(--space-xs);
   font-size: var(--text-2xs);
   font-weight: 700;
@@ -811,7 +870,7 @@
   align-items: center;
   gap: var(--space-sm);
   flex-wrap: wrap;
-  padding-top: var(--space-lg);
+  padding-top: var(--space-md);
   border-top: 1px solid var(--color-border);
 }
 
@@ -857,17 +916,17 @@
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: var(--text-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
 .mods-discover-premium-notice svg {
   flex-shrink: 0;
   margin-top: var(--space-3xs);
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .mods-discover-files-list,
@@ -889,7 +948,7 @@
   padding: var(--space-md) var(--space-lg);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   transition: all var(--duration-fast) var(--ease-standard);
 }
 
@@ -960,6 +1019,11 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mods-discover-file-item .ui-btn {
+  flex-shrink: 0;
 }
 
 /* Gallery Tab */
@@ -993,9 +1057,13 @@
 
 .mods-discover-gallery-item:hover,
 .mods-remote-modal-gallery-item:hover {
-  transform: scale(1.02);
   border-color: var(--color-accent);
   box-shadow: var(--shadow-md);
+}
+
+.mods-discover-gallery-item:hover img,
+.mods-remote-modal-gallery-item:hover img {
+  transform: scale(1.03);
 }
 
 .mods-discover-gallery-item img,
@@ -1004,6 +1072,7 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .mods-discover-video-badge {
@@ -1018,6 +1087,7 @@
   display: grid;
   place-items: center;
   font-size: var(--text-2xs);
+  line-height: 1;
   backdrop-filter: blur(4px);
 }
 
@@ -1036,6 +1106,24 @@
 .mods-discover-modal-progress {
   flex: 1;
   max-width: 440px;
+  min-width: 0;
+}
+
+/* Inline in the sticky footer the standalone progress card chrome (own
+   padding/margin/background) made the footer tall and pushed the action
+   buttons off the baseline — keep just label, track and meta rows. */
+.mods-discover-modal-progress .mods-discover-progress {
+  margin-bottom: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+/* Error/empty states inside the modal body already sit in padded,
+   scrolling content — the page-level empty padding was excessive there. */
+.mods-discover-modal-body .mods-discover-empty {
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
 }
 
 .mods-discover-modal-foot-actions {
@@ -1095,6 +1183,11 @@
     width: 100%;
     justify-content: flex-end;
   }
+
+  .mods-discover-modal-progress {
+    max-width: none;
+    width: 100%;
+  }
 }
 
 /* ── Responsive ───────────────────────────────────────────────────── */
@@ -1124,7 +1217,9 @@
   align-items: center;
   justify-content: center;
   width: 32px;
-  height: 30px;
+  /* 34px + the toggle's own borders = 36px, level with the refresh
+     icon button beside it. */
+  height: 34px;
   border: none;
   background: transparent;
   color: var(--color-text-muted);
@@ -1196,6 +1291,16 @@
   color: var(--color-text-muted);
 }
 
+.mods-discover-hero--empty .mods-discover-hero-text h2 {
+  margin: 0 0 var(--space-2xs);
+}
+
+.mods-discover-hero--empty .mods-discover-hero-text p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
 .mods-discover-hero-bg {
   position: absolute;
   inset: 0;
@@ -1221,6 +1326,7 @@
   align-items: center;
   gap: var(--space-lg);
   flex-wrap: wrap;
+  flex: 1;
   min-width: 0;
 }
 
@@ -1419,7 +1525,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  margin-top: var(--space-xs);
+  /* Pin category/updated to the card bottom so footers line up across a
+     grid row even when summaries or meta pills wrap differently. */
+  margin-top: auto;
+  padding-top: var(--space-sm);
 }
 
 .mods-discover-card-category {
@@ -1437,6 +1546,7 @@
 .mods-discover-row-installed {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: var(--space-3xs);
   padding: var(--space-4xs) var(--space-sm);
   font-size: var(--text-xs);
@@ -1526,12 +1636,14 @@
   font-weight: 600;
   font-size: var(--text-sm);
   color: var(--color-text-primary);
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .mods-discover-row-source {
+  flex-shrink: 0;
   font-size: var(--text-xs);
   color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 15%, transparent);
@@ -1556,10 +1668,17 @@
 
 .mods-discover-row-stats {
   display: flex;
-  gap: var(--space-md);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
   flex: 0 0 auto;
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.mods-discover-row-thumb .mods-discover-card-thumb-fallback {
+  font-size: var(--text-md);
 }
 
 .mods-discover-row-stats span {
@@ -1804,6 +1923,8 @@
   align-items: center;
   justify-content: center;
   background: color-mix(in srgb, var(--color-bg-primary) 90%, transparent);
+  backdrop-filter: var(--blur-scrim, blur(16px));
+  -webkit-backdrop-filter: var(--blur-scrim, blur(16px));
 }
 
 .mods-media-lightbox-stage {
@@ -1819,6 +1940,7 @@
   max-height: 86vh;
   object-fit: contain;
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
 }
 
 .mods-media-lightbox-stage iframe,
@@ -1860,6 +1982,18 @@
   background: var(--color-surface);
   color: var(--color-text-primary);
   cursor: pointer;
+}
+
+.mods-media-lightbox-close,
+.mods-media-lightbox-nav {
+  transition: background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.mods-media-lightbox-close:hover,
+.mods-media-lightbox-nav:hover {
+  background: var(--color-bg-hover);
+  border-color: var(--color-border-light);
 }
 
 .mods-media-lightbox-nav--prev {
@@ -2036,6 +2170,9 @@
 }
 
 .mods-discover-badge-installed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
   padding: var(--space-3xs) var(--space-sm);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
@@ -2060,7 +2197,7 @@
 }
 
 .mods-discover-spotlight-summary {
-  margin: var(--space-xs) 0;
+  margin: 0;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   line-height: 1.5;
@@ -2084,13 +2221,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .mods-discover-spotlight-category {
   padding: var(--space-3xs) var(--space-sm);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   font-size: var(--text-2xs);
 }
 
@@ -2105,14 +2243,23 @@
 .mods-discover-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-sm);
+  min-height: 36px;
   padding: var(--space-sm) var(--space-lg);
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: all var(--duration-fast) var(--ease-standard);
-  border: none;
+  /* Transparent border on the base so the bordered secondary variant is
+     exactly as tall as the borderless-looking primary beside it. */
+  border: 1px solid transparent;
+}
+
+.mods-discover-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .mods-discover-btn--primary {
@@ -2120,7 +2267,7 @@
   color: var(--color-accent-contrast, #ffffff);
 }
 
-.mods-discover-btn--primary:hover {
+.mods-discover-btn--primary:hover:not(:disabled) {
   filter: brightness(1.1);
   box-shadow: var(--shadow-sm);
 }
@@ -2264,7 +2411,9 @@
 }
 
 .mods-discover-compact-row.is-installed {
-  border-left: 3px solid var(--color-success, #22c55e);
+  /* Inset shadow instead of a border so installed rows don't shift
+     their content 3px against neighbouring rows. */
+  box-shadow: inset 3px 0 0 var(--color-success, #22c55e);
 }
 
 .mods-discover-compact-main {
@@ -2282,10 +2431,10 @@
 }
 
 .mods-discover-compact-source {
-  padding: var(--space-4xs) var(--space-xs);
+  padding: var(--space-3xs) var(--space-xs);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-full);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   flex-shrink: 0;
@@ -2295,6 +2444,7 @@
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
   font-size: var(--text-sm);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2326,25 +2476,34 @@
   font-size: var(--text-2xs);
   color: var(--color-text-secondary);
   background: var(--color-bg-secondary);
-  padding: var(--space-4xs) var(--space-xs);
-  border-radius: var(--radius-xs);
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-full);
   flex-shrink: 0;
 }
 
 .mods-discover-compact-stats {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  justify-content: flex-end;
+  gap: var(--space-sm);
   margin-left: auto;
+  /* Fixed-width, right-aligned stats column so the date column after it
+     lines up on every row regardless of download/endorsement counts. */
+  min-width: 154px;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .mods-discover-compact-stat {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
+  /* Same pill treatment as downloads/endorsements in card and list views. */
+  background: var(--color-bg-secondary);
+  padding: var(--space-4xs) var(--space-xs);
+  border-radius: var(--radius-xs);
 }
 
 .mods-discover-compact-updated {
@@ -2353,6 +2512,7 @@
   flex-shrink: 0;
   width: 70px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .mods-discover-compact-actions {
@@ -2369,7 +2529,7 @@
   width: 28px;
   height: 28px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-bg-secondary);
   color: var(--color-text-secondary);
   cursor: pointer;
@@ -2414,6 +2574,12 @@
   opacity: 1;
 }
 
+/* A bookmarked card keeps its actions visible so the saved state reads
+   without hovering (list/compact rows always show theirs). */
+.mods-discover-card:has(.mods-discover-card-action-btn.is-bookmarked) .mods-discover-card-actions {
+  opacity: 1;
+}
+
 .mods-discover-card-action-btn {
   display: inline-flex;
   align-items: center;
@@ -2453,6 +2619,7 @@
   padding: var(--space-4xs) var(--space-xs);
   border-radius: var(--radius-xs);
   font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Floating Back to Top Button ───────────────────────────────────── */
@@ -2585,9 +2752,14 @@
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
   font-size: var(--text-sm);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mods-discover-history-version {
+  flex-shrink: 0;
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
   background: var(--color-bg-secondary);
@@ -2596,6 +2768,7 @@
 }
 
 .mods-discover-history-source {
+  flex-shrink: 0;
   padding: var(--space-4xs) var(--space-xs);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
@@ -2732,6 +2905,8 @@
 .mods-discover-sources-settings-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 30px;
   gap: var(--space-xs);
   padding: var(--space-xs) var(--space-md);
   border-radius: var(--radius-full);
@@ -2790,7 +2965,11 @@
 .mods-discover-source-link-icon {
   display: grid;
   place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
   border: none;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
@@ -2868,7 +3047,8 @@
 
 .mods-discover-input {
   flex: 1;
-  height: 34px;
+  min-width: 0;
+  height: 36px;
   padding: 0 var(--space-sm);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
@@ -2880,6 +3060,11 @@
 .mods-discover-input:focus {
   outline: none;
   border-color: var(--color-accent);
+}
+
+/* Level the sm save button with the 36px input and clear icon button. */
+.mods-discover-source-input-row .ui-btn {
+  height: 36px;
 }
 
 /* ── Discover Page & Component Extensions ─────────────────────────── */
@@ -2939,9 +3124,17 @@
 }
 
 .mods-discover-hero-folder-label {
+  flex-shrink: 0;
   font-weight: 600;
   color: var(--color-text-secondary);
   font-family: var(--font-sans, inherit);
+}
+
+.mods-discover-hero-folder-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mods-discover-hero-actions {
@@ -3019,6 +3212,8 @@
 /* Toolbar Search Clear & Spinners */
 .mods-discover-search-clear {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   right: var(--space-sm);
   display: grid;
   place-items: center;
@@ -3041,8 +3236,13 @@
 
 .mods-discover-load-more-row {
   display: flex;
+  align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
   padding: var(--space-md) 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
 }
 
 /* Icon Buttons & Bookmarking */
@@ -3097,7 +3297,10 @@
 }
 
 .mods-discover-row.is-installed {
-  border-left: 3px solid var(--color-success, #22c55e);
+  /* Match the grid card's installed treatment instead of a thick left
+     border that shifted the row content and broke the corner radius. */
+  border-color: color-mix(in srgb, var(--color-success, #22c55e) 45%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-success, #22c55e) 20%, transparent);
 }
 
 .mods-discover-row-byline {
@@ -3196,7 +3399,9 @@
 
 .mods-discover-filters-count {
   min-width: 17px;
-  padding: 0 var(--space-2xs);
+  padding: var(--space-4xs) var(--space-xs);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   border-radius: var(--radius-full);
   background: var(--color-accent);
   color: var(--color-accent-contrast);

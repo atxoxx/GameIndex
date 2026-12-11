@@ -147,10 +147,16 @@ function RemoteModGrid({
                   <Skeleton shape="rect" width="100%" height="150px" />
                   <Skeleton width="85%" height="16px" />
                   <Skeleton width="55%" height="12px" />
+                  <Skeleton width="90%" height="12px" />
+                  <Skeleton width="70%" height="12px" />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <Skeleton width="58px" height="16px" />
+                    <Skeleton width="48px" height="16px" />
+                  </div>
                 </>
               ) : view === "list" ? (
                 <>
-                  <Skeleton shape="rect" width="80px" height="80px" />
+                  <Skeleton shape="rect" width="72px" height="48px" />
                   <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                     <Skeleton width="60%" height="16px" />
                     <Skeleton width="90%" height="12px" />
@@ -158,7 +164,7 @@ function RemoteModGrid({
                   </div>
                 </>
               ) : (
-                <div style={{ display: "flex", gap: 12, alignItems: "center", width: "100%", padding: "var(--space-xs) 0" }}>
+                <div style={{ display: "flex", gap: 12, alignItems: "center", width: "100%", padding: "var(--space-sm) var(--space-md)" }}>
                   <Skeleton shape="rect" width="60px" height="18px" />
                   <Skeleton width="40%" height="14px" />
                   <Skeleton width="20%" height="14px" />

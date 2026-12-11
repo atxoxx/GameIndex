@@ -304,13 +304,15 @@ function RemoteModDetailModal({
               </button>
             )}
 
-            <Button variant="ghost" size="sm" iconOnly leftIcon={<X size={16} />}
+            <button
               type="button"
-              
+              className="mods-discover-icon-btn"
               onClick={onClose}
               title={t("common.close")}
               aria-label={t("common.close")}
-            ></Button>
+            >
+              <X size={16} />
+            </button>
           </div>
         </div>
 

@@ -78,7 +78,7 @@ function DiscoverHero({
           {game.modsFolder && (
             <p className="mods-discover-hero-folder" title={game.modsFolder}>
               <span className="mods-discover-hero-folder-label">{t("mods.discover.targetFolder")}:</span>{" "}
-              {game.modsFolder}
+              <span className="mods-discover-hero-folder-path">{game.modsFolder}</span>
             </p>
           )}
         </div>

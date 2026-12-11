@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { Download, ExternalLink, Heart, Sparkles, ThumbsUp } from "lucide-react";
+import { Check, Download, ExternalLink, Heart, Sparkles, ThumbsUp } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { RemoteModSummary } from "../../../types/mods";
 import { formatCount, relativeTime, sourceLabel } from "./format";
@@ -52,7 +52,7 @@ function DiscoverSpotlight({
           </span>
           {installed && (
             <span className="mods-discover-badge-installed">
-              {t("mods.discover.installedBadge")}
+              <Check size={11} /> {t("mods.discover.installedBadge")}
             </span>
           )}
         </div>
