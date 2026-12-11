@@ -100,6 +100,32 @@ export function runCommand(
 
 export const isWindows = process.platform === "win32";
 
+/**
+ * Map `items` through `fn` with bounded concurrency, preserving input order
+ * in the result. Store scanners fan out independent disk/registry reads with
+ * this instead of awaiting one round-trip per entry; callers then merge the
+ * results sequentially, so dedupe/order semantics stay exactly as before.
+ */
+export async function mapBoundedOrder<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      out[index] = await fn(items[index], index);
+    }
+  };
+  const workers = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return out;
+}
+
 function regExe(): string {
   return "reg.exe";
 }

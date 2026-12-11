@@ -11,7 +11,12 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { cleanRegistryPath, regEnumSubkeys, regQueryValues } from "./proc";
+import {
+  cleanRegistryPath,
+  mapBoundedOrder,
+  regEnumSubkeys,
+  regQueryValues,
+} from "./proc";
 import { resolveExecutable } from "./exe";
 import type { DetectedInstall, StoreScanResult } from "./types";
 
@@ -32,14 +37,20 @@ export async function detectUplayClient(): Promise<UplayClientInfo> {
     "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
     "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
   ]) {
-    for (const subkey of await regEnumSubkeys(hive)) {
-      const values = await regQueryValues(`${hive}\\${subkey}`);
+    const subkeys = await regEnumSubkeys(hive);
+    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
+      regQueryValues(`${hive}\\${subkey}`),
+    );
+    for (const values of valuesList) {
       if (values.DisplayName?.trim() !== "Ubisoft Connect") continue;
       const installPath = cleanRegistryPath(values.InstallLocation);
       if (!installPath) continue;
       const exe = path.join(installPath, "UbisoftConnect.exe");
-      if (fs.existsSync(exe)) {
+      try {
+        await fs.promises.stat(exe);
         return { clientInstalled: true, clientPath: installPath };
+      } catch {
+        continue;
       }
     }
   }
@@ -48,9 +59,24 @@ export async function detectUplayClient(): Promise<UplayClientInfo> {
     "Ubisoft",
     "Ubisoft Game Launcher",
   );
+  const fallbackExe = path.join(fallback, "UbisoftConnect.exe");
+  let clientInstalled = false;
+  let fallbackExists = false;
+  try {
+    await fs.promises.stat(fallbackExe);
+    clientInstalled = true;
+  } catch {
+    clientInstalled = false;
+  }
+  try {
+    await fs.promises.stat(fallback);
+    fallbackExists = true;
+  } catch {
+    fallbackExists = false;
+  }
   return {
-    clientInstalled: fs.existsSync(path.join(fallback, "UbisoftConnect.exe")),
-    clientPath: fs.existsSync(fallback) ? fallback : "",
+    clientInstalled,
+    clientPath: fallbackExists ? fallback : "",
   };
 }
 
@@ -63,11 +89,14 @@ export async function scanUplay(): Promise<StoreScanResult> {
   for (const key of UPLAY_INSTALL_KEYS) {
     const subkeys = await regEnumSubkeys(key);
     if (subkeys.length > 0) probed.push(key);
-    for (const subkey of subkeys) {
-      if (seen.has(subkey)) continue;
-      const values = await regQueryValues(`${key}\\${subkey}`);
+    const candidates = subkeys.filter((subkey) => !seen.has(subkey));
+    const valuesList = await mapBoundedOrder(candidates, 6, (subkey) =>
+      regQueryValues(`${key}\\${subkey}`),
+    );
+    const facts = await mapBoundedOrder(candidates, 4, async (subkey, index) => {
+      const values = valuesList[index];
       const rawDir = cleanRegistryPath(values.InstallDir);
-      if (!rawDir) continue;
+      if (!rawDir) return null;
       const installDir = rawDir.replace(/\//g, path.sep);
       let installed = false;
       try {
@@ -75,18 +104,27 @@ export async function scanUplay(): Promise<StoreScanResult> {
       } catch {
         installed = false;
       }
-      if (!installed) continue;
-      seen.add(subkey);
+      if (!installed) return null;
       let name = path.basename(installDir);
       if (!name) name = `Ubisoft Game ${subkey}`;
-      installs.push({
-        store: "uplay",
-        storeId: subkey,
+      return {
+        subkey,
         name,
         installDir,
         exePath: await resolveExecutable(installDir, name),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact || seen.has(fact.subkey)) continue;
+      seen.add(fact.subkey);
+      installs.push({
+        store: "uplay",
+        storeId: fact.subkey,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
         installed: true,
-        extra: { uplayGameId: subkey },
+        extra: { uplayGameId: fact.subkey },
       });
     }
   }
@@ -101,7 +139,14 @@ export async function scanUplay(): Promise<StoreScanResult> {
     "configuration",
     "configurations",
   );
-  if (cachePath && fs.existsSync(cachePath)) probed.push(cachePath);
+  if (cachePath) {
+    try {
+      await fs.promises.stat(cachePath);
+      probed.push(cachePath);
+    } catch {
+      /* no local product cache */
+    }
+  }
 
   return {
     store: "uplay",

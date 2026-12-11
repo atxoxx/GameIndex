@@ -123,6 +123,14 @@ export async function getGameDlcs(
   let dlcs: SteamDlcItem[];
   let totalAvailable = 0;
 
+  // The local manifest scan is independent of the store fetches below, so
+  // start it now and await the same result once (previously the family-share
+  // lookup ran a second full manifest scan for the same app).
+  const manifestPromise = steamManifestFor(appId);
+  // If a store fetch below throws first, this scan is abandoned; keep its
+  // rejection from surfacing as unhandled (awaiting it still rethrows).
+  void manifestPromise.catch(() => undefined);
+
   if (cached && isFresh && !forceRefresh) {
     dlcs = cached.dlcs.map((item) => ({ ...item }));
     totalAvailable = cached.totalAvailable;
@@ -134,7 +142,7 @@ export async function getGameDlcs(
     cache.set(cacheKey, { at: Date.now(), dlcs, totalAvailable });
   }
 
-  const manifest = await steamManifestFor(appId);
+  const manifest = await manifestPromise;
   const installedDlcIds = new Set(manifest?.installedDlcs ?? []);
   const baseInstalled = manifest?.fullyInstalled ?? false;
   const state = dlcStore.read();
@@ -171,7 +179,12 @@ export async function getGameDlcs(
     ownedCount,
     installedCount,
     dlcs: evaluated,
-    familyShare: await familyShareInfo(appId),
+    // Same derivation as `familyShareInfo`, from the manifest already read
+    // above (that helper remains for its standalone command).
+    familyShare:
+      manifest?.lastOwner && manifest.lastOwner !== "0"
+        ? { isShared: true as const, ownerSteamId: manifest.lastOwner }
+        : { isShared: false as const },
   };
 }
 

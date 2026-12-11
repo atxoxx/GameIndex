@@ -68,6 +68,13 @@ interface PendingWrite {
   envelope: Envelope | null;
   /** Bumped on every write; lets an in-flight flush detect it was superseded. */
   gen: number;
+  /**
+   * `JSON.stringify(envelope.value)` computed once by `cacheSet`, reused for
+   * the byte estimate and the eventual disk write instead of serialising a
+   * large payload twice. Absent when the value cannot be serialised (the
+   * flush then falls back to `serializeEntry`, as before).
+   */
+  serializedValue?: string;
 }
 
 interface NamespaceState {
@@ -151,7 +158,12 @@ function isEnvelope(value: unknown): value is Envelope {
 }
 
 /** Serialized shape on disk, including the original key for collision checks. */
-function serializeEntry(key: string, envelope: Envelope): string {
+function serializeEntry(key: string, envelope: Envelope, serializedValue?: string): string {
+  if (serializedValue !== undefined) {
+    // Byte-identical to JSON.stringify({key, updatedAt, value}) for the same
+    // parts (same key order, same string escaping).
+    return `{"key":${JSON.stringify(key)},"updatedAt":${envelope.updatedAt},"value":${serializedValue}}`;
+  }
   return JSON.stringify({ key, updatedAt: envelope.updatedAt, value: envelope.value });
 }
 
@@ -160,7 +172,10 @@ function serializeEntry(key: string, envelope: Envelope): string {
  * miss, never a throw. `readFileSync` is fine here: it is one small file, and
  * the old cache read a multi-megabyte namespace file synchronously.
  */
-function readEntry(namespace: string, key: string): Envelope | null {
+function readEntry(
+  namespace: string,
+  key: string,
+): { envelope: Envelope; rawLength: number } | null {
   try {
     const raw = fs.readFileSync(entryFile(namespace, key), "utf8");
     const parsed: unknown = JSON.parse(raw);
@@ -170,7 +185,10 @@ function readEntry(namespace: string, key: string): Envelope | null {
     // serving another key's value.
     if (record.key !== key) return null;
     if (typeof record.updatedAt !== "number") return null;
-    return { updatedAt: record.updatedAt, value: record.value };
+    return {
+      envelope: { updatedAt: record.updatedAt, value: record.value },
+      rawLength: raw.length,
+    };
   } catch {
     return null;
   }
@@ -183,11 +201,16 @@ function tmpFile(file: string): string {
   return `${file}.${process.pid}.${tmpCounter}.tmp`;
 }
 
-function writeEntrySync(namespace: string, key: string, envelope: Envelope): void {
+function writeEntrySync(
+  namespace: string,
+  key: string,
+  envelope: Envelope,
+  serializedValue?: string,
+): void {
   const file = entryFile(namespace, key);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = tmpFile(file);
-  fs.writeFileSync(tmp, serializeEntry(key, envelope), "utf8");
+  fs.writeFileSync(tmp, serializeEntry(key, envelope, serializedValue), "utf8");
   fs.renameSync(tmp, file);
 }
 
@@ -301,21 +324,41 @@ export function cacheGet<T>(namespace: string, key: string, ttlMs: number): T | 
   if (pending) {
     if (!pending.envelope) return undefined;
     if (Date.now() - pending.envelope.updatedAt >= ttlMs) return undefined;
-    remember(fullKey, pending.envelope);
+    remember(
+      fullKey,
+      pending.envelope,
+      pending.serializedValue !== undefined
+        ? fullKey.length * 2 + pending.serializedValue.length + 48
+        : undefined,
+    );
     return pending.envelope.value as T;
   }
 
   const diskHit = readEntry(namespace, key);
   if (!diskHit) return undefined;
-  if (Date.now() - diskHit.updatedAt >= ttlMs) return undefined;
-  remember(fullKey, diskHit);
-  return diskHit.value as T;
+  if (Date.now() - diskHit.envelope.updatedAt >= ttlMs) return undefined;
+  // The raw file length is the size estimate, so a cold read of a large
+  // payload does not pay a second JSON.stringify just to weigh it.
+  remember(fullKey, diskHit.envelope, diskHit.rawLength + fullKey.length);
+  return diskHit.envelope.value as T;
 }
 
 /** Approximate retained size; values are JSON-serialisable by construction. */
 function estimateBytes(fullKey: string, envelope: Envelope): number {
+  const value = envelope.value;
+  // Primitive fast paths: the 60 s player-count heartbeat and similar tiny
+  // scalars are the hottest `remember` callers and need no serialisation.
+  if (typeof value === "string") return fullKey.length * 2 + value.length + 50;
+  if (
+    value === null ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    value === undefined
+  ) {
+    return fullKey.length * 2 + 53;
+  }
   try {
-    return fullKey.length * 2 + JSON.stringify(envelope.value).length + 48;
+    return fullKey.length * 2 + JSON.stringify(value).length + 48;
   } catch {
     // Circular or exotic value: charge a nominal size instead of throwing.
     return 1024;
@@ -329,8 +372,11 @@ function forget(fullKey: string): void {
   memory.delete(fullKey);
 }
 
-function remember(fullKey: string, envelope: Envelope): void {
-  const bytes = estimateBytes(fullKey, envelope);
+function remember(fullKey: string, envelope: Envelope, bytesHint?: number): void {
+  const bytes =
+    bytesHint !== undefined && Number.isFinite(bytesHint) && bytesHint >= 0
+      ? bytesHint
+      : estimateBytes(fullKey, envelope);
   forget(fullKey);
   // A single value over the whole budget is served from this call, written to
   // its file, and re-read from disk next time instead of pinning memory.
@@ -349,11 +395,17 @@ function evictMemoryIfNeeded(): void {
   }
 }
 
-function markDirty(namespace: string, key: string, envelope: Envelope | null): PendingWrite {
+function markDirty(
+  namespace: string,
+  key: string,
+  envelope: Envelope | null,
+  serializedValue?: string,
+): PendingWrite {
   const state = stateFor(namespace);
   const gen = (state.generation.get(key) ?? 0) + 1;
   state.generation.set(key, gen);
-  const pending: PendingWrite = { envelope, gen };
+  const pending: PendingWrite =
+    serializedValue !== undefined ? { envelope, gen, serializedValue } : { envelope, gen };
   // Replacing the map entry coalesces repeated writes to the same key.
   state.dirty.set(key, pending);
   return pending;
@@ -361,10 +413,25 @@ function markDirty(namespace: string, key: string, envelope: Envelope | null): P
 
 export function cacheSet(namespace: string, key: string, value: unknown): void {
   const envelope: Envelope = { updatedAt: Date.now(), value };
-  remember(keyOf(namespace, key), envelope);
+  // Serialise once: the string sizes the memory entry now and is reused by
+  // the debounced disk write, instead of stringifying a large payload in
+  // both places. A non-serialisable value keeps the old behaviour (the
+  // flush warns and drops the write; memory charges a nominal size).
+  let serializedValue: string | undefined;
+  try {
+    serializedValue = JSON.stringify(value);
+  } catch {
+    serializedValue = undefined;
+  }
+  const fullKey = keyOf(namespace, key);
+  remember(
+    fullKey,
+    envelope,
+    serializedValue !== undefined ? fullKey.length * 2 + serializedValue.length + 48 : undefined,
+  );
 
   ensureLoaded(namespace);
-  markDirty(namespace, key, envelope);
+  markDirty(namespace, key, envelope, serializedValue);
   scheduleFlush(namespace, stateFor(namespace));
 }
 
@@ -413,13 +480,12 @@ export function cacheDelete(namespace: string, key: string): void {
   markDirty(namespace, key, null);
   // A forced refresh must start a new request even for a different TTL. The
   // generation check above prevents the invalidated request from re-caching.
+  // Flight keys are JSON `[namespace, key, ttlMs]` tuples; the prefix up to
+  // the TTL slot identifies (namespace, key) exactly (same JSON escaping)
+  // without parsing every in-flight key on each delete.
+  const flightPrefix = `${JSON.stringify([namespace, key]).slice(0, -1)},`;
   for (const flightKey of inFlight.keys()) {
-    const [flightNamespace, flightKeyName] = JSON.parse(flightKey) as [
-      string,
-      string,
-      number,
-    ];
-    if (flightNamespace === namespace && flightKeyName === key) {
+    if (flightKey.startsWith(flightPrefix)) {
       inFlight.delete(flightKey);
     }
   }
@@ -459,7 +525,11 @@ async function writePending(
   } else {
     const tmp = tmpFile(file);
     try {
-      await fsp.writeFile(tmp, serializeEntry(key, pending.envelope), "utf8");
+      await fsp.writeFile(
+        tmp,
+        serializeEntry(key, pending.envelope, pending.serializedValue),
+        "utf8",
+      );
       // A newer write, a sync quit flush, or another namespace flush may have
       // superseded this entry while the write was in flight.
       if (epoch !== flushEpoch || state.generation.get(key) !== pending.gen) {
@@ -590,7 +660,7 @@ function flushNamespaceSync(namespace: string, state: NamespaceState): void {
     if (state.generation.get(key) !== pending.gen) continue;
     try {
       if (pending.envelope) {
-        writeEntrySync(namespace, key, pending.envelope);
+        writeEntrySync(namespace, key, pending.envelope, pending.serializedValue);
       } else {
         unlinkSyncIfExists(entryFile(namespace, key));
       }
@@ -701,13 +771,17 @@ async function collectMetadataCacheFiles(cutoffMs: number): Promise<MetadataCach
     return out;
   }
 
-  const inspect = async (filePath: string, namespaceDir: string | null): Promise<void> => {
+  const inspect = async (
+    filePath: string,
+    namespaceDir: string | null,
+  ): Promise<MetadataCacheFile | null> => {
     try {
       const stat = await fsp.stat(filePath);
-      if (!stat.isFile() || stat.mtimeMs >= cutoffMs) return;
-      out.push({ file: filePath, namespaceDir, bytes: stat.size });
+      if (!stat.isFile() || stat.mtimeMs >= cutoffMs) return null;
+      return { file: filePath, namespaceDir, bytes: stat.size };
     } catch {
       /* vanished between listing and stat */
+      return null;
     }
   };
 
@@ -724,13 +798,27 @@ async function collectMetadataCacheFiles(cutoffMs: number): Promise<MetadataCach
       } catch {
         continue;
       }
-      for (const file of files) {
-        if (!file.isFile()) continue;
-        await inspect(path.join(entryPath, file.name), entryPath);
+      // Stats are independent and their order does not matter (callers only
+      // sum/delete), so inspect a directory's files in bounded batches
+      // instead of one stat round-trip after another.
+      const filePaths = files
+        .filter((file) => file.isFile())
+        .map((file) => path.join(entryPath, file.name));
+      for (let index = 0; index < filePaths.length; index += WRITE_CONCURRENCY) {
+        const batch = await Promise.all(
+          filePaths
+            .slice(index, index + WRITE_CONCURRENCY)
+            .map((filePath) => inspect(filePath, entryPath)),
+        );
+        for (const found of batch) if (found) out.push(found);
+        if (index + WRITE_CONCURRENCY < filePaths.length) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
       }
     } else if (entry.isFile()) {
       // Legacy `<namespace>.json`, `.migrating` and `.tmp` leftovers.
-      await inspect(entryPath, null);
+      const found = await inspect(entryPath, null);
+      if (found) out.push(found);
     }
   }
   return out;

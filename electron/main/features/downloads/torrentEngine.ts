@@ -193,6 +193,16 @@ function waitForMetadata(torrent: WtTorrent, timeoutMs: number): Promise<void> {
 export class TorrentEngine {
   private client: WtClient | null = null;
   private readonly torrents = new Map<string, WtTorrent>();
+  /**
+   * Last snapshot file rows per record. `snapshot()` runs on every manager
+   * tick (2x/s per torrent); reusing the row objects whose clamped counters
+   * are unchanged avoids allocating one object per file per tick (10k files
+   * on a large torrent). Callers only read these rows.
+   */
+  private readonly snapshotFiles = new Map<
+    string,
+    Array<{ name: string; path: string; length: number; downloaded: number; progress: number }>
+  >();
   private readonly callbacks: TorrentEngineCallbacks;
   private utpPreferred: boolean;
 
@@ -380,21 +390,43 @@ export class TorrentEngine {
         Number.isFinite(torrent.timeRemaining ?? Infinity) && (torrent.timeRemaining ?? 0) > 0
           ? Math.round((torrent.timeRemaining ?? 0) / 1000)
           : null,
-      files: torrent.files.map((file) => {
-        // Tiny files sharing a piece can report negative bytes; see
-        // `progress.ts` and the "-201151 %" bug.
-        const clamped = clampFileProgress(file.downloaded, file.length);
-        return {
-          name: file.path || file.name,
-          path: file.path || file.name,
-          length: clamped.length,
-          downloaded: clamped.downloaded,
-          progress: clamped.progress,
-        };
-      }),
+      files: this.snapshotFileRows(recordId, torrent),
       trackers: torrent.announce ?? [],
       wires: torrent.wires ?? [],
     };
+  }
+
+  private snapshotFileRows(
+    recordId: string,
+    torrent: WtTorrent,
+  ): TorrentSnapshot["files"] {
+    const previous = this.snapshotFiles.get(recordId);
+    const rows = torrent.files.map((file, index) => {
+      // Tiny files sharing a piece can report negative bytes; see
+      // `progress.ts` and the "-201151 %" bug.
+      const clamped = clampFileProgress(file.downloaded, file.length);
+      const pathValue = file.path || file.name;
+      const cached = previous?.[index];
+      if (
+        cached &&
+        cached.name === pathValue &&
+        cached.path === pathValue &&
+        cached.length === clamped.length &&
+        cached.downloaded === clamped.downloaded &&
+        cached.progress === clamped.progress
+      ) {
+        return cached;
+      }
+      return {
+        name: pathValue,
+        path: pathValue,
+        length: clamped.length,
+        downloaded: clamped.downloaded,
+        progress: clamped.progress,
+      };
+    });
+    this.snapshotFiles.set(recordId, rows);
+    return rows;
   }
 
   infoHashFor(recordId: string): string | null {
@@ -415,6 +447,11 @@ export class TorrentEngine {
     if (torrent) {
       this.torrents.delete(oldId);
       this.torrents.set(newId, torrent);
+    }
+    const rows = this.snapshotFiles.get(oldId);
+    if (rows) {
+      this.snapshotFiles.delete(oldId);
+      this.snapshotFiles.set(newId, rows);
     }
   }
 
@@ -459,6 +496,7 @@ export class TorrentEngine {
     const torrent = this.torrents.get(recordId);
     if (!torrent) return;
     this.torrents.delete(recordId);
+    this.snapshotFiles.delete(recordId);
     torrent.removeAllListeners("error");
     try {
       await this.client?.remove(torrent, { destroyStore: false });
@@ -469,6 +507,7 @@ export class TorrentEngine {
 
   async destroy(): Promise<void> {
     this.torrents.clear();
+    this.snapshotFiles.clear();
     const client = this.client;
     this.client = null;
     if (!client) return;

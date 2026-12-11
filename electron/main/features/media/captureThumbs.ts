@@ -62,24 +62,34 @@ async function pruneCache(): Promise<void> {
   let entries: Array<{ path: string; mtimeMs: number }>;
   try {
     const names = await fsp.readdir(root);
-    entries = [];
-    for (const name of names) {
-      if (!name.toLowerCase().endsWith(".png")) continue;
-      const file = path.join(root, name);
-      try {
-        const stat = await fsp.stat(file);
-        if (stat.isFile()) entries.push({ path: file, mtimeMs: stat.mtimeMs });
-      } catch {
-        /* raced away */
-      }
-    }
+    const pngNames = names.filter((name) => name.toLowerCase().endsWith(".png"));
+    const statted = await Promise.all(
+      pngNames.map(async (name) => {
+        const file = path.join(root, name);
+        try {
+          const stat = await fsp.stat(file);
+          return stat.isFile() ? { path: file, mtimeMs: stat.mtimeMs } : null;
+        } catch {
+          /* raced away */
+          return null;
+        }
+      }),
+    );
+    entries = statted.filter(
+      (entry): entry is { path: string; mtimeMs: number } => entry !== null,
+    );
   } catch {
     return;
   }
   if (entries.length <= MAX_CACHE_FILES) return;
   entries.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const entry of entries.slice(MAX_CACHE_FILES)) {
-    await fsp.rm(entry.path, { force: true }).catch(() => undefined);
+  const excess = entries.slice(MAX_CACHE_FILES);
+  for (let index = 0; index < excess.length; index += 32) {
+    await Promise.all(
+      excess
+        .slice(index, index + 32)
+        .map((entry) => fsp.rm(entry.path, { force: true }).catch(() => undefined)),
+    );
   }
 }
 
@@ -183,8 +193,10 @@ export async function removeCaptureThumbnails(filePath: string): Promise<void> {
   } catch {
     return;
   }
-  for (const name of names) {
-    if (!name.startsWith(prefix) || !name.toLowerCase().endsWith(".png")) continue;
-    await fsp.rm(path.join(captureThumbRoot(), name), { force: true }).catch(() => undefined);
-  }
+  const matching = names
+    .filter((name) => name.startsWith(prefix) && name.toLowerCase().endsWith(".png"))
+    .map((name) => path.join(captureThumbRoot(), name));
+  await Promise.all(
+    matching.map((file) => fsp.rm(file, { force: true }).catch(() => undefined)),
+  );
 }

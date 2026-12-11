@@ -21,7 +21,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { cleanRegistryPath, regEnumSubkeys, regQueryValues } from "./proc";
+import { cleanRegistryPath, mapBoundedOrder, regEnumSubkeys, regQueryValues } from "./proc";
 import { resolveExecutable } from "./exe";
 import { describeTable, quoteIdentifier } from "../../state/db/sqlite";
 import type { DetectedInstall, StoreScanResult } from "./types";
@@ -51,7 +51,7 @@ export function galaxyDbCandidates(): string[] {
 }
 
 /** Standard GOG install roots walked when the registry has nothing. */
-function gogInstallRoots(): string[] {
+async function gogInstallRoots(): Promise<string[]> {
   const roots = [
     path.join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "GOG Galaxy", "Games"),
     "C:\\GOG Games",
@@ -59,13 +59,16 @@ function gogInstallRoots(): string[] {
     "C:\\Games\\GOG",
     "D:\\Games\\GOG",
   ];
-  return roots.filter((root) => {
-    try {
-      return fs.statSync(root).isDirectory();
-    } catch {
-      return false;
-    }
-  });
+  const isDir = await Promise.all(
+    roots.map(async (root) => {
+      try {
+        return (await fs.promises.stat(root)).isDirectory();
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return roots.filter((_, index) => isDir[index]);
 }
 
 interface GogEntry {
@@ -89,9 +92,15 @@ async function readRegistryGames(): Promise<{
   for (const key of GOG_GAME_KEYS) {
     const subkeys = await regEnumSubkeys(key);
     if (subkeys.length > 0) probed.push(key);
-    for (const subkey of subkeys) {
-      if (!/^\d+$/.test(subkey)) continue;
-      const values = await regQueryValues(`${key}\\${subkey}`);
+    // Each `regQueryValues` spawns `reg.exe`; fan them out bounded per hive
+    // and merge in subkey order below (dedupe semantics unchanged).
+    const candidates = subkeys.filter((subkey) => /^\d+$/.test(subkey));
+    const valuesList = await mapBoundedOrder(candidates, 6, (subkey) =>
+      regQueryValues(`${key}\\${subkey}`),
+    );
+    for (let index = 0; index < candidates.length; index += 1) {
+      const subkey = candidates[index];
+      const values = valuesList[index];
       if (Object.keys(values).length === 0) continue;
       const gameId = (values.gameID || values.productID || subkey).trim();
       if (!gameId || seen.has(gameId)) continue;
@@ -120,19 +129,27 @@ async function readRegistryGames(): Promise<{
       "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
     ]) {
       const subkeys = await regEnumSubkeys(hive);
+      const candidates: Array<{ subkey: string; gameId: string }> = [];
       for (const subkey of subkeys) {
         const match = subkey.match(/^(\d+)_is1$/);
-        if (!match) continue;
-        if (seen.has(match[1])) continue;
-        const values = await regQueryValues(`${hive}\\${subkey}`);
+        if (!match || seen.has(match[1])) continue;
+        candidates.push({ subkey, gameId: match[1] });
+      }
+      const valuesList = await mapBoundedOrder(candidates, 6, (candidate) =>
+        regQueryValues(`${hive}\\${candidate.subkey}`),
+      );
+      for (let index = 0; index < candidates.length; index += 1) {
+        const { gameId } = candidates[index];
+        if (seen.has(gameId)) continue;
+        const values = valuesList[index];
         if (!values.Publisher || values.Publisher.trim().toLowerCase() !== "gog.com") {
           continue;
         }
         const installDir = cleanRegistryPath(values.InstallLocation);
         if (!installDir) continue;
-        seen.add(match[1]);
+        seen.add(gameId);
         entries.push({
-          gameId: match[1],
+          gameId,
           name: (values.DisplayName || path.basename(installDir)).trim(),
           installDir,
           exe: cleanRegistryPath(values.DisplayIcon),
@@ -170,6 +187,7 @@ async function readGalaxyDb(
     return out;
   }
 
+  const seenIds = new Set<string>();
   let db: import("better-sqlite3").Database | null = null;
   try {
     db = new Database(dbPath, { readonly: true, fileMustExist: true });
@@ -206,7 +224,8 @@ async function readGalaxyDb(
         const id = String(row.id ?? "").trim();
         const installPath = String(row.install_path ?? "").trim();
         if (!/^\d+$/.test(id) || !installPath) continue;
-        if (out.some((entry) => entry.gameId === id)) continue;
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
         out.push({
           gameId: id,
           name: String(row.title ?? "").trim() || path.basename(installPath),
@@ -234,32 +253,43 @@ async function readGalaxyDb(
 
 async function readDiskRoots(): Promise<GogEntry[]> {
   const out: GogEntry[] = [];
-  for (const root of gogInstallRoots()) {
+  for (const root of await gogInstallRoots()) {
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(root, { withFileTypes: true });
     } catch {
       continue;
     }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+    const dirEntries = entries.filter((entry) => entry.isDirectory());
+    const rootEntries = await mapBoundedOrder(dirEntries, 8, async (entry) => {
       const installDir = path.join(root, entry.name);
       const infoPath = path.join(installDir, `goggame-${entry.name}.info`);
-      if (!fs.existsSync(infoPath)) continue;
+      try {
+        await fs.promises.stat(infoPath);
+      } catch {
+        return null; // no info file: the folder is not a GOG install
+      }
+      let raw: string;
+      try {
+        raw = await fs.promises.readFile(infoPath, "utf8");
+      } catch {
+        return { gameId: entry.name, name: entry.name, installDir, exe: "", dlcIds: [] };
+      }
       let name = entry.name;
       try {
-        const info = JSON.parse(await fs.promises.readFile(infoPath, "utf8")) as {
+        const info = JSON.parse(raw) as {
           name?: string;
           gameId?: string;
           rootGameId?: string;
         };
-        if (info.rootGameId && info.rootGameId !== entry.name) continue; // DLC
+        if (info.rootGameId && info.rootGameId !== entry.name) return null; // DLC
         name = info.name ?? name;
       } catch {
         /* unparseable info: keep the folder name */
       }
-      out.push({ gameId: entry.name, name, installDir, exe: "", dlcIds: [] });
-    }
+      return { gameId: entry.name, name, installDir, exe: "", dlcIds: [] };
+    });
+    for (const entry of rootEntries) if (entry) out.push(entry);
   }
   return out;
 }
@@ -273,12 +303,14 @@ export async function scanGog(): Promise<StoreScanResult> {
   let entries = registry.entries;
 
   // Galaxy DB only fills gaps: the registry is canonical on Windows.
+  const knownIds = new Set(entries.map((entry) => entry.gameId));
   for (const dbPath of galaxyDbCandidates()) {
     probed.push(dbPath);
     if (!fs.existsSync(dbPath)) continue;
     const dbEntries = await readGalaxyDb(dbPath, errors);
     for (const entry of dbEntries) {
-      if (!entries.some((existing) => existing.gameId === entry.gameId)) {
+      if (!knownIds.has(entry.gameId)) {
+        knownIds.add(entry.gameId);
         entries.push(entry);
       }
     }
@@ -303,8 +335,7 @@ export async function scanGog(): Promise<StoreScanResult> {
     if (!byDir.has(key)) byDir.set(key, entry);
   }
 
-  const installs: DetectedInstall[] = [];
-  for (const entry of byDir.values()) {
+  const outcomes = await mapBoundedOrder([...byDir.values()], 4, async (entry) => {
     let installed = false;
     if (entry.installDir) {
       try {
@@ -313,8 +344,8 @@ export async function scanGog(): Promise<StoreScanResult> {
         installed = false;
       }
     }
-    if (!installed) continue;
-    installs.push({
+    if (!installed) return null;
+    return {
       store: "gog",
       storeId: entry.gameId,
       name: entry.name,
@@ -322,8 +353,11 @@ export async function scanGog(): Promise<StoreScanResult> {
       exePath: await resolveExecutable(entry.installDir, entry.name, entry.exe),
       installed: true,
       extra: { gogGameId: entry.gameId },
-    });
-  }
+    } satisfies DetectedInstall;
+  });
+  const installs = outcomes.filter(
+    (install): install is DetectedInstall => install !== null,
+  );
 
   return {
     store: "gog",

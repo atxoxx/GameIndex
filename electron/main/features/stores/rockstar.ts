@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   cleanRegistryPath,
+  mapBoundedOrder,
   regEnumSubkeys,
   regQueryValues,
   UNINSTALL_HIVES,
@@ -68,21 +69,36 @@ export interface RockstarClientInfo {
 
 export async function detectRockstarClient(): Promise<RockstarClientInfo> {
   for (const hive of UNINSTALL_HIVES) {
-    for (const subkey of await regEnumSubkeys(hive)) {
-      const values = await regQueryValues(`${hive}\\${subkey}`);
+    const subkeys = await regEnumSubkeys(hive);
+    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
+      regQueryValues(`${hive}\\${subkey}`),
+    );
+    for (const values of valuesList) {
       if (values.DisplayName?.trim() !== LAUNCHER_DISPLAY_NAME) continue;
       const installPath = cleanRegistryPath(values.InstallLocation);
       if (!installPath) continue;
       const exe = path.join(installPath, "Launcher.exe");
-      if (fs.existsSync(exe)) {
+      try {
+        await fs.promises.stat(exe);
         return { clientInstalled: true, clientPath: installPath };
+      } catch {
+        continue;
       }
     }
   }
   return { clientInstalled: false, clientPath: "" };
 }
 
-export async function scanRockstar(): Promise<StoreScanResult> {
+/**
+ * Install scan without the client probe. `scanRockstar` adds the probe for
+ * its `available` flag; the sync path probes the client itself and can run
+ * both concurrently instead of enumerating the uninstall hives three times.
+ */
+export async function scanRockstarInstalls(): Promise<{
+  installs: DetectedInstall[];
+  probed: string[];
+  errors: string[];
+}> {
   const installs: DetectedInstall[] = [];
   const probed: string[] = [];
   const errors: string[] = [];
@@ -91,15 +107,18 @@ export async function scanRockstar(): Promise<StoreScanResult> {
 
   for (const hive of UNINSTALL_HIVES) {
     const subkeys = await regEnumSubkeys(hive);
-    for (const subkey of subkeys) {
-      const values = await regQueryValues(`${hive}\\${subkey}`);
+    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
+      regQueryValues(`${hive}\\${subkey}`),
+    );
+    const facts = await mapBoundedOrder(subkeys, 4, async (subkey, index) => {
+      const values = valuesList[index];
       const uninstallString = values.UninstallString ?? "";
-      if (!uninstallString) continue;
+      if (!uninstallString) return null;
       const match = uninstallString.match(uninstallPattern);
-      if (!match) continue;
+      if (!match) return null;
       const titleId = match[1].trim();
       const game = gameByTitleId(titleId);
-      if (!game || seen.has(game.titleId)) continue;
+      if (!game) return null;
 
       const installDir = cleanRegistryPath(values.InstallLocation);
       let installed = false;
@@ -110,26 +129,42 @@ export async function scanRockstar(): Promise<StoreScanResult> {
           installed = false;
         }
       }
-      if (!installed) continue;
-      seen.add(game.titleId);
-      probed.push(`${hive}\\${subkey}`);
+      if (!installed) return null;
 
       const hinted = path.join(installDir, game.executable);
-      const exePath = fs.existsSync(hinted)
+      let hintedExists = false;
+      try {
+        await fs.promises.stat(hinted);
+        hintedExists = true;
+      } catch {
+        hintedExists = false;
+      }
+      const exePath = hintedExists
         ? hinted
         : await resolveExecutable(installDir, game.name);
+      return { game, installDir, exePath, hive, subkey };
+    });
+    for (const fact of facts) {
+      if (!fact || seen.has(fact.game.titleId)) continue;
+      seen.add(fact.game.titleId);
+      probed.push(`${fact.hive}\\${fact.subkey}`);
       installs.push({
         store: "rockstar",
-        storeId: game.titleId,
-        name: game.name,
-        installDir,
-        exePath,
+        storeId: fact.game.titleId,
+        name: fact.game.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
         installed: true,
-        extra: { rockstarTitleId: game.titleId },
+        extra: { rockstarTitleId: fact.game.titleId },
       });
     }
   }
 
+  return { installs, probed, errors };
+}
+
+export async function scanRockstar(): Promise<StoreScanResult> {
+  const { installs, probed, errors } = await scanRockstarInstalls();
   return {
     store: "rockstar",
     available: installs.length > 0 || (await detectRockstarClient()).clientInstalled,

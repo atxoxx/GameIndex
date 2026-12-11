@@ -23,6 +23,7 @@ import { listStoreWatcherGames } from "../../state/libraryStore";
 import { epicManifestsDir, parseEpicItem } from "./epic";
 import { measureFolder, resolveExecutable } from "./exe";
 import { steamManifestPaths, steamManifestFor } from "./steam";
+import { mapBoundedOrder } from "./proc";
 import { parseAppManifest, STEAM_FLAG_FULLY_INSTALLED, STEAM_FLAG_UPDATE_PAUSED } from "./vdf";
 
 export type InstallState = "downloading" | "installing" | "pending";
@@ -157,17 +158,28 @@ async function collectSteam(
   if (!paths) return { live, finished };
 
   const seen = new Set<number>();
+  const tasks: Array<{ appId: number; manifestPath: string; target: Target }> = [];
   for (const [appId, manifestPath] of paths) {
     const target = targets.get(appId);
     if (!target) continue;
     seen.add(appId);
+    tasks.push({ appId, manifestPath, target });
+  }
 
-    let stamp: { mtimeMs: number; size: number } | null = null;
+  // Per-manifest stat/read pairs are independent (each task owns a distinct
+  // appId cache slot), so run them a few at a time; outcomes are flattened
+  // in path order below, keeping live/finished ordering unchanged.
+  const outcomes = await mapBoundedOrder(tasks, 8, async ({ appId, manifestPath, target }) => {
+    const liveOne: StoreInstall[] = [];
+    const finishedOne: FinishedInstall[] = [];
+    const done = { live: liveOne, finished: finishedOne };
+
+    let stamp: { mtimeMs: number; size: number };
     try {
       const stat = await fs.promises.stat(manifestPath);
       stamp = { mtimeMs: stat.mtimeMs, size: stat.size };
     } catch {
-      continue;
+      return done;
     }
 
     const cached = steamCache.get(appId);
@@ -191,12 +203,12 @@ async function collectSteam(
           });
         }
       } catch {
-        continue;
+        return done;
       }
     }
 
     const entry = steamCache.get(appId);
-    if (!entry) continue;
+    if (!entry) return done;
 
     const key = `steam:${appId}`;
     const wasLive = previousKeys.has(key);
@@ -204,14 +216,14 @@ async function collectSteam(
     switch (entry.phase.kind) {
       case "completed":
         if (wasLive) {
-          finished.push({ gameId: target.gameId, title: target.title, source: "steam" });
+          finishedOne.push({ gameId: target.gameId, title: target.title, source: "steam" });
         }
         break;
       case "idle":
         break;
       case "downloading":
       case "installing":
-        live.push({
+        liveOne.push({
           key,
           gameId: target.gameId,
           source: "steam",
@@ -229,7 +241,7 @@ async function collectSteam(
         // An installed game with a queued-but-not-started update stays silent;
         // otherwise the manifest means a fresh install was queued.
         if (!target.installed) {
-          live.push({
+          liveOne.push({
             key,
             gameId: target.gameId,
             source: "steam",
@@ -247,6 +259,12 @@ async function collectSteam(
       default:
         break;
     }
+    return done;
+  });
+
+  for (const outcome of outcomes) {
+    live.push(...outcome.live);
+    finished.push(...outcome.finished);
   }
 
   // Drop cache entries for manifests Steam removed.
@@ -268,15 +286,19 @@ async function collectEpic(targets: Target[]): Promise<CollectResult> {
     return { live, finished };
   }
 
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".item")) continue;
+  const itemEntries = entries.filter(
+    (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".item"),
+  );
+  const manifests = await mapBoundedOrder(itemEntries, 8, async (entry) => {
     const file = path.join(dir, entry.name);
-    let manifest: ReturnType<typeof parseEpicItem>;
     try {
-      manifest = parseEpicItem(await fs.promises.readFile(file, "utf8"), file);
+      return parseEpicItem(await fs.promises.readFile(file, "utf8"), file);
     } catch {
-      continue;
+      return null;
     }
+  });
+
+  for (const manifest of manifests) {
     if (!manifest || !manifest.catalogNamespace || !manifest.catalogItemId) continue;
 
     const target = targets.find(
@@ -300,9 +322,15 @@ async function collectEpic(targets: Target[]): Promise<CollectResult> {
       const measured = await measureFolder(manifest.stagingLocation, EPIC_MEASURE_BUDGET);
       stagedBytes = measured && measured > 0 ? measured : null;
     }
-    const installDirExists = manifest.installLocation
-      ? fs.existsSync(manifest.installLocation)
-      : false;
+    let installDirExists = false;
+    if (manifest.installLocation) {
+      try {
+        await fs.promises.stat(manifest.installLocation);
+        installDirExists = true;
+      } catch {
+        installDirExists = false;
+      }
+    }
 
     const state: InstallState =
       stagedBytes !== null ? "downloading" : installDirExists ? "installing" : "pending";
@@ -395,24 +423,28 @@ async function detectSteamTransitions(
     if (target.steamAppId !== undefined) libraryByAppId.set(target.steamAppId, target);
   }
 
-  const observed = new Map<number, boolean>();
-  for (const [appId, manifestPath] of paths) {
-    let fullyInstalled = true;
-    try {
-      const stat = await fs.promises.stat(manifestPath);
-      const cached = steamCache.get(appId);
-      if (
-        cached &&
-        cached.mtimeMs === stat.mtimeMs &&
-        cached.size === stat.size
-      ) {
-        // An unchanged manifest was already parsed by collectSteam; re-reading
-        // every file here was the dominant idle disk cost of this watcher.
-        fullyInstalled = cached.fullyInstalled;
-      } else {
+  // Same per-appId independence as collectSteam: bounded parallel stat/read,
+  // then rebuild `observed` in path order so downstream logic is unchanged.
+  const pathEntries = [...paths.entries()];
+  const fullyInstalledList = await mapBoundedOrder(
+    pathEntries,
+    8,
+    async ([appId, manifestPath]) => {
+      try {
+        const stat = await fs.promises.stat(manifestPath);
+        const cached = steamCache.get(appId);
+        if (
+          cached &&
+          cached.mtimeMs === stat.mtimeMs &&
+          cached.size === stat.size
+        ) {
+          // An unchanged manifest was already parsed by collectSteam; re-reading
+          // every file here was the dominant idle disk cost of this watcher.
+          return cached.fullyInstalled;
+        }
         const raw = await fs.promises.readFile(manifestPath, "utf8");
         const manifest = parseAppManifest(raw, appId);
-        fullyInstalled = manifest ? manifest.fullyInstalled : true;
+        const fullyInstalled = manifest ? manifest.fullyInstalled : true;
         if (manifest) {
           steamCache.set(appId, {
             mtimeMs: stat.mtimeMs,
@@ -421,12 +453,16 @@ async function detectSteamTransitions(
             fullyInstalled,
           });
         }
+        return fullyInstalled;
+      } catch {
+        return true; // unreadable → assume installed (Rust behaviour)
       }
-    } catch {
-      fullyInstalled = true; // unreadable → assume installed (Rust behaviour)
-    }
-    observed.set(appId, fullyInstalled);
-  }
+    },
+  );
+  const observed = new Map<number, boolean>();
+  pathEntries.forEach(([appId], index) => {
+    observed.set(appId, fullyInstalledList[index]);
+  });
 
   // Baseline: observed disk state, then the library's flags for games with no
   // manifest. A library row that says installed but whose manifest vanished is

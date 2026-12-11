@@ -355,7 +355,7 @@ const commands: Record<string, CommandHandler> = {
     // row can never race the renderer's own owned-library import.
     nudgeStoreInstalls();
     const report = await scanLocalInstalls();
-    const imported = importDetectedInstalls(report.installs);
+    const imported = await importDetectedInstalls(report.installs);
     return {
       startedAt: report.startedAt,
       finishedAt: report.finishedAt,

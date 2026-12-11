@@ -130,11 +130,15 @@ async function removeStaleThumbSiblings(
     return;
   }
   const prefix = artworkThumbPrefix(safeSlot);
-  for (const entry of entries) {
-    if (!entry.isFile() || entry.name === keepName) continue;
-    if (!entry.name.startsWith(prefix)) continue;
-    await fsp.rm(path.join(directory, entry.name), { force: true }).catch(() => undefined);
-  }
+  const stale = entries
+    .filter(
+      (entry) =>
+        entry.isFile() && entry.name !== keepName && entry.name.startsWith(prefix),
+    )
+    .map((entry) => path.join(directory, entry.name));
+  await Promise.all(
+    stale.map((file) => fsp.rm(file, { force: true }).catch(() => undefined)),
+  );
 }
 
 /** Read the first bytes of a file without loading the whole image. */
@@ -414,6 +418,23 @@ function referencedArtworkFields(
   );
 }
 
+/**
+ * Decoded artwork URLs of one game, computed once for a whole directory
+ * listing. `referencedArtworkFields` would otherwise percent-decode the same
+ * four URLs again for every file in the folder.
+ */
+function referencedArtworkUrls(game: ReturnType<typeof getGame>): string[] {
+  if (!game) return [];
+  const record = game as unknown as Record<string, unknown>;
+  const urls: string[] = [];
+  for (const entry of ARTWORK_URL_FIELDS) {
+    const value = record[entry.field];
+    if (typeof value !== "string" || !value) continue;
+    urls.push(percentDecodeArtworkUrl(value).replace(/\\/g, "/").toLowerCase());
+  }
+  return urls;
+}
+
 interface ArtworkRoot {
   key: string;
   dir: string;
@@ -423,7 +444,7 @@ interface ArtworkRoot {
 /** The current store plus the pre-Electron artwork folders that legacy game
  *  rows still reference. Keys are stable so the renderer can delete a file
  *  without ever sending an absolute path. */
-function artworkRoots(): ArtworkRoot[] {
+async function artworkRoots(): Promise<ArtworkRoot[]> {
   const roots: ArtworkRoot[] = [
     { key: "current", dir: artworkRoot(), location: "current" },
   ];
@@ -431,18 +452,29 @@ function artworkRoots(): ArtworkRoot[] {
   const currentRoot = path.resolve(artworkRoot());
   const samePath = (a: string, b: string): boolean =>
     process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-  for (const name of ["com.gameindex.app", "GameIndex"]) {
-    const dir = path.join(appData, name, "artwork");
-    // On Windows `%APPDATA%\GameIndex` and `...\gameindex` are the same folder
-    // as the current store, only cased differently.
-    if (samePath(path.resolve(dir), currentRoot)) continue;
-    try {
-      if (!fs.statSync(dir).isDirectory()) continue;
-    } catch {
-      continue;
+  const legacyNames = ["com.gameindex.app", "GameIndex"];
+  const isDirectory = await Promise.all(
+    legacyNames.map(async (name) => {
+      const dir = path.join(appData, name, "artwork");
+      // On Windows `%APPDATA%\GameIndex` and `...\gameindex` are the same folder
+      // as the current store, only cased differently.
+      if (samePath(path.resolve(dir), currentRoot)) return false;
+      try {
+        return (await fsp.stat(dir)).isDirectory();
+      } catch {
+        return false;
+      }
+    }),
+  );
+  legacyNames.forEach((name, index) => {
+    if (isDirectory[index]) {
+      roots.push({
+        key: name,
+        dir: path.join(appData, name, "artwork"),
+        location: "legacy",
+      });
     }
-    roots.push({ key: name, dir, location: "legacy" });
-  }
+  });
   return roots;
 }
 
@@ -479,36 +511,43 @@ function resolveArtworkFileKey(
 export async function listGameArtwork(gameId: string): Promise<GameArtworkFile[]> {
   const safeGame = safeArtworkComponent(gameId);
   const game = getGame(gameId);
-  const out: GameArtworkFile[] = [];
+  const referencedUrls = referencedArtworkUrls(game);
 
-  for (const root of artworkRoots()) {
-    const gameDir = path.join(root.dir, safeGame);
-    const entries = await fsp.readdir(gameDir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (!entry.isFile() || !ARTWORK_IMAGE_EXT.test(entry.name)) continue;
-      if (isGeneratedArtworkFile(entry.name)) continue;
-      const absolute = path.join(gameDir, entry.name);
-      let stat: fs.Stats;
-      try {
-        stat = await fsp.stat(absolute);
-        if (!stat.isFile()) continue;
-      } catch {
-        continue;
+  // Roots are independent folders; `Promise.all` keeps their order in the
+  // concatenated result, and the final sort below is unchanged.
+  const perRoot = await Promise.all(
+    (await artworkRoots()).map(async (root): Promise<GameArtworkFile[]> => {
+      const gameDir = path.join(root.dir, safeGame);
+      const entries = await fsp.readdir(gameDir, { withFileTypes: true }).catch(() => []);
+      const files: GameArtworkFile[] = [];
+      for (const entry of entries) {
+        if (!entry.isFile() || !ARTWORK_IMAGE_EXT.test(entry.name)) continue;
+        if (isGeneratedArtworkFile(entry.name)) continue;
+        const absolute = path.join(gameDir, entry.name);
+        let stat: fs.Stats;
+        try {
+          stat = await fsp.stat(absolute);
+          if (!stat.isFile()) continue;
+        } catch {
+          continue;
+        }
+        const absoluteLower = absolute.replace(/\\/g, "/").toLowerCase();
+        files.push({
+          fileKey: artworkFileKey(root, safeGame, entry.name),
+          fileName: entry.name,
+          slot: artworkSlotForFile(entry.name),
+          thumbnail: false,
+          sizeBytes: stat.size,
+          modifiedAt: Math.floor(stat.mtimeMs / 1000),
+          url: pathToFileURL(absolute).toString(),
+          referenced: referencedUrls.some((url) => url.includes(absoluteLower)),
+          location: root.location,
+        });
       }
-      out.push({
-        fileKey: artworkFileKey(root, safeGame, entry.name),
-        fileName: entry.name,
-        slot: artworkSlotForFile(entry.name),
-        thumbnail: false,
-        sizeBytes: stat.size,
-        modifiedAt: Math.floor(stat.mtimeMs / 1000),
-        url: pathToFileURL(absolute).toString(),
-        referenced: referencedArtworkFields(game, absolute).length > 0,
-        location: root.location,
-      });
-    }
-  }
-
+      return files;
+    }),
+  );
+  const out = perRoot.flat();
   out.sort((a, b) => b.modifiedAt - a.modifiedAt || a.fileName.localeCompare(b.fileName));
   return out;
 }
@@ -526,7 +565,7 @@ export async function deleteGameArtwork(
   fileKey: string,
 ): Promise<DeleteGameArtworkResult> {
   const safeGame = safeArtworkComponent(gameId);
-  const roots = artworkRoots();
+  const roots = await artworkRoots();
   const resolved = resolveArtworkFileKey(roots, fileKey);
   if (!resolved || resolved.safeGame !== safeGame) {
     throw new Error("That file does not belong to this game's artwork folder.");
@@ -580,10 +619,10 @@ export async function deleteGameArtwork(
     const directory = path.dirname(absolute);
     const prefix = artworkThumbPrefix(fileName.replace(/\.[^.]+$/, ""));
     const entries = await fsp.readdir(directory, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.startsWith(prefix)) continue;
-      await remove(path.join(directory, entry.name));
-    }
+    const siblings = entries
+      .filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
+      .map((entry) => path.join(directory, entry.name));
+    await Promise.all(siblings.map((file) => remove(file)));
   }
 
   return { deleted, freedBytes, clearedSlots: [...cleared] };

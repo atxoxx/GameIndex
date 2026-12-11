@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveExecutable } from "./exe";
+import { mapBoundedOrder } from "./proc";
 import type { DetectedInstall, StoreScanResult } from "./types";
 
 export interface EpicManifest {
@@ -129,8 +130,10 @@ export async function readEpicManifests(): Promise<{
     return { manifests, probed, errors };
   }
 
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".item")) continue;
+  const itemEntries = entries.filter(
+    (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".item"),
+  );
+  const outcomes = await mapBoundedOrder(itemEntries, 8, async (entry) => {
     const file = path.join(dir, entry.name);
     try {
       const [raw, stat] = await Promise.all([
@@ -139,19 +142,22 @@ export async function readEpicManifests(): Promise<{
       ]);
       const manifest = parseEpicItem(raw, file);
       if (!manifest) {
-        errors.push(`epic: unparseable manifest ${entry.name}`);
-        continue;
+        return { error: `epic: unparseable manifest ${entry.name}` };
       }
       manifest.modifiedMs = stat.mtimeMs;
       manifest.size = stat.size;
-      manifests.push(manifest);
+      return { manifest };
     } catch (error) {
-      errors.push(
-        `epic: cannot read ${entry.name} (${
+      return {
+        error: `epic: cannot read ${entry.name} (${
           error instanceof Error ? error.message : String(error)
         })`,
-      );
+      };
     }
+  });
+  for (const outcome of outcomes) {
+    if ("manifest" in outcome) manifests.push(outcome.manifest);
+    else errors.push(outcome.error);
   }
 
   return { manifests, probed, errors };
@@ -159,10 +165,9 @@ export async function readEpicManifests(): Promise<{
 
 export async function scanEpic(): Promise<StoreScanResult> {
   const { manifests, probed, errors } = await readEpicManifests();
-  const installs: DetectedInstall[] = [];
 
-  for (const manifest of manifests) {
-    if (!isGameManifest(manifest)) continue;
+  const outcomes = await mapBoundedOrder(manifests, 4, async (manifest) => {
+    if (!isGameManifest(manifest)) return null;
     const installLocation = manifest.installLocation;
     let installed = Boolean(installLocation);
     if (installLocation) {
@@ -172,9 +177,9 @@ export async function scanEpic(): Promise<StoreScanResult> {
         installed = false;
       }
     }
-    if (manifest.incomplete && !installed) continue;
+    if (manifest.incomplete && !installed) return null;
 
-    installs.push({
+    return {
       store: "epic",
       storeId: manifest.appName,
       name: manifest.displayName,
@@ -194,12 +199,20 @@ export async function scanEpic(): Promise<StoreScanResult> {
         appName: manifest.appName,
         incomplete: manifest.incomplete,
       },
-    });
-  }
+    } satisfies DetectedInstall;
+  });
+  const installs = outcomes.filter((install): install is DetectedInstall => install !== null);
 
+  let available = false;
+  try {
+    await fs.promises.stat(epicManifestsDir());
+    available = true;
+  } catch {
+    available = false;
+  }
   return {
     store: "epic",
-    available: fs.existsSync(epicManifestsDir()),
+    available,
     installs,
     probed,
     errors,

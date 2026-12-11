@@ -109,13 +109,28 @@ export function buildProgressPayload(
 
     const progressChanged = patches.length > 0;
     if (includeFiles || progressChanged) {
-      state.progress.set(
-        record.id,
-        record.files.map((file) => ({
-          downloaded: file.downloaded,
-          progress: file.progress,
-        })),
-      );
+      // Update the cached counters in place instead of allocating a fresh
+      // {downloaded,progress} object per file on every tick (a 10k-file
+      // torrent otherwise allocates 10k objects 4x/s). The map above already
+      // proved which entries moved; untouched entries keep their object.
+      const cached = state.progress.get(record.id);
+      const next =
+        cached && cached.length === record.files.length
+          ? cached
+          : record.files.map((file) => ({
+              downloaded: file.downloaded,
+              progress: file.progress,
+            }));
+      if (next === cached) {
+        for (const [index, downloaded, progress] of patches) {
+          const entry = next[index];
+          if (entry) {
+            entry.downloaded = downloaded;
+            entry.progress = progress;
+          }
+        }
+      }
+      state.progress.set(record.id, next);
       state.progressRevision.set(
         record.id,
         (state.progressRevision.get(record.id) ?? 0) + 1,

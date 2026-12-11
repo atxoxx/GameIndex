@@ -19,7 +19,7 @@ import type { UplaySettings, UplaySyncResult } from "../../../../src/types/uplay
 import { gogOwnedFromGalaxyDb, scanGog } from "./gog";
 import { scanEpic } from "./epic";
 import { scanHumble } from "./misc";
-import { detectRockstarClient, scanRockstar } from "./rockstar";
+import { detectRockstarClient, scanRockstarInstalls } from "./rockstar";
 import { detectUplayClient, scanUplay } from "./uplay";
 import { unixNow } from "./types";
 import {
@@ -306,9 +306,8 @@ export async function syncEpicLibrary(
 
 /** `uplay_sync_library`: registry installs + the client probe. */
 export async function syncUplayLibrary(): Promise<UplaySyncResult> {
-  const settings = getUplaySettings();
-  const client = await detectUplayClient();
-  const scan = settings.importInstalledGames ? await scanUplay() : await scanUplay();
+  // Client probe and install scan are independent registry/disk walks.
+  const [client, scan] = await Promise.all([detectUplayClient(), scanUplay()]);
   const errors = [...scan.errors];
   if (!client.clientInstalled) {
     errors.push(
@@ -343,8 +342,12 @@ export async function syncUplayLibrary(): Promise<UplaySyncResult> {
 
 /** `rockstar_sync_library`: pure local scan (no cloud library exists). */
 export async function syncRockstarLibrary(): Promise<RockstarSyncResult> {
-  const client = await detectRockstarClient();
-  const scan = await scanRockstar();
+  // Probe and install scan concurrently; the installs-only scan avoids the
+  // extra client probe `scanRockstar` would run for its `available` flag.
+  const [client, scan] = await Promise.all([
+    detectRockstarClient(),
+    scanRockstarInstalls(),
+  ]);
   const errors = [...scan.errors];
   if (!client.clientInstalled) {
     errors.push(

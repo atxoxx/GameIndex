@@ -27,6 +27,7 @@ import type {
   SourceLink,
 } from "../../../../src/types/source";
 import { applyReleaseYearAdjustment, bestTitleSimilarity } from "../plugins/scoring";
+import { mapBoundedOrder } from "./proc";
 import { unixNow } from "./types";
 
 const NEW_SOURCE_WINDOW_SECS = 7 * 24 * 60 * 60;
@@ -271,16 +272,24 @@ export async function refreshSource(id: string): Promise<void> {
 export async function refreshAllSources(): Promise<void> {
   const enabled = sourcesStore.read().sources.filter((source) => source.enabled);
   if (enabled.length === 0) return;
-  let refreshed = 0;
-  for (const source of enabled) {
+  // Fetches are independent network calls: run a few at a time, then apply
+  // the cache writes (and warnings) sequentially in source order.
+  const outcomes = await mapBoundedOrder(enabled, 4, async (source) => {
     try {
-      const data = await fetchSource(source.url);
-      cacheSource(source.id, data, unixNow());
-      refreshed += 1;
+      return { source, data: await fetchSource(source.url) };
     } catch (error) {
+      return { source, error };
+    }
+  });
+  let refreshed = 0;
+  for (const outcome of outcomes) {
+    if ("data" in outcome) {
+      cacheSource(outcome.source.id, outcome.data, unixNow());
+      refreshed += 1;
+    } else {
       console.warn(
-        `[sources] refresh ${source.id} failed:`,
-        error instanceof Error ? error.message : error,
+        `[sources] refresh ${outcome.source.id} failed:`,
+        outcome.error instanceof Error ? outcome.error.message : outcome.error,
       );
     }
     await new Promise<void>((resolve) => setImmediate(resolve));

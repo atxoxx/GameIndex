@@ -116,16 +116,13 @@ export async function scanArtwork(
     return [];
   }
 
-  const out: OrphanArtwork[] = [];
-  let visited = 0;
-  for (const dir of dirs) {
-    if (!dir.isDirectory()) continue;
+  const scanDir = async (dir: fs.Dirent): Promise<OrphanArtwork[]> => {
     const dirPath = path.join(artworkRoot, dir.name);
     let files: fs.Dirent[];
     try {
       files = await fsp.readdir(dirPath, { withFileTypes: true });
     } catch {
-      continue;
+      return [];
     }
     const dirKnown = referenced.has(dir.name.toLowerCase());
     // Source stems present in this game folder. A generated sibling whose
@@ -137,9 +134,8 @@ export async function scanArtwork(
         .map((entry) => entry.name.replace(/\.[^.]+$/, "").toLowerCase()),
     );
 
+    const orphans: Array<OrphanArtwork | null> = [];
     for (const file of files) {
-      visited += 1;
-      if (visited % 200 === 0) await new Promise((resolve) => setImmediate(resolve));
       if (!file.isFile()) continue;
 
       const generatedStem = isGeneratedArtworkFile(file.name)
@@ -162,7 +158,7 @@ export async function scanArtwork(
         /* keep the entry; deletion will skip a vanished file */
       }
       const dot = file.name.lastIndexOf(".");
-      out.push({
+      orphans.push({
         relativePath,
         gameId: dir.name,
         slot: generatedStem ?? (dot > 0 ? file.name.slice(0, dot) : file.name),
@@ -170,6 +166,19 @@ export async function scanArtwork(
         reason: dirKnown ? "unreferencedSlot" : "unreferencedGame",
         modifiedAt,
       });
+    }
+    return orphans.filter((entry): entry is OrphanArtwork => entry !== null);
+  };
+
+  // Game folders are independent; scan a few at a time (results are sorted
+  // below, so completion order cannot change the returned list).
+  const gameDirs = dirs.filter((dir) => dir.isDirectory());
+  const out: OrphanArtwork[] = [];
+  for (let index = 0; index < gameDirs.length; index += 8) {
+    const batch = await Promise.all(gameDirs.slice(index, index + 8).map(scanDir));
+    for (const orphans of batch) out.push(...orphans);
+    if (index + 8 < gameDirs.length) {
+      await new Promise((resolve) => setImmediate(resolve));
     }
   }
   out.sort((a, b) => b.sizeBytes - a.sizeBytes || a.relativePath.localeCompare(b.relativePath));

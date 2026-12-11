@@ -12,7 +12,12 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { cleanRegistryPath, driveRoots, regEnumSubkeys, regQueryValues } from "./proc";
+import {
+  cleanRegistryPath,
+  mapBoundedOrder,
+  regEnumSubkeys,
+  regQueryValues,
+} from "./proc";
 import { resolveExecutable } from "./exe";
 import { describeTable, quoteIdentifier } from "../../state/db/sqlite";
 import type { DetectedInstall, StoreScanResult } from "./types";
@@ -34,13 +39,19 @@ export async function scanEa(): Promise<StoreScanResult> {
   for (const key of EA_GAME_KEYS) {
     const subkeys = await regEnumSubkeys(key);
     if (subkeys.length > 0) probed.push(key);
-    for (const subkey of subkeys) {
-      const values = await regQueryValues(`${key}\\${subkey}`);
+    // Registry queries (`reg.exe` spawns) and exe hunts are independent per
+    // subkey: precompute them bounded-parallel, then merge in subkey order
+    // so the seen/install checks below behave exactly as before.
+    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
+      regQueryValues(`${key}\\${subkey}`),
+    );
+    const facts = await mapBoundedOrder(subkeys, 4, async (subkey, index) => {
+      const values = valuesList[index];
       const rawDir =
         cleanRegistryPath(values["Install Dir"]) ||
         cleanRegistryPath(values.InstallLocation) ||
         cleanRegistryPath(values.InstallDir);
-      if (!rawDir) continue;
+      if (!rawDir) return null;
       const installDir = rawDir.replace(/\//g, path.sep);
       let installed = false;
       try {
@@ -48,19 +59,28 @@ export async function scanEa(): Promise<StoreScanResult> {
       } catch {
         installed = false;
       }
-      if (!installed) continue;
-      const id = subkey.toLowerCase();
-      if (seen.has(id)) continue;
-      seen.add(id);
+      if (!installed) return null;
       const name = cleanRegistryPath(values.DisplayName) || subkey;
-      installs.push({
-        store: "ea",
-        storeId: subkey,
+      return {
+        subkey,
         name,
         installDir,
         exePath: await resolveExecutable(installDir, name),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact) continue;
+      const id = fact.subkey.toLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      installs.push({
+        store: "ea",
+        storeId: fact.subkey,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
         installed: true,
-        extra: { eaKey: subkey },
+        extra: { eaKey: fact.subkey },
       });
     }
   }
@@ -83,21 +103,25 @@ export async function scanEa(): Promise<StoreScanResult> {
         })`,
       );
     }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || seen.has(entry.name.toLowerCase())) continue;
-      const dir = path.join(localContent, entry.name);
-      const exe = await resolveExecutable(dir, entry.name);
-      if (!exe) continue;
+    const dirEntries = entries.filter(
+      (entry) => entry.isDirectory() && !seen.has(entry.name.toLowerCase()),
+    );
+    const exes = await mapBoundedOrder(dirEntries, 4, (entry) =>
+      resolveExecutable(path.join(localContent, entry.name), entry.name),
+    );
+    dirEntries.forEach((entry, index) => {
+      const exe = exes[index];
+      if (!exe || seen.has(entry.name.toLowerCase())) return;
       seen.add(entry.name.toLowerCase());
       installs.push({
         store: "ea",
         storeId: entry.name,
         name: entry.name.replace(/[_-]+/g, " "),
-        installDir: dir,
+        installDir: path.join(localContent, entry.name),
         exePath: exe,
         installed: true,
       });
-    }
+    });
   }
 
   return {
@@ -219,29 +243,40 @@ export async function scanBattlenet(): Promise<StoreScanResult> {
   for (const key of BLIZZARD_KEYS) {
     const subkeys = await regEnumSubkeys(key);
     if (subkeys.length > 0) probed.push(key);
-    for (const subkey of subkeys) {
-      const values = await regQueryValues(`${key}\\${subkey}`);
+    const valuesList = await mapBoundedOrder(subkeys, 6, (subkey) =>
+      regQueryValues(`${key}\\${subkey}`),
+    );
+    const facts = await mapBoundedOrder(subkeys, 4, async (subkey, index) => {
+      const values = valuesList[index];
       const installDir = cleanRegistryPath(values.InstallPath);
-      if (!installDir) continue;
+      if (!installDir) return null;
       let installed = false;
       try {
         installed = (await fs.promises.stat(installDir)).isDirectory();
       } catch {
         installed = false;
       }
-      if (!installed) continue;
+      if (!installed) return null;
       const product = (values.Product ?? subkey).toLowerCase();
-      if (seen.has(product)) continue;
-      seen.add(product);
       const name = BLIZZARD_PRODUCT_NAMES[product] ?? subkey;
-      installs.push({
-        store: "battlenet",
-        storeId: product,
+      return {
+        product,
         name,
         installDir,
         exePath: await resolveExecutable(installDir, name),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact || seen.has(fact.product)) continue;
+      seen.add(fact.product);
+      installs.push({
+        store: "battlenet",
+        storeId: fact.product,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
         installed: true,
-        extra: { battlenetProduct: product },
+        extra: { battlenetProduct: fact.product },
       });
     }
   }
@@ -265,23 +300,32 @@ export async function scanBattlenet(): Promise<StoreScanResult> {
       if (!dbPath) continue;
       probed.push(dbPath);
       if (!fs.existsSync(dbPath)) continue;
-      for (const row of await readBnetAgentDb(dbPath, errors)) {
+      const rows = await readBnetAgentDb(dbPath, errors);
+      const facts = await mapBoundedOrder(rows, 4, async (row) => {
         const installDir = row.installPath.replace(/\//g, path.sep);
         try {
-          if (!(await fs.promises.stat(installDir)).isDirectory()) continue;
+          if (!(await fs.promises.stat(installDir)).isDirectory()) return null;
         } catch {
-          continue;
+          return null;
         }
         const product = row.product.toLowerCase();
-        if (seen.has(product)) continue;
-        seen.add(product);
         const name = row.name || BLIZZARD_PRODUCT_NAMES[product] || row.product;
-        installs.push({
-          store: "battlenet",
-          storeId: product,
+        return {
+          product,
           name,
           installDir,
           exePath: await resolveExecutable(installDir, name),
+        };
+      });
+      for (const fact of facts) {
+        if (!fact || seen.has(fact.product)) continue;
+        seen.add(fact.product);
+        installs.push({
+          store: "battlenet",
+          storeId: fact.product,
+          name: fact.name,
+          installDir: fact.installDir,
+          exePath: fact.exePath,
           installed: true,
         });
       }
@@ -352,25 +396,34 @@ export async function scanItch(): Promise<StoreScanResult> {
       game_id: unknown;
       title: unknown;
     }>;
-    for (const row of rows) {
+    const facts = await mapBoundedOrder(rows, 4, async (row) => {
       const installDir = String(row.path ?? "").trim();
-      if (!installDir) continue;
+      if (!installDir) return null;
       let installed = false;
       try {
         installed = (await fs.promises.stat(installDir)).isDirectory();
       } catch {
         installed = false;
       }
-      if (!installed) continue;
+      if (!installed) return null;
       const name =
         (typeof row.title === "string" && row.title.trim()) ||
         path.basename(installDir);
-      installs.push({
-        store: "itch",
+      return {
         storeId: String(row.game_id ?? path.basename(installDir)),
         name,
         installDir,
         exePath: await resolveExecutable(installDir, name),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact) continue;
+      installs.push({
+        store: "itch",
+        storeId: fact.storeId,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
         installed: true,
       });
     }
@@ -406,7 +459,21 @@ export async function scanXbox(): Promise<StoreScanResult> {
   const seen = new Set<string>();
 
   const roots: string[] = [];
-  for (const drive of driveRoots()) roots.push(path.join(drive, "XboxGames"));
+  // Async twin of `proc.driveRoots()` (kept for compatibility): probing up
+  // to 26 drive letters with `existsSync` blocked the main thread per scan.
+  const letters: string[] = [];
+  for (let code = 65; code <= 90; code += 1) letters.push(String.fromCharCode(code));
+  const letterExists = await mapBoundedOrder(letters, 8, async (letter) => {
+    try {
+      await fs.promises.stat(`${letter}:\\`);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  letters.forEach((letter, index) => {
+    if (letterExists[index]) roots.push(path.join(`${letter}:\\`, "XboxGames"));
+  });
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
   roots.push(path.join(programFiles, "ModifiableWindowsApps"));
 
@@ -424,17 +491,26 @@ export async function scanXbox(): Promise<StoreScanResult> {
       );
       continue;
     }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+    const dirEntries = entries.filter((entry) => entry.isDirectory());
+    const facts = await mapBoundedOrder(dirEntries, 4, async (entry) => {
       const packageDir = path.join(root, entry.name);
-      const configPath = [
+      const candidates = [
         path.join(packageDir, "MicrosoftGame.config"),
         path.join(packageDir, "Content", "MicrosoftGame.config"),
-      ].find((candidate) => fs.existsSync(candidate));
-      if (!configPath) continue;
-      const key = entry.name.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
+      ];
+      const exists = await Promise.all(
+        candidates.map(async (candidate) => {
+          try {
+            await fs.promises.stat(candidate);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      );
+      const configIndex = exists.indexOf(true);
+      if (configIndex < 0) return null;
+      const configPath = candidates[configIndex];
 
       let name = entry.name.replace(/_[0-9.]+_.*$/, "").replace(/[._]+/g, " ");
       let executable = "";
@@ -448,14 +524,26 @@ export async function scanXbox(): Promise<StoreScanResult> {
         /* keep the folder-derived name */
       }
       const installDir = path.dirname(configPath);
-      installs.push({
-        store: "xbox",
-        storeId: entry.name,
+      return {
+        entryName: entry.name,
+        key: entry.name.toLowerCase(),
         name,
         installDir,
+        packageDir,
         exePath: await resolveExecutable(installDir, name, executable || null),
+      };
+    });
+    for (const fact of facts) {
+      if (!fact || seen.has(fact.key)) continue;
+      seen.add(fact.key);
+      installs.push({
+        store: "xbox",
+        storeId: fact.entryName,
+        name: fact.name,
+        installDir: fact.installDir,
+        exePath: fact.exePath,
         installed: true,
-        extra: { packageDir },
+        extra: { packageDir: fact.packageDir },
       });
     }
   }
@@ -501,8 +589,9 @@ export async function scanHumble(): Promise<StoreScanResult> {
     return { store: "humble", available: true, installs, probed, errors };
   }
 
-  for (const entry of config.gameCollection4 ?? []) {
-    if (entry.status !== "downloaded" && entry.status !== "installed") continue;
+  const entries = config.gameCollection4 ?? [];
+  const facts = await mapBoundedOrder(entries, 8, async (entry) => {
+    if (entry.status !== "downloaded" && entry.status !== "installed") return null;
     const executablePath = entry.executablePath ?? "";
     const candidates = [
       entry.filePath ? path.join(entry.filePath, executablePath) : "",
@@ -510,24 +599,37 @@ export async function scanHumble(): Promise<StoreScanResult> {
         ? path.join(entry.downloadFilePath, entry.machineName, executablePath)
         : "",
     ].filter(Boolean);
-    const exe = candidates.find((candidate) => {
-      try {
-        return fs.statSync(candidate).isFile();
-      } catch {
-        return false;
-      }
-    });
-    if (!exe) continue;
+    const isFile = await Promise.all(
+      candidates.map(async (candidate) => {
+        try {
+          return (await fs.promises.stat(candidate)).isFile();
+        } catch {
+          return false;
+        }
+      }),
+    );
+    const exeIndex = isFile.indexOf(true);
+    if (exeIndex < 0) return null;
+    const exe = candidates[exeIndex];
     const installDir = path.dirname(exe);
     const machineName = entry.machineName ?? path.basename(installDir);
-    installs.push({
-      store: "humble",
+    return {
       storeId: machineName,
       name: entry.gameName?.trim() || machineName,
       installDir,
       exePath: exe,
+    };
+  });
+  for (const fact of facts) {
+    if (!fact) continue;
+    installs.push({
+      store: "humble",
+      storeId: fact.storeId,
+      name: fact.name,
+      installDir: fact.installDir,
+      exePath: fact.exePath,
       installed: true,
-      extra: { humbleGameId: machineName },
+      extra: { humbleGameId: fact.storeId },
     });
   }
 

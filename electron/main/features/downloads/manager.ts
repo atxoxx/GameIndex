@@ -25,7 +25,6 @@ import { clearHistory, listHistory, recordHistory } from "./history";
 import {
   ensureDiskSpace,
   normalizeChecksums,
-  removeDownloadFile,
   streamToFile,
   verifyFileChecksum,
 } from "./httpDownload";
@@ -469,9 +468,9 @@ export class DownloadManager {
     if (force || nowMs() - this.lastPersist >= PERSIST_INTERVAL_MS) this.persistNow();
   }
 
-  private signature(): string {
+  private signature(records: DownloadRecord[]): string {
     return JSON.stringify(
-      this.list().map((record) => [
+      records.map((record) => [
         record.id,
         record.status.kind,
         record.status.kind === "error" ? record.status.message : "",
@@ -497,11 +496,14 @@ export class DownloadManager {
     if (this.disposed) return;
     const now = nowMs();
     if (!force && now - this.lastEmit < PROGRESS_INTERVAL_MS) return;
-    const signature = this.signature();
+    // One sorted snapshot serves both the change signature and the payload;
+    // listing twice re-sorted and re-copied the whole queue on every tick.
+    const records = this.list();
+    const signature = this.signature(records);
     if (!force && signature === this.lastSignature) return;
     this.lastSignature = signature;
     this.lastEmit = now;
-    emit("download-progress", buildProgressPayload(this.list(), this.fileRevisions));
+    emit("download-progress", buildProgressPayload(records, this.fileRevisions));
   }
 
   // ── Bootstrap / tick ────────────────────────────────────────────────
@@ -510,7 +512,7 @@ export class DownloadManager {
     if (this.bootstrapped || this.disposed) return;
     this.bootstrapped = true;
     try {
-      this.retryPendingPartDeletes();
+      await this.retryPendingPartDeletes();
     } catch (error) {
       console.warn("[downloads] pending .part delete retry failed:", error);
     }
@@ -1030,18 +1032,28 @@ export class DownloadManager {
   }
 
   /** Retry journaled `.part` deletions from a previous remove/URL switch. */
-  private retryPendingPartDeletes(): void {
+  private async retryPendingPartDeletes(): Promise<void> {
     const pending = readPendingPartDeletes();
     if (pending.length === 0) return;
-    const remaining: string[] = [];
-    for (const target of pending) {
-      try {
-        fs.rmSync(target, { force: true });
-        if (fs.existsSync(target)) remaining.push(target);
-      } catch {
-        remaining.push(target);
-      }
-    }
+    // Independent deletes: run them concurrently instead of blocking the
+    // main thread with up to 256 synchronous `rm` calls at boot. Results are
+    // collected by index so `remaining` keeps the journal order.
+    const stillThere = await Promise.all(
+      pending.map(async (target) => {
+        try {
+          await fs.promises.rm(target, { force: true });
+        } catch {
+          return true;
+        }
+        try {
+          await fs.promises.stat(target);
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    );
+    const remaining = pending.filter((_, index) => stillThere[index]);
     if (remaining.length === 0) {
       prunePendingPartDeletes(pending);
     } else if (remaining.length !== pending.length) {
@@ -1150,7 +1162,12 @@ export class DownloadManager {
           } catch (error) {
             // Checksum mismatch: drop the corrupt file and fall through to
             // the next candidate mirror instead of failing the download.
-            removeDownloadFile(record.savePath);
+            await Promise.all([
+              fs.promises.rm(record.savePath, { force: true }).catch(() => undefined),
+              fs.promises
+                .rm(`${record.savePath}.part`, { force: true })
+                .catch(() => undefined),
+            ]);
             throw error;
           }
           this.finishTransfer(record, result.bytes, result.total);
@@ -1728,7 +1745,7 @@ export class DownloadManager {
             notes.push("installer launch skipped (not enabled in settings)");
             continue;
           }
-          const target = action.path || this.findInstaller(record);
+          const target = action.path || (await this.findInstaller(record));
           if (!target) {
             notes.push("installer not found");
             continue;
@@ -1762,7 +1779,7 @@ export class DownloadManager {
     }
   }
 
-  private findInstaller(record: DownloadRecord): string | null {
+  private async findInstaller(record: DownloadRecord): Promise<string | null> {
     const extensions = [".exe", ".msi"];
     for (const file of record.files) {
       if (!extensions.some((ext) => file.name.toLowerCase().endsWith(ext))) continue;
@@ -1770,7 +1787,12 @@ export class DownloadManager {
         record.kind === "direct"
           ? record.savePath
           : path.resolve(record.savePath, file.name);
-      if (fs.existsSync(target)) return target;
+      try {
+        await fs.promises.stat(target);
+        return target;
+      } catch {
+        continue;
+      }
     }
     return null;
   }
@@ -2354,7 +2376,7 @@ export class DownloadManager {
 
     if (deleteFiles) {
       try {
-        this.deleteFiles(record);
+        await this.deleteFiles(record);
         if (settled) {
           // Worker fully unwound before the delete: any journaled retry
           // for these paths is now fulfilled.
@@ -2381,20 +2403,35 @@ export class DownloadManager {
     this.emitProgress(true);
   }
 
-  private deleteFiles(record: DownloadRecord): void {
+  private async deleteFiles(record: DownloadRecord): Promise<void> {
+    // Async twin of `httpDownload.removeDownloadFile` (file + `.part`,
+    // best effort per path): a multi-file torrent used to block the main
+    // thread with one synchronous `rm` per file on remove.
+    const removeOne = async (target: string): Promise<void> => {
+      await Promise.all([
+        fs.promises.rm(target, { force: true }).catch(() => undefined),
+        fs.promises.rm(`${target}.part`, { force: true }).catch(() => undefined),
+      ]);
+    };
     if (record.kind === "direct") {
-      removeDownloadFile(record.savePath);
+      await removeOne(record.savePath);
       return;
     }
     const root = path.resolve(record.savePath);
+    const targets: string[] = [];
     for (const file of record.files) {
       const target = path.resolve(root, sanitizeRelPath(file.name));
-      if (target.startsWith(root + path.sep)) removeDownloadFile(target);
+      if (target.startsWith(root + path.sep)) targets.push(target);
+    }
+    // Per-file deletes are independent; the recursive root sweep below stays
+    // sequential-after so it cannot race the files it may contain.
+    for (let index = 0; index < targets.length; index += 16) {
+      await Promise.all(targets.slice(index, index + 16).map((target) => removeOne(target)));
     }
     const torrentRoot = path.resolve(root, sanitizeFilename(record.name));
     if (torrentRoot !== root && torrentRoot.startsWith(root + path.sep)) {
       try {
-        fs.rmSync(torrentRoot, { recursive: true, force: true });
+        await fs.promises.rm(torrentRoot, { recursive: true, force: true });
       } catch {
         /* best effort */
       }
@@ -2439,7 +2476,7 @@ export class DownloadManager {
     }
     if (changed) {
       try {
-        fs.rmSync(`${record.savePath}.part`, { force: true });
+        await fs.promises.rm(`${record.savePath}.part`, { force: true });
         if (workerSettled) {
           try {
             prunePendingPartDeletes([`${record.savePath}.part`]);
@@ -2827,23 +2864,44 @@ export class DownloadManager {
         .map((record) => record.debridTransferId)
         .filter((id): id is string => Boolean(id)),
     );
-    let deleted = 0;
-    const remaining: string[] = [];
-    for (const id of this.state.allDebridProbeIds) {
-      if (inUse.has(id)) {
-        remaining.push(id);
-        continue;
-      }
-      try {
-        await client.deleteTransfer(apikey, id);
-        deleted += 1;
-      } catch (error) {
-        const lower = statusMessage(error).toLowerCase();
-        if (!lower.includes("invalid") && !lower.includes("not found")) {
-          remaining.push(id);
-          console.warn(`[alldebrid] cleanup could not delete probe magnet ${id}:`, error);
+    // Deletes are independent network calls: probe them a few at a time
+    // instead of one round-trip after another. Outcomes are collected by
+    // index so `remaining` keeps the original probe order.
+    const probeIds = [...this.state.allDebridProbeIds];
+    const outcome: Array<"deleted" | "keep" | "drop"> = new Array(probeIds.length);
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= probeIds.length) return;
+        const id = probeIds[index];
+        if (inUse.has(id)) {
+          outcome[index] = "keep";
+          continue;
+        }
+        try {
+          await client.deleteTransfer!(apikey, id);
+          outcome[index] = "deleted";
+        } catch (error) {
+          const lower = statusMessage(error).toLowerCase();
+          if (!lower.includes("invalid") && !lower.includes("not found")) {
+            outcome[index] = "keep";
+            console.warn(`[alldebrid] cleanup could not delete probe magnet ${id}:`, error);
+          } else {
+            outcome[index] = "drop";
+          }
         }
       }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(4, Math.max(1, probeIds.length)) }, () => worker()),
+    );
+    let deleted = 0;
+    const remaining: string[] = [];
+    for (let index = 0; index < probeIds.length; index += 1) {
+      if (outcome[index] === "deleted") deleted += 1;
+      else if (outcome[index] === "keep") remaining.push(probeIds[index]);
     }
     this.state = updateState((state) => ({ ...state, allDebridProbeIds: remaining }));
     return deleted;
@@ -2925,9 +2983,17 @@ export class DownloadManager {
     const record = this.record(id);
     if (!record) throw new Error(`Download not found: ${id}`);
     const target = record.kind === "direct" ? path.dirname(record.savePath) : record.savePath;
-    const resolved = fs.existsSync(target)
+    const exists = async (candidate: string): Promise<boolean> => {
+      try {
+        await fs.promises.stat(candidate);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const resolved = (await exists(target))
       ? target
-      : fs.existsSync(record.savePath)
+      : (await exists(record.savePath))
         ? record.savePath
         : null;
     if (!resolved) throw new Error("Download folder does not exist yet");

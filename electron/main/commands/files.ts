@@ -70,6 +70,7 @@ async function sumFolder(root: string): Promise<SizeDetectionResult> {
       continue;
     }
 
+    const filesHere: string[] = [];
     for (const entry of entries) {
       if (entry.isSymbolicLink()) continue;
       const child = path.join(dir, entry.name);
@@ -78,12 +79,20 @@ async function sumFolder(root: string): Promise<SizeDetectionResult> {
         continue;
       }
       if (!entry.isFile()) continue;
-      try {
-        total += (await fs.promises.lstat(child)).size;
-      } catch {
-        // Unreadable file: keep the partial sum, matching the Rust walker.
-      }
+      filesHere.push(child);
     }
+    // A byte total is order-insensitive, so lstat this directory's files
+    // concurrently instead of one round-trip per file (a game tree can hold
+    // tens of thousands). Unreadable files contribute 0, keeping the Rust
+    // walker's partial-sum behavior.
+    const sizes = await mapWithConcurrency(filesHere, 16, async (child) => {
+      try {
+        return (await fs.promises.lstat(child)).size;
+      } catch {
+        return 0;
+      }
+    });
+    for (const size of sizes) total += size;
   }
 
   return { rootPath: root, sizeBytes: total };
@@ -271,7 +280,7 @@ export const fileCommands: Record<string, CommandHandler> = {
 
   resolve_mounts: async (args) => {
     const paths = stringArray(args.paths).filter((value) => value.trim() !== "");
-    const rows: Array<{
+    type MountRow = {
       path: string;
       mountPoint: string;
       device: string;
@@ -279,25 +288,38 @@ export const fileCommands: Record<string, CommandHandler> = {
       total: number;
       free: number;
       available: number;
-    }> = [];
+    };
 
-    for (const target of paths) {
+    // Many game paths share one drive: statfs each distinct mount once and
+    // probe distinct mounts concurrently (row order is preserved).
+    const usageByMount = new Map<string, Promise<Awaited<ReturnType<typeof usageFor>>>>();
+    const usageForMount = (mountPoint: string) => {
+      let pending = usageByMount.get(mountPoint);
+      if (!pending) {
+        pending = usageFor(mountPoint);
+        usageByMount.set(mountPoint, pending);
+      }
+      return pending;
+    };
+
+    const rows = await mapWithConcurrency(paths, 8, async (target): Promise<MountRow | null> => {
       const resolved = path.resolve(target);
       const mountPoint = path.parse(resolved).root || resolved;
       try {
-        const usage = await usageFor(mountPoint);
-        rows.push({
+        const usage = await usageForMount(mountPoint);
+        return {
           path: target,
           mountPoint,
           device: "",
           fileSystem: "",
           ...usage,
-        });
+        };
       } catch {
         // Unreadable volume: omit it, mirroring the Rust `filter_map`.
+        return null;
       }
-    }
-    return rows;
+    });
+    return rows.filter((row): row is MountRow => row !== null);
   },
 
   measure_path_size: async (args) => {

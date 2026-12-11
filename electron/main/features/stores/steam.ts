@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isWindows, programFilesX86, regQueryValues } from "./proc";
+import { isWindows, mapBoundedOrder, programFilesX86, regQueryValues } from "./proc";
 import { parseAppManifest, parseLibraryFolders, type SteamAppManifest } from "./vdf";
 import { resolveExecutable } from "./exe";
 import type { DetectedInstall, StoreScanResult } from "./types";
@@ -157,21 +157,27 @@ export async function steamManifestPaths(
   const root = rootOverride ?? (await findSteamRoot()).root;
   if (!root) return null;
 
+  const libraries = await steamLibraries(root);
+  const perLibrary = await Promise.all(
+    libraries.map(async (library) => {
+      try {
+        return await fs.promises.readdir(library.steamApps, { withFileTypes: true });
+      } catch {
+        return null;
+      }
+    }),
+  );
   const paths = new Map<number, string>();
-  for (const library of await steamLibraries(root)) {
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(library.steamApps, { withFileTypes: true });
-    } catch {
-      continue;
-    }
+  libraries.forEach((library, libraryIndex) => {
+    const entries = perLibrary[libraryIndex];
+    if (!entries) return;
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const appId = appIdFromManifestName(entry.name);
       if (appId === null) continue;
       paths.set(appId, path.join(library.steamApps, entry.name));
     }
-  }
+  });
   return paths;
 }
 
@@ -180,6 +186,9 @@ export async function scanSteamManifests(): Promise<{
   manifests: SteamManifestInfo[];
   probed: string[];
   errors: string[];
+  /** Resolved by this scan so callers need not probe the registry again. */
+  root: string | null;
+  libraries: SteamLibrary[];
 }> {
   const manifests: SteamManifestInfo[] = [];
   const errors: string[] = [];
@@ -187,10 +196,11 @@ export async function scanSteamManifests(): Promise<{
   const probed = [...roots.probed];
 
   if (!roots.root) {
-    return { manifests, probed, errors };
+    return { manifests, probed, errors, root: null, libraries: [] };
   }
 
-  for (const library of await steamLibraries(roots.root)) {
+  const libraries = await steamLibraries(roots.root);
+  for (const library of libraries) {
     probed.push(library.steamApps);
     let entries: fs.Dirent[];
     try {
@@ -203,36 +213,50 @@ export async function scanSteamManifests(): Promise<{
       continue;
     }
 
+    // Manifest reads within one library are independent; collect outcomes
+    // by index so manifest/error order matches the directory listing.
+    const candidates: Array<{ entry: fs.Dirent; appId: number; manifestPath: string }> = [];
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const appId = appIdFromManifestName(entry.name);
       if (appId === null) continue;
-      const manifestPath = path.join(library.steamApps, entry.name);
+      candidates.push({
+        entry,
+        appId,
+        manifestPath: path.join(library.steamApps, entry.name),
+      });
+    }
+    const outcomes = await mapBoundedOrder(candidates, 8, async (candidate) => {
       try {
-        const raw = await fs.promises.readFile(manifestPath, "utf8");
-        const parsed = parseAppManifest(raw, appId);
+        const raw = await fs.promises.readFile(candidate.manifestPath, "utf8");
+        const parsed = parseAppManifest(raw, candidate.appId);
         if (!parsed) {
-          errors.push(`steam: unparseable manifest ${entry.name}`);
-          continue;
+          return { error: `steam: unparseable manifest ${candidate.entry.name}` };
         }
-        manifests.push({
-          ...parsed,
-          appId: parsed.appId || appId,
-          manifestPath,
-          libraryRoot: library.root,
-          installPath: path.join(library.steamApps, "common", parsed.installDir),
-        });
+        return {
+          manifest: {
+            ...parsed,
+            appId: parsed.appId || candidate.appId,
+            manifestPath: candidate.manifestPath,
+            libraryRoot: library.root,
+            installPath: path.join(library.steamApps, "common", parsed.installDir),
+          } satisfies SteamManifestInfo,
+        };
       } catch (error) {
-        errors.push(
-          `steam: cannot read ${entry.name} (${
+        return {
+          error: `steam: cannot read ${candidate.entry.name} (${
             error instanceof Error ? error.message : String(error)
           })`,
-        );
+        };
       }
+    });
+    for (const outcome of outcomes) {
+      if ("manifest" in outcome) manifests.push(outcome.manifest);
+      else errors.push(outcome.error);
     }
   }
 
-  return { manifests, probed, errors };
+  return { manifests, probed, errors, root: roots.root, libraries };
 }
 
 /**
@@ -262,18 +286,20 @@ async function scanCommonFolders(
     } catch {
       continue;
     }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const installPath = path.join(commonDir, entry.name);
-      const appId = await readSteamAppIdFile(installPath);
-      if (appId !== null && known.has(appId)) continue;
+    const dirEntries = entries.filter((entry) => entry.isDirectory());
+    const appIds = await mapBoundedOrder(dirEntries, 8, (entry) =>
+      readSteamAppIdFile(path.join(commonDir, entry.name)),
+    );
+    dirEntries.forEach((entry, index) => {
+      const appId = appIds[index];
+      if (appId !== null && known.has(appId)) return;
       out.push({
         appId: appId !== null ? String(appId) : `dir:${entry.name.toLowerCase()}`,
         name: entry.name,
-        installPath,
+        installPath: path.join(commonDir, entry.name),
         fromManifest: false,
       });
-    }
+    });
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
   return out;
@@ -316,31 +342,33 @@ export function isSteamTool(name: string, installDir: string): boolean {
 
 /** Full Steam scan: manifests first, `common/` fallback when none are usable. */
 export async function scanSteam(): Promise<StoreScanResult> {
-  const { manifests, probed, errors } = await scanSteamManifests();
-  const roots = await findSteamRoot();
+  // Reuse the root/libraries the manifest scan already resolved instead of
+  // probing the registry (several `reg.exe` spawns) a second time per scan.
+  const { manifests, probed, errors, root, libraries } = await scanSteamManifests();
   const installs: DetectedInstall[] = [];
 
-  const libraries = roots.root ? await steamLibraries(roots.root) : [];
   const known = new Set(manifests.map((manifest) => manifest.appId));
 
-  const accepted: Array<{ manifest: (typeof manifests)[number]; installDir: string }> = [];
-  for (const manifest of manifests) {
-    let installDirExists = false;
+  const installDirExists = await mapBoundedOrder(manifests, 8, async (manifest) => {
     try {
-      installDirExists = (await fs.promises.stat(manifest.installPath)).isDirectory();
+      return (await fs.promises.stat(manifest.installPath)).isDirectory();
     } catch {
-      installDirExists = false;
+      return false;
     }
+  });
+  const accepted: Array<{ manifest: (typeof manifests)[number]; installDir: string }> = [];
+  manifests.forEach((manifest, index) => {
+    const exists = installDirExists[index];
     // Rust accepts a manifest that claims "fully installed" OR whose composed
     // install directory exists (StateFlags can lag reality).
-    if (!manifest.fullyInstalled && !installDirExists) continue;
+    if (!manifest.fullyInstalled && !exists) return;
     const name = manifest.name || path.basename(manifest.installPath);
-    if (isSteamTool(name, manifest.installDir)) continue;
+    if (isSteamTool(name, manifest.installDir)) return;
     accepted.push({
       manifest,
-      installDir: installDirExists ? manifest.installPath : "",
+      installDir: exists ? manifest.installPath : "",
     });
-  }
+  });
 
   // Exe resolution is the only expensive part of a Steam scan (it stats a
   // bounded slice of each install), so fan it out over four workers instead of
@@ -382,23 +410,26 @@ export async function scanSteam(): Promise<StoreScanResult> {
   // none but does have `common/` folders is the "Steam is not managing this
   // install" case; recovering those is the documented fallback.
   if (installs.length === 0 && libraries.length > 0) {
-    for (const folder of await scanCommonFolders(libraries, probed, known)) {
-      const exe = await resolveExecutable(folder.installPath, folder.name);
+    const folders = await scanCommonFolders(libraries, probed, known);
+    const exes = await mapBoundedOrder(folders, 4, (folder) =>
+      resolveExecutable(folder.installPath, folder.name),
+    );
+    folders.forEach((folder, index) => {
       installs.push({
         store: "steam",
         storeId: folder.appId,
         name: folder.name,
         installDir: folder.installPath,
-        exePath: exe,
+        exePath: exes[index],
         installed: true,
         extra: folder.appId.startsWith("dir:") ? { unregistered: true } : undefined,
       });
-    }
+    });
   }
 
   return {
     store: "steam",
-    available: roots.root !== null,
+    available: root !== null,
     installs,
     probed,
     errors,

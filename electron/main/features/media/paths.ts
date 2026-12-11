@@ -62,8 +62,15 @@ function normalizeForCompare(value: string): string {
 
 export function isInsideRoot(candidate: string, root: string): boolean {
   if (!candidate || !root) return false;
-  const child = normalizeForCompare(candidate);
-  const parent = normalizeForCompare(root).replace(/[\\/]+$/, "");
+  return isInsideNormalized(
+    normalizeForCompare(candidate),
+    normalizeForCompare(root),
+  );
+}
+
+/** `isInsideRoot` on already-normalised compare strings (no re-resolving). */
+function isInsideNormalized(child: string, parentRaw: string): boolean {
+  const parent = parentRaw.replace(/[\\/]+$/, "");
   if (!parent) return false;
   if (child === parent) return true;
   // Use the separator of the normalised form, not the host's `path.sep`: tests
@@ -130,8 +137,9 @@ export function assertListableFolder(folderPath: string): string {
   if (isFilesystemRoot(resolved)) {
     throw new Error("Refusing to scan an entire drive — choose a capture folder instead.");
   }
+  const resolvedNorm = normalizeForCompare(resolved);
   const forbidden = forbiddenRoots();
-  if (forbidden.some((root) => normalizeForCompare(root) === normalizeForCompare(resolved))) {
+  if (forbidden.some((root) => normalizeForCompare(root) === resolvedNorm)) {
     throw new Error("Refusing to scan a system or profile folder — choose a capture folder.");
   }
   let stat: fs.Stats;
@@ -146,7 +154,8 @@ export function assertListableFolder(folderPath: string): string {
   // Gallery already scanned: deleting from that parent would widen the root
   // set beyond the user's chosen capture folder.
   for (const root of rootsStore.read().roots) {
-    if (normalizeForCompare(root) !== normalizeForCompare(resolved) && isInsideRoot(root, resolved)) {
+    const rootNorm = normalizeForCompare(root);
+    if (rootNorm !== resolvedNorm && isInsideNormalized(rootNorm, resolvedNorm)) {
       throw new Error(
         "Refusing to scan a parent of an existing capture folder — pick the capture folder directly.",
       );
@@ -156,13 +165,17 @@ export function assertListableFolder(folderPath: string): string {
   return realPathOrResolved(resolved);
 }
 
-/** Default capture folders plus the ones the user configured in overlay.json. */
+/**
+ * Default capture folders plus the ones the user configured in overlay.json.
+ * Returned unresolved: the sole caller (`knownRoots`) realpaths each entry
+ * exactly once, instead of paying a second `realpathSync` per root per call.
+ */
 function configuredRoots(): string[] {
   const roots: string[] = [];
   const push = (value: string | null | undefined) => {
     const trimmed = value?.trim();
     if (!trimmed) return;
-    roots.push(realPathOrResolved(trimmed));
+    roots.push(trimmed);
   };
   try {
     push(path.join(app.getPath("pictures"), "Screenshots"));
@@ -184,18 +197,38 @@ function configuredRoots(): string[] {
   return roots;
 }
 
-/** Every root a delete may target, newest registered first. */
-export function knownMediaRoots(): string[] {
-  const out: string[] = [];
+interface KnownRoot {
+  resolved: string;
+  normalized: string;
+}
+
+/**
+ * Every root a delete may target, newest registered first, with the compare
+ * string precomputed so per-file checks do not re-normalise every root.
+ * Realpaths are memoised within the call (the same raw string can appear as
+ * both a registered and a configured root), never across calls.
+ */
+function knownRoots(): KnownRoot[] {
+  const out: KnownRoot[] = [];
   const seen = new Set<string>();
+  const realpathByRaw = new Map<string, string>();
   for (const root of [...rootsStore.read().roots, ...configuredRoots()]) {
-    const resolved = realPathOrResolved(root);
-    const key = normalizeForCompare(resolved);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(resolved);
+    let resolved = realpathByRaw.get(root);
+    if (resolved === undefined) {
+      resolved = realPathOrResolved(root);
+      realpathByRaw.set(root, resolved);
+    }
+    const normalized = normalizeForCompare(resolved);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push({ resolved, normalized });
   }
   return out;
+}
+
+/** Every root a delete may target, newest registered first. */
+export function knownMediaRoots(): string[] {
+  return knownRoots().map((root) => root.resolved);
 }
 
 /** Remember a folder the Gallery successfully scanned. */
@@ -249,8 +282,9 @@ function resolveKnownMediaFile(filePath: string, includeVideo: boolean): Resolve
         : "Not a capture image.",
     );
   }
-  const roots = knownMediaRoots();
-  if (!roots.some((root) => isInsideRoot(absolute, root))) {
+  const childNorm = normalizeForCompare(absolute);
+  const roots = knownRoots();
+  if (!roots.some((root) => isInsideNormalized(childNorm, root.normalized))) {
     throw new Error(
       includeVideo
         ? "Refusing to delete a file outside the configured capture folders — rescan the folder first."

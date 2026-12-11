@@ -62,31 +62,48 @@ export async function collectMediaFiles(
   includeVideo = true,
   recursive = true,
 ): Promise<MediaFileRef[]> {
-  const files: MediaFileRef[] = [];
+  const paths: string[] = [];
   let visited = 0;
 
   // `maxDepth: 1` reproduces the non-recursive mode (root children only).
+  // The walk only collects candidate paths (capped exactly as before); the
+  // per-file stats run afterwards in bounded batches instead of serialising
+  // the walk on one stat round-trip per file.
   await walk(dir, {
     maxDepth: recursive ? Number.POSITIVE_INFINITY : 1,
     onEntry: async (entry) => {
-      if (files.length >= MAX_LISTED_FILES) return "stop";
+      if (paths.length >= MAX_LISTED_FILES) return "stop";
       visited += 1;
       if (visited % 200 === 0) {
         await new Promise((resolve) => setImmediate(resolve));
       }
       if (!entry.isFile || entry.isSymbolicLink) return "continue";
       if (!isCaptureExtension(path.extname(entry.name), includeVideo)) return "continue";
-      let modifiedAt = 0;
-      try {
-        const stat = await fsp.stat(entry.path);
-        modifiedAt = Math.floor(stat.mtimeMs / 1000);
-      } catch {
-        /* file raced away — keep it with an unknown timestamp */
-      }
-      files.push({ path: entry.path, modifiedAt });
+      paths.push(entry.path);
       return "continue";
     },
   });
+
+  const files: MediaFileRef[] = new Array(paths.length);
+  for (let index = 0; index < paths.length; index += 32) {
+    const batch = paths.slice(index, index + 32);
+    const stats = await Promise.all(
+      batch.map(async (filePath) => {
+        try {
+          return Math.floor((await fsp.stat(filePath)).mtimeMs / 1000);
+        } catch {
+          /* file raced away — keep it with an unknown timestamp */
+          return 0;
+        }
+      }),
+    );
+    batch.forEach((filePath, offset) => {
+      files[index + offset] = { path: filePath, modifiedAt: stats[offset] };
+    });
+    if (index + 32 < paths.length) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
   return sortMedia(files);
 }
 
@@ -101,7 +118,7 @@ export async function listMediaFiles(folderPath: string): Promise<MediaFileRef[]
 export async function deleteMediaFile(filePath: string): Promise<null> {
   const file = resolveCaptureFile(filePath);
   try {
-    fs.rmSync(file.absolutePath, { force: true });
+    await fsp.rm(file.absolutePath, { force: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Failed to delete capture — ${message}`);
@@ -157,17 +174,21 @@ async function findSteamRoot(): Promise<string | null> {
       path.join(os.homedir(), ".local", "share", "Steam"),
     );
   }
-  for (const candidate of candidates) {
-    try {
+  const markers = await Promise.all(
+    candidates.map(async (candidate) => {
       const marker = IS_WINDOWS
         ? path.join(candidate, "steam.exe")
         : path.join(candidate, "steamapps");
-      if (fs.existsSync(marker)) return candidate;
-    } catch {
-      /* try the next candidate */
-    }
-  }
-  return null;
+      try {
+        await fsp.stat(marker);
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  const foundIndex = markers.indexOf(true);
+  return foundIndex >= 0 ? candidates[foundIndex] : null;
 }
 
 async function subdirectories(dir: string): Promise<fs.Dirent[]> {

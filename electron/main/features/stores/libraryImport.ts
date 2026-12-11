@@ -16,7 +16,7 @@
  * display name, rating. Only the install facts (installed, path, size) and
  * originally-empty fields are written.
  */
-import fs from "node:fs";
+import fsp from "node:fs/promises";
 import type { Game } from "../../../../src/types/game";
 import {
   getGame,
@@ -32,10 +32,10 @@ function normalizePathForCompare(value: string): string {
   return value.replace(/[\\/]+/g, "\\").toLowerCase();
 }
 
-function pathExists(value: string | undefined): boolean {
+async function pathExists(value: string | undefined): Promise<boolean> {
   if (!value) return false;
   try {
-    return fs.statSync(value).isFile();
+    return (await fsp.stat(value)).isFile();
   } catch {
     return false;
   }
@@ -84,13 +84,16 @@ function storeFieldMatch(game: Game, install: DetectedInstall): boolean {
 }
 
 /** Sparse patch of install facts, leaving user content untouched. */
-function buildPatch(game: Game, install: DetectedInstall): Partial<Game> | null {
+async function buildPatch(
+  game: Game,
+  install: DetectedInstall,
+): Promise<Partial<Game> | null> {
   const patch: Partial<Game> = {};
   if (!game.installed && install.installed) patch.installed = true;
 
   if (install.exePath && normalizePathForCompare(game.path ?? "") !== normalizePathForCompare(install.exePath)) {
     // Keep a user-chosen exe that still exists; replace a blank or stale one.
-    if (!game.path || !pathExists(game.path)) patch.path = install.exePath;
+    if (!game.path || !(await pathExists(game.path))) patch.path = install.exePath;
   }
 
   if (!game.name && install.name) patch.name = install.name;
@@ -174,7 +177,9 @@ function findExisting(
  * `getGame` is re-read from the store, so concurrent enrichment writes are not
  * clobbered (the store merges keys).
  */
-export function importDetectedInstalls(installs: DetectedInstall[]): ImportSummary {
+export async function importDetectedInstalls(
+  installs: DetectedInstall[],
+): Promise<ImportSummary> {
   const created: Game[] = [];
   const summary: ImportSummary = { created: 0, updated: 0, unchanged: 0, ids: [] };
 
@@ -212,7 +217,7 @@ export function importDetectedInstalls(installs: DetectedInstall[]): ImportSumma
     if (existing) {
       claimed.set(key, existing);
       const fresh = getGame(existing.id) ?? existing;
-      const patch = buildPatch(fresh, install);
+      const patch = await buildPatch(fresh, install);
       if (!patch) {
         summary.unchanged += 1;
         continue;
