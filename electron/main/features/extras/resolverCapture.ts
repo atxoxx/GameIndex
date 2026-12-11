@@ -490,6 +490,83 @@ export function isCapturableUrl(url: string, filename?: string | null): boolean 
   return classifyCapture(url, filename?.trim() || info.filename).recognized;
 }
 
+/**
+ * Ad-network domains whose redirects/popups the resolver denies. These are
+ * the popup/popunder/redirect networks hoster pages chain through
+ * (Google Ads rotation, ExoClick/PropellerAds/Monetag-style popunders,
+ * PopAds/PopCash/Adcash-class redirectors). Matching is by hostname
+ * suffix on label boundaries (`host === domain || host.endsWith("." +
+ * domain)`), case-insensitive, http(s) only.
+ */
+const BLOCKED_AD_DOMAINS = [
+  "doubleclick.net",
+  "googlesyndication.com",
+  "googleadservices.com",
+  "popads.net",
+  "popcash.net",
+  "popcash.com",
+  "exoclick.com",
+  "propellerads.com",
+  "propellerclick.com",
+  "monetag.com",
+  "adcash.com",
+  "hilltopads.net",
+  "trafficjunky.net",
+  "clickadu.com",
+  "adsterra.com",
+  "adnow.com",
+] as const;
+
+/**
+ * Interstitial / DL-container entry points the user must be able to click
+ * through inside the resolver (mirrors the `hosterNeedsBrowser` families
+ * in the download modal). These are never treated as ad redirects, even
+ * if a generic label pattern below would otherwise match.
+ */
+const AD_CONTAINER_HOSTS = [
+  "ouo.io",
+  "ouo.press",
+  "filecrypt.cc",
+  "filecrypt.co",
+  "linkvertise.com",
+  "pastebin.com",
+  "rentry.co",
+  "rentry.org",
+  "controlc.com",
+  "justpaste.it",
+] as const;
+
+function hostEndsWithDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/**
+ * True for http(s) URLs on known ad-network / popup-redirect hosts.
+ *
+ * Generic label patterns, kept narrow so they cannot plausibly hit a
+ * hoster CDN: a leading `ads` label, any label starting with `adservice`,
+ * or any label containing `popunder`. Deliberately omitted: bare `ad`
+ * substrings (they occur in download/host names), non-listed shorteners
+ * (containers — see AD_CONTAINER_HOSTS), and URL-path patterns (this
+ * predicate is hostname-only by design).
+ */
+export function isBlockedAdRedirectUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host) return false;
+  if (AD_CONTAINER_HOSTS.some((domain) => hostEndsWithDomain(host, domain))) return false;
+  if (BLOCKED_AD_DOMAINS.some((domain) => hostEndsWithDomain(host, domain))) return true;
+  const labels = host.split(".");
+  if (labels[0] === "ads") return true;
+  return labels.some((label) => label.startsWith("adservice") || label.includes("popunder"));
+}
+
 /** Canonical URL suitable for dedupe; fragments never identify a new file. */
 export function normalizeCaptureUrl(url: string): string {
   const trimmed = url.trim();

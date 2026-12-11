@@ -34,6 +34,7 @@ import {
   deduplicateCaptures,
   extractCaptureFilename,
   groupMultipartCaptures,
+  isBlockedAdRedirectUrl,
   isCapturableUrl,
   isRetryEligible,
   markCaptureConfirmed,
@@ -144,6 +145,66 @@ function captureReferer(capture: Pick<ResolverCapture, "sourcePage">): string | 
       : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Approximate registrable domain (eTLD+1): the last two DNS labels.
+ * IP literals and single-label hosts compare whole. Known approximation:
+ * multi-label public suffixes (`example.co.uk`) collapse to `co.uk`, so
+ * sibling subdomains there read as cross-host — acceptable here, where
+ * the cost is only denying an in-place popup load, never a capture.
+ */
+function registrableDomain(host: string): string {
+  const labels = host.toLowerCase().split(".").filter(Boolean);
+  if (labels.length <= 2) return labels.join(".");
+  if (labels.every((label) => /^\d{1,3}$/.test(label))) return labels.join(".");
+  return labels.slice(-2).join(".");
+}
+
+function sameRegistrableDomain(a: string, b: string): boolean {
+  try {
+    return (
+      registrableDomain(new URL(a).hostname) === registrableDomain(new URL(b).hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** True when `url` is on the very host the session was opened with. */
+function isSessionInitialUrl(session: ResolverSession, url: string): boolean {
+  try {
+    return (
+      new URL(url).hostname.toLowerCase() ===
+      new URL(session.options.url).hostname.toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Surface a blocked ad navigation/popup in the resolver tray. Never throws. */
+function notifyBlockedAd(session: ResolverSession, target: string, kind: "redirect" | "popup"): void {
+  try {
+    if (session.window.isDestroyed()) return;
+    let host = "";
+    try {
+      host = new URL(target).hostname;
+    } catch {
+      host = "";
+    }
+    const message =
+      kind === "popup"
+        ? host
+          ? `Blocked popup to ${host}`
+          : "Blocked popup"
+        : host
+          ? `Blocked ad redirect to ${host}`
+          : "Blocked ad redirect";
+    emitTo(session.window, "resolver-error", message);
+  } catch {
+    // Best-effort notice only.
   }
 }
 
@@ -1191,8 +1252,16 @@ export async function openDownloadResolver(args: {
       if (isCapturableUrl(target)) {
         const capture = registerLink(session, target);
         if (capture) requestCaptureConfirmation(session, capture.id);
-      } else {
+      } else if (isBlockedAdRedirectUrl(target)) {
+        // Known ad/popup network: denied regardless of host relation.
+        notifyBlockedAd(session, target, "popup");
+      } else if (sameRegistrableDomain(target, session.lastPageUrl)) {
+        // Same-site non-capturable popups keep loading in place.
         void window.webContents.loadURL(target);
+      } else {
+        // Cross-host popup: deny instead of letting it hijack the hoster
+        // page (the classic popunder pattern). The user stays put.
+        notifyBlockedAd(session, target, "popup");
       }
       return { action: "deny" };
     }
@@ -1205,6 +1274,12 @@ export async function openDownloadResolver(args: {
         event.preventDefault();
         const capture = registerLink(session, target);
         if (capture) requestCaptureConfirmation(session, capture.id);
+      } else if (isBlockedAdRedirectUrl(target) && !isSessionInitialUrl(session, target)) {
+        // Ad-network redirect: stay on the current page. The initial-host
+        // exception keeps the session's own first load working even if it
+        // was opened directly on a blocked-family host.
+        event.preventDefault();
+        notifyBlockedAd(session, target, "redirect");
       } else {
         session.lastPageUrl = target;
       }
@@ -1221,7 +1296,18 @@ export async function openDownloadResolver(args: {
     event.preventDefault();
   });
   window.webContents.on("will-redirect", (details) => {
-    if (!/^https?:/i.test(details.url)) details.preventDefault();
+    if (!/^https?:/i.test(details.url)) {
+      details.preventDefault();
+      return;
+    }
+    // Block redirects into ad networks; every other http(s) redirect
+    // (hoster CDN chains included) still goes through. The initial-host
+    // exception mirrors will-navigate so a session opened on such a host
+    // can complete its own first load.
+    if (isBlockedAdRedirectUrl(details.url) && !isSessionInitialUrl(session, details.url)) {
+      details.preventDefault();
+      notifyBlockedAd(session, details.url, "redirect");
+    }
   });
   window.webContents.on("did-navigate", (_event, target) => {
     session.lastPageUrl = target;
