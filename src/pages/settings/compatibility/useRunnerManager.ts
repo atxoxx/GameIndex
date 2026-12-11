@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -118,21 +118,28 @@ export function useRunnerManager(
     };
   }, [fetchRunners, showToast, t]);
 
+  // Sequence guard: switching sources quickly must not let a slow earlier
+  // response overwrite the list (or spinner) of the source now on screen.
+  const releasesRequestRef = useRef(0);
+
   const fetchReleases = useCallback(
     async (source: string, forceRefresh = false) => {
       if (source === "custom") return;
+      const request = ++releasesRequestRef.current;
       setLoadingReleases(true);
       try {
         const list = await invoke<RemoteRunnerRelease[]>("fetch_available_runners", {
           source,
           forceRefresh,
         });
+        if (request !== releasesRequestRef.current) return;
         setReleases(list);
       } catch (err) {
+        if (request !== releasesRequestRef.current) return;
         console.error("Failed to fetch available runners:", err);
         showToast(t("compatibility.archiveInstallError", { error: String(err) }), "error");
       } finally {
-        setLoadingReleases(false);
+        if (request === releasesRequestRef.current) setLoadingReleases(false);
       }
     },
     [showToast, t]

@@ -162,15 +162,20 @@ export default function PluginsTab() {
 
   const handleBulkInstalled = (installed: number, failed: number) => {
     setBulkModalOpen(false);
-    if (installed > 0) {
+    if (failed > 0) {
+      // Report failures even when nothing installed — the modal closing is
+      // not feedback, and staying silent reads as success.
       showToast(
-        failed > 0
-          ? t("settings.plugins.bulkPartialToast", { installed, failed })
-          : t("settings.plugins.bulkDoneToast", { count: installed }),
-        failed > 0 ? "warning" : "success",
+        t("settings.plugins.bulkPartialToast", { installed, failed }),
+        installed > 0 ? "warning" : "error",
       );
-      void loadPlugins();
+    } else if (installed > 0) {
+      showToast(
+        t("settings.plugins.bulkDoneToast", { count: installed }),
+        "success",
+      );
     }
+    if (installed > 0) void loadPlugins();
   };
 
   const handleCancelImport = () => {

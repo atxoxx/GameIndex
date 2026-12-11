@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { usePersistedState } from "../../../hooks/usePersistedState";
 
 import type { CompatSettingsSubtab } from "./types";
@@ -35,6 +35,7 @@ const SUBTAB_KEYS: CompatSettingsSubtab[] = [
 export function CompatibilityProvider({ children }: { children: ReactNode }) {
   const [searchParams] = useSearchParams();
   const sectionParam = searchParams.get("section");
+  const location = useLocation();
 
   const [activeSubtab, setPersistedSubtab] = usePersistedState<CompatSettingsSubtab>(
     "gamelib.settings.compatibility.subtab_v1",
@@ -42,7 +43,9 @@ export function CompatibilityProvider({ children }: { children: ReactNode }) {
     SUBTAB_KEYS,
   );
 
-  // Sync active subtab when deep-linked or searched from the command palette
+  // Sync active subtab when deep-linked or searched from the command palette.
+  // Keyed on the navigation key as well so searching for the same section
+  // twice re-forces its subtab after a manual switch away.
   useEffect(() => {
     if (sectionParam === "compat-runners") setPersistedSubtab("runners");
     else if (sectionParam === "compat-prefixes") setPersistedSubtab("prefixes");
@@ -52,7 +55,7 @@ export function CompatibilityProvider({ children }: { children: ReactNode }) {
     else if (sectionParam === "compat-tools") setPersistedSubtab("tools");
     else if (sectionParam === "compat-env") setPersistedSubtab("env_dll");
     else if (sectionParam === "compat-system") setPersistedSubtab("maintenance");
-  }, [sectionParam, setPersistedSubtab]);
+  }, [sectionParam, location.key, setPersistedSubtab]);
 
   const setActiveSubtab = useCallback(
     (next: CompatSettingsSubtab) => setPersistedSubtab(next),

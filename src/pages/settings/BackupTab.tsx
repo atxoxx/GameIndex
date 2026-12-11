@@ -1678,7 +1678,9 @@ export default function BackupTab() {
           targetPath={createTargetPath}
           domains={createDomains}
           onComplete={() => {
-            setShowCreateModal(false);
+            // Refresh the archive list behind the modal, but leave it open:
+            // the modal's complete state (summary + Done button) is the
+            // confirmation, and onClose is what dismisses it.
             void refreshAll();
           }}
           onClose={() => {

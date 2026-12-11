@@ -7,7 +7,6 @@ import {
   Download,
   Flame,
   Gamepad2,
-  type LucideIcon,
   Plus,
   Sliders,
   Sparkles,
@@ -52,8 +51,6 @@ export function StudioPresetsBar({
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
-  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
-  const [SelectedIcon, setSelectedIcon] = useState<LucideIcon | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -100,8 +97,6 @@ export function StudioPresetsBar({
     setSaveName("");
     setShowSaveModal(false);
     setActivePresetId(created.id);
-    setSelectedLabel(created.customName || created.id);
-    setSelectedIcon(() => Bookmark);
     showToast(t("settings.interface.presetSavedToast", { name: created.customName }), "success");
   };
 
@@ -110,8 +105,6 @@ export function StudioPresetsBar({
     setCustomPresets(loadCustomPresets());
     if (activePresetId === id) {
       setActivePresetId(null);
-      setSelectedLabel(null);
-      setSelectedIcon(null);
     }
     showToast(t("settings.interface.presetDeletedToast", { name }), "info");
   };
@@ -139,10 +132,19 @@ export function StudioPresetsBar({
     setShowImportModal(false);
     setImportJsonText("");
     setActivePresetId(null);
-    setSelectedLabel(null);
-    setSelectedIcon(null);
     showToast(t("settings.interface.importSuccessToast"), "success");
   };
+
+  // Derive the trigger label/icon from the active preset id at render time
+  // so a language switch re-translates built-in names instead of leaving
+  // the label frozen in the language it was picked in.
+  const activePreset = activePresetId
+    ? [...BUILTIN_PRESETS, ...customPresets].find((preset) => preset.id === activePresetId) ?? null
+    : null;
+  const ActiveIcon = activePresetId ? getPresetIcon(activePresetId) : Sparkles;
+  const activePresetLabel = activePreset
+    ? activePreset.customName || t(activePreset.nameKey)
+    : null;
 
   return (
     <div className="studio-presets-bar">
@@ -159,13 +161,9 @@ export function StudioPresetsBar({
           aria-expanded={isDropdownOpen}
           aria-haspopup="listbox"
         >
-          {SelectedIcon ? (
-            <SelectedIcon size={13} className="studio-presets-dropdown__trigger-icon" aria-hidden="true" />
-          ) : (
-            <Sparkles size={13} className="studio-presets-dropdown__trigger-icon" aria-hidden="true" />
-          )}
+          <ActiveIcon size={13} className="studio-presets-dropdown__trigger-icon" aria-hidden="true" />
           <span className="studio-presets-dropdown__trigger-text">
-            {selectedLabel || t("settings.interface.presetsSelect")}
+            {activePresetLabel || t("settings.interface.presetsSelect")}
           </span>
           <ChevronDown
             size={13}
@@ -193,8 +191,6 @@ export function StudioPresetsBar({
                     onClick={() => {
                       onApplyPreset(preset);
                       setActivePresetId(preset.id);
-                      setSelectedLabel(t(preset.nameKey));
-                      setSelectedIcon(() => Icon);
                       setIsDropdownOpen(false);
                     }}
                   >
@@ -228,8 +224,6 @@ export function StudioPresetsBar({
                       onClick={() => {
                         onApplyPreset(preset);
                         setActivePresetId(preset.id);
-                        setSelectedLabel(preset.customName || preset.id);
-                        setSelectedIcon(() => Bookmark);
                         setIsDropdownOpen(false);
                       }}
                       role="option"

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 
 import "../../styles/settings-tabs-b.css";
 import { useSettings, type SyncIntervalMinutes } from "../../context/SettingsContext";
@@ -261,7 +262,13 @@ export default function IntegrationsTab({
   const [openCats, setOpenCats] = useState<Record<string, boolean>>({});
   const [openTiles, setOpenTiles] = useState<Record<string, boolean>>({});
   const scrollTarget = useSectionScroll(sectionIds);
+  const location = useLocation();
 
+  // Keyed on the navigation too: searching for the same destination twice
+  // replays the scroll (see useSectionScroll), so it must also replay the
+  // auto-open even though the section id string did not change — otherwise
+  // a manually collapsed category stays collapsed and the jump lands on
+  // inert, zero-height content.
   useEffect(() => {
     if (!scrollTarget) return;
     const category = CATEGORY_OF_SECTION[scrollTarget];
@@ -271,7 +278,7 @@ export default function IntegrationsTab({
     if (TILE_IDS.includes(scrollTarget)) {
       setOpenTiles((prev) => (prev[scrollTarget] ? prev : { ...prev, [scrollTarget]: true }));
     }
-  }, [scrollTarget]);
+  }, [scrollTarget, location.key]);
 
   const toggleCategory = (id: string) => {
     // Closing the RetroAchievements category with unsaved edits asks first;

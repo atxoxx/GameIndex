@@ -87,11 +87,13 @@ export default function ThemeCreatorModal({ open, editing, onClose }: ThemeCreat
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !confirmingDelete) requestClose();
+      // While a nested confirm is up, Escape belongs to it (its focus trap
+      // cancels it); requestClose would just reopen the discard confirm.
+      if (e.key === "Escape" && !confirmingDelete && !showDiscard) requestClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, confirmingDelete, onClose]);
+  }, [open, confirmingDelete, showDiscard, onClose]);
 
   const builtInThemes = useMemo(() => themes.filter((th) => !th.meta.isCustom), [themes]);
   const mode: CustomThemeMode = schemePref === "auto" ? detectMode(colors) : schemePref;

@@ -97,13 +97,20 @@ export default function DiagnosticsTab() {
 
   // `selected` read inside async refreshes without re-creating them.
   const selectedRef = useRef<string | null>(null);
+  // Sequence guard: rapid selections must resolve in click order, not in
+  // whatever order the backend answers, or Copy would show report A's text
+  // while report B is selected.
+  const contentRequestRef = useRef(0);
 
   const loadContent = useCallback(
     async (which: string | null) => {
+      const request = ++contentRequestRef.current;
       try {
         const text = await invoke<string>("crashlog_read", { name: which });
+        if (request !== contentRequestRef.current) return;
         setContent(text ?? "");
       } catch (err) {
+        if (request !== contentRequestRef.current) return;
         setContent("");
         showToast(
           t("settings.diagnostics.readFailed", { error: String(err) }),
