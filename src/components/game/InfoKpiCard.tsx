@@ -33,11 +33,15 @@ import {
   IconX,
   IconCopy,
 } from "./icons";
-import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
+import {
+  useGameUpdateCheck,
+  type DetectedVersionConfidence,
+  type DetectedVersionKind,
+} from "../../hooks/useGameUpdateCheck";
 import GameStatusDropdown from "./GameStatusDropdown";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { formatDate } from "../../utils/localeFormat";
+import { formatDate, formatTime } from "../../utils/localeFormat";
 import { useGameActions } from "../../context/GameContext";
 
 /**
@@ -75,6 +79,12 @@ export interface GameVersionDisplay {
   displayVersion: string | null;
   latestVersion: string | null;
   updateAvailable: boolean;
+  /** Detection source of the installed version (e.g. "steam_manifest"), when known. */
+  source?: string | null;
+  kind?: DetectedVersionKind;
+  confidence?: DetectedVersionConfidence;
+  /** Epoch ms when the latest version was last checked, when known. */
+  checkedAt?: number | null;
 }
 
 export function resolveGameVersionDisplay(
@@ -82,12 +92,67 @@ export function resolveGameVersionDisplay(
   installedVersion: string | null,
   latestVersion: string | null,
   updateStatus: string,
+  extra?: {
+    source?: string | null;
+    kind?: DetectedVersionKind;
+    confidence?: DetectedVersionConfidence;
+    checkedAt?: number | null;
+  },
 ): GameVersionDisplay {
   return {
     displayVersion: game.version?.trim() || installedVersion,
     latestVersion,
     updateAvailable: updateStatus === "update-available" && !!latestVersion,
+    source: extra?.source ?? null,
+    kind: extra?.kind,
+    confidence: extra?.confidence,
+    checkedAt: extra?.checkedAt ?? null,
   };
+}
+
+const VERSION_SOURCE_LABELS: Record<string, string> = {
+  manual: "Manual",
+  exe: "Exe file",
+  steam_manifest: "Steam manifest",
+  gog_manifest: "GOG manifest",
+  epic_manifest: "Epic manifest",
+  xbox_manifest: "Xbox manifest",
+  itch_receipt: "itch.io receipt",
+  folder_manifest: "Folder manifest",
+  asar_package: "App package",
+  plist: "Plist",
+  elf_buildid: "ELF build ID",
+};
+
+/** Human label for a detection source id ("steam_manifest" → "Steam manifest"). */
+export function formatVersionSourceLabel(source: string | null | undefined): string | null {
+  if (!source) return null;
+  const known = VERSION_SOURCE_LABELS[source];
+  if (known) return known;
+  const cleaned = source.replace(/[_-]+/g, " ").trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : null;
+}
+
+/**
+ * "via Steam manifest · Last checked: 03:05" detail shown next to the
+ * installed version. Plain source names are used (no dedicated i18n key);
+ * the checked-at half reuses the existing `updater.lastChecked` pattern
+ * when a translator is supplied.
+ */
+export function formatVersionDetectionDetail(args: {
+  source?: string | null;
+  checkedAt?: number | null;
+  language?: string;
+  t?: (key: string, vars?: Record<string, unknown>) => string;
+}): string | null {
+  const bits: string[] = [];
+  const label = formatVersionSourceLabel(args.source);
+  if (label) bits.push(`via ${label}`);
+  if (args.checkedAt) {
+    const time = formatTime(new Date(args.checkedAt), args.language);
+    if (time) bits.push(args.t ? args.t("updater.lastChecked", { time }) : `checked ${time}`);
+  }
+  return bits.length > 0 ? bits.join(" · ") : null;
 }
 
 /** Split a path into its folder and file-name parts for ROM display. */
@@ -133,7 +198,16 @@ export default function InfoKpiCard({
   // DownloadButton runs the same hook for this game; the module-level
   // in-flight dedupe keeps it to one source search per page visit.
   const update = useGameUpdateCheck(game);
-  const { status: updateStatus, installedVersion, latestVersion, refresh } = update;
+  const {
+    status: updateStatus,
+    installedVersion,
+    latestVersion,
+    refresh,
+    source: versionSource,
+    kind: versionKind,
+    confidence: versionConfidence,
+    checkedAt: versionCheckedAt,
+  } = update;
   // A manual re-check makes sense when a version, exe, install root or Steam AppID is available.
   const canCheckForUpdates =
     game.installed && !!(game.version || game.path || game.detectedExe || game.sizeRootPath || game.steamAppId);
@@ -349,21 +423,37 @@ export default function InfoKpiCard({
     // Installed exe version (read from the file-version resource or explicit game record) and,
     // when the download sources carry a newer build, the newest version
     // found there. Both render immediately when available.
-    const { displayVersion, latestVersion: latest, updateAvailable } =
-      resolveGameVersionDisplay(game, installedVersion, latestVersion, updateStatus);
+    const { displayVersion, latestVersion: latest, updateAvailable, source, checkedAt } =
+      resolveGameVersionDisplay(game, installedVersion, latestVersion, updateStatus, {
+        source: versionSource,
+        kind: versionKind,
+        confidence: versionConfidence,
+        checkedAt: versionCheckedAt,
+      });
+    const versionDetail = formatVersionDetectionDetail({ source, checkedAt, language, t });
     if (displayVersion) {
       out.push({
         label: t("info.version"),
         className: "info-essential-row",
         value: (
-          <span
-            className="info-dl-value-tag info-dl-value-tag--default"
-            onClick={onEditSize}
-            style={onEditSize ? { cursor: "pointer" } : undefined}
-            title={onEditSize ? t("edit.label.version") : undefined}
-          >
-            {displayVersion}
-          </span>
+          <>
+            <span
+              className="info-dl-value-tag info-dl-value-tag--default"
+              onClick={onEditSize}
+              style={onEditSize ? { cursor: "pointer" } : undefined}
+              title={onEditSize ? t("edit.label.version") : undefined}
+            >
+              {displayVersion}
+            </span>
+            {versionDetail && (
+              <span
+                className="info-version-detection-detail"
+                style={{ marginInlineStart: "0.5em", opacity: 0.75, fontSize: "0.85em" }}
+              >
+                {versionDetail}
+              </span>
+            )}
+          </>
         ),
         icon: <IconTag size={12} />,
       });
@@ -590,6 +680,10 @@ export default function InfoKpiCard({
     updateStatus,
     installedVersion,
     latestVersion,
+    versionSource,
+    versionKind,
+    versionConfidence,
+    versionCheckedAt,
     onEditSize,
   ]);
 
@@ -720,12 +814,14 @@ export function GameInfoEssentialsStrip({
 }) {
   const { t, language } = useLanguage();
   const update = useGameUpdateCheck(game);
-  const { displayVersion, latestVersion, updateAvailable } = resolveGameVersionDisplay(
-    game,
-    update.installedVersion,
-    update.latestVersion,
-    update.status,
-  );
+  const { displayVersion, latestVersion, updateAvailable, source, checkedAt } =
+    resolveGameVersionDisplay(game, update.installedVersion, update.latestVersion, update.status, {
+      source: update.source,
+      kind: update.kind,
+      confidence: update.confidence,
+      checkedAt: update.checkedAt,
+    });
+  const versionDetail = formatVersionDetectionDetail({ source, checkedAt, language, t });
   const statusDetails = PLAY_STATUS_DETAILS[game.playStatus ?? "backlog"];
   const exePath = game.path?.trim() ?? "";
   const lastPlayedLabel = game.lastPlayed
@@ -745,9 +841,11 @@ export function GameInfoEssentialsStrip({
     },
   ];
   if (displayVersion) {
+    const base =
+      updateAvailable && latestVersion ? `${displayVersion} → ${latestVersion}` : displayVersion;
     items.push({
       label: t("info.version"),
-      value: updateAvailable && latestVersion ? `${displayVersion} → ${latestVersion}` : displayVersion,
+      value: versionDetail ? `${base} (${versionDetail})` : base,
     });
   }
   if (exePath) {

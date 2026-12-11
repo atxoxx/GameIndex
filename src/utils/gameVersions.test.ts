@@ -4,6 +4,7 @@ import {
   compareVersions,
   findLatestVersion,
   parseVersionFromTitle,
+  pickLatestReleaseVersion,
 } from "./gameVersions";
 
 describe("parseVersionFromTitle", () => {
@@ -136,5 +137,171 @@ describe("compareReleaseToInstalled", () => {
     expect(compareReleaseToInstalled(null, "1.2.0")).toBe("unknown");
     expect(compareReleaseToInstalled("1.2.0", null)).toBe("unknown");
     expect(compareReleaseToInstalled(undefined, undefined)).toBe("unknown");
+  });
+});
+
+describe("pickLatestReleaseVersion", () => {
+  it("prefers an explicit version field over the title", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [{ title: "Game v9.9.9", version: "1.2.0" }],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+    expect(
+      pickLatestReleaseVersion(
+        [{ title: "Game (Repack)", version: "2.5.0" }],
+        "Game",
+      ),
+    ).toBe("2.5.0");
+  });
+
+  it("falls back to the title when the explicit version is absent", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [{ title: "Game v3.1.0", version: null }],
+        "Game",
+      ),
+    ).toBe("3.1.0");
+  });
+
+  it("ignores low-score results when a result scores at least 0.5", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game v9.9.9", matchScore: 0.2 },
+          { title: "Game v1.2.0", matchScore: 0.9 },
+        ],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+  });
+
+  it("treats a matchScore of exactly 0.5 as passing the filter", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game v9.9.9", matchScore: 0.49 },
+          { title: "Game v2.0.0", matchScore: 0.5 },
+        ],
+        "Game",
+      ),
+    ).toBe("2.0.0");
+  });
+
+  it("falls back to all results when none reaches 0.5", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game v1.2.0", matchScore: 0.1 },
+          { title: "Game v2.0.0", matchScore: 0.49 },
+        ],
+        "Game",
+      ),
+    ).toBe("2.0.0");
+  });
+
+  it("excludes DLC, expansion, OST, soundtrack and season-pass titles", () => {
+    const base = { title: "Game v1.2.0" };
+    expect(
+      pickLatestReleaseVersion(
+        [base, { title: "Game: Bonus DLC v9.9.9" }],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+    expect(
+      pickLatestReleaseVersion(
+        [base, { title: "Game: Frozen Lands Expansion v9.9.9" }],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+    expect(
+      pickLatestReleaseVersion(
+        [base, { title: "Game OST v9.9.9" }],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+    expect(
+      pickLatestReleaseVersion(
+        [base, { title: "Game Soundtrack v9.9.9" }],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+    expect(
+      pickLatestReleaseVersion(
+        [base, { title: "Game - Season Pass v9.9.9" }],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+  });
+
+  it("keeps expansion titles when the game name contains that word", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [{ title: "My Game: Expansion v2.0.0" }],
+        "My Game: Expansion",
+      ),
+    ).toBe("2.0.0");
+    expect(
+      pickLatestReleaseVersion(
+        [{ title: "My Game Soundtrack v3.0.0" }],
+        "My Game Soundtrack",
+      ),
+    ).toBe("3.0.0");
+  });
+
+  it("lets a majority version beat a lone higher outlier", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game v1.2.0" },
+          { title: "Game v1.2.0 (Repack)" },
+          { title: "Game v9.9.9" },
+        ],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game A", version: "1.2.0" },
+          { title: "Game B", version: "1.2.0" },
+          { title: "Game C", version: "9.9.9" },
+        ],
+        "Game",
+      ),
+    ).toBe("1.2.0");
+  });
+
+  it("falls back to the maximum version when there is no majority", () => {
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game v1.0.0" },
+          { title: "Game v2.0.0" },
+          { title: "Game v1.5.0" },
+        ],
+        "Game",
+      ),
+    ).toBe("2.0.0");
+  });
+
+  it("returns null when nothing is parseable", () => {
+    expect(pickLatestReleaseVersion([], "Game")).toBeNull();
+    expect(
+      pickLatestReleaseVersion(
+        [
+          { title: "Game" },
+          { title: "Another Game (Repack)", version: null },
+        ],
+        "Game",
+      ),
+    ).toBeNull();
+    expect(
+      pickLatestReleaseVersion(
+        [{ title: "Game DLC v9.9.9" }],
+        "Game",
+      ),
+    ).toBeNull();
   });
 });

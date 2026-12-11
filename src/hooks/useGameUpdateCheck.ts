@@ -1,28 +1,33 @@
 // Per-game update check for installed games.
 //
-// Runs once per game page visit: reads the file version from the
-// installed executable, searches the download sources for the same
-// title, and compares the newest version found in the result titles
-// against the installed one. The outcome feeds the "Update available"
-// label on the DownloadButton and the version rows in the Info card.
+// Runs once per game page visit: detects the installed version locally
+// (store manifests / exe / manual record entry via `detect_game_version`),
+// searches the download sources for the same title, and compares the
+// newest version found in the results against the installed one. The
+// outcome feeds the "Update available" label on the DownloadButton and
+// the version rows in the Info card. Build-number detections are never
+// compared against marketing titles — that stays "unknown".
 //
 // The result is cached per game in localStorage with a 6h TTL (same
-// convention as the store cache) so page revisits don't re-hit the
-// sources. The exe read + source search are both best-effort: any
-// failure degrades to "unknown", which simply keeps the default
-// Download label. `refresh()` clears the cached entry and re-runs the
-// check immediately (used by the "Check for updates" button).
+// convention as the store cache) and validated by the detection
+// fingerprint: revisits re-run only the cheap local detect, and reuse the
+// cached latest while the fingerprint matches and the entry is fresh.
+// The exe read + source search are both best-effort: any failure
+// degrades to "unknown", which simply keeps the default Download label.
+// `refresh()` clears the cached entry and re-runs the check immediately
+// (used by the "Check for updates" button).
 //
 // Several components on the game page mount this hook for the same
 // game (the hero DownloadButton and the Info card). A module-level
 // in-flight map dedupes the source search so it fires once per page
 // visit instead of once per consumer.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../types/game";
-import { compareVersions, findLatestVersion } from "../utils/gameVersions";
+import { compareVersions, pickLatestReleaseVersion } from "../utils/gameVersions";
 import { searchDownloads } from "../context/SourceContext";
+import { useGameActions, type GameActions } from "../context/GameContext";
 import { deferAfterDelayToIdle } from "../utils/idle";
 import { readJson, writeJson } from "../utils/persistedJson";
 
@@ -38,12 +43,24 @@ export type GameUpdateStatus =
   /** Installed or latest version couldn't be determined. */
   | "unknown";
 
+/** Marketing version (e.g. "1.2.3") vs an opaque build number ("14820", a Steam buildid). */
+export type DetectedVersionKind = "marketing" | "build";
+
+export type DetectedVersionConfidence = "high" | "medium" | "low";
+
 export interface GameUpdateResult {
   status: GameUpdateStatus;
   /** File version read from the installed exe (e.g. "1.2.3"). */
   installedVersion: string | null;
   /** Newest version parsed from the download result titles. */
   latestVersion: string | null;
+  /** Detection source of `installedVersion` (e.g. "steam_manifest", "manual"). */
+  source?: string | null;
+  /** Marketing vs build numbering of `installedVersion`, when detected. */
+  kind?: DetectedVersionKind;
+  confidence?: DetectedVersionConfidence;
+  /** Epoch ms when `latestVersion` was last checked (the cache timestamp). */
+  checkedAt?: number;
   /** Re-run the check now, ignoring the 6h cache. */
   refresh: () => void;
 }
@@ -58,6 +75,12 @@ interface UpdateCacheEntry {
   installedVersion: string | null;
   latestVersion: string | null;
   checkedAt: number;
+  source?: string | null;
+  kind?: DetectedVersionKind;
+  confidence?: DetectedVersionConfidence;
+  /** Validates the cached `latestVersion` against the installed copy: a
+   *  changed fingerprint (exe/manifest changed) forces a fresh search. */
+  fingerprint?: string;
 }
 
 function loadCache(): Record<string, UpdateCacheEntry> {
@@ -79,11 +102,28 @@ export function isComparableVersion(v: string): boolean {
 /**
  * Decide the update status from the installed and latest versions.
  * Pure so the comparison logic is unit-testable in isolation.
+ *
+ * Kind-aware: a build-number installed version (Steam buildid, ELF build-id)
+ * is not comparable against a marketing version parsed from result titles,
+ * so the status stays "unknown" instead of faking up-to-date/update. The
+ * kind may be passed as a bare `"marketing" | "build"` or an options object.
  */
 export function deriveUpdateStatus(
   installedVersion: string | null,
-  latestVersion: string | null
+  latestVersion: string | null,
+  installedKindOrOptions?:
+    | DetectedVersionKind
+    | { installedKind?: DetectedVersionKind; latestKind?: DetectedVersionKind }
 ): GameUpdateStatus {
+  const installedKind =
+    typeof installedKindOrOptions === "string"
+      ? installedKindOrOptions
+      : installedKindOrOptions?.installedKind;
+  const latestKind =
+    typeof installedKindOrOptions === "object" ? installedKindOrOptions?.latestKind : undefined;
+  if (installedKind === "build" && latestKind !== "build") {
+    return "unknown";
+  }
   if (
     installedVersion &&
     latestVersion &&
@@ -123,13 +163,75 @@ const inflightChecks = new Map<string, Promise<UpdateCacheEntry>>();
 
 /** Mounted hook instances, notified by `refresh()` so every consumer on the
  *  page (hero DownloadButton + Info card) re-checks together instead of the
- *  clicked instance updating while the others keep a stale label. */
-type RefreshListener = () => void;
-const refreshListeners = new Set<RefreshListener>();
+ *  clicked instance updating while the others keep a stale label. Entries
+ *  carry their gameId so a refresh only re-checks instances of that game. */
+interface RefreshListenerEntry {
+  gameId: string;
+  listener: () => void;
+}
+const refreshListeners = new Set<RefreshListenerEntry>();
 
 interface DetectedVersionResponse {
   version: string;
-  source: string;
+  source?: string;
+  kind?: DetectedVersionKind;
+  confidence?: DetectedVersionConfidence;
+  fingerprint?: string;
+}
+
+interface DetectedInstalledVersion {
+  version: string | null;
+  source: string | null;
+  kind: DetectedVersionKind;
+  confidence: DetectedVersionConfidence | undefined;
+  fingerprint: string | null;
+}
+
+function emptyDetection(): DetectedInstalledVersion {
+  return { version: null, source: null, kind: "marketing", confidence: undefined, fingerprint: null };
+}
+
+function manualDetection(version: string): DetectedInstalledVersion {
+  return {
+    version,
+    source: "manual",
+    kind: "marketing",
+    confidence: undefined,
+    fingerprint: `manual:${version}`,
+  };
+}
+
+function normalizeConfidence(v: unknown): DetectedVersionConfidence | undefined {
+  return v === "high" || v === "medium" || v === "low" ? v : undefined;
+}
+
+/** Games+versions already persisted by persist-on-detect (loop guard). */
+const persistedDetections = new Set<string>();
+
+/**
+ * Persist a confidently detected marketing version onto the game record when
+ * the user hasn't set one. Runs at most once per game+version; the resulting
+ * `game.version` change re-runs the hook into its explicit-version fast path.
+ */
+function maybePersistDetectedVersion(
+  gameId: string,
+  gameVersion: string | undefined,
+  detected: DetectedInstalledVersion,
+  updateGame: GameActions["updateGame"] | null
+): void {
+  if (!updateGame) return;
+  if (gameVersion?.trim()) return;
+  if (!detected.version || detected.kind !== "marketing") return;
+  if (detected.confidence !== "high" && detected.confidence !== "medium") return;
+  if (!isComparableVersion(detected.version)) return;
+  const key = `${gameId}:${detected.version}`;
+  if (persistedDetections.has(key)) return;
+  persistedDetections.add(key);
+  try {
+    updateGame(gameId, { version: detected.version });
+  } catch {
+    persistedDetections.delete(key);
+  }
 }
 
 export function getCachedInstalledVersion(gameId: string): string | null {
@@ -140,10 +242,12 @@ export function getCachedInstalledVersion(gameId: string): string | null {
   }
 }
 
-async function detectInstalledVersion(game: UpdateCheckTarget): Promise<string | null> {
+async function detectInstalledVersionDetailed(
+  game: UpdateCheckTarget
+): Promise<DetectedInstalledVersion> {
   // If the user manually set a version on the game record, prioritize it
   if (game.version && game.version.trim()) {
-    return game.version.trim();
+    return manualDetection(game.version.trim());
   }
 
   try {
@@ -157,40 +261,94 @@ async function detectInstalledVersion(game: UpdateCheckTarget): Promise<string |
         steamAppId: game.steamAppId,
       },
     });
-    if (typeof res === "string" && res.trim()) return res.trim();
-    if (res && typeof res === "object" && "version" in res && res.version) {
-      return res.version.trim();
+    if (typeof res === "string" && res.trim()) {
+      const version = res.trim();
+      // Legacy string shape: no source/kind/confidence/fingerprint metadata.
+      return {
+        version,
+        source: null,
+        kind: "marketing",
+        confidence: undefined,
+        fingerprint: `detected:${version}`,
+      };
+    }
+    if (res && typeof res === "object" && typeof res.version === "string" && res.version.trim()) {
+      const version = res.version.trim();
+      const source =
+        typeof res.source === "string" && res.source.trim() ? res.source.trim() : null;
+      return {
+        version,
+        source,
+        // Pre-kind backend responses are treated as marketing versions.
+        kind: res.kind === "build" ? "build" : "marketing",
+        confidence: normalizeConfidence(res.confidence),
+        fingerprint:
+          typeof res.fingerprint === "string" && res.fingerprint.trim()
+            ? res.fingerprint.trim()
+            : `${source ?? "detected"}:${version}`,
+      };
     }
   } catch {
     // Fall back to get_exe_file_version
   }
 
   const exePath = game.path || game.detectedExe;
-  if (!exePath) return null;
-  return invoke<string | null>("get_exe_file_version", { path: exePath }).catch(() => null);
+  if (!exePath) return emptyDetection();
+  const exeVersion = await invoke<string | null>("get_exe_file_version", { path: exePath }).catch(
+    () => null
+  );
+  const version =
+    typeof exeVersion === "string" && exeVersion.trim() ? exeVersion.trim() : null;
+  return version
+    ? {
+        version,
+        source: "exe",
+        kind: "marketing",
+        confidence: undefined,
+        fingerprint: `exe:${version}`,
+      }
+    : emptyDetection();
 }
 
+/** Module-level dedupe for the local detect: several mounted consumers of
+ *  the same game share one main-process detect per mount/refresh round. */
+const inflightLocalDetects = new Map<string, Promise<DetectedInstalledVersion>>();
+
+function detectInstalledVersionOnce(game: UpdateCheckTarget): Promise<DetectedInstalledVersion> {
+  const existing = inflightLocalDetects.get(game.id);
+  if (existing) return existing;
+  const promise = detectInstalledVersionDetailed(game);
+  inflightLocalDetects.set(game.id, promise);
+  promise.finally(() => {
+    if (inflightLocalDetects.get(game.id) === promise) {
+      inflightLocalDetects.delete(game.id);
+    }
+  });
+  return promise;
+}
+
+/**
+ * Search phase of the check. The installed version is already detected
+ * (cheap local detect, possibly deduped across consumers); this only runs
+ * the source search and derives the kind-aware status against its pick.
+ */
 async function runUpdateCheck(
   game: UpdateCheckTarget,
-  onLocalDetected?: (detected: string | null) => void
+  detected: DetectedInstalledVersion
 ): Promise<UpdateCacheEntry> {
-  const localPromise = detectInstalledVersion(game).then((ver) => {
-    if (onLocalDetected) onLocalDetected(ver);
-    return ver;
-  });
-
-  const [installedVersion, results] = await Promise.all([
-    localPromise,
-    // The source search is best-effort — a failed fetch just means
-    // no titles to compare against (treated as "unknown").
-    searchDownloads(game.name, game.steamAppId).catch(() => []),
-  ]);
-  const latestVersion = findLatestVersion(results.map((r) => r.title));
+  // The source search is best-effort — a failed fetch just means
+  // no titles to compare against (treated as "unknown").
+  const results = await searchDownloads(game.name, game.steamAppId).catch(() => []);
+  const latestVersion = pickLatestReleaseVersion(results, game.name);
   const entry: UpdateCacheEntry = {
-    status: deriveUpdateStatus(installedVersion, latestVersion),
-    installedVersion,
+    status: deriveUpdateStatus(detected.version, latestVersion, detected.kind),
+    installedVersion: detected.version,
     latestVersion,
     checkedAt: Date.now(),
+    source: detected.source,
+    kind: detected.kind,
+    confidence: detected.confidence,
+    fingerprint: detected.fingerprint ?? undefined,
   };
   const next = loadCache();
   next[game.id] = entry;
@@ -203,28 +361,47 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
     status: "idle",
     installedVersion: null,
     latestVersion: null,
+    source: null,
   });
   // Bumped by `refresh()` to force the effect to re-run despite the cache.
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Register this instance so `refresh()` on any other instance re-runs
-  // the check here too (the cache clear is global to the game).
+  // Persist-on-detect goes through the library actions, but this hook also
+  // runs outside a GameProvider (tests, isolated mounts) where
+  // `useGameActions` throws — degrade to "no persistence" there instead of
+  // breaking the check. GameContext does not import this hook, so there is
+  // no import cycle.
+  let gameActions: GameActions | null = null;
+  try {
+    gameActions = useGameActions();
+  } catch {
+    gameActions = null;
+  }
+  const updateGameRef = useRef<GameActions["updateGame"] | null>(null);
+  updateGameRef.current = gameActions?.updateGame ?? null;
+
+  // Register this instance so `refresh()` on any other instance of the SAME
+  // game re-runs the check here too (the cache clear is global to the game).
   useEffect(() => {
-    const listener: RefreshListener = () => setRefreshKey((k) => k + 1);
-    refreshListeners.add(listener);
-    return () => {
-      refreshListeners.delete(listener);
+    if (!game?.id) return;
+    const entry: RefreshListenerEntry = {
+      gameId: game.id,
+      listener: () => setRefreshKey((k) => k + 1),
     };
-  }, []);
+    refreshListeners.add(entry);
+    return () => {
+      refreshListeners.delete(entry);
+    };
+  }, [game?.id]);
 
   useEffect(() => {
     if (!game || !game.installed) {
-      setResult({ status: "idle", installedVersion: null, latestVersion: null });
+      setResult({ status: "idle", installedVersion: null, latestVersion: null, source: null });
       return;
     }
     const hasLocation = !!(game.version || game.path || game.detectedExe || game.sizeRootPath || game.steamAppId);
     if (!hasLocation) {
-      setResult({ status: "unknown", installedVersion: null, latestVersion: null });
+      setResult({ status: "unknown", installedVersion: null, latestVersion: null, source: null });
       return;
     }
 
@@ -235,16 +412,34 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
     const cached = loadCache()[gameId];
     const isCacheFresh = cached && Date.now() - cached.checkedAt < UPDATE_CACHE_TTL_MS;
 
-    // Fast path: if the user changed the explicit version on the game record in settings,
-    // and we already have cached search results (latestVersion) that are fresh,
-    // update installedVersion and re-derive update status instantly (0ms) without re-scraping!
-    if (explicitVersion && cached && cached.installedVersion !== explicitVersion && isCacheFresh) {
-      const newStatus = deriveUpdateStatus(explicitVersion, cached.latestVersion);
+    const target: UpdateCheckTarget = {
+      id: gameId,
+      name: game.name,
+      version: game.version,
+      steamAppId: game.steamAppId,
+      path: game.path,
+      detectedExe: game.detectedExe,
+      platform: game.platform,
+      installDir: game.sizeRootPath,
+    };
+
+    // Explicit-version fast path: a manual version on the record has the
+    // `manual:<version>` fingerprint by construction, and a fresh cached
+    // latest lets us re-derive the status instantly (0ms) without
+    // re-scraping — both when the manual version just changed and when it
+    // matches the cached entry. Stamping the manual fingerprint keeps
+    // later mounts on this path.
+    if (explicitVersion && cached && isCacheFresh) {
+      const detected = manualDetection(explicitVersion);
       const updatedEntry: UpdateCacheEntry = {
         ...cached,
         installedVersion: explicitVersion,
-        status: newStatus,
-        checkedAt: Date.now(),
+        status: deriveUpdateStatus(explicitVersion, cached.latestVersion, detected.kind),
+        source: detected.source,
+        kind: detected.kind,
+        confidence: undefined,
+        fingerprint: detected.fingerprint,
+        checkedAt: cached.installedVersion === explicitVersion ? cached.checkedAt : Date.now(),
       };
       const next = loadCache();
       next[gameId] = updatedEntry;
@@ -253,90 +448,156 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       return;
     }
 
-    // Standard cache hit
-    const versionMismatch = explicitVersion && cached && cached.installedVersion !== explicitVersion;
-    if (cached && !versionMismatch && isCacheFresh) {
-      setResult(cached);
-      return;
-    }
-
     // Optimistic initial state: preserve any known version (explicit or cached) immediately
     const optimisticInstalled = explicitVersion || cached?.installedVersion || null;
     const optimisticLatest = cached?.latestVersion || null;
     const optimisticStatus: GameUpdateStatus =
       optimisticInstalled && optimisticLatest
-        ? deriveUpdateStatus(optimisticInstalled, optimisticLatest)
+        ? deriveUpdateStatus(optimisticInstalled, optimisticLatest, cached?.kind)
         : "checking";
 
     setResult({
       status: optimisticStatus,
       installedVersion: optimisticInstalled,
       latestVersion: optimisticLatest,
+      source: explicitVersion ? "manual" : (cached?.source ?? null),
+      kind: explicitVersion ? "marketing" : cached?.kind,
+      confidence: cached?.confidence,
+      checkedAt: cached?.checkedAt,
     });
 
-    const startCheck = (): void => {
-    let promise = inflightChecks.get(gameId);
-    if (!promise) {
-      promise = runUpdateCheck(
-        {
-          id: gameId,
-          name: game.name,
-          version: game.version,
-          steamAppId: game.steamAppId,
-          path: game.path,
-          detectedExe: game.detectedExe,
-          platform: game.platform,
-          installDir: game.sizeRootPath,
-        },
-        (detectedVer) => {
-          // Surfaced locally before searchDownloads completes
-          if (!cancelled && detectedVer) {
-            setResult((prev) => {
-              const effective = explicitVersion || detectedVer;
-              return {
-                status: prev.latestVersion ? deriveUpdateStatus(effective, prev.latestVersion) : prev.status,
-                installedVersion: effective,
-                latestVersion: prev.latestVersion,
-              };
-            });
+    let cancelScheduled: (() => void) | undefined;
+
+    const startSearchPhase = (detected: DetectedInstalledVersion): void => {
+      let promise = inflightChecks.get(gameId);
+      if (!promise) {
+        promise = runUpdateCheck(target, detected);
+        inflightChecks.set(gameId, promise);
+      }
+      promise
+        .then(
+          (entry) => {
+            if (!cancelled) {
+              maybePersistDetectedVersion(
+                gameId,
+                explicitVersion ?? undefined,
+                {
+                  version: entry.installedVersion,
+                  source: entry.source ?? null,
+                  kind: entry.kind ?? "marketing",
+                  confidence: entry.confidence,
+                  fingerprint: entry.fingerprint ?? null,
+                },
+                updateGameRef.current
+              );
+              setResult({
+                status: entry.status,
+                installedVersion: entry.installedVersion,
+                latestVersion: entry.latestVersion,
+                source: entry.source ?? null,
+                kind: entry.kind,
+                confidence: entry.confidence,
+                checkedAt: entry.checkedAt,
+              });
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setResult({ status: "unknown", installedVersion: null, latestVersion: null, source: null });
+            }
           }
-        }
-      );
-      inflightChecks.set(gameId, promise);
-    }
-    promise
-      .then(
-        (entry) => {
-          if (!cancelled) {
-            setResult({
-              status: entry.status,
-              installedVersion: entry.installedVersion,
-              latestVersion: entry.latestVersion,
-            });
-          }
-        },
-        () => {
-          if (!cancelled) {
-            setResult({ status: "unknown", installedVersion: null, latestVersion: null });
-          }
-        }
-      )
-      .finally(() => {
-        inflightChecks.delete(gameId);
-      });
+        )
+        .finally(() => {
+          inflightChecks.delete(gameId);
+        });
     };
 
-    // The check's main-process work (sync exe version read, plugin-runtime
-    // init, catalogue-wide source scoring) must not land on the game-page
-    // mount itself: on a cold first open it blocked the main thread and the
-    // window went unresponsive. Auto checks wait for the same interaction
-    // window as detail/enrichment; an explicit "Check for updates" refresh
-    // (refreshKey bump) runs immediately.
-    let cancelScheduled: (() => void) | undefined;
-    if (refreshKey > 0) {
-      startCheck();
+    // Apply a local detection: validate the fingerprint cache first, only
+    // then (on mismatch/staleness/absence) schedule the source search.
+    const applyDetected = (detected: DetectedInstalledVersion): void => {
+      if (cancelled) return;
+      maybePersistDetectedVersion(
+        gameId,
+        explicitVersion ?? undefined,
+        detected,
+        updateGameRef.current
+      );
+
+      const fingerprintMatches =
+        refreshKey === 0 &&
+        !!cached &&
+        isCacheFresh &&
+        ((cached.fingerprint != null &&
+          detected.fingerprint != null &&
+          cached.fingerprint === detected.fingerprint) ||
+          // Legacy bridge: pre-fingerprint cache entries validate by version
+          // equality (or a failed detect, which must not invalidate them).
+          (cached.fingerprint == null &&
+            (detected.version == null || detected.version === cached.installedVersion)));
+
+      if (fingerprintMatches && cached) {
+        // Reuse the cached latest/status — no source search. A failed
+        // detect (no version) keeps the cached source/kind/confidence.
+        const installedVersion = detected.version ?? cached.installedVersion;
+        const kind = detected.version ? detected.kind : (cached.kind ?? detected.kind);
+        const entry: UpdateCacheEntry = {
+          ...cached,
+          installedVersion,
+          status: deriveUpdateStatus(installedVersion, cached.latestVersion, kind),
+          source: detected.version ? detected.source : (cached.source ?? detected.source),
+          kind,
+          confidence: detected.version ? detected.confidence : (cached.confidence ?? detected.confidence),
+          fingerprint: detected.fingerprint ?? cached.fingerprint,
+        };
+        const next = loadCache();
+        next[gameId] = entry;
+        saveCache(next);
+        setResult({
+          status: entry.status,
+          installedVersion: entry.installedVersion,
+          latestVersion: entry.latestVersion,
+          source: entry.source ?? null,
+          kind: entry.kind,
+          confidence: entry.confidence,
+          checkedAt: entry.checkedAt,
+        });
+        return;
+      }
+
+      // Surface the detected version immediately; the search phase (below)
+      // completes latestVersion/status when it lands.
+      setResult((prev) => ({
+        status: prev.latestVersion
+          ? deriveUpdateStatus(detected.version ?? prev.installedVersion, prev.latestVersion, detected.kind)
+          : prev.status,
+        installedVersion: detected.version ?? prev.installedVersion,
+        latestVersion: prev.latestVersion,
+        source: detected.version ? detected.source : (prev.source ?? null),
+        kind: detected.version ? detected.kind : prev.kind,
+        confidence: detected.version ? detected.confidence : prev.confidence,
+        checkedAt: prev.checkedAt,
+      }));
+
+      // The search's main-process work (plugin-runtime init, catalogue-wide
+      // source scoring) must not land on the game-page mount itself: on a
+      // cold first open it blocked the main thread and the window went
+      // unresponsive. Auto checks wait for the same interaction window as
+      // detail/enrichment; an explicit "Check for updates" refresh
+      // (refreshKey bump) runs immediately. The local detect above is
+      // main-side cached/fast, so it runs right away on mount.
+      if (refreshKey > 0) {
+        startSearchPhase(detected);
+      } else {
+        cancelScheduled = deferAfterDelayToIdle(() => startSearchPhase(detected), 6_000, 4_000);
+      }
+    };
+
+    if (explicitVersion) {
+      applyDetected(manualDetection(explicitVersion));
     } else {
-      cancelScheduled = deferAfterDelayToIdle(startCheck, 6_000, 4_000);
+      detectInstalledVersionOnce(target).then((detected) => {
+        if (!cancelled) applyDetected(detected);
+      });
     }
 
     return () => {
@@ -353,9 +614,12 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
     const next = loadCache();
     delete next[game.id];
     saveCache(next);
-    // Nudge every mounted instance for this game (the listener set includes
-    // this one) so the hero DownloadButton and the Info card refresh together.
-    refreshListeners.forEach((listener) => listener());
+    // Nudge every mounted instance for THIS game only (the listener set
+    // includes this one) so the hero DownloadButton and the Info card
+    // refresh together without disturbing other games' instances.
+    refreshListeners.forEach((entry) => {
+      if (entry.gameId === game.id) entry.listener();
+    });
   }, [game?.id]);
 
   return { ...result, refresh };

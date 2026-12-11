@@ -76,7 +76,7 @@ describe("useGameUpdateCheck", () => {
     mockedSearch.mockReset();
   });
 
-  it("serves a fresh cached result without re-running the check", async () => {
+  it("serves a fresh cached result after a fingerprint-validated local detect, without re-searching", async () => {
     const game = makeGame();
     localStorage.setItem(
       UPDATE_CACHE_KEY,
@@ -86,15 +86,25 @@ describe("useGameUpdateCheck", () => {
           installedVersion: "1.2.0",
           latestVersion: "1.2.0",
           checkedAt: Date.now(),
+          fingerprint: "exe-fp-1",
         },
       })
     );
+    mockedInvoke.mockResolvedValue({
+      version: "1.2.0",
+      source: "exe",
+      kind: "marketing",
+      confidence: "high",
+      fingerprint: "exe-fp-1",
+    });
 
     const { result } = renderHook(() => useGameUpdateCheck(game));
     await waitFor(() => expect(result.current.status).toBe("up-to-date"));
 
     expect(result.current.installedVersion).toBe("1.2.0");
-    expect(mockedInvoke).not.toHaveBeenCalled();
+    // The cheap local detect runs to validate the fingerprint…
+    expect(mockedInvoke).toHaveBeenCalledWith("detect_game_version", expect.anything());
+    // …but the expensive source search is skipped on a validated hit.
     expect(mockedSearch).not.toHaveBeenCalled();
   });
 
@@ -112,11 +122,20 @@ describe("useGameUpdateCheck", () => {
       })
     );
 
+    mockedInvoke.mockResolvedValue({
+      version: "1.3.0",
+      source: "exe",
+      kind: "marketing",
+      confidence: "high",
+      fingerprint: "exe-fp-2",
+    });
+
     const { result } = renderHook(() => useGameUpdateCheck(game));
     await waitFor(() => expect(result.current.status).toBe("up-to-date"));
-    expect(mockedInvoke).not.toHaveBeenCalled();
+    // Legacy cache entry (no fingerprint) validates by version equality.
+    expect(mockedSearch).not.toHaveBeenCalled();
 
-    mockedInvoke.mockResolvedValue("1.3.0");
+    mockedInvoke.mockClear();
     mockedSearch.mockResolvedValue([makeResult("Test Game v1.4.0 [Repack]")]);
 
     act(() => result.current.refresh());
@@ -152,13 +171,21 @@ describe("useGameUpdateCheck", () => {
       })
     );
 
+    mockedInvoke.mockResolvedValue({
+      version: "1.3.0",
+      source: "exe",
+      kind: "marketing",
+      confidence: "high",
+      fingerprint: "exe-fp-3",
+    });
+
     // Two consumers for the same game (hero DownloadButton + Info card).
     const first = renderHook(() => useGameUpdateCheck(game));
     const second = renderHook(() => useGameUpdateCheck(game));
     await waitFor(() => expect(first.result.current.status).toBe("up-to-date"));
     await waitFor(() => expect(second.result.current.status).toBe("up-to-date"));
 
-    mockedInvoke.mockResolvedValue("1.3.0");
+    mockedInvoke.mockClear();
     mockedSearch.mockResolvedValue([makeResult("Test Game v1.5.0")]);
 
     act(() => first.result.current.refresh());

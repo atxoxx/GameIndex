@@ -156,6 +156,75 @@ export function findLatestVersion(titles: string[]): string | null {
   return latest;
 }
 
+/** Title fragments that mark a result as add-on content (DLC, OST, …)
+ *  rather than the base game, so its version must not stand in for the
+ *  game's own latest release. */
+const EXCLUDED_RELEASE_TITLE_RES: RegExp[] = [
+  /\bdlc\b/i,
+  /\bexpansions?\b/i,
+  /\bost\b/i,
+  /\bsoundtrack\b/i,
+  /\bseason\s+pass\b/i,
+  /\bupgrade\b/i,
+];
+
+function isExcludedReleaseTitle(title: string, gameName: string): boolean {
+  // A fragment only excludes when the game itself doesn't carry that word
+  // (e.g. a game literally named "Upgrade Quest" keeps its "Upgrade" hits).
+  return EXCLUDED_RELEASE_TITLE_RES.some((re) => re.test(title) && !re.test(gameName || ""));
+}
+
+/**
+ * Pick the latest release version across download search results.
+ *
+ * Order of rules:
+ *  1. Drop add-on titles (DLC / expansion / OST / soundtrack / season pass /
+ *     upgrade), unless the game name itself contains that word.
+ *  2. When match scores are present and at least one result scores >= 0.5,
+ *     keep only those; otherwise keep every remaining result.
+ *  3. Each result's candidate is its explicit `version` (trimmed) when
+ *     present, else the version parsed from its title.
+ *  4. Majority agreement wins: if any candidate version repeats, return the
+ *     newest among the repeated ones; otherwise the newest overall.
+ */
+export function pickLatestReleaseVersion(
+  results: { title: string; version?: string | null; matchScore?: number }[],
+  gameName: string
+): string | null {
+  const relevant = (results ?? []).filter(
+    (r) => !isExcludedReleaseTitle(r.title ?? "", gameName)
+  );
+  const hasScores = relevant.some(
+    (r) => typeof r.matchScore === "number" && Number.isFinite(r.matchScore)
+  );
+  const passing = hasScores
+    ? relevant.filter((r) => typeof r.matchScore === "number" && r.matchScore >= 0.5)
+    : relevant;
+  const pool = passing.length > 0 ? passing : relevant;
+
+  const counts = new Map<string, { version: string; count: number }>();
+  for (const result of pool) {
+    const explicit = typeof result.version === "string" ? result.version.trim() : "";
+    let candidate: string | null = explicit ? cleanVersionToken(explicit) || null : null;
+    if (!candidate) candidate = parseVersionFromTitle(result.title ?? "");
+    if (!candidate) continue;
+    const key = candidate.toLowerCase();
+    const entry = counts.get(key);
+    if (entry) entry.count += 1;
+    else counts.set(key, { version: candidate, count: 1 });
+  }
+  if (counts.size === 0) return null;
+
+  const entries = [...counts.values()];
+  const repeated = entries.filter((e) => e.count >= 2);
+  const considered = repeated.length > 0 ? repeated : entries;
+  let latest = considered[0].version;
+  for (const entry of considered) {
+    if (compareVersions(entry.version, latest) > 0) latest = entry.version;
+  }
+  return latest;
+}
+
 export type VersionComparisonResult = "newer" | "same" | "older" | "unknown";
 
 /**

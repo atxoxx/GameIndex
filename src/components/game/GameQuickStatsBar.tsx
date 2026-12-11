@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { Game, ProtonDBTier, SizeUnit } from "../../types/game";
 import { formatDateTime } from "../../utils/localeFormat";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
-import { resolveGameVersionDisplay } from "./InfoKpiCard";
+import { formatVersionDetectionDetail, resolveGameVersionDisplay } from "./InfoKpiCard";
 import { useEmulatorName } from "./useEmulatorName";
 import { useGameAchievementSummary } from "../achievements/useAchievementSummary";
 import {
@@ -120,12 +120,13 @@ export default function GameQuickStatsBar({
   const effectiveSteamAppId = steamAppIdProp !== undefined ? steamAppIdProp : game.steamAppId;
   const { data: steamStats } = useSteamGameStats(effectiveSteamAppId ?? undefined);
   const gameUpdate = useGameUpdateCheck(game);
-  const { displayVersion, latestVersion, updateAvailable } = resolveGameVersionDisplay(
-    game,
-    gameUpdate.installedVersion,
-    gameUpdate.latestVersion,
-    gameUpdate.status,
-  );
+  const { displayVersion, latestVersion, updateAvailable, source: versionSource, checkedAt: versionCheckedAt } =
+    resolveGameVersionDisplay(game, gameUpdate.installedVersion, gameUpdate.latestVersion, gameUpdate.status, {
+      source: gameUpdate.source,
+      kind: gameUpdate.kind,
+      confidence: gameUpdate.confidence,
+      checkedAt: gameUpdate.checkedAt,
+    });
   const emulatorName = useEmulatorName(game.emulatorId);
   // Shared achievement summary (Worker B's hook): percent + counts +
   // source + last-synced + resync. Store mode has no library id to sync.
@@ -252,14 +253,28 @@ export default function GameQuickStatsBar({
     }
 
     if (!isStoreMode && displayVersion) {
+      const versionDetail = formatVersionDetectionDetail({
+        source: versionSource,
+        checkedAt: versionCheckedAt,
+        language,
+        t,
+      });
       next.push({
         id: "version",
         label: t("info.version"),
         icon: <IconTag size={14} />,
         tone: updateAvailable ? "warning" : "default",
         value: displayVersion,
-        detail: updateAvailable && latestVersion ? `Update → ${latestVersion}` : undefined,
-        hint: updateAvailable && latestVersion ? `Update available: v${latestVersion}` : undefined,
+        detail:
+          updateAvailable && latestVersion
+            ? `Update → ${latestVersion}${versionDetail ? ` · ${versionDetail}` : ""}`
+            : (versionDetail ?? undefined),
+        hint: [
+          updateAvailable && latestVersion ? `Update available: v${latestVersion}` : null,
+          versionDetail,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined,
       });
     }
 
@@ -355,6 +370,8 @@ export default function GameQuickStatsBar({
     displayVersion,
     latestVersion,
     updateAvailable,
+    versionSource,
+    versionCheckedAt,
     emulatorName,
     dlcSummary,
     achievementSummary,
