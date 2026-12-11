@@ -356,7 +356,7 @@ function SidebarGameItemBase({
               <span className="sbn-meta">{game.platform}</span>
             )}
             {showPlaytime && game.playTime && (
-              <span className="sbn-meta">{game.playTime}</span>
+              <span className="sbn-meta sbn-meta--playtime">{game.playTime}</span>
             )}
             {showRatings && rating !== null && (
               <span className="sbn-meta sbn-meta--rating" title={`${t("ratings.title")}: ${rating}`}>

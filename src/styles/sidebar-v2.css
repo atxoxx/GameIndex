@@ -980,11 +980,19 @@ html[data-sidebar-position="right"] .sidebar.sbn {
   border-radius: 50%;
 }
 
+/* Facts keep their natural width — never compact. A shrinkable nowrap
+   fact keeps painting its text past its squeezed box, over the separator
+   and the next fact: on pinned/hovered rows the action reserve above
+   shrinks this line by ~52px and "Steam · 1388h 20m · ★ 97" collapsed
+   into overlapping glyphs (separators and the rating star swallowed).
+   At natural width the row's `overflow: hidden` clips any remainder at
+   the trailing edge instead. Playtime (below) is the one fact that
+   yields, and it ellipsises rather than squeezes. */
 .sbn .sbn-meta {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  min-width: 0;
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
@@ -1010,7 +1018,24 @@ html[data-sidebar-position="right"] .sidebar.sbn {
 .sbn .sbn-meta--rating svg {
   width: 9px;
   height: 9px;
+  flex-shrink: 0;
   color: var(--color-warning);
+}
+
+/* Playtime is the only fact that gives up room, so the platform and
+   rating stay readable on pinned/hovered rows: it ellipsises from the
+   trailing end (hours survive, minutes go first) instead of squeezing.
+   `display: block` puts the text in a normal block container where
+   `text-overflow` applies — an inline-flex box does not ellipsis its
+   anonymous text item — and `min-width: 0` lets the flex row shrink it
+   below its content width in the first place. `overflow: hidden` is
+   what stops the squeezed text painting over the next fact. */
+.sbn .sbn-meta--playtime {
+  display: block;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Badges inside the name line */
