@@ -1427,8 +1427,11 @@
 }
 
 .wrapped__top-thumb-img {
+  display: block;
   width: 40px;
   height: 40px;
+  /* Portrait covers in a square thumb: crop, don't stretch. */
+  object-fit: cover;
 }
 
 .wrapped__top-info {

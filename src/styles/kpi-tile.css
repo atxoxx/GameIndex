@@ -81,6 +81,11 @@
   line-height: 1.2;
   flex: 1;
   min-width: 0;
+  /* One line, ellipsised like the activity stat labels: a wrapping label
+     pushes the value down and breaks the row alignment across tiles. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kpi-tile__icon {
@@ -111,6 +116,10 @@
   line-height: 1.15;
   letter-spacing: -0.3px;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kpi-tile--sm .kpi-tile__value {

@@ -26,6 +26,9 @@
 }
 
 .act-heatmap__stat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   background: var(--color-bg-secondary);
@@ -56,15 +59,17 @@
   margin-inline: auto;
 }
 
+/* Labels must land on the grid rows: the first label sits below the month
+   row (14px + the cols gap), and space-between alone (no extra gap) spreads
+   the seven 13px labels over the grid height (13px rows + --space-3xs gaps)
+   so every label lines up with its row. */
 .act-heatmap__labels {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  height: calc(7 * 13px + 6 * 3px);
-  margin-top: var(--space-lg);
-  padding-top: var(--space-lg);
-  gap: var(--space-2xs);
+  height: calc(7 * 13px + 6 * var(--space-3xs));
+  margin-top: calc(14px + var(--space-2xs));
   min-width: 26px;
   font-size: var(--text-2xs);
   line-height: 13px;
@@ -126,7 +131,7 @@
 
 .act-heatmap__cell--empty {
   background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-faint);
 }
 
 .act-heatmap__cell--low {
@@ -167,8 +172,8 @@
 }
 
 .act-heatmap__footer .act-heatmap__cell {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
   pointer-events: none;
 }
 

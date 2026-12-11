@@ -1500,7 +1500,10 @@
   display: flex;
   gap: var(--space-md);
   overflow-x: auto;
-  padding: var(--space-2xs) var(--space-xs) var(--space-sm);
+  /* No inline padding: the section header above is flush with the section
+     edge, and the loading skeletons already start there — the first card
+     must land in the same place or the rail jumps when it loads. */
+  padding: var(--space-2xs) 0 var(--space-sm);
   scroll-padding-inline: var(--space-xs);
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
@@ -1641,7 +1644,8 @@
 
 .home-deals__empty,
 .home-news__empty {
-  padding: var(--space-lg);
+  /* Same rhythm as the friends/activity empties in the other widgets. */
+  padding: var(--space-md) 0;
   text-align: center;
   font-size: var(--text-sm);
   color: var(--color-text-muted);

@@ -228,7 +228,7 @@ export function WeeklyHeatmap({
           <div className="act-heatmap__cols">
             <div className="act-heatmap__months" aria-hidden="true">
               {monthLabels.map((m) => (
-                <span key={m.label + m.col} style={{ left: `calc(${m.col} * 16px)` }}>
+                <span key={m.label + m.col} style={{ left: `calc(${m.col} * (13px + var(--space-3xs)))` }}>
                   {m.label}
                 </span>
               ))}

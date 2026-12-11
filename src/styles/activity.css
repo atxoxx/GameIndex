@@ -311,7 +311,7 @@
 }
 
 .act-seg--sm .act-seg__btn {
-  height: 24px;
+  height: calc(var(--act-ctl-h) - 8px);
   padding: 0 var(--space-sm);
   font-size: var(--text-2xs);
 }
@@ -1261,6 +1261,9 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Let the flex item actually give up width so long labels ellipsise
+     instead of pushing the bar/pct/val columns out of the row. */
+  min-width: 0;
   max-width: 110px;
 }
 
@@ -1547,7 +1550,7 @@
 
 .ach-activity-avg-label {
   position: absolute;
-  right: 4px;
+  right: 0;
   top: -9px;
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-bold);

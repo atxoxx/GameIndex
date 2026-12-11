@@ -61,7 +61,7 @@
 }
 
 .news-page .ui-subtabs {
-  padding: 0 var(--space-2xs);
+  padding: 0;
   /* The shared strip is width:100%; as a flex item that base width always
      pushes the search/filter/density controls onto a second line. */
   width: auto;
@@ -71,6 +71,12 @@
 
 .news-page .ui-subtabs__strip {
   justify-content: flex-start;
+}
+
+/* First tab flush with the page edge and the topic row underneath it,
+   instead of sitting a tab-padding deeper than both. */
+.news-page .ui-subtabs__tab:first-child {
+  padding-left: 0;
 }
 
 .news-toolbar__actions {
