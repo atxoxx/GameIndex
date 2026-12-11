@@ -161,6 +161,11 @@ const LONG_RUNNING_COMMANDS = new Set([
   // (folder sizing); a cold pass can legitimately exceed the 15 s budget.
   "mods_scan_game",
   "mo2_get_profile_details",
+  // Prefix clone/duplicate copies a whole prefix tree (can be GBs); the
+  // handler keeps running past a fast-command timeout, so the renderer
+  // would otherwise report a spurious failure mid-copy.
+  "duplicate_wine_prefix",
+  "clone_wine_prefix",
 ]);
 
 const LONG_RUNNING_PREFIXES = [

@@ -1208,7 +1208,9 @@ export class DownloadManager {
     this.markDirty();
     this.persistNow();
     this.emitProgress(true);
-    void this.runAutoExtract(record);
+    void this.runAutoExtract(record)
+      .catch(() => undefined)
+      .then(() => this.runShaderPrecompileAfterInstall(record));
     void this.runPostActions(record, true);
   }
 
@@ -1661,7 +1663,9 @@ export class DownloadManager {
     this.persistNow();
     this.emitProgress(true);
     if (!seed) void this.torrent.stop(record.id);
-    void this.runAutoExtract(record);
+    void this.runAutoExtract(record)
+      .catch(() => undefined)
+      .then(() => this.runShaderPrecompileAfterInstall(record));
     void this.runPostActions(record, true);
   }
 
@@ -1717,6 +1721,41 @@ export class DownloadManager {
     this.markDirty();
     this.persistNow();
     this.emitProgress(true);
+  }
+
+  /**
+   * Opt-in shader pre-compilation after install (Settings → Compatibility
+   * → Graphics). Fire-and-forget and failure-silent by contract: the
+   * download is already completed and persisted before this runs, so a
+   * skipped, timed-out or failed compile pass must never surface as a
+   * download error. The lazy imports keep the compatibility launcher out
+   * of the downloads module graph (same pattern as `runAutoExtract`) and
+   * keep the default-off path to a single settings read.
+   */
+  private async runShaderPrecompileAfterInstall(record: DownloadRecord): Promise<void> {
+    try {
+      const { getCompatibilitySettings } = await import("../compatibility/settings");
+      if (!getCompatibilitySettings().precompileShadersAfterInstall) return;
+      const { precompileShadersAfterInstall } = await import(
+        "../compatibility/shaderPrecompile"
+      );
+      const result = await precompileShadersAfterInstall({
+        gameId: record.gameId,
+        savePath: record.savePath,
+        kind: record.kind,
+        files: record.files,
+      });
+      if (result.status === "failed") {
+        console.warn(
+          `[downloads] shader precompile failed (ignored) for ${record.id}: ${result.reason}`,
+        );
+      }
+    } catch (error) {
+      console.warn(
+        `[downloads] shader precompile skipped (ignored) for ${record.id}:`,
+        error,
+      );
+    }
   }
 
   // ── Post-download actions ───────────────────────────────────────────

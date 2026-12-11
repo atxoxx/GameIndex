@@ -43,6 +43,7 @@ import {
   umuRunPath,
 } from "./platform";
 import { getCompatibilitySettings } from "./settings";
+import { shaderCacheLaunchEnv } from "./shaderCache";
 import { specificGpuEnv, specificGpuSelection, type GpuSelection } from "./gpuSelection";
 import { ensureSteamRunning } from "./onlineFix";
 import type { CompatibilitySettings } from "./types";
@@ -125,6 +126,49 @@ export interface CompatibilityLaunchResult {
   command: string;
   logPath: string;
 }
+
+/**
+ * The fully resolved launch plan: everything `launchWithCompatibility` will
+ * spawn, computed without any launch side effects (no folder creation, no
+ * session log, no Steam start, no spawn). `launchWithCompatibility` builds
+ * this plan and then performs those side effects; the Settings preview
+ * (`previewCompatibilityLaunch`) returns the same plan minus the full
+ * inherited environment, so the two can never drift apart.
+ */
+export interface CompatibilityLaunchPlan {
+  /** Exact argv: `[preLaunchWrapper…] [gamescope… --] [gamemoderun] [mangohud] [umu-run | runner [run]] [explorer.exe …] <exe> <args…>`. */
+  argv: string[];
+  program: string;
+  args: string[];
+  /** Full environment for the spawn (inherited env with the launcher's assignments applied). Launch-only; never sent to the renderer. */
+  env: NodeJS.ProcessEnv;
+  /**
+   * Environment assignments the launcher changes relative to the inherited
+   * (AppImage-stripped) environment, in application order. This is exactly
+   * the set written to the session log header.
+   */
+  envAssignments: Record<string, string>;
+  runner: string;
+  runnerPath: string;
+  isProton: boolean;
+  prefix: string;
+  workingDir: string;
+  useUmu: boolean;
+  umuRun: string | null;
+  onlineFix: boolean;
+  usesGamescope: boolean;
+  usesGameMode: boolean;
+  usesMangoHud: boolean;
+  /** MangoHud CSV folder when `usesMangoHud` (the launcher creates it before spawning). */
+  mangoHudLogDir: string | null;
+  /** `argv` rendered as one POSIX-shell-safe line (no environment). */
+  commandLine: string;
+  /** Environment assignments followed by `commandLine` — copy-paste runnable in a shell. */
+  shellCommand: string;
+}
+
+/** Renderer-safe projection of {@link CompatibilityLaunchPlan} (no full inherited env). */
+export type CompatibilityLaunchPreview = Omit<CompatibilityLaunchPlan, "env">;
 
 function pick<T>(value: T | null | undefined, fallback: T): T {
   return typeof value === "boolean" ? (value as T) : fallback;
@@ -357,15 +401,48 @@ export function dllOverrideString(map: Record<string, string>): string {
     .join(";");
 }
 
+/** Quote one argv/environment token for a POSIX shell (single-quote style). */
+function shellQuote(value: string): string {
+  if (value === "") return "''";
+  // Characters that are literal in a shell word; anything else (spaces, `;`,
+  // `$`, quotes, …) goes through single quotes so the previewed command is
+  // copy-paste runnable exactly as written.
+  if (/^[A-Za-z0-9_\-./:+@%,=]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function shellCommandFor(
+  argv: string[],
+  envAssignments: Record<string, string>,
+): { commandLine: string; shellCommand: string } {
+  const commandLine = argv.map(shellQuote).join(" ");
+  const envParts = Object.entries(envAssignments).map(
+    ([key, value]) => `${key}=${shellQuote(value)}`,
+  );
+  return {
+    commandLine,
+    shellCommand: envParts.length > 0 ? `${envParts.join(" ")} ${commandLine}` : commandLine,
+  };
+}
+
 /**
- * Launch a Windows executable through the configured runner.
+ * Build the exact launch plan for a compatibility launch: runner resolution,
+ * prefix, wrapper chain and the full environment, with the per-game profile
+ * overriding the global settings field by field.
  *
- * Throws when no runner can be resolved or the spawn fails; the caller shows
- * that message in the launch splash.
+ * This is the single builder behind both `launchWithCompatibility` (which
+ * adds the launch side effects: starting Steam for Online-Fix, creating the
+ * prefix and MangoHud log folders, writing the session log and spawning) and
+ * `previewCompatibilityLaunch`. It performs no mutations itself — the only
+ * filesystem access is read-only probes (runner folders, PATH lookups,
+ * anti-cheat runtime folders) shared with the real launch.
+ *
+ * Throws the same errors a real launch throws before spawning (no runner,
+ * Online-Fix without Proton, Wine not installed).
  */
-export async function launchWithCompatibility(
+export async function buildCompatibilityLaunchPlan(
   input: CompatibilityLaunchInput,
-): Promise<CompatibilityLaunchResult> {
+): Promise<CompatibilityLaunchPlan> {
   if (!IS_LINUX) {
     throw new Error("Wine/Proton launching is only available on Linux");
   }
@@ -373,11 +450,6 @@ export async function launchWithCompatibility(
   const settings = getCompatibilitySettings();
   const profile = input.profile;
   const onlineFix = Boolean(input.onlineFix || profile?.onlineFix);
-
-  if (onlineFix) {
-    // The fix talks to the local Steam client; start it and wait for it.
-    await ensureSteamRunning();
-  }
 
   let runnerPath = await resolveRunner(settings, profile);
   if (!runnerPath) throw new Error("No Wine/Proton runner configured");
@@ -415,15 +487,10 @@ export async function launchWithCompatibility(
   const useUmu = Boolean(umuRun && isProton && protonFolder);
 
   const prefix = resolvePrefix(settings, profile, input.gameId);
-  try {
-    fs.mkdirSync(prefix, { recursive: true });
-  } catch (error) {
-    throw new Error(
-      `Could not create the Wine prefix at ${prefix}: ${error instanceof Error ? error.message : error}`,
-    );
-  }
+  // No prefix folder is created here: `launchWithCompatibility` creates it
+  // (with the same error wrapping) before spawning.
 
-  const logPath = wineLogPathForGame(input.gameId);
+
   const env: NodeJS.ProcessEnv = { ...process.env };
   stripAppImageEnv(env);
   // Snapshot of the inherited environment: the session log only needs the
@@ -443,6 +510,15 @@ export async function launchWithCompatibility(
   }
   if (pick(profile?.enableDxvkAsync, settings.enableDxvkAsync)) {
     env.DXVK_ASYNC = "1";
+  }
+  // Shared shader cache (Settings → Compatibility → Graphics): when enabled,
+  // DXVK/VKD3D state caches go to <shared>/dxvk and <shared>/vkd3d instead of
+  // next to each game executable. The helper returns {} when the toggle is
+  // off, so default launches are unchanged. Set before the custom-env loops
+  // below so an explicit user DXVK_STATE_CACHE_PATH / VKD3D_SHADER_CACHE_PATH
+  // still wins.
+  for (const [key, value] of Object.entries(shaderCacheLaunchEnv(settings))) {
+    env[key] = value;
   }
   if (pick(profile?.enableWayland, settings.enableWayland)) {
     // Proton maps its own toggle, while plain Wine reads WINE_ENABLE_WAYLAND.
@@ -546,8 +622,12 @@ export async function launchWithCompatibility(
   const tokens: string[] = [];
   const wrapper = profileString(profile?.preLaunchWrapper);
   if (wrapper) tokens.push(...splitLaunchArgs(wrapper));
-  tokens.push(...gamescopeTokens(settings, profile));
-  if (pick(profile?.enableGameMode, settings.enableGameMode) && commandAvailable("gamemoderun")) {
+  const gamescope = gamescopeTokens(settings, profile);
+  const usesGamescope = gamescope.length > 0;
+  tokens.push(...gamescope);
+  const usesGameMode =
+    pick(profile?.enableGameMode, settings.enableGameMode) && commandAvailable("gamemoderun");
+  if (usesGameMode) {
     tokens.push("gamemoderun");
   }
   // MangoHud doubles as the Linux FPS sampler: its CSV log is the only
@@ -556,13 +636,11 @@ export async function launchWithCompatibility(
   const mangoWanted = pick(profile?.enableMangoHud, settings.enableMangoHud);
   const useMango =
     IS_LINUX && commandAvailable("mangohud") && (mangoWanted || fpsCaptureEnabled());
+  let mangoHudLogDir: string | null = null;
   if (useMango) {
+    // Folder creation stays with the launcher; only the path is planned here.
     const logDir = mangohudLogDir(input.gameId);
-    try {
-      fs.mkdirSync(logDir, { recursive: true });
-    } catch (error) {
-      console.warn("[compatibility] could not create the MangoHud log folder:", error);
-    }
+    mangoHudLogDir = logDir;
     // `read_cfg` first so the user's own MangoHud.conf still applies.
     const pieces = [
       "read_cfg",
@@ -599,9 +677,113 @@ export async function launchWithCompatibility(
   const [program, ...args] = tokens;
   const workingDir = profileString(profile?.workingDir) ?? input.workingDir;
 
+  const envAssignments: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === "string" && baseEnv[key] !== value) envAssignments[key] = value;
+  }
+  const { commandLine, shellCommand } = shellCommandFor(tokens, envAssignments);
+
+  return {
+    argv: tokens,
+    program,
+    args,
+    env,
+    envAssignments,
+    runner,
+    runnerPath,
+    isProton,
+    prefix,
+    workingDir,
+    useUmu,
+    umuRun,
+    onlineFix,
+    usesGamescope,
+    usesGameMode,
+    usesMangoHud: useMango,
+    mangoHudLogDir,
+    commandLine,
+    shellCommand,
+  };
+}
+
+/**
+ * Preview the exact launch a real launch would run, without launching:
+ * same builder, same per-game profile overrides, no folders created, no
+ * Steam started, no process spawned. The full inherited environment is
+ * dropped — only the assignments the launcher itself makes are returned.
+ */
+export async function previewCompatibilityLaunch(
+  input: CompatibilityLaunchInput,
+): Promise<CompatibilityLaunchPreview> {
+  const plan = await buildCompatibilityLaunchPlan(input);
+  return {
+    argv: plan.argv,
+    program: plan.program,
+    args: plan.args,
+    envAssignments: plan.envAssignments,
+    runner: plan.runner,
+    runnerPath: plan.runnerPath,
+    isProton: plan.isProton,
+    prefix: plan.prefix,
+    workingDir: plan.workingDir,
+    useUmu: plan.useUmu,
+    umuRun: plan.umuRun,
+    onlineFix: plan.onlineFix,
+    usesGamescope: plan.usesGamescope,
+    usesGameMode: plan.usesGameMode,
+    usesMangoHud: plan.usesMangoHud,
+    mangoHudLogDir: plan.mangoHudLogDir,
+    commandLine: plan.commandLine,
+    shellCommand: plan.shellCommand,
+  };
+}
+
+/**
+ * Launch a Windows executable through the configured runner.
+ *
+ * Builds the plan with `buildCompatibilityLaunchPlan` (the same builder the
+ * Settings preview uses), then performs the launch side effects in the same
+ * order as before: start Steam for Online-Fix, create the prefix and the
+ * MangoHud log folder, write the session log header, and spawn.
+ *
+ * Throws when no runner can be resolved or the spawn fails; the caller shows
+ * that message in the launch splash.
+ */
+export async function launchWithCompatibility(
+  input: CompatibilityLaunchInput,
+): Promise<CompatibilityLaunchResult> {
+  if (!IS_LINUX) {
+    throw new Error("Wine/Proton launching is only available on Linux");
+  }
+
+  const onlineFix = Boolean(input.onlineFix || input.profile?.onlineFix);
+  if (onlineFix) {
+    // The fix talks to the local Steam client; start it and wait for it.
+    await ensureSteamRunning();
+  }
+
+  const plan = await buildCompatibilityLaunchPlan(input);
+  const { program, args, env, prefix, runner, isProton, useUmu, workingDir } = plan;
+
+  try {
+    fs.mkdirSync(prefix, { recursive: true });
+  } catch (error) {
+    throw new Error(
+      `Could not create the Wine prefix at ${prefix}: ${error instanceof Error ? error.message : error}`,
+    );
+  }
+  if (plan.usesMangoHud && plan.mangoHudLogDir) {
+    try {
+      fs.mkdirSync(plan.mangoHudLogDir, { recursive: true });
+    } catch (error) {
+      console.warn("[compatibility] could not create the MangoHud log folder:", error);
+    }
+  }
+
+  const logPath = wineLogPathForGame(input.gameId);
+
   // Header first, then the process output is appended as it runs.
-  const envLine = Object.entries(env)
-    .filter(([key, value]) => baseEnv[key] !== value)
+  const envLine = Object.entries(plan.envAssignments)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
   try {
@@ -616,7 +798,7 @@ export async function launchWithCompatibility(
         `Executable: ${input.exePath}`,
         `Runner: ${runner}${isProton ? " (Proton)" : " (Wine)"}`,
         `Prefix: ${prefix}`,
-        `UMU: ${useUmu}, GameMode: ${tokens.includes("gamemoderun")}, MangoHud: ${tokens.includes("mangohud")}, Online-Fix: ${onlineFix}`,
+        `UMU: ${useUmu}, GameMode: ${plan.argv.includes("gamemoderun")}, MangoHud: ${plan.argv.includes("mangohud")}, Online-Fix: ${plan.onlineFix}`,
         "--- environment ---",
         envLine,
         "--- command ---",
