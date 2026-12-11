@@ -267,7 +267,9 @@ function LibraryVirtualGrid({
   );
 
   // One windowing implementation for both shells. The grid itself does
-  // not scroll, so the hook walks up to the nearest scroll owner.
+  // not scroll, so the hook walks up to the nearest scroll owner. Density
+  // is part of containerKey: geometryFor depends on it, and a density swap
+  // alone changes no element size, so no ResizeObserver would re-measure.
   const {
     active: useVirtual,
     scrollTop,
@@ -283,7 +285,7 @@ function LibraryVirtualGrid({
     threshold: VIRTUALIZE_THRESHOLD,
     overscan: 4,
     resetKey,
-    containerKey: useGrouping ? "grouped" : "flat",
+    containerKey: `${useGrouping ? "grouped" : "flat"}:${density}`,
     measure: (el) => {
       const width = el.clientWidth || el.getBoundingClientRect().width;
       const { rowHeight, gap, minCol } = geometryFor(width);

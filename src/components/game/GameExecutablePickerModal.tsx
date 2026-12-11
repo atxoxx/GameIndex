@@ -164,6 +164,17 @@ export default function GameExecutablePickerModal({
     []
   );
 
+  // Escape closes the picker like every other modal on the page — except
+  // while a nested promote/remove confirmation is up, which owns Escape.
+  useEffect(() => {
+    if (!open || pendingPromoteIndex !== null || pendingRemoveIndex !== null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose, pendingPromoteIndex, pendingRemoveIndex]);
+
   function setExes(next: GameExecutable[]) {
     updateGame(game.id, { extraExecutables: next.length > 0 ? next : undefined });
   }

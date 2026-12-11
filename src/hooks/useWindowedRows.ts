@@ -118,6 +118,10 @@ export function useWindowedRows<T extends HTMLElement = HTMLElement>({
   const ownerRef = useRef<HTMLElement | Window | null>(null);
   const strideRef = useRef(0);
   const lastWindowedRowRef = useRef(-1);
+  const resetKeyStateRef = useRef<{ initialized: boolean; key: string | undefined }>({
+    initialized: false,
+    key: undefined,
+  });
   // Keep callbacks in refs so the listeners are installed once per mode,
   // not on every caller render (both callers pass inline functions).
   const measureRef = useRef(measure);
@@ -211,7 +215,20 @@ export function useWindowedRows<T extends HTMLElement = HTMLElement>({
   }, [active, containerRef, scrollOwner, containerKey, refresh]);
 
   useEffect(() => {
-    if (!active || !resetKey) return;
+    const state = resetKeyStateRef.current;
+    // Only a post-mount change resets: resetting on mount would undo a
+    // restored scroll position (MainContent's POP restore lands in a layout
+    // effect, before this passive effect's rAF fires).
+    if (!state.initialized) {
+      state.initialized = true;
+      state.key = resetKey;
+      return;
+    }
+    if (!resetKey || Object.is(state.key, resetKey)) return;
+    // Inactive there is no window to reset; keep the stale key so activation
+    // under this resetKey still lands at the top.
+    if (!active) return;
+    state.key = resetKey;
     requestAnimationFrame(() => {
       const owner = ownerRef.current;
       if (!owner) return;

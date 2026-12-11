@@ -134,7 +134,9 @@ function LibraryGameCardBase({
   useSharedViewportVisibility({
     targetRef: coverRef,
     enabled: canAutoFetchCover,
-    dep: game.id,
+    // Density swaps which branch (list thumb vs grid cover) owns coverRef,
+    // so it must re-observe when density changes.
+    dep: `${game.id}:${density}`,
     onVisible: () => {
       const now = Date.now();
       const last = enrichAttemptedAt.get(game.id);
@@ -209,7 +211,7 @@ function LibraryGameCardBase({
         onFocus={handleCardFocus}
         onBlur={handleCardBlur}
       >
-        <div className={`lib-card-list-thumb${isIcon ? " has-icon" : ""}`}>
+        <div className={`lib-card-list-thumb${isIcon ? " has-icon" : ""}`} ref={coverRef}>
           {selectable && (
             <span className={`lib-card-select${selected ? " checked" : ""}`} aria-hidden="true">
               {selected && (
@@ -476,11 +478,20 @@ function LibraryGameCardBase({
   );
 }
 
+// The shared (non-per-game) callbacks are compared: the sole caller passes
+// `onActivateWithModifiers` directly, and it closes over the current filtered
+// list (Shift-range selection) — ignoring it would keep acting on a stale
+// list after the filters change. The per-game `onClick`/`onContextMenu`
+// wrappers are recreated on every caller render and derive solely from
+// `game` plus stable handlers, so they stay excluded.
 const LibraryGameCard = memo(LibraryGameCardBase, (prev, next) => {
   return (
     prev.game === next.game &&
     prev.density === next.density &&
     prev.isRunning === next.isRunning &&
+    prev.onLaunch === next.onLaunch &&
+    prev.onToggleSelect === next.onToggleSelect &&
+    prev.onActivateWithModifiers === next.onActivateWithModifiers &&
     prev.selectable === next.selectable &&
     prev.selected === next.selected &&
     prev.className === next.className

@@ -538,9 +538,14 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const previousTabRef = useRef<GamePageTab>(effectiveTab);
   useEffect(() => {
     if (previousTabRef.current === effectiveTab) return;
+    // A first-visited tab's panel only mounts once the visitedTabs effect
+    // above has run, so on the tab-change commit there is nothing to focus
+    // yet. Leave previousTabRef untouched and retry when visitedTabs lands.
+    const panel = panelRefs.current.get(effectiveTab);
+    if (!panel) return;
     previousTabRef.current = effectiveTab;
-    panelRefs.current.get(effectiveTab)?.focus({ preventScroll: true });
-  }, [effectiveTab]);
+    panel.focus({ preventScroll: true });
+  }, [effectiveTab, visitedTabs]);
 
   const setPanelRef = useCallback(
     (tab: GamePageTab) => (node: HTMLDivElement | null) => {
@@ -1385,7 +1390,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         <AsyncSurface active={effectiveTab === "weblinks"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={180} />}>
           <WebLinksTab
             game={game}
-            visible={effectiveTab === "weblinks" && !editing && !lightboxOpen}
+            visible={effectiveTab === "weblinks" && !editing && !lightboxOpen && !showRemoveConfirm && !wineLogsOpen}
             onWebsitesChange={handleWebsitesChange}
           />
         </AsyncSurface>,
@@ -1446,7 +1451,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             gameName={game.name}
             searchKey={game.id}
             onResultChange={setMapHasResult}
-            visible={effectiveTab === "map" && !editing && !lightboxOpen && !showRemoveConfirm}
+            visible={effectiveTab === "map" && !editing && !lightboxOpen && !showRemoveConfirm && !wineLogsOpen}
           />
         </AsyncSurface>,
       )}
