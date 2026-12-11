@@ -120,10 +120,18 @@
   color: var(--color-text-primary);
 }
 
-.diag-report-open[aria-selected="true"] {
+/* The rows carry aria-pressed (see DiagnosticsTab), not aria-selected. */
+.diag-report-open[aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
   box-shadow: inset 2px 0 0 var(--color-accent);
   color: var(--color-text-primary);
+}
+
+.diag-report-open:focus-visible {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .diag-report-when,
@@ -133,7 +141,7 @@
   white-space: nowrap;
 }
 
-.diag-report-open[aria-selected="true"] .diag-report-when {
+.diag-report-open[aria-pressed="true"] .diag-report-when {
   color: var(--color-accent);
 }
 
@@ -204,6 +212,8 @@
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
 }
 
 .diag-preview--system {
@@ -263,9 +273,18 @@
   cursor: default;
 }
 
+.cleanup-preview-row:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
 .cleanup-preview-row input {
-  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  flex-shrink: 0;
   accent-color: var(--color-accent);
+  cursor: pointer;
 }
 
 .cleanup-preview-text {

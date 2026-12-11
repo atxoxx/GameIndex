@@ -21,7 +21,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
+  /* Same inline inset as the presets bar and body below, so the studio's
+   * left/right edges line up through the whole chrome. */
+  padding: var(--space-md) var(--space-xl);
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
@@ -468,6 +470,25 @@
   background: color-mix(in srgb, var(--color-accent) 20%, transparent);
   border-color: var(--color-accent);
   color: var(--color-accent);
+}
+
+/* Toolbar buttons share one height, and every studio chrome control gets a
+ * visible keyboard ring (several only had hover styles). */
+.studio-preview-toolbar__vp-btn,
+.studio-preview-toolbar__inspect-btn {
+  min-height: 26px;
+}
+
+.studio-presets-dropdown__trigger:focus-visible,
+.studio-presets-dropdown__item:focus-visible,
+.studio-presets-bar__action-btn:focus-visible,
+.studio-preview-toolbar__vp-btn:focus-visible,
+.studio-preview-toolbar__inspect-btn:focus-visible,
+.studio-reset:focus-visible,
+.studio-modal__btn:focus-visible,
+.studio-subtab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .studio-preview-frame {
@@ -1373,6 +1394,7 @@
 .studio-modal__input:focus,
 .studio-modal__textarea:focus {
   border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
 }
 
 .studio-modal__actions {

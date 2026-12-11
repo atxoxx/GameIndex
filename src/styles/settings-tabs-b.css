@@ -735,7 +735,7 @@
 
 .humble-toggle-thumb {
   position: absolute;
-  top: 3px;
+  top: 4px;
   left: 3px;
   width: 12px;
   height: 12px;
@@ -750,7 +750,7 @@
 }
 
 .humble-toggle-switch input:checked + .humble-toggle-track .humble-toggle-thumb {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: var(--color-accent);
 }
 
@@ -1068,6 +1068,7 @@
 .settings-limit-input:focus {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px var(--color-accent-glow);
+  outline: none;
 }
 
 .settings-limit-input::placeholder {
@@ -1766,7 +1767,7 @@
 
 .settings-plugins-toggle-thumb {
   position: absolute;
-  top: 3px;
+  top: 4px;
   left: 3px;
   width: 12px;
   height: 12px;
@@ -1781,7 +1782,7 @@
 }
 
 .settings-plugins-toggle input:checked + .settings-plugins-toggle-track .settings-plugins-toggle-thumb {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: color-mix(in srgb, var(--color-accent) 85%, var(--color-text-primary));
 }
 
@@ -1942,6 +1943,7 @@
 .settings-plugins-test-input {
   flex: 1;
   min-width: 160px;
+  min-height: var(--settings-ctl-h);
   padding: var(--space-xs) var(--space-sm);
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border);
@@ -1955,6 +1957,7 @@
 .settings-plugins-test-input:focus-visible {
   outline: none;
   border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
 }
 
 .settings-plugins-config-input:disabled,
@@ -2568,6 +2571,17 @@
   color: var(--color-text-inverse, #fff);
 }
 
+/* Keyboard focus for the backup suite's own buttons/cards (the shared
+ * Button component already brings its own ring). */
+.backup-subtab-pill:focus-visible,
+.backup-filter-pill:focus-visible,
+.backup-preset-card:focus-visible,
+.backup-quick-pick-card:focus-visible,
+.backup-cloud-chip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* ─── Overview Hero Protection Card & KPI Grid ──────────────────────── */
 .backup-hero-protection-card {
   display: flex;
@@ -2996,7 +3010,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-md);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -3045,7 +3059,9 @@
 
 .backup-search-icon {
   position: absolute;
-  left: 10px;
+  top: 50%;
+  left: var(--space-md);
+  transform: translateY(-50%);
   color: var(--color-text-muted);
   pointer-events: none;
 }
@@ -3064,6 +3080,7 @@
 .backup-search-input:focus {
   outline: none;
   border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
 }
 
 .backup-selection-actions {
@@ -3212,14 +3229,22 @@
 
 .backup-number-input {
   width: 64px;
+  height: var(--settings-ctl-h, 30px);
   padding: var(--space-xs) var(--space-sm);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  font-family: inherit;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
   text-align: center;
+  outline: none;
+}
+
+.backup-number-input:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
 }
 
 /* ─── Archive Toolbar ────────────────────────────────────────────────── */
@@ -3273,20 +3298,36 @@
 
 .backup-sort-icon {
   position: absolute;
-  left: 10px;
+  top: 50%;
+  left: var(--space-md);
+  transform: translateY(-50%);
   color: var(--color-text-muted);
   pointer-events: none;
 }
 
 .backup-sort-select {
   appearance: none;
-  padding: var(--space-xs) var(--space-xl) var(--space-xs) var(--space-xl);
+  -webkit-appearance: none;
+  min-height: var(--settings-ctl-h, 30px);
+  padding: var(--space-xs) calc(var(--space-xl) + var(--space-sm)) var(--space-xs)
+    calc(var(--space-xl) + var(--space-sm));
   background: var(--color-surface);
+  /* Custom chevron (appearance:none removed the native one). */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa0b0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
+  font-family: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
+  outline: none;
+}
+
+.backup-sort-select:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
 }
 
 /* ─── Quick Pick Recent Archives in Restore ──────────────────────────── */
@@ -3451,6 +3492,10 @@
   min-width: 0;
 }
 
+.backup-modal-title-wrap > div {
+  min-width: 0;
+}
+
 .backup-modal-icon-badge {
   display: inline-flex;
   align-items: center;
@@ -3489,6 +3534,10 @@
 }
 
 .backup-modal-subtitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
@@ -3559,10 +3608,12 @@
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .backup-verify-details-section {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--space-md) var(--space-lg);
 }
@@ -3704,8 +3755,14 @@
   color: var(--color-danger);
 }
 
+.backup-diff-delta-badge:not(.backup-diff-delta-badge--pos):not(.backup-diff-delta-badge--neg) {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+}
+
 .backup-diff-table-container {
   flex: 1;
+  min-height: 0;
   /* Both axes: the card clips overflow-x, so a wide diff table must scroll
      here rather than disappear at the edge. */
   overflow: auto;
@@ -3716,6 +3773,7 @@
   width: 100%;
   border-collapse: collapse;
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .backup-diff-table th {
@@ -3797,6 +3855,7 @@
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .backup-health-hero-right {
@@ -3820,6 +3879,7 @@
 
 .backup-health-checks-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -4291,18 +4351,20 @@
 /* Text input */
 .backup-text-input {
   width: 100%;
-  height: 34px;
+  height: var(--settings-ctl-h, 30px);
   padding: 0 var(--space-md);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text-primary);
+  font-family: inherit;
   font-size: var(--text-sm);
   outline: none;
 }
 
 .backup-text-input:focus {
   border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-glow);
 }
 
 /* Radio helper description */
@@ -4626,7 +4688,13 @@
 .backup-sort-select,
 .backup-text-input {
   border: 0;
-  background: color-mix(in srgb, var(--color-text-primary) 4.5%, transparent);
+  /* Longhand so the sort select keeps its chevron background-image. */
+  background-color: color-mix(in srgb, var(--color-text-primary) 4.5%, transparent);
+}
+
+.backup-sort-select:focus-visible,
+.backup-text-input:focus {
+  box-shadow: 0 0 0 2px var(--color-accent);
 }
 
 .backup-restore-action-bar {
@@ -4635,6 +4703,22 @@
 
 .backup-modal-card {
   border-radius: var(--radius-2xl);
+}
+
+/* The progress modal uses the shared .modal shell; give it the same surface,
+ * radius and header badge as the verify/diff/health cards above. */
+.backup-progress-modal {
+  border: 0;
+  background: var(--panel-tint);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-xl);
+}
+
+.backup-progress-header-icon {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: var(--radius-md);
 }
 
 .backup-error-banner {

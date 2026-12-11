@@ -1959,7 +1959,7 @@ textarea.settings-input {
 
 .hw-switch-knob {
   position: absolute;
-  top: 2px;
+  top: 3px;
   left: 2px;
   width: 16px;
   height: 16px;
@@ -1974,7 +1974,7 @@ textarea.settings-input {
 }
 
 .hw-master[data-on="true"] .hw-switch-knob {
-  transform: translateX(18px);
+  transform: translateX(20px);
   background: var(--color-accent);
 }
 
@@ -2288,7 +2288,7 @@ textarea.settings-input {
 
 .hw-metric-knob {
   position: absolute;
-  top: 2px;
+  top: 3px;
   left: 2px;
   width: 14px;
   height: 14px;
@@ -2303,7 +2303,7 @@ textarea.settings-input {
 }
 
 .hw-metric.on .hw-metric-knob {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: var(--color-accent);
 }
 
@@ -2417,6 +2417,11 @@ textarea.settings-input {
   border-radius: 50%;
   background: var(--color-accent);
   border: 2px solid var(--color-surface);
+}
+
+.hw-range:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: var(--space-sm);
 }
 
 .hw-range:disabled {

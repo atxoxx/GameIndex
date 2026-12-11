@@ -192,14 +192,16 @@
 
 .settings-rail-search-icon {
   position: absolute;
-  left: 10px;
+  top: 50%;
+  left: var(--space-md);
+  transform: translateY(-50%);
   color: var(--color-text-muted);
   pointer-events: none;
 }
 
 .settings-rail-search-input {
   width: 100%;
-  height: 34px;
+  height: var(--settings-ctl-h);
   padding: 0 calc(var(--space-3xl) + var(--space-2xs)) 0 var(--space-2xl);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
@@ -228,6 +230,8 @@
 
 .settings-rail-search-clear {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   right: 6px;
   display: inline-flex;
   align-items: center;
@@ -248,6 +252,8 @@
 
 .settings-rail-search-kbd {
   position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   right: 8px;
   padding: var(--space-3xs) var(--space-2xs);
   border: 1px solid var(--color-border);
@@ -638,7 +644,7 @@
 }
 
 .settings-rail-switch:checked + .settings-rail-switch-track svg {
-  transform: translateX(15px);
+  transform: translateX(16px);
   background: var(--color-accent);
   color: var(--color-text-primary);
 }
@@ -773,6 +779,12 @@
 .settings-field--stacked .settings-field-control {
   min-width: 0;
   justify-content: flex-start;
+}
+
+/* Toggle rows: centre the switch against the title/description block instead
+ * of pinning it to the first line, so multi-line rows read as one unit. */
+.settings-field-control:has(> .settings-switch) {
+  align-self: center;
 }
 
 .settings-field-body {
@@ -1314,6 +1326,7 @@
 .settings-switch-knob {
   width: 22px;
   height: 22px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--color-text-muted);
   transition:
@@ -1327,7 +1340,9 @@
 }
 
 .settings-switch input:checked + .settings-switch-track .settings-switch-knob {
-  transform: translateX(14px);
+  /* 38px track − 22px knob − 3px each side (border + padding) = 10px travel;
+   * any more pushed the knob past the track's right edge. */
+  transform: translateX(10px);
   background: var(--color-accent);
 }
 
@@ -1382,9 +1397,13 @@
   border-bottom: 1px solid var(--color-border-faint);
 }
 
+.settings-setup-step:first-child {
+  padding-top: var(--space-xs);
+}
+
 .settings-setup-step:last-child {
   border-bottom: none;
-  padding-bottom: 0;
+  padding-bottom: var(--space-xs);
 }
 
 .settings-setup-step-marker {
