@@ -397,13 +397,19 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       for (const id of wanted) hydratedSamplesRef.current.add(id);
 
       if (byId.size > 0) {
-        setSessions((prev) =>
-          prev.map((s) => {
+        setSessions((prev) => {
+          let next: GameSession[] | null = null;
+          for (let i = 0; i < prev.length; i++) {
+            const s = prev[i];
             const samples = byId.get(Number(s.id));
-            if (!samples || !s.metrics) return s;
-            return { ...s, metrics: sanitizeSessionMetrics({ ...s.metrics, samples }) };
-          })
-        );
+            if (!samples || !s.metrics) continue;
+            next ??= prev.slice();
+            next[i] = { ...s, metrics: sanitizeSessionMetrics({ ...s.metrics, samples }) };
+          }
+          // No live session matched the fetched rows: keep the previous
+          // array identity rather than republishing an equal history.
+          return next ?? prev;
+        });
       }
     } catch (e) {
       console.error("Failed to load session samples:", e);

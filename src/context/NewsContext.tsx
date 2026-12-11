@@ -551,6 +551,9 @@ export function NewsProvider({ children }: { children: ReactNode }) {
       const targets = links ?? articles.map((article) => article.link);
       if (targets.length === 0) return;
       setReadLinks((prev) => {
+        // Everything already read: keep the previous Set identity instead of
+        // republishing an equal one (the persist call below still runs).
+        if (targets.every((link) => prev.has(link))) return prev;
         const next = new Set(prev);
         for (const link of targets) next.add(link);
         return next;
@@ -596,13 +599,14 @@ export function NewsProvider({ children }: { children: ReactNode }) {
       const full = await newsStorage.article(link);
       if (!full) return null;
       const normalised = normaliseArticle(full);
-      setArticles((prev) =>
-        prev.map((article) =>
+      setArticles((prev) => {
+        if (!prev.some((article) => article.link === link)) return prev;
+        return prev.map((article) =>
           article.link === link
             ? { ...normalised, firstSeen: article.firstSeen ?? normalised.firstSeen }
             : article,
-        ),
-      );
+        );
+      });
       return normalised;
     } catch (err) {
       console.warn("[news] could not load article body", err);

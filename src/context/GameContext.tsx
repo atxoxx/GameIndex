@@ -880,17 +880,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
         else patchesById.set(id, { ...patch });
       }
 
-      setGames((prev) =>
-        prev.map((game) => {
+      setGames((prev) => {
+        let next: Game[] | null = null;
+        for (let i = 0; i < prev.length; i++) {
+          const game = prev[i];
           const patch = patchesById.get(game.id);
-          if (!patch) return game;
+          if (!patch) continue;
           const current = game as unknown as Record<string, unknown>;
           const changed = Object.entries(patch).some(
             ([key, value]) => !Object.is(current[key], value),
           );
-          return changed ? { ...game, ...patch } : game;
-        }),
-      );
+          if (!changed) continue;
+          next ??= prev.slice();
+          next[i] = { ...game, ...patch };
+        }
+        // No row actually changed: keep the previous array identity so the
+        // wide context value (and every `games`-keyed effect) stays put.
+        return next ?? prev;
+      });
       // Partial patches may change watcher-relevant scalars (path, platform,
       // Steam id), but they never promote a summary row to full detail.
       if (patches.some(({ patch }) => touchesWatcherMatchFields(patch))) {

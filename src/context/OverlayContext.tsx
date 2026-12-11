@@ -643,7 +643,39 @@ export interface OverlayContextValue {
   refreshAudioDevices: () => Promise<void>;
 }
 
-const OverlayContext = createPersistentContext<OverlayContextValue | null>("__gamelib_overlay_context__", null);
+const OverlayContext = createPersistentContext<OverlayBaseValue | null>("__gamelib_overlay_context__", null);
+
+/** High-frequency telemetry slice. Split out of the base value so a metric
+ *  sample does not mint a new base object for settings/session consumers
+ *  that adopt `useOverlayMetrics` (or the base fields via the merged hook's
+ *  siblings). The merged `useOverlay()` below keeps every existing call
+ *  site working unchanged. */
+export interface OverlayMetricsValue {
+  metrics: OverlayMetrics | null;
+  history: OverlayMetrics[];
+  statsHistory: OverlayMetrics[];
+}
+
+/** Stopwatch slice: ticks at up to 10 Hz while running, so it must not
+ *  churn the base value either. */
+export interface OverlayTimerValue {
+  timerState: OverlayTimerState;
+  setTimerState: (patch: Partial<OverlayTimerState>) => void;
+}
+
+type OverlayBaseValue = Omit<
+  OverlayContextValue,
+  keyof OverlayMetricsValue | keyof OverlayTimerValue
+>;
+
+const OverlayMetricsContext = createPersistentContext<OverlayMetricsValue | null>(
+  "__gamelib_overlay_metrics_context__",
+  null,
+);
+const OverlayTimerContext = createPersistentContext<OverlayTimerValue | null>(
+  "__gamelib_overlay_timer_context__",
+  null,
+);
 
 function playShutterSound() {
   playOneShot((ctx, now) => {
@@ -729,7 +761,14 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const statsLastRef = useRef(0);
   const [timerState, setTimerStateRaw] = useState<OverlayTimerState>(DEFAULT_OVERLAY_TIMER);
   const setTimerState = useCallback((patch: Partial<OverlayTimerState>) => {
-    setTimerStateRaw((prev) => ({ ...prev, ...patch }));
+    setTimerStateRaw((prev) => {
+      // No-op patches (same tab / same target re-asserted by an effect) keep
+      // the previous identity instead of re-rendering every overlay consumer.
+      const changed = Object.entries(patch).some(
+        ([key, value]) => !Object.is(prev[key as keyof OverlayTimerState], value),
+      );
+      return changed ? { ...prev, ...patch } : prev;
+    });
   }, []);
   const [hudCovered, setHudCovered] = useState(false);
   const [motionReduced, setMotionReduced] = useState<boolean>(() => {
@@ -1568,7 +1607,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   const corner = settings.corner;
 
-  const value = useMemo<OverlayContextValue>(
+  const baseValue = useMemo<OverlayBaseValue>(
     () => ({
       collapsed,
       toggle,
@@ -1576,11 +1615,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       collapse,
       corner,
       settings,
-      metrics,
-      history,
-      statsHistory,
-      timerState,
-      setTimerState,
       hudCovered,
       reduceEffectsEffective,
       session: effectiveSession,
@@ -1624,11 +1658,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       collapse,
       corner,
       settings,
-      metrics,
-      history,
-      statsHistory,
-      timerState,
-      setTimerState,
       hudCovered,
       reduceEffectsEffective,
       effectiveSession,
@@ -1665,15 +1694,60 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  // High-frequency slices (telemetry samples, stopwatch ticks) live in their
+  // own values so a sample/tick mints neither a new base object nor a new
+  // merged identity for base-only consumers that adopt `useOverlayMetrics` /
+  // `useOverlayTimer` later. Existing `useOverlay()` call sites keep the
+  // exact values and update timing they had before the split.
+  const metricsValue = useMemo<OverlayMetricsValue>(
+    () => ({ metrics, history, statsHistory }),
+    [metrics, history, statsHistory],
+  );
+  const timerValue = useMemo<OverlayTimerValue>(
+    () => ({ timerState, setTimerState }),
+    [timerState, setTimerState],
+  );
+
   return (
-    <OverlayContext.Provider value={value}>{children}</OverlayContext.Provider>
+    <OverlayContext.Provider value={baseValue}>
+      <OverlayMetricsContext.Provider value={metricsValue}>
+        <OverlayTimerContext.Provider value={timerValue}>
+          {children}
+        </OverlayTimerContext.Provider>
+      </OverlayMetricsContext.Provider>
+    </OverlayContext.Provider>
   );
 }
 
+/** Compatibility merge over the base, metrics, and timer slices. */
 export function useOverlay(): OverlayContextValue {
-  const ctx = useContext(OverlayContext);
-  if (!ctx) {
+  const base = useContext(OverlayContext);
+  const metrics = useContext(OverlayMetricsContext);
+  const timer = useContext(OverlayTimerContext);
+  const value = useMemo<OverlayContextValue | null>(
+    () => (base && metrics && timer ? { ...base, ...metrics, ...timer } : null),
+    [base, metrics, timer],
+  );
+  if (!value) {
     throw new Error("useOverlay must be used within an OverlayProvider");
+  }
+  return value;
+}
+
+/** Live telemetry slice only (latest sample + graph/stats rings). */
+export function useOverlayMetrics(): OverlayMetricsValue {
+  const ctx = useContext(OverlayMetricsContext);
+  if (!ctx) {
+    throw new Error("useOverlayMetrics must be used within an OverlayProvider");
+  }
+  return ctx;
+}
+
+/** Stopwatch slice only (state lives in the provider so it survives unmount). */
+export function useOverlayTimer(): OverlayTimerValue {
+  const ctx = useContext(OverlayTimerContext);
+  if (!ctx) {
+    throw new Error("useOverlayTimer must be used within an OverlayProvider");
   }
   return ctx;
 }

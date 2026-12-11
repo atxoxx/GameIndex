@@ -108,13 +108,19 @@ export function useSessions(options: {
     const unlisten = listen<GameExitEvent>("game-exited", (event) => {
       const { gameId, elapsedSeconds, finishedAt } = event.payload;
 
-      // Remove from running games list
-      setRunningGameIds((prev) => prev.filter((id) => id !== gameId));
+      // Remove from running games list. Keep the previous array identity
+      // when the id is absent (duplicate/stale exit events): a fresh-but-equal
+      // array would re-notify every running/closing subscriber for nothing.
+      setRunningGameIds((prev) =>
+        prev.includes(gameId) ? prev.filter((id) => id !== gameId) : prev
+      );
 
       // Clear any grace-period "closing" state and the live timer for this
       // game — it has fully exited now.
       startedAtRef.current.delete(gameId);
-      setClosingGameIds((prev) => prev.filter((id) => id !== gameId));
+      setClosingGameIds((prev) =>
+        prev.includes(gameId) ? prev.filter((id) => id !== gameId) : prev
+      );
       setLiveElapsed((prev) => {
         if (!(gameId in prev)) return prev;
         const next = { ...prev };
@@ -206,7 +212,9 @@ export function useSessions(options: {
       "game-session-restored",
       (event) => {
         const { gameId } = event.payload;
-        setClosingGameIds((prev) => prev.filter((id) => id !== gameId));
+        setClosingGameIds((prev) =>
+          prev.includes(gameId) ? prev.filter((id) => id !== gameId) : prev
+        );
       }
     );
     return () => {

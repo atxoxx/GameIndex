@@ -103,8 +103,11 @@ export function useWatcherIndex(options: {
           }
           // Refresh watcher process index so process detection works immediately
           syncWatcherIndex(next, untrackedGameIdsRef.current);
+          return next;
         }
-        return next;
+        // Nothing matched or already had these values: keep the previous
+        // array identity instead of waking every library subscriber.
+        return prev;
       });
     });
 
