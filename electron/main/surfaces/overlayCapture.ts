@@ -10,9 +10,19 @@
  * protected video can come back black through the OS capture path; borderless
  * / windowed games capture fine.
  */
-import { app, clipboard, desktopCapturer, screen, shell } from "electron";
+import {
+  app,
+  clipboard,
+  desktopCapturer,
+  nativeImage,
+  screen,
+  shell,
+  type DesktopCapturerSource,
+} from "electron";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { OverlaySettings } from "./overlaySettings";
 
@@ -189,10 +199,138 @@ export interface GrabbedFrame {
   height: number;
 }
 
+const LINUX_CAPTURE_TOOL_TIMEOUT_MS = 8_000;
+let linuxCaptureCounter = 0;
+
+interface LinuxCaptureTool {
+  name: string;
+  buildArgs: (filePath: string) => string[];
+}
+
+/**
+ * External Linux screenshot tools, in preference order, used only when
+ * `desktopCapturer` yields no usable frame. On Wayland without a portal
+ * session Chromium commonly returns an empty/black thumbnail, even though
+ * the compositor's own screenshot tool (e.g. grim on wlroots) can capture.
+ */
+const LINUX_CAPTURE_TOOLS: readonly LinuxCaptureTool[] = [
+  // grim: wlroots/Wayland; file form captures the whole output/desktop.
+  { name: "grim", buildArgs: (filePath) => [filePath] },
+  { name: "gnome-screenshot", buildArgs: (filePath) => ["-f", filePath] },
+  { name: "spectacle", buildArgs: (filePath) => ["-b", "-o", filePath] },
+  { name: "maim", buildArgs: (filePath) => [filePath] },
+  { name: "scrot", buildArgs: (filePath) => [filePath] },
+];
+
+function runLinuxCaptureTool(tool: LinuxCaptureTool, filePath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      tool.name,
+      tool.buildArgs(filePath),
+      {
+        shell: false,
+        timeout: LINUX_CAPTURE_TOOL_TIMEOUT_MS,
+        windowsHide: true,
+        maxBuffer: 10 * 1024 * 1024,
+      },
+      (error) => {
+        if (error) reject(error);
+        else resolve();
+      },
+    );
+  });
+}
+
+function describeLinuxCaptureFailure(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ENOENT") return "not found";
+  if (
+    code === "ETIMEDOUT" ||
+    (error as { killed?: unknown } | undefined)?.killed === true
+  ) {
+    return "timed out";
+  }
+  if (code !== undefined && code !== "") return `failed (${String(code)})`;
+  return "failed";
+}
+
+/**
+ * Linux-only fallback: try each external tool into a fresh temp PNG in
+ * `os.tmpdir()`, accepting the first non-empty, non-uniform-black image.
+ * A missing tool (ENOENT) simply moves on to the next one. The temp file is
+ * removed on every path once the image has been decoded into memory.
+ * Returned frames are at the captured output's native resolution, rather
+ * than the `display.size * scaleFactor` size requested from `desktopCapturer`.
+ */
+async function grabFrameWithLinuxTools(): Promise<{
+  frame: GrabbedFrame | null;
+  attempts: string[];
+}> {
+  const attempts: string[] = [];
+  for (const tool of LINUX_CAPTURE_TOOLS) {
+    linuxCaptureCounter += 1;
+    const filePath = path.join(
+      os.tmpdir(),
+      `gameindex-overlay-capture-${process.pid}-${Date.now()}-${linuxCaptureCounter}.png`,
+    );
+    try {
+      try {
+        await runLinuxCaptureTool(tool, filePath);
+      } catch (error) {
+        // ENOENT (tool not installed) moves silently to the next tool; the
+        // outcome is only surfaced if every fallback fails.
+        attempts.push(`${tool.name}: ${describeLinuxCaptureFailure(error)}`);
+        continue;
+      }
+      let size = 0;
+      try {
+        size = (await fsp.stat(filePath)).size;
+      } catch {
+        /* missing file counts as no frame */
+      }
+      if (size <= 0) {
+        attempts.push(`${tool.name}: no usable frame`);
+        continue;
+      }
+      let image: Electron.NativeImage;
+      try {
+        image = nativeImage.createFromPath(filePath);
+      } catch {
+        attempts.push(`${tool.name}: no usable frame`);
+        continue;
+      }
+      if (image.isEmpty() || isNearUniformBlack(image)) {
+        attempts.push(`${tool.name}: empty/black frame`);
+        continue;
+      }
+      const frameSize = image.getSize();
+      if (frameSize.width <= 0 || frameSize.height <= 0) {
+        attempts.push(`${tool.name}: no usable frame`);
+        continue;
+      }
+      return {
+        frame: { image, width: frameSize.width, height: frameSize.height },
+        attempts,
+      };
+    } finally {
+      try {
+        await fsp.rm(filePath, { force: true });
+      } catch {
+        /* best-effort temp cleanup */
+      }
+    }
+  }
+  return { frame: null, attempts };
+}
+
 /**
  * Grab the monitor under the cursor (the display a borderless game is usually
  * on) at native resolution. Serialized: two overlapping hotkey presses would
  * otherwise interleave their hide/show cycles.
+ *
+ * On Linux, an empty/black `desktopCapturer` thumbnail (common on Wayland
+ * without a portal session) falls back to external screenshot tools instead
+ * of failing outright; every other platform keeps failing fast as before.
  */
 export async function grabScreenFrame(
   preferredDisplay?: Electron.Display | null,
@@ -207,22 +345,51 @@ export async function grabScreenFrame(
     const width = Math.max(1, Math.round(display.size.width * scale));
     const height = Math.max(1, Math.round(display.size.height * scale));
 
-    const sources = await desktopCapturer.getSources({
-      types: ["screen"],
-      thumbnailSize: { width, height },
-      fetchWindowIcons: false,
-    });
-    const source =
-      sources.find((entry) => entry.display_id === String(display.id)) ?? sources[0];
-    if (!source || source.thumbnail.isEmpty()) {
-      throw new Error("screen capture returned no frame");
+    let sources: DesktopCapturerSource[] = [];
+    let desktopFailure: string | null = null;
+    try {
+      sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width, height },
+        fetchWindowIcons: false,
+      });
+    } catch (error) {
+      if (process.platform !== "linux") throw error;
+      desktopFailure = `desktopCapturer failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`;
     }
-    if (isNearUniformBlack(source.thumbnail)) {
-      throw new Error(
-        "protected/exclusive fullscreen: screen capture returned an uniform black frame",
-      );
+
+    if (desktopFailure === null) {
+      const source =
+        sources.find((entry) => entry.display_id === String(display.id)) ?? sources[0];
+      if (
+        source &&
+        !source.thumbnail.isEmpty() &&
+        !isNearUniformBlack(source.thumbnail)
+      ) {
+        return { image: source.thumbnail, width, height };
+      }
+      if (!source || source.thumbnail.isEmpty()) {
+        desktopFailure = "screen capture returned no frame";
+      } else {
+        desktopFailure =
+          "protected/exclusive fullscreen: screen capture returned an uniform black frame";
+      }
+      if (process.platform !== "linux") {
+        throw new Error(desktopFailure);
+      }
     }
-    return { image: source.thumbnail, width, height };
+
+    // Linux only (other platforms threw, or returned, above): desktopCapturer
+    // gave no usable frame, so try the external screenshot tools in order.
+    const { frame, attempts } = await grabFrameWithLinuxTools();
+    if (frame) return frame;
+    throw new Error(
+      `screen capture failed on Linux: ${desktopFailure ?? "screen capture returned no frame"}; ` +
+        `external tools tried: ${attempts.join(", ") || "none"}; ` +
+        `install grim, gnome-screenshot, spectacle, maim or scrot, or grant screen-capture (portal) permission`,
+    );
   } finally {
     captureInFlight = false;
   }
