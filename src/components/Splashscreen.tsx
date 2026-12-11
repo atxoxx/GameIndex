@@ -352,10 +352,14 @@ export default function Splashscreen({
         resetStall();
       }
     );
-    setup.then((fn) => {
-      if (disposed) fn();
-      else unlistenFn = fn;
-    });
+    setup
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenFn = fn;
+      })
+      .catch(() => {
+        /* no Tauri bridge (plain browser dev) — step/stall timers still drive the splash */
+      });
     return () => {
       disposed = true;
       unlistenFn?.();
@@ -371,6 +375,13 @@ export default function Splashscreen({
       payloadPctRef.current = 0;
       displayPctRef.current = 0;
       lastShownPctRef.current = 0;
+      // A fade-out scheduled by the previous launch must not close (or leave
+      // faded) a launch that replaced it without an unmount in between.
+      if (fadeTimerRef.current) {
+        clearTimeout(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+      document.querySelector(".splashscreen-root")?.classList.remove("splashscreen-fading");
       setDisplayPct(0);
       if (fillRef.current) fillRef.current.style.width = "0%";
       startAnimator();
@@ -515,7 +526,10 @@ export default function Splashscreen({
   }, [record?.game.id]);
 
   const handleHeroError = () => {
-    if (!heroFallback && coverUrl && coverUrl !== bannerUrl) {
+    // Only fall back to the cover when the banner is the image that failed.
+    // With no banner the cover is already on screen, so re-selecting it would
+    // keep the same broken `src` and never reach the broken/gradient state.
+    if (!heroFallback && bannerUrl && coverUrl && coverUrl !== bannerUrl) {
       setHeroFallback(true);
       return;
     }

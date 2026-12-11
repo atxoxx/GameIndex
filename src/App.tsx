@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { Routes, Route } from "react-router-dom";
 import { AppProviders } from "./AppProviders";
 import TopNav from "./components/TopNav";
@@ -157,6 +157,11 @@ function AppShell() {
     };
   }, []);
 
+  // Persisted across effect recreations (`hasRunningGame` flips below): an
+  // effect-local flag would forget the window was ever visible when a flip
+  // lands while it is hidden (minimize-on-launch, tray, second instance).
+  const sawVisibleRef = useRef(false);
+
   useEffect(() => {
     // The main window is created hidden and revealed once the library has
     // hydrated. Tauri's WebView2 does not reliably emit `visibilitychange` for
@@ -168,17 +173,15 @@ function AppShell() {
     // So only trust `document.hidden` after the window has actually been seen
     // visible: a stale hidden reading can then never pause the UI, while a real
     // hide/restore (where visibility events do fire) still does.
-    let sawVisible = !document.hidden;
-
     const applyPauseState = () => {
-      if (!document.hidden) sawVisible = true;
+      if (!document.hidden) sawVisibleRef.current = true;
       // A genuinely hidden window is the only state where keyframe animations
       // may be frozen — a paused entrance animation holds its `opacity: 0`
       // first keyframe and would blank the page/modal/chip it belongs to. A
       // running game marks the app low-attention too, but the window can still
       // be on screen, so it must only drop the transitions/blur, never the
       // animations (see `.animations-paused` in index.css).
-      const windowHidden = sawVisible && document.hidden;
+      const windowHidden = sawVisibleRef.current && document.hidden;
       const shouldPause = hasRunningGame || windowHidden;
       document.documentElement.classList.toggle("animations-paused", shouldPause);
       document.documentElement.toggleAttribute("data-window-hidden", windowHidden);
