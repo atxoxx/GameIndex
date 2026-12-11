@@ -166,6 +166,10 @@ function ensureLegacyImported(): void {
     if (!fs.existsSync(legacy)) return;
     const parsed = JSON.parse(fs.readFileSync(legacy, "utf8")) as Partial<AppSettings>;
     store.write(stampForWrite({ ...DEFAULTS, ...parsed }));
+    // `write` only coalesces (150 ms debounce): flush before parking the
+    // legacy file, or a crash in that window would lose the imported
+    // settings with the source already renamed away.
+    store.flush();
     fs.renameSync(legacy, `${legacy}.migrated`);
   } catch (error) {
     console.error("[app-settings] legacy import failed:", error);

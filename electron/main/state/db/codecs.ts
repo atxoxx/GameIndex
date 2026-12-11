@@ -84,6 +84,11 @@ function syncTable(options: SyncTableOptions): void {
     const stored = existing.get(id);
     if (!stored || !boundParamsEqual(stored.params, row.params)) {
       upsert.run(...row.params);
+      // Refresh the snapshot so a duplicate key later in this same batch is
+      // compared against what was just written, not the pre-batch row —
+      // otherwise a last occurrence equal to the old row would be skipped
+      // and leave an earlier occurrence's values in place.
+      existing.set(id, { key: row.key, params: row.params });
     }
   }
   for (const [id, entry] of existing) {

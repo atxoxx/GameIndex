@@ -235,11 +235,20 @@ export function createSqliteStore<T>(options: SqliteStoreOptions<T>): SqliteStor
       clearTimeout(pendingTimer);
       pendingTimer = null;
     }
-    ensureStorage(domain);
     try {
+      ensureStorage(domain);
       if (codec) codec.save(document, value);
       else writeDocumentJson(domain, document, value);
     } catch (error) {
+      // A failed save must not consume the write: keep it pending so the
+      // next flush/write retries it instead of silently losing it (the
+      // in-memory cache already holds this value, so disk and cache would
+      // otherwise diverge for good). A newer write that landed during the
+      // failed save supersedes it and is left untouched.
+      if (!hasPending) {
+        pendingValue = value;
+        hasPending = true;
+      }
       throw new Error(
         `[sqlite-store] failed to write ${domain}/${document} (${fileName}): ${
           error instanceof Error ? error.message : String(error)
