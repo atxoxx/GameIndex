@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, ConfirmModal } from "../../components/ui";
 import {
@@ -22,6 +22,11 @@ const WEBGAME_PREF_DEFAULTS: Required<WebGamePlayerPrefs> = {
   pauseWhenMinimised: true,
   blockTrackers: true,
 };
+
+/** localStorage keys that look like they hold a credential — their values
+ *  are never shown in the wipe list. Hoisted so the regex doesn't recompile
+ *  per row per render. */
+const SECRET_KEY_RE = /api[-_]?key|token|secret|password|credential/i;
 
 function formatStorageBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -86,11 +91,19 @@ export default function PrivacyTab() {
     };
   }, [refresh]);
 
-  const totalSize = items.reduce((acc, curr) => acc + curr.size, 0);
-
-  const filteredItems = items.filter((item) =>
-    item.key.toLowerCase().includes(searchFilter.toLowerCase()),
+  const totalSize = useMemo(
+    () => items.reduce((acc, curr) => acc + curr.size, 0),
+    [items],
   );
+
+  // The wipe list can hold hundreds of localStorage keys; defer the filter
+  // recompute so typing in the search box never blocks on the list repaint.
+  const deferredSearchFilter = useDeferredValue(searchFilter);
+  const filteredItems = useMemo(() => {
+    const q = deferredSearchFilter.toLowerCase();
+    if (!q) return items;
+    return items.filter((item) => item.key.toLowerCase().includes(q));
+  }, [items, deferredSearchFilter]);
 
   const wipeKey = (key: string) => {
     localStorage.removeItem(key);
@@ -541,8 +554,7 @@ export default function PrivacyTab() {
         ) : (
           <ul className="settings-wipe-list">
             {filteredItems.map((item) => {
-              const isSecretShaped =
-                /api[-_]?key|token|secret|password|credential/i.test(item.key);
+              const isSecretShaped = SECRET_KEY_RE.test(item.key);
               return (
                 <li className="settings-wipe-item" key={item.key}>
                   <div className="settings-wipe-item-info">

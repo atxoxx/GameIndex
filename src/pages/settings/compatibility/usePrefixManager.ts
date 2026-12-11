@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -128,8 +128,10 @@ export function usePrefixManager(
     return prefixes.filter((p) => p.arch === "win32").length;
   }, [prefixes]);
 
+  const deferredPrefixSearch = useDeferredValue(prefixSearch);
+
   const filteredPrefixes = useMemo(() => {
-    const q = prefixSearch.trim().toLowerCase();
+    const q = deferredPrefixSearch.trim().toLowerCase();
     const list = prefixes.filter((p) => {
       if (prefixFilter === "games" && p.associatedGames.length === 0) return false;
       if (prefixFilter === "standalone" && p.associatedGames.length > 0) return false;
@@ -155,7 +157,7 @@ export function usePrefixManager(
       }
       return a.name.localeCompare(b.name);
     });
-  }, [prefixes, prefixSearch, prefixFilter, prefixSort]);
+  }, [prefixes, deferredPrefixSearch, prefixFilter, prefixSort]);
 
   const handleCreatePrefix = async () => {
     const name = newPrefixName.trim();

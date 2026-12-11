@@ -19,17 +19,25 @@ interface SettingsSidebarProps {
 
 const MAX_RESULTS = 10;
 
+/** A search entry with its lowercase match fields precomputed once per
+ *  catalog, instead of re-lowercasing label/crumb/keywords for every entry
+ *  on every keystroke. */
+interface IndexedSearchEntry {
+  entry: SettingsSearchEntry;
+  labelLower: string;
+  haystack: string;
+  keywordsLower: string;
+}
+
 /** Token-AND match so "download folder" finds the folder row even when the
  *  words are not adjacent. Returns -1 when the entry does not match. */
-function matchScore(entry: SettingsSearchEntry, tokens: string[]): number {
-  const label = entry.label.toLowerCase();
-  const haystack = `${label} ${entry.crumb.toLowerCase()} ${entry.keywords.toLowerCase()}`;
+function matchScore(indexed: IndexedSearchEntry, tokens: string[]): number {
   let best = 99;
   for (const token of tokens) {
-    if (!haystack.includes(token)) return -1;
-    if (label.startsWith(token)) best = Math.min(best, 0);
-    else if (label.includes(token)) best = Math.min(best, 1);
-    else if (entry.keywords.toLowerCase().includes(token)) best = Math.min(best, 2);
+    if (!indexed.haystack.includes(token)) return -1;
+    if (indexed.labelLower.startsWith(token)) best = Math.min(best, 0);
+    else if (indexed.labelLower.includes(token)) best = Math.min(best, 1);
+    else if (indexed.keywordsLower.includes(token)) best = Math.min(best, 2);
     else best = Math.min(best, 3);
   }
   return best;
@@ -94,10 +102,25 @@ export default function SettingsSidebar({
     [deferredQuery],
   );
 
+  const indexedSearchIndex = useMemo<IndexedSearchEntry[]>(
+    () =>
+      searchIndex.map((entry) => {
+        const labelLower = entry.label.toLowerCase();
+        const keywordsLower = entry.keywords.toLowerCase();
+        return {
+          entry,
+          labelLower,
+          haystack: `${labelLower} ${entry.crumb.toLowerCase()} ${keywordsLower}`,
+          keywordsLower,
+        };
+      }),
+    [searchIndex],
+  );
+
   const results = useMemo(() => {
     if (tokens.length === 0) return [];
-    return searchIndex
-      .map((entry) => ({ entry, score: matchScore(entry, tokens) }))
+    return indexedSearchIndex
+      .map((indexed) => ({ entry: indexed.entry, score: matchScore(indexed, tokens) }))
       .filter((row) => row.score >= 0)
       // Best textual match first; the kind only breaks ties (tabs are not
       // inherently more relevant than the exact control someone typed).
@@ -108,7 +131,7 @@ export default function SettingsSidebar({
       })
       .slice(0, MAX_RESULTS)
       .map((row) => row.entry);
-  }, [searchIndex, tokens]);
+  }, [indexedSearchIndex, tokens]);
 
   // `/` or Ctrl/Cmd+K focuses the search field from anywhere in Settings.
   useEffect(() => {

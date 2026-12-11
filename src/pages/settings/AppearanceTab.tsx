@@ -771,19 +771,26 @@ export default function AppearanceTab() {
         </div>
       </SettingsSection>
 
-      <ThemeCreatorModal
-        open={creatorOpen}
-        editing={editingTheme}
-        onClose={() => setCreatorOpen(false)}
-      />
+      {/* Mounted only while open: both modals reset themselves in an
+          open-keyed effect, so a fresh mount behaves exactly like the
+          previously always-mounted instance at open=false. */}
+      {creatorOpen && (
+        <ThemeCreatorModal
+          open={creatorOpen}
+          editing={editingTheme}
+          onClose={() => setCreatorOpen(false)}
+        />
+      )}
 
-      <ThemeImportModal
-        open={importPreview !== null}
-        entries={importPreview?.entries ?? []}
-        errors={importPreview?.errors ?? []}
-        onConfirm={handleImportConfirm}
-        onCancel={() => setImportPreview(null)}
-      />
+      {importPreview && (
+        <ThemeImportModal
+          open={importPreview !== null}
+          entries={importPreview?.entries ?? []}
+          errors={importPreview?.errors ?? []}
+          onConfirm={handleImportConfirm}
+          onCancel={() => setImportPreview(null)}
+        />
+      )}
 
       <ConfirmModal
         open={pendingDelete !== null}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import {
@@ -90,15 +90,26 @@ export default function FontPicker({ value, onChange }: FontPickerProps) {
 
   const activeFont = APP_FONTS.find((font) => font.id === value) ?? ORDERED_FONTS[0];
 
+  // Localized font names lowercased once per language, so each keystroke
+  // doesn't re-translate + re-lowercase every font in the registry.
+  const labelByFontId = useMemo(
+    () =>
+      new Map(
+        ORDERED_FONTS.map((font) => [font.id, t(font.nameKey).toLowerCase()]),
+      ),
+    [t],
+  );
+
+  const deferredQuery = useDeferredValue(query);
   const visibleFonts = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = deferredQuery.trim().toLowerCase();
     return ORDERED_FONTS.filter((font) => {
       if (category !== "all" && font.category !== category) return false;
       if (!needle) return true;
-      const label = t(font.nameKey).toLowerCase();
+      const label = labelByFontId.get(font.id) ?? "";
       return label.includes(needle) || font.id.includes(needle);
     });
-  }, [category, query, t]);
+  }, [category, deferredQuery, labelByFontId]);
 
   const filters: CategoryFilter[] = ["all", ...APP_FONT_CATEGORIES];
 

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import {
   BadgeCheck,
   Clock,
@@ -34,22 +34,57 @@ import {
   WIDGET_ITEMS,
 } from "../interfaceItems";
 import { useOrderDrag } from "../useOrderDrag";
-import { DetailPagePreview } from "./DetailPagePreview";
-import { HomePagePreview } from "./HomePagePreview";
-import { LibraryPagePreview } from "./LibraryPagePreview";
-import { StorePagePreview } from "./StorePagePreview";
-import { WishlistPagePreview } from "./WishlistPagePreview";
-import { DealsPagePreview } from "./DealsPagePreview";
-import { NewsPagePreview } from "./NewsPagePreview";
-import { ActivityPagePreview } from "./ActivityPagePreview";
-import { AchievementsPagePreview } from "./AchievementsPagePreview";
-import { DownloadsPagePreview } from "./DownloadsPagePreview";
-import { StoragePagePreview } from "./StoragePagePreview";
-import { CommunityPagePreview } from "./CommunityPagePreview";
-import { FriendsPagePreview } from "./FriendsPagePreview";
-import { EmulatorsPagePreview } from "./EmulatorsPagePreview";
-import { ModsPagePreview } from "./ModsPagePreview";
-import { SavesPagePreview } from "./SavesPagePreview";
+// Only one page mock is ever on screen, so each loads as its own chunk on
+// first visit (same pattern as LayoutStudio → StudioPreview above it).
+// Opening the studio no longer parses all sixteen mocks up front.
+const DetailPagePreview = lazy(() =>
+  import("./DetailPagePreview").then((m) => ({ default: m.DetailPagePreview })),
+);
+const HomePagePreview = lazy(() =>
+  import("./HomePagePreview").then((m) => ({ default: m.HomePagePreview })),
+);
+const LibraryPagePreview = lazy(() =>
+  import("./LibraryPagePreview").then((m) => ({ default: m.LibraryPagePreview })),
+);
+const StorePagePreview = lazy(() =>
+  import("./StorePagePreview").then((m) => ({ default: m.StorePagePreview })),
+);
+const WishlistPagePreview = lazy(() =>
+  import("./WishlistPagePreview").then((m) => ({ default: m.WishlistPagePreview })),
+);
+const DealsPagePreview = lazy(() =>
+  import("./DealsPagePreview").then((m) => ({ default: m.DealsPagePreview })),
+);
+const NewsPagePreview = lazy(() =>
+  import("./NewsPagePreview").then((m) => ({ default: m.NewsPagePreview })),
+);
+const ActivityPagePreview = lazy(() =>
+  import("./ActivityPagePreview").then((m) => ({ default: m.ActivityPagePreview })),
+);
+const AchievementsPagePreview = lazy(() =>
+  import("./AchievementsPagePreview").then((m) => ({ default: m.AchievementsPagePreview })),
+);
+const DownloadsPagePreview = lazy(() =>
+  import("./DownloadsPagePreview").then((m) => ({ default: m.DownloadsPagePreview })),
+);
+const StoragePagePreview = lazy(() =>
+  import("./StoragePagePreview").then((m) => ({ default: m.StoragePagePreview })),
+);
+const CommunityPagePreview = lazy(() =>
+  import("./CommunityPagePreview").then((m) => ({ default: m.CommunityPagePreview })),
+);
+const FriendsPagePreview = lazy(() =>
+  import("./FriendsPagePreview").then((m) => ({ default: m.FriendsPagePreview })),
+);
+const EmulatorsPagePreview = lazy(() =>
+  import("./EmulatorsPagePreview").then((m) => ({ default: m.EmulatorsPagePreview })),
+);
+const ModsPagePreview = lazy(() =>
+  import("./ModsPagePreview").then((m) => ({ default: m.ModsPagePreview })),
+);
+const SavesPagePreview = lazy(() =>
+  import("./SavesPagePreview").then((m) => ({ default: m.SavesPagePreview })),
+);
 import { WIDGET_ICON, WIDGET_KEY_BY_ITEM } from "./widgetIcons";
 import type { OrderListItem, ViewportPreset } from "./types";
 
@@ -786,7 +821,13 @@ export function StudioPreview({
                     </div>
                   </div>
                 </div>
-              ) : showDetailMocks && detailScope ? (
+              ) : (
+                <Suspense
+                  fallback={
+                    <div className="studio-detail-scroll" aria-busy="true" role="status" />
+                  }
+                >
+                  {showDetailMocks && detailScope ? (
                 <div className="studio-detail-scroll">
                   <DetailPagePreview
                     scope={detailScope}
@@ -981,6 +1022,8 @@ export function StudioPreview({
                 </div>
               ) : (
                 renderPageItemsList()
+              )}
+                </Suspense>
               )}
             </div>
           </div>

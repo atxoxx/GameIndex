@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import "../../styles/settings-tabs-b.css";
 import { useSettings, type SyncIntervalMinutes } from "../../context/SettingsContext";
@@ -324,18 +324,35 @@ export default function IntegrationsTab({
     });
   };
 
-  const overview = [
-    { id: "integration-steam", icon: <SteamIcon />, name: t("settings.integration.steam"), connected: steam.steamAuth.isAuthenticated },
-    { id: "integration-epic", icon: <EpicIcon />, name: t("settings.integration.epicGames"), connected: epic.epicAuth.isAuthenticated },
-    { id: "integration-gog", icon: <GogIcon />, name: t("settings.integration.gogGalaxy"), connected: gog.gogAuth.isAuthenticated },
-    { id: "integration-humble", icon: <HumbleIcon />, name: t("settings.integration.humbleBundle"), connected: humble.humbleAuth.isAuthenticated },
-    { id: "integration-rockstar", icon: <RockstarIcon />, name: t("settings.integration.rockstarGamesLauncher"), connected: rockstar.rockstarClient.clientInstalled },
-    { id: "integration-uplay", icon: <UplayIcon />, name: t("settings.integration.ubisoftConnect"), connected: uplay.uplayClient.clientInstalled },
-    { id: "integration-battlenet", icon: <BattleNetIcon />, name: t("settings.integration.battleNet"), connected: battlenet.auth.isAuthenticated },
-    { id: "integration-ea", icon: <EAIcon />, name: t("settings.integration.ea"), connected: ea.auth.isAuthenticated },
-    { id: "integration-xbox", icon: <XboxIcon />, name: t("settings.integration.xbox"), connected: xbox.auth.isAuthenticated },
-    { id: "integration-itch", icon: <ItchIcon />, name: t("settings.integration.itch"), connected: itch.auth.isAuthenticated },
-  ];
+  // Chip row data: rebuilt only when a connection flag or the language
+  // changes, not on every keystroke in a tile form below.
+  const overview = useMemo(
+    () => [
+      { id: "integration-steam", icon: <SteamIcon />, name: t("settings.integration.steam"), connected: steam.steamAuth.isAuthenticated },
+      { id: "integration-epic", icon: <EpicIcon />, name: t("settings.integration.epicGames"), connected: epic.epicAuth.isAuthenticated },
+      { id: "integration-gog", icon: <GogIcon />, name: t("settings.integration.gogGalaxy"), connected: gog.gogAuth.isAuthenticated },
+      { id: "integration-humble", icon: <HumbleIcon />, name: t("settings.integration.humbleBundle"), connected: humble.humbleAuth.isAuthenticated },
+      { id: "integration-rockstar", icon: <RockstarIcon />, name: t("settings.integration.rockstarGamesLauncher"), connected: rockstar.rockstarClient.clientInstalled },
+      { id: "integration-uplay", icon: <UplayIcon />, name: t("settings.integration.ubisoftConnect"), connected: uplay.uplayClient.clientInstalled },
+      { id: "integration-battlenet", icon: <BattleNetIcon />, name: t("settings.integration.battleNet"), connected: battlenet.auth.isAuthenticated },
+      { id: "integration-ea", icon: <EAIcon />, name: t("settings.integration.ea"), connected: ea.auth.isAuthenticated },
+      { id: "integration-xbox", icon: <XboxIcon />, name: t("settings.integration.xbox"), connected: xbox.auth.isAuthenticated },
+      { id: "integration-itch", icon: <ItchIcon />, name: t("settings.integration.itch"), connected: itch.auth.isAuthenticated },
+    ],
+    [
+      t,
+      steam.steamAuth.isAuthenticated,
+      epic.epicAuth.isAuthenticated,
+      gog.gogAuth.isAuthenticated,
+      humble.humbleAuth.isAuthenticated,
+      rockstar.rockstarClient.clientInstalled,
+      uplay.uplayClient.clientInstalled,
+      battlenet.auth.isAuthenticated,
+      ea.auth.isAuthenticated,
+      xbox.auth.isAuthenticated,
+      itch.auth.isAuthenticated,
+    ],
+  );
 
   /** Open the confirm modal for wiping every game imported from a store. */
   const confirmRemoveGames = (platform: string) => {

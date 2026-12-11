@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { List, SlidersHorizontal } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useShelves } from "../../context/ShelfContext";
@@ -69,8 +70,12 @@ export default function InterfaceDefaults() {
   const { detailSectionVisible, setDetailSectionVisible } = useLayoutSettings();
   const { enabled: shelvesEnabled, setEnabled: setShelvesEnabled } = useShelves();
 
-  const detailSections = buildDetailSectionItems(showDeckVerified).filter(
-    (item) => !TAB_DETAIL_KEYS.has(item.key),
+  const detailSections = useMemo(
+    () =>
+      buildDetailSectionItems(showDeckVerified).filter(
+        (item) => !TAB_DETAIL_KEYS.has(item.key),
+      ),
+    [showDeckVerified],
   );
 
   return (

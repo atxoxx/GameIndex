@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -184,25 +184,28 @@ export default function BackupTab() {
     else if (section === "backup-overview" && subtab !== "overview") setSubtab("overview");
   }, [searchParams, subtab]);
 
-  const handleSelectSubtab = (tab: BackupSubtab) => {
-    setSubtab(tab);
-    const sectionId =
-      tab === "overview"
-        ? "backup-overview"
-        : tab === "create"
-          ? "backup-create"
-          : tab === "restore"
-            ? "backup-restore"
-            : "backup-settings";
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("section", sectionId);
-        return next;
-      },
-      { replace: true }
-    );
-  };
+  const handleSelectSubtab = useCallback(
+    (tab: BackupSubtab) => {
+      setSubtab(tab);
+      const sectionId =
+        tab === "overview"
+          ? "backup-overview"
+          : tab === "create"
+            ? "backup-create"
+            : tab === "restore"
+              ? "backup-restore"
+              : "backup-settings";
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("section", sectionId);
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams],
+  );
 
   const isDomainVisible = useCallback(
     (name: string) => showFullLinuxUi || name !== "compatibility",
@@ -257,8 +260,12 @@ export default function BackupTab() {
   }, [status, archives, config]);
 
   // ─── Filtered and Sorted Archives ─────────────────────────────────────
+  // Deferred so typing in either search box never blocks on the list repaint.
+  const deferredArchiveSearch = useDeferredValue(archiveSearch);
+  const deferredCreateFilter = useDeferredValue(createFilter);
+
   const filteredArchives = useMemo(() => {
-    const q = archiveSearch.trim().toLowerCase();
+    const q = deferredArchiveSearch.trim().toLowerCase();
     return archives
       .filter((arc) => {
         if (archiveFormatFilter === "raw" && !arc.isRaw) return false;
@@ -277,7 +284,7 @@ export default function BackupTab() {
         if (archiveSort === "size") return b.sizeBytes - a.sizeBytes;
         return 0;
       });
-  }, [archives, archiveSearch, archiveFormatFilter, archiveSort]);
+  }, [archives, deferredArchiveSearch, archiveFormatFilter, archiveSort]);
 
   // ─── Preset selection handler ─────────────────────────────────────────
   const applyPreset = useCallback(
@@ -312,17 +319,22 @@ export default function BackupTab() {
   const isCreateChecked = (name: string) => selectedCreate[name] !== false;
 
   const filteredCreateDomains = useMemo(() => {
-    const q = createFilter.trim().toLowerCase();
+    const q = deferredCreateFilter.trim().toLowerCase();
     if (!q) return existingDomains;
     return existingDomains.filter((d) => {
       const label = t(BACKUP_DOMAIN_LABEL_KEYS[d.name] ?? d.name).toLowerCase();
       return label.includes(q) || d.name.toLowerCase().includes(q);
     });
-  }, [existingDomains, createFilter, t]);
+  }, [existingDomains, deferredCreateFilter, t]);
 
   const createChoices = useMemo(() => {
     return existingDomains.filter((d) => isCreateChecked(d.name));
   }, [existingDomains, selectedCreate]);
+
+  const createRecordCount = useMemo(
+    () => createChoices.reduce((acc, d) => acc + (d.itemCount ?? 0), 0),
+    [createChoices],
+  );
 
   const toggleCreate = (name: string, checked: boolean) => {
     setPreset("custom");
@@ -391,75 +403,84 @@ export default function BackupTab() {
   };
 
   // ─── Archive Verification ─────────────────────────────────────────────
-  const handleVerifyArchive = async (filePath: string) => {
-    setVerifyingPath(filePath);
-    try {
-      const report = await invoke<BackupVerifyReport>("backup_verify_archive", { filePath });
-      setVerifyReport(report);
-    } catch (err) {
-      showToast(t("settings.backup.verifyFailed", { error: String(err) }), "error");
-    } finally {
-      setVerifyingPath(null);
-    }
-  };
+  const handleVerifyArchive = useCallback(
+    async (filePath: string) => {
+      setVerifyingPath(filePath);
+      try {
+        const report = await invoke<BackupVerifyReport>("backup_verify_archive", { filePath });
+        setVerifyReport(report);
+      } catch (err) {
+        showToast(t("settings.backup.verifyFailed", { error: String(err) }), "error");
+      } finally {
+        setVerifyingPath(null);
+      }
+    },
+    [showToast, t],
+  );
 
   // ─── Archive Diff ─────────────────────────────────────────────────────
-  const handleDiffArchive = async (filePath: string) => {
-    setDiffingPath(filePath);
-    try {
-      const diff = await invoke<BackupDiffReport>("backup_diff_archive", { filePath });
-      setDiffReport(diff);
-    } catch (err) {
-      showToast(t("settings.backup.diffFailed", { error: String(err) }), "error");
-    } finally {
-      setDiffingPath(null);
-    }
-  };
+  const handleDiffArchive = useCallback(
+    async (filePath: string) => {
+      setDiffingPath(filePath);
+      try {
+        const diff = await invoke<BackupDiffReport>("backup_diff_archive", { filePath });
+        setDiffReport(diff);
+      } catch (err) {
+        showToast(t("settings.backup.diffFailed", { error: String(err) }), "error");
+      } finally {
+        setDiffingPath(null);
+      }
+    },
+    [showToast, t],
+  );
 
   // ─── Archive Export ───────────────────────────────────────────────────
-  const handleExportArchive = async (filePath: string) => {
-    setExportingPath(filePath);
-    try {
-      const picked = await open({
-        directory: true,
-        multiple: false,
-        title: t("settings.backup.exportSelectFolder"),
-      });
-      if (picked && typeof picked === "string") {
-        const dest = await invoke<string>("backup_export_archive", {
-          sourcePath: filePath,
-          targetDir: picked,
+  const handleExportArchive = useCallback(
+    async (filePath: string) => {
+      setExportingPath(filePath);
+      try {
+        const picked = await open({
+          directory: true,
+          multiple: false,
+          title: t("settings.backup.exportSelectFolder"),
         });
-        showToast(
-          t("settings.backup.exportSuccess", { path: dest }),
-          "success"
-        );
+        if (picked && typeof picked === "string") {
+          const dest = await invoke<string>("backup_export_archive", {
+            sourcePath: filePath,
+            targetDir: picked,
+          });
+          showToast(
+            t("settings.backup.exportSuccess", { path: dest }),
+            "success"
+          );
+        }
+      } catch (err) {
+        showToast(t("settings.backup.exportFailed", { error: String(err) }), "error");
+      } finally {
+        setExportingPath(null);
       }
-    } catch (err) {
-      showToast(t("settings.backup.exportFailed", { error: String(err) }), "error");
-    } finally {
-      setExportingPath(null);
-    }
-  };
+    },
+    [showToast, t],
+  );
 
   // ─── Inspect archive for restore ──────────────────────────────────────
-  const inspectPath = async (filePath: string) => {
-    
-    setReadError(null);
-    try {
-      const res = await invoke<BackupInspect>("backup_inspect", { sourcePath: filePath });
-      setArchive({ ...res, path: filePath });
-      const initial: Record<string, boolean> = {};
-      for (const d of res.domains) initial[d] = true;
-      setSelectedRestore(initial);
-      handleSelectSubtab("restore");
-    } catch (err) {
-      setReadError(String(err));
-      showToast(t("settings.backup.inspectFailed", { error: String(err) }), "error");
-    } finally {
-      
-    }
-  };
+  const inspectPath = useCallback(
+    async (filePath: string) => {
+      setReadError(null);
+      try {
+        const res = await invoke<BackupInspect>("backup_inspect", { sourcePath: filePath });
+        setArchive({ ...res, path: filePath });
+        const initial: Record<string, boolean> = {};
+        for (const d of res.domains) initial[d] = true;
+        setSelectedRestore(initial);
+        handleSelectSubtab("restore");
+      } catch (err) {
+        setReadError(String(err));
+        showToast(t("settings.backup.inspectFailed", { error: String(err) }), "error");
+      }
+    },
+    [handleSelectSubtab, showToast, t],
+  );
 
   const handlePickFile = async () => {
     try {
@@ -553,15 +574,18 @@ export default function BackupTab() {
   };
 
   // ─── Open folder ──────────────────────────────────────────────────────
-  const handleOpenFolder = async (folderPath?: string) => {
-    const target = folderPath || config?.backupDir;
-    if (!target) return;
-    try {
-      await invoke("open_folder", { path: target });
-    } catch (err) {
-      showToast(String(err), "error");
-    }
-  };
+  const handleOpenFolder = useCallback(
+    async (folderPath?: string) => {
+      const target = folderPath || config?.backupDir;
+      if (!target) return;
+      try {
+        await invoke("open_folder", { path: target });
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    },
+    [config, showToast],
+  );
 
   // ─── Change backup directory ──────────────────────────────────────────
   const handleChangeFolder = async () => {
@@ -939,107 +963,21 @@ export default function BackupTab() {
             ) : (
               <div className="backup-archives-list">
                 {filteredArchives.map((arc) => (
-                  <article key={arc.filePath} className="backup-archive-card">
-                    <div className="backup-archive-icon-wrap">
-                      <FileArchive size={20} className="backup-archive-icon" />
-                    </div>
-                    <div className="backup-archive-main">
-                      <div className="backup-archive-header">
-                        <span className="backup-archive-name" title={arc.filePath}>
-                          {arc.fileName}
-                        </span>
-                        <Badge variant={arc.isRaw ? "accent" : "default"} size="sm">
-                          {arc.isRaw
-                            ? t("settings.backup.rawFormat")
-                            : t("settings.backup.legacyFormat")}
-                        </Badge>
-                      </div>
-                      <div className="backup-archive-meta">
-                        <span
-                          className="backup-archive-time"
-                          title={formatBackupDate(arc.createdAt, language)}
-                        >
-                          <Clock size={12} />
-                          {formatBackupRelative(arc.createdAt, t, language)}
-                        </span>
-                        <span>·</span>
-                        <span>{formatBackupBytes(arc.sizeBytes)}</span>
-                        <span>·</span>
-                        <span>{t("settings.backup.domainCount", { count: arc.domainCount })}</span>
-                        <span>·</span>
-                        <span>
-                          {t("settings.backup.recordsCount", {
-                            count: formatNumber(arc.totalRecords, language),
-                          })}
-                        </span>
-                        {arc.appVersion && (
-                          <>
-                            <span>·</span>
-                            <span>{t("settings.backup.version", { version: arc.appVersion })}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <div className="backup-archive-actions">
-                      {/* Verify Integrity Action */}
-                      <Button variant="ghost" size="sm" iconOnly leftIcon={<ShieldCheck size={16} />}
-                        type="button"
-                        
-                        onClick={() => void handleVerifyArchive(arc.filePath)}
-                        title={t("settings.backup.verifyBtn")}
-                        aria-label={t("settings.backup.verifyBtn")}
-                        disabled={verifyingPath === arc.filePath}
-                       className="backup-action-icon-btn"></Button>
-
-                      {/* Compare / Diff Action */}
-                      <Button variant="ghost" size="sm" iconOnly leftIcon={<GitCompare size={16} />}
-                        type="button"
-                        
-                        onClick={() => void handleDiffArchive(arc.filePath)}
-                        title={t("settings.backup.diffBtn")}
-                        aria-label={t("settings.backup.diffBtn")}
-                        disabled={diffingPath === arc.filePath}
-                       className="backup-action-icon-btn"></Button>
-
-                      {/* Export Action */}
-                      <Button variant="ghost" size="sm" iconOnly leftIcon={<Download size={16} />}
-                        type="button"
-                        
-                        onClick={() => void handleExportArchive(arc.filePath)}
-                        title={t("settings.backup.exportBtn")}
-                        aria-label={t("settings.backup.exportBtn")}
-                        disabled={exportingPath === arc.filePath}
-                       className="backup-action-icon-btn"></Button>
-
-                      {/* Quick Restore Action */}
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void inspectPath(arc.filePath)}
-                      >
-                        <Upload size={14} />
-                        {t("settings.backup.quickRestoreBtn")}
-                      </Button>
-
-                      <Button variant="ghost" size="sm" iconOnly leftIcon={<FolderOpen size={16} />}
-                        type="button"
-                        
-                        onClick={() =>
-                          void handleOpenFolder(arc.filePath.replace(/[\\/][^\\/]*$/, ""))
-                        }
-                        title={t("settings.backup.openFolder")}
-                        aria-label={t("settings.backup.openFolder")}
-                       className="backup-action-icon-btn"></Button>
-
-                      <Button variant="ghost" size="sm" iconOnly leftIcon={<Trash2 size={16} />}
-                        type="button"
-                        
-                        onClick={() => setArchiveToDelete(arc)}
-                        title={t("settings.backup.deleteBtn")}
-                        aria-label={t("settings.backup.deleteBtn")}
-                       className="backup-action-icon-btn backup-action-icon-btn--danger"></Button>
-                    </div>
-                  </article>
+                  <BackupArchiveCard
+                    key={arc.filePath}
+                    arc={arc}
+                    t={t}
+                    language={language}
+                    verifying={verifyingPath === arc.filePath}
+                    diffing={diffingPath === arc.filePath}
+                    exporting={exportingPath === arc.filePath}
+                    onVerify={handleVerifyArchive}
+                    onDiff={handleDiffArchive}
+                    onExport={handleExportArchive}
+                    onRestore={inspectPath}
+                    onOpenFolder={handleOpenFolder}
+                    onDelete={setArchiveToDelete}
+                  />
                 ))}
               </div>
             )}
@@ -1284,10 +1222,7 @@ export default function BackupTab() {
               </span>
               <span className="backup-create-summary-sub">
                 {t("settings.backup.totalRecordsLabel", {
-                  count: formatNumber(
-                    createChoices.reduce((acc, d) => acc + (d.itemCount ?? 0), 0),
-                    language,
-                  ),
+                  count: formatNumber(createRecordCount, language),
                 })}
               </span>
             </div>
@@ -1787,40 +1722,180 @@ export default function BackupTab() {
       )}
 
       {/* ─── Delete Archive Confirmation Modal ───────────────────────── */}
-      <ConfirmModal
-        open={archiveToDelete !== null}
-        title={t("settings.backup.deleteConfirmTitle")}
-        message={t("settings.backup.deleteConfirmDesc", {
-          name: archiveToDelete?.fileName ?? "",
-        })}
-        confirmLabel={t("settings.backup.deleteBtn")}
-        busy={deleteBusy}
-        onConfirm={() => void handleDeleteArchive()}
-        onCancel={() => setArchiveToDelete(null)}
-      />
+      {/* Confirm modals mount only while open (same pattern as the
+          progress/verify/diff/health modals above): ConfirmModal returns
+          null while closed, so mount timing is unchanged. */}
+      {archiveToDelete && (
+        <ConfirmModal
+          open={archiveToDelete !== null}
+          title={t("settings.backup.deleteConfirmTitle")}
+          message={t("settings.backup.deleteConfirmDesc", {
+            name: archiveToDelete?.fileName ?? "",
+          })}
+          confirmLabel={t("settings.backup.deleteBtn")}
+          busy={deleteBusy}
+          onConfirm={() => void handleDeleteArchive()}
+          onCancel={() => setArchiveToDelete(null)}
+        />
+      )}
 
-      <ConfirmModal
-        open={confirmReplaceOpen}
-        title={t("settings.backup.replaceConfirmTitle")}
-        message={t("settings.backup.replaceConfirmMessage")}
-        confirmLabel={t("settings.backup.restoreModeReplace")}
-        confirmVariant="danger"
-        onConfirm={() => {
-          setConfirmReplaceOpen(false);
-          void doRestore();
-        }}
-        onCancel={() => setConfirmReplaceOpen(false)}
-      />
+      {confirmReplaceOpen && (
+        <ConfirmModal
+          open={confirmReplaceOpen}
+          title={t("settings.backup.replaceConfirmTitle")}
+          message={t("settings.backup.replaceConfirmMessage")}
+          confirmLabel={t("settings.backup.restoreModeReplace")}
+          confirmVariant="danger"
+          onConfirm={() => {
+            setConfirmReplaceOpen(false);
+            void doRestore();
+          }}
+          onCancel={() => setConfirmReplaceOpen(false)}
+        />
+      )}
 
       {/* ─── Relaunch Prompt after Restore ───────────────────────────── */}
-      <ConfirmModal
-        open={restartOpen}
-        title={t("settings.backup.restartTitle")}
-        message={t("settings.backup.restartDesc")}
-        confirmLabel={t("settings.backup.restartBtn")}
-        onConfirm={() => void handleRestart()}
-        onCancel={() => setRestartOpen(false)}
-      />
+      {restartOpen && (
+        <ConfirmModal
+          open={restartOpen}
+          title={t("settings.backup.restartTitle")}
+          message={t("settings.backup.restartDesc")}
+          confirmLabel={t("settings.backup.restartBtn")}
+          onConfirm={() => void handleRestart()}
+          onCancel={() => setRestartOpen(false)}
+        />
+      )}
     </div>
   );
 }
+
+/**
+ * BackupArchiveCard — one discovered-archive row. Memoized: the overview
+ * re-renders on every keystroke of the quick-backup note and archive
+ * search, but a row only needs to repaint when its own archive object or
+ * busy flag changes (handlers are stable `useCallback`s in the parent).
+ */
+const BackupArchiveCard = memo(function BackupArchiveCard({
+  arc,
+  t,
+  language,
+  verifying,
+  diffing,
+  exporting,
+  onVerify,
+  onDiff,
+  onExport,
+  onRestore,
+  onOpenFolder,
+  onDelete,
+}: {
+  arc: BackupArchiveSummary;
+  t: ReturnType<typeof useLanguage>["t"];
+  language: string;
+  verifying: boolean;
+  diffing: boolean;
+  exporting: boolean;
+  onVerify: (filePath: string) => void;
+  onDiff: (filePath: string) => void;
+  onExport: (filePath: string) => void;
+  onRestore: (filePath: string) => void;
+  onOpenFolder: (folderPath?: string) => void;
+  onDelete: (arc: BackupArchiveSummary) => void;
+}) {
+  return (
+    <article className="backup-archive-card">
+      <div className="backup-archive-icon-wrap">
+        <FileArchive size={20} className="backup-archive-icon" />
+      </div>
+      <div className="backup-archive-main">
+        <div className="backup-archive-header">
+          <span className="backup-archive-name" title={arc.filePath}>
+            {arc.fileName}
+          </span>
+          <Badge variant={arc.isRaw ? "accent" : "default"} size="sm">
+            {arc.isRaw
+              ? t("settings.backup.rawFormat")
+              : t("settings.backup.legacyFormat")}
+          </Badge>
+        </div>
+        <div className="backup-archive-meta">
+          <span
+            className="backup-archive-time"
+            title={formatBackupDate(arc.createdAt, language)}
+          >
+            <Clock size={12} />
+            {formatBackupRelative(arc.createdAt, t, language)}
+          </span>
+          <span>·</span>
+          <span>{formatBackupBytes(arc.sizeBytes)}</span>
+          <span>·</span>
+          <span>{t("settings.backup.domainCount", { count: arc.domainCount })}</span>
+          <span>·</span>
+          <span>
+            {t("settings.backup.recordsCount", {
+              count: formatNumber(arc.totalRecords, language),
+            })}
+          </span>
+          {arc.appVersion && (
+            <>
+              <span>·</span>
+              <span>{t("settings.backup.version", { version: arc.appVersion })}</span>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="backup-archive-actions">
+        {/* Verify Integrity Action */}
+        <Button variant="ghost" size="sm" iconOnly leftIcon={<ShieldCheck size={16} />}
+          type="button"
+          onClick={() => void onVerify(arc.filePath)}
+          title={t("settings.backup.verifyBtn")}
+          aria-label={t("settings.backup.verifyBtn")}
+          disabled={verifying}
+         className="backup-action-icon-btn"></Button>
+
+        {/* Compare / Diff Action */}
+        <Button variant="ghost" size="sm" iconOnly leftIcon={<GitCompare size={16} />}
+          type="button"
+          onClick={() => void onDiff(arc.filePath)}
+          title={t("settings.backup.diffBtn")}
+          aria-label={t("settings.backup.diffBtn")}
+          disabled={diffing}
+         className="backup-action-icon-btn"></Button>
+
+        {/* Export Action */}
+        <Button variant="ghost" size="sm" iconOnly leftIcon={<Download size={16} />}
+          type="button"
+          onClick={() => void onExport(arc.filePath)}
+          title={t("settings.backup.exportBtn")}
+          aria-label={t("settings.backup.exportBtn")}
+          disabled={exporting}
+         className="backup-action-icon-btn"></Button>
+
+        {/* Quick Restore Action */}
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void onRestore(arc.filePath)}
+        >
+          <Upload size={14} />
+          {t("settings.backup.quickRestoreBtn")}
+        </Button>
+
+        <Button variant="ghost" size="sm" iconOnly leftIcon={<FolderOpen size={16} />}
+          type="button"
+          onClick={() => void onOpenFolder(arc.filePath.replace(/[\\/][^\\/]*$/, ""))}
+          title={t("settings.backup.openFolder")}
+          aria-label={t("settings.backup.openFolder")}
+         className="backup-action-icon-btn"></Button>
+
+        <Button variant="ghost" size="sm" iconOnly leftIcon={<Trash2 size={16} />}
+          type="button"
+          onClick={() => onDelete(arc)}
+          title={t("settings.backup.deleteBtn")}
+          aria-label={t("settings.backup.deleteBtn")}
+         className="backup-action-icon-btn backup-action-icon-btn--danger"></Button>
+      </div>
+    </article>
+  );
+});

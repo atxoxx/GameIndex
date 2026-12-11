@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -18,6 +18,28 @@ import type {
   PluginInfo,
   PluginRawResult,
 } from "../../types/plugins";
+
+/** Date formatter cached per language: `Intl.DateTimeFormat` construction
+ *  is the expensive part, and it ran once per plugin row per render. */
+let importedDateCache: {
+  language: string;
+  formatter: Intl.DateTimeFormat | null;
+} | null = null;
+
+function formatImportedDate(unixSeconds: number, language: string): string {
+  if (!importedDateCache || importedDateCache.language !== language) {
+    let formatter: Intl.DateTimeFormat | null = null;
+    try {
+      formatter = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
+    } catch {
+      formatter = null;
+    }
+    importedDateCache = { language, formatter };
+  }
+  return importedDateCache.formatter
+    ? importedDateCache.formatter.format(new Date(unixSeconds * 1000))
+    : String(unixSeconds);
+}
 
 /**
  * PluginsTab — manage download-search plugins.
@@ -248,15 +270,14 @@ export default function PluginsTab() {
   const hashLabel = (hash: string) =>
     hash.length > 24 ? `${hash.slice(0, 16)}…${hash.slice(-8)}` : hash;
 
-  const importedDate = (unixSeconds: number) => {
-    try {
-      return new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(
-        new Date(unixSeconds * 1000),
-      );
-    } catch {
-      return String(unixSeconds);
-    }
-  };
+  const allEnabled = useMemo(
+    () => plugins.length > 0 && plugins.every((p) => p.enabled),
+    [plugins],
+  );
+  const anyEnabled = useMemo(
+    () => plugins.some((p) => p.enabled),
+    [plugins],
+  );
 
   const categoryBadge = (cat?: string) => {
     switch ((cat ?? "").toLowerCase()) {
@@ -497,7 +518,7 @@ export default function PluginsTab() {
                 variant="secondary"
                 size="sm"
                 onClick={() => setPendingBulkToggle(true)}
-                disabled={bulkBusy || plugins.every((p) => p.enabled)}
+                disabled={bulkBusy || allEnabled}
               >
                 {t("settings.plugins.enableAll")}
               </Button>
@@ -505,7 +526,7 @@ export default function PluginsTab() {
                 variant="secondary"
                 size="sm"
                 onClick={() => setPendingBulkToggle(false)}
-                disabled={bulkBusy || plugins.every((p) => !p.enabled)}
+                disabled={bulkBusy || !anyEnabled}
               >
                 {t("settings.plugins.disableAll")}
               </Button>
@@ -561,7 +582,7 @@ export default function PluginsTab() {
                       {plugin.author && plugin.importedAt > 0 ? " · " : ""}
                       {plugin.importedAt > 0
                         ? t("settings.plugins.importedOn", {
-                            date: importedDate(plugin.importedAt),
+                            date: formatImportedDate(plugin.importedAt, language),
                           })
                         : ""}
                     </div>
@@ -661,14 +682,18 @@ export default function PluginsTab() {
         onCancel={() => setPendingBulkToggle(null)}
       />
 
-      {/* ── Bulk import review modal ──────────────────────────────────── */}
-      <PluginsBulkImportModal
-        open={bulkModalOpen}
-        candidates={bulkCandidates}
-        skipped={bulkSkipped}
-        onClose={() => setBulkModalOpen(false)}
-        onInstalled={handleBulkInstalled}
-      />
+      {/* ── Bulk import review modal ────────────────────────────────────
+          Mounted only while open; the modal resets its selection in an
+          open-keyed effect, so a fresh mount matches the old always-on one. */}
+      {bulkModalOpen && (
+        <PluginsBulkImportModal
+          open={bulkModalOpen}
+          candidates={bulkCandidates}
+          skipped={bulkSkipped}
+          onClose={() => setBulkModalOpen(false)}
+          onInstalled={handleBulkInstalled}
+        />
+      )}
     </>
   );
 }
@@ -681,8 +706,12 @@ export default function PluginsTab() {
  * exposes which keys are stored (`plugins_config_status`) but never
  * returns a stored secret, so inputs always start empty and only the
  * "set / not set" state is shown.
+ *
+ * Memoized on the plugin object: toggling/removing one row replaces only
+ * that row's object, so every other plugin's extras (config forms, test
+ * probe, discard modal) skip the re-render.
  */
-function PluginExtras({ plugin }: { plugin: PluginInfo }) {
+const PluginExtras = memo(function PluginExtras({ plugin }: { plugin: PluginInfo }) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
 
@@ -1020,18 +1049,22 @@ function PluginExtras({ plugin }: { plugin: PluginInfo }) {
         </div>
       )}
 
-      <ConfirmModal
-        open={showDiscardConfig}
-        title={t("settings.plugins.discardConfigTitle")}
-        message={t("settings.plugins.discardConfigMessage")}
-        confirmLabel={t("settings.plugins.configClear")}
-        onConfirm={() => {
-          setDrafts({});
-          setShowDiscardConfig(false);
-          setConfigOpen(false);
-        }}
-        onCancel={() => setShowDiscardConfig(false)}
-      />
+      {/* One ConfirmModal per installed plugin: only mount the one whose
+          discard prompt is actually showing. */}
+      {showDiscardConfig && (
+        <ConfirmModal
+          open={showDiscardConfig}
+          title={t("settings.plugins.discardConfigTitle")}
+          message={t("settings.plugins.discardConfigMessage")}
+          confirmLabel={t("settings.plugins.configClear")}
+          onConfirm={() => {
+            setDrafts({});
+            setShowDiscardConfig(false);
+            setConfigOpen(false);
+          }}
+          onCancel={() => setShowDiscardConfig(false)}
+        />
+      )}
     </div>
   );
-}
+});

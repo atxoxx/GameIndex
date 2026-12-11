@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import { ChevronDownIcon } from "./settingsIcons";
 import { useSettingsUi } from "./SettingsUiContext";
@@ -29,9 +29,11 @@ interface SettingsCategoryProps {
  *
  * The header (icon + title + description) is a full-width toggle; the body
  * collapses via the grid-template-rows 0fr → 1fr trick so the height eases
- * without JS measuring. The body stays mounted while collapsed so deep-link
- * anchors inside remain in the DOM, but it is marked `inert` so collapsed
- * controls are neither focusable nor exposed to assistive tech.
+ * without JS measuring. The body mounts lazily on first open — deep links
+ * auto-open their category and the section scroller polls for late-mounted
+ * anchors — then stays mounted (marked `inert` while collapsed, so its
+ * controls are neither focusable nor exposed to assistive tech) so anchors
+ * remain in the DOM and in-progress edits survive a collapse/reopen.
  */
 export default function SettingsCategory({
   id,
@@ -48,6 +50,12 @@ export default function SettingsCategory({
   children,
 }: SettingsCategoryProps) {
   const { showAdvanced } = useSettingsUi();
+  // Mount-on-first-open: collapsed-and-never-opened categories (the whole
+  // Mods/Retro/Sync subtrees, every launcher tile, …) cost nothing until
+  // the user actually expands them. Render-phase state adjustment so the
+  // body mounts in the same commit that flips `open`, not a frame later.
+  const [hasOpened, setHasOpened] = useState(open);
+  if (open && !hasOpened) setHasOpened(true);
   if (advanced && !showAdvanced) return null;
 
   return (
@@ -84,7 +92,7 @@ export default function SettingsCategory({
       </div>
       <div className="settings-category__body">
         <div className="settings-category__content" inert={!open || undefined}>
-          {children}
+          {hasOpened ? children : null}
         </div>
       </div>
     </section>

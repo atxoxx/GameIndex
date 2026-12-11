@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -68,8 +68,10 @@ export function useRunnerManager(
     return runners.find((r) => r.path === defaultPath) || null;
   }, [runners, core.settings.defaultRunnerPath]);
 
+  const deferredRunnerSearch = useDeferredValue(runnerSearch);
+
   const filteredRunners = useMemo(() => {
-    const q = runnerSearch.trim().toLowerCase();
+    const q = deferredRunnerSearch.trim().toLowerCase();
     return runners.filter((r) => {
       if (runnerFilter === "proton" && !r.isProton) return false;
       if (runnerFilter === "wine" && r.isProton) return false;
@@ -81,7 +83,7 @@ export function useRunnerManager(
         (r.version && r.version.toLowerCase().includes(q))
       );
     });
-  }, [runners, runnerSearch, runnerFilter]);
+  }, [runners, deferredRunnerSearch, runnerFilter]);
 
   useEffect(() => {
     const unlistenPromise = listen<RunnerInstallProgress>("runner-install-progress", (event) => {

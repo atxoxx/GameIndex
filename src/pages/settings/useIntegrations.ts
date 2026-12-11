@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useGameActions } from "../../context/GameContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -60,9 +61,28 @@ export function useIntegrations(active = true) {
     "integration-itch": itch.auth.isAuthenticated,
   };
 
+  // Per-platform game counts, cached against the games array identity.
+  // `getGames()` returns GameContext's stable ref array, so the cache only
+  // rebuilds when the library actually changes — instead of re-filtering
+  // the whole library for every tile on every render.
+  const platformCountCacheRef = useRef<{
+    games: ReturnType<typeof getGames>;
+    counts: Map<string, number>;
+  } | null>(null);
+
   /** Number of library games imported from a given store platform. */
   function platformGameCount(platform: string) {
-    return getGames().filter((g) => g.platform === platform).length;
+    const games = getGames();
+    const cache = platformCountCacheRef.current;
+    if (!cache || cache.games !== games) {
+      const counts = new Map<string, number>();
+      for (const game of games) {
+        counts.set(game.platform, (counts.get(game.platform) ?? 0) + 1);
+      }
+      platformCountCacheRef.current = { games, counts };
+      return counts.get(platform) ?? 0;
+    }
+    return cache.counts.get(platform) ?? 0;
   }
 
   /** Wipe every game imported from a given integration in one click. */
