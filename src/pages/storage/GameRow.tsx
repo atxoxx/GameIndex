@@ -262,23 +262,25 @@ function GameRowBase({
         )}
 
         <td className="gt-cell gt-cell--name">
-          <span className="gt-art">
-            {displayUrl ? (
-              <img src={displayUrl} alt="" loading="lazy" onError={handleError} />
-            ) : (
-              <span className="gt-art__letter">{displayName[0]?.toUpperCase() ?? "?"}</span>
-            )}
-          </span>
-          <span className="gt-name">
-            <span className="gt-name__text" title={displayName}>
-              {displayName}
+          <span className="gt-cell__inner">
+            <span className="gt-art">
+              {displayUrl ? (
+                <img src={displayUrl} alt="" loading="lazy" onError={handleError} />
+              ) : (
+                <span className="gt-art__letter">{displayName[0]?.toUpperCase() ?? "?"}</span>
+              )}
             </span>
-            {(stale || hasMods) && (
-              <span className="gt-name__badges">
-                {stale && <span className="gt-badge gt-badge--danger">{t("storage.stale")}</span>}
-                {hasMods && <span className="gt-badge gt-badge--mods">{t("storageRow.mods.label")}</span>}
+            <span className="gt-name">
+              <span className="gt-name__text" title={displayName}>
+                {displayName}
               </span>
-            )}
+              {(stale || hasMods) && (
+                <span className="gt-name__badges">
+                  {stale && <span className="gt-badge gt-badge--danger">{t("storage.stale")}</span>}
+                  {hasMods && <span className="gt-badge gt-badge--mods">{t("storageRow.mods.label")}</span>}
+                </span>
+              )}
+            </span>
           </span>
         </td>
 

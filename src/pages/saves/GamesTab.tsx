@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Check, Search, X } from "lucide-react";
 import { Button, Skeleton } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
@@ -95,6 +95,9 @@ const GameListRow = memo(function GameListRow({
           disabled={!canSelect}
           aria-label={t("saves.rail.selectGame", { name: entry.name })}
         />
+        <span className="saves-game__check" aria-hidden="true">
+          <Check size={11} />
+        </span>
       </label>
       <button
         type="button"

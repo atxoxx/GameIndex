@@ -95,7 +95,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  padding-inline: var(--space-2xs);
+  padding-inline: var(--space-sm);
 }
 
 .drive-rail__title {
@@ -154,7 +154,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4xs);
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-sm);
   border: 0;
   border-radius: var(--radius-lg);
   background: transparent;
@@ -172,6 +172,7 @@
 
 .drive-rail__all.is-active {
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 28%, transparent);
   color: var(--color-text-primary);
 }
 
@@ -277,7 +278,7 @@
 .drive-rail__bar {
   display: flex;
   height: 3px;
-  margin-inline: var(--space-2xs);
+  margin-inline: 0;
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
   overflow: hidden;
@@ -300,7 +301,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2xs);
-  padding-inline: var(--space-2xs);
+  padding-inline: 0;
 }
 
 .drive-rail__free {
@@ -514,7 +515,7 @@
 .drive-sheet__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xl);
+  gap: var(--space-lg);
   padding: var(--space-xl);
   overflow-y: auto;
   flex: 1;
@@ -524,7 +525,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-lg);
+  padding: var(--space-md);
   border-radius: var(--radius-xl);
   background: var(--panel-tint);
 }
@@ -1141,11 +1142,15 @@
 }
 
 .gt-cell--name {
+  min-width: 0;
+  max-width: 320px;
+}
+
+.gt-cell__inner {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
-  max-width: 320px;
 }
 
 .gt-cell--muted {
@@ -1173,6 +1178,7 @@
 
 .gt-cell--size {
   width: 128px;
+  text-align: right;
 }
 
 .gt-cell--chev {
@@ -1206,12 +1212,14 @@
 
 .gt-name {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--space-2xs);
   min-width: 0;
 }
 
 .gt-name__text {
+  min-width: 0;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
@@ -1227,8 +1235,8 @@
 }
 
 .gt-badge {
-  padding: var(--space-4xs) var(--space-2xs);
-  border-radius: var(--radius-xs);
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-full);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.02em;
@@ -1246,8 +1254,8 @@
 }
 
 .gt-drive {
-  padding: var(--space-4xs) var(--space-2xs);
-  border-radius: var(--radius-xs);
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
@@ -1763,7 +1771,7 @@
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  padding: var(--space-2xs) var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -2113,11 +2121,7 @@
   min-height: 220px;
   padding: var(--space-2xl) var(--space-xl);
   border-radius: var(--radius-2xl);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-text-primary) 3.4%, transparent) 0%,
-    color-mix(in srgb, var(--color-text-primary) 1.4%, transparent) 100%
-  );
+  background: var(--panel-tint);
   text-align: center;
 }
 
@@ -2428,7 +2432,6 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
 .emu-storage-card-glyph img {
@@ -2465,10 +2468,11 @@
 
 .emu-storage-platform-tag {
   display: inline-flex;
-  padding: var(--space-4xs) var(--space-sm);
+  padding: var(--space-3xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--emu-accent, var(--color-accent)) 24%, transparent);
   border-radius: var(--radius-full);
   font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
   background: color-mix(in srgb, var(--emu-accent, var(--color-accent)) 15%, transparent);
   color: var(--emu-accent, var(--color-accent));
 }
@@ -2516,8 +2520,8 @@
   width: 32px;
   height: 32px;
   border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
+  background: transparent;
+  border: 0;
   color: var(--color-text-muted);
   cursor: pointer;
   display: flex;
@@ -2527,7 +2531,7 @@
 }
 
 .emu-storage-card-chevron:hover {
-  background: var(--color-bg-tertiary);
+  background: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
   color: var(--color-text-primary);
 }
 
@@ -2548,12 +2552,16 @@
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: 0 var(--space-sm);
   height: 34px;
   color: var(--color-text-muted);
+}
+
+.emu-storage-card-search-bar:focus-within {
+  box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
 .emu-storage-card-search-bar svg {
@@ -2644,7 +2652,6 @@
 .emu-storage-rom:hover {
   border-color: color-mix(in srgb, var(--emu-accent, var(--color-accent)) 35%, var(--color-border));
   background: color-mix(in srgb, var(--emu-accent, var(--color-accent)) 4%, var(--color-surface));
-  transform: translateX(2px);
 }
 
 .emu-storage-rom-left {
@@ -2710,6 +2717,7 @@
 }
 
 .emu-storage-rom-size-cell {
+  min-width: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -2719,9 +2727,13 @@
   align-items: baseline;
   justify-content: flex-end;
   gap: var(--space-xs);
+  min-width: 0;
 }
 
 .emu-storage-rom-formula {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
   white-space: nowrap;
