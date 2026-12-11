@@ -8,6 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction: () => () => {} }),
+  useGamepadActions: () => ({ registerAction: () => () => {} }),
 }));
 vi.mock("../../context/BigScreenContext", () => ({
   useBigScreen: () => ({ isBigScreen: true }),

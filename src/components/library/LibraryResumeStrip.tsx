@@ -26,7 +26,7 @@ export const RESUME_WINDOW_DAYS = 14;
  * library page keeps its promise of showing the grid almost immediately. It
  * renders nothing at all when no session falls inside the window.
  */
-export default function LibraryResumeStrip({
+function LibraryResumeStrip({
   games,
   maxItems = 12,
   windowDays = RESUME_WINDOW_DAYS,
@@ -69,6 +69,10 @@ export default function LibraryResumeStrip({
     </section>
   );
 }
+
+// Memoised so unrelated Library page renders (menus, modals, urgent search
+// keystrokes before the deferred filter settles) don't rebuild the strip.
+export default memo(LibraryResumeStrip);
 
 const ResumeCard = memo(function ResumeCard({
   game,

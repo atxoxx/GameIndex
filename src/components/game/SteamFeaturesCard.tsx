@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { SteamStoreFeaturesPayload, SteamFeatureItem } from "../../types/game";
@@ -12,7 +12,7 @@ interface SteamFeaturesCardProps {
   gameName?: string;
 }
 
-export default function SteamFeaturesCard({
+function SteamFeaturesCard({
   steamAppId,
   gameName,
 }: SteamFeaturesCardProps) {
@@ -244,3 +244,5 @@ export default function SteamFeaturesCard({
     </section>
   );
 }
+
+export default memo(SteamFeaturesCard);

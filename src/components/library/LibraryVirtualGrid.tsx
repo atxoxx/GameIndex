@@ -712,4 +712,27 @@ function LibraryVirtualGrid({
 // Every prop from LibraryPage is memoised (items, resetKey, renderItem) or a
 // primitive, so unrelated page state — filters drawer, context menu, modal,
 // selected game — used to rebuild all visible card elements for nothing.
-export default memo(LibraryVirtualGrid);
+//
+// `onSortColumn` is deliberately excluded from the comparison: the sole
+// production caller (LibraryPage) passes it as an inline closure over the
+// current `sort` plus the filter context's stable `setSort` /
+// `toggleSortDirection` setters (both `useCallback([])` with functional
+// updates). A sort change changes the compared `sort` prop and forces a
+// re-render with the fresh closure, so retaining the previous one while
+// `sort`/`sortDirection` are unchanged is behaviour-identical — and it keeps
+// urgent LibraryPage renders (search keystrokes before the deferred filter
+// settles, menus, modals) from rebuilding the whole grid. `renderItem` is
+// NOT excluded: selection/running state reaches the cards only through that
+// closure, so its identity must keep forcing a re-render.
+export default memo(LibraryVirtualGrid, (prev, next) => {
+  return (
+    prev.items === next.items &&
+    prev.density === next.density &&
+    prev.isBigScreen === next.isBigScreen &&
+    prev.groupBy === next.groupBy &&
+    prev.resetKey === next.resetKey &&
+    prev.renderItem === next.renderItem &&
+    prev.sort === next.sort &&
+    prev.sortDirection === next.sortDirection
+  );
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Game, RichAboutPayload, AboutBundle } from "../../types/game";
 import { IconFileText, IconLink, IconChevronDown } from "./icons";
 import { useBigScreen } from "../../context/BigScreenContext";
@@ -86,7 +86,7 @@ function summarisePayload(payload: RichAboutPayload | null): string | null {
   return bits.join(" \u00b7 ");
 }
 
-export default function AboutSection({
+function AboutSection({
   game,
   steamAppId,
   igdbSlug,
@@ -386,3 +386,5 @@ function SourceLink({ href, source }: { href: string; source: string }) {
     </a>
   );
 }
+
+export default memo(AboutSection);

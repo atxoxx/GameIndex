@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Archive, Clock, Upload, Zap } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -37,7 +37,7 @@ const STATUS_LABEL_KEY: Record<string, string> = {
  * restores the latest *usable* snapshot inline; the Saves tab stays the place
  * for the full history, per-location editor, and snapshot notes.
  */
-export default function GameSaveBackupCard({
+function GameSaveBackupCard({
   gameId,
   gameName,
   onManage,
@@ -201,3 +201,5 @@ export default function GameSaveBackupCard({
     </section>
   );
 }
+
+export default memo(GameSaveBackupCard);

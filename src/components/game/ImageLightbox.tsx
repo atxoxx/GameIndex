@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
@@ -19,7 +19,7 @@ export interface ImageLightboxProps {
  *  opening a large gallery doesn't rasterise every screenshot at once. */
 const THUMB_DECODE_WINDOW = 2;
 
-export default function ImageLightbox({
+function ImageLightbox({
   images,
   currentIndex,
   isOpen,
@@ -405,3 +405,5 @@ export default function ImageLightbox({
     document.body
   );
 }
+
+export default memo(ImageLightbox);

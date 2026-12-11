@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   IconLink,
@@ -177,7 +177,7 @@ export function resolveDisplayGpu(
   return detectedGpus?.[0] ?? null;
 }
 
-export default function SystemRequirementsCard({
+function SystemRequirementsCard({
   steamAppId,
 }: SystemRequirementsCardProps) {
   const { t } = useLanguage();
@@ -279,6 +279,24 @@ export default function SystemRequirementsCard({
       ? "minimum"
       : activeTier;
 
+  const minimum = payload?.minimum ?? null;
+  const recommended = payload?.recommended ?? null;
+  const activeSpec = tier === "recommended" ? recommended : minimum;
+  const otherSpec = tier === "recommended" ? minimum : recommended;
+
+  // Rows with a value on EITHER tier (see the render site below). SPEC_ROWS
+  // is declared in display order, so filtering alone keeps the rows
+  // aligned; memoized so unrelated re-renders don't rebuild the list.
+  const visibleRows = useMemo(
+    () =>
+      SPEC_ROWS.filter((row) => {
+        const a = readSpecField(activeSpec, row.key);
+        const b = readSpecField(otherSpec, row.key);
+        return !!a || !!b;
+      }),
+    [activeSpec, otherSpec],
+  );
+
   const retry = useCallback(() => {
     lastFetchedId.current = undefined;
     setRetryNonce((n) => n + 1);
@@ -318,30 +336,15 @@ export default function SystemRequirementsCard({
   if (!loaded && steamAppId == null) return null;
 
   const sourceLabel = payload?.sourceName ?? null;
-  const minimum = payload?.minimum ?? null;
-  const recommended = payload?.recommended ?? null;
   const minimumHtml = payload?.minimumHtml ?? "";
   const recommendedHtml = payload?.recommendedHtml ?? "";
   const sourceUrl = payload?.sourceUrl ?? null;
 
-  // Active vs. other tier slot. Declared BEFORE `visibleRows`
-  // because the filter callback below reads these — declaring
-  // them in the wrong order would hit the const TDZ the first
-  // time `visibleRows.length` forces the filter to evaluate.
-  const activeSpec =
-    tier === "recommended" ? recommended : minimum;
-  const otherSpec = tier === "recommended" ? minimum : recommended;
-
-  // Render rows that have a value on EITHER tier so the
-  // comparison stays vertically aligned. A row with only an
-  // "other tier" value gets a "—" placeholder on the active
-  // side — keeps the eye-locked column from jumping when the
+  // `visibleRows` (memoized above, ahead of the early returns) renders rows
+  // that have a value on EITHER tier so the comparison stays vertically
+  // aligned. A row with only an "other tier" value gets a "—" placeholder
+  // on the active side — keeps the eye-locked column from jumping when the
   // user toggles between tiers.
-  const visibleRows = SPEC_ROWS.filter((row) => {
-    const a = readSpecField(activeSpec, row.key);
-    const b = readSpecField(otherSpec, row.key);
-    return !!a || !!b;
-  }).sort((a, b) => a.order - b.order);
 
   const showToggle = hasRecommended && hasAnyMinimum;
   const totalRowCount = visibleRows.length;
@@ -554,3 +557,5 @@ function RawRequirementsHtml({ html }: { html: string }) {
     />
   );
 }
+
+export default memo(SystemRequirementsCard);

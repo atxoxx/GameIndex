@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Game } from "../../types/game";
 import { IconBookOpen } from "./icons";
 import { useLanguage } from "../../context/LanguageContext";
@@ -18,7 +19,7 @@ interface StorylineSectionProps {
   game: Game;
 }
 
-export default function StorylineSection({ game }: StorylineSectionProps) {
+function StorylineSection({ game }: StorylineSectionProps) {
   const { t } = useLanguage();
   if (!game.storyline) return null;
   return (
@@ -35,3 +36,5 @@ export default function StorylineSection({ game }: StorylineSectionProps) {
     </section>
   );
 }
+
+export default memo(StorylineSection);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   PLAY_STATUS_DETAILS,
@@ -48,7 +48,7 @@ export default function GameStatusDropdown({
   const current = game.playStatus || "backlog";
   const details = PLAY_STATUS_DETAILS[current];
 
-  function recomputeMenuPosition() {
+  const recomputeMenuPosition = useCallback(() => {
     const btn = buttonRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
@@ -68,15 +68,15 @@ export default function GameStatusDropdown({
       }
       return next;
     });
-  }
+  }, []);
 
-  function scheduleReposition() {
+  const scheduleReposition = useCallback(() => {
     if (positionRafRef.current != null) return;
     positionRafRef.current = requestAnimationFrame(() => {
       positionRafRef.current = null;
       recomputeMenuPosition();
     });
-  }
+  }, [recomputeMenuPosition]);
 
   // Close the dropdown when navigating between games; otherwise the
   // portaled menu stays anchored to the previous game's button rect
@@ -110,7 +110,7 @@ export default function GameStatusDropdown({
         positionRafRef.current = null;
       }
     };
-  }, [open]);
+  }, [open, scheduleReposition]);
 
   return (
     <div className="game-status-dropdown-container" ref={dropdownRef}>

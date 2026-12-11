@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { Routes, Route } from "react-router-dom";
 import { AppProviders } from "./AppProviders";
 import TopNav from "./components/TopNav";
@@ -79,6 +79,10 @@ function AppShellLayout() {
 function AppShell() {
   const { isBigScreen } = useBigScreen();
   const runningGameIds = useRunningIds();
+  // The shell only cares whether *any* game is running; keying effects and
+  // props off the boolean keeps a 1→2 running-count change from tearing
+  // down and re-subscribing the pause listeners below.
+  const hasRunningGame = runningGameIds.length > 0;
   const { showToast } = useToast();
 
   // Backend database recovery (`database:recovered` {domain, quarantinedTo}).
@@ -175,7 +179,7 @@ function AppShell() {
       // be on screen, so it must only drop the transitions/blur, never the
       // animations (see `.animations-paused` in index.css).
       const windowHidden = sawVisible && document.hidden;
-      const shouldPause = runningGameIds.length > 0 || windowHidden;
+      const shouldPause = hasRunningGame || windowHidden;
       document.documentElement.classList.toggle("animations-paused", shouldPause);
       document.documentElement.toggleAttribute("data-window-hidden", windowHidden);
       if (shouldPause) {
@@ -194,10 +198,32 @@ function AppShell() {
       document.removeEventListener("visibilitychange", applyPauseState);
       window.removeEventListener("focus", applyPauseState);
     };
-  }, [runningGameIds.length]);
+  }, [hasRunningGame]);
+
+  // The route table is module-static (BIGSCREEN_ROUTE_PAIRS never changes),
+  // so build its element tree once instead of re-running every desktop /
+  // bigscreen factory on each shell render (e.g. a game starting/stopping).
+  // React Router still re-reads location from context on every navigation.
+  const routes = useMemo(
+    () => (
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<LandingRedirect />} />
+          {BIGSCREEN_ROUTE_PAIRS.map(({ path, desktop, bigscreen }) => (
+            <Route
+              key={path}
+              path={path}
+              element={<ShellSwitch desktop={desktop()} bigscreen={bigscreen?.()} />}
+            />
+          ))}
+        </Route>
+      </Routes>
+    ),
+    [],
+  );
 
   return (
-    <GamepadProvider enabled={isBigScreen && runningGameIds.length === 0}>
+    <GamepadProvider enabled={isBigScreen && !hasRunningGame}>
       <RoutePreloadBridge />
       <PageLayoutBridge />
       <ResizeHandlesGate />
@@ -209,18 +235,7 @@ function AppShell() {
           than per page. */}
       <PerfGuard />
       <Suspense fallback={<PageLoadingFallback />}>
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route index element={<LandingRedirect />} />
-            {BIGSCREEN_ROUTE_PAIRS.map(({ path, desktop, bigscreen }) => (
-              <Route
-                key={path}
-                path={path}
-                element={<ShellSwitch desktop={desktop()} bigscreen={bigscreen?.()} />}
-              />
-            ))}
-          </Route>
-        </Routes>
+        {routes}
       </Suspense>
     </GamepadProvider>
   );

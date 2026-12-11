@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { Game, ProtonDBTier, SizeUnit } from "../../types/game";
 import { formatDateTime } from "../../utils/localeFormat";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
@@ -103,7 +103,7 @@ function splitFigure(text: string): { value: string; unit?: string } {
  * metric becomes a matching card so the row can centre itself and wrap
  * cleanly instead of stretching edge to edge.
  */
-export default function GameQuickStatsBar({
+function GameQuickStatsBar({
   game,
   steamAppId: steamAppIdProp,
   sizeUnit,
@@ -414,3 +414,5 @@ export default function GameQuickStatsBar({
     </div>
   );
 }
+
+export default memo(GameQuickStatsBar);

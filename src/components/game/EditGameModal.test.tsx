@@ -63,6 +63,7 @@ vi.mock("../../context/SettingsContext", () => ({
 }));
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction: () => () => {} }),
+  useGamepadActions: () => ({ registerAction: () => () => {} }),
 }));
 
 function makeGame(overrides: Partial<Game> = {}): Game {

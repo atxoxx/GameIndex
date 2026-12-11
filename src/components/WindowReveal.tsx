@@ -4,6 +4,7 @@ import { useGamesHydrated } from "../context/GameContext";
 import { logBootReady } from "../utils/bootPerf";
 import { markShellRevealed } from "../utils/reveal";
 import { preloadOnce } from "../utils/preload";
+import { deferToIdle } from "../utils/idle";
 
 /**
  * Renderless gate that reveals the main window once the library has
@@ -37,10 +38,14 @@ export default function WindowReveal() {
         // request has settled and deferred boot work may proceed.
       } finally {
         markShellRevealed();
-        // The launch splash is now inline in this window. Warm its chunk
-        // right after the shell is up so the first Play click paints the card
-        // instead of waiting for a dynamic import.
-        preloadOnce("launch-splashscreen", () => import("./Splashscreen"));
+        // The launch splash is now inline in this window. Warm its chunk on
+        // the first idle slice after the reveal so its fetch/parse never
+        // lands on the frames that paint the freshly revealed shell; the
+        // idle deadline still bounds the wait well before a first Play click
+        // could normally happen.
+        deferToIdle(() =>
+          preloadOnce("launch-splashscreen", () => import("./Splashscreen")),
+        );
       }
     })();
   }, []);

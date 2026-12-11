@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../../types/game";
 import type { SteamFamilyShareInfo } from "../../types/steam";
@@ -16,7 +16,7 @@ interface GameFamilyShareBannerProps {
  * `steam_get_family_share_info` (the same command the DLC card uses) and
  * degrade to a generic "Family Member" label when the lookup fails.
  */
-export default function GameFamilyShareBanner({ game }: GameFamilyShareBannerProps) {
+function GameFamilyShareBanner({ game }: GameFamilyShareBannerProps) {
   const { t } = useLanguage();
   const appId = game.steamAppId ?? null;
   const isShared = Boolean(game.familySharedBy);
@@ -79,3 +79,5 @@ export default function GameFamilyShareBanner({ game }: GameFamilyShareBannerPro
     </div>
   );
 }
+
+export default memo(GameFamilyShareBanner);

@@ -274,7 +274,8 @@ const [exportOpen, setExportOpen] = useState(false);
     });
   }, [allSessions.length, lastPlayed, stats.allTimeMinutes, t]);
 
-  const statItems: StatBandItem[] = [
+  const statItems = useMemo<StatBandItem[]>(
+    () => [
     {
       id: "playtime",
       icon: <Clock size={15} />,
@@ -316,7 +317,9 @@ const [exportOpen, setExportOpen] = useState(false);
           ? t("gameActivity.bestStreakSub", { days: stats.bestStreak })
           : undefined,
     },
-  ];
+    ],
+    [stats, rangeLabel, t],
+  );
 
   const capturePage = useCallback(async () => {
     const element = document.querySelector<HTMLElement>(".game-activity-tab");

@@ -27,7 +27,7 @@ const COLLAPSED_STORAGE_KEY = "gamelib:rail:continue-playing:collapsed:v1";
  * by most-recently-played first. Always rendered when the Library isn't
  * empty (shows a friendly empty state when nothing qualifies).
  */
-export default function ContinuePlayingRail({
+function ContinuePlayingRail({
   games,
   recentGames,
   maxItems = 12,
@@ -134,6 +134,11 @@ export default function ContinuePlayingRail({
   );
 }
 
+// Memoised so unrelated Home renders (same games/recentGames/onCardClick
+// identities) don't rebuild the rail; the per-card memo below then also
+// holds. Language changes still re-render through context.
+export default memo(ContinuePlayingRail);
+
 const ContinuePlayingCard = memo(function ContinuePlayingCard({
   game,
   onClick,
@@ -147,6 +152,7 @@ const ContinuePlayingCard = memo(function ContinuePlayingCard({
   const { appId: resolvedSteamAppId } = useSteamAppId(game);
   const steamAppId =
     typeof resolvedSteamAppId === "number" ? resolvedSteamAppId : game.steamAppId ?? null;
+  const displayName = gameDisplayName(game);
 
   const { displayUrl, staticPosterUrl, animatedPosterUrl, handleError } = useGameCardArt({
     game,
@@ -166,7 +172,7 @@ const ContinuePlayingCard = memo(function ContinuePlayingCard({
       hoverLift
       className="lib-rail-card"
       data-game-detail-route={`/library/${game.id}`}
-      data-game-detail-title={gameDisplayName(game)}
+      data-game-detail-title={displayName}
       onClick={() => onClick(game)}
       onMouseEnter={() => {
         setHovered(true);
@@ -181,7 +187,7 @@ const ContinuePlayingCard = memo(function ContinuePlayingCard({
           <>
             <img
               src={staticPosterUrl || displayUrl!}
-              alt={gameDisplayName(game)}
+              alt={displayName}
               loading="lazy"
               decoding="async"
               onError={handleError}
@@ -208,14 +214,14 @@ const ContinuePlayingCard = memo(function ContinuePlayingCard({
         <span className="lib-rail-platform">{game.platform}</span>
         {steamAppId != null && (
           <div className="lib-rail-player-chip">
-            <PlayerCountBadge appId={steamAppId} gameName={gameDisplayName(game)} className="lib-rail-player-chip-badge" />
+            <PlayerCountBadge appId={steamAppId} gameName={displayName} className="lib-rail-player-chip-badge" />
           </div>
         )}
         <button
           type="button"
           className="lib-rail-resume"
           onClick={handleResume}
-          aria-label={t("game.playAria", { name: gameDisplayName(game) })}
+          aria-label={t("game.playAria", { name: displayName })}
           title={t("game.play")}
         >
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -225,7 +231,7 @@ const ContinuePlayingCard = memo(function ContinuePlayingCard({
         </button>
       </div>
       <div className="lib-rail-card-body">
-        <div className="lib-rail-name" title={gameDisplayName(game)}>{gameDisplayName(game)}</div>
+        <div className="lib-rail-name" title={displayName}>{displayName}</div>
         <div className="lib-rail-meta lib-rail-meta--continue" title={t("lib.rail.continue.lastPlayed", { date: formatDateTime(new Date(game.lastPlayed ?? 0), language) })}>
           {formatAgo(game.lastPlayed ?? 0, t, language)}
         </div>

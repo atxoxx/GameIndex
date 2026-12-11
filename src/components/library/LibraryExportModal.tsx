@@ -64,9 +64,12 @@ export default function LibraryExportModal({
     const list = scope === "current" ? filteredGames : games;
     const sorted = [...list];
     if (sort === "recent") sorted.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
-    else if (sort === "played")
-      sorted.sort((a, b) => parsePlayTime(b.playTime) - parsePlayTime(a.playTime));
-    else sorted.sort((a, b) => a.name.localeCompare(b.name, language));
+    else if (sort === "played") {
+      // Parse each playtime once instead of on every comparison.
+      const playtimes = new Map<string, number>();
+      for (const game of sorted) playtimes.set(game.id, parsePlayTime(game.playTime));
+      sorted.sort((a, b) => (playtimes.get(b.id) ?? 0) - (playtimes.get(a.id) ?? 0));
+    } else sorted.sort((a, b) => a.name.localeCompare(b.name, language));
     return sorted;
   }, [scope, filteredGames, games, sort, language]);
 

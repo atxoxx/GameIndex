@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, memo, useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Game } from "../../../types/game";
 import { gameDisplayName } from "../../../types/game";
@@ -84,7 +84,7 @@ function CardSkeleton() {
   );
 }
 
-export default function SpeedrunCard({ game }: SpeedrunCardProps) {
+function SpeedrunCard({ game }: SpeedrunCardProps) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { updateGame } = useGameCardActions();
@@ -456,3 +456,5 @@ export default function SpeedrunCard({ game }: SpeedrunCardProps) {
     </section>
   );
 }
+
+export default memo(SpeedrunCard);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Game } from "../../types/game";
 import { IconCheck, IconGlobe, IconX } from "./icons";
 import { useLanguage } from "../../context/LanguageContext";
@@ -22,7 +22,7 @@ interface LangFlags {
   subtitles: boolean;
 }
 
-export default function LanguagesSection({ game }: LanguagesSectionProps) {
+function LanguagesSection({ game }: LanguagesSectionProps) {
   const { t, language } = useLanguage();
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -44,11 +44,15 @@ export default function LanguagesSection({ game }: LanguagesSectionProps) {
     return list.length > 0 ? { list, map } : null;
   }, [game.languageSupports]);
 
-  if (!languages) return null;
+  const filteredList = useMemo(() => {
+    if (!languages) return [];
+    const query = search.trim().toLowerCase();
+    return query
+      ? languages.list.filter((l) => l.toLowerCase().includes(query))
+      : languages.list;
+  }, [languages, search]);
 
-  const filteredList = languages.list.filter((l) =>
-    l.toLowerCase().includes(search.toLowerCase().trim())
-  );
+  if (!languages) return null;
 
   const displayList = expanded || search.trim() ? filteredList : filteredList.slice(0, 8);
   const showExpandButton = !search.trim() && filteredList.length > 8;
@@ -160,3 +164,5 @@ export default function LanguagesSection({ game }: LanguagesSectionProps) {
     </section>
   );
 }
+
+export default memo(LanguagesSection);

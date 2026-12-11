@@ -22,6 +22,7 @@ const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction }),
+  useGamepadActions: () => ({ registerAction }),
 }));
 vi.mock("../../context/LanguageContext", () => ({
   useLanguage: () => ({ language: "en", t: (key: string) => key }),

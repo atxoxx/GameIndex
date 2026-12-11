@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -69,6 +70,9 @@ import { usePublishGameArtwork } from "../../utils/activeGameArtwork";
  *  layout is content-driven: hiding elements collapses cleanly instead of
  *  leaving gaps.
  */
+
+/** Stable empty fallback so genre-less heroes keep one array identity. */
+const EMPTY_GENRES: string[] = [];
 
 interface GameHeroProps {
   /** Full library game — drives the Library game-page variant. */
@@ -181,7 +185,7 @@ function HeroStat({ icon, value, label, title, onClick }: HeroStatProps) {
   );
 }
 
-export default function GameHero({
+function GameHero({
   game,
   onLaunch,
   name: nameProp,
@@ -215,7 +219,7 @@ export default function GameHero({
   const bannerUrl = game?.bannerUrl ?? bannerProp ?? null;
   const accentSrc = accentProp ?? coverUrl ?? bannerUrl ?? null;
   const logoUrl = game?.logoUrl ?? logoProp ?? null;
-  const genres = game?.genres ?? genresProp ?? [];
+  const genres = game?.genres ?? genresProp ?? EMPTY_GENRES;
   const steamAppId = useMemo(
     () => (steamAppIdProp != null ? resolveSteamAppId(undefined, steamAppIdProp) : game ? resolveSteamAppId(game) : null),
     [steamAppIdProp, game]
@@ -548,11 +552,14 @@ export default function GameHero({
   const achSummary = useGameAchievementSummary(game?.id ?? "");
   const achData = isGame && game ? getAchievementSummary(game.id) : null;
   const achievements = game?.steamAchievements;
-  const achUnlocked =
-    achSummary?.unlocked ??
-    achData?.unlocked ??
-    achievements?.filter((a) => a.achieved).length ??
-    0;
+  const achUnlocked = useMemo(
+    () =>
+      achSummary?.unlocked ??
+      achData?.unlocked ??
+      achievements?.filter((a) => a.achieved).length ??
+      0,
+    [achSummary, achData, achievements],
+  );
   const achTotal =
     achSummary?.total ?? achData?.total ?? achievements?.length ?? 0;
   // The summary hook reports percent 0 (not null) when there is no data,
@@ -881,10 +888,18 @@ export default function GameHero({
   const canRenderBlock = (key: HeroElementKey) =>
     key === "genres" ? genres.length > 0 || !!friends : true;
 
-  // Visible content keys, sorted into their persisted order.
-  const visibleContentKeys = CONTENT_KEYS.filter(
-    (key) => isElementVisible(key) && canRenderBlock(key)
-  ).sort((a, b) => orderIndex(a) - orderIndex(b));
+  // Visible content keys, sorted into their persisted order. Memoized on
+  // the layout slices the helpers read (`canRenderBlock` only cares whether
+  // a friends strip exists, hence the boolean dep).
+  const hasFriends = !!friends;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const visibleContentKeys = useMemo(
+    () =>
+      CONTENT_KEYS.filter(
+        (key) => isElementVisible(key) && canRenderBlock(key)
+      ).sort((a, b) => orderIndex(a) - orderIndex(b)),
+    [order, hidden, genres.length, hasFriends],
+  );
 
   // `kpis` + `actions` sit side by side as a footer row when they are
   // adjacent in the order. Grouping them and positioning the group at the
@@ -1148,3 +1163,5 @@ export default function GameHero({
     </div>
   );
 }
+
+export default memo(GameHero);

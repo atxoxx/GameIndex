@@ -32,7 +32,7 @@ import {
 } from "../context/interfaceLayout";
 import { useActivitySessions } from "../context/ActivityContext";
 import { EDIT_GAME_TABS, type EditGameTab } from "../components/game/editGameTabs";import PageWidget from "../components/PageWidget";
-import { useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
+import { preloadOnce, useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
 import {
   preloadEditGameModal,
   preloadGameTab,
@@ -70,7 +70,6 @@ import AboutSection from "../components/game/AboutSection";
 import StorylineSection from "../components/game/StorylineSection";
 import SystemRequirementsCard from "../components/game/SystemRequirementsCard";
 import DetailSectionsHiddenNote from "../components/game/DetailSectionsHiddenNote";
-import { WineLogsModal } from "../components/game/wineLogs/WineLogsModal";
 import SteamFeaturesCard from "../components/game/SteamFeaturesCard";
 import GameSaveBackupCard from "../components/game/GameSaveBackupCard";
 import GameFamilyShareBanner from "../components/game/GameFamilyShareBanner";
@@ -145,6 +144,21 @@ const EditGameModal = lazy(() =>
   })),
 );
 
+// The Wine/Proton logs viewer is Linux-only and opens only from the top-bar
+// action, so it follows the editor's pattern instead of riding along with
+// the detail page chunk: warmed on intent, mounted on open.
+const WineLogsModal = lazy(() =>
+  import("../components/game/wineLogs/WineLogsModal").then((m) => ({
+    default: m.WineLogsModal,
+  })),
+);
+
+function preloadWineLogsModal(): void {
+  preloadOnce("wine-logs-modal", () =>
+    import("../components/game/wineLogs/WineLogsModal"),
+  );
+}
+
 type GamePageTab =
   | "overview"
   | "reviews"
@@ -187,6 +201,31 @@ const EDIT_TAB_FOR_TOP_BAR: Partial<Record<DetailTopBarKey, EditGameTab>> = {
 };
 
 const ignoreGalleryCount = () => {};
+
+/** Stable empty fallback so `game.screenshots ?? EMPTY_SCREENSHOTS` keeps one identity. */
+const EMPTY_SCREENSHOTS: string[] = [];
+
+/** Sections the library overview renders, in display order (see DetailSectionsHiddenNote). */
+const DETAIL_SECTION_KEYS: DetailSectionKey[] = [
+  "dlc",
+  "steamFeatures",
+  "systemRequirements",
+  "gameRelations",
+  "timeToBeat",
+  "speedrun",
+  "protonDb",
+  "releases",
+  "reviews",
+  "activity",
+  "gallery",
+  "notes",
+  "achievements",
+  "mods",
+  "saves",
+  "weblinks",
+  "news",
+  "map",
+];
 
 function GameNotFound() {
   const navigate = useNavigate();
@@ -241,6 +280,61 @@ function GamePageDeferredMount({ children }: { children: ReactNode }) {
     <DeferredMount rootMargin="96px" idleTimeout={5_000}>
       {children}
     </DeferredMount>
+  );
+}
+
+/**
+ * Docked Play bar — appears once the hero's action cluster scrolls out of
+ * view. The visibility state lives here (driven by `heroNode`) so a scroll
+ * across the threshold re-renders only this bar, not the whole detail tree.
+ */
+function DockedPlayBar({
+  game,
+  heroNode,
+  hidden,
+  onLaunch,
+  onLaunchOptions,
+}: {
+  game: Game;
+  heroNode: HTMLDivElement | null;
+  hidden: boolean;
+  onLaunch: () => void;
+  onLaunchOptions: () => void;
+}) {
+  const { t } = useLanguage();
+  const [heroInView, setHeroInView] = useState(true);
+
+  useEffect(() => {
+    if (!heroNode || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setHeroInView(entry.isIntersecting),
+    );
+    observer.observe(heroNode);
+    return () => observer.disconnect();
+  }, [heroNode]);
+
+  if (hidden || heroInView) return null;
+
+  return (
+    <div className="game-docked-bar" role="region" aria-label={gameDisplayName(game)}>
+      {game.coverArtUrl && (
+        <img
+          className="game-docked-bar__poster"
+          src={game.coverArtUrl}
+          alt=""
+          loading="lazy"
+        />
+      )}
+      <div className="game-docked-bar__text">
+        <span className="game-docked-bar__title" title={gameDisplayName(game)}>
+          {gameDisplayName(game)}
+        </span>
+        <span className="game-docked-bar__status">
+          {game.installed ? t("filter.installed") : t("game.notInstalled")}
+        </span>
+      </div>
+      <GameLaunchActions game={game} onLaunch={onLaunch} onLaunchOptions={onLaunchOptions} size="sm" />
+    </div>
   );
 }
 
@@ -512,6 +606,48 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     setEditTab("details");
   }, [setEditFocus, setEditTab]);
 
+  // Stable editor/lightbox/modal openers: memoized cards below compare props
+  // shallowly, so an inline closure per render would defeat every boundary.
+  const openMediaEditor = useCallback(() => setEditTab("media"), []);
+  const openLaunchEditor = useCallback(() => setEditTab("launch"), []);
+  const openDetailsEditor = useCallback(() => setEditTab("details"), []);
+  const openSavesTab = useCallback(() => handleTabChange("saves"), [handleTabChange]);
+  const closeLightbox = useCallback(() => setLightboxOpen(false), []);
+  const closeEditModal = useCallback(() => {
+    setEditTab(null);
+    setEditFocus(null);
+  }, []);
+  const openWineLogs = useCallback(() => setWineLogsOpen(true), []);
+  const closeWineLogs = useCallback(() => setWineLogsOpen(false), []);
+  const wineLogsIntent = usePrefetchOnIntent(preloadWineLogsModal);
+  const handleOpenEditTabFromWineLogs = useCallback((tab: EditGameTab) => {
+    setWineLogsOpen(false);
+    setEditTab(tab);
+  }, []);
+  const handleRemoveRequest = useCallback(() => setShowRemoveConfirm(true), []);
+  const cancelRemove = useCallback(() => setShowRemoveConfirm(false), []);
+  const handleSetSteamAppId = useCallback(() => {
+    setEditFocus("steamAppId");
+    setEditTab("media");
+  }, []);
+  const handleWebsitesChange = useCallback(
+    (websites: string[]) =>
+      updateGame(game.id, {
+        websites: websites.length > 0 ? websites : undefined,
+      }),
+    [updateGame, game.id],
+  );
+  const handleModsSized = useCallback(
+    (info: { totalBytes: number; folder?: string }) =>
+      updateGame(game.id, {
+        modsSizeBytes: info.totalBytes > 0 ? info.totalBytes : undefined,
+        modsFolder: info.folder,
+        modsDetectedAt:
+          info.totalBytes > 0 ? new Date().toISOString() : undefined,
+      }),
+    [updateGame, game.id],
+  );
+
   // Lazy metadata auto-enrichment on mount. `metadataSource` is persisted
   // by the enrichment pipeline — set to the real source (e.g. "IGDB") after
   // a successful fetch, or to NO_IGDB_MATCH_SOURCE when nothing matched.
@@ -602,27 +738,37 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     fetchGameHltb,
   ]);
 
-  const handleLaunch = () => {
+  const handleLaunch = useCallback(() => {
     launchGame(game);
-  };
+  }, [launchGame, game]);
+
+  const handleRefreshHltb = useCallback(
+    () => fetchGameHltb(game.id, game.name),
+    [fetchGameHltb, game.id, game.name],
+  );
+
+  const handleWineLogsLaunch = useCallback(() => {
+    setWineLogsOpen(false);
+    launchGame(game);
+  }, [launchGame, game]);
 
   const [heroContextMenu, setHeroContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const handleHeroContextMenu = useCallback(
+    (event: { preventDefault: () => void; clientX: number; clientY: number }) => {
+      event.preventDefault();
+      preloadEditGameModal();
+      setHeroContextMenu({ x: event.clientX, y: event.clientY });
+    },
+    [],
+  );
 
-  // Docked Play bar: once the hero's action cluster scrolls out of view the
-  // page keeps a slim Play affordance (mirrors StoreGameDetail's observer).
-  const [heroInView, setHeroInView] = useState(true);
-  const heroObserverRef = useRef<IntersectionObserver | null>(null);
+  // Hero anchor for the docked Play bar: only the node lives here, so the
+  // scroll-driven visibility state inside DockedPlayBar never re-renders
+  // the whole detail tree when the hero crosses the viewport edge.
+  const [heroNode, setHeroNode] = useState<HTMLDivElement | null>(null);
   const heroRef = useCallback((node: HTMLDivElement | null) => {
-    heroObserverRef.current?.disconnect();
-    heroObserverRef.current = null;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) =>
-      setHeroInView(entry.isIntersecting),
-    );
-    observer.observe(node);
-    heroObserverRef.current = observer;
+    setHeroNode(node);
   }, []);
-  useEffect(() => () => heroObserverRef.current?.disconnect(), []);
 
   // Collapsed "Game" rail-group header badges: real ProtonDB tier plus the
   // worst extra signal (broken anti-cheat outranks everything else).
@@ -666,7 +812,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     return badges.length > 0 ? <>{badges}</> : undefined;
   }, [compat.antiCheat, compat.controller, compat.tier, showDeckVerified, t]);
 
-  const handleBack = () => {
+  const displayName = useMemo(() => gameDisplayName(game), [game]);
+
+  const handleBack = useCallback(() => {
     // Entered from Library/sidebar: browser Back restores the exact
     // library scroll/filter history entry (MainContent POP restore).
     let fromLibrary = false;
@@ -678,13 +826,13 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
     }
     if (fromLibrary) navigate(-1);
     else navigate("/library");
-  };
+  }, [navigate]);
 
-  const handleConfirmRemove = () => {
+  const handleConfirmRemove = useCallback(() => {
     removeGame(game.id);
-    showToast(t("game.removed", { name: gameDisplayName(game) }), "info");
+    showToast(t("game.removed", { name: displayName }), "info");
     navigate("/library");
-  };
+  }, [removeGame, showToast, t, displayName, navigate]);
 
   const { getGameSessions } = useActivitySessions();
   const gameSessions = useMemo(() => getGameSessions(game.id), [getGameSessions, game.id]);
@@ -852,7 +1000,8 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             key="wineLogs"
             type="button"
             className="game-edit-btn ui-btn ui-btn--ghost ui-btn--sm"
-            onClick={() => setWineLogsOpen(true)}
+            {...wineLogsIntent}
+            onClick={openWineLogs}
             title={t("wineLogs.tooltip") || "Wine / Proton Logs"}
           >
             <IconFileText size={14} />
@@ -907,8 +1056,8 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             steamAppId={game.steamAppId}
             executablePath={game.path}
             onEditTab={setEditTab}
-            onRemove={() => setShowRemoveConfirm(true)}
-            onOpenWineLogs={showFullLinuxUi ? () => setWineLogsOpen(true) : undefined}
+            onRemove={handleRemoveRequest}
+            onOpenWineLogs={showFullLinuxUi ? openWineLogs : undefined}
           />,
         );
       }
@@ -933,13 +1082,9 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             onLaunch={handleLaunch}
             onTabChange={handleTabChange}
             screenshots={game.screenshots}
-            onPosterClick={() => setEditTab("media")}
-            onLaunchOptions={() => setEditTab("launch")}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              preloadEditGameModal();
-              setHeroContextMenu({ x: event.clientX, y: event.clientY });
-            }}
+            onPosterClick={openMediaEditor}
+            onLaunchOptions={openLaunchEditor}
+            onContextMenu={handleHeroContextMenu}
           />
         </div>
       </PageWidget>
@@ -1015,28 +1160,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           {/* Overview-only note; suppressed while the deep-link notice above
               is showing so the two never stack. */}
           {!requestedHiddenTab && (
-            <DetailSectionsHiddenNote
-            sections={[
-              "dlc",
-              "steamFeatures",
-              "systemRequirements",
-              "gameRelations",
-              "timeToBeat",
-              "speedrun",
-              "protonDb",
-              "releases",
-              "reviews",
-              "activity",
-              "gallery",
-              "notes",
-              "achievements",
-              "mods",
-              "saves",
-              "weblinks",
-              "news",
-              "map",
-            ]}
-            />
+            <DetailSectionsHiddenNote sections={DETAIL_SECTION_KEYS} />
           )}
 
           <div className="game-content-grid game-content-grid--library">
@@ -1086,7 +1210,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                       game={game}
                       onOpenLightbox={handleOpenScreenshot}
                       steamAppId={heroSteamAppId}
-                      onAddMedia={() => setEditTab("media")}
+                      onAddMedia={openMediaEditor}
                     />
                   </GamePageDeferredMount>
                 </div>
@@ -1139,7 +1263,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                     return detailSectionVisible.activity ? (
                       <GameActivityPulseCard
                         game={game}
-                        onNavigateTab={(tab) => handleTabChange(tab)}
+                        onNavigateTab={handleTabChange}
                       />
                     ) : null;
                   case "gameSaveBackup":
@@ -1147,8 +1271,8 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                       <GamePageDeferredMount>
                         <GameSaveBackupCard
                           gameId={game.id}
-                          gameName={gameDisplayName(game)}
-                          onManage={() => handleTabChange("saves")}
+                          gameName={displayName}
+                          onManage={openSavesTab}
                         />
                       </GamePageDeferredMount>
                     );
@@ -1158,7 +1282,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                         <InfoKpiCard
                           game={game}
                           sizeUnit={sizeUnit}
-                          onEditSize={() => setEditTab("details")}
+                          onEditSize={openDetailsEditor}
                         />
                       </GamePageDeferredMount>
                     );
@@ -1175,7 +1299,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                       <GamePageDeferredMount>
                         <SteamFeaturesCard
                           steamAppId={game.steamAppId ?? heroSteamAppId}
-                          gameName={gameDisplayName(game)}
+                          gameName={displayName}
                         />
                       </GamePageDeferredMount>
                     ) : null;
@@ -1189,7 +1313,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                     return detailSectionVisible.timeToBeat ? (
                       <TimeToBeatCard
                         game={game}
-                        onRefresh={() => fetchGameHltb(game.id, game.name)}
+                        onRefresh={handleRefreshHltb}
                       />
                     ) : null;
                   case "gameSpeedrun":
@@ -1262,11 +1386,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           <WebLinksTab
             game={game}
             visible={effectiveTab === "weblinks" && !editing && !lightboxOpen}
-            onWebsitesChange={(websites) =>
-              updateGame(game.id, {
-                websites: websites.length > 0 ? websites : undefined,
-              })
-            }
+            onWebsitesChange={handleWebsitesChange}
           />
         </AsyncSurface>,
       )}
@@ -1283,14 +1403,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         <AsyncSurface active={effectiveTab === "mods"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
           <ModsTab
             game={game}
-            onModsSized={(info) =>
-              updateGame(game.id, {
-                modsSizeBytes: info.totalBytes > 0 ? info.totalBytes : undefined,
-                modsFolder: info.folder,
-                modsDetectedAt:
-                  info.totalBytes > 0 ? new Date().toISOString() : undefined,
-              })
-            }
+            onModsSized={handleModsSized}
           />
         </AsyncSurface>,
       )}
@@ -1307,7 +1420,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         <AsyncSurface active={effectiveTab === "saves"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={200} />}>
           <SaveBackupTab
             gameId={game.id}
-            gameName={gameDisplayName(game)}
+            gameName={displayName}
             onBackupsCountChange={handleSavesCountChange}
           />
         </AsyncSurface>,
@@ -1319,10 +1432,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           <GameDlcTab
             game={game}
             storeAppId={heroSteamAppId}
-            onSetSteamAppId={() => {
-              setEditFocus("steamAppId");
-              setEditTab("media");
-            }}
+            onSetSteamAppId={handleSetSteamAppId}
           />
         </AsyncSurface>,
       )}
@@ -1342,27 +1452,13 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       )}
 
       {/* Docked Play bar — appears once the hero action cluster scrolls away */}
-      {!heroInView && !lightboxOpen && !editing && (
-        <div className="game-docked-bar" role="region" aria-label={gameDisplayName(game)}>
-          {game.coverArtUrl && (
-            <img
-              className="game-docked-bar__poster"
-              src={game.coverArtUrl}
-              alt=""
-              loading="lazy"
-            />
-          )}
-          <div className="game-docked-bar__text">
-            <span className="game-docked-bar__title" title={gameDisplayName(game)}>
-              {gameDisplayName(game)}
-            </span>
-            <span className="game-docked-bar__status">
-              {game.installed ? t("filter.installed") : t("game.notInstalled")}
-            </span>
-          </div>
-          <GameLaunchActions game={game} onLaunch={handleLaunch} onLaunchOptions={() => setEditTab("launch")} size="sm" />
-        </div>
-      )}
+      <DockedPlayBar
+        game={game}
+        heroNode={heroNode}
+        hidden={lightboxOpen || editing}
+        onLaunch={handleLaunch}
+        onLaunchOptions={openLaunchEditor}
+      />
 
       {/* Edit Game Modal */}
       {editTab && (
@@ -1372,22 +1468,19 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             game={game}
             initialTab={editTab}
             focusField={editFocus ?? undefined}
-            onClose={() => {
-              setEditTab(null);
-              setEditFocus(null);
-            }}
+            onClose={closeEditModal}
           />
         </AsyncSurface>
       )}
 
       {/* Unified Image Lightbox */}
       <ImageLightbox
-        images={game.screenshots || []}
+        images={game.screenshots ?? EMPTY_SCREENSHOTS}
         currentIndex={lightboxIndex}
         isOpen={lightboxOpen}
-        onClose={() => setLightboxOpen(false)}
+        onClose={closeLightbox}
         onSelectIndex={setLightboxIndex}
-        title={gameDisplayName(game)}
+        title={displayName}
       />
 
       {heroContextMenu && (
@@ -1434,23 +1527,19 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         confirmLabel={t("common.remove")}
         cancelLabel={t("game.keep")}
         onConfirm={handleConfirmRemove}
-        onCancel={() => setShowRemoveConfirm(false)}
+        onCancel={cancelRemove}
       />
 
       {showFullLinuxUi && wineLogsOpen && (
-        <WineLogsModal
-          gameId={game.id}
-          gameName={game.name}
-          onClose={() => setWineLogsOpen(false)}
-          onOpenEditTab={(tab) => {
-            setWineLogsOpen(false);
-            setEditTab(tab);
-          }}
-          onLaunch={() => {
-            setWineLogsOpen(false);
-            launchGame(game);
-          }}
-        />
+        <AsyncSurface mode="overlay" timeoutMs={8_000}>
+          <WineLogsModal
+            gameId={game.id}
+            gameName={game.name}
+            onClose={closeWineLogs}
+            onOpenEditTab={handleOpenEditTabFromWineLogs}
+            onLaunch={handleWineLogsLaunch}
+          />
+        </AsyncSurface>
       )}
     </div>
   );

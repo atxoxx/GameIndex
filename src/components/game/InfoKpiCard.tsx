@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Button, KpiTile } from "../ui";
@@ -184,7 +184,7 @@ function shortExePath(filePath: string): string {
   return "…" + filePath.slice(-TAIL_LEN);
 }
 
-export default function InfoKpiCard({
+function InfoKpiCard({
   game,
   sizeUnit,
   onEditSize,
@@ -805,7 +805,7 @@ export default function InfoKpiCard({
  * the card never disagree; the duplicated rows in the rail card are
  * hidden at the same breakpoint via `.info-essential-*` classes.
  */
-export function GameInfoEssentialsStrip({
+export const GameInfoEssentialsStrip = memo(function GameInfoEssentialsStrip({
   game,
   sizeUnit,
 }: {
@@ -902,4 +902,6 @@ export function GameInfoEssentialsStrip({
       ))}
     </div>
   );
-}
+});
+
+export default memo(InfoKpiCard);

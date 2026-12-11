@@ -27,14 +27,17 @@ export default function LibraryStatBand({
 }: LibraryStatBandProps) {
   const { t, language } = useLanguage();
 
-  const totalPlaytime = useMemo(
-    () => formatPlayTime(games.reduce((sum, game) => sum + parsePlayTime(game.playTime), 0)),
-    [games]
-  );
-
-  const addedThisWeek = useMemo(() => {
+  // One pass for both figures instead of a reduce plus a filter over the
+  // whole library on every games-array change.
+  const { totalPlaytime, addedThisWeek } = useMemo(() => {
     const cutoff = Date.now() - WEEK_MS;
-    return games.filter((game) => (game.addedAt ?? 0) >= cutoff).length;
+    let playtime = 0;
+    let added = 0;
+    for (const game of games) {
+      playtime += parsePlayTime(game.playTime);
+      if ((game.addedAt ?? 0) >= cutoff) added += 1;
+    }
+    return { totalPlaytime: formatPlayTime(playtime), addedThisWeek: added };
   }, [games]);
 
   const installedPct = games.length > 0 ? Math.round((installedCount / games.length) * 100) : 0;

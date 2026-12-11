@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { Game } from "../../types/game";
 import { IconLayers, IconImage, IconUser } from "./icons";
 import { useLanguage } from "../../context/LanguageContext";
@@ -28,7 +28,7 @@ interface SpecGroup {
   values: string[] | undefined;
 }
 
-export default function SpecsCard({ game }: SpecsCardProps) {
+function SpecsCard({ game }: SpecsCardProps) {
   const { t } = useLanguage();
   const groups: SpecGroup[] = [
     { label: t("gameInfo.modes"), icon: <IconLayers size={12} />, values: game.gameModes },
@@ -76,3 +76,5 @@ export default function SpecsCard({ game }: SpecsCardProps) {
     </section>
   );
 }
+
+export default memo(SpecsCard);

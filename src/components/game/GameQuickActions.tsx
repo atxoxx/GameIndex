@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { AppWindow, EyeOff, Heart, Pin, RefreshCw, Bookmark } from "lucide-react";
 import { useToast } from "../../context/ToastContext";
@@ -31,7 +31,7 @@ export interface GameQuickActionsProps {
   onOpenWineLogs?: () => void;
 }
 
-export default function GameQuickActions({
+function GameQuickActions({
   game,
   gameName,
   steamAppId,
@@ -543,3 +543,5 @@ export default function GameQuickActions({
     </div>
   );
 }
+
+export default memo(GameQuickActions);

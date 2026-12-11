@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Game } from "../../types/game";
 import { parsePlayTime } from "../../types/game";
 import { useActivity } from "../../context/ActivityContext";
@@ -21,7 +21,7 @@ function formatSessionDuration(seconds: number): string {
   return remainingMins > 0 ? `${hours}h ${remainingMins}m` : `${hours}h`;
 }
 
-export default function GameActivityPulseCard({
+function GameActivityPulseCard({
   game,
   onNavigateTab,
 }: GameActivityPulseCardProps) {
@@ -197,3 +197,5 @@ export default function GameActivityPulseCard({
     </section>
   );
 }
+
+export default memo(GameActivityPulseCard);

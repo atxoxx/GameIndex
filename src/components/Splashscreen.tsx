@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -282,6 +283,9 @@ export default function Splashscreen({
   const fillRef = useRef<HTMLDivElement | null>(null);
   const displayPctRef = useRef(0);
   const [displayPct, setDisplayPct] = useState(0);
+  /** Last integer percent pushed to React state / aria; the rAF loop only
+   *  re-renders when the rounded value actually changes. */
+  const lastShownPctRef = useRef(-1);
   const rafRef = useRef<number | null>(null);
   const recordRef = useRef(record);
   recordRef.current = record;
@@ -366,6 +370,7 @@ export default function Splashscreen({
       targetStepRef.current = 0;
       payloadPctRef.current = 0;
       displayPctRef.current = 0;
+      lastShownPctRef.current = 0;
       setDisplayPct(0);
       if (fillRef.current) fillRef.current.style.width = "0%";
       startAnimator();
@@ -384,6 +389,7 @@ export default function Splashscreen({
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       displayPctRef.current = target;
+      lastShownPctRef.current = Math.round(target);
       setDisplayPct(target);
       if (fillRef.current) fillRef.current.style.width = `${target}%`;
       barRef.current?.setAttribute("aria-valuenow", String(Math.round(target)));
@@ -395,9 +401,17 @@ export default function Splashscreen({
       const diff = target - cur;
       const next = Math.abs(diff) < 0.05 ? target : cur + diff * 0.085;
       displayPctRef.current = next;
-      setDisplayPct(Math.round(next));
+      // The bar fill moves every frame via the ref (no render), but state —
+      // and the re-render it triggers — only advances at integer percent
+      // steps, which is all the text/aria ever display. Previously this set
+      // state on every rAF tick (~60 renders/sec for the whole card).
+      const rounded = Math.round(next);
+      if (rounded !== lastShownPctRef.current) {
+        lastShownPctRef.current = rounded;
+        setDisplayPct(rounded);
+        barRef.current?.setAttribute("aria-valuenow", String(rounded));
+      }
       if (fillRef.current) fillRef.current.style.width = `${next}%`;
-      barRef.current?.setAttribute("aria-valuenow", String(Math.round(next)));
       if (next !== target) {
         rafRef.current = requestAnimationFrame(animate);
       }
@@ -476,6 +490,14 @@ export default function Splashscreen({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [record, close]);
 
+  // The MO2 config is a localStorage read + JSON parse; resolve it once per
+  // game instead of on every launch-progress render.
+  const mo2GameId = record?.game.id ?? null;
+  const mo2Config = useMemo(
+    () => (mo2GameId ? getGameMo2Config(mo2GameId) : null),
+    [mo2GameId],
+  );
+
   // ── Artwork palette extraction ─────────────────────────────────────
   const bannerUrl = record?.game.bannerUrl ?? null;
   const coverUrl = record?.game.coverArtUrl ?? null;
@@ -549,12 +571,12 @@ export default function Splashscreen({
   if (!record) return null;
 
   const game: Game = record.game;
+  const displayName = gameDisplayName(game);
   const logoUrl = logoBroken ? null : game.logoUrl ?? null;
   const playTimeStr = game.playTime ? formatPlayTimeCompact(game.playTime) : "";
   const hasPlayTime = playTimeStr && playTimeStr !== "0h";
   const primaryGenre = game.genres && game.genres.length > 0 ? game.genres[0] : null;
 
-  const mo2Config = getGameMo2Config(game.id);
   const isMo2Launch = Boolean(
     game.mo2LaunchEnabled ?? mo2Config?.enabled ?? false
   );
@@ -582,7 +604,7 @@ export default function Splashscreen({
       }
       role="dialog"
       aria-modal="true"
-      aria-label={t("splash.launchingName", { name: gameDisplayName(game) })}
+      aria-label={t("splash.launchingName", { name: displayName })}
       onClick={handleBackdropClick}
     >
       {/* Immersive ambient artwork & atmospheric mesh */}
@@ -661,12 +683,12 @@ export default function Splashscreen({
             {logoUrl ? (
               <img
                 src={logoUrl}
-                alt={gameDisplayName(game)}
+                alt={displayName}
                 className="splashscreen-logo"
                 onError={() => setLogoBroken(true)}
               />
             ) : (
-              <h2 className="splashscreen-display-title">{gameDisplayName(game)}</h2>
+              <h2 className="splashscreen-display-title">{displayName}</h2>
             )}
           </div>
         </div>
@@ -677,7 +699,7 @@ export default function Splashscreen({
           <div className="splashscreen-info-row">
             <div className="splashscreen-info-titles">
               {logoUrl && (
-                <h2 className="splashscreen-title">{gameDisplayName(game)}</h2>
+                <h2 className="splashscreen-title">{displayName}</h2>
               )}
               {(game.developer || game.publisher) && (
                 <span className="splashscreen-credits">

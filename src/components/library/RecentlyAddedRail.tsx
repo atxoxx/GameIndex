@@ -24,7 +24,7 @@ const COLLAPSED_STORAGE_KEY = "gamelib:rail:recently-added:collapsed:v2";
  * "Recently Added" horizontal rail: the N most recently imported games as
  * compact cover-forward cards. Gated by the parent on `games.length >= 4`.
  */
-export default function RecentlyAddedRail({
+function RecentlyAddedRail({
   games,
   recentGames,
   maxItems = 12,
@@ -111,6 +111,11 @@ export default function RecentlyAddedRail({
   );
 }
 
+// Memoised so unrelated Home renders (same games/recentGames/onCardClick
+// identities) don't rebuild the rail; the per-card memo below then also
+// holds. Language changes still re-render through context.
+export default memo(RecentlyAddedRail);
+
 const RecentlyAddedCard = memo(function RecentlyAddedCard({
   game,
   onClick,
@@ -124,6 +129,7 @@ const RecentlyAddedCard = memo(function RecentlyAddedCard({
     game,
     isHovered: hovered,
   });
+  const displayName = gameDisplayName(game);
 
   return (
     <Card
@@ -132,7 +138,7 @@ const RecentlyAddedCard = memo(function RecentlyAddedCard({
       hoverLift
       className="lib-rail-card"
       data-game-detail-route={`/library/${game.id}`}
-      data-game-detail-title={gameDisplayName(game)}
+      data-game-detail-title={displayName}
       onClick={() => onClick(game)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -142,7 +148,7 @@ const RecentlyAddedCard = memo(function RecentlyAddedCard({
           <>
             <img
               src={staticPosterUrl || displayUrl!}
-              alt={gameDisplayName(game)}
+              alt={displayName}
               loading="lazy"
               decoding="async"
               onError={handleError}
@@ -176,7 +182,7 @@ const RecentlyAddedCard = memo(function RecentlyAddedCard({
         </span>
       </div>
       <div className="lib-rail-card-body">
-        <div className="lib-rail-name" title={gameDisplayName(game)}>{gameDisplayName(game)}</div>
+        <div className="lib-rail-name" title={displayName}>{displayName}</div>
         <div className="lib-rail-meta">{game.playTime}</div>
       </div>
     </Card>

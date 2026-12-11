@@ -1,15 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, memo, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useClosingIds, useGameActions, useLaunchingIds, useLiveElapsedFor, useRunningIds } from "../../context/GameContext";
 import { useGameUpdateCheck } from "../../hooks/useGameUpdateCheck";
 import { useToast } from "../../context/ToastContext";
 import { IconPlay } from "./icons";
 import DownloadButton from "../DownloadButton";
-import GameExecutablePickerModal from "./GameExecutablePickerModal";
+import AsyncSurface from "../AsyncSurface";
 import StoreInstallAction from "../store/StoreInstallAction";
 import { ConfirmModal } from "../ui";
 import { formatPlayTime, gameDisplayName, type Game } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
+
+/**
+ * The executable chooser parses only when first opened (then stays mounted
+ * so its per-exe version cache survives reopening), following the editor's
+ * lazy pattern rather than riding along with every launch cluster.
+ */
+const GameExecutablePickerModal = lazy(
+  () => import("./GameExecutablePickerModal"),
+);
 
 /**
  * GameLaunchActions
@@ -32,7 +41,7 @@ interface GameLaunchActionsProps {
   onLaunchOptions?: () => void;
 }
 
-export default function GameLaunchActions({
+function GameLaunchActions({
   game,
   onLaunch,
   size = "md",
@@ -67,6 +76,9 @@ export default function GameLaunchActions({
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Open state for the executables picker (per-exe hero launch).
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Flipped on first open so the lazy chunk mounts once and stays mounted
+  // (its exe-version cache must survive close/reopen).
+  const [pickerMounted, setPickerMounted] = useState(false);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const chevronRef = useRef<HTMLButtonElement | null>(null);
@@ -324,6 +336,7 @@ export default function GameLaunchActions({
                     role="menuitem"
                     onClick={() => {
                       setOptionsMenuOpen(false);
+                      setPickerMounted(true);
                       setPickerOpen(true);
                     }}
                   >
@@ -351,13 +364,17 @@ export default function GameLaunchActions({
         updateAvailable={updateStatus === "update-available"}
         upToDate={updateStatus === "up-to-date"}
       />
-      <GameExecutablePickerModal
-        game={game}
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        onLaunch={(exe) => launchGame(game, exe)}
-        launchGame={launchGame}
-      />
+      {pickerMounted && (
+        <AsyncSurface mode="overlay" timeoutMs={8_000} active={pickerOpen}>
+          <GameExecutablePickerModal
+            game={game}
+            open={pickerOpen}
+            onClose={() => setPickerOpen(false)}
+            onLaunch={(exe) => launchGame(game, exe)}
+            launchGame={launchGame}
+          />
+        </AsyncSurface>
+      )}
       <ConfirmModal
         open={closeConfirmOpen}
         title={t("gameContext.forceCloseConfirmTitle", { name: gameDisplayName(game) })}
@@ -370,3 +387,5 @@ export default function GameLaunchActions({
     </div>
   );
 }
+
+export default memo(GameLaunchActions);

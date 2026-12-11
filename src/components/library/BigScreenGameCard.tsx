@@ -45,6 +45,7 @@ function BigScreenGameCardBase({
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const isRunning = runningIds.includes(game.id);
+  const displayName = gameDisplayName(game);
 
   const focusable = useFocusable(onClick);
 
@@ -74,7 +75,7 @@ function BigScreenGameCardBase({
           <>
             <ArtworkImage
               src={staticPosterUrl || displayUrl!}
-              alt={gameDisplayName(game)}
+              alt={displayName}
               onError={handleError}
               className="bigscreen-game-card-cover-static"
             />
@@ -109,7 +110,7 @@ function BigScreenGameCardBase({
         )}
       </div>
       <div className="bigscreen-game-card-body">
-        <h3 className="bigscreen-game-card-name">{gameDisplayName(game)}</h3>
+        <h3 className="bigscreen-game-card-name">{displayName}</h3>
         <div className="bigscreen-game-card-meta">
           <span className="bigscreen-game-card-platform">{game.platform}</span>
           {game.playTime && (

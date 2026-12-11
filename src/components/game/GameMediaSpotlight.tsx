@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { Game, MovieEntry } from "../../types/game";
 import { steamCodeForUi } from "../../i18n/languages";
@@ -137,7 +137,7 @@ function SteamPlayer({ movie, isInView }: { movie: MovieEntry; isInView?: boolea
   );
 }
 
-export default function GameMediaSpotlight({
+function GameMediaSpotlight({
   game,
   onOpenLightbox,
   steamAppId: steamAppIdProp,
@@ -578,3 +578,5 @@ export default function GameMediaSpotlight({
     </section>
   );
 }
+
+export default memo(GameMediaSpotlight);

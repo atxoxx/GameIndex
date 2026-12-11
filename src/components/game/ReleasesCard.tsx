@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Game } from "../../types/game";
 import { IconCalendar } from "./icons";
 import { useLanguage } from "../../context/LanguageContext";
@@ -20,7 +21,7 @@ interface ReleasesCardProps {
   game: Game;
 }
 
-export default function ReleasesCard({ game }: ReleasesCardProps) {
+function ReleasesCard({ game }: ReleasesCardProps) {
   const { t, language } = useLanguage();
   if (!game.releases || game.releases.length === 0) return null;
 
@@ -52,3 +53,5 @@ export default function ReleasesCard({ game }: ReleasesCardProps) {
     </section>
   );
 }
+
+export default memo(ReleasesCard);

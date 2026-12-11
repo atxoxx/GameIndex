@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { KpiTile } from "../ui";
 import type { Game } from "../../types/game";
 import {
@@ -45,7 +45,7 @@ interface BreakdownItem {
   percent: number;
 }
 
-export default function RatingsKpiCard({ game }: RatingsKpiCardProps) {
+function RatingsKpiCard({ game }: RatingsKpiCardProps) {
   const { t } = useLanguage();
   const { isBigScreen } = useBigScreen();
   const { data: steamStats, error: steamError, refresh: refreshSteamStats } =
@@ -249,3 +249,5 @@ export default function RatingsKpiCard({ game }: RatingsKpiCardProps) {
     </section>
   );
 }
+
+export default memo(RatingsKpiCard);

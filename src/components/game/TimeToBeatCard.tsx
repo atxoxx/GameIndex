@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { KpiTile } from "../ui";
 import type { Game, TimeToBeat } from "../../types/game";
 import { formatPlayTime, parsePlayTime } from "../../types/game";
@@ -85,7 +85,7 @@ function buildTiers(
   return tiers;
 }
 
-export default function TimeToBeatCard({ game, onRefresh }: TimeToBeatCardProps) {
+function TimeToBeatCard({ game, onRefresh }: TimeToBeatCardProps) {
   const { t, language } = useLanguage();
   const { isBigScreen } = useBigScreen();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -226,3 +226,5 @@ export default function TimeToBeatCard({ game, onRefresh }: TimeToBeatCardProps)
     </section>
   );
 }
+
+export default memo(TimeToBeatCard);

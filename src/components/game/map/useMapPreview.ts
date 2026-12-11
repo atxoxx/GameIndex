@@ -125,7 +125,7 @@ export function useMapPreview({
         : containerRef.current;
     if (!frame || !webview) return;
 
-    const sync = () => {
+    const doSync = () => {
       const rect = frame.getBoundingClientRect();
       webview.setPosition(new LogicalPosition(rect.left, rect.top)).catch(() => {});
       webview.setSize(new LogicalSize(rect.width, rect.height)).catch(() => {});
@@ -138,13 +138,25 @@ export function useMapPreview({
       }).catch(() => {});
     };
 
-    sync();
+    // Scroll/resize fire far more often than frames: coalesce bursts into
+    // one rect read + IPC round-trip per animation frame.
+    let raf = 0;
+    const sync = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        doSync();
+      });
+    };
+
+    doSync();
     const observer = new ResizeObserver(sync);
     observer.observe(frame);
     window.addEventListener("resize", sync);
     window.addEventListener("scroll", sync, true);
 
     return () => {
+      if (raf) window.cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener("resize", sync);
       window.removeEventListener("scroll", sync, true);

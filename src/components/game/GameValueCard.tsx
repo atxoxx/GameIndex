@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useActivity } from "../../context/ActivityContext";
 import { useGames } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -54,7 +54,7 @@ function formatSessionLength(minutes: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-export default function GameValueCard({ game, onSetCost }: GameValueCardProps) {
+function GameValueCard({ game, onSetCost }: GameValueCardProps) {
   const { t } = useLanguage();
   const { games } = useGames();
   const { getGameSessions } = useActivity();
@@ -338,3 +338,5 @@ export default function GameValueCard({ game, onSetCost }: GameValueCardProps) {
     </section>
   );
 }
+
+export default memo(GameValueCard);
