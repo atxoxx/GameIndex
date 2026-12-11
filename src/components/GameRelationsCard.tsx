@@ -1256,10 +1256,13 @@ function RelationGroupSection({
           {(group.subtitle || subtitleKey) && (
             <span className="game-relations-group-subtitle">
               {group.type === "shared_genres"
-                ? (tPlural ?? ((key: string, _count: number, vars?: Record<string, unknown>) => t(key, vars)))
-                    ("relations.group.sharedGenresSub", group.games.length, {
-                      count: group.games.length,
-                    })
+                ? (
+                    tPlural ??
+                    ((key: string, _count: number, vars?: Record<string, unknown>) =>
+                      t(key, vars))
+                  )("relations.group.sharedGenresSub", group.games.length, {
+                    count: group.games.length,
+                  })
                 : subtitleKey
                   ? t(subtitleKey, { count: group.games.length })
                   : group.subtitle}

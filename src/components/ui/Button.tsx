@@ -83,6 +83,8 @@ const ButtonBase = forwardRef<HTMLButtonElement, ButtonProps>(
   }
 );
 
+ButtonBase.displayName = "ButtonBase";
+
 export const Button = memo(ButtonBase);
 
 Button.displayName = "Button";

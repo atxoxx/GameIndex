@@ -318,13 +318,13 @@
 .reels-thumb{position:relative;width:72px;height:44px;flex-shrink:0;border:0;border-radius:var(--radius-sm);overflow:hidden;background:var(--panel-tint-sunken);cursor:pointer;padding:0}
 .reels-thumb video,.reels-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .reels-thumb__fallback{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:var(--color-text-muted)}
-.reels-thumb__badge{position:absolute;left:var(--space-2xs);bottom:var(--space-2xs);padding:var(--space-4xs) var(--space-2xs);border-radius:var(--radius-full);background:color-mix(in srgb,black 65%,transparent);font-size:var(--text-2xs);line-height:1.2;color:#fff}
-.reels-thumb__missing{position:absolute;inset:auto 0 0 0;text-align:center;font-size:var(--text-2xs);line-height:1.4;color:#fff;background:color-mix(in srgb,black 65%,transparent);padding:var(--space-4xs) var(--space-2xs)}
+.reels-thumb__badge{position:absolute;left:var(--space-2xs);bottom:var(--space-2xs);padding:var(--space-4xs) var(--space-2xs);border-radius:var(--radius-full);background:color-mix(in srgb,black 65%,transparent);font-size:var(--text-2xs);line-height:1.2;color:var(--scrim-text)}
+.reels-thumb__missing{position:absolute;inset:auto 0 0 0;text-align:center;font-size:var(--text-2xs);line-height:1.4;color:var(--scrim-text);background:color-mix(in srgb,black 65%,transparent);padding:var(--space-4xs) var(--space-2xs)}
 .reels-player-backdrop{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:var(--space-lg)}
-.reels-player{width:min(920px,100%);display:flex;flex-direction:column;gap:var(--space-xs);color:#fff}
+.reels-player{width:min(920px,100%);display:flex;flex-direction:column;gap:var(--space-xs);color:var(--scrim-text)}
 .reels-player__head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-sm)}
 .reels-player__head>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.reels-player__video{width:100%;max-height:75vh;background:#000;border-radius:var(--radius-lg);object-fit:contain}
+.reels-player__video{width:100%;max-height:75vh;background:var(--scrim-dark-soft);border-radius:var(--radius-lg);object-fit:contain}
 .reels-player__nav{display:flex;justify-content:space-between}
 
 @media (max-width: 900px) {

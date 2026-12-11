@@ -575,8 +575,8 @@ export function RunnersSubtab() {
                             style={{
                               fontSize: "var(--text-xs)",
                               color: testResult.ok
-                                ? "var(--color-success, #22c55e)"
-                                : "var(--color-danger, #ef4444)",
+                                ? "var(--color-success)"
+                                : "var(--color-danger)",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                               whiteSpace: "nowrap",

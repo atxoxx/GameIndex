@@ -565,7 +565,7 @@ export function PrefixesSubtab() {
               style={{
                 height: 6,
                 borderRadius: 999,
-                background: "var(--color-border, rgba(127, 127, 127, 0.3))",
+                background: "var(--color-border)",
                 overflow: "hidden",
                 marginTop: 4,
               }}
@@ -574,7 +574,7 @@ export function PrefixesSubtab() {
                 style={{
                   height: "100%",
                   width: `${Math.min(100, Math.max(0, backupProgress.percent))}%`,
-                  background: "var(--color-accent, var(--color-primary, #888888))",
+                  background: "var(--color-accent)",
                   transition: "width 0.2s ease",
                 }}
               />
@@ -683,7 +683,7 @@ export function PrefixesSubtab() {
                   >
                     {healthByPath[p.path].checks.filter((c) => c.status !== "ok").length === 0 ? (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        <CheckCircle2 size={13} style={{ color: "var(--color-success, #3fb68b)", flexShrink: 0 }} />
+                        <CheckCircle2 size={13} style={{ color: "var(--color-success)", flexShrink: 0 }} />
                         No problems found — registry files, Drive C layout and runner architecture all check out.
                       </span>
                     ) : (
@@ -694,7 +694,7 @@ export function PrefixesSubtab() {
                             <AlertTriangle
                               size={13}
                               style={{
-                                color: c.status === "error" ? "var(--color-danger, #e5534b)" : "var(--color-warning, #d29922)",
+                                color: c.status === "error" ? "var(--color-danger)" : "var(--color-warning)",
                                 flexShrink: 0,
                                 marginTop: 1,
                               }}
@@ -1192,7 +1192,7 @@ export function PrefixesSubtab() {
                         <AlertTriangle
                           size={13}
                           style={{
-                            color: c.status === "error" ? "var(--color-danger, #e5534b)" : "var(--color-warning, #d29922)",
+                            color: c.status === "error" ? "var(--color-danger)" : "var(--color-warning)",
                             flexShrink: 0,
                             marginTop: 1,
                           }}

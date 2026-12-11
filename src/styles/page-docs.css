@@ -2302,7 +2302,7 @@
   background: color-mix(in srgb, var(--color-accent) 30%, transparent);
   color: inherit;
   border-radius: var(--radius-xs);
-  padding: 0 1px;
+  padding: 0 var(--space-4xs);
 }
 
 /* ── Print ─────────────────────────────────────────────────────────────── */

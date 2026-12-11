@@ -96,7 +96,7 @@
 .speedrun-card__game-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-3xs);
   min-width: 0;
 }
 
@@ -132,7 +132,7 @@
 .speedrun-card__wr {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-3xs);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--color-accent) 7%, var(--color-bg-secondary));
@@ -400,7 +400,7 @@ a.speedrun-player:hover {
 .speedrun-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px var(--space-xs);
+  padding: var(--space-4xs) var(--space-xs);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
   background: var(--color-bg-tertiary);
@@ -556,7 +556,7 @@ a.speedrun-player:hover {
 .speedrun-record {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-3xs);
   min-width: 138px;
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-lg);
@@ -738,7 +738,7 @@ a.speedrun-player:hover {
 .speedrun-search-result__text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-4xs);
   min-width: 0;
   flex: 1;
 }
@@ -1414,4 +1414,4 @@ a.speedrun-person__name:hover {
 
 .speedrun-card__fetched{color:var(--color-text-muted)}
 .speedrun-card__username-prompt{display:flex;align-items:center;gap:var(--space-2xs);flex-wrap:wrap}
-.speedrun-card__username-prompt input{min-width:120px;padding:2px 8px;border-radius:var(--radius-sm);border:1px solid var(--color-border);background:var(--color-bg-tertiary);color:var(--color-text-primary);font:inherit;font-size:var(--text-xs)}
+.speedrun-card__username-prompt input{min-width:120px;padding:var(--space-3xs) var(--space-sm);border-radius:var(--radius-sm);border:1px solid var(--color-border);background:var(--color-bg-tertiary);color:var(--color-text-primary);font:inherit;font-size:var(--text-xs)}
