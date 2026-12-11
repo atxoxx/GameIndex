@@ -157,6 +157,10 @@ const LONG_RUNNING_COMMANDS = new Set([
   "saves_backup_all",
   "saves_backup_game",
   "sync_local_achievements",
+  // Mod scans and MO2 profile details walk whole mod libraries on disk
+  // (folder sizing); a cold pass can legitimately exceed the 15 s budget.
+  "mods_scan_game",
+  "mo2_get_profile_details",
 ]);
 
 const LONG_RUNNING_PREFIXES = [

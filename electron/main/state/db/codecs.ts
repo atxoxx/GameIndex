@@ -959,7 +959,9 @@ export const modsCodec: SqliteDocumentCodec = {
       syncTable({
         domain: "mods",
         selectSql: `SELECT ${installCols.join(", ")} FROM mod_remote_installs`,
-        keyOfRow: (row) => [text(row.id), text(row.game_id), text(row.source), text(row.source_mod_id)],
+        // PK is `id` alone (see schema); a composite ON CONFLICT target
+        // matches no constraint and made every mods save roll back.
+        keyOfRow: (row) => [text(row.id)],
         paramsOfRow: (row) => installCols.map((col) => row[col] ?? null),
         incoming: (doc.remoteInstalls ?? []).map((row) => {
           const params: unknown[] = [
@@ -975,11 +977,10 @@ export const modsCodec: SqliteDocumentCodec = {
             optionalText(row.installedPath) ?? null,
             Math.trunc(num(row.installedAt)),
           ];
-          return { key: [params[0], params[1], params[2], params[3]], params };
+          return { key: [params[0]], params };
         }),
-        upsertSql: upsertSql("mod_remote_installs", installCols, ["id", "game_id", "source", "source_mod_id"]),
-        deleteSql:
-          "DELETE FROM mod_remote_installs WHERE id = ? AND game_id = ? AND source = ? AND source_mod_id = ?",
+        upsertSql: upsertSql("mod_remote_installs", installCols, ["id"]),
+        deleteSql: "DELETE FROM mod_remote_installs WHERE id = ?",
       });
     });
     writeDocumentJson("mods", "mods-meta", { updatedAt: doc.updatedAt });

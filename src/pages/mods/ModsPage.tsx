@@ -118,23 +118,51 @@ export default function ModsPage() {
     [games, effectiveOverview]
   );
 
+  const overviewRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const refreshOverview = useCallback(() => {
-    setRefreshing(true);
-    invoke<ModsOverviewEntry[]>("mods_overview")
-      .then((rows) => {
-        setOverview(new Map(rows.map((r) => [r.gameId, r])));
-        setOverviewError(null);
-        setOverviewUpdatedAt(Date.now());
-      })
-      .catch((err) => {
-        // Keep any previous overview; never fake "0 mods" on failure.
-        setOverviewError(String(err));
-      })
-      .finally(() => {
-        setOverviewReady(true);
-        setRefreshing(false);
-      });
+    // The mount-time fetch can land while the backend is still booting
+    // (commands refused or an empty first answer); without retries the rail
+    // stayed at zero until a later focus/tab refresh. Retry a bounded
+    // number of times: failures retry longer, empty answers only briefly.
+    const emptyRetryDelays = [400, 800, 1600, 3000];
+    const attempt = (attemptNo: number) => {
+      setRefreshing(true);
+      invoke<ModsOverviewEntry[]>("mods_overview")
+        .then((rows) => {
+          setOverview(new Map(rows.map((r) => [r.gameId, r])));
+          setOverviewError(null);
+          setOverviewUpdatedAt(Date.now());
+          setOverviewReady(true);
+          setRefreshing(false);
+          if (rows.length === 0 && attemptNo < emptyRetryDelays.length) {
+            overviewRetryTimer.current = setTimeout(
+              () => attempt(attemptNo + 1),
+              emptyRetryDelays[attemptNo],
+            );
+          }
+        })
+        .catch((err) => {
+          if (attemptNo < 20) {
+            overviewRetryTimer.current = setTimeout(() => attempt(attemptNo + 1), 500);
+            return;
+          }
+          // Keep any previous overview; never fake "0 mods" on failure.
+          setOverviewError(String(err));
+          setOverviewReady(true);
+          setRefreshing(false);
+        });
+    };
+    attempt(0);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (overviewRetryTimer.current) clearTimeout(overviewRetryTimer.current);
+    },
+    [],
+  );
+
 
   useEffect(() => {
     refreshOverview();

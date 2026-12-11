@@ -159,8 +159,12 @@ async function scanGameCommand(args: CommandArgs): Promise<ReturnType<typeof pay
       gamePath,
       steamAppId: appId,
       customRoot,
-      mo2InstancePath: game?.mo2InstancePath ?? null,
-      mo2Profile: game?.mo2Profile ?? null,
+      // The renderer mirrors its workspace selection (game record, then the
+      // saved MO2 launch config); prefer its args over the game record.
+      mo2InstancePath:
+        text(args, "mo2InstancePath") || game?.mo2InstancePath || null,
+      mo2Profile: text(args, "mo2Profile") || game?.mo2Profile || null,
+      gameName: game?.displayName || game?.name || null,
       isCancelled: () => cancel.cancelled,
       onProgress: (files, mods) => progress(gameId, "scanning", files, mods, false),
     });

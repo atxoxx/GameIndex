@@ -212,6 +212,9 @@ export default function ModManager({
   const onModsSizedRef = useRef(onModsSized);
   onModsSizedRef.current = onModsSized;
   useEffect(() => {
+    // Payload not loaded yet: reporting a zero footprint would erase the
+    // game's persisted mods size until the load lands.
+    if (!payload) return;
     if (!onModsSizedRef.current) return;
     const total = mods.reduce((sum, m) => sum + (m.sizeBytes ?? 0), 0);
     const folder =
@@ -223,6 +226,9 @@ export default function ModManager({
   const onStatsRef = useRef(onStats);
   onStatsRef.current = onStats;
   useEffect(() => {
+    // Stats are unknown until the payload arrives; firing total=0 here made
+    // the page overlay replace the correct DB count with zero.
+    if (!payload) return;
     if (!onStatsRef.current) return;
     onStatsRef.current({
       total: mods.length,

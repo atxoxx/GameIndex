@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Game } from "../types/game";
+import { getGameMo2Config } from "../utils/mo2Storage";
 import type { GameMod, GameModsPayload, ModConflict } from "../types/mods";
 
 export function useGameMods(game: Game | null, enabled = true) {
@@ -68,22 +69,32 @@ export function useGameMods(game: Game | null, enabled = true) {
     setLoading(true);
     setError(null);
     setConflicts([]);
-    invoke<GameModsPayload>("mods_list", { gameId })
-      .then((p) => {
-        if (!cancelled) {
-          setPayload(p);
-          // Refresh conflict detection right after the initial load so
-          // the Conflicts tab/stat/badges aren't empty until the user
-          // happens to rescan. Best-effort, swallowed on failure.
-          void refreshConflicts(gameId);
-        }
-      })
-      .catch((e) => {
-        if (!cancelled) setError(String(e));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    // Mount-time loads can land before the backend command table is ready
+    // ([BOOTING] gate); retry briefly instead of pinning the list empty
+    // until the user picks another game.
+    const loadAttempt = (attemptNo: number) => {
+      invoke<GameModsPayload>("mods_list", { gameId })
+        .then((p) => {
+          if (!cancelled) {
+            setPayload(p);
+            setLoading(false);
+            // Refresh conflict detection right after the initial load so
+            // the Conflicts tab/stat/badges aren't empty until the user
+            // happens to rescan. Best-effort, swallowed on failure.
+            void refreshConflicts(gameId);
+          }
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          if (String(e).includes("[BOOTING]") && attemptNo < 20) {
+            setTimeout(() => loadAttempt(attemptNo + 1), 500);
+            return;
+          }
+          setError(String(e));
+          setLoading(false);
+        });
+    };
+    loadAttempt(0);
     return () => {
       cancelled = true;
       disposed = true;
@@ -101,10 +112,16 @@ export function useGameMods(game: Game | null, enabled = true) {
     setScanning(true);
     setError(null);
     try {
+      // Mirror the workspace MO2 selection so the backend scan persists the
+      // same instance/profile the UI shows instead of only what it can
+      // detect by relevance.
+      const mo2Cfg = getGameMo2Config(gameId);
       const p = await invoke<GameModsPayload>("mods_scan_game", {
         gameId,
         gamePath: game.path ?? "",
         steamAppId: game.steamAppId ?? null,
+        mo2InstancePath: game.mo2InstancePath || mo2Cfg?.instancePath || null,
+        mo2Profile: game.mo2Profile || mo2Cfg?.profile || null,
       });
       if (gameIdRef.current === gameId) {
         setPayload(p);

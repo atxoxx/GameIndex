@@ -45,6 +45,8 @@ export interface ScanOptions {
   mo2InstancePath?: string | null;
   /** MO2 profile the user selected for this game, when one is saved. */
   mo2Profile?: string | null;
+  /** Display name used to score MO2 instances, mirroring the frontend detection. */
+  gameName?: string | null;
   isCancelled?: () => boolean;
   onProgress?: (filesExamined: number, modsFound: number) => void;
 }
@@ -169,6 +171,7 @@ async function scanBethesda(
   gameDir: string,
   exeLower: string,
   out: ScanOutcome,
+  gameName?: string | null,
 ): Promise<void> {
   const data = path.join(gameDir, "Data");
   if (!isDir(data)) return;
@@ -197,7 +200,7 @@ async function scanBethesda(
 
   // An MO2 instance with a positive relevance owns the active plugins.txt.
   try {
-    const instances = await detectMo2Instances(gameDir, "");
+    const instances = await detectMo2Instances(gameDir, gameName ?? "");
     const best = instances.find((instance) => instance.relevance > 0);
     if (best) {
       const candidate = path.join(best.profilesDir, best.selectedProfile, "plugins.txt");
@@ -507,7 +510,7 @@ async function scanMo2(
   gameId: string,
   gameDir: string,
   out: ScanOutcome,
-  options: { mo2InstancePath?: string | null; mo2Profile?: string | null },
+  options: ScanOptions,
 ): Promise<void> {
   // Prefer the instance/profile the user linked to this game (the same
   // selection the workspace shows); fall back to detection by game folder.
@@ -522,7 +525,12 @@ async function scanMo2(
   }
   if (!best) {
     try {
-      const instances = await detectMo2Instances(gameDir, "");
+      // Detect exactly like the workspace does: raw game path (the exe path,
+      // whose ancestors contain a portable instance) plus the game name for
+      // relevance scoring. gameDir alone can be a subfolder of the install
+      // (e.g. bin\x64), where path-only scoring may never reach relevance > 0.
+      const detectPath = options.gamePath?.trim() ? options.gamePath : gameDir;
+      const instances = await detectMo2Instances(detectPath, options.gameName ?? "");
       best = instances.find((instance) => instance.relevance > 0);
     } catch {
       /* MO2 detection is an enhancement, never a blocker */
@@ -619,16 +627,13 @@ export async function scanGame(options: ScanOptions): Promise<ScanOutcome> {
 
   if (gameDir) {
     if (cancelled()) throw new Error("scan_cancelled: scan was cancelled");
-    await scanBethesda(options.gameId, gameDir, exeLower, out);
+    await scanBethesda(options.gameId, gameDir, exeLower, out, options.gameName);
     await scanBepinex(options.gameId, gameDir, out);
     await scanMelonLoader(options.gameId, gameDir, out);
     await scanUnreal(options.gameId, gameDir, out);
     await scanGeneric(options.gameId, gameDir, out);
     await scanWorkshop(options.gameId, exe, options.steamAppId ?? null, out);
-    await scanMo2(options.gameId, gameDir, out, {
-      mo2InstancePath: options.mo2InstancePath,
-      mo2Profile: options.mo2Profile,
-    });
+    await scanMo2(options.gameId, gameDir, out, options);
     if (cancelled()) throw new Error("scan_cancelled: scan was cancelled");
   }
   if (customRoot) await scanCustomRoot(options.gameId, customRoot, out);
