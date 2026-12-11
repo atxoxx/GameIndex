@@ -105,17 +105,32 @@
 .game-page--immersive .game-tabs .ui-subtabs__tab {
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .game-page--immersive .game-tabs .ui-subtabs__tab:hover {
-  background: color-mix(in srgb, var(--color-surface) 68%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border-faint);
+  transform: translateY(-1px);
+}
+
+.game-page--immersive .game-tabs .ui-subtabs__tab:not(.is-active):hover .ui-subtabs__icon {
+  color: var(--ui-subtabs-accent);
 }
 
 .game-page--immersive .game-tabs .ui-subtabs__tab.is-active {
   background:
-    linear-gradient(color-mix(in srgb, var(--ui-subtabs-accent) 16%, transparent), color-mix(in srgb, var(--ui-subtabs-accent) 16%, transparent)),
-    color-mix(in srgb, var(--color-surface-raised) 78%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-subtabs-accent) 38%, transparent);
+    linear-gradient(color-mix(in srgb, var(--ui-subtabs-accent) 22%, transparent), color-mix(in srgb, var(--ui-subtabs-accent) 22%, transparent)),
+    color-mix(in srgb, var(--color-surface-raised) 82%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-subtabs-accent) 55%, transparent);
+}
+
+/* The sliding underline duplicates the active pill here: it sat clipped
+ * against the pill's rounded bottom edge. The pill carries the state. */
+.game-page--immersive .game-tabs .ui-subtabs__underline {
+  opacity: 0 !important;
 }
 
 /* The hero launch chevron menu (.game-quick-actions__menu, z-popover) opens
