@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import { Gamepad2 } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { ItchGameSummary } from "../../types/itch";
@@ -24,8 +25,12 @@ interface ItchPanelProps {
   onSignIn: () => void;
 }
 
+/** Stable identities: DealsResults keys its pagination diff on `getItemKey`. */
+const getItemKey = (game: ItchGameSummary) => game.id;
+const EMPTY_ICON = <Gamepad2 size={22} strokeWidth={1.6} />;
+
 /** Source tab: the itch.io catalogue (or the signed-in account's purchases). */
-export default function ItchPanel({
+function ItchPanelBase({
   games,
   total,
   loading,
@@ -44,6 +49,20 @@ export default function ItchPanel({
 }: ItchPanelProps) {
   const { t } = useLanguage();
   const needsSignIn = ownedOnly && !authenticated && !loading && !error;
+
+  const renderItem = useCallback(
+    (game: ItchGameSummary, index: number) => (
+      <ItchCard
+        key={game.id}
+        game={game}
+        density={density}
+        index={index}
+        onOpenUrl={onOpenUrl}
+        onInspect={onInspect}
+      />
+    ),
+    [density, onOpenUrl, onInspect],
+  );
 
   return (
     <div className="deals-itch">
@@ -67,19 +86,10 @@ export default function ItchPanel({
         total={total}
         density={density}
         items={games}
-        getItemKey={(game) => game.id}
-        renderItem={(game, index) => (
-          <ItchCard
-            key={game.id}
-            game={game}
-            density={density}
-            index={index}
-            onOpenUrl={onOpenUrl}
-            onInspect={onInspect}
-          />
-        )}
+        getItemKey={getItemKey}
+        renderItem={renderItem}
         skeletonCount={12}
-        emptyIcon={<Gamepad2 size={22} strokeWidth={1.6} />}
+        emptyIcon={EMPTY_ICON}
         emptyMessage={ownedOnly ? t("itch.emptyLibrary") : t("itch.emptyBrowse")}
         onRetry={onReload}
         onReset={onResetFilters}
@@ -100,3 +110,5 @@ export default function ItchPanel({
     </div>
   );
 }
+
+export default memo(ItchPanelBase);

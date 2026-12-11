@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { NewsCardItem, NewsCluster, NewsTopicId } from "../../types/news";
 import type { ViewDensity } from "../../types/game";
@@ -27,7 +27,7 @@ interface NewsRailProps {
  * Scrolls by whole cards with snap points, hides its arrows when the shelf
  * fits, and keeps the scroll position local (the page body never moves).
  */
-export default function NewsRail({
+function NewsRailBase({
   title,
   subtitle,
   icon,
@@ -144,3 +144,6 @@ export default function NewsRail({
     </section>
   );
 }
+
+/** Memoised: the overview passes stable icon elements and handlers per rail. */
+export default memo(NewsRailBase);

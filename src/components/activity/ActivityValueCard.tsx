@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Coins } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -20,7 +20,7 @@ interface ActivityValueCardProps {
  * Unpriced games reuse the prices the app already knows (the same CheapShark
  * lookup that powers store badges); nothing here is persisted.
  */
-export function ActivityValueCard({ games }: ActivityValueCardProps) {
+function ActivityValueCardBase({ games }: ActivityValueCardProps) {
   const { t } = useLanguage();
   const [knownPrices, setKnownPrices] = useState<Record<string, number>>({});
 
@@ -116,3 +116,6 @@ export function ActivityValueCard({ games }: ActivityValueCardProps) {
     </Panel>
   );
 }
+
+/** Memoised: `games` identity is stable across unrelated overview re-renders. */
+export const ActivityValueCard = memo(ActivityValueCardBase);

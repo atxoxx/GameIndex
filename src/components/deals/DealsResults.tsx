@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ViewDensity } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import DealsEmptyState, { DealsErrorState } from "./DealsEmptyState";
@@ -41,7 +41,7 @@ const PRELOAD_PX = 700;
  * reader has already paged through, and a refresh keeps those rows visible with
  * a small status indicator instead of replacing them with a skeleton.
  */
-export default function DealsResults<T>({
+function DealsResultsBase<T>({
   loading,
   error,
   empty,
@@ -193,3 +193,11 @@ export default function DealsResults<T>({
     </section>
   );
 }
+
+/**
+ * Memoised: the source panels pass stable `getItemKey`/`renderItem`, so an
+ * unrelated page re-render (search keystrokes, the giveaway clock tick) no
+ * longer re-creates every visible card element. Internal scroll state still
+ * re-renders this component on its own updates.
+ */
+export default memo(DealsResultsBase) as typeof DealsResultsBase;

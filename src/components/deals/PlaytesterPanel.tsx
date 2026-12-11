@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import { MonitorPlay } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { PlaytesterGame } from "../../types/deals";
@@ -21,8 +22,12 @@ interface PlaytesterPanelProps {
   onResetFilters: () => void;
 }
 
+/** Stable identities: DealsResults keys its pagination diff on `getItemKey`. */
+const getItemKey = (game: PlaytesterGame) => game.id;
+const EMPTY_ICON = <MonitorPlay size={22} strokeWidth={1.6} />;
+
 /** Source tab: demos, betas and playtests from playtester.io. */
-export default function PlaytesterPanel({
+function PlaytesterPanelBase({
   games,
   total,
   loading,
@@ -38,6 +43,20 @@ export default function PlaytesterPanel({
 }: PlaytesterPanelProps) {
   const { t } = useLanguage();
 
+  const renderItem = useCallback(
+    (game: PlaytesterGame, index: number) => (
+      <PlaytesterCard
+        key={game.id}
+        game={game}
+        density={density}
+        index={index}
+        onOpenUrl={onOpenUrl}
+        onInspect={onInspect}
+      />
+    ),
+    [density, onOpenUrl, onInspect],
+  );
+
   return (
     <div className="deals-playtester">
       <DealsResults
@@ -48,19 +67,10 @@ export default function PlaytesterPanel({
         total={total}
         density={density}
         items={games}
-        getItemKey={(game) => game.id}
-        renderItem={(game, index) => (
-          <PlaytesterCard
-            key={game.id}
-            game={game}
-            density={density}
-            index={index}
-            onOpenUrl={onOpenUrl}
-            onInspect={onInspect}
-          />
-        )}
+        getItemKey={getItemKey}
+        renderItem={renderItem}
         skeletonCount={8}
-        emptyIcon={<MonitorPlay size={22} strokeWidth={1.6} />}
+        emptyIcon={EMPTY_ICON}
         emptyMessage={t("deals.emptyPlaytester")}
         onRetry={onReload}
         onReset={onResetFilters}
@@ -81,3 +91,5 @@ export default function PlaytesterPanel({
     </div>
   );
 }
+
+export default memo(PlaytesterPanelBase);

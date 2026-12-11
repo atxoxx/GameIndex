@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import { Gift } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { Giveaway } from "../../types/deals";
@@ -18,8 +19,12 @@ interface GiveawaysPanelProps {
   onResetFilters: () => void;
 }
 
+/** Stable identities: DealsResults keys its pagination diff on `getItemKey`. */
+const getItemKey = (giveaway: Giveaway) => giveaway.id;
+const EMPTY_ICON = <Gift size={22} strokeWidth={1.6} />;
+
 /** Source tab: free games with live claim countdowns. */
-export default function GiveawaysPanel({
+function GiveawaysPanelBase({
   giveaways,
   total,
   loading,
@@ -33,6 +38,22 @@ export default function GiveawaysPanel({
 }: GiveawaysPanelProps) {
   const { t } = useLanguage();
 
+  const renderItem = useCallback(
+    (giveaway: Giveaway, index: number) => (
+      <GiveawayCard
+        key={giveaway.id}
+        giveaway={giveaway}
+        density={density}
+        index={index}
+        now={now}
+        onOpenUrl={onOpenUrl}
+        onInspect={onInspect}
+      />
+    ),
+    // `now` is a dep on purpose: countdown cards re-render on the clock tick.
+    [density, now, onOpenUrl, onInspect],
+  );
+
   return (
     <DealsResults
       loading={loading}
@@ -42,23 +63,15 @@ export default function GiveawaysPanel({
       total={total}
       density={density}
       items={giveaways}
-      getItemKey={(giveaway) => giveaway.id}
-      renderItem={(giveaway, index) => (
-        <GiveawayCard
-          key={giveaway.id}
-          giveaway={giveaway}
-          density={density}
-          index={index}
-          now={now}
-          onOpenUrl={onOpenUrl}
-          onInspect={onInspect}
-        />
-      )}
+      getItemKey={getItemKey}
+      renderItem={renderItem}
       skeletonCount={6}
-      emptyIcon={<Gift size={22} strokeWidth={1.6} />}
+      emptyIcon={EMPTY_ICON}
       emptyMessage={t("deals.emptyGiveaways")}
       onRetry={onReload}
       onReset={onResetFilters}
     />
   );
 }
+
+export default memo(GiveawaysPanelBase);

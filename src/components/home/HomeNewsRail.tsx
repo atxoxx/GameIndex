@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { useNewsDemand } from "../../context/NewsContext";
 import { formatArticleDate } from "../../utils/news/feed";
 import type { NewsArticle } from "../../types/news";
@@ -18,7 +18,7 @@ interface HomeNewsRailProps {
  * a card marks it read, records it in history, and opens the shared
  * NewsArticlePreview modal via the `onSelectArticle` callback.
  */
-export default function HomeNewsRail({ onSelectArticle }: HomeNewsRailProps) {
+function HomeNewsRailBase({ onSelectArticle }: HomeNewsRailProps) {
   const { t } = useLanguage();
   const {
     articles,
@@ -36,15 +36,21 @@ export default function HomeNewsRail({ onSelectArticle }: HomeNewsRailProps) {
     return pool.slice(0, MAX_ITEMS);
   }, [articles]);
 
-  const handleClick = (article: NewsArticle) => {
-    markRead(article.link);
-    addToHistory(article);
-    onSelectArticle(article);
-  };
+  const handleClick = useCallback(
+    (article: NewsArticle) => {
+      markRead(article.link);
+      addToHistory(article);
+      onSelectArticle(article);
+    },
+    [markRead, addToHistory, onSelectArticle],
+  );
 
-  const handleToggleSave = (article: NewsArticle) => {
-    void toggleSaved(article);
-  };
+  const handleToggleSave = useCallback(
+    (article: NewsArticle) => {
+      void toggleSaved(article);
+    },
+    [toggleSaved],
+  );
 
   return (
     <HomeSection
@@ -76,8 +82,8 @@ export default function HomeNewsRail({ onSelectArticle }: HomeNewsRailProps) {
               article={article}
               read={readLinks.has(article.link)}
               saved={savedLinks.has(article.link)}
-              onClick={() => handleClick(article)}
-              onToggleSave={() => handleToggleSave(article)}
+              onOpen={handleClick}
+              onToggleSave={handleToggleSave}
             />
           ))}
         </div>
@@ -86,31 +92,32 @@ export default function HomeNewsRail({ onSelectArticle }: HomeNewsRailProps) {
   );
 }
 
-function HomeNewsCard({
+/** Memoised on the article object + read/saved flags; handlers are stable. */
+const HomeNewsCard = memo(function HomeNewsCard({
   article,
   read,
   saved,
-  onClick,
+  onOpen,
   onToggleSave,
 }: {
   article: NewsArticle;
   read: boolean;
   saved: boolean;
-  onClick: () => void;
-  onToggleSave: () => void;
+  onOpen: (article: NewsArticle) => void;
+  onToggleSave: (article: NewsArticle) => void;
 }) {
   const { t, language } = useLanguage();
   return (
     <article
       className={`home-news-card${read ? " is-read" : ""}`}
-      onClick={onClick}
+      onClick={() => onOpen(article)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onClick();
+          onOpen(article);
         }
       }}
     >
@@ -140,7 +147,7 @@ function HomeNewsCard({
             className={`home-news-card__save${saved ? " saved" : ""}`}
             onClick={(e) => {
               e.stopPropagation();
-              onToggleSave();
+              onToggleSave(article);
             }}
             title={saved ? t("news.removeBookmark") : t("news.saveForLater")}
             aria-label={saved ? t("news.removeBookmark") : t("news.saveForLater")}
@@ -153,4 +160,7 @@ function HomeNewsCard({
       </div>
     </article>
   );
-}
+});
+
+/** Memoised: bails unless the article-selection handler or news data change. */
+export default memo(HomeNewsRailBase);

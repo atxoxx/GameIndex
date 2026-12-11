@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 
 export interface DonutSlice {
@@ -30,7 +30,7 @@ const DONUT_COLORS = [
   "color-mix(in srgb, var(--color-warning) 60%, var(--color-danger))",
 ];
 
-export default function DonutChart({
+function DonutChartBase({
   slices,
   size = 210,
   innerRadius = 58,
@@ -299,3 +299,6 @@ export default function DonutChart({
     </div>
   );
 }
+
+/** Memoised so a parent re-render with the same slices does not rebuild the arcs. */
+export default memo(DonutChartBase);

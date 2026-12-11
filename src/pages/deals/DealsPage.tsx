@@ -112,6 +112,9 @@ function WebGamesSearchChips({
   );
 }
 
+/** Stable no-op for panels when no toolbar reset is wired (keeps memo props equal). */
+const NOOP_RESET = () => undefined;
+
 /**
  * Deals page.
  *
@@ -181,6 +184,16 @@ export default function DealsPage() {
       return next;
     });
   }, []);
+
+  // Stable inspect handler: an inline lambda here defeated DealCard's memo
+  // on every DealsPage render (search keystrokes, clock ticks).
+  const handleInspectDealGroup = useCallback(
+    (group: DealGroup) => {
+      if (dealSelectMode) toggleDealSelected(group.id);
+      else setSelectedDeal(group);
+    },
+    [dealSelectMode, toggleDealSelected],
+  );
 
   const bulkWishlistSelectedDeals = useCallback(() => {
     let added = 0;
@@ -483,12 +496,13 @@ export default function DealsPage() {
     }
   }, [controller, showToast, t]);
 
-  const tabs: {
-    id: SubTab;
-    label: string;
-    count: number | null;
-    icon: LucideIcon;
-  }[] = [
+  const subTabItems = useMemo(() => {
+    const tabs: {
+      id: SubTab;
+      label: string;
+      count: number | null;
+      icon: LucideIcon;
+    }[] = [
     {
       id: "overview",
       label: t("deals.overview"),
@@ -526,15 +540,36 @@ export default function DealsPage() {
       count: null,
       icon: Globe,
     },
-  ];
+    ];
+    return tabs.map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      icon: tab.icon,
+      count: tab.count,
+    }));
+  }, [
+    t,
+    feeds.deals.loading,
+    feeds.deals.total,
+    feeds.gamepass.loading,
+    feeds.gamepass.total,
+    feeds.giveaways.loading,
+    feeds.giveaways.total,
+    feeds.playtester.loading,
+    feeds.playtester.total,
+  ]);
 
-  const modalTarget: ModalDealTarget | null = selectedDeal
-    ? { type: "deal", data: selectedDeal.best, offers: selectedDeal.offers }
-    : selectedGamePass
-      ? { type: "gamepass", data: selectedGamePass }
-      : selectedGiveaway
-        ? { type: "giveaway", data: selectedGiveaway }
-        : null;
+  const modalTarget = useMemo<ModalDealTarget | null>(
+    () =>
+      selectedDeal
+        ? { type: "deal", data: selectedDeal.best, offers: selectedDeal.offers }
+        : selectedGamePass
+          ? { type: "gamepass", data: selectedGamePass }
+          : selectedGiveaway
+            ? { type: "giveaway", data: selectedGiveaway }
+            : null,
+    [selectedDeal, selectedGamePass, selectedGiveaway],
+  );
 
   // Game-to-game navigation inside the detail modal follows whatever the grid
   // currently shows - the single portal's list or the merged All list. A game
@@ -606,6 +641,59 @@ export default function DealsPage() {
     setSelectedGiveaway(null);
   };
 
+  // Memoised prop objects so the memoised OverviewTab can bail out on
+  // unrelated page re-renders (they were fresh literals every render).
+  const overviewTotals = useMemo(
+    () => ({
+      deals: feeds.deals.groups.length,
+      giveaways: feeds.giveaways.total,
+      gamepass: feeds.gamepass.total,
+      playtests: feeds.playtester.total,
+    }),
+    [feeds.deals.groups.length, feeds.giveaways.total, feeds.gamepass.total, feeds.playtester.total],
+  );
+  const overviewLoading = useMemo(
+    () => ({
+      deals: feeds.deals.loading,
+      giveaways: feeds.giveaways.loading,
+      gamepass: feeds.gamepass.loading,
+      playtester: feeds.playtester.loading,
+    }),
+    [feeds.deals.loading, feeds.giveaways.loading, feeds.gamepass.loading, feeds.playtester.loading],
+  );
+  const overviewErrors = useMemo(
+    () => ({
+      deals: feeds.deals.error,
+      giveaways: feeds.giveaways.error,
+      gamepass: feeds.gamepass.error,
+      playtester: feeds.playtester.error,
+    }),
+    [feeds.deals.error, feeds.giveaways.error, feeds.gamepass.error, feeds.playtester.error],
+  );
+
+  const itchPillOptions = useMemo(
+    () => [
+      { value: "all", label: t("webgames.categoryAll") },
+      ...ITCH_GENRES.map((g) => ({
+        value: g.segment,
+        label: g.label,
+      })),
+    ],
+    [t],
+  );
+
+  const webGameSiblings = useMemo(
+    () =>
+      selectedWebGame
+        ? webGameList.filter(
+            (game) =>
+              !(game.source === selectedWebGame.source && game.id === selectedWebGame.id) &&
+              game.title.toLowerCase() === selectedWebGame.title.toLowerCase(),
+          )
+        : undefined,
+    [selectedWebGame, webGameList],
+  );
+
   return (
     <div className="deals-page page">
       <PageWidget page="deals" widget="dealsHeader">
@@ -642,12 +730,7 @@ export default function DealsPage() {
             ariaLabel={t("deals.title")}
             value={activeTab}
             onChange={setActiveTab}
-            items={tabs.map((tab) => ({
-              id: tab.id,
-              label: tab.label,
-              icon: tab.icon,
-              count: tab.count,
-            }))}
+            items={subTabItems}
           />
 
           {activeFetchedAt != null && (
@@ -727,24 +810,9 @@ export default function DealsPage() {
             <OverviewTab
               rails={displayedRails}
               giveawayRails={displayedGiveawayRails}
-              totals={{
-                deals: feeds.deals.groups.length,
-                giveaways: feeds.giveaways.total,
-                gamepass: feeds.gamepass.total,
-                playtests: feeds.playtester.total,
-              }}
-              loading={{
-                deals: feeds.deals.loading,
-                giveaways: feeds.giveaways.loading,
-                gamepass: feeds.gamepass.loading,
-                playtester: feeds.playtester.loading,
-              }}
-              errors={{
-                deals: feeds.deals.error,
-                giveaways: feeds.giveaways.error,
-                gamepass: feeds.gamepass.error,
-                playtester: feeds.playtester.error,
-              }}
+              totals={overviewTotals}
+              loading={overviewLoading}
+              errors={overviewErrors}
               onReloadAll={controller.reloadAll}
               density={density}
               now={controller.now}
@@ -812,12 +880,9 @@ export default function DealsPage() {
               error={feeds.deals.error}
               density={density}
               onOpenUrl={handleOpenUrl}
-              onInspect={(group) => {
-                if (dealSelectMode) toggleDealSelected(group.id);
-                else setSelectedDeal(group);
-              }}
+              onInspect={handleInspectDealGroup}
               onReload={feeds.deals.reload}
-              onResetFilters={toolbar?.onReset ?? (() => undefined)}
+              onResetFilters={toolbar?.onReset ?? NOOP_RESET}
             />
             </>
           )}
@@ -832,7 +897,7 @@ export default function DealsPage() {
               onOpenUrl={handleOpenUrl}
               onInspect={setSelectedGamePass}
               onReload={feeds.gamepass.reload}
-              onResetFilters={toolbar?.onReset ?? (() => undefined)}
+              onResetFilters={toolbar?.onReset ?? NOOP_RESET}
             />
           )}
 
@@ -847,7 +912,7 @@ export default function DealsPage() {
               onOpenUrl={handleOpenUrl}
               onInspect={setSelectedGiveaway}
               onReload={feeds.giveaways.reload}
-              onResetFilters={toolbar?.onReset ?? (() => undefined)}
+              onResetFilters={toolbar?.onReset ?? NOOP_RESET}
             />
           )}
 
@@ -864,7 +929,7 @@ export default function DealsPage() {
               onOpenUrl={handleOpenUrl}
               onInspect={setSelectedPlaytester}
               onReload={feeds.playtester.reload}
-              onResetFilters={toolbar?.onReset ?? (() => undefined)}
+              onResetFilters={toolbar?.onReset ?? NOOP_RESET}
             />
           )}
 
@@ -886,13 +951,7 @@ export default function DealsPage() {
               {webSource === "itch" ? (
                 <>
                 <WebGamesCategoryPills
-                  options={[
-                    { value: "all", label: t("webgames.categoryAll") },
-                    ...ITCH_GENRES.map((g) => ({
-                      value: g.segment,
-                      label: g.label,
-                    })),
-                  ]}
+                  options={itchPillOptions}
                   value={filters.itch.category}
                   onChange={(value) =>
                     setFilters.itch((prev) => ({ ...prev, category: value }))
@@ -912,7 +971,7 @@ export default function DealsPage() {
                   onOpenUrl={handleOpenUrl}
                   onInspect={setSelectedItchGame}
                   onReload={feeds.itch.reload}
-                  onResetFilters={toolbar?.onReset ?? (() => undefined)}
+                  onResetFilters={toolbar?.onReset ?? NOOP_RESET}
                   onSignIn={signInToItch}
                 />
                 </>
@@ -983,7 +1042,7 @@ export default function DealsPage() {
                     onReload={
                       webSource === "all" ? feeds.webAll.reload : feeds.web.reload
                     }
-                    onResetFilters={toolbar?.onReset ?? (() => undefined)}
+                    onResetFilters={toolbar?.onReset ?? NOOP_RESET}
                   />
                   {webSource === "spawn" && (
                     <button
@@ -1020,15 +1079,7 @@ export default function DealsPage() {
         onOpenUrl={handleOpenUrl}
         onNavigate={webGameNavigation ? handleNavigateWebGame : undefined}
         canNavigate={webGameNavigation}
-        siblings={
-          selectedWebGame
-            ? webGameList.filter(
-                (game) =>
-                  !(game.source === selectedWebGame.source && game.id === selectedWebGame.id) &&
-                  game.title.toLowerCase() === selectedWebGame.title.toLowerCase(),
-              )
-            : undefined
-        }
+        siblings={webGameSiblings}
         onSwitchGame={setSelectedWebGame}
         onTagClick={(label) => {
           setSelectedWebGame(null);

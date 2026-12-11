@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { ReactNode } from "react";
 import { BarChart3, TrendingUp } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -14,6 +14,9 @@ import {
   periodHours,
   type PlaytimeAggregation,
 } from "../../utils/activity/chartSeries";
+
+/** Stable formatter identity so the memoised charts can bail out. */
+const formatHours = (value: number) => `${value}h`;
 
 export type PlaytimeChartMode = "periodic" | "cumulative";
 export type PlaytimeChartStyle = "bar" | "line";
@@ -42,7 +45,7 @@ export interface ActivityPlaytimeChartProps {
  * It owns the series, the mode and the resolution control; the surrounding
  * page decides what sits beside it.
  */
-export function ActivityPlaytimeChart({
+function ActivityPlaytimeChartBase({
   sessions,
   range,
   aggregation,
@@ -67,8 +70,25 @@ export function ActivityPlaytimeChart({
     () => points.reduce((sum, point) => sum + point.minutes, 0),
     [points],
   );
-  const values = mode === "cumulative" ? cumulativeHours(points) : periodHours(points);
-  const labels = points.map((point) => point.label);
+  // Stable identities: BarChart/LineChart memoise their geometry on these.
+  const values = useMemo(
+    () => (mode === "cumulative" ? cumulativeHours(points) : periodHours(points)),
+    [points, mode],
+  );
+  const labels = useMemo(() => points.map((point) => point.label), [points]);
+  const lineSeries = useMemo(
+    () => [
+      {
+        data: values,
+        color: "var(--color-accent)",
+        label:
+          mode === "cumulative"
+            ? t("activityDash.cumulativeHours")
+            : t("activityDash.playtimeHours"),
+      },
+    ],
+    [values, mode, t],
+  );
   const hasData = totalMinutes > 0;
 
   return (
@@ -136,18 +156,9 @@ export function ActivityPlaytimeChart({
         {hasData ? (
           mode === "cumulative" || style === "line" ? (
             <LineChart
-              series={[
-                {
-                  data: values,
-                  color: "var(--color-accent)",
-                  label:
-                    mode === "cumulative"
-                      ? t("activityDash.cumulativeHours")
-                      : t("activityDash.playtimeHours"),
-                },
-              ]}
+              series={lineSeries}
               labels={labels}
-              formatValue={(value) => `${value}h`}
+              formatValue={formatHours}
               height={height}
               legend={false}
               smooth
@@ -156,7 +167,7 @@ export function ActivityPlaytimeChart({
             <BarChart
               data={values}
               labels={labels}
-              formatValue={(value) => `${value}h`}
+              formatValue={formatHours}
               height={height}
               color="var(--color-accent)"
             />
@@ -175,3 +186,6 @@ export function ActivityPlaytimeChart({
     </Panel>
   );
 }
+
+/** Memoised: the series build is the expensive part and its inputs are stable. */
+export const ActivityPlaytimeChart = memo(ActivityPlaytimeChartBase);

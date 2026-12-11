@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import { Gamepad2 } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { GamePassGame } from "../../types/deals";
@@ -17,8 +18,12 @@ interface GamePassPanelProps {
   onResetFilters: () => void;
 }
 
+/** Stable identities: DealsResults keys its pagination diff on `getItemKey`. */
+const getItemKey = (game: GamePassGame) => game.id;
+const EMPTY_ICON = <Gamepad2 size={22} strokeWidth={1.6} />;
+
 /** Source tab: the Xbox Game Pass catalogue. */
-export default function GamePassPanel({
+function GamePassPanelBase({
   games,
   total,
   loading,
@@ -31,6 +36,20 @@ export default function GamePassPanel({
 }: GamePassPanelProps) {
   const { t } = useLanguage();
 
+  const renderItem = useCallback(
+    (game: GamePassGame, index: number) => (
+      <GamePassCard
+        key={game.id}
+        game={game}
+        density={density}
+        index={index}
+        onOpenUrl={onOpenUrl}
+        onInspect={onInspect}
+      />
+    ),
+    [density, onOpenUrl, onInspect],
+  );
+
   return (
     <DealsResults
       loading={loading}
@@ -40,22 +59,15 @@ export default function GamePassPanel({
       total={total}
       density={density}
       items={games}
-      getItemKey={(game) => game.id}
-      renderItem={(game, index) => (
-        <GamePassCard
-          key={game.id}
-          game={game}
-          density={density}
-          index={index}
-          onOpenUrl={onOpenUrl}
-          onInspect={onInspect}
-        />
-      )}
+      getItemKey={getItemKey}
+      renderItem={renderItem}
       skeletonCount={8}
-      emptyIcon={<Gamepad2 size={22} strokeWidth={1.6} />}
+      emptyIcon={EMPTY_ICON}
       emptyMessage={t("deals.emptyGamepass")}
       onRetry={onReload}
       onReset={onResetFilters}
     />
   );
 }
+
+export default memo(GamePassPanelBase);

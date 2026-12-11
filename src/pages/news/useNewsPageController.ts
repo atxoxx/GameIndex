@@ -357,6 +357,9 @@ export function useNewsPageController() {
     [],
   );
 
+  const goPrev = useCallback(() => goTo(-1), [goTo]);
+  const goNext = useCallback(() => goTo(1), [goTo]);
+
   return {
     news,
     density,
@@ -381,8 +384,8 @@ export function useNewsPageController() {
     savedSelected: selected ? news.savedLinks.has(selected.article.link) : false,
     hasPrev: selectedIndex > 0,
     hasNext: selectedIndex >= 0 && selectedIndex < navigationQueue.length - 1,
-    goPrev: () => goTo(-1),
-    goNext: () => goTo(1),
+    goPrev,
+    goNext,
     openItem,
     openCluster,
     openOverviewItem,

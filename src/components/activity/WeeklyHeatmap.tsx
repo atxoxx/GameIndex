@@ -1,10 +1,18 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { GameSession } from "../../types/game";
 import { formatPlayTime } from "../../types/game";
 import { sessionDayKey } from "../../utils/activity/sessionTime";
 import * as Icons from "./Icons";
 import "../../styles/activity-heatmap.css";
+
+interface HeatmapCellData {
+  date: string;
+  minutes: number;
+  games: string[];
+  sessionsCount: number;
+  ariaLabel: string;
+}
 
 export interface WeeklyHeatmapProps {
   sessions: GameSession[];
@@ -49,7 +57,7 @@ export function WeeklyHeatmap({
       if (s.gameName) dayGames.get(key)!.add(s.gameName);
     }
 
-    const list: { date: string; minutes: number; games: string[]; sessionsCount: number }[] = [];
+    const list: HeatmapCellData[] = [];
     const end = endDate ? new Date(`${endDate}T00:00:00`) : new Date();
     const start = new Date(end);
     start.setDate(start.getDate() - timeframeDays + 1);
@@ -61,7 +69,22 @@ export function WeeklyHeatmap({
       const games = Array.from(dayGames.get(date) || []);
       const sessCount = daySessCount.get(date) || 0;
       if (minutes > 0) activeDays++;
-      list.push({ date, minutes, games, sessionsCount: sessCount });
+      // Precomputed once per data change: formatting 365 dates on every
+      // hover re-render (the old render path) is the expensive part.
+      list.push({
+        date,
+        minutes,
+        games,
+        sessionsCount: sessCount,
+        ariaLabel: t("activityDash.heatmapCellTitle", {
+          date: new Date(`${date}T12:00:00`).toLocaleDateString(language, {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          }),
+          hours: Math.round((minutes / 60) * 10) / 10,
+        }),
+      });
       start.setDate(start.getDate() + 1);
     }
 
@@ -98,12 +121,12 @@ export function WeeklyHeatmap({
       currentStreak: curStreak,
       bestStreak: bStreak,
     };
-  }, [sessions, timeframeDays, endDate]);
+  }, [sessions, timeframeDays, endDate, t, language]);
 
-  const padded = useMemo<({ date: string; minutes: number; games: string[]; sessionsCount: number } | null)[]>(() => {
+  const padded = useMemo<(HeatmapCellData | null)[]>(() => {
     if (cells.length === 0) return [];
     const leading = new Date(cells[0].date + "T00:00:00").getDay();
-    const pad: ({ date: string; minutes: number; games: string[]; sessionsCount: number } | null)[] = Array.from(
+    const pad: (HeatmapCellData | null)[] = Array.from(
       { length: leading },
       () => null,
     );
@@ -136,15 +159,39 @@ export function WeeklyHeatmap({
     return "act-heatmap__cell--peak";
   };
 
-  const dayLabels = [
-    t("activityDash.sun"),
-    t("activityDash.mon"),
-    t("activityDash.tue"),
-    t("activityDash.wed"),
-    t("activityDash.thu"),
-    t("activityDash.fri"),
-    t("activityDash.sat"),
-  ];
+  const dayLabels = useMemo(
+    () => [
+      t("activityDash.sun"),
+      t("activityDash.mon"),
+      t("activityDash.tue"),
+      t("activityDash.wed"),
+      t("activityDash.thu"),
+      t("activityDash.fri"),
+      t("activityDash.sat"),
+    ],
+    [t],
+  );
+
+  // Stable cell callbacks: cells are memoised, so hover state changes in this
+  // component must not hand every cell a new handler identity.
+  const handleSelect = useCallback(
+    (date: string) => onSelectDate?.(date),
+    [onSelectDate],
+  );
+  const handleHover = useCallback(
+    (cell: HeatmapCellData, clientX: number, clientY: number) => {
+      setHoveredCell({
+        date: cell.date,
+        minutes: cell.minutes,
+        games: cell.games,
+        sessionsCount: cell.sessionsCount,
+        clientX,
+        clientY,
+      });
+    },
+    [],
+  );
+  const handleLeave = useCallback(() => setHoveredCell(null), []);
 
   return (
     <div className="act-heatmap">
@@ -195,29 +242,14 @@ export function WeeklyHeatmap({
                 const isSelected = selectedDate === cell.date;
 
                 return (
-                  <button
-                    type="button"
+                  <HeatmapCell
                     key={cell.date}
+                    cell={cell}
                     className={`act-heatmap__cell ${intensity(cell.minutes)}${isSelected ? " act-heatmap__cell--selected" : ""}`}
-                    aria-label={t("activityDash.heatmapCellTitle", {
-                      date: new Date(`${cell.date}T12:00:00`).toLocaleDateString(language, {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      }),
-                      hours: Math.round((cell.minutes / 60) * 10) / 10,
-                    })}
-                    onClick={() => onSelectDate?.(cell.date)}
                     tabIndex={onSelectDate ? 0 : -1}
-                    onMouseEnter={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setHoveredCell({
-                        ...cell,
-                        clientX: rect.left + rect.width / 2,
-                        clientY: rect.top,
-                      });
-                    }}
-                    onMouseLeave={() => setHoveredCell(null)}
+                    onSelect={handleSelect}
+                    onHover={handleHover}
+                    onLeave={handleLeave}
                   />
                 );
               })}
@@ -289,3 +321,39 @@ export function WeeklyHeatmap({
     </div>
   );
 }
+
+/**
+ * One day cell. Memoised on its (stable) cell data plus primitive props:
+ * hovering re-renders the heatmap for the tooltip, and without this every
+ * one of the ~365 cells re-rendered and re-created its handlers per hover.
+ */
+const HeatmapCell = memo(function HeatmapCell({
+  cell,
+  className,
+  tabIndex,
+  onSelect,
+  onHover,
+  onLeave,
+}: {
+  cell: HeatmapCellData;
+  className: string;
+  tabIndex: number;
+  onSelect: (date: string) => void;
+  onHover: (cell: HeatmapCellData, clientX: number, clientY: number) => void;
+  onLeave: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={cell.ariaLabel}
+      onClick={() => onSelect(cell.date)}
+      tabIndex={tabIndex}
+      onMouseEnter={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        onHover(cell, rect.left + rect.width / 2, rect.top);
+      }}
+      onMouseLeave={onLeave}
+    />
+  );
+});

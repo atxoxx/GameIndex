@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Game, GameSession } from "../../types/game";
 import { formatPlayTime, gameDisplayName } from "../../types/game";
@@ -26,7 +26,7 @@ interface BacklogGameItem {
   lastPlayedDate: string | null;
 }
 
-export function BacklogCompletionHub({
+function BacklogCompletionHubBase({
   games,
   sessions,
   onLaunchGame,
@@ -34,10 +34,11 @@ export function BacklogCompletionHub({
   const { t } = useLanguage();
   const navigate = useNavigate();
 
-  // Calculate 14-day velocity for each game
-  const twoWeeksAgoMs = Date.now() - 14 * 86_400_000;
-
   const items = useMemo(() => {
+    // 14-day velocity window. Computed inside the memo: as a render-body
+    // value it changed every render and defeated the memo below, rerunning
+    // the per-game session grouping/sorting on every parent render.
+    const twoWeeksAgoMs = Date.now() - 14 * 86_400_000;
     const list: BacklogGameItem[] = [];
 
     // Group sessions by gameId
@@ -94,7 +95,7 @@ export function BacklogCompletionHub({
       if (b.forecast.status === "onTrack" && a.forecast.status !== "onTrack") return 1;
       return b.totalMinutes - a.totalMinutes;
     });
-  }, [games, sessions, twoWeeksAgoMs]);
+  }, [games, sessions]);
 
   if (items.length === 0) {
     return (
@@ -188,3 +189,6 @@ export function BacklogCompletionHub({
     </div>
   );
 }
+
+/** Memoised: props are the memoised games/sessions arrays plus a stable handler. */
+export const BacklogCompletionHub = memo(BacklogCompletionHubBase);

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { memo, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import {
@@ -18,7 +18,7 @@ function initials(name: string): string {
     .join("");
 }
 
-export default function HomeFriendsFeed() {
+function HomeFriendsFeedBase() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   const [friends] = useState<Friend[]>(() => loadFriends());
@@ -113,3 +113,6 @@ export default function HomeFriendsFeed() {
     </HomeSection>
   );
 }
+
+/** Memoised: no props; only a language change (context) re-renders it. */
+export default memo(HomeFriendsFeedBase);

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAchievements } from "../../context/AchievementContext";
 import { useGames } from "../../context/GameContext";
@@ -22,7 +22,7 @@ interface HomeAchievementItem {
   gameCover?: string | null;
 }
 
-export default function HomeAchievements() {
+function HomeAchievementsBase() {
   const { recentUnlocks } = useAchievements();
   const { games } = useGames();
   const { t } = useLanguage();
@@ -126,3 +126,6 @@ export default function HomeAchievements() {
     </HomeSection>
   );
 }
+
+/** Memoised: no props; achievement/game/language context changes still re-render it. */
+export default memo(HomeAchievementsBase);

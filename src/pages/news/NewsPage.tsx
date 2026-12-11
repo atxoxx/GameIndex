@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Bookmark, CheckCheck, RefreshCw, Rss, Trash2 } from "lucide-react";
 import { Button, ConfirmModal, PageHeader } from "../../components/ui";
 import { DocsHelpButton } from "../../components/docs/DocsHelp";
@@ -26,6 +26,16 @@ export default function NewsPage() {
   const page = useNewsPageController();
   const { news } = page;
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+
+  // Stable handlers for the memoised grid/overview: inline lambdas here
+  // re-rendered the whole result surface on unrelated page state changes
+  // (opening the sources drawer, the clear-history confirm, ...).
+  const openSavedTab = useCallback(() => page.setTab("saved"), [page.setTab]);
+  const openSources = useCallback(() => page.setSourcesOpen(true), [page.setSourcesOpen]);
+  const closeSources = useCallback(() => page.setSourcesOpen(false), [page.setSourcesOpen]);
+  const retryRefresh = useCallback(() => {
+    void news.refresh(true);
+  }, [news.refresh]);
 
   const listTab = page.tab === "saved" || page.tab === "history" ? page.tab : "feed";
 
@@ -171,9 +181,9 @@ export default function NewsPage() {
               onSelectTopic={page.selectTopic}
               onCatchUp={page.startCatchUp}
               onOpenFeed={page.openFeed}
-              onOpenSaved={() => page.setTab("saved")}
-              onOpenSources={() => page.setSourcesOpen(true)}
-              onRefresh={() => void news.refresh(true)}
+              onOpenSaved={openSavedTab}
+              onOpenSources={openSources}
+              onRefresh={retryRefresh}
             />
           </div>
         </PageWidget>
@@ -193,15 +203,15 @@ export default function NewsPage() {
               sourceCount={news.enabledFeeds.length}
               savedLinks={news.savedLinks}
               relatedGames={news.relatedGames}
-              onOpen={(item) => page.openItem(item)}
+              onOpen={page.openItem}
               onToggleSave={page.toggleSave}
               onToggleRead={page.toggleRead}
               onSelectTopic={page.selectTopic}
               onLoadMore={page.loadMore}
-              onRetry={() => void news.refresh(true)}
+              onRetry={retryRefresh}
               onResetFilters={page.resetFilters}
-              onOpenSources={() => page.setSourcesOpen(true)}
-              onGoToFeed={() => page.openFeed()}
+              onOpenSources={openSources}
+              onGoToFeed={page.openFeed}
             />
           </div>
         </PageWidget>
@@ -238,7 +248,7 @@ export default function NewsPage() {
         onCancel={() => setConfirmClearHistory(false)}
       />
 
-      <NewsSourcesDrawer open={page.sourcesOpen} onClose={() => page.setSourcesOpen(false)} />
+      <NewsSourcesDrawer open={page.sourcesOpen} onClose={closeSources} />
     </div>
   );
 }

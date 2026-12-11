@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useActivity } from "../../context/ActivityContext";
 import { useGames } from "../../context/GameContext";
@@ -8,7 +8,7 @@ import { WeeklyHeatmap } from "../activity/WeeklyHeatmap";
 import { formatNumber } from "../../utils/localeFormat";
 import HomeSection from "./HomeSection";
 
-export default function HomeActivityRecap() {
+function HomeActivityRecapBase() {
   const navigate = useNavigate();
   const { sessions } = useActivity();
   const { games, launchGame, runningGameIds } = useGames();
@@ -141,3 +141,6 @@ export default function HomeActivityRecap() {
     </HomeSection>
   );
 }
+
+/** Memoised: no props; activity/game/language context changes still re-render it. */
+export default memo(HomeActivityRecapBase);

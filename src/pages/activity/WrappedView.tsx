@@ -292,7 +292,7 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
               <BarChart
                 data={stats.monthMinutes}
                 labels={monthLabels}
-                formatValue={(v) => formatPlayTime(v)}
+                formatValue={formatPlayTime}
                 tooltip
                 height={190}
               />

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { formatPlayTime } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import type { MilestoneKind, MilestoneLadder } from "./insights";
@@ -178,7 +178,7 @@ function NextChip({ ladder }: { ladder: MilestoneLadder }) {
   );
 }
 
-export function Milestones({ ladders }: { ladders: MilestoneLadder[] }) {
+function MilestonesBase({ ladders }: { ladders: MilestoneLadder[] }) {
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   if (ladders.length === 0) return null;
@@ -239,3 +239,6 @@ export function Milestones({ ladders }: { ladders: MilestoneLadder[] }) {
     </section>
   );
 }
+
+/** Memoised: `ladders` is a memoised build in the overview. */
+export const Milestones = memo(MilestonesBase);

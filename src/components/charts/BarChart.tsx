@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useLayoutEffect, useRef, useId } from "react";
+import { memo, useMemo, useState, useCallback, useLayoutEffect, useRef, useId } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 
 export interface BarChartProps {
@@ -21,7 +21,7 @@ export interface BarChartProps {
   showSummary?: boolean;
 }
 
-export default function BarChart({
+function BarChartBase({
   data,
   labels,
   width = 600,
@@ -466,3 +466,6 @@ export default function BarChart({
 function clampTooltipPosition(pct: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, pct));
 }
+
+/** Memoised so a parent re-render with the same dataset does not rebuild the bars. */
+export default memo(BarChartBase);

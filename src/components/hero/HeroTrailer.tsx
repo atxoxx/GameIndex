@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAnimatedMediaEnabled } from "../../context/SettingsContext";
 import { youtubeEmbedUrl, youtubeVideoId } from "../../utils/youtube";
@@ -53,7 +53,7 @@ export interface HeroTrailerProps {
   className?: string;
 }
 
-export default function HeroTrailer({
+function HeroTrailerBase({
   src,
   poster,
   autoplay = false,
@@ -222,3 +222,6 @@ export default function HeroTrailer({
     </div>
   );
 }
+
+/** Memoised: all props are primitives; the hero rotation re-renders around it. */
+export default memo(HeroTrailerBase);

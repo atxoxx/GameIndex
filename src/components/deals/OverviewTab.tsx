@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   CircleDollarSign,
   Clock3,
@@ -61,7 +62,7 @@ interface OverviewTabProps {
  * answers "what is worth my money right now?" before the user picks a source
  * tab. Each block is capped and links into its full source.
  */
-export default function OverviewTab({
+function OverviewTabBase({
   rails,
   giveawayRails,
   totals,
@@ -279,3 +280,10 @@ export default function OverviewTab({
     </div>
   );
 }
+
+/**
+ * Memoised: DealsPage passes memoised rails/totals/loading/errors objects and
+ * stable handlers, so unrelated page re-renders skip the six rail builds.
+ * The `now` prop still refreshes giveaway countdowns on the clock tick.
+ */
+export default memo(OverviewTabBase);

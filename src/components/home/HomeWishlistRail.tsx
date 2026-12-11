@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWishlistContext } from "../../context/WishlistContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -14,10 +14,15 @@ const MAX_ITEMS = 10;
  * titles, each card linking to its store detail page. Renders nothing
  * when the wishlist is empty.
  */
-export default function HomeWishlistRail() {
+function HomeWishlistRailBase() {
   const { wishlist } = useWishlistContext();
   const { t, language } = useLanguage();
   const navigate = useNavigate();
+
+  const handleOpen = useCallback(
+    (slug: string) => navigate(`/store/${slug}`),
+    [navigate],
+  );
 
   if (wishlist.length === 0) return null;
 
@@ -40,7 +45,7 @@ export default function HomeWishlistRail() {
           <HomeWishlistCard
             key={entry.slug}
             entry={entry}
-            onClick={() => navigate(`/store/${entry.slug}`)}
+            onOpen={handleOpen}
           />
         ))}
       </div>
@@ -49,12 +54,13 @@ export default function HomeWishlistRail() {
 }
 
 
-function HomeWishlistCard({
+/** Memoised on the entry object; the navigation handler is stable. */
+const HomeWishlistCard = memo(function HomeWishlistCard({
   entry,
-  onClick,
+  onOpen,
 }: {
   entry: WishlistEntry;
-  onClick: () => void;
+  onOpen: (slug: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const { displayUrl, staticPosterUrl, animatedPosterUrl, handleError } = useGameCardArt({
@@ -69,7 +75,7 @@ function HomeWishlistCard({
       className="home-rail-card"
       data-game-detail-route={`/store/${entry.slug}`}
       data-game-detail-title={entry.name}
-      onClick={onClick}
+      onClick={() => onOpen(entry.slug)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       title={entry.name}
@@ -108,4 +114,7 @@ function HomeWishlistCard({
       <span className="home-rail-card__name">{entry.name}</span>
     </button>
   );
-}
+});
+
+/** Memoised: no props, so home re-renders skip this rail unless its contexts change. */
+export default memo(HomeWishlistRailBase);

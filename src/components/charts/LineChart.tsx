@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useRef, useLayoutEffect, useId } from "react";
+import { memo, useMemo, useState, useCallback, useRef, useLayoutEffect, useId } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 
 export interface Series {
@@ -99,7 +99,7 @@ function buildSmoothPath(pts: { x: number; y: number }[]): string {
   return d;
 }
 
-export default function LineChart({
+function LineChartBase({
   series,
   labels,
   width = 640,
@@ -265,20 +265,28 @@ export default function LineChart({
       ? pointPositions[0][hoverIndex].x
       : null;
 
-  const seriesLinePath = (originalIdx: number): string =>
-    smooth
-      ? buildSmoothPath(pointPositions[originalIdx] ?? [])
-      : buildPath(series[originalIdx].data);
-
-  const seriesAreaPath = (originalIdx: number): string => {
-    const p = pointPositions[originalIdx];
-    if (!p || p.length === 0) return "";
+  // Paths are O(points) string builds; hover re-renders must not rebuild them.
+  const { linePaths, areaPaths } = useMemo(() => {
     const bottomY = padding.top + chartH;
-    const line = smooth ? buildSmoothPath(p) : buildPath(series[originalIdx].data);
-    const lastX = p[p.length - 1].x;
-    const firstX = p[0].x;
-    return `${line} L ${lastX},${bottomY} L ${firstX},${bottomY} Z`;
-  };
+    const lines: string[] = [];
+    const areas: string[] = [];
+    series.forEach((s, idx) => {
+      const p = pointPositions[idx];
+      const line = smooth ? buildSmoothPath(p ?? []) : buildPath(s.data);
+      lines.push(line);
+      if (!p || p.length === 0) {
+        areas.push("");
+      } else {
+        areas.push(`${line} L ${p[p.length - 1].x},${bottomY} L ${p[0].x},${bottomY} Z`);
+      }
+    });
+    return { linePaths: lines, areaPaths: areas };
+    // buildPath closes over padding/chartW/chartH/minVal/range, all listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [series, pointPositions, smooth, padding.left, padding.top, chartW, chartH, minVal, range]);
+
+  const seriesLinePath = (originalIdx: number): string => linePaths[originalIdx] ?? "";
+  const seriesAreaPath = (originalIdx: number): string => areaPaths[originalIdx] ?? "";
 
   // Find overall peak and valley for visual callouts
   const extremes = useMemo(() => {
@@ -345,13 +353,12 @@ export default function LineChart({
     });
   };
 
-  const ariaTotal = visibleSeries.reduce(
-    (sum, s) => sum + s.data.reduce((a, b) => a + b, 0),
-    0,
-  );
-  const ariaPeak = visibleSeries.reduce(
-    (peak, s) => Math.max(peak, ...s.data, 0),
-    0,
+  const { ariaTotal, ariaPeak } = useMemo(
+    () => ({
+      ariaTotal: visibleSeries.reduce((sum, s) => sum + s.data.reduce((a, b) => a + b, 0), 0),
+      ariaPeak: visibleSeries.reduce((peak, s) => Math.max(peak, ...s.data, 0), 0),
+    }),
+    [visibleSeries],
   );
 
   return (
@@ -730,3 +737,6 @@ export default function LineChart({
     </div>
   );
 }
+
+/** Memoised so a parent re-render with the same series does not rebuild the paths. */
+export default memo(LineChartBase);

@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { formatPlayTime } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import { type TimeOfDayDistribution as TimeOfDayDistType } from "./insights";
 import * as Icons from "./Icons";
 
-export function TimeOfDayDistribution({
+function TimeOfDayDistributionBase({
   distribution,
   compact = false,
 }: {
@@ -123,3 +123,6 @@ export function TimeOfDayDistribution({
     </div>
   );
 }
+
+/** Memoised: `distribution` is a memoised build in the overview. */
+export const TimeOfDayDistribution = memo(TimeOfDayDistributionBase);

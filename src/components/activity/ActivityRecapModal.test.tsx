@@ -22,6 +22,7 @@ import type { ActivityRange } from "../../utils/activity/range";
 
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction: () => () => {} }),
+  useGamepadActions: () => ({ registerAction: () => () => {} }),
 }));
 
 const sessions: GameSession[] = [

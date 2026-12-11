@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { RecordItem, RecordIcon } from "./insights";
 import * as Icons from "./Icons";
@@ -21,7 +22,7 @@ function RecordGlyph({ icon }: { icon: RecordIcon }) {
   }
 }
 
-export function RecordsStrip({ records }: { records: RecordItem[] }) {
+function RecordsStripBase({ records }: { records: RecordItem[] }) {
   const { t } = useLanguage();
   if (records.length === 0) return null;
 
@@ -58,3 +59,6 @@ export function RecordsStrip({ records }: { records: RecordItem[] }) {
     </section>
   );
 }
+
+/** Memoised: `records` is a memoised build in the overview. */
+export const RecordsStrip = memo(RecordsStripBase);

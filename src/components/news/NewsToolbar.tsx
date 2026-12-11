@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   AlignJustify,
   Bookmark,
@@ -74,7 +74,7 @@ const TOPIC_LABEL = new Map(NEWS_TOPICS.map((topic) => [topic.id, topic.labelKey
  * lives in one popover anchored under its trigger that reports how many filters
  * are on.
  */
-export default function NewsToolbar({
+function NewsToolbarBase({
   tab,
   onTabChange,
   counts,
@@ -295,3 +295,6 @@ export default function NewsToolbar({
     </div>
   );
 }
+
+/** Memoised: every collection/handler prop arrives with a stable identity. */
+export default memo(NewsToolbarBase);

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { useDownloadActions, useDownloadLive } from "../../context/DownloadContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -40,6 +40,14 @@ export default function HomeDownloads() {
     [activeDownloads]
   );
 
+  const handleToggle = useCallback(
+    (id: string, action: "pause" | "resume") => {
+      if (action === "pause") pauseDownload(id);
+      else resumeDownload(id);
+    },
+    [pauseDownload, resumeDownload],
+  );
+
   if (inFlight.length === 0) return null;
 
   return (
@@ -61,8 +69,7 @@ export default function HomeDownloads() {
           <HomeDownloadRow
             key={d.id}
             download={d}
-            onPause={() => pauseDownload(d.id)}
-            onResume={() => resumeDownload(d.id)}
+            onToggle={handleToggle}
           />
         ))}
       </div>
@@ -70,14 +77,13 @@ export default function HomeDownloads() {
   );
 }
 
-function HomeDownloadRow({
+/** Memoised: only rows whose download object changed re-render on a tick. */
+const HomeDownloadRow = memo(function HomeDownloadRow({
   download,
-  onPause,
-  onResume,
+  onToggle,
 }: {
   download: TorrentDownload;
-  onPause: () => void;
-  onResume: () => void;
+  onToggle: (id: string, action: "pause" | "resume") => void;
 }) {
   const { t } = useLanguage();
   const { unit: sizeUnit } = useSizeUnit();
@@ -96,7 +102,7 @@ function HomeDownloadRow({
         <button
           type="button"
           className="home-downloads__toggle"
-          onClick={paused ? onResume : onPause}
+          onClick={() => onToggle(download.id, paused ? "resume" : "pause")}
           title={paused ? t("downloadRow.resume") : t("downloadRow.pause")}
           aria-label={paused ? t("downloadRow.resume") : t("downloadRow.pause")}
         >
@@ -140,4 +146,4 @@ function HomeDownloadRow({
       </div>
     </div>
   );
-}
+});

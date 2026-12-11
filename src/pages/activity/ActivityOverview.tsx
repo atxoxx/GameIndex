@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   Calendar,
   Clock,
@@ -79,6 +79,9 @@ export interface ActivityOverviewProps {
   onRequestAdd: (gameId: string, name: string) => void;
   onLogSession: () => void;
 }
+
+/** Stable formatter identity so the memoised donut charts can bail out. */
+const formatDonutHours = (value: number) => `${Math.round(value * 10) / 10}h`;
 
 function DeltaNote({ delta, label }: { delta?: Delta | null; label: string }) {
   if (!delta) return null;
@@ -211,7 +214,8 @@ export function ActivityOverview({
       .slice(0, 6);
   }, [scopedSessions, gameById, t]);
 
-  const statItems: StatBandItem[] = [
+  const statItems = useMemo<StatBandItem[]>(
+    () => [
     {
       id: "playtime",
       icon: <Clock size={15} />,
@@ -260,7 +264,28 @@ export function ActivityOverview({
         </span>
       ),
     },
-  ];
+    ],
+    [stats, comparison, avgDelta, t],
+  );
+
+  const handleLaunchGameObject = useCallback(
+    (game: Game) => onLaunchGame(game.id),
+    [onLaunchGame],
+  );
+
+  const chartEmptyAction = useMemo(
+    () => (
+      <Button
+        variant="primary"
+        size="sm"
+        leftIcon={<Plus size={13} />}
+        onClick={onLogSession}
+      >
+        {t("activityManual.logSessionBtn")}
+      </Button>
+    ),
+    [onLogSession, t],
+  );
 
   const heatmapDays = Math.min(365, days);
 
@@ -312,16 +337,7 @@ export function ActivityOverview({
                   })
                 : t("activityWs.overview.chartTitle")
             }
-            emptyAction={
-              <Button
-                variant="primary"
-                size="sm"
-                leftIcon={<Plus size={13} />}
-                onClick={onLogSession}
-              >
-                {t("activityManual.logSessionBtn")}
-              </Button>
-            }
+            emptyAction={chartEmptyAction}
           />
         </div>
       </PageWidget>
@@ -382,7 +398,7 @@ export function ActivityOverview({
               <BacklogCompletionHub
                 games={games}
                 sessions={allSessions}
-                onLaunchGame={(game: Game) => onLaunchGame(game.id)}
+                onLaunchGame={handleLaunchGameObject}
               />
             </div>
           </PageWidget>
@@ -396,7 +412,7 @@ export function ActivityOverview({
               <DonutChart
                 slices={platformSlices}
                 size={168}
-                formatValue={(value) => `${Math.round(value * 10) / 10}h`}
+                formatValue={formatDonutHours}
               />
             ) : (
               <p className="activity-panel-empty">{t("activityDash.noPlatformData")}</p>
@@ -407,7 +423,7 @@ export function ActivityOverview({
               <DonutChart
                 slices={genreSlices}
                 size={168}
-                formatValue={(value) => `${Math.round(value * 10) / 10}h`}
+                formatValue={formatDonutHours}
               />
             ) : (
               <p className="activity-panel-empty">{t("activityDash.noGenreData")}</p>

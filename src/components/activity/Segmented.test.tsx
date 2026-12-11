@@ -18,6 +18,7 @@ const { registerAction, registered } = vi.hoisted(() => {
 
 vi.mock("../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction }),
+  useGamepadActions: () => ({ registerAction }),
 }));
 
 describe("Segmented controller focus", () => {

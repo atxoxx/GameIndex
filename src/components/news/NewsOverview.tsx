@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 import {
   ArrowRight,
   Bookmark,
@@ -48,6 +48,13 @@ interface NewsOverviewProps {
 
 const RAIL_LIMIT = 10;
 
+/** Stable icon elements: identical nodes per rail, so memoised rails can bail. */
+const FOR_YOU_ICON = <Gamepad2 size={15} />;
+const FOLLOWED_ICON = <Sparkles size={15} />;
+const DEALS_ICON = <Flame size={15} />;
+const UPDATES_ICON = <Wrench size={15} />;
+const LATEST_ICON = <Newspaper size={15} />;
+
 /**
  * Overview — the briefing.
  *
@@ -56,7 +63,7 @@ const RAIL_LIMIT = 10;
  * hero: the lead block is the count and a catch-up action, followed by rails
  * that each have a reason to exist.
  */
-export default function NewsOverview({
+function NewsOverviewBase({
   clusters,
   savedLinks,
   savedCount,
@@ -131,6 +138,16 @@ export default function NewsOverview({
     onToggleRead,
     onSelectTopic,
   };
+
+  const seeAllDeals = useCallback(
+    () => onOpenFeed({ topics: ["deals"] }),
+    [onOpenFeed],
+  );
+  const seeAllUpdates = useCallback(
+    () => onOpenFeed({ topics: ["patches"] }),
+    [onOpenFeed],
+  );
+  const seeAllLatest = useCallback(() => onOpenFeed(), [onOpenFeed]);
 
   if (loading && clusters.length === 0) {
     return (
@@ -239,7 +256,7 @@ export default function NewsOverview({
       <NewsRail
         title={t("news.railForYou")}
         subtitle={t("news.railForYouHint")}
-        icon={<Gamepad2 size={15} />}
+        icon={FOR_YOU_ICON}
         clusters={forYou}
         {...railProps}
       />
@@ -247,7 +264,7 @@ export default function NewsOverview({
       {followed.length > 0 && (
         <NewsRail
           title={t("news.railFollowed")}
-          icon={<Sparkles size={15} />}
+          icon={FOLLOWED_ICON}
           clusters={followed}
           {...railProps}
         />
@@ -255,27 +272,33 @@ export default function NewsOverview({
 
       <NewsRail
         title={t("news.railDeals")}
-        icon={<Flame size={15} />}
+        icon={DEALS_ICON}
         clusters={deals}
-        onSeeAll={() => onOpenFeed({ topics: ["deals"] })}
+        onSeeAll={seeAllDeals}
         {...railProps}
       />
 
       <NewsRail
         title={t("news.railUpdates")}
-        icon={<Wrench size={15} />}
+        icon={UPDATES_ICON}
         clusters={updates}
-        onSeeAll={() => onOpenFeed({ topics: ["patches"] })}
+        onSeeAll={seeAllUpdates}
         {...railProps}
       />
 
       <NewsRail
         title={t("news.railLatest")}
-        icon={<Newspaper size={15} />}
+        icon={LATEST_ICON}
         clusters={latest}
-        onSeeAll={() => onOpenFeed()}
+        onSeeAll={seeAllLatest}
         {...railProps}
       />
     </div>
   );
 }
+
+/**
+ * Memoised: the page passes memoised clusters/collections and stable
+ * handlers, so drawer/confirm re-renders no longer rebuild all five rails.
+ */
+export default memo(NewsOverviewBase);

@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { type GamerPersona } from "./insights";
 import * as Icons from "./Icons";
 
-export function GamerPersonaCard({ persona }: { persona: GamerPersona }) {
+function GamerPersonaCardBase({ persona }: { persona: GamerPersona }) {
   const { t } = useLanguage();
 
   const renderBadgeIcon = (icon: GamerPersona["badgeIcon"]) => {
@@ -47,3 +48,6 @@ export function GamerPersonaCard({ persona }: { persona: GamerPersona }) {
     </div>
   );
 }
+
+/** Memoised: `persona` is a memoised build in the overview; language still re-renders via context. */
+export const GamerPersonaCard = memo(GamerPersonaCardBase);

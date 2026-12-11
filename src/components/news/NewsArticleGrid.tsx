@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { memo, useCallback, useRef } from "react";
 import { Bookmark, Clock, Search, Rss, SlidersHorizontal } from "lucide-react";
 import type {
   NewsCardItem,
@@ -64,7 +64,7 @@ const GRID_MIN_WIDTH: Record<ViewDensity, number> = {
  * enters the viewport (the button stays for keyboards and reduced-motion
  * users). Empty states name the reason instead of showing one generic message.
  */
-export default function NewsArticleGrid({
+function NewsArticleGridBase({
   items,
   total,
   tab,
@@ -97,17 +97,20 @@ export default function NewsArticleGrid({
     rootMargin: "600px 0px",
     resetKey: `${tab}:${items.length}:${total}`,
   });
-  const renderCard = (item: NewsCardItem) => (
-    <NewsArticleCard
-      item={item}
-      density={density}
-      saved={savedLinks.has(item.article.link)}
-      relatedGameName={relatedGames.get(item.article.link) ?? null}
-      onOpen={onOpen}
-      onToggleSave={onToggleSave}
-      onToggleRead={onToggleRead}
-      onSelectTopic={onSelectTopic}
-    />
+  const renderCard = useCallback(
+    (item: NewsCardItem) => (
+      <NewsArticleCard
+        item={item}
+        density={density}
+        saved={savedLinks.has(item.article.link)}
+        relatedGameName={relatedGames.get(item.article.link) ?? null}
+        onOpen={onOpen}
+        onToggleSave={onToggleSave}
+        onToggleRead={onToggleRead}
+        onSelectTopic={onSelectTopic}
+      />
+    ),
+    [density, savedLinks, relatedGames, onOpen, onToggleSave, onToggleRead, onSelectTopic],
   );
 
   if (loading && items.length === 0) {
@@ -241,3 +244,10 @@ export default function NewsArticleGrid({
     </>
   );
 }
+
+/**
+ * Memoised: cards already bail out individually, but without this the grid
+ * body still re-mapped every item whenever the page re-rendered for drawer /
+ * confirm state. Handlers and collections arrive with stable identities.
+ */
+export default memo(NewsArticleGridBase);

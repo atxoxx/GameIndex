@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import type { DealItem } from "../../types/deals";
@@ -28,7 +28,7 @@ interface HomeDealsRailProps {
  * for 10 minutes), sorted by discount descending. Clicking a tile opens
  * the shared DealDetailModal via the `onInspect` callback.
  */
-export default function HomeDealsRail({ onInspect }: HomeDealsRailProps) {
+function HomeDealsRailBase({ onInspect }: HomeDealsRailProps) {
   const { t } = useLanguage();
   const [deals, setDeals] = useState<DealItem[]>(() => {
     if (dealsCache && Date.now() - dealsCache.fetchedAt < DEALS_TTL_MS) {
@@ -100,7 +100,7 @@ export default function HomeDealsRail({ onInspect }: HomeDealsRailProps) {
               key={deal.id}
               deal={deal}
               index={i}
-              onInspect={() => onInspect(deal)}
+              onInspect={onInspect}
             />
           ))}
         </div>
@@ -109,14 +109,15 @@ export default function HomeDealsRail({ onInspect }: HomeDealsRailProps) {
   );
 }
 
-function HomeDealTile({
+/** Memoised on the deal object; the inspect handler arrives stable. */
+const HomeDealTile = memo(function HomeDealTile({
   deal,
   index,
   onInspect,
 }: {
   deal: DealItem;
   index: number;
-  onInspect: () => void;
+  onInspect: (deal: DealItem) => void;
 }) {
   const { language } = useLanguage();
   const tint = storeTint(deal.storeName);
@@ -124,7 +125,7 @@ function HomeDealTile({
     <button
       type="button"
       className="home-deal-tile"
-      onClick={onInspect}
+      onClick={() => onInspect(deal)}
       style={
         {
           "--deal-tint": tint,
@@ -158,4 +159,7 @@ function HomeDealTile({
       </span>
     </button>
   );
-}
+});
+
+/** Memoised: bails unless the inspect handler or the cached deals change. */
+export default memo(HomeDealsRailBase);

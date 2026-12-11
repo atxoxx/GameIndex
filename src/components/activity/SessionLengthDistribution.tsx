@@ -1,9 +1,10 @@
+import { memo } from "react";
 import { formatPlayTime } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import { type SessionDurationBucket } from "./insights";
 import * as Icons from "./Icons";
 
-export function SessionLengthDistribution({
+function SessionLengthDistributionBase({
   buckets,
   averageMinutes,
   longestMinutes,
@@ -100,3 +101,6 @@ export function SessionLengthDistribution({
     </div>
   );
 }
+
+/** Memoised: all props are primitives / a memoised buckets array from the overview. */
+export const SessionLengthDistribution = memo(SessionLengthDistributionBase);

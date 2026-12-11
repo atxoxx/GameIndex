@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gamepad2, Play, X } from "lucide-react";
 import type { ViewDensity } from "../../types/game";
 import type { WebGameSummary } from "../../types/webgames";
@@ -22,6 +22,10 @@ import type { WebGamesGroupSource } from "./WebGamesSourceTabs";
 
 /** How far past the bottom sentinel a server page preloads. */
 const AUTO_LOAD_PX = 700;
+
+/** Stable identities: DealsResults keys its pagination diff on `getItemKey`. */
+const getItemKey = (game: WebGameSummary) => `${game.source}:${game.id}`;
+const EMPTY_ICON = <Gamepad2 size={22} strokeWidth={1.6} />;
 
 interface WebGamesPanelProps {
   source: WebGamesGroupSource;
@@ -57,7 +61,7 @@ interface WebGamesPanelProps {
  *
  * Itch.io keeps its own richer panel, so this component never renders it.
  */
-export default function WebGamesPanel({
+function WebGamesPanelBase({
   source,
   games,
   total,
@@ -100,6 +104,21 @@ export default function WebGamesPanel({
       source === "all" ? recent : recent.filter((entry) => entry.game.source === source);
     return list.slice(0, 6);
   }, [recent, source]);
+
+  const renderItem = useCallback(
+    (game: WebGameSummary, index: number) => (
+      <WebGameCard
+        key={`${game.source}-${game.id}`}
+        game={game}
+        density={density}
+        index={index}
+        onOpenUrl={onOpenUrl}
+        onInspect={onInspect}
+        onPlay={onPlay}
+      />
+    ),
+    [density, onOpenUrl, onInspect, onPlay],
+  );
 
   const showStaleNotice = stale && games.length > 0;
   const showFatalError = Boolean(error) && games.length === 0;
@@ -287,20 +306,10 @@ export default function WebGamesPanel({
           total={total}
           density={density}
           items={games}
-          getItemKey={(game) => `${game.source}:${game.id}`}
-          renderItem={(game, index) => (
-            <WebGameCard
-              key={`${game.source}-${game.id}`}
-              game={game}
-              density={density}
-              index={index}
-              onOpenUrl={onOpenUrl}
-              onInspect={onInspect}
-              onPlay={onPlay}
-            />
-          )}
+          getItemKey={getItemKey}
+          renderItem={renderItem}
           skeletonCount={12}
-          emptyIcon={<Gamepad2 size={22} strokeWidth={1.6} />}
+          emptyIcon={EMPTY_ICON}
           emptyMessage={t("webgames.empty", { source: sourceLabel })}
           onRetry={onReload}
           onReset={onResetFilters}
@@ -349,3 +358,5 @@ export default function WebGamesPanel({
     </div>
   );
 }
+
+export default memo(WebGamesPanelBase);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { formatPlayTime } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import type { DayOfWeekDistribution as DOWDistType } from "./insights";
@@ -9,7 +9,7 @@ export interface DayOfWeekDistributionProps {
   compact?: boolean;
 }
 
-export function DayOfWeekDistribution({
+function DayOfWeekDistributionBase({
   distribution,
   compact = false,
 }: DayOfWeekDistributionProps) {
@@ -149,3 +149,6 @@ export function DayOfWeekDistribution({
     </div>
   );
 }
+
+/** Memoised: `distribution` is a memoised build in the overview. */
+export const DayOfWeekDistribution = memo(DayOfWeekDistributionBase);
