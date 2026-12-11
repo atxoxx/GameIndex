@@ -101,6 +101,9 @@
   );
   overflow-y: auto;
   scrollbar-width: thin;
+  /* Match the main column's gutter so rail labels don't shift width
+     when the rail starts scrolling. */
+  scrollbar-gutter: stable;
 }
 
 .setup-wizard__brand {
@@ -616,6 +619,12 @@
   box-shadow: inset 0 0 0 1px var(--color-accent-border);
 }
 
+/* Only the selected language renders a check; reserve its slot (check +
+   gap) on the rest so every language code sits in one column. */
+.setup-lang:not(.is-selected) .setup-lang__code {
+  margin-right: calc(var(--space-sm) + 16px);
+}
+
 .setup-lang__label {
   flex: 1;
   min-width: 0;
@@ -873,6 +882,12 @@
 .setup-option.is-selected .setup-option__badge {
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
   color: var(--color-accent);
+}
+
+/* The check only renders when selected; reserve its slot so the badge
+   stays pinned to the card's right edge in both states. */
+.setup-option__meta:not(:has(.setup-option__check)) {
+  padding-right: calc(var(--space-xs) + 18px);
 }
 
 .setup-option__check {

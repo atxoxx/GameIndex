@@ -197,7 +197,7 @@ export default function SetupWizard() {
               {isLast ? (
                 <span aria-hidden="true" />
               ) : (
-                <Button variant="ghost" size="sm" onClick={closeWizard}>
+                <Button variant="ghost" onClick={closeWizard}>
                   {t("setup.wizard.skip")}
                 </Button>
               )}

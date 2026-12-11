@@ -257,7 +257,12 @@ export default function WebLinksHub({
 
       <p className="wl-footnote wl-hub-footnote">
         <span>{t("weblinks.footnote")}</span>
-        <button type="button" onClick={onManageLinks} disabled={!editable}>
+        <button
+          type="button"
+          className="wl-footnote__hub"
+          onClick={onManageLinks}
+          disabled={!editable}
+        >
           {t("weblinks.myLinks")}
         </button>
       </p>

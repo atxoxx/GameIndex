@@ -71,13 +71,13 @@
 .docs-help-card__body {
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   padding: var(--space-sm) var(--space-md);
   box-shadow: var(--shadow-lg, var(--shadow-md));
 }
 
 .docs-help-card__title {
-  margin: 0 0 var(--space-3xs, 2px);
+  margin: 0 0 var(--space-2xs, 4px);
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   line-height: 1.35;

@@ -982,8 +982,10 @@
 .docs-action-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2xs);
-  padding: var(--space-xs) var(--space-sm);
+  min-height: 30px;
+  padding: 0 var(--space-sm);
   border-radius: var(--radius-md);
   font: inherit;
   font-size: var(--text-xs);
@@ -1040,6 +1042,13 @@
 .docs-meta-badge svg {
   width: 12px;
   height: 12px;
+}
+
+/* The meta row mixes the sidebar's compact badge with the taller pill
+   badges; match the pill metrics there so the row sits on one baseline. */
+.docs-article__meta-row .docs-subitem-badge {
+  padding: var(--space-3xs) var(--space-sm);
+  border-radius: var(--radius-full);
 }
 
 /* ── Typography & Prose ─────────────────────────────────────────────────── */
@@ -1132,9 +1141,11 @@
   flex-direction: column;
   gap: var(--space-xs);
   width: 100%;
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border-faint);
-  border-radius: var(--radius-lg);
+  /* Match the undelimited code/table panels (sunken tint, xl radius);
+     the nested variant below still clears its own background/border. */
+  background: var(--panel-tint-sunken);
+  border: 0;
+  border-radius: var(--radius-xl);
   box-sizing: border-box;
 }
 
@@ -1359,7 +1370,9 @@
 
 .doc-code-block pre {
   margin: 0;
-  padding: var(--space-md) var(--space-lg);
+  /* Extra top padding keeps the first code line clear of the copy button
+     pinned over the block's top-right corner. */
+  padding: var(--space-lg) var(--space-lg) var(--space-md);
   overflow-x: auto;
   font-family: var(--font-mono, monospace);
   font-size: var(--text-xs);
@@ -1369,8 +1382,8 @@
 
 .doc-code-copy {
   position: absolute;
-  top: var(--space-sm);
-  right: var(--space-sm);
+  top: var(--space-2xs);
+  right: var(--space-2xs);
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
@@ -1951,7 +1964,10 @@
 .docs-article,
 .docs-search-card,
 .docs-quickcard,
-.docs-navbtn {
+.docs-navbtn,
+/* The in-page TOC sits beside the article; give it the same undelimited
+   panel treatment instead of the older bordered lg card. */
+.docs-toc-inpage {
   border: 0;
   border-radius: var(--radius-2xl);
   background: var(--panel-tint);
@@ -1994,9 +2010,14 @@
   background: var(--panel-tint-sunken);
 }
 
-/* Callouts carry meaning through their tint, so the stroke is redundant. */
+/* Callouts carry meaning through their tint, so the stroke is redundant.
+   Clear only the top/right/bottom edges: `border: 0` here would also wipe
+   the 3px left accent each variant sets above (same specificity, later
+   rule wins), flattening every callout to a plain tint box. */
 .docs-callout {
-  border: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
   border-radius: var(--radius-xl);
 }
 
@@ -2005,9 +2026,9 @@
 .docs-ordered {
   margin: var(--space-md) 0 var(--space-lg);
   padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-2xl);
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border-faint);
-  border-radius: var(--radius-lg);
+  background: var(--panel-tint-sunken);
+  border: 0;
+  border-radius: var(--radius-xl);
   box-sizing: border-box;
   color: var(--color-text-secondary);
   font-size: var(--docs-read-size, var(--text-md));
@@ -2139,7 +2160,10 @@
 }
 
 .docs-recents__chip {
-  padding: var(--space-3xs) var(--space-sm);
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 var(--space-sm);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border-faint);
   background: var(--color-bg-tertiary);
@@ -2173,7 +2197,10 @@
 
   .docs-toc-chip {
     flex-shrink: 0;
-    padding: var(--space-3xs) var(--space-sm);
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 0 var(--space-sm);
     border-radius: var(--radius-full);
     border: 1px solid var(--color-border-faint);
     background: var(--color-bg-tertiary);
@@ -2226,7 +2253,11 @@
 }
 
 .docs-reading-prefs__btn {
-  padding: var(--space-4xs) var(--space-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 0 var(--space-xs);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border-faint);
   background: var(--color-bg-tertiary);
