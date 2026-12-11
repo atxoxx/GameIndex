@@ -10,13 +10,13 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 | --- | --- |
 | `types.ts` | Wire + storage shapes (camelCase, same as the Rust serde contract) |
 | `args.ts` | Pure ffmpeg argv builders (region, audio maps, record/replay) |
-| `encoders.ts` | Parse `-encoders`, pick NVENC/AMF/QSV/x264, per-encoder argv |
+| `encoders.ts` | Parse `-encoders`, pick NVENC/AMF/QSV, VAAPI (Linux only)/x264, per-encoder argv |
 | `download.ts` | Resumable installer download, marker, CRC check, update probe |
 | `media.ts` | Trim/thumbnail argv, thumbnail cache keys |
 | `diskGuard.ts` | Start/stop thresholds for free disk space |
 | `systemAudio.ts` | Windows loopback game audio via a hidden renderer (WebM/Opus) |
 | `library.ts` | `clips.json` registry, reels, clips folder (listing/delete/reveal) |
-| `ffmpeg.ts` | Engine discovery + installer, dshow device listing, recorder/replay processes, mux/concat/trim helpers |
+| `ffmpeg.ts` | Engine discovery + installer, dshow (Windows) / PulseAudio (Linux) device listing, recorder/replay processes, mux/concat/trim helpers |
 | `controller.ts` | One-session state machine, events, app-quit cleanup |
 | `../../commands/capture.ts` | Command registration |
 
@@ -45,6 +45,16 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
   (physical-pixel offset + size, so multi-monitor works), `dshow` supplies audio.
   Every spawn uses an argv array and `shell: false`; the argv builders live in
   `args.ts` and are unit-tested.
+* On Linux the same builders emit `x11grab` (`-framerate`, `-video_size`,
+  `-i <display>+<x>,<y>`; display from `config.display`/`$DISPLAY`, default
+  `:0`) plus `pulse` audio inputs. x11grab has no `draw_mouse` equivalent.
+  Capture requires an X11 session: with no `DISPLAY` (e.g. a Wayland-only
+  session) capture reports unsupported with that reason instead of faking
+  Wayland support. The installer stays Windows-only, so Linux uses a system
+  ffmpeg. Game audio is the default sink's `.monitor` PulseAudio source (the
+  Chromium loopback path is Windows-only); the device list comes from
+  `pactl list sources short`, falling back to `@DEFAULT_MONITOR@` /
+  `@DEFAULT_SOURCE@`.
 * The in-app installer (`capture_install_ffmpeg`) downloads a static Windows build
   (gyan.dev, then BtbN as fallback), extracts only `bin/ffmpeg.exe` and
   `bin/ffprobe.exe` into `userData/bin`, verifies `-version` and reports progress
@@ -57,7 +67,10 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
   when loopback capture is unavailable. Endpoints are probed for 200 ms.
 * Hardware encoding: `encoders.ts` parses `ffmpeg -encoders` once and the
   recorder prefers NVENC/AMF/QSV (matching the selected container), falling
-  back to x264 at spawn time when the driver cannot open it.
+  back to x264 at spawn time when the driver cannot open it. On Linux
+  `h264_vaapi` is also a candidate (last in preference), wired with
+  `-vaapi_device /dev/dri/renderD128` and a `format=nv12,hwupload` filter;
+  spawn failure falls back to x264 like every other hardware encoder.
 * Trim/thumbnails: `media.ts` produces copy or re-encode trim argv and JPEG
   thumbnail argv; thumbnails are cached under `userData/capture/thumbs` keyed by
   path+mtime+size and served to the HUD as data URLs.

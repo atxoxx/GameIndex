@@ -1,7 +1,7 @@
 /**
  * Hardware-encoder selection for the ffmpeg recorder.
  *
- * ffmpeg compiled with NVENC/AMF/QSV support still *lists* those encoders on
+ * ffmpeg compiled with NVENC/AMF/QSV/VAAPI support still *lists* those encoders on
  * machines without the matching GPU driver, and the encoder only fails when the
  * muxer opens it at spawn time. So this module stays pure: the caller probes
  * once (`ffmpeg -hide_banner -encoders`), picks a candidate here, and retries
@@ -10,10 +10,25 @@
  */
 import type { CaptureContainer } from "./types";
 
-export type VideoEncoder = "h264_nvenc" | "h264_amf" | "h264_qsv" | "libx264" | "libvpx-vp9";
+export type VideoEncoder =
+  | "h264_nvenc"
+  | "h264_amf"
+  | "h264_qsv"
+  | "h264_vaapi"
+  | "libx264"
+  | "libvpx-vp9";
 
-/** Hardware candidates in preference order; libx264 is the software fallback. */
-const H264_PREFERENCE: readonly VideoEncoder[] = ["h264_nvenc", "h264_amf", "h264_qsv"];
+/**
+ * Hardware candidates in preference order; libx264 is the software fallback.
+ * VAAPI is Linux-only and last: on Windows it is never chosen (its
+ * `-vaapi_device`/`hwupload` plumbing lives in `args.ts`, Linux branch).
+ */
+const H264_PREFERENCE: readonly VideoEncoder[] = [
+  "h264_nvenc",
+  "h264_amf",
+  "h264_qsv",
+  "h264_vaapi",
+];
 
 /**
  * Parse `ffmpeg -hide_banner -encoders` output into encoder names.
@@ -36,15 +51,19 @@ export function parseAvailableEncoders(stdout: string): Set<string> {
 }
 
 /**
- * Preference: NVENC -> AMF -> QSV -> libx264. WebM is always libvpx-vp9,
- * because VP9 has no hardware encoder in the shipped builds.
+ * Preference: NVENC -> AMF -> QSV -> VAAPI (Linux only) -> libx264. WebM is
+ * always libvpx-vp9, because VP9 has no hardware encoder in the shipped
+ * builds. `platform` defaults to the host so existing callers/tests that do
+ * not pass it keep the pre-VAAPI answers on Windows/macOS.
  */
 export function chooseVideoEncoder(
   available: Set<string>,
   container: CaptureContainer,
+  platform: NodeJS.Platform = process.platform,
 ): VideoEncoder {
   if (container === "webm") return "libvpx-vp9";
   for (const encoder of H264_PREFERENCE) {
+    if (encoder === "h264_vaapi" && platform !== "linux") continue;
     if (available.has(encoder)) return encoder;
   }
   return "libx264";
@@ -155,6 +174,22 @@ export function videoEncoderArgs(
         gop,
         "-pix_fmt",
         "nv12",
+      ];
+    case "h264_vaapi":
+      // Frames arrive as hardware surfaces (`format=nv12,hwupload` in
+      // `streamArgs`, device from `-vaapi_device` in `buildInputArgs`), so
+      // there is deliberately no `-pix_fmt` here.
+      return [
+        "-c:v",
+        "h264_vaapi",
+        "-b:v",
+        rate,
+        "-maxrate",
+        `${Math.round(bitrate * 1.5)}k`,
+        "-bufsize",
+        `${bitrate * 2}k`,
+        "-g",
+        gop,
       ];
     case "libx264":
       return [

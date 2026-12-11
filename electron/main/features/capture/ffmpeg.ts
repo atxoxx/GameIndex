@@ -1,11 +1,12 @@
 /**
- * ffmpeg-backed video capture for Windows.
+ * ffmpeg-backed video capture for Windows and Linux (X11).
  *
  * The Tauri build drove Windows Graphics Capture + Media Foundation in Rust.
- * Electron has no encoder, so this port shells out to ffmpeg (`gdigrab` for the
- * desktop region, `dshow` for audio). Everything is spawned with an argv array
- * and `shell: false`, so a game title or device name can never be interpreted
- * by a command shell. The argv itself lives in `./args.ts` (pure, testable).
+ * Electron has no encoder, so this port shells out to ffmpeg (`gdigrab` +
+ * `dshow` on Windows, `x11grab` + `pulse` on Linux). Everything is spawned
+ * with an argv array and `shell: false`, so a game title or device name can
+ * never be interpreted by a command shell. The argv itself lives in
+ * `./args.ts` (pure, testable).
  *
  * Engine discovery is layered so recording works without a system-wide
  * install:
@@ -25,7 +26,10 @@
  *     concatenated on demand, so saving a replay never touches the live buffer.
  *   • audio is limited to what `dshow` exposes. Game audio needs a loopback
  *     endpoint (Stereo Mix / virtual-audio-capturer); without one it is simply
- *     not recorded — no silent fake track.
+ *     not recorded — no silent fake track. On Linux the pulse equivalent is
+ *     the default sink's `.monitor` source (PipeWire-pulse included), and
+ *     capture itself needs an X11 session for `x11grab` — a Wayland-only
+ *     session reports unsupported instead of pretending to work.
  */
 import { app } from "electron";
 import { createZip } from "../../lib/lazyDeps";
@@ -50,6 +54,7 @@ import {
   ffmpegCandidates,
   ffprobeSibling,
   isLoopbackEndpointName,
+  pulseDeviceName,
   replaySegmentSeconds,
   uniqueOutputPath,
 } from "./args";
@@ -150,6 +155,18 @@ function formatFfmpegError(stderr: string, code: number | null): string {
     hint = "the configured audio device could not be opened — pick another one in Settings → Overlay → Video";
   } else if (lower.includes("no such file or directory") && lower.includes("ffmpeg")) {
     hint = "ffmpeg could not be found — install it from Settings → Overlay → Video";
+  } else if (
+    lower.includes("x11grab") ||
+    lower.includes("cannot open display") ||
+    lower.includes("connection to display")
+  ) {
+    hint = "the X11 display could not be opened — recording needs an X11 session with DISPLAY set";
+  } else if (
+    lower.includes("pulse") &&
+    (lower.includes("could not") || lower.includes("failed") || lower.includes("connection"))
+  ) {
+    hint =
+      "the PulseAudio/PipeWire audio source could not be opened — pick another device in Settings → Overlay → Video";
   }
   const base = detail || `ffmpeg exited with code ${code ?? "unknown"}`;
   return hint ? `${hint} (${base})` : base;
@@ -245,9 +262,14 @@ async function detect(): Promise<CaptureCapabilities> {
   }
 
   if (!found) {
-    const reason = configured
-      ? `ffmpeg could not be started from "${configured}" — pick another ffmpeg.exe in Settings → Overlay → Video, or install it there`
-      : "ffmpeg not found — open Settings → Overlay → Video and press “Install ffmpeg” (or point GameIndex at ffmpeg.exe)";
+    const reason =
+      platform === "linux"
+        ? configured
+          ? `ffmpeg could not be started from "${configured}" — pick another ffmpeg in Settings → Overlay → Video, or install ffmpeg with your package manager`
+          : "ffmpeg not found — install ffmpeg with your package manager (or point GameIndex at it in Settings → Overlay → Video)"
+        : configured
+          ? `ffmpeg could not be started from "${configured}" — pick another ffmpeg.exe in Settings → Overlay → Video, or install it there`
+          : "ffmpeg not found — open Settings → Overlay → Video and press “Install ffmpeg” (or point GameIndex at ffmpeg.exe)";
     return {
       supported: false,
       backend: null,
@@ -263,13 +285,32 @@ async function detect(): Promise<CaptureCapabilities> {
   }
 
   const windows = platform === "win32";
+  const linux = platform === "linux";
+  // Linux capture is x11grab-only, so it is supported exactly when an X11
+  // display is available. A Wayland-only session has no DISPLAY and must
+  // report unsupported honestly rather than fake Wayland support.
+  let supported = windows;
+  let reason: string | null = windows
+    ? null
+    : "video capture is implemented for Windows (gdigrab/dshow) and Linux X11 (x11grab/pulse) only";
+  if (linux) {
+    if (process.env.DISPLAY?.trim()) {
+      supported = true;
+      reason = null;
+    } else if (process.env.WAYLAND_DISPLAY?.trim()) {
+      reason =
+        "video capture on Linux needs an X11 session for x11grab — no DISPLAY is set in this Wayland session, and Wayland capture is not supported";
+    } else {
+      reason = "video capture on Linux needs an X11 session for x11grab — DISPLAY is not set";
+    }
+  }
   return {
-    supported: windows,
+    supported,
     backend: "ffmpeg",
     ffmpeg: found.command,
     ffprobe: await resolveFfprobe(found.command, platform),
     version: found.version,
-    reason: windows ? null : "video capture is implemented for Windows (gdigrab/dshow) only",
+    reason,
     source: found.source,
     configuredPath: configured,
     managedDir,
@@ -645,6 +686,74 @@ function parseDshowAudioDevices(stderr: string): string[] {
   return names;
 }
 
+/** Split `pactl list sources short` output into monitor vs. capture sources. */
+function parsePactlSourcesShort(stdout: string): { monitors: string[]; inputs: string[] } {
+  const monitors: string[] = [];
+  const inputs: string[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    // Short format is tab-separated: index, name, driver, sample spec, state.
+    // Source names never contain whitespace, so a whitespace split is safe.
+    const name = line.trim().split(/\s+/)[1]?.trim();
+    if (!name) continue;
+    const list = name.endsWith(".monitor") ? monitors : inputs;
+    if (!list.includes(name)) list.push(name);
+  }
+  return { monitors, inputs };
+}
+
+/**
+ * PulseAudio/PipeWire endpoints for the recorder dropdowns. Sink `.monitor`
+ * sources are the game-audio (loopback) candidates and every other source
+ * is a microphone candidate; ids are the bare source names
+ * `ffmpeg -f pulse -i <name>` accepts. When pactl is missing or unusable,
+ * fall back to PulseAudio's `@DEFAULT_MONITOR@`/`@DEFAULT_SOURCE@` aliases —
+ * `probeAudioDevice` still opens each candidate before a take starts, so a
+ * server that rejects an alias degrades to "no audio track", never a stall.
+ */
+async function listPulseAudioDevices(): Promise<AudioDeviceList> {
+  const fallback = (): AudioDeviceList => ({
+    output: [{ id: "@DEFAULT_MONITOR@", name: "Default output monitor", isDefault: true }],
+    input: [{ id: "@DEFAULT_SOURCE@", name: "Default microphone", isDefault: true }],
+  });
+  const listed = await run("pactl", ["list", "sources", "short"], 8_000);
+  if (listed.code !== 0 || listed.error) return fallback();
+  const { monitors, inputs } = parsePactlSourcesShort(listed.stdout);
+  if (monitors.length === 0 && inputs.length === 0) return fallback();
+
+  // Mark the server defaults when this pactl can report them (older builds
+  // lack `get-default-*`); the first entry stays the fallback default.
+  let defaultSource: string | null = null;
+  let defaultMonitor: string | null = null;
+  const [sourceResult, sinkResult] = await Promise.all([
+    run("pactl", ["get-default-source"], 5_000),
+    run("pactl", ["get-default-sink"], 5_000),
+  ]);
+  if (sourceResult.code === 0 && !sourceResult.error) {
+    defaultSource = sourceResult.stdout.trim() || null;
+  }
+  if (sinkResult.code === 0 && !sinkResult.error) {
+    const sink = sinkResult.stdout.trim();
+    defaultMonitor = sink ? `${sink}.monitor` : null;
+  }
+  const toInfo = (names: string[], preferred: string | null): AudioDeviceInfo[] =>
+    names.map((name, index) => ({
+      id: name,
+      name,
+      isDefault: preferred ? name === preferred : index === 0,
+    }));
+  let output = toInfo(monitors, defaultMonitor);
+  let input = toInfo(inputs, defaultSource);
+  // A reported default that is not enumerated (e.g. the `@DEFAULT_*@` alias
+  // itself) must not leave the list with no default at all.
+  if (output.length > 0 && !output.some((device) => device.isDefault)) {
+    output = toInfo(monitors, null);
+  }
+  if (input.length > 0 && !input.some((device) => device.isDefault)) {
+    input = toInfo(inputs, null);
+  }
+  return { output, input };
+}
+
 let audioCache: { at: number; list: AudioDeviceList } | null = null;
 const AUDIO_CACHE_MS = 60_000;
 /** Shared in-flight enumeration so concurrent non-force callers spawn ffmpeg once. */
@@ -653,10 +762,12 @@ let audioListInFlight: Promise<AudioDeviceList> | null = null;
 let audioGeneration = 0;
 
 /**
- * Enumerate dshow audio endpoints. ffmpeg does not say which are playback and
- * which are capture, so the split is a documented name heuristic; ids are the
- * device names ffmpeg itself accepts for `-i audio="<name>"`. Cached for a
- * minute because spawning ffmpeg per recording start was a visible delay.
+ * Enumerate audio endpoints (dshow names on Windows, PulseAudio sources on
+ * Linux). ffmpeg does not say which dshow endpoints are playback and which
+ * are capture, so the Windows split is a documented name heuristic; ids are
+ * the device names ffmpeg itself accepts for `-i audio="<name>"` there, and
+ * the bare PulseAudio source names on Linux. Cached for a minute because
+ * spawning ffmpeg per recording start was a visible delay.
  */
 
 export async function listAudioDevices(force = false): Promise<AudioDeviceList> {
@@ -668,22 +779,27 @@ export async function listAudioDevices(force = false): Promise<AudioDeviceList> 
   const pending = (async (): Promise<AudioDeviceList> => {
     const caps = await detectCapabilities();
     if (!caps.supported || !caps.ffmpeg) return { output: [], input: [] };
-    const result = await run(
-      caps.ffmpeg,
-      ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-      12_000,
-    );
-    const names = parseDshowAudioDevices(result.stderr);
-    const output: AudioDeviceInfo[] = [];
-    const input: AudioDeviceInfo[] = [];
-    for (const name of names) {
-      if (isLoopbackEndpointName(name)) {
-        output.push({ id: name, name, isDefault: output.length === 0 });
-      } else {
-        input.push({ id: name, name, isDefault: input.length === 0 });
+    let list: AudioDeviceList;
+    if (process.platform === "linux") {
+      list = await listPulseAudioDevices();
+    } else {
+      const result = await run(
+        caps.ffmpeg,
+        ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+        12_000,
+      );
+      const names = parseDshowAudioDevices(result.stderr);
+      const output: AudioDeviceInfo[] = [];
+      const input: AudioDeviceInfo[] = [];
+      for (const name of names) {
+        if (isLoopbackEndpointName(name)) {
+          output.push({ id: name, name, isDefault: output.length === 0 });
+        } else {
+          input.push({ id: name, name, isDefault: input.length === 0 });
+        }
       }
+      list = { output, input };
     }
-    const list = { output, input };
     if (generation === audioGeneration) audioCache = { at: Date.now(), list };
     return list;
   })();
@@ -701,7 +817,8 @@ const AUDIO_PROBE_MS = 60_000;
 const audioProbeInFlight = new Map<string, Promise<boolean>>();
 
 /**
- * Open one dshow endpoint for a fraction of a second before a take starts.
+ * Open one audio endpoint (dshow on Windows, pulse on Linux) for a fraction
+ * of a second before a take starts.
  *
  * Some endpoints take seconds to open and a few block forever (a virtual audio
  * driver with no host app). ffmpeg then never writes a frame, and a short take
@@ -722,11 +839,37 @@ export async function probeAudioDevice(device: string): Promise<boolean> {
   const pending = (async (): Promise<boolean> => {
     const caps = await detectCapabilities();
     if (!caps.supported || !caps.ffmpeg) return false;
-    const result = await run(
-      caps.ffmpeg as string,
-      ["-hide_banner", "-loglevel", "error", "-f", "dshow", "-i", `audio=${name}`, "-t", "0.2", "-f", "null", "-"],
-      6_000,
-    );
+    const inputArgs =
+      process.platform === "linux"
+        ? [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "pulse",
+            "-i",
+            pulseDeviceName(name),
+            "-t",
+            "0.2",
+            "-f",
+            "null",
+            "-",
+          ]
+        : [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "dshow",
+            "-i",
+            `audio=${name}`,
+            "-t",
+            "0.2",
+            "-f",
+            "null",
+            "-",
+          ];
+    const result = await run(caps.ffmpeg as string, inputArgs, 6_000);
     const ok = result.code === 0;
     if (generation === audioGeneration) audioProbeCache?.set(name, { ok, at: Date.now() });
     if (!ok) {
@@ -878,7 +1021,8 @@ function spawnCapture(
     });
 
     child.once("spawn", () => {
-      // gdigrab/dshow failures are usually reported within the first frames.
+      // Capture-device failures (gdigrab/x11grab, dshow/pulse) usually
+      // surface within the first frames.
       setTimeout(async () => {
         if (settled) return;
         if (child.exitCode !== null) {

@@ -61,7 +61,7 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** Unique dshow endpoints in input order: microphone first, then game audio. */
+/** Unique audio endpoints in input order: microphone first, then game audio. */
 export function audioDevices(config: CaptureConfig): string[] {
   const devices: string[] = [];
   for (const device of [config.micDevice, config.gameAudioDevice]) {
@@ -70,10 +70,53 @@ export function audioDevices(config: CaptureConfig): string[] {
   return devices.slice(0, 2);
 }
 
+/** Platform the capture args are built for (explicit config wins over host). */
+export function capturePlatform(config: CaptureConfig): NodeJS.Platform {
+  return config.platform ?? process.platform;
+}
+
+/** True when this config drives the Linux (x11grab/pulse) capture path. */
+export function isLinuxCapture(config: CaptureConfig): boolean {
+  return capturePlatform(config) === "linux";
+}
+
 /**
- * The video + audio inputs. `gdigrab` is given the physical rectangle of the
- * display the game/HUD is on, so a multi-monitor desktop records the right
- * screen instead of always the primary one.
+ * X11 display string for Linux capture: explicit config, then `$DISPLAY`,
+ * then `:0`. Pure when `env` is supplied (tests).
+ */
+export function x11Display(
+  config: CaptureConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return config.display?.trim() || env.DISPLAY?.trim() || ":0";
+}
+
+/**
+ * Normalize a configured audio device into a bare PulseAudio source name.
+ * Stored values may still carry dshow-style quoting or an `audio=` prefix
+ * from Windows-era settings; PulseAudio names are bare
+ * (`alsa_output.…analog-stereo.monitor`, `@DEFAULT_MONITOR@`, …).
+ */
+export function pulseDeviceName(device: string): string {
+  let name = device.trim();
+  if (name.toLowerCase().startsWith("audio=")) name = name.slice("audio=".length).trim();
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+    name = name.slice(1, -1).trim();
+  }
+  return name;
+}
+
+/** True when the Linux VAAPI encoder needs its device + hwupload plumbing. */
+function usesVaapi(config: CaptureConfig): boolean {
+  return isLinuxCapture(config) && config.videoEncoder === "h264_vaapi";
+}
+
+/**
+ * The video + audio inputs. On Windows `gdigrab` is given the physical
+ * rectangle of the display the game/HUD is on, so a multi-monitor desktop
+ * records the right screen instead of always the primary one; on Linux
+ * `x11grab` takes the same rectangle as `-video_size` plus a
+ * `<display>+<x>,<y>` offset in the input URL.
  *
  * No `-thread_queue_size`: ffmpeg 9 made it an output-only muxer option, and
  * passing it before an input (`-i desktop` / `audio=…`) fails the whole spawn
@@ -81,6 +124,30 @@ export function audioDevices(config: CaptureConfig): string[] {
  * input-side hint is not worth breaking current ffmpeg builds for.
  */
 export function buildInputArgs(config: CaptureConfig): string[] {
+  if (isLinuxCapture(config)) {
+    const args: string[] = [];
+    // VAAPI encode needs its render device created before the first input;
+    // the matching `format=nv12,hwupload` video filter lives in `streamArgs`.
+    if (usesVaapi(config)) args.push("-vaapi_device", "/dev/dri/renderD128");
+    args.push(
+      "-f",
+      "x11grab",
+      "-framerate",
+      String(config.fps),
+      "-video_size",
+      `${even(config.captureWidth)}x${even(config.captureHeight)}`,
+      "-i",
+      `${x11Display(config)}+${Math.round(config.offsetX)},${Math.round(config.offsetY)}`,
+    );
+    // Input #1 (and #2) are the PulseAudio sources; `audioCountFor` counts
+    // them in this exact order. No `-draw_mouse`: x11grab has no equivalent
+    // option — the cursor follows the X server's grab settings.
+    for (const device of audioDevices(config)) {
+      const source = pulseDeviceName(device);
+      if (source) args.push("-f", "pulse", "-i", source);
+    }
+    return args;
+  }
   const args = [
     "-f",
     "gdigrab",
@@ -133,7 +200,13 @@ export function scaleFilter(config: CaptureConfig): string | null {
 
 /** Video/audio filter graph plus the stream maps for the chosen inputs. */
 export function streamArgs(config: CaptureConfig, audioCount: number): string[] {
-  const filter = scaleFilter(config);
+  const scale = scaleFilter(config);
+  // VAAPI consumes hardware surfaces: convert + upload after any software
+  // scale (or alone on an unscaled take) so the encoder never sees
+  // system-memory frames. Off the VAAPI path `filter` is exactly `scale`.
+  const filter = usesVaapi(config)
+    ? [scale, "format=nv12,hwupload"].filter(Boolean).join(",")
+    : scale;
   const args: string[] = [];
   if (audioCount === 2) {
     const graph: string[] = [];

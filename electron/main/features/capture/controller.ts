@@ -460,6 +460,10 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
     videoEncoder,
     folder: ensureClipFolder(getOverlaySession()?.name?.trim() || "GameIndex"),
     gameTitle: getOverlaySession()?.name?.trim() || "GameIndex",
+    // Linux capture (x11grab/pulse) branches on these in `args.ts`; harmless
+    // on Windows/macOS, where `platform` keeps the gdigrab/dshow path.
+    platform: process.platform,
+    display: process.env.DISPLAY?.trim() || undefined,
   };
 }
 

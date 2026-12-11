@@ -180,9 +180,10 @@ export interface CaptureConfig {
   /** `0` disables the `-t` cap. */
   maxClipSeconds: number;
   replaySeconds: number;
-  /** dshow playback/loopback device name, when game audio was selected. */
+  /** Playback/loopback device name, when game audio was selected (dshow name
+   * on Windows, PulseAudio monitor source name on Linux). */
   gameAudioDevice: string | null;
-  /** dshow microphone device name, when the mic was enabled. */
+  /** Microphone device name, when the mic was enabled (same platform split). */
   micDevice: string | null;
   container: CaptureContainer;
   /** Game audio is captured separately as a loopback WebM (Chromium). */
@@ -191,4 +192,9 @@ export interface CaptureConfig {
   videoEncoder?: import("./encoders").VideoEncoder;
   folder: string;
   gameTitle: string;
+  /** Capture platform; omitted means the host platform (`process.platform`). */
+  platform?: NodeJS.Platform;
+  /** X11 display for Linux `x11grab` (`:0`, `:0.0`, `host:0`); empty uses
+   * `$DISPLAY`, then `:0`. Ignored off Linux. */
+  display?: string;
 }
