@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { memo, useState, useMemo } from "react";
 import type { CacheCheckStatus, DisplayMatch, IsDownloaded } from "./types";
 import { useLanguage } from "../../context/LanguageContext";
 import {
@@ -41,24 +41,7 @@ import "../../styles/download-modal-entries.css";
  * page are distinguishable before reading the label. Everything else stays
  * quiet text on one line so the title remains the loudest element.
  */
-export function ResultRow({
-  match,
-  selected,
-  onSelect,
-  isDownloaded,
-  installedVersion,
-  highlightQuery,
-  reliability,
-  recommended = false,
-  batchMode = false,
-  batchChecked = false,
-  onToggleBatch,
-  comparePinned = false,
-  onToggleCompare,
-  cacheStatus,
-  layout = "card",
-  showSource = true,
-}: {
+interface ResultRowProps {
   match: DisplayMatch;
   selected: boolean;
   onSelect: (id: string) => void;
@@ -78,7 +61,26 @@ export function ResultRow({
   layout?: "card" | "table";
   /** Table rows hide the source capsule when a group header already names it. */
   showSource?: boolean;
-}) {
+}
+
+function ResultRowImpl({
+  match,
+  selected,
+  onSelect,
+  isDownloaded,
+  installedVersion,
+  highlightQuery,
+  reliability,
+  recommended = false,
+  batchMode = false,
+  batchChecked = false,
+  onToggleBatch,
+  comparePinned = false,
+  onToggleCompare,
+  cacheStatus,
+  layout = "card",
+  showSource = true,
+}: ResultRowProps) {
   const { t, language } = useLanguage();
   const isPlugin = match.provider === "plugin";
   const platformAccent = match.platform ? accentForPlatform(match.platform) : null;
@@ -705,3 +707,93 @@ export function ResultRow({
     </div>
   );
 }
+
+/**
+ * Equality for the memoized row. Streaming publishes clone every match
+ * object (`{ ...m, id }`), so reference equality on `match` alone would
+ * re-render the whole list on each 200ms publish. Compare the fields this
+ * row actually renders — traced through the helpers it calls
+ * (`resolveSourceUri`/`extractMirrors`: uris/magnet/torrentUrl,
+ * `webUrlFor`: detailUrl, `parseReleaseMetadata`: title/version/
+ * releaseGroup, `isDownloaded`: title/matchTitle/infohash) — plus the
+ * shallow props. Callbacks are compared by reference: callers pass
+ * `useCallback`-stable functions, so a changed reference means changed
+ * behaviour and must re-render. Language still re-renders memoized rows
+ * because the row consumes the language context directly.
+ *
+ * When the row starts reading a new match field, add it here.
+ */
+function resultRowPropsEqual(prev: ResultRowProps, next: ResultRowProps): boolean {
+  if (prev === next) return true;
+  if (prev.match !== next.match) {
+    const a = prev.match;
+    const b = next.match;
+    if (
+      a.id !== b.id ||
+      a.provider !== b.provider ||
+      a.platform !== b.platform ||
+      a.title !== b.title ||
+      a.matchTitle !== b.matchTitle ||
+      a.version !== b.version ||
+      a.releaseGroup !== b.releaseGroup ||
+      a.fileSize !== b.fileSize ||
+      a.uploadDate !== b.uploadDate ||
+      a.sourceName !== b.sourceName ||
+      a.detailUrl !== b.detailUrl ||
+      a.magnet !== b.magnet ||
+      a.torrentUrl !== b.torrentUrl ||
+      a.infohash !== b.infohash ||
+      a.seeds !== b.seeds ||
+      a.peers !== b.peers ||
+      a.verified !== b.verified ||
+      a.isNew !== b.isNew ||
+      a.region !== b.region ||
+      a.provenance !== b.provenance ||
+      a.matchScore !== b.matchScore
+    ) {
+      return false;
+    }
+    const aUris = a.uris ?? [];
+    const bUris = b.uris ?? [];
+    if (aUris.length !== bUris.length) return false;
+    for (let i = 0; i < aUris.length; i += 1) {
+      if (aUris[i] !== bUris[i]) return false;
+    }
+  }
+  if (prev.reliability !== next.reliability) {
+    const ra = prev.reliability;
+    const rb = next.reliability;
+    if (!ra || !rb) return false;
+    if (
+      ra.total !== rb.total ||
+      ra.completed !== rb.completed ||
+      ra.successRate !== rb.successRate
+    ) {
+      return false;
+    }
+  }
+  return (
+    prev.selected === next.selected &&
+    prev.onSelect === next.onSelect &&
+    prev.isDownloaded === next.isDownloaded &&
+    prev.installedVersion === next.installedVersion &&
+    prev.highlightQuery === next.highlightQuery &&
+    prev.recommended === next.recommended &&
+    prev.batchMode === next.batchMode &&
+    prev.batchChecked === next.batchChecked &&
+    prev.onToggleBatch === next.onToggleBatch &&
+    prev.comparePinned === next.comparePinned &&
+    prev.onToggleCompare === next.onToggleCompare &&
+    prev.cacheStatus === next.cacheStatus &&
+    prev.layout === next.layout &&
+    prev.showSource === next.showSource
+  );
+}
+
+/**
+ * Memoized row: selection changes, cache-probe ticks and streaming
+ * re-publishes of unchanged rows bail out instead of re-rendering every
+ * result. The `FC` annotation keeps `ComponentProps<typeof ResultRow>`
+ * resolving to `ResultRowProps` for callers/tests.
+ */
+export const ResultRow: React.FC<ResultRowProps> = memo(ResultRowImpl, resultRowPropsEqual);

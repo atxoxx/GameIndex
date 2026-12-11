@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import type { CacheCheckStatus, DisplayMatch, IsDownloaded, SortKey } from "./types";
 import { ResultRow } from "./ResultRow";
@@ -8,6 +8,10 @@ import { useLanguage } from "../../context/LanguageContext";
 import type { ParsedQuery } from "./searchQuery";
 import type { SourceReliability } from "./reliability";
 import type { SourceMatchGroup } from "./sourceNavigation";
+
+/** Rows mounted per page in the flat (ungrouped) list; the rest stays
+ *  reachable through the "show more" button and selection extension. */
+const FLAT_PAGE_SIZE = 150;
 
 export function ResultsPane({
   matches,
@@ -78,6 +82,14 @@ export function ResultsPane({
   onSortChange: (key: SortKey) => void;
 }) {
   const { t } = useLanguage();
+
+  // Flat-list reveal window. Grouped mode is already bounded (one
+  // representative row per source group), so the cap only gates the flat
+  // path below. A new result set (search/filter/sort) starts at page one.
+  const [flatVisibleCount, setFlatVisibleCount] = useState(FLAT_PAGE_SIZE);
+  useEffect(() => {
+    setFlatVisibleCount(FLAT_PAGE_SIZE);
+  }, [matches]);
 
   if (totalRawMatchesCount === 0) {
     if (searchProgress && searchProgress.total > 1 && !searchProgress.isDone) {
@@ -163,6 +175,16 @@ export function ResultsPane({
   );
 
   const grouped = Boolean(groups && groups.length > 0);
+
+  // Flat window: first `flatLimit` rows of the sorted list. The window
+  // always extends to include the selected row, so selection (including
+  // keyboard navigation in flat callers) can reach every result; the
+  // slicing preserves sort order and the plugin-block divider logic,
+  // which only looks at the previous row.
+  const selectedFlatIndex =
+    grouped || !selectedId ? -1 : matches.findIndex((m) => m.id === selectedId);
+  const flatLimit = Math.max(flatVisibleCount, selectedFlatIndex + 1);
+  const flatMatches = grouped ? matches : matches.slice(0, flatLimit);
 
   const sortHeader = (label: string, keys: SortKey[], onClick: () => void) => {
     const active = keys.includes(sortBy);
@@ -282,8 +304,8 @@ export function ResultsPane({
               </section>
             );
           })
-        : matches.map((match, index) => {
-            const prev = index > 0 ? matches[index - 1] : undefined;
+        : flatMatches.map((match, index) => {
+            const prev = index > 0 ? flatMatches[index - 1] : undefined;
             const startsPluginBlock =
               match.provider === "plugin" && (!prev || prev.provider !== "plugin");
 
@@ -305,6 +327,18 @@ export function ResultsPane({
               </Fragment>
             );
           })}
+
+      {!grouped && matches.length > flatLimit && (
+        <button
+          type="button"
+          className="dl-weak-matches-toggle"
+          onClick={() => setFlatVisibleCount((count) => count + FLAT_PAGE_SIZE)}
+        >
+          <span>
+            {t("common.showMoreCount", { count: matches.length - flatLimit })}
+          </span>
+        </button>
+      )}
 
       {showWeakMatches && weakCount > 0 && (
         <button
