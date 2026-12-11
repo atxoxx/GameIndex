@@ -792,6 +792,10 @@ export default function DownloadModal({
   const searchIdRef = useRef<string | null>(null);
   /** Watchdog for a wedged stream; cleared on completion and on unmount. */
   const searchTimeoutRef = useRef<number | null>(null);
+  /** Streaming-publish throttle: at most one list publish per 200ms while
+   *  frames stream in, so merge/sort/render churn can't starve typing. */
+  const publishTimerRef = useRef<number | null>(null);
+  const lastPublishAtRef = useRef(0);
   /** Latest translator, read only when the timeout fires (keeps runSearch stable). */
   const tRef = useRef(t);
   tRef.current = t;
@@ -801,6 +805,11 @@ export default function DownloadModal({
     const query = (customQuery ?? backendQueryRef.current).trim() || gameName;
     const generation = ++searchGenerationRef.current;
     const isStale = () => generation !== searchGenerationRef.current;
+    lastPublishAtRef.current = 0;
+    if (publishTimerRef.current !== null) {
+      window.clearTimeout(publishTimerRef.current);
+      publishTimerRef.current = null;
+    }
 
     // A modal reopen or retry must cancel the previous stream instead of
     // leaving it running in the main process (it would compete for the plugin
@@ -871,8 +880,27 @@ export default function DownloadModal({
       const accumulatedRaw: DownloadSearchResult[] = [];
 
       /** Turn backend rows into display rows. Shared by the streaming frames
-       *  and the command's return value, which carry the same rows. */
-      const publish = (rows: DownloadSearchResult[]) => {
+       *  and the command's return value, which carry the same rows. Streaming
+       *  calls are throttled (trailing publish of the live accumulated array);
+       *  the final reply publishes immediately with force. */
+      const publish = (rows: DownloadSearchResult[], force = false): void => {
+        if (!force) {
+          const now = Date.now();
+          if (now - lastPublishAtRef.current < 200) {
+            if (publishTimerRef.current === null) {
+              publishTimerRef.current = window.setTimeout(() => {
+                publishTimerRef.current = null;
+                if (!isStale()) publish(accumulatedRaw, true);
+              }, 200);
+            }
+            return;
+          }
+        }
+        lastPublishAtRef.current = Date.now();
+        if (publishTimerRef.current !== null) {
+          window.clearTimeout(publishTimerRef.current);
+          publishTimerRef.current = null;
+        }
         // Per-source failures arrive as error rows, not results: collect
         // them for the failed-sources strip and keep them out of the list.
         const failures = rows.filter(
@@ -964,7 +992,7 @@ export default function DownloadModal({
       // matches. The reply holds the same merged list, so publish it as the
       // authoritative final set.
       if (streamed.length > 0) {
-        publish(streamed);
+        publish(streamed, true);
       }
       setStep((curr) => (curr === "checking" ? "results" : curr));
     } catch (err) {
@@ -986,6 +1014,10 @@ export default function DownloadModal({
       if (searchTimeoutRef.current !== null) {
         window.clearTimeout(searchTimeoutRef.current);
         searchTimeoutRef.current = null;
+      }
+      if (publishTimerRef.current !== null) {
+        window.clearTimeout(publishTimerRef.current);
+        publishTimerRef.current = null;
       }
       const id = searchIdRef.current;
       searchIdRef.current = null;
