@@ -50,6 +50,14 @@ export function usePrefixManager(
   const [clearTarget, setClearTarget] = useState<WinePrefixInfo | null>(null);
   const [clearingPrefix, setClearingPrefix] = useState(false);
 
+  // Orphan finder: prefixes with no linked game, outside the default base.
+  // Loaded on demand (the scan walks every prefix to measure sizes).
+  const [orphanPrefixes, setOrphanPrefixes] = useState<WinePrefixInfo[]>([]);
+  const [loadingOrphans, setLoadingOrphans] = useState(false);
+  const [orphanScanDone, setOrphanScanDone] = useState(false);
+  const [orphanDeleteTarget, setOrphanDeleteTarget] = useState<WinePrefixInfo | null>(null);
+  const [deletingOrphan, setDeletingOrphan] = useState(false);
+
   const [quickVerbsTarget, setQuickVerbsTarget] = useState<WinePrefixInfo | null>(null);
   const [installingVerb, setInstallingVerb] = useState<string | null>(null);
 
@@ -189,7 +197,9 @@ export function usePrefixManager(
     if (!name) return;
     setDuplicatingPrefix(true);
     try {
-      await invoke("duplicate_wine_prefix", {
+      // `clone_wine_prefix` is the clone spelling of `duplicate_wine_prefix`;
+      // both run the same handler (independent copy, no games linked).
+      await invoke("clone_wine_prefix", {
         sourcePath: duplicateTarget.path,
         newName: name,
         targetPath: null,
@@ -222,6 +232,43 @@ export function usePrefixManager(
       showToast(t("compatibility.deleteError", { error: String(err) }), "error");
     } finally {
       setDeletingPrefix(false);
+    }
+  };
+
+  const fetchOrphanPrefixes = useCallback(async () => {
+    setLoadingOrphans(true);
+    try {
+      const list = await invoke<WinePrefixInfo[]>("list_orphan_wine_prefixes");
+      setOrphanPrefixes(list);
+      setOrphanScanDone(true);
+    } catch (err) {
+      showToast(t("compatibility.orphanListError", { error: String(err) }), "error");
+    } finally {
+      setLoadingOrphans(false);
+    }
+  }, [showToast, t]);
+
+  const orphanTotalBytes = useMemo(() => {
+    return orphanPrefixes.reduce((acc, p) => acc + (p.sizeBytes || 0), 0);
+  }, [orphanPrefixes]);
+
+  const handleDeleteOrphanPrefix = async () => {
+    if (!orphanDeleteTarget) return;
+    setDeletingOrphan(true);
+    try {
+      // The backend re-checks game associations immediately before removal
+      // and refuses if a game now uses this prefix.
+      await invoke("delete_orphan_wine_prefix", { path: orphanDeleteTarget.path });
+      showToast(t("compatibility.deleteSuccess"), "success");
+      setOrphanDeleteTarget(null);
+      fetchPrefixes();
+      await fetchOrphanPrefixes();
+    } catch (err) {
+      showToast(t("compatibility.deleteError", { error: String(err) }), "error");
+      // The backend may have refused (a game now uses it) — resync the list.
+      fetchOrphanPrefixes();
+    } finally {
+      setDeletingOrphan(false);
     }
   };
 
@@ -324,6 +371,11 @@ export function usePrefixManager(
     deletingPrefix,
     clearTarget,
     clearingPrefix,
+    orphanPrefixes,
+    loadingOrphans,
+    orphanScanDone,
+    orphanDeleteTarget,
+    deletingOrphan,
     quickVerbsTarget,
     installingVerb,
     activeDropdownPrefixId,
@@ -334,6 +386,7 @@ export function usePrefixManager(
     win64Count,
     win32Count,
     filteredPrefixes,
+    orphanTotalBytes,
     // setters
     setPrefixSearch,
     setPrefixFilter,
@@ -348,16 +401,19 @@ export function usePrefixManager(
     setDuplicateName,
     setDeleteTarget,
     setClearTarget,
+    setOrphanDeleteTarget,
     setQuickVerbsTarget,
     setActiveDropdownPrefixId,
     setActiveFolderDropdownId,
     // handlers
     fetchPrefixes,
+    fetchOrphanPrefixes,
     handleSetDefaultPrefix,
     handleBrowseDefaultPrefix,
     handleCreatePrefix,
     handleDuplicatePrefix,
     handleDeletePrefix,
+    handleDeleteOrphanPrefix,
     handleClearPrefix,
     handleOpenPrefixFolder,
     handleRunToolOnPrefix,

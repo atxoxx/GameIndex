@@ -18,7 +18,7 @@ import path from "node:path";
 import { mapWithConcurrency } from "../../lib/concurrency";
 import { userDataPath } from "../../lib/paths";
 import { listGamesSummary } from "../../state/libraryStore";
-import { getCompatibilitySettings, customPrefixes } from "./settings";
+import { getCompatibilitySettings, customPrefixes, registerCustomPrefix } from "./settings";
 import { parseVdfInstallPath, parseVdfValue } from "./vdf";
 import type {
   CompatibilityRunner,
@@ -301,6 +301,244 @@ export function systemStatus(): LinuxSystemStatus {
       path.join(userDataPath("anticheat"), "easyanticheat"),
     ),
     battleyeRuntimeAvailable: exists(path.join(userDataPath("anticheat"), "battleye")),
+  };
+}
+
+// ── System-ready checklist (additive; `systemStatus` above is unchanged) ────
+
+export interface VulkanIcdInfo {
+  name: string;
+  path: string;
+  libraryPath: string | null;
+  apiVersion: string | null;
+}
+
+export interface SystemReadyCheckItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string | null;
+  /** Plain-language install hint for when `ok` is false; package names only. */
+  hint: string | null;
+}
+
+export interface LinuxSystemReadyReport {
+  isLinux: boolean;
+  osName: string;
+  kernelVersion: string;
+  kernelMajor: number | null;
+  kernelMinor: number | null;
+  displayServer: string;
+  vulkanSupport: boolean;
+  vulkanIcds: VulkanIcdInfo[];
+  checks: SystemReadyCheckItem[];
+}
+
+async function pathExists(candidate: string): Promise<boolean> {
+  try {
+    await fsp.access(candidate);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Vulkan ICD manifests in the two standard driver directories. */
+async function listVulkanIcds(): Promise<VulkanIcdInfo[]> {
+  const dirs = [
+    "/usr/share/vulkan/icd.d",
+    path.join(homeDir(), ".local", "share", "vulkan", "icd.d"),
+  ];
+  const found: VulkanIcdInfo[] = [];
+  await Promise.all(
+    dirs.map(async (dir) => {
+      let entries: string[];
+      try {
+        entries = await fsp.readdir(dir);
+      } catch {
+        return;
+      }
+      // Bounded: manifests are tiny JSON files, but cap the count anyway.
+      const jsonFiles = entries
+        .filter((entry) => entry.toLowerCase().endsWith(".json"))
+        .sort()
+        .slice(0, 64);
+      await Promise.all(
+        jsonFiles.map(async (name) => {
+          const filePath = path.join(dir, name);
+          let libraryPath: string | null = null;
+          let apiVersion: string | null = null;
+          try {
+            const parsed = JSON.parse(await fsp.readFile(filePath, "utf8")) as {
+              ICD?: { library_path?: unknown; api_version?: unknown };
+            };
+            if (typeof parsed?.ICD?.library_path === "string") {
+              libraryPath = parsed.ICD.library_path;
+            }
+            if (typeof parsed?.ICD?.api_version === "string") {
+              apiVersion = parsed.ICD.api_version;
+            }
+          } catch {
+            /* unreadable manifest: still list the file */
+          }
+          found.push({ name, path: filePath, libraryPath, apiVersion });
+        }),
+      );
+    }),
+  );
+  found.sort((a, b) => a.name.localeCompare(b.name));
+  return found;
+}
+
+/**
+ * One green/red readiness pass for a Linux/Proton setup. Separate from
+ * `systemStatus()` so existing consumers keep the exact shape they have;
+ * this only adds the ICD list, ntsync and per-item install hints.
+ */
+export async function systemReadyCheck(): Promise<LinuxSystemReadyReport> {
+  const kernelVersion = os.release();
+  const kernelMatch = /^(\d+)\.(\d+)/.exec(kernelVersion.trim());
+  const kernelMajor = kernelMatch ? Number(kernelMatch[1]) : null;
+  const kernelMinor = kernelMatch ? Number(kernelMatch[2]) : null;
+  if (!IS_LINUX) {
+    return {
+      isLinux: false,
+      osName: IS_WINDOWS ? "windows" : process.platform === "darwin" ? "macos" : "unknown",
+      kernelVersion,
+      kernelMajor,
+      kernelMinor,
+      displayServer: IS_WINDOWS ? "Windows" : "unknown",
+      vulkanSupport: false,
+      vulkanIcds: [],
+      checks: [],
+    };
+  }
+
+  const [vulkanIcds, ntsyncAvailable, eacAvailable, battleyeAvailable] =
+    await Promise.all([
+      listVulkanIcds(),
+      pathExists("/dev/ntsync"),
+      pathExists(path.join(userDataPath("anticheat"), "easyanticheat")),
+      pathExists(path.join(userDataPath("anticheat"), "battleye")),
+    ]);
+  const umuPath = umuRunPath();
+  const vulkanSupport = vulkanIcds.length > 0;
+  // ntsync landed in kernel 6.14; older kernels can never expose /dev/ntsync.
+  const kernelOk =
+    kernelMajor !== null &&
+    kernelMinor !== null &&
+    (kernelMajor > 6 || (kernelMajor === 6 && kernelMinor >= 14));
+  const displayServer = process.env.WAYLAND_DISPLAY
+    ? "Wayland"
+    : process.env.DISPLAY
+      ? "X11"
+      : "unknown";
+
+  const checks: SystemReadyCheckItem[] = [
+    {
+      id: "kernel",
+      label: "Linux kernel",
+      ok: kernelOk,
+      detail: kernelVersion || null,
+      hint: kernelOk
+        ? null
+        : "Update to Linux kernel 6.14 or newer (your distro's kernel package) — ntsync and recent Proton fixes need it.",
+    },
+    {
+      id: "vulkan",
+      label: "Vulkan drivers",
+      ok: vulkanSupport,
+      detail: vulkanSupport
+        ? `${vulkanIcds.length} driver${vulkanIcds.length === 1 ? "" : "s"} found`
+        : null,
+      hint: vulkanSupport
+        ? null
+        : "Install Vulkan drivers for your graphics card — e.g. the mesa-vulkan-drivers package (AMD/Intel) or your distro's NVIDIA driver package — through your package manager, then restart.",
+    },
+    {
+      id: "gamemode",
+      label: "GameMode",
+      ok: commandAvailable("gamemoderun"),
+      detail: null,
+      hint: commandAvailable("gamemoderun")
+        ? null
+        : "Install the gamemode package from your distro's package manager.",
+    },
+    {
+      id: "mangohud",
+      label: "MangoHud",
+      ok: commandAvailable("mangohud"),
+      detail: null,
+      hint: commandAvailable("mangohud")
+        ? null
+        : "Install the mangohud package from your distro's package manager.",
+    },
+    {
+      id: "gamescope",
+      label: "Gamescope",
+      ok: commandAvailable("gamescope"),
+      detail: null,
+      hint: commandAvailable("gamescope")
+        ? null
+        : "Install the gamescope package from your distro's package manager.",
+    },
+    {
+      id: "winetricks",
+      label: "Winetricks",
+      ok: commandAvailable("winetricks"),
+      detail: null,
+      hint: commandAvailable("winetricks")
+        ? null
+        : "Install the winetricks package from your distro's package manager.",
+    },
+    {
+      id: "umu",
+      label: "umu-launcher (umu-run)",
+      ok: umuPath !== null,
+      detail: umuPath,
+      hint: umuPath
+        ? null
+        : "Install umu-launcher, which provides the umu-run command — use the package or installer umu-launcher offers for your distro.",
+    },
+    {
+      id: "ntsync",
+      label: "ntsync (/dev/ntsync)",
+      ok: ntsyncAvailable,
+      detail: ntsyncAvailable ? "/dev/ntsync present" : null,
+      hint: ntsyncAvailable
+        ? null
+        : "ntsync needs a 6.14+ kernel with the ntsync kernel module loaded — update your kernel package and reboot, and load the ntsync module if your distro does not load it automatically.",
+    },
+    {
+      id: "eac",
+      label: "Easy Anti-Cheat runtime",
+      ok: eacAvailable,
+      detail: null,
+      hint: eacAvailable
+        ? null
+        : "Steam installs the Easy Anti-Cheat runtime automatically, per game, when a supporting game launches — GameIndex cannot install it separately.",
+    },
+    {
+      id: "battleye",
+      label: "BattlEye runtime",
+      ok: battleyeAvailable,
+      detail: null,
+      hint: battleyeAvailable
+        ? null
+        : "Steam installs the BattlEye runtime automatically, per game, when a supporting game launches — GameIndex cannot install it separately.",
+    },
+  ];
+
+  return {
+    isLinux: true,
+    osName: "linux",
+    kernelVersion,
+    kernelMajor,
+    kernelMinor,
+    displayServer,
+    vulkanSupport,
+    vulkanIcds,
+    checks,
   };
 }
 
@@ -591,6 +829,74 @@ export async function listPrefixes(): Promise<WinePrefixInfo[]> {
   return out;
 }
 
+/**
+ * Orphan = no game claims this prefix (`associatedGames` is empty, computed
+ * from each game's custom prefix) and it does not live inside the default
+ * prefix base (`isDefaultBase`). Prefixes under the base are excluded on
+ * purpose: games without a custom prefix fall back to `<base>/<gameId>`, so
+ * an empty association list there does not prove the folder is unused. The
+ * shared default prefix is excluded separately in `listOrphanPrefixes`.
+ */
+export function isOrphanPrefix(info: WinePrefixInfo): boolean {
+  return info.associatedGames.length === 0 && !info.isDefaultBase;
+}
+
+export async function listOrphanPrefixes(): Promise<WinePrefixInfo[]> {
+  if (!IS_LINUX) return [];
+  const sharedDefault = getCompatibilitySettings().defaultPrefix?.trim().toLowerCase() || null;
+  const orphans = (await listPrefixes()).filter(
+    (info) =>
+      isOrphanPrefix(info) &&
+      !(sharedDefault && info.path.toLowerCase() === sharedDefault),
+  );
+  // Largest reclaimable space first.
+  orphans.sort((a, b) => b.sizeBytes - a.sizeBytes || a.name.localeCompare(b.name));
+  return orphans;
+}
+
+/**
+ * Delete an orphan prefix after re-verifying, at delete time, that it is
+ * still orphaned: no game may claim it now, it must not be inside the
+ * default prefix base, and it must not be the shared default prefix. The
+ * checks run synchronously immediately before the async removal.
+ */
+export async function deleteOrphanPrefix(prefixPath: string): Promise<void> {
+  const target = prefixPath.trim();
+  if (!target) throw new Error("A prefix path is required");
+  if (!isDir(target)) throw new Error(`Prefix "${target}" does not exist`);
+  const resolvedTarget = path.resolve(target);
+  const resolvedBase = path.resolve(prefixBaseDir());
+  if (
+    resolvedTarget === resolvedBase ||
+    resolvedTarget.toLowerCase().startsWith(resolvedBase.toLowerCase())
+  ) {
+    throw new Error(
+      `Refusing to delete "${target}" — prefixes inside the default prefix base are not orphans`,
+    );
+  }
+  const sharedDefault = getCompatibilitySettings().defaultPrefix?.trim();
+  if (
+    sharedDefault &&
+    path.resolve(sharedDefault).toLowerCase() === resolvedTarget.toLowerCase()
+  ) {
+    throw new Error(
+      `Refusing to delete "${target}" — it is the shared default prefix; choose another default first`,
+    );
+  }
+  const games = listGamesSummary();
+  const linked = new Map<string, { id: string; title: string }>();
+  for (const game of associatedGames(target, games)) linked.set(game.id, game);
+  for (const game of associatedGames(resolvedTarget, games)) linked.set(game.id, game);
+  if (linked.size > 0) {
+    throw new Error(
+      `Refusing to delete "${target}" — it is now linked to: ${[...linked.values()]
+        .map((game) => game.title)
+        .join(", ")}`,
+    );
+  }
+  await fsp.rm(target, { recursive: true, force: true });
+}
+
 export function createPrefix(name: string, customPath: string | null, arch: string): string {
   const cleanName = name.trim();
   if (!cleanName) throw new Error("Prefix name cannot be empty");
@@ -620,6 +926,20 @@ export async function deletePrefix(prefixPath: string): Promise<void> {
   await fsp.rm(target, { recursive: true, force: true });
 }
 
+/** True when `candidate` sits strictly inside `dir` (both resolved first). */
+function isInsideDir(candidate: string, dir: string): boolean {
+  const rel = path.relative(path.resolve(dir), path.resolve(candidate));
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * Clone a Wine prefix into an independent copy. The copy lands under the
+ * default prefix base (or at `targetPath` when given) and is listed like any
+ * other prefix — with no games linked, because no game points at the new
+ * path. The source is only ever read. Refuses when the destination already
+ * exists, when destination and source are the same folder, when one contains
+ * the other (the copy would swallow itself), or for an unsafe clone name.
+ */
 export async function duplicatePrefix(
   sourcePath: string,
   newName: string,
@@ -629,13 +949,56 @@ export async function duplicatePrefix(
   if (!isDir(source)) throw new Error(`Prefix "${source}" does not exist`);
   const name = newName.trim();
   if (!name) throw new Error("Prefix name cannot be empty");
-  const target = targetPath?.trim() || path.join(prefixBaseDir(), name);
-  if (isDir(target) && fs.readdirSync(target).length > 0) {
-    throw new Error(`A prefix already exists at "${target}"`);
+  if (name === "." || name === ".." || /[\\/:*?"<>|]/.test(name)) {
+    throw new Error("Prefix name contains invalid characters");
   }
-  await fsp.cp(source, target, { recursive: true, force: false, errorOnExist: false });
-  return target;
+  const resolvedSource = path.resolve(source);
+  const resolvedTarget = path.resolve(
+    targetPath?.trim() || path.join(prefixBaseDir(), name),
+  );
+  if (resolvedTarget === resolvedSource) {
+    throw new Error(`Refusing to clone a prefix onto itself: "${resolvedSource}"`);
+  }
+  if (
+    isInsideDir(resolvedTarget, resolvedSource) ||
+    isInsideDir(resolvedSource, resolvedTarget)
+  ) {
+    throw new Error(
+      "Refusing to clone: the destination must not be inside the source prefix (or vice versa)",
+    );
+  }
+  if (exists(resolvedTarget)) {
+    throw new Error(`A prefix already exists at "${resolvedTarget}"`);
+  }
+  await fsp.mkdir(path.dirname(resolvedTarget), { recursive: true });
+  try {
+    // `fs.cp` is async/non-blocking and (without `dereference`) preserves the
+    // symlinks Wine prefixes rely on (e.g. the dosdevices drive links) —
+    // `fsWalk` cannot offer that (it skips symlinks by default) and it has no
+    // file-copy progress callback, so the UI shows its busy spinner instead.
+    // `force: false` keeps a destination created in a race from being merged.
+    await fsp.cp(resolvedSource, resolvedTarget, {
+      recursive: true,
+      force: false,
+      errorOnExist: false,
+    });
+  } catch (error) {
+    // Remove the half-written copy we just created so the same name can be
+    // retried. The destination did not exist before, so this cannot touch
+    // the source or any pre-existing folder.
+    await fsp.rm(resolvedTarget, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
+  // Copies under the prefix base are listed from the filesystem; a copy at a
+  // custom path is only listed once registered like an imported prefix.
+  if (!isInsideDir(resolvedTarget, prefixBaseDir())) {
+    registerCustomPrefix(resolvedTarget);
+  }
+  return resolvedTarget;
 }
+
+/** Clone spelling of {@link duplicatePrefix} — same handler, both command names. */
+export const clonePrefix = duplicatePrefix;
 
 export async function clearPrefix(prefixPath: string): Promise<void> {
   const target = prefixPath.trim();
