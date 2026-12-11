@@ -286,20 +286,33 @@ async function detectWindowsFolders(): Promise<SystemScreenshotFolder[]> {
   const seen = new Set<string>();
 
   // NVIDIA ShadowPlay / GeForce Experience per-game folders under Videos.
+  // "GameIndex" is our own clips folder (handled below), never NVIDIA's.
   for (const entry of await subdirectories(videos)) {
     const lower = entry.name.toLowerCase();
-    if (lower === "desktop" || lower === "captures" || lower === "radeon relive" || lower === "obs") {
+    if (
+      lower === "desktop" ||
+      lower === "captures" ||
+      lower === "radeon relive" ||
+      lower === "obs" ||
+      lower === "gameindex"
+    ) {
       continue;
     }
     await pushFolder(results, "nvidia", entry.name, path.join(videos, entry.name), seen);
   }
 
-  // Windows Game Bar / Xbox captures (per-game folders + loose files).
+  // GameIndex's own clips folder (legacy flat layout).
+  await pushFolder(results, "gameindex", "GameIndex", path.join(videos, "GameIndex", "Clips"), seen);
+
+  // Videos\Captures is the shared captures root: Windows Game Bar uses it,
+  // and GameIndex's own screenshots/clips save into its per-game subfolders
+  // by design (see captureDir). Attribute those folders to GameIndex rather
+  // than presenting every captured game as an "Xbox" album.
   const capturesRoot = path.join(videos, "Captures");
   for (const entry of await subdirectories(capturesRoot)) {
-    await pushFolder(results, "windows", entry.name, path.join(capturesRoot, entry.name), seen);
+    await pushFolder(results, "gameindex", entry.name, path.join(capturesRoot, entry.name), seen);
   }
-  await pushFolder(results, "windows", "Xbox Game Bar", capturesRoot, seen);
+  await pushFolder(results, "gameindex", "GameIndex", capturesRoot, seen);
 
   // Explicit Pictures/Screenshots (some tools and power users use it).
   await pushFolder(results, "windows", "Screenshots", path.join(pictures, "Screenshots"), seen);

@@ -39,7 +39,7 @@ export function sourceLabel(source: string): string {
   }
 }
 
-export const SOURCE_IDS = ["steam", "nvidia", "amd", "obs", "windows", "custom"] as const;
+export const SOURCE_IDS = ["steam", "nvidia", "amd", "obs", "windows", "custom", "gameindex"] as const;
 
 /** Locale-aware short date for a capture timestamp (0 renders nothing). */
 export function formatCaptureDate(modifiedAt: number, locale?: string): string {
