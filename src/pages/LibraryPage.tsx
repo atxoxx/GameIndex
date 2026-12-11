@@ -1005,7 +1005,7 @@ export default function LibraryPage() {
   if (!gamesHydrated) {
     return (
       <div className="lib-page library-page" role="status" aria-busy="true">
-        <div className="lib-empty">
+        <div className="lib-empty lib-empty--loading">
           <p>{t("library.loading")}</p>
         </div>
       </div>
@@ -1146,7 +1146,7 @@ export default function LibraryPage() {
           <PageWidget page="library" widget="libGrid">
             <div className="lib-main ui-item-libGrid" onKeyDown={handleGridKeyDown}>
               {narrowingCount > 0 && (
-                <div className="library-chips" role="group" aria-label={t("library.activeFiltersAria")}>
+                <div className="library-chips library-chips--inline" role="group" aria-label={t("library.activeFiltersAria")}>
                   <span className="library-chips-count">
                     {t("library.filterCount", { count: narrowingCount })} —
                   </span>

@@ -132,10 +132,10 @@
 
 .library-health-banner__title {
   margin: 0;
+  min-width: 0;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
-  white-space: nowrap;
 }
 
 .library-health-banner__hint {
@@ -216,7 +216,9 @@
   gap: var(--space-sm);
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: var(--space-3xs);
+  /* Inset room so the hover lift and the focus outline are not clipped
+     by the scrollport (overflow-x:auto clips the vertical axis too). */
+  padding: var(--space-2xs) var(--space-2xs) var(--space-xs);
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
 }
@@ -326,6 +328,7 @@
 
 .library-resume-play {
   position: absolute;
+  z-index: 2;
   right: var(--space-sm);
   bottom: var(--space-sm);
   display: inline-flex;
@@ -406,6 +409,8 @@
   gap: var(--space-3xs);
   min-width: 0;
   overflow-x: auto;
+  /* Padding keeps a focused tab's outline inside the scrollport. */
+  padding: var(--space-3xs) var(--space-4xs);
   scrollbar-width: none;
 }
 
@@ -705,7 +710,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  height: 32px;
+  /* Matches the 34px search field in the same row. */
+  height: 34px;
   padding: 0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-md);
@@ -769,7 +775,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  height: 32px;
+  /* Matches the 34px search field in the same row. */
+  height: 34px;
   padding: 0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-md);
@@ -940,7 +947,8 @@
 
 .library-command-density .store-density-btn {
   width: 28px;
-  height: 26px;
+  /* 28px button + tray padding/border = the row's 34px control height. */
+  height: 28px;
   border-radius: var(--radius-sm);
   color: var(--color-text-tertiary);
 }
@@ -983,7 +991,18 @@
   flex: 1;
   min-width: 0;
   overflow-x: auto;
+  /* Inset room so a focused chip-remove outline is not clipped. */
+  padding: var(--space-2xs) var(--space-4xs);
   scrollbar-width: none;
+}
+
+/* The slim in-grid summary row (count + clear all) under the full chips
+   bar: same content, but it must not read as a second boxed bar. */
+.library-page .library-chips--inline {
+  min-height: 0;
+  padding: var(--space-2xs) 0;
+  border: 0;
+  background: transparent;
 }
 
 .library-chips-list::-webkit-scrollbar {
@@ -1145,7 +1164,19 @@
 
 .library-page .lib-card:focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+  /* Inset: the card is paint-contained, which clips a positive-offset
+     outline to the padding box (same reason command-palette insets its
+     list ring). */
+  outline-offset: -2px;
+}
+
+/* Keyboard focus lands on the stretched name link (or a card action), never
+   on the card itself, so the whole-card ring hangs off whichever descendant
+   actually has focus-visible. `:focus-visible` inside `:has()` keeps mouse
+   clicks from raising the ring. */
+.library-page .lib-card:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .library-page .lib-card-cover {
@@ -1263,6 +1294,12 @@
   animation: runningDotPulse 1.8s ease-in-out infinite;
 }
 
+/* The select checkbox sits at the same top-left corner — shift the running
+   badge beside it instead of stacking the two on top of each other. */
+.library-page .lib-card.selectable .lib-card-running {
+  left: calc(var(--space-xs) + 18px + var(--space-2xs));
+}
+
 /* Hover actions */
 
 .library-page .lib-card-actions {
@@ -1334,7 +1371,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
-  padding: var(--space-xs) var(--space-3xs) 0;
+  /* Inline padding matches the cover badges' --space-xs inset, so the
+     title and chips line up with the cover edge instead of sitting 2px
+     off it. */
+  padding: var(--space-xs);
+  padding-bottom: 0;
   flex: 0 0 auto;
 }
 
@@ -1370,10 +1411,10 @@
   vertical-align: bottom;
 }
 
+/* No outline of its own: the ring is drawn around the whole card via
+   `.lib-card:has(:focus-visible)` above, so focus reads at card size. */
 .library-page .lib-card-name-link:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
+  outline: none;
 }
 
 .library-page .lib-card-stretched-link::after {
@@ -1644,18 +1685,30 @@
   position: absolute;
   top: var(--space-2xs);
   left: var(--space-2xs);
-  width: 16px;
-  height: 16px;
+  /* Same 18px box as the grid cards' checkbox. */
+  width: 18px;
+  height: 18px;
 }
 
 .library-page .lib-card--list.running {
   border-color: color-mix(in srgb, var(--color-success) 45%, transparent);
 }
 
+/* Grid cards carry selection as an inset ring on the cover; list rows have
+   no cover, so the row itself takes the accent border + tint. */
+.library-page .lib-card--list.selected {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+
 .library-page .lib-card-list-thumb {
+  position: relative;
   width: 34px;
   height: 44px;
-  border-radius: var(--radius-xs);
+  /* Same radius as the icon thumbs (.has-icon) so a row's thumb corner
+     does not change shape with the art kind. Positioning context also
+     anchors the select checkbox to the thumb instead of the whole row. */
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--color-bg-tertiary);
   display: flex;
@@ -1726,6 +1779,15 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Status + secondary chips (Recomp/Hidden) wrap onto a second line inside
+   the row instead of being sliced half-visible at the column edge. */
+.library-page .lib-card-list-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
 }
 
 .library-page .lib-card-list-mono {
@@ -2002,6 +2064,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3xs);
+  max-width: 100%;
   height: 26px;
   padding: 0 var(--space-sm);
   border: 1px solid var(--color-border);
@@ -2027,6 +2090,7 @@
 }
 
 .library-facet-count {
+  flex-shrink: 0;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2059,6 +2123,8 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3xs);
+  min-width: 0;
+  overflow: hidden;
   height: 30px;
   padding: 0 var(--space-2xs);
   border: 1px solid var(--color-border);
@@ -2215,6 +2281,8 @@
 }
 
 .library-popover-ghost {
+  display: inline-flex;
+  align-items: center;
   height: 32px;
   padding: 0 var(--space-sm);
   border: 0;
@@ -2232,6 +2300,8 @@
 }
 
 .library-popover-done {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
   height: 32px;
   padding: 0 var(--space-md);
@@ -2258,6 +2328,11 @@
   z-index: var(--z-sticky);
   display: flex;
   align-items: center;
+  /* Never wider than the window: wrap to a second line instead of
+     spilling off both edges on narrow windows. */
+  max-width: calc(100vw - var(--space-lg) * 2);
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-sm);
   padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-md);
   border: 1px solid var(--color-border);
@@ -2289,7 +2364,8 @@
 }
 
 .library-bulk-ghost {
-  height: 26px;
+  /* Same height as the bar's action buttons it sits beside. */
+  height: 28px;
   padding: 0 var(--space-xs);
   border: 0;
   border-radius: var(--radius-full);
@@ -2360,6 +2436,33 @@
   padding-bottom: calc(var(--space-3xl) + 56px);
 }
 
+/* ── Shared focus rings ──────────────────────────────────────────────────
+   One ring for every library control that did not define its own, matching
+   the 2px accent outline the scope/sort triggers already use. Card actions
+   (play/more/icon buttons) are covered by the whole-card ring instead. */
+.library-page .library-scope:focus-visible,
+.library-page .library-filters-trigger:focus-visible,
+.library-page .library-search-clear:focus-visible,
+.library-page .library-shelves-item:focus-visible,
+.library-page .library-shelves-create:focus-visible,
+.library-page .library-chip-remove:focus-visible,
+.library-page .library-chips-action:focus-visible,
+.library-page .library-command-density .store-density-btn:focus-visible,
+.library-page .library-command .lib-sort-option:focus-visible,
+.library-page .library-command .lib-groupby-option:focus-visible,
+.library-popover-close:focus-visible,
+.library-popover-ghost:focus-visible,
+.library-popover-done:focus-visible,
+.library-facet-chip:focus-visible,
+.library-facet-segment:focus-visible,
+.library-bulk-ghost:focus-visible,
+.library-bulk-btn:focus-visible,
+.library-bulk-close:focus-visible,
+.library-resume-play:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* ── Empty states ────────────────────────────────────────────────────── */
 
 /* Layout Studio slots stay mounted when their widget renders nothing (no
@@ -2381,6 +2484,20 @@
   border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
   border-radius: var(--radius-2xl);
   background: color-mix(in srgb, var(--color-text-primary) 2.5%, transparent);
+}
+
+/* Hydration gate: just the loading line, centred in a modest band instead
+   of the full welcome card's tall padding around a single <p>. */
+.library-page .lib-empty--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  margin-top: var(--space-xl);
+}
+
+.library-page .lib-empty--loading p {
+  margin: 0;
 }
 
 /* ── Responsive ──────────────────────────────────────────────────────── */

@@ -2256,3 +2256,19 @@
   content-visibility: auto;
   contain-intrinsic-size: 230px 130px;
 }
+
+/* ── Shared focus rings ────────────────────────────────────────────────
+   These controls had hover/active states but no keyboard ring, unlike the
+   toggle/CTA buttons above which already carry one. Same 2px accent
+   outline everywhere so focus reads consistently across the game page. */
+.info-refresh-btn:focus-visible,
+.about-lang-btn:focus-visible,
+.hero-trailer__play:focus-visible,
+.friends-playing__session:focus-visible,
+.video-selector-btn:focus-visible,
+.screenshot-item:focus-visible,
+.steam-feature-item.clickable:focus-visible,
+.steam-notice-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
