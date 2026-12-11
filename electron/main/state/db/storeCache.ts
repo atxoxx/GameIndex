@@ -183,7 +183,7 @@ export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
     const sync = (
       table: "store_cache" | "store_detail",
       keyColumn: string,
-      entries: Array<[string, StoreCacheEntryWrite]>,
+      entries: Array<[string, { data?: unknown; fetchedAt?: number }]>,
       upsertSqlText: string,
       deleteSqlText: string,
     ): void => {

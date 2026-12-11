@@ -221,7 +221,7 @@ export async function listClipFiles(): Promise<string[]> {
   // merged and sorted by mtime below, so folder order does not matter).
   const perFolder = await Promise.all(
     clipFolders().map(async (dir) => {
-      let dirents: Awaited<ReturnType<typeof fsp.readdir>>;
+      let dirents: fs.Dirent[];
       try {
         dirents = await fsp.readdir(dir, { withFileTypes: true });
       } catch {

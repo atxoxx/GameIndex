@@ -237,7 +237,7 @@ export async function scanSteamManifests(): Promise<{
         manifestPath: path.join(library.steamApps, entry.name),
       });
     }
-    const outcomes = await mapBoundedOrder(candidates, 8, async (candidate) => {
+    const outcomes = await mapBoundedOrder(candidates, 8, async (candidate): Promise<{ manifest: SteamManifestInfo } | { error: string }> => {
       try {
         const raw = await fs.promises.readFile(candidate.manifestPath, "utf8");
         const parsed = parseAppManifest(raw, candidate.appId);

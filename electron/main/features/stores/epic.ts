@@ -133,7 +133,7 @@ export async function readEpicManifests(): Promise<{
   const itemEntries = entries.filter(
     (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".item"),
   );
-  const outcomes = await mapBoundedOrder(itemEntries, 8, async (entry) => {
+  const outcomes = await mapBoundedOrder(itemEntries, 8, async (entry): Promise<{ manifest: EpicManifest } | { error: string }> => {
     const file = path.join(dir, entry.name);
     try {
       const [raw, stat] = await Promise.all([
@@ -166,7 +166,7 @@ export async function readEpicManifests(): Promise<{
 export async function scanEpic(): Promise<StoreScanResult> {
   const { manifests, probed, errors } = await readEpicManifests();
 
-  const outcomes = await mapBoundedOrder(manifests, 4, async (manifest) => {
+  const outcomes = await mapBoundedOrder(manifests, 4, async (manifest): Promise<DetectedInstall | null> => {
     if (!isGameManifest(manifest)) return null;
     const installLocation = manifest.installLocation;
     let installed = Boolean(installLocation);

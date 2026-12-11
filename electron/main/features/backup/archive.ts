@@ -79,7 +79,7 @@ import type {
   DomainKind,
   DomainStatus,
   DomainVerifyDetail,
-  type RendererSettingsSnapshot,
+  RendererSettingsSnapshot,
 } from "./types";
 
 export const BACKUP_MAGIC = "gameindex-backup";

@@ -274,7 +274,7 @@ export async function refreshAllSources(): Promise<void> {
   if (enabled.length === 0) return;
   // Fetches are independent network calls: run a few at a time, then apply
   // the cache writes (and warnings) sequentially in source order.
-  const outcomes = await mapBoundedOrder(enabled, 4, async (source) => {
+  const outcomes = await mapBoundedOrder(enabled, 4, async (source): Promise<{ source: SourceLink; data: GameSource } | { source: SourceLink; error: unknown }> => {
     try {
       return { source, data: await fetchSource(source.url) };
     } catch (error) {

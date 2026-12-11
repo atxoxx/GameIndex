@@ -196,7 +196,7 @@ export function setAppSetting<K extends keyof AppSettings>(
   ensureLegacyImported();
   store.update((settings) => {
     const next: Record<string, unknown> = { ...settings };
-    next[key] = value;
+    next[String(key)] = value;
     return stampForWrite(next);
   });
   emitSettingsChanged([String(key)]);

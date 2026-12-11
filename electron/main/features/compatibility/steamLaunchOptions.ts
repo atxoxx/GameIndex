@@ -30,6 +30,7 @@ import {
 import { getGame } from "../../state/libraryStore";
 import { specificGpuEnv, specificGpuSelection, type GpuSelection } from "./gpuSelection";
 import {
+  deriveSteamAppId,
   mergeSteamLaunchOptions,
   quoteLaunchEnvValue,
   readSteamLaunchOptions,

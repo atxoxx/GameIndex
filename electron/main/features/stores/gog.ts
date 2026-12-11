@@ -335,7 +335,7 @@ export async function scanGog(): Promise<StoreScanResult> {
     if (!byDir.has(key)) byDir.set(key, entry);
   }
 
-  const outcomes = await mapBoundedOrder([...byDir.values()], 4, async (entry) => {
+  const outcomes = await mapBoundedOrder([...byDir.values()], 4, async (entry): Promise<DetectedInstall | null> => {
     let installed = false;
     if (entry.installDir) {
       try {
