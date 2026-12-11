@@ -20,40 +20,55 @@
 ; pick up the installer's language strings without extra wiring.
 
 !include nsDialogs.nsh
+!include WinMessages.nsh
 
 Var GameIndexDeleteUserData
 Var GameIndexDeleteUserDataCheckbox
 
+; Keep the stock MUI uninstall welcome page and add the checkbox from its
+; SHOW callback (the documented MUI2 customization pattern). Registering a
+; raw `Page custom` page instead broke with electron-builder 26.15+'s
+; templates: the page functions end up unreferenced in the installer pass
+; and unresolvable in the uninstaller pass under the bundled makensis.
 !macro customUnWelcomePage
-  !insertmacro MUI_HEADER_TEXT "Uninstall GameIndex" "Choose what to remove"
-  Page custom un.GameIndexDeleteDataPage un.GameIndexDeleteDataPageLeave
+  !define MUI_WELCOMEPAGE_TITLE "Uninstall GameIndex"
+  !define MUI_WELCOMEPAGE_TEXT "GameIndex will be removed from this computer. Your library, settings and saves are kept unless you choose otherwise below.$\r$\n$\r$\nDeleting user data cannot be undone."
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.GameIndexDeleteDataPage
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.GameIndexDeleteDataPageLeave
+  !insertmacro MUI_UNPAGE_WELCOME
 !macroend
 
 Function un.GameIndexDeleteDataPage
-  ${NSD_CreateLabel} 0u 0u 100% 36u "GameIndex will be removed from this computer. Your library, settings and saves are kept unless you choose otherwise below."
-  Pop $0
-  ${NSD_CreateCheckbox} 0u 52u 100% 12u "Also delete my user data (library, settings and saves)"
+  ${NSD_CreateCheckbox} 0u -52u 100% 12u "Also delete my user data (library, settings and saves)"
   Pop $GameIndexDeleteUserDataCheckbox
-  ${NSD_SetState} $GameIndexDeleteUserDataCheckbox ${CBS_NOTCHECKED}
-  ${NSD_CreateLabel} 0u 72u 100% 24u "Deleting user data cannot be undone."
-  Pop $0
+  ; BST_UNCHECKED (0), not ${CBS_NOTCHECKED}: the bundled makensis 3.0.4.1's
+  ; WinMessages.nsh predates the CBS_* constants electron-builder 26.x's
+  ; templates assume. Same unchecked-by-default semantics for a checkbox.
+  ${NSD_SetState} $GameIndexDeleteUserDataCheckbox ${BST_UNCHECKED}
 FunctionEnd
 
 Function un.GameIndexDeleteDataPageLeave
   ${NSD_GetState} $GameIndexDeleteUserDataCheckbox $GameIndexDeleteUserData
 FunctionEnd
 
+; The uninstaller template expands customUnInstallSection OUTSIDE any
+; Section/Function, so bare commands (${If} etc.) are rejected by makensis.
+; Defining our own hidden section keeps the same run-after-uninstall
+; semantics: it always executes, and the ${If} inside decides whether
+; anything is actually deleted.
 !macro customUnInstallSection
-  ${If} $GameIndexDeleteUserData == "1"
-    DetailPrint "Deleting GameIndex user data..."
-    RMDir /r "$APPDATA\${APP_FILENAME}"
-    !ifdef APP_PRODUCT_FILENAME
-      RMDir /r "$APPDATA\${APP_PRODUCT_FILENAME}"
-    !endif
-    !ifdef APP_PACKAGE_NAME
-      RMDir /r "$APPDATA\${APP_PACKAGE_NAME}"
-    !endif
-  ${EndIf}
+  Section -"un.GameIndexDeleteUserData"
+    ${If} $GameIndexDeleteUserData == "1"
+      DetailPrint "Deleting GameIndex user data..."
+      RMDir /r "$APPDATA\${APP_FILENAME}"
+      !ifdef APP_PRODUCT_FILENAME
+        RMDir /r "$APPDATA\${APP_PRODUCT_FILENAME}"
+      !endif
+      !ifdef APP_PACKAGE_NAME
+        RMDir /r "$APPDATA\${APP_PACKAGE_NAME}"
+      !endif
+    ${EndIf}
+  SectionEnd
 !macroend
 
 ; Selective program-file removal, replacing the stock whole-folder

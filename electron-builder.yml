@@ -87,6 +87,11 @@ win:
     - "!node_modules/@koromix/koffi-android-*/**"
 
 nsis:
+  # The installer pass warns (6010) that the uninstall welcome-page function
+  # in build/installer.nsh is unreferenced — it is only registered in the
+  # BUILD_UNINSTALLER pass, so the warning is benign. Without this, makensis
+  # treats it as an error and the installer build fails.
+  warningsAsErrors: false
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
