@@ -1,7 +1,7 @@
 // Steam Workshop detail block for the installed-mods inspector: hero image,
 // stats, description, gallery, tags and author-declared required items.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ChevronDown,
@@ -50,7 +50,9 @@ interface Stat {
   title?: string;
 }
 
-export default function ModSourceDetail({
+const EMPTY_INSTALLED = new Map<string, GameMod>();
+
+function ModSourceDetail({
   mod,
   mods,
   target,
@@ -92,17 +94,23 @@ export default function ModSourceDetail({
       .filter((url) => url !== preview)
       .map(buildMediaItem);
   }, [detail]);
-  const descMedia = parsed?.media ?? [];
-  const allMedia = [...descMedia, ...galleryMedia];
+  const descMedia = useMemo(() => parsed?.media ?? [], [parsed]);
+  const allMedia = useMemo(
+    () => [...descMedia, ...galleryMedia],
+    [descMedia, galleryMedia]
+  );
 
+  // The installed-by-id index is only read for Workshop dependency rows;
+  // skip the O(n) build for Nexus details entirely.
   const installedByWorkshop = useMemo(() => {
+    if (target.source !== "workshop") return EMPTY_INSTALLED;
     const map = new Map<string, GameMod>();
     for (const installed of mods) {
       const id = workshopItemId(installed);
       if (id) map.set(id, installed);
     }
     return map;
-  }, [mods]);
+  }, [mods, target.source]);
 
   useEffect(() => {
     const body = descBodyRef.current;
@@ -363,3 +371,5 @@ export default function ModSourceDetail({
     </div>
   );
 }
+
+export default memo(ModSourceDetail);

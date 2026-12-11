@@ -2,13 +2,14 @@
 // page. The UI is a single command bar (ModCommandBar) over a list + detail
 // split; all backend behavior lives in useGameMods / useMo2.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Boxes, Copy, ExternalLink, FolderOpen, Power, Trash2 } from "lucide-react";
 import type { Game } from "../../types/game";
+import type { Mo2Mod } from "../../types/mo2";
 import type {
   GameMod,
   ModConflict,
@@ -51,7 +52,10 @@ interface ModManagerProps {
   sharedMods?: ReturnType<typeof useGameMods>;
 }
 
-export default function ModManager({
+const EMPTY_MODS: GameMod[] = [];
+const EMPTY_ENGINES: string[] = [];
+
+function ModManager({
   game,
   onChanged,
   onModsSized,
@@ -112,7 +116,7 @@ export default function ModManager({
   const copy = useCopyToClipboard();
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const rawMods = payload?.mods ?? [];
+  const rawMods = payload?.mods ?? EMPTY_MODS;
   // Detection lists every instance on the machine now, so relevance decides
   // whether this game actually has an MO2 library worth merging.
   const isMo2Detected =
@@ -203,9 +207,24 @@ export default function ModManager({
   const { titles: workshopTitles, resolving: resolvingWorkshopTitles } =
     useWorkshopTitles(mods);
 
-  const engines = payload?.engines ?? [];
+  const engines = payload?.engines ?? EMPTY_ENGINES;
   const supportsReorder = payload?.supportsReorder ?? false;
   const canScan = !!game.path || game.steamAppId != null;
+
+  // Single-pass counts/size for the merged list, shared by the size effect,
+  // the stats effect and the command-bar badges (was three filter/reduce
+  // scans of a hundreds-long list on every render).
+  const modCounts = useMemo(() => {
+    let enabled = 0;
+    let updates = 0;
+    let sizeBytes = 0;
+    for (const m of mods) {
+      if (m.enabled) enabled += 1;
+      if (m.updateAvailable) updates += 1;
+      sizeBytes += m.sizeBytes ?? 0;
+    }
+    return { total: mods.length, enabled, disabled: mods.length - enabled, updates, sizeBytes };
+  }, [mods]);
 
   // Persist total footprint. Sum the merged list (DB rows + MO2-only mods),
   // not just the DB payload, so MO2-managed games report their real size.
@@ -216,10 +235,9 @@ export default function ModManager({
     // game's persisted mods size until the load lands.
     if (!payload) return;
     if (!onModsSizedRef.current) return;
-    const total = mods.reduce((sum, m) => sum + (m.sizeBytes ?? 0), 0);
     const folder =
       payload?.settings?.modsRoot ?? payload?.settings?.customRoot ?? undefined;
-    onModsSizedRef.current({ totalBytes: total, folder });
+    onModsSizedRef.current({ totalBytes: modCounts.sizeBytes, folder });
   }, [mods, payload]);
 
   // Report a compact summary for the workspace header.
@@ -231,10 +249,10 @@ export default function ModManager({
     if (!payload) return;
     if (!onStatsRef.current) return;
     onStatsRef.current({
-      total: mods.length,
-      enabled: mods.filter((m) => m.enabled).length,
-      updates: mods.filter((m) => m.updateAvailable).length,
-      sizeBytes: mods.reduce((sum, m) => sum + (m.sizeBytes ?? 0), 0),
+      total: modCounts.total,
+      enabled: modCounts.enabled,
+      updates: modCounts.updates,
+      sizeBytes: modCounts.sizeBytes,
     });
   }, [mods, payload]);
 
@@ -259,9 +277,20 @@ export default function ModManager({
     return conflictingModIds.size;
   }, [conflicts]);
 
-  const enabledCount = mods.filter((m) => m.enabled).length;
-  const disabledCount = mods.length - enabledCount;
-  const updateCount = mods.filter((m) => m.updateAvailable).length;
+  const countsForBar = useMemo(
+    () => ({
+      total: modCounts.total,
+      enabled: modCounts.enabled,
+      disabled: modCounts.disabled,
+      updates: modCounts.updates,
+      conflicts: conflictCount,
+    }),
+    [modCounts, conflictCount]
+  );
+
+  // Deferred so typing in the search box paints immediately; the
+  // filter/sort pipeline over hundreds of mods lags one frame behind.
+  const deferredSearch = useDeferredValue(search);
 
   // Filter pipeline
   const filtered = useMemo(() => {
@@ -292,7 +321,7 @@ export default function ModManager({
     }
 
     // Search query
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (q) {
       result = result.filter(
         (m) =>
@@ -304,7 +333,7 @@ export default function ModManager({
     }
 
     return result;
-  }, [mods, filterTab, selectedEngine, search, conflictsByMod, workshopTitles]);
+  }, [mods, filterTab, selectedEngine, deferredSearch, conflictsByMod, workshopTitles]);
 
   // Sort pipeline
   const sortedMods = useMemo(() => {
@@ -329,7 +358,10 @@ export default function ModManager({
   }, [filtered, modSort, workshopTitles]);
 
   // Selected item synchronization
-  const selected = mods.find((m) => m.id === selectedId) ?? null;
+  const selected = useMemo(
+    () => mods.find((m) => m.id === selectedId) ?? null,
+    [mods, selectedId]
+  );
 
   useEffect(() => {
     if (sortedMods.length === 0) {
@@ -342,7 +374,7 @@ export default function ModManager({
   }, [sortedMods, selectedId]);
 
   // Handlers
-  const handleScan = async () => {
+  const handleScan = useCallback(async () => {
     try {
       const p = await scan();
       if (p) {
@@ -352,9 +384,9 @@ export default function ModManager({
     } catch (e) {
       showToast(String(e), "error");
     }
-  };
+  }, [scan, showToast, t, onChanged]);
 
-  const handleToggle = async (mod: GameMod) => {
+  const handleToggle = useCallback(async (mod: GameMod) => {
     try {
       const nextState = !mod.enabled;
       if (isMo2Detected && mo2.details) {
@@ -385,9 +417,9 @@ export default function ModManager({
     } catch (e) {
       showToast(String(e), "error");
     }
-  };
+  }, [isMo2Detected, mo2.details, mo2.setModEnabled, mo2.setPluginEnabled, setEnabled, onChanged, showToast]);
 
-  const handleCheckUpdates = async () => {
+  const handleCheckUpdates = useCallback(async () => {
     try {
       const p = await checkUpdates();
       const n = p?.mods.filter((m) => m.updateAvailable).length ?? 0;
@@ -399,7 +431,7 @@ export default function ModManager({
     } catch (e) {
       showToast(String(e), "error");
     }
-  };
+  }, [checkUpdates, showToast, t, onChanged]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -455,7 +487,7 @@ export default function ModManager({
     }
   }, [allSelected, sortedMods]);
 
-  const runBulkToggle = async (targetEnabled: boolean) => {
+  const runBulkToggle = useCallback(async (targetEnabled: boolean) => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
     setBulkProcessing(true);
@@ -463,14 +495,21 @@ export default function ModManager({
     try {
       if (isMo2Detected && mo2.details) {
         const updates: Record<string, boolean> = {};
+        // Lookup indexes built once for the bulk pass (was a linear find in
+        // both lists per selected id — quadratic on a full-library select).
+        const sortedById = new Map(sortedMods.map((m) => [m.id, m]));
+        const mo2ModByLowerName = new Map<string, Mo2Mod>();
+        for (const m of mo2.details.mods) {
+          const key = m.name.toLowerCase().trim();
+          if (!mo2ModByLowerName.has(key)) mo2ModByLowerName.set(key, m);
+        }
         for (const id of ids) {
-          const mod = sortedMods.find((m) => m.id === id);
+          const mod = sortedById.get(id);
           if (mod) {
             const lowerName = mod.name.toLowerCase().trim();
             const withoutExt = lowerName.replace(/\.(zip|7z|rar|tar|gz|pak|esp|esm|esl)$/, "");
-            const matchingMo2Mod = mo2.details.mods.find(
-              (m) => m.name.toLowerCase().trim() === lowerName || m.name.toLowerCase().trim() === withoutExt
-            );
+            const matchingMo2Mod =
+              mo2ModByLowerName.get(lowerName) ?? mo2ModByLowerName.get(withoutExt);
             if (matchingMo2Mod) {
               updates[matchingMo2Mod.name] = targetEnabled;
             }
@@ -524,7 +563,7 @@ export default function ModManager({
     } finally {
       setBulkProcessing(false);
     }
-  };
+  }, [selectedIds, isMo2Detected, mo2.details, mo2.setModsEnabled, sortedMods, setEnabled, showToast, t, onChanged]);
 
   const handleBulkDelete = async () => {
     const ids = Array.from(selectedIds);
@@ -556,13 +595,13 @@ export default function ModManager({
     onChanged?.();
   };
 
-  const handleOpenFolder = (path?: string) => {
+  const handleOpenFolder = useCallback((path?: string) => {
     const target = path ?? payload?.settings?.modsRoot;
     if (!target) return;
     invoke("open_folder", { path: target }).catch((e) => showToast(String(e), "error"));
-  };
+  }, [payload?.settings?.modsRoot, showToast]);
 
-  const handlePickFolder = async () => {
+  const handlePickFolder = useCallback(async () => {
     try {
       const picked = await openDialog({
         directory: true,
@@ -580,10 +619,11 @@ export default function ModManager({
     } catch (e) {
       showToast(String(e), "error");
     }
-  };
+  }, [t, payload?.settings?.customRoot, payload?.settings?.modsRoot, game.path, setCustomRoot, showToast, handleScan]);
 
-  const handleApplyPreset = async (preset: ModPreset) => {
+  const handleApplyPreset = useCallback(async (preset: ModPreset) => {
     const knownIds = new Set(mods.map((m) => m.id));
+    const modsById = new Map(mods.map((m) => [m.id, m]));
     const missingIds = Object.keys(preset.modStates).filter((id) => !knownIds.has(id));
     if (missingIds.length > 0) {
       showToast(t("mods.profileMissingMods", { count: String(missingIds.length) }), "warning");
@@ -592,7 +632,7 @@ export default function ModManager({
     if (isMo2Detected && mo2.details) {
       const mo2Updates: Record<string, boolean> = {};
       for (const [modId, state] of Object.entries(preset.modStates)) {
-        const current = mods.find((m) => m.id === modId);
+        const current = modsById.get(modId);
         if (current) {
           const lower = current.name.toLowerCase().trim();
           const withoutExt = lower.replace(/\.(zip|7z|rar|tar|gz|pak|esp|esm|esl)$/, "");
@@ -610,25 +650,61 @@ export default function ModManager({
     }
 
     for (const [modId, state] of Object.entries(preset.modStates)) {
-      const current = mods.find((m) => m.id === modId);
+      const current = modsById.get(modId);
       if (current && current.enabled !== state && !modId.startsWith("mo2-")) {
         await setEnabled(modId, state);
       }
     }
     if (preset.order && supportsReorder) {
       const validOrdered = preset.order.filter((id) => knownIds.has(id));
-      const remaining = mods.filter((m) => !validOrdered.includes(m.id)).sort((a, b) => a.loadOrder - b.loadOrder).map((m) => m.id);
+      const validSet = new Set(validOrdered);
+      const remaining = mods.filter((m) => !validSet.has(m.id)).sort((a, b) => a.loadOrder - b.loadOrder).map((m) => m.id);
       const completeOrder = [...validOrdered, ...remaining];
       if (completeOrder.length === mods.length) {
         await reorder(completeOrder);
       }
     }
     onChanged?.();
-  };
+  }, [mods, isMo2Detected, mo2.details, mo2.setModsEnabled, setEnabled, supportsReorder, reorder, showToast, t, onChanged]);
+
+  // Stable callbacks for the memoised children below: inline lambdas here
+  // would change identity on every manager render (search typing, scan
+  // progress ticks, modal toggles) and defeat their memo.
+  const handleScanClick = useCallback(() => { void handleScan(); }, [handleScan]);
+  const handleCancelScanClick = useCallback(() => { void cancelScan(); }, [cancelScan]);
+  const handleCheckUpdatesClick = useCallback(() => { void handleCheckUpdates(); }, [handleCheckUpdates]);
+  const handlePickFolderClick = useCallback(() => { void handlePickFolder(); }, [handlePickFolder]);
+  const openPresetsModal = useCallback(() => setShowPresetsModal(true), []);
+  const closePresetsModal = useCallback(() => setShowPresetsModal(false), []);
+  const openExportModal = useCallback(() => setShowExportModal(true), []);
+  const closeExportModal = useCallback(() => setShowExportModal(false), []);
+  const openInstallModal = useCallback(() => setShowInstallModal(true), []);
+  const closeInstallModal = useCallback(() => setShowInstallModal(false), []);
+  const openBulkDeleteModal = useCallback(() => setShowBulkDeleteModal(true), []);
+  const handleBulkEnableClick = useCallback(() => { void runBulkToggle(true); }, [runBulkToggle]);
+  const handleBulkDisableClick = useCallback(() => { void runBulkToggle(false); }, [runBulkToggle]);
+  const handleClearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const handleClearFilters = useCallback(() => {
+    setSearch("");
+    setFilterTab("all");
+    setSelectedEngine(null);
+  }, []);
+  const handleReorderMods = useCallback(async (orderedIds: string[]) => {
+    await reorder(orderedIds);
+    onChanged?.();
+  }, [reorder, onChanged]);
+  const handleModContextMenu = useCallback(
+    (e: React.MouseEvent, mod: GameMod) => modMenu.open(e, mod),
+    [modMenu.open]
+  );
+  const handleOpenNexusSettings = useCallback(() => {
+    navigate("/settings/integrations?section=section-mods");
+  }, [navigate]);
+  const handleUndoClick = useCallback(() => { void undoLast(); }, [undoLast]);
 
   const dragEnabled =
     supportsReorder &&
-    search.trim() === "" &&
+    deferredSearch.trim() === "" &&
     filterTab === "all" &&
     selectedEngine === null &&
     modSort === "order";
@@ -821,7 +897,7 @@ export default function ModManager({
         <Mo2ManagerWithController
           game={game}
           controller={mo2}
-          onOpenPresets={() => setShowPresetsModal(true)}
+          onOpenPresets={openPresetsModal}
         />
       ) : (
         <>
@@ -835,30 +911,22 @@ export default function ModManager({
             selectedEngine={selectedEngine}
             onEngineChange={setSelectedEngine}
             availableEngines={engines}
-            counts={{
-              total: mods.length,
-              enabled: enabledCount,
-              disabled: disabledCount,
-              updates: updateCount,
-              conflicts: conflictCount,
-            }}
+            counts={countsForBar}
             canScan={canScan}
             scanning={scanning}
             checkingUpdates={checkingUpdates}
-            onScan={() => void handleScan()}
-            onCancelScan={() => void cancelScan()}
-            onInstallMod={() => setShowInstallModal(true)}
-            onCheckUpdates={() => void handleCheckUpdates()}
-            onOpenPresets={() => setShowPresetsModal(true)}
-            onOpenExport={() => setShowExportModal(true)}
-            onOpenFolder={payload?.settings?.modsRoot ? () => handleOpenFolder() : undefined}
-            onPickFolder={() => void handlePickFolder()}
+            onScan={handleScanClick}
+            onCancelScan={handleCancelScanClick}
+            onInstallMod={openInstallModal}
+            onCheckUpdates={handleCheckUpdatesClick}
+            onOpenPresets={openPresetsModal}
+            onOpenExport={openExportModal}
+            onOpenFolder={payload?.settings?.modsRoot ? handleOpenFolder : undefined}
+            onPickFolder={handlePickFolderClick}
             hasModsRoot={!!payload?.settings?.modsRoot}
             customRootTitle={payload?.settings?.customRoot ?? undefined}
-            onOpenNexusSettings={() =>
-              navigate("/settings/integrations?section=section-mods")
-            }
-            onUndo={() => void undoLast()}
+            onOpenNexusSettings={handleOpenNexusSettings}
+            onUndo={handleUndoClick}
           />
 
           {scanning && (
@@ -945,26 +1013,19 @@ export default function ModManager({
                 onToggleSelectAll={handleToggleSelectAll}
                 allSelected={allSelected}
                 onToggleEnabled={handleToggle}
-                onReorder={async (orderedIds) => {
-                  await reorder(orderedIds);
-                  onChanged?.();
-                }}
+                onReorder={handleReorderMods}
                 conflictsByMod={conflictsByMod}
                 engines={engines}
                 supportsReorder={supportsReorder}
                 dragEnabled={dragEnabled}
                 bulkProcessing={bulkProcessing}
-                onBulkEnable={() => void runBulkToggle(true)}
-                onBulkDisable={() => void runBulkToggle(false)}
-                onBulkDelete={() => setShowBulkDeleteModal(true)}
-                onClearSelection={() => setSelectedIds(new Set())}
-                onClearFilters={() => {
-                  setSearch("");
-                  setFilterTab("all");
-                  setSelectedEngine(null);
-                }}
-                onModContextMenu={(e, mod) => modMenu.open(e, mod)}
-                resetKey={`${filterTab}\u0000${selectedEngine ?? ""}\u0000${search}\u0000${modSort}`}
+                onBulkEnable={handleBulkEnableClick}
+                onBulkDisable={handleBulkDisableClick}
+                onBulkDelete={openBulkDeleteModal}
+                onClearSelection={handleClearSelection}
+                onClearFilters={handleClearFilters}
+                onModContextMenu={handleModContextMenu}
+                resetKey={`${filterTab}\u0000${selectedEngine ?? ""}\u0000${deferredSearch}\u0000${modSort}`}
               />
 
               <div
@@ -1047,7 +1108,7 @@ export default function ModManager({
         game={game}
         mods={mods}
         isOpen={showPresetsModal}
-        onClose={() => setShowPresetsModal(false)}
+        onClose={closePresetsModal}
         onApplyPreset={handleApplyPreset}
         mo2={mo2}
       />
@@ -1059,7 +1120,7 @@ export default function ModManager({
         workshopTitles={workshopTitles}
         resolvingTitles={resolvingWorkshopTitles}
         isOpen={showExportModal}
-        onClose={() => setShowExportModal(false)}
+        onClose={closeExportModal}
       />
 
       {/* Install Mod Modal */}
@@ -1067,9 +1128,11 @@ export default function ModManager({
         game={game}
         modsRoot={payload?.settings?.modsRoot ?? payload?.settings?.customRoot ?? undefined}
         isOpen={showInstallModal}
-        onClose={() => setShowInstallModal(false)}
+        onClose={closeInstallModal}
         onScan={scan}
       />
     </div>
   );
 }
+
+export default memo(ModManager);

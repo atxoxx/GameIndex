@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { FolderOpen, Globe2, RefreshCw, Settings2, Sparkles } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import { gameDisplayName, type Game } from "../../../types/game";
@@ -12,7 +13,7 @@ interface DiscoverHeroProps {
   onOpenFolder?: () => void;
 }
 
-export default function DiscoverHero({
+function DiscoverHero({
   game,
   detectedCount,
   detecting,
@@ -124,3 +125,5 @@ export default function DiscoverHero({
     </div>
   );
 }
+
+export default memo(DiscoverHero);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
@@ -13,7 +13,7 @@ function getFileExtension(filename: string): string {
   return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : "";
 }
 
-export default function ModFileInspector({ mod }: ModFileInspectorProps) {
+function ModFileInspector({ mod }: ModFileInspectorProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
@@ -40,12 +40,13 @@ export default function ModFileInspector({ mod }: ModFileInspectorProps) {
     }
   };
 
+  const deferredSearch = useDeferredValue(search);
   const filteredFiles = useMemo(() => {
     if (!files) return [];
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return files;
     return files.filter((f) => f.toLowerCase().includes(q));
-  }, [files, search]);
+  }, [files, deferredSearch]);
 
   const handleCopyFile = (path: string) => {
     navigator.clipboard
@@ -131,3 +132,5 @@ export default function ModFileInspector({ mod }: ModFileInspectorProps) {
     </div>
   );
 }
+
+export default memo(ModFileInspector);

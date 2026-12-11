@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { memo, useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
@@ -45,7 +45,7 @@ export function saveGamePresets(gameId: string, presets: ModPreset[]) {
   }
 }
 
-export default function ModPresetsModal({
+function ModPresetsModal({
   game,
   mods,
   isOpen,
@@ -90,6 +90,18 @@ export default function ModPresetsModal({
         .catch(() => setPresets(getGamePresets(game.id)));
     }
   }, [isOpen, game.id, hasMo2, mo2?.selectedProfile]);
+
+  // Enabled/total counts per preset, computed once per list change instead
+  // of scanning every modStates record on each render while open.
+  const presetRows = useMemo(
+    () =>
+      presets.map((preset) => ({
+        preset,
+        enabledCount: Object.values(preset.modStates).filter(Boolean).length,
+        totalCount: Object.keys(preset.modStates).length,
+      })),
+    [presets]
+  );
 
   if (!isOpen) return null;
 
@@ -431,8 +443,7 @@ export default function ModPresetsModal({
                 <div className="mods-presets-empty">{t("mods.presets.noPresets")}</div>
               ) : (
                 <div className="mods-presets-list">
-                  {presets.map((p) => {
-                    const activeCount = Object.values(p.modStates).filter(Boolean).length;
+                  {presetRows.map(({ preset: p, enabledCount: activeCount, totalCount }) => {
                     return (
                       <div key={p.id} className="mods-preset-item">
                         <div className="mods-preset-info">
@@ -440,7 +451,7 @@ export default function ModPresetsModal({
                           <span className="mods-preset-meta">
                             {t("mods.enabledCount", {
                               enabled: String(activeCount),
-                              total: String(Object.keys(p.modStates).length),
+                              total: String(totalCount),
                             })} · {p.createdAt ? formatDate(p.createdAt, language) : "—"}
                           </span>
                         </div>
@@ -500,3 +511,5 @@ export default function ModPresetsModal({
     </>
   );
 }
+
+export default memo(ModPresetsModal);

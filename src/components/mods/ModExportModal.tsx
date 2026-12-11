@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { Game } from "../../types/game";
 import type { GameMod } from "../../types/mods";
@@ -15,7 +16,7 @@ interface ModExportModalProps {
   onClose: () => void;
 }
 
-export default function ModExportModal({
+function ModExportModal({
   game,
   mods,
   workshopTitles = {},
@@ -55,3 +56,5 @@ export default function ModExportModal({
     />
   );
 }
+
+export default memo(ModExportModal);

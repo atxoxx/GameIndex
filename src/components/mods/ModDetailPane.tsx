@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { memo, useMemo, useState, useEffect, useCallback } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Copy, FolderOpen, Info, Trash2 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -33,7 +33,7 @@ interface ModDetailPaneProps {
   onOpenFolder: (path: string) => void;
 }
 
-export default function ModDetailPane({
+function ModDetailPane({
   selected,
   mods,
   conflicts,
@@ -85,6 +85,14 @@ export default function ModDetailPane({
     () => (selected ? modDetailTarget(selected, nexusDomain) : null),
     [selected, nexusDomain],
   );
+  const selectedIdForConflicts = selected?.id;
+  const selectedConflicts = useMemo(
+    () =>
+      selectedIdForConflicts
+        ? conflicts.filter((c) => c.modIds.includes(selectedIdForConflicts))
+        : [],
+    [conflicts, selectedIdForConflicts]
+  );
 
   if (!selected) {
     return (
@@ -94,7 +102,6 @@ export default function ModDetailPane({
     );
   }
 
-  const selectedConflicts = conflicts.filter((c) => c.modIds.includes(selected.id));
   const engineLabel = ENGINE_LABELS[selected.engine as ModEngine] ?? selected.engine;
 
   const handleCopyPath = (path: string) => {
@@ -317,3 +324,5 @@ export default function ModDetailPane({
     </div>
   );
 }
+
+export default memo(ModDetailPane);

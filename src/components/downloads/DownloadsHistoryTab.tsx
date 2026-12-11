@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Copy,
@@ -11,7 +11,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import { useDownloadActions, useDownloadLive } from "../../context/DownloadContext";
+import { useDownloadActions, useDownloadHistory } from "../../context/DownloadContext";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -49,7 +49,9 @@ export default function DownloadsHistoryTab() {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { unit } = useSizeUnit();
-  const { history, loading } = useDownloadLive();
+  // History-only slice: the live tick stream must not re-render this tab
+  // (its virtualized rows are memoized by the stable `history` identity).
+  const { history, loading } = useDownloadHistory();
   const { refreshHistory } = useDownloadActions();
 
   const [query, setQuery] = useState("");
@@ -153,9 +155,10 @@ export default function DownloadsHistoryTab() {
     return items;
   }, [groups]);
 
+  const getTimelineKey = useCallback((item: TimelineItem) => item.key, []);
   const virtual = useVirtualCollection({
     items: timeline,
-    getItemKey: (item) => item.key,
+    getItemKey: getTimelineKey,
     estimateHeight: (item) => (item.kind === "group" ? 34 : 68),
     threshold: 40,
     overscan: 4,

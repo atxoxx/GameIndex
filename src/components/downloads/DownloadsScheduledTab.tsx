@@ -224,7 +224,10 @@ export default function DownloadsScheduledTab() {
         : { label: t("scheduler.statusWindowClosed"), className: "is-closed" }
       : { label: t("scheduler.statusActive"), className: "is-open" };
 
-  const weekdayLabels = weekdayShortLabels(language);
+  // Memoized: this tab re-renders on every live progress tick, and building
+  // an Intl.DateTimeFormat + 7 formatted dates per render was steady churn
+  // for labels that only change with the locale.
+  const weekdayLabels = useMemo(() => weekdayShortLabels(language), [language]);
 
   // The window can cross midnight; split it into the two pieces of the day
   // so the week strip can paint them without special-casing midnight.

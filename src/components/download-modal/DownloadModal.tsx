@@ -131,6 +131,11 @@ export interface DownloadModalProps {
 
 const MAX_COMPARE = 3;
 
+/** Shared empty variants list so `selectedVariants` keeps identity when no
+ *  source group is selected (a fresh `[]` per render would defeat the
+ *  memoized DetailPanel on every progress tick). */
+const EMPTY_MATCHES: DisplayMatch[] = [];
+
 /** Focusable elements the dialog Tab trap cycles through (DetailDrawer contract). */
 const DIALOG_FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -616,7 +621,7 @@ export default function DownloadModal({
       ) ?? null,
     [sourceGroups, selectedId],
   );
-  const selectedVariants = selectedSourceGroup?.matches ?? [];
+  const selectedVariants = selectedSourceGroup?.matches ?? EMPTY_MATCHES;
 
   // Rows actually present in the DOM, in group order. Keyboard navigation must
   // follow collapsed groups instead of the flat `sortedMatches` list.
@@ -751,13 +756,29 @@ export default function DownloadModal({
   // list-only add that returns one of these ids means "preview file
   // selection for an EXISTING download" — its cleanup paths must not
   // remove (and, with deleteFiles, wipe) a download the user owns.
-  const knownIdsRef = useRef<Set<string>>(new Set());
+  // The id set is built lazily at action time instead of on every render:
+  // the modal re-renders on each progress tick, and a fresh Set per render
+  // was pure allocation churn.
+  const downloadListsRef = useRef<{
+    active: typeof activeDownloads;
+    completed: typeof completedDownloads;
+  }>({ active: [], completed: [] });
+  downloadListsRef.current.active = activeDownloads;
+  downloadListsRef.current.completed = completedDownloads;
+  const currentKnownIds = useCallback(
+    () =>
+      new Set(
+        [...downloadListsRef.current.active, ...downloadListsRef.current.completed].map(
+          (d) => d.id,
+        ),
+      ),
+    [],
+  );
   // True when tempTorrentId points at a pre-existing download (reuse
   // case) rather than a freshly created placeholder.
   const tempTorrentIdRef = useRef<string | null>(null);
   const tempIdReusesExistingRef = useRef(false);
   tempTorrentIdRef.current = tempTorrentId;
-  knownIdsRef.current = new Set([...activeDownloads, ...completedDownloads].map((d) => d.id));
   const [elapsedSec, setElapsedSec] = useState(0);
 
   const namesKey = useMemo(
@@ -1033,6 +1054,20 @@ export default function DownloadModal({
     };
   }, [runSearch, gameName]);
 
+  // Stable wrappers for the memoized ResultsPane: inline arrows in its JSX
+  // would change identity on every modal render (including progress ticks)
+  // and defeat the pane's memo, re-rendering up to a full page of rows.
+  const handleSortChange = useCallback(
+    (key: SortKey) => handleFiltersChange({ sortBy: key }),
+    [handleFiltersChange],
+  );
+  const handleToggleWeak = useCallback(() => {
+    setShowWeakMatches((v) => !v);
+  }, []);
+  const handleRetrySearch = useCallback(() => {
+    void runSearch();
+  }, [runSearch]);
+
   const presentTorrentHandoff = useCallback((payload: ResolverTorrentSelectionRequest) => {
     const remaining = torrentHandoffQueueRef.current.filter(
       (item) => item.captureId !== payload.captureId,
@@ -1174,6 +1209,14 @@ export default function DownloadModal({
       showToast(String(err), "error");
     }
   }, [resolverSession, showToast]);
+
+  // Stable form for the memoized DetailPanel (see handleSortChange above).
+  const handleAutoExtractValue = useCallback(
+    (value: boolean) => {
+      void handleAutoExtractChange(value);
+    },
+    [handleAutoExtractChange],
+  );
 
   const handleOpenPage = useCallback(
     async (targetUrl?: string) => {
@@ -1816,7 +1859,7 @@ export default function DownloadModal({
         setStep("fetching_metadata");
         let newDl;
         try {
-          const knownIds = new Set(knownIdsRef.current);
+          const knownIds = currentKnownIds();
           newDl = await addDownload(sourceUri, finalSavePath, gameId ?? null, match.sourceName, autoExtract, true, match.referer ?? null, gamePoster ?? null);
           tempIdReusesExistingRef.current = knownIds.has(newDl.id);
         } catch (addErr) {
@@ -1871,6 +1914,7 @@ export default function DownloadModal({
     handleOpenBrowserResolver,
     step,
     t,
+    currentKnownIds,
   ]);
 
   const handleFetchFiles = useCallback(async () => {
@@ -1954,7 +1998,7 @@ export default function DownloadModal({
       setStep("fetching_metadata");
       setFetchMode("p2p");
       try {
-        const knownIds = new Set(knownIdsRef.current);
+        const knownIds = currentKnownIds();
         const dl = await addDownload(
           sourceUri,
           finalSavePath,
@@ -2001,6 +2045,7 @@ export default function DownloadModal({
     addDownload,
     resolverSession,
     t,
+    currentKnownIds,
   ]);
 
   const handleConfirmFileSelection = useCallback(async () => {
@@ -2045,7 +2090,7 @@ export default function DownloadModal({
           gamePoster ?? null,
         );
         if (cancelledRef.current) {
-          if (!tempIdReusesExistingRef.current && !knownIdsRef.current.has(dl.id)) {
+          if (!tempIdReusesExistingRef.current && !currentKnownIds().has(dl.id)) {
             invoke("torrent_remove", { id: dl.id, deleteFiles: true }).catch((e) =>
               console.error("Failed to clean up cancelled temporary torrent:", e),
             );
@@ -2082,6 +2127,7 @@ export default function DownloadModal({
     showToast,
     finishOperation,
     t,
+    currentKnownIds,
   ]);
 
   useEffect(() => {
@@ -2605,7 +2651,7 @@ export default function DownloadModal({
                       selectedId={selectedId}
                       onSelect={handleSelectResult}
                       sortBy={filters.sortBy}
-                      onSortChange={(sortBy) => handleFiltersChange({ sortBy })}
+                      onSortChange={handleSortChange}
                       isDownloaded={isDownloaded}
                       installedVersion={installedVersion}
                       highlightQuery={parsedQuery}
@@ -2623,9 +2669,9 @@ export default function DownloadModal({
                       weakCount={weakCount}
                       hiddenWeakCount={hiddenWeakCount}
                       showWeakMatches={showWeakMatches}
-                      onToggleWeak={() => setShowWeakMatches((v) => !v)}
+                      onToggleWeak={handleToggleWeak}
                       cacheStatuses={rowCacheStatuses}
-                      onRetrySearch={() => runSearch()}
+                      onRetrySearch={handleRetrySearch}
                       groups={sourceGroups}
                       expandedGroups={expandedSourceGroups}
                       onToggleGroup={handleToggleSourceGroup}
@@ -2649,7 +2695,7 @@ export default function DownloadModal({
                       onToggleSubfolder={setCreateSubfolder}
                       requiredBytes={requiredBytes}
                       autoExtract={autoExtract}
-                      onAutoExtract={(value) => void handleAutoExtractChange(value)}
+                      onAutoExtract={handleAutoExtractValue}
                       chooseFiles={chooseFiles}
                       onChooseFiles={setChooseFiles}
                       onSelectFiles={handleFetchFiles}

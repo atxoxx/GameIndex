@@ -2,7 +2,7 @@
 // game-detail Mods subtab. Owns the workspace header, the tab strip and the
 // active body, so the two surfaces can never drift apart.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -33,7 +33,7 @@ interface ModWorkspaceProps {
   onTabChange?: (tab: WorkspaceTab) => void;
 }
 
-export default function ModWorkspace({
+function ModWorkspace({
   game,
   variant,
   onChanged,
@@ -93,7 +93,18 @@ export default function ModWorkspace({
   // even when the DB overview cannot see MO2-only mods yet.
   const handleStats = useCallback(
     (stats: ModWorkspaceStats) => {
-      setStats(stats);
+      // Identical counts (manager re-reports on every mods change) must not
+      // replace the object and re-render the whole workspace; values are
+      // unchanged, so keeping the previous reference is behaviour-identical.
+      setStats((prev) =>
+        prev &&
+        prev.total === stats.total &&
+        prev.enabled === stats.enabled &&
+        prev.updates === stats.updates &&
+        prev.sizeBytes === stats.sizeBytes
+          ? prev
+          : stats
+      );
       onStatsChange?.(game.id, stats);
     },
     [game.id, onStatsChange]
@@ -105,15 +116,35 @@ export default function ModWorkspace({
     onChanged?.();
   }, [refreshDiagnostics, onChanged, reloadShared]);
 
-  const handleOpenFolder = () => {
-    if (!game.modsFolder) return;
-    invoke("open_folder", { path: game.modsFolder }).catch((e) =>
+  const modsFolder = game.modsFolder;
+  const handleOpenFolder = useCallback(() => {
+    if (!modsFolder) return;
+    invoke("open_folder", { path: modsFolder }).catch((e) =>
       showToast(String(e), "error")
     );
-  };
+  }, [modsFolder, showToast]);
 
-  const healthIssues =
-    (health?.findings.filter((f) => f.severity !== "info").length ?? 0);
+  const handleViewGamePage = useCallback(() => {
+    navigate(`/library/${game.id}`);
+  }, [navigate, game.id]);
+  const handleOpenDiscoverFull = useCallback(() => {
+    navigate(`/mods/discover?gameId=${game.id}`);
+  }, [navigate, game.id]);
+  const openProfilesTab = useCallback(() => setTab("profiles"), [setTab]);
+
+  const healthIssues = useMemo(
+    () => health?.findings.filter((f) => f.severity !== "info").length ?? 0,
+    [health]
+  );
+
+  const updatesSharedMods = useMemo(
+    () => ({
+      mods: sharedMods.payload?.mods ?? [],
+      loading: sharedMods.loading,
+      reload: reloadShared,
+    }),
+    [sharedMods.payload?.mods, sharedMods.loading, reloadShared]
+  );
 
   return (
     <div className={`mods-workspace mods-workspace--${variant}`}>
@@ -127,11 +158,9 @@ export default function ModWorkspace({
         conflictCount={conflicts.length}
         healthCount={healthIssues}
         onOpenFolder={game.modsFolder ? handleOpenFolder : undefined}
-        onViewGamePage={variant === "page" ? () => navigate(`/library/${game.id}`) : undefined}
+        onViewGamePage={variant === "page" ? handleViewGamePage : undefined}
         onOpenDiscoverFull={
-          variant === "subtab"
-            ? () => navigate(`/mods/discover?gameId=${game.id}`)
-            : undefined
+          variant === "subtab" ? handleOpenDiscoverFull : undefined
         }
       />
 
@@ -167,11 +196,7 @@ export default function ModWorkspace({
             game={game}
             onChanged={handleChanged}
             onStats={setStats}
-            sharedMods={{
-              mods: sharedMods.payload?.mods ?? [],
-              loading: sharedMods.loading,
-              reload: reloadShared,
-            }}
+            sharedMods={updatesSharedMods}
           />
         )}
 
@@ -190,9 +215,11 @@ export default function ModWorkspace({
         )}
 
         {tab === "mo2" && (
-          <Mo2Manager game={game} onOpenPresets={() => setTab("profiles")} />
+          <Mo2Manager game={game} onOpenPresets={openProfilesTab} />
         )}
       </div>
     </div>
   );
 }
+
+export default memo(ModWorkspace);

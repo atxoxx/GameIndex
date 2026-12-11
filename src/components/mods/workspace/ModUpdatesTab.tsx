@@ -1,7 +1,7 @@
 // Updates tab — every mod that has a newer version at its source, with a
 // real one-click check and a per-game serial update run.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -113,11 +113,12 @@ export default function ModUpdatesTab({ game, onChanged, onStats, sharedMods }: 
     () => allUpdates.filter((m) => Boolean(m.source && m.sourceModId)),
     [allUpdates]
   );
+  const deferredSearch = useDeferredValue(search);
   const updates = useMemo(() => {
     let list = statusFilter === "all" ? mods : allUpdates;
     if (statusFilter === "updatable") list = list.filter((m) => m.source && m.sourceModId);
     if (statusFilter === "manual") list = list.filter((m) => !m.source || !m.sourceModId);
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (q) {
       list = list.filter(
         (m) =>
@@ -132,7 +133,11 @@ export default function ModUpdatesTab({ game, onChanged, onStats, sharedMods }: 
       if (sort === "version") return (b.latestVersion ?? "").localeCompare(a.latestVersion ?? "") || a.name.localeCompare(b.name);
       return a.name.localeCompare(b.name);
     });
-  }, [mods, allUpdates, statusFilter, search, sort]);
+  }, [mods, allUpdates, statusFilter, deferredSearch, sort]);
+
+  // `updatable` is already a subset of the update-available mods, so its
+  // length is the pending one-click count (no re-filter per render).
+  const pendingUpdatableCount = updatable.length;
 
   const check = useCallback(async () => {
     setChecking(true);
@@ -241,13 +246,13 @@ export default function ModUpdatesTab({ game, onChanged, onStats, sharedMods }: 
             variant="primary"
             size="sm"
             leftIcon={<ArrowUpCircle size={14} />}
-            disabled={running || updatable.filter((m) => m.updateAvailable).length === 0}
+            disabled={running || pendingUpdatableCount === 0}
             onClick={() => void updateAll()}
           >
             {running
               ? t("mods.updates.running", { done: runDone, total: runTotal })
               : t("mods.updates.updateAll", {
-                  count: updatable.filter((m) => m.updateAvailable).length,
+                  count: pendingUpdatableCount,
                 })}
           </Button>
         </div>

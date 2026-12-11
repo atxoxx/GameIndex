@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { KeyRound, Link2Off, RefreshCw, Settings2 } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { ModSourceInfo } from "../../../types/mods";
@@ -20,7 +21,7 @@ function statusOf(s: ModSourceInfo): "ready" | "needs-key" | "unmapped" {
   return "unmapped";
 }
 
-export default function SourceSelect({
+function SourceSelect({
   sources,
   value,
   onChange,
@@ -118,3 +119,5 @@ export default function SourceSelect({
     </div>
   );
 }
+
+export default memo(SourceSelect);

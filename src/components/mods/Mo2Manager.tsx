@@ -3,7 +3,7 @@
 // Provides profile selection, modlist inspection (+/- toggling), priority reordering,
 // Bethesda plugins.txt inspection/reordering, and USVFS-hooked game launching.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Game } from "../../types/game";
@@ -39,6 +39,9 @@ interface Mo2CategoryGroup {
   activeCount: number;
   totalCount: number;
 }
+
+const EMPTY_MO2_MODS: Mo2Mod[] = [];
+const EMPTY_MO2_PLUGINS: Mo2Plugin[] = [];
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "--";
@@ -144,7 +147,67 @@ const Mo2ModRow = memo(function Mo2ModRow({
   );
 });
 
-function Mo2ManagerView({
+interface Mo2PluginRowProps {
+  plugin: Mo2Plugin;
+  onToggle: (name: string, enabled: boolean) => void;
+  onMove: (plugin: Mo2Plugin, direction: "up" | "down") => void;
+  t: (key: string, params?: Record<string, string | number>) => string;
+}
+
+const Mo2PluginRow = memo(function Mo2PluginRow({
+  plugin,
+  onToggle,
+  onMove,
+  t,
+}: Mo2PluginRowProps) {
+  return (
+    <div className={`mo2-plugin-row ${plugin.enabled ? "enabled" : "disabled"}`}>
+      <div className="mo2-reorder-group">
+        <button
+          type="button"
+          className="mo2-arrow-btn"
+          onClick={() => onMove(plugin, "up")}
+          title={t("mods.mo2.reorderUp")}
+          aria-label={t("mods.mo2.reorderUp")}
+        >
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="18 15 12 9 6 15" />
+          </svg>
+        </button>
+        <span className="mo2-priority-badge">
+          {plugin.priority.toString().padStart(2, "0")}
+        </span>
+        <button
+          type="button"
+          className="mo2-arrow-btn"
+          onClick={() => onMove(plugin, "down")}
+          title={t("mods.mo2.reorderDown")}
+          aria-label={t("mods.mo2.reorderDown")}
+        >
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      </div>
+
+      <label className="mo2-toggle-label">
+        <input
+          type="checkbox"
+          checked={plugin.enabled}
+          onChange={(e) => onToggle(plugin.name, e.target.checked)}
+          className="mo2-toggle-checkbox"
+        />
+        <span className="mo2-toggle-switch" />
+      </label>
+
+      <div className="mo2-plugin-info">
+        <span className="mo2-plugin-name">{plugin.name}</span>
+      </div>
+    </div>
+  );
+});
+
+const Mo2ManagerView = memo(function Mo2ManagerView({
   game,
   onLaunchSuccess,
   onOpenPresets,
@@ -184,12 +247,13 @@ function Mo2ManagerView({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ModFilter>("all");
 
-  const savedConfig = getGameMo2Config(game.id);
+  // Saved MO2 config is read at mount (state initialisers) and at click time
+  // in handlers — not on every render (localStorage + JSON.parse per render).
   const [mo2LaunchEnabled, setMo2LaunchEnabled] = useState<boolean>(() => {
-    return game.mo2LaunchEnabled ?? savedConfig?.enabled ?? false;
+    return game.mo2LaunchEnabled ?? getGameMo2Config(game.id)?.enabled ?? false;
   });
   const [selectedExecutable, setSelectedExecutable] = useState<string>(() => {
-    return game.mo2Executable || savedConfig?.executable || "";
+    return game.mo2Executable || getGameMo2Config(game.id)?.executable || "";
   });
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
 
@@ -222,7 +286,7 @@ function Mo2ManagerView({
   const handleToggleMo2Launch = () => {
     const nextVal = !mo2LaunchEnabled;
     setMo2LaunchEnabled(nextVal);
-    const instPath = selectedInstance?.instancePath || savedConfig?.instancePath;
+    const instPath = selectedInstance?.instancePath || getGameMo2Config(game.id)?.instancePath;
     const prof = selectedProfile || selectedInstance?.selectedProfile || "Default";
     const exe = selectedExecutable || selectedInstance?.customExecutables[0]?.title || "";
 
@@ -296,12 +360,19 @@ function Mo2ManagerView({
     void refreshInstances(true);
   };
 
-  const mods = details?.mods ?? [];
-  const plugins = details?.plugins ?? [];
+  const mods = details?.mods ?? EMPTY_MO2_MODS;
+  const plugins = details?.plugins ?? EMPTY_MO2_PLUGINS;
+  const deferredSearch = useDeferredValue(search);
 
   // Group mods by MO2 separator categories in priority order
   const categoryGroups = useMemo<Mo2CategoryGroup[]>(() => {
     const groups: Mo2CategoryGroup[] = [];
+    // First-group-by-lowered-name index (same winner as the old linear find).
+    const byLowerName = new Map<string, Mo2CategoryGroup>();
+    const registerGroup = (group: Mo2CategoryGroup) => {
+      const key = group.name.toLowerCase();
+      if (!byLowerName.has(key)) byLowerName.set(key, group);
+    };
     let currentGroup: Mo2CategoryGroup | null = null;
     const uncategorizedLabel = t("mods.mo2.uncategorized");
 
@@ -317,6 +388,7 @@ function Mo2ManagerView({
           totalCount: 0,
         };
         groups.push(currentGroup);
+        registerGroup(currentGroup);
       } else {
         const catName: string =
           item.category?.trim() ||
@@ -331,8 +403,8 @@ function Mo2ManagerView({
           currentGroup.totalCount += 1;
           if (item.enabled) currentGroup.activeCount += 1;
         } else {
-          let target: Mo2CategoryGroup | undefined = groups.find(
-            (g) => g.name.toLowerCase() === catName.toLowerCase()
+          let target: Mo2CategoryGroup | undefined = byLowerName.get(
+            catName.toLowerCase()
           );
           if (!target) {
             target = {
@@ -344,6 +416,7 @@ function Mo2ManagerView({
               totalCount: 0,
             };
             groups.push(target);
+            registerGroup(target);
           }
           target.allMods.push(item);
           target.totalCount += 1;
@@ -354,7 +427,7 @@ function Mo2ManagerView({
     }
 
     // Populate visibleMods for each category based on search and filters
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     for (const group of groups) {
       group.visibleMods = group.allMods.filter((m) => {
         if (filter === "enabled" && !m.enabled) return false;
@@ -371,11 +444,11 @@ function Mo2ManagerView({
     }
 
     return groups;
-  }, [mods, search, filter, t]);
+  }, [mods, deferredSearch, filter, t]);
 
   // Categories to render
   const renderedGroups = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return categoryGroups.filter((group) => {
       if (filter === "separators") {
         return !!group.separatorMod;
@@ -392,7 +465,7 @@ function Mo2ManagerView({
       }
       return true;
     });
-  }, [categoryGroups, search, filter]);
+  }, [categoryGroups, deferredSearch, filter]);
 
   const toggleCategory = useCallback((catName: string) => {
     setCollapsedCategories((prev) => {
@@ -421,10 +494,10 @@ function Mo2ManagerView({
 
   const isCategoryCollapsed = useCallback(
     (catName: string) => {
-      if (search.trim().length > 0) return false;
+      if (deferredSearch.trim().length > 0) return false;
       return collapsedCategories.has(catName);
     },
-    [collapsedCategories, search]
+    [collapsedCategories, deferredSearch]
   );
 
   // Auto-collapse categories on initial mount for large mod lists (>30 mods)
@@ -468,12 +541,12 @@ function Mo2ManagerView({
 
   // Filtered plugins
   const filteredPlugins = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return plugins.filter((p) => {
       if (!q) return true;
       return p.name.toLowerCase().includes(q);
     });
-  }, [plugins, search]);
+  }, [plugins, deferredSearch]);
 
   const handleOpenFolder = (folderPath: string) => {
     invoke("open_folder", { path: folderPath })
@@ -509,42 +582,68 @@ function Mo2ManagerView({
     }
   };
 
+  // Move handlers read the latest lists/actions through refs so their
+  // identity never changes: a changed identity would defeat Mo2ModRow memo
+  // and repaint every row on a single toggle/reorder.
+  const modsRef = useRef(mods);
+  modsRef.current = mods;
+  const pluginsRef = useRef(plugins);
+  pluginsRef.current = plugins;
+  const reorderModsRef = useRef(reorderMods);
+  reorderModsRef.current = reorderMods;
+  const reorderPluginsRef = useRef(reorderPlugins);
+  reorderPluginsRef.current = reorderPlugins;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
   const handleModMove = useCallback(
     async (mod: Mo2Mod, direction: "up" | "down") => {
-      const currentIdx = mods.findIndex((m) => m.name === mod.name);
+      const currentMods = modsRef.current;
+      const currentIdx = currentMods.findIndex((m) => m.name === mod.name);
       if (currentIdx === -1) return;
       const targetIdx = direction === "up" ? currentIdx + 1 : currentIdx - 1;
-      if (targetIdx < 0 || targetIdx >= mods.length) return;
+      if (targetIdx < 0 || targetIdx >= currentMods.length) return;
 
-      const newOrder = [...mods];
+      const newOrder = [...currentMods];
       const [moved] = newOrder.splice(currentIdx, 1);
       newOrder.splice(targetIdx, 0, moved);
 
       try {
-        await reorderMods(newOrder.map((m) => m.name));
+        await reorderModsRef.current(newOrder.map((m) => m.name));
       } catch (e) {
-        showToast(String(e), "error");
+        showToastRef.current(String(e), "error");
       }
     },
-    [mods, reorderMods, showToast]
+    []
   );
 
-  const handlePluginMove = async (plugin: Mo2Plugin, direction: "up" | "down") => {
-    const currentIdx = plugins.findIndex((p) => p.name === plugin.name);
-    if (currentIdx === -1) return;
-    const targetIdx = direction === "up" ? currentIdx - 1 : currentIdx + 1;
-    if (targetIdx < 0 || targetIdx >= plugins.length) return;
+  const handlePluginMove = useCallback(
+    async (plugin: Mo2Plugin, direction: "up" | "down") => {
+      const currentPlugins = pluginsRef.current;
+      const currentIdx = currentPlugins.findIndex((p) => p.name === plugin.name);
+      if (currentIdx === -1) return;
+      const targetIdx = direction === "up" ? currentIdx - 1 : currentIdx + 1;
+      if (targetIdx < 0 || targetIdx >= currentPlugins.length) return;
 
-    const newOrder = [...plugins];
-    const [moved] = newOrder.splice(currentIdx, 1);
-    newOrder.splice(targetIdx, 0, moved);
+      const newOrder = [...currentPlugins];
+      const [moved] = newOrder.splice(currentIdx, 1);
+      newOrder.splice(targetIdx, 0, moved);
 
-    try {
-      await reorderPlugins(newOrder.map((p) => p.name));
-    } catch (e) {
-      showToast(String(e), "error");
-    }
-  };
+      try {
+        await reorderPluginsRef.current(newOrder.map((p) => p.name));
+      } catch (e) {
+        showToastRef.current(String(e), "error");
+      }
+    },
+    []
+  );
+
+  const handlePluginToggle = useCallback(
+    (name: string, enabled: boolean) => {
+      void setPluginEnabled(name, enabled);
+    },
+    [setPluginEnabled]
+  );
 
   // If no instance detected at all
   if (instances.length === 0) {
@@ -963,59 +1062,20 @@ function Mo2ManagerView({
             </div>
           ) : (
             filteredPlugins.map((plugin) => (
-              <div
+              <Mo2PluginRow
                 key={plugin.name}
-                className={`mo2-plugin-row ${plugin.enabled ? "enabled" : "disabled"}`}
-              >
-                <div className="mo2-reorder-group">
-                  <button
-                    type="button"
-                    className="mo2-arrow-btn"
-                    onClick={() => handlePluginMove(plugin, "up")}
-                    title={t("mods.mo2.reorderUp")}
-                    aria-label={t("mods.mo2.reorderUp")}
-                  >
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <polyline points="18 15 12 9 6 15" />
-                    </svg>
-                  </button>
-                  <span className="mo2-priority-badge">
-                    {plugin.priority.toString().padStart(2, "0")}
-                  </span>
-                  <button
-                    type="button"
-                    className="mo2-arrow-btn"
-                    onClick={() => handlePluginMove(plugin, "down")}
-                    title={t("mods.mo2.reorderDown")}
-                    aria-label={t("mods.mo2.reorderDown")}
-                  >
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
-                </div>
-
-                <label className="mo2-toggle-label">
-                  <input
-                    type="checkbox"
-                    checked={plugin.enabled}
-                    onChange={(e) => setPluginEnabled(plugin.name, e.target.checked)}
-                    className="mo2-toggle-checkbox"
-                  />
-                  <span className="mo2-toggle-switch" />
-                </label>
-
-                <div className="mo2-plugin-info">
-                  <span className="mo2-plugin-name">{plugin.name}</span>
-                </div>
-              </div>
+                plugin={plugin}
+                onToggle={handlePluginToggle}
+                onMove={handlePluginMove}
+                t={t}
+              />
             ))
           )}
         </div>
       )}
     </div>
   );
-}
+});
 
 /** Standalone MO2 surface (the workspace tab). Owns its own demand. */
 export default function Mo2Manager(props: Mo2ManagerProps) {

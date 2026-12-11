@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useVirtualCollection } from "../../hooks/useVirtualCollection";
 import { Button } from "../ui";
@@ -36,7 +36,7 @@ interface ModListProps {
   resetKey?: string;
 }
 
-export default function ModList({
+function ModList({
   mods,
   sortedMods,
   workshopTitles,
@@ -273,3 +273,5 @@ export default function ModList({
     </div>
   );
 }
+
+export default memo(ModList);

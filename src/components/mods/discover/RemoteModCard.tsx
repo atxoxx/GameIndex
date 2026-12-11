@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Check, Download, ExternalLink, Heart, ThumbsUp } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { RemoteModSummary } from "../../../types/mods";
@@ -15,7 +15,7 @@ interface RemoteModCardProps {
   onQuickInstall?: (mod: RemoteModSummary) => void;
 }
 
-export default function RemoteModCard({
+function RemoteModCard({
   mod,
   installed,
   isBookmarked,
@@ -142,3 +142,5 @@ export default function RemoteModCard({
     </div>
   );
 }
+
+export default memo(RemoteModCard);

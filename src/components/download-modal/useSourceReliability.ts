@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useDownloads } from "../../context/DownloadContext";
+import { useDownloadLive } from "../../context/DownloadContext";
 import {
   computeSourceReliability,
   getSourceReliability,
@@ -16,7 +16,7 @@ interface SourceReliabilityIndex {
  * Recomputes only when the history array identity changes.
  */
 export function useSourceReliability(): SourceReliabilityIndex {
-  const { history } = useDownloads();
+  const { history } = useDownloadLive();
   const bySource = useMemo(
     () => computeSourceReliability(history ?? []),
     [history],

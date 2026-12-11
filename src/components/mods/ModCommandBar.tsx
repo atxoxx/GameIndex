@@ -3,7 +3,7 @@
 // filter, search, a Filters popover (sort + engine), the two primary actions,
 // and one overflow menu for everything else.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -58,7 +58,7 @@ interface ModCommandBarProps {
   onUndo: () => void;
 }
 
-export default function ModCommandBar({
+function ModCommandBar({
   search,
   onSearchChange,
   filterTab,
@@ -372,3 +372,5 @@ export default function ModCommandBar({
     </div>
   );
 }
+
+export default memo(ModCommandBar);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Download, ExternalLink, Heart, Sparkles, ThumbsUp } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { RemoteModSummary } from "../../../types/mods";
@@ -15,7 +15,7 @@ interface DiscoverSpotlightProps {
   onQuickInstall?: (mod: RemoteModSummary) => void;
 }
 
-export default function DiscoverSpotlight({
+function DiscoverSpotlight({
   mod,
   installed,
   isBookmarked,
@@ -148,3 +148,5 @@ export default function DiscoverSpotlight({
     </div>
   );
 }
+
+export default memo(DiscoverSpotlight);

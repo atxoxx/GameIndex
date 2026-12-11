@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMo2, type UseMo2Options } from "../../hooks/useMo2";
 import type { Game } from "../../types/game";
 
@@ -25,5 +25,8 @@ export function useDemandMo2(
   const controller = useMo2(active ? game : null, options);
   const request = useCallback(() => setDemanded(true), []);
 
-  return { ...controller, requested: active, request };
+  return useMemo(
+    () => ({ ...controller, requested: active, request }),
+    [controller, active, request]
+  );
 }

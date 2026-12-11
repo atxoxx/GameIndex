@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Check, Download, ExternalLink, Heart, ThumbsUp } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { RemoteModSummary } from "../../../types/mods";
@@ -15,7 +15,7 @@ interface RemoteModRowProps {
   onQuickInstall?: (mod: RemoteModSummary) => void;
 }
 
-export default function RemoteModRow({
+function RemoteModRow({
   mod,
   installed,
   isBookmarked,
@@ -138,3 +138,5 @@ export default function RemoteModRow({
     </div>
   );
 }
+
+export default memo(RemoteModRow);

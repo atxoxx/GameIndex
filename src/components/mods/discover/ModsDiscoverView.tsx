@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -162,10 +162,11 @@ export default function ModsDiscoverView({
   } = useModSources(gameId);
 
   const selectedSource = sources.find((s) => s.id === sourceId) ?? null;
+  const selectedSourceExternalId = selectedSource?.externalId ?? null;
 
   const browse = useModBrowse(
     selectedSource?.available ? selectedSource.id : null,
-    selectedSource?.externalId ?? null,
+    selectedSourceExternalId,
   );
 
   const installs = useRemoteInstalls(gameId);
@@ -238,16 +239,19 @@ export default function ModsDiscoverView({
     setSourceId(first?.id ?? sources[0]?.id ?? null);
   }, [sources, sourceId, gameId]);
 
-  const handleSourceChange = (id: string) => {
-    setSourceId(id);
-    try {
-      if (gameId) localStorage.setItem(sourcePrefKey(gameId), id);
-    } catch {
-      /* ignore */
-    }
-  };
+  const handleSourceChange = useCallback(
+    (id: string) => {
+      setSourceId(id);
+      try {
+        if (gameId) localStorage.setItem(sourcePrefKey(gameId), id);
+      } catch {
+        /* ignore */
+      }
+    },
+    [gameId]
+  );
 
-  const handleResolve = () => {
+  const handleResolve = useCallback(() => {
     if (gameId) {
       try {
         localStorage.setItem(detectedKey(gameId), String(Date.now()));
@@ -256,7 +260,7 @@ export default function ModsDiscoverView({
       }
     }
     void resolveAll();
-  };
+  }, [gameId, resolveAll]);
 
   const handleGameSelect = (newGameId: string) => {
     setSelectedGameId(newGameId);
@@ -322,7 +326,7 @@ export default function ModsDiscoverView({
     return browse.results[0] ?? null;
   }, [browse.results]);
 
-  const handleInstalled = async () => {
+  const handleInstalled = useCallback(async () => {
     if (activeGame) {
       try {
         await invoke("mods_scan_game", {
@@ -336,15 +340,16 @@ export default function ModsDiscoverView({
     }
     void installs.refresh();
     showToast(t("mods.discover.installedRescan"), "success");
-  };
+  }, [activeGame, installs.refresh, showToast, t]);
 
-  const handleQuickInstall = async (mod: RemoteModSummary) => {
-    if (!gameId || !selectedSource?.externalId) return;
+  const handleQuickInstall = useCallback(
+    async (mod: RemoteModSummary) => {
+    if (!gameId || !selectedSourceExternalId) return;
     try {
       const res = await quickInstallRemote({
         gameId,
         source: mod.source,
-        externalId: selectedSource.externalId,
+        externalId: selectedSourceExternalId,
         modId: mod.id,
         name: mod.name,
         author: mod.author,
@@ -367,27 +372,52 @@ export default function ModsDiscoverView({
     } catch (err) {
       showToast(String(err), "error");
     }
-  };
+    },
+    [gameId, selectedSourceExternalId, quickInstallRemote, handleInstalled, showToast, t]
+  );
 
-  const handleToggleBookmark = (mod: RemoteModSummary) => {
-    const added = toggleBookmark(
-      mod,
-      gameId || undefined,
-      activeGame ? gameDisplayName(activeGame) : undefined,
-    );
-    if (added) {
-      showToast(t("mods.discover.bookmarkAdded", { name: mod.name }), "success");
-    } else {
-      showToast(t("mods.discover.bookmarkRemoved", { name: mod.name }), "info");
-    }
-  };
+  const handleToggleBookmark = useCallback(
+    (mod: RemoteModSummary) => {
+      const added = toggleBookmark(
+        mod,
+        gameId || undefined,
+        activeGame ? gameDisplayName(activeGame) : undefined,
+      );
+      if (added) {
+        showToast(t("mods.discover.bookmarkAdded", { name: mod.name }), "success");
+      } else {
+        showToast(t("mods.discover.bookmarkRemoved", { name: mod.name }), "info");
+      }
+    },
+    [toggleBookmark, gameId, activeGame, showToast, t]
+  );
 
-  const handleOpenFolder = () => {
-    if (!activeGame?.modsFolder) return;
-    invoke("open_folder", { path: activeGame.modsFolder })
+  const modsFolder = activeGame?.modsFolder;
+  const handleOpenFolder = useCallback(() => {
+    if (!modsFolder) return;
+    invoke("open_folder", { path: modsFolder })
       .then(() => showToast(t("mods.openFolder"), "info"))
       .catch((e) => showToast(String(e), "error"));
-  };
+  }, [modsFolder, showToast, t]);
+
+  const handleOpenExternal = useCallback((mod: RemoteModSummary) => {
+    void openUrl(mod.url);
+  }, []);
+  const handleOpenConfig = useCallback(() => setConfigOpen(true), []);
+  const handleCloseConfig = useCallback(() => setConfigOpen(false), []);
+  const handleCloseActiveMod = useCallback(() => setActiveMod(null), []);
+  const handleClearDiscoverFilters = useCallback(() => {
+    browse.setQuery("");
+    setCategory("all");
+    setStatusFilter("all");
+    setSelectedTags([]);
+  }, [browse.setQuery]);
+  const handleRemoveBookmark = useCallback(
+    (source: string, id: string) => removeBookmark(source, id),
+    [removeBookmark]
+  );
+  const handleClearAllBookmarks = useCallback(() => clearBookmarks(), [clearBookmarks]);
+  const handleNavigateBrowse = useCallback(() => setSubtab("browse"), []);
 
   return (
     <div className={`mods-discover-view-root mods-discover-view--${variant}`}>
@@ -398,7 +428,7 @@ export default function ModsDiscoverView({
           detectedCount={availableCount}
           detecting={resolving || sourcesLoading}
           onResolve={handleResolve}
-          onConfigure={() => setConfigOpen(true)}
+          onConfigure={handleOpenConfig}
           onOpenFolder={activeGame?.modsFolder ? handleOpenFolder : undefined}
         />
       ) : null}
@@ -462,7 +492,7 @@ export default function ModsDiscoverView({
             sources={sources}
             value={sourceId}
             onChange={handleSourceChange}
-            onConfigure={() => setConfigOpen(true)}
+            onConfigure={handleOpenConfig}
             onResolve={handleResolve}
             resolving={resolving}
             loading={sourcesLoading}
@@ -476,7 +506,7 @@ export default function ModsDiscoverView({
               installed={installedKeys.has(`${spotlightMod.source}:${spotlightMod.id}`)}
               isBookmarked={isBookmarked(spotlightMod.source, spotlightMod.id)}
               onOpen={setActiveMod}
-              onOpenExternal={(m) => void openUrl(m.url)}
+              onOpenExternal={handleOpenExternal}
               onToggleBookmark={handleToggleBookmark}
               onQuickInstall={handleQuickInstall}
             />
@@ -742,18 +772,13 @@ export default function ModsDiscoverView({
             installedKeys={installedKeys}
             isBookmarked={isBookmarked}
             onOpen={setActiveMod}
-            onOpenExternal={(mod) => void openUrl(mod.url)}
+            onOpenExternal={handleOpenExternal}
             onToggleBookmark={handleToggleBookmark}
             onQuickInstall={handleQuickInstall}
             onLoadMore={browse.loadMore}
             onRetry={browse.refresh}
-            onConfigure={() => setConfigOpen(true)}
-            onClearFilters={() => {
-              browse.setQuery("");
-              setCategory("all");
-              setStatusFilter("all");
-              setSelectedTags([]);
-            }}
+            onConfigure={handleOpenConfig}
+            onClearFilters={handleClearDiscoverFilters}
           />
         </div>
       )}
@@ -765,11 +790,11 @@ export default function ModsDiscoverView({
             bookmarks={bookmarks}
             installedKeys={installedKeys}
             onOpen={setActiveMod}
-            onOpenExternal={(m) => void openUrl(m.url)}
-            onRemoveBookmark={(s, id) => removeBookmark(s, id)}
+            onOpenExternal={handleOpenExternal}
+            onRemoveBookmark={handleRemoveBookmark}
             onQuickInstall={handleQuickInstall}
-            onClearAll={() => clearBookmarks()}
-            onNavigateBrowse={() => setSubtab("browse")}
+            onClearAll={handleClearAllBookmarks}
+            onNavigateBrowse={handleNavigateBrowse}
           />
         </div>
       )}
@@ -780,7 +805,7 @@ export default function ModsDiscoverView({
           <DiscoverHistoryView
             installs={installs.installs}
             onRemove={installs.remove}
-            onNavigateBrowse={() => setSubtab("browse")}
+            onNavigateBrowse={handleNavigateBrowse}
           />
         </div>
       )}
@@ -806,7 +831,7 @@ export default function ModsDiscoverView({
         gameId={gameId}
         gameName={activeGame ? gameDisplayName(activeGame) : undefined}
         sources={sources}
-        onClose={() => setConfigOpen(false)}
+        onClose={handleCloseConfig}
         onSetLink={setLink}
         onClearLink={clearLink}
       />
@@ -820,7 +845,7 @@ export default function ModsDiscoverView({
           externalId={selectedSource.externalId}
           summary={activeMod}
           isBookmarked={isBookmarked(activeMod.source, activeMod.id)}
-          onClose={() => setActiveMod(null)}
+          onClose={handleCloseActiveMod}
           onInstalled={handleInstalled}
           onToggleBookmark={handleToggleBookmark}
         />

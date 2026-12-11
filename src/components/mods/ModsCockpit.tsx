@@ -2,6 +2,7 @@
 // "how much of my library is modded", then four quiet metrics. Every number
 // that can be acted on is a button, not a decoration.
 
+import { memo } from "react";
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -24,7 +25,7 @@ interface ModsCockpitProps {
   onFilterAll: () => void;
 }
 
-export default function ModsCockpit({
+function ModsCockpit({
   moddedGames,
   totalGames,
   totalMods,
@@ -123,3 +124,5 @@ export default function ModsCockpit({
     </section>
   );
 }
+
+export default memo(ModsCockpit);

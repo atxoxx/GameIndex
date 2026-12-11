@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RemoteModSummary } from "../../../types/mods";
 
 export interface ModBookmark {
@@ -43,16 +43,27 @@ export function useModBookmarks(gameId?: string | null) {
     };
   }, []);
 
+  // Key sets built once per bookmark list change, so per-row checks in long
+  // discover grids are O(1) instead of an array scan per row.
+  const bookmarkKeys = useMemo(() => {
+    const byGame = new Set<string>();
+    const anyGame = new Set<string>();
+    for (const b of bookmarks) {
+      const base = `${b.mod.source}:${b.mod.id}`;
+      anyGame.add(base);
+      byGame.add(`${base}:${b.gameId}`);
+    }
+    return { byGame, anyGame };
+  }, [bookmarks]);
+
   const isBookmarked = useCallback(
     (source: string, id: string): boolean => {
-      return bookmarks.some(
-        (b) =>
-          b.mod.source === source &&
-          b.mod.id === id &&
-          (!gameId || b.gameId === gameId),
-      );
+      const base = `${source}:${id}`;
+      return gameId
+        ? bookmarkKeys.byGame.has(`${base}:${gameId}`)
+        : bookmarkKeys.anyGame.has(base);
     },
-    [bookmarks, gameId],
+    [bookmarkKeys, gameId],
   );
 
   const toggleBookmark = useCallback(
@@ -105,9 +116,10 @@ export function useModBookmarks(gameId?: string | null) {
     setBookmarks(next);
   }, [gameId]);
 
-  const gameBookmarks = gameId
-    ? bookmarks.filter((b) => b.gameId === gameId)
-    : bookmarks;
+  const gameBookmarks = useMemo(
+    () => (gameId ? bookmarks.filter((b) => b.gameId === gameId) : bookmarks),
+    [bookmarks, gameId]
+  );
 
   return {
     bookmarks: gameBookmarks,

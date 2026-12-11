@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -16,7 +16,7 @@ interface ModInstallModalProps {
   onScan: () => Promise<{ mods: unknown[] } | null | undefined>;
 }
 
-export default function ModInstallModal({
+function ModInstallModal({
   game,
   modsRoot,
   isOpen,
@@ -165,3 +165,5 @@ export default function ModInstallModal({
     document.body
   );
 }
+
+export default memo(ModInstallModal);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Link } from "react-router-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -26,7 +26,7 @@ interface DiscoverSourcesTabProps {
   onClearLink: (source: string) => Promise<void>;
 }
 
-export default function DiscoverSourcesTab({
+function DiscoverSourcesTab({
   gameId,
   gameName,
   sources,
@@ -193,3 +193,5 @@ export default function DiscoverSourcesTab({
     </div>
   );
 }
+
+export default memo(DiscoverSourcesTab);

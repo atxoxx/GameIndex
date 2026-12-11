@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, PackageSearch, SearchX, ServerCrash } from "lucide-react";
 import { Button, Skeleton } from "../../ui";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -32,7 +32,7 @@ interface RemoteModGridProps {
   onClearFilters?: () => void;
 }
 
-export default function RemoteModGrid({
+function RemoteModGrid({
   results,
   loading,
   loadingMore,
@@ -283,3 +283,5 @@ export default function RemoteModGrid({
     </div>
   );
 }
+
+export default memo(RemoteModGrid);

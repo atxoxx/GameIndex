@@ -1,7 +1,7 @@
 // Configure mod sources: API keys (keychain) and the per-game mapping
 // that tells each site which game to browse.
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, Link2, Trash2 } from "lucide-react";
@@ -21,7 +21,7 @@ interface SourceConfigModalProps {
   onClearLink: (source: string) => Promise<void>;
 }
 
-export default function SourceConfigModal({
+function SourceConfigModal({
   open,
   gameId,
   gameName,
@@ -183,3 +183,5 @@ export default function SourceConfigModal({
     document.body,
   );
 }
+
+export default memo(SourceConfigModal);

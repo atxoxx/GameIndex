@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { OwnershipResult } from "../../types/download";
 import type { DownloadStep } from "./types";
 import { useLanguage } from "../../context/LanguageContext";
@@ -7,7 +7,7 @@ import { useLanguage } from "../../context/LanguageContext";
  * Modern store ownership banner.
  * Alerts user if they own the game on Steam, Epic, GOG, etc.
  */
-export function OwnershipBanner({
+function OwnershipBannerImpl({
   ownership,
   step,
 }: {
@@ -107,3 +107,6 @@ export function OwnershipBanner({
     </div>
   );
 }
+
+/** Memoized: ownership/step props don't change on progress ticks. */
+export const OwnershipBanner = memo(OwnershipBannerImpl);

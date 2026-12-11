@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -23,7 +23,7 @@ interface DiscoverHistoryViewProps {
   onNavigateBrowse: () => void;
 }
 
-export default function DiscoverHistoryView({
+function DiscoverHistoryView({
   installs,
   onRemove,
   onNavigateBrowse,
@@ -32,8 +32,9 @@ export default function DiscoverHistoryView({
   const { showToast } = useToast();
   const [filter, setFilter] = useState("");
 
+  const deferredFilter = useDeferredValue(filter);
   const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = deferredFilter.trim().toLowerCase();
     if (!q) return installs;
     return installs.filter(
       (item) =>
@@ -41,7 +42,7 @@ export default function DiscoverHistoryView({
         (item.author && item.author.toLowerCase().includes(q)) ||
         item.source.toLowerCase().includes(q),
     );
-  }, [installs, filter]);
+  }, [installs, deferredFilter]);
 
   const handleOpenFolder = (path: string) => {
     invoke("open_folder", { path })
@@ -185,3 +186,5 @@ export default function DiscoverHistoryView({
     </div>
   );
 }
+
+export default memo(DiscoverHistoryView);

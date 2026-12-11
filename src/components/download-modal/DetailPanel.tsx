@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   classifyUri,
@@ -36,7 +36,7 @@ import "../../styles/download-modal-details.css";
  * buttons here are the source-specific browser resolver actions and the
  * existing option controls.
  */
-export function DetailPanel({
+function DetailPanelImpl({
   match,
   selectedMirrorIndex = 0,
   onSelectMirror,
@@ -1127,3 +1127,11 @@ export function DetailPanel({
     </aside>
   );
 }
+
+/**
+ * Memoized inspector: the modal re-renders per progress tick, but the panel
+ * only depends on the selected match + option state, which the caller now
+ * keeps referentially stable between ticks. Own state (copiedKey) and the
+ * language context still re-render it when they change.
+ */
+export const DetailPanel = memo(DetailPanelImpl);

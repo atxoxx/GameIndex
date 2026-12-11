@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { GameMod, ModConflict } from "../../types/mods";
 import { buildModOrderIndex } from "./modOrder";
@@ -9,7 +9,7 @@ interface ModConflictVisualizerProps {
   mods: GameMod[];
 }
 
-export default function ModConflictVisualizer({
+function ModConflictVisualizer({
   selectedMod,
   conflicts,
   mods,
@@ -101,3 +101,5 @@ export default function ModConflictVisualizer({
     </div>
   );
 }
+
+export default memo(ModConflictVisualizer);

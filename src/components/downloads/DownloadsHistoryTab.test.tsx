@@ -11,7 +11,7 @@ let history: DownloadHistory[] = [];
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 vi.mock("../../context/DownloadContext", () => ({
-  useDownloadLive: () => ({ history, loading: false }),
+  useDownloadHistory: () => ({ history, loading: false }),
   useDownloadActions: () => ({ refreshHistory: vi.fn() }),
 }));
 

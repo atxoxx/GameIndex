@@ -1,6 +1,7 @@
 // WorkspaceHeader — game identity plus the workspace tab strip. One slim row,
 // then the shared SubTabs so the Mods page reads like the rest of the app.
 
+import { memo } from "react";
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -46,7 +47,7 @@ interface WorkspaceHeaderProps {
   onOpenDiscoverFull?: () => void;
 }
 
-export default function WorkspaceHeader({
+function WorkspaceHeader({
   game,
   variant,
   tab,
@@ -194,3 +195,5 @@ export default function WorkspaceHeader({
     </header>
   );
 }
+
+export default memo(WorkspaceHeader);

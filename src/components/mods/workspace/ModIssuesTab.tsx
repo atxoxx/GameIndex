@@ -2,7 +2,7 @@
 // same file (and which one wins), and which installed mods cannot work at all
 // (folder gone, empty install, duplicate folder name).
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -43,23 +43,28 @@ const SEVERITY_ICON = {
 export default function ModIssuesTab({ game, conflicts, health, onRefresh, sharedMods }: IssuesTabProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [fetchedNames, setFetchedNames] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [severity, setSeverity] = useState<"all" | "error" | "warning" | "info">("all");
 
+  // With shared mods the name index is derived in memo (no effect + setState
+  // round-trip on every payload change); the fetch path is only a fallback
+  // for when the workspace did not share its list.
+  const names = useMemo(() => {
+    if (!sharedMods) return fetchedNames;
+    const map: Record<string, string> = {};
+    for (const mod of sharedMods) map[mod.id] = mod.name;
+    return map;
+  }, [sharedMods, fetchedNames]);
+
   const loadNames = useCallback(async () => {
-    if (sharedMods) {
-      const map: Record<string, string> = {};
-      for (const mod of sharedMods) map[mod.id] = mod.name;
-      setNames(map);
-      return;
-    }
+    if (sharedMods) return;
     try {
       const payload = await invoke<GameModsPayload>("mods_list", { gameId: game.id });
       const map: Record<string, string> = {};
       for (const mod of payload.mods) map[mod.id] = mod.name;
-      setNames(map);
+      setFetchedNames(map);
     } catch {
       // Names are decoration; ids still identify the rows.
     }
@@ -98,12 +103,14 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh, share
     [showToast]
   );
 
+  const deferredSearch = useDeferredValue(search);
+
   const findings = useMemo(() => {
     let list = (health?.findings ?? []).filter(
       (f) => f.severity !== "info" || f.kind === "unlinked_source"
     );
     if (severity !== "all") list = list.filter((f) => f.severity === severity);
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (q) {
       list = list.filter(
         (f) =>
@@ -113,17 +120,17 @@ export default function ModIssuesTab({ game, conflicts, health, onRefresh, share
       );
     }
     return list;
-  }, [health, search, severity]);
+  }, [health, deferredSearch, severity]);
 
   const filteredConflicts = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return conflicts;
     return conflicts.filter(
       (c) =>
         c.relativePath.toLowerCase().includes(q) ||
         c.modIds.some((id) => (names[id] ?? id).toLowerCase().includes(q))
     );
-  }, [conflicts, search, names]);
+  }, [conflicts, deferredSearch, names]);
 
   const nameFor = (id: string) => names[id] ?? id;
 

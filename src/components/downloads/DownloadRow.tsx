@@ -1,4 +1,4 @@
-import React, { useMemo, type ReactNode, type Ref } from "react";
+import React, { useCallback, useMemo, type ReactNode, type Ref } from "react";
 import { Info, MoreHorizontal, RotateCcw } from "lucide-react";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useSpeedUnit } from "../../hooks/useSpeedUnit";
@@ -111,31 +111,43 @@ export const DownloadRow = React.memo(
       ];
     }, [download, download.kind, downloadMenuItems, onShowDetails, t]);
 
-    const handleToggleFile = async (idx: number) => {
-      if (!download.files) return;
+    const handleToggleFile = useCallback(
+      async (idx: number) => {
+        if (!download.files) return;
 
-      const currentSelected = download.files
-        .map((f, i) => ({ selected: f.selected, index: i }))
-        .filter((item) => item.selected)
-        .map((item) => item.index);
+        const currentSelected = download.files
+          .map((f, i) => ({ selected: f.selected, index: i }))
+          .filter((item) => item.selected)
+          .map((item) => item.index);
 
-      let newSelected: number[];
-      if (download.files[idx].selected) {
-        if (currentSelected.length <= 1) {
-          showToast(t("downloadModal.fileSelectRequired"), "error");
-          return;
+        let newSelected: number[];
+        if (download.files[idx].selected) {
+          if (currentSelected.length <= 1) {
+            showToast(t("downloadModal.fileSelectRequired"), "error");
+            return;
+          }
+          newSelected = currentSelected.filter((i) => i !== idx);
+        } else {
+          newSelected = [...currentSelected, idx];
         }
-        newSelected = currentSelected.filter((i) => i !== idx);
-      } else {
-        newSelected = [...currentSelected, idx];
-      }
 
-      try {
-        await updateSelectedFiles(download.id, newSelected);
-      } catch (err) {
-        showToast(t("downloadRow.fileSelectionFailed", { error: String(err) }), "error");
-      }
-    };
+        try {
+          await updateSelectedFiles(download.id, newSelected);
+        } catch (err) {
+          showToast(t("downloadRow.fileSelectionFailed", { error: String(err) }), "error");
+        }
+      },
+      [download.files, download.id, showToast, t, updateSelectedFiles],
+    );
+
+    // Stable labels object: a fresh `{ select }` per render would defeat the
+    // memoized file list below on every progress tick.
+    const fileLabels = useMemo(
+      () => ({
+        select: (name: string) => t("downloadRow.selectItem", { name }),
+      }),
+      [t],
+    );
 
     const indeterminate = download.progress == null && isActiveStatus(status);
     const fileSelectionLocked =
@@ -465,9 +477,7 @@ export const DownloadRow = React.memo(
               locked={fileSelectionLocked}
               sizeUnit={sizeUnit}
               onToggleFile={handleToggleFile}
-              labels={{
-                select: (name) => t("downloadRow.selectItem", { name }),
-              }}
+              labels={fileLabels}
             />
           </div>
         )}
@@ -493,7 +503,69 @@ interface IndexedFile {
 const FILE_VIRTUALIZE_AFTER = 30;
 const FILE_ROW_ESTIMATE = 43;
 
-function VirtualFileList({
+interface VirtualFileRowProps {
+  file: IndexedFile["file"];
+  index: number;
+  locked: boolean;
+  sizeUnit: VirtualFileListProps["sizeUnit"];
+  onToggleFile: (index: number) => void;
+  labels: VirtualFileListProps["labels"];
+  itemRef?: (element: HTMLElement | null) => void;
+  virtualActive: boolean;
+}
+
+// Memoized per-file row: the progress merge reuses unchanged file objects,
+// so on a tick that patches file A's progress only A re-renders instead of
+// the whole visible file list.
+const VirtualFileRow = React.memo(function VirtualFileRow({
+  file,
+  index,
+  locked,
+  sizeUnit,
+  onToggleFile,
+  labels,
+  itemRef,
+  virtualActive,
+}: VirtualFileRowProps) {
+  const isSkipped = !file.selected;
+  return (
+    <div
+      className={`dl-file-item${isSkipped ? " dl-file-item--skipped" : ""}`}
+      ref={itemRef}
+      data-file-index={index}
+      data-virtual-key={virtualActive ? String(index) : undefined}
+    >
+      <input
+        type="checkbox"
+        className="dl-file-checkbox"
+        checked={file.selected}
+        disabled={locked}
+        onChange={() => onToggleFile(index)}
+        aria-label={labels.select(file.name)}
+      />
+      <span
+        className={`dl-file-name${isSkipped ? " dl-file-name--skipped" : ""}`}
+        title={file.name}
+      >
+        {file.name}
+      </span>
+      <span className="dl-file-size">{formatBytesShort(file.size, sizeUnit)}</span>
+      <div className="dl-file-progress-bar">
+        <div
+          className="dl-file-progress-fill"
+          style={{
+            width: `${Math.max(0, Math.min(100, (file.progress ?? 0) * 100))}%`,
+          }}
+        />
+      </div>
+      <span className="dl-file-percentage">
+        {file.progress != null ? `${Math.round(file.progress * 100)}%` : "—"}
+      </span>
+    </div>
+  );
+});
+
+const VirtualFileList = React.memo(function VirtualFileList({
   downloadId,
   files,
   locked,
@@ -523,45 +595,19 @@ function VirtualFileList({
       {virtual.active && virtual.topSpacer > 0 && (
         <div className="dl-virtual-spacer" aria-hidden="true" style={{ height: virtual.topSpacer }} />
       )}
-      {visible.map(({ file, index }) => {
-        const isSkipped = !file.selected;
-        return (
-          <div
-            key={index}
-            className={`dl-file-item${isSkipped ? " dl-file-item--skipped" : ""}`}
-            ref={virtual.active ? virtual.registerItem(String(index)) : undefined}
-            data-file-index={index}
-            data-virtual-key={virtual.active ? String(index) : undefined}
-          >
-            <input
-              type="checkbox"
-              className="dl-file-checkbox"
-              checked={file.selected}
-              disabled={locked}
-              onChange={() => onToggleFile(index)}
-              aria-label={labels.select(file.name)}
-            />
-            <span
-              className={`dl-file-name${isSkipped ? " dl-file-name--skipped" : ""}`}
-              title={file.name}
-            >
-              {file.name}
-            </span>
-            <span className="dl-file-size">{formatBytesShort(file.size, sizeUnit)}</span>
-            <div className="dl-file-progress-bar">
-              <div
-                className="dl-file-progress-fill"
-                style={{
-                  width: `${Math.max(0, Math.min(100, (file.progress ?? 0) * 100))}%`,
-                }}
-              />
-            </div>
-            <span className="dl-file-percentage">
-              {file.progress != null ? `${Math.round(file.progress * 100)}%` : "—"}
-            </span>
-          </div>
-        );
-      })}
+      {visible.map(({ file, index }) => (
+        <VirtualFileRow
+          key={index}
+          file={file}
+          index={index}
+          locked={locked}
+          sizeUnit={sizeUnit}
+          onToggleFile={onToggleFile}
+          labels={labels}
+          itemRef={virtual.active ? virtual.registerItem(String(index)) : undefined}
+          virtualActive={virtual.active}
+        />
+      ))}
       {virtual.active && virtual.bottomSpacer > 0 && (
         <div
           className="dl-virtual-spacer"
@@ -571,7 +617,7 @@ function VirtualFileList({
       )}
     </div>
   );
-}
+});
 
 DownloadRow.displayName = "DownloadRow";
 

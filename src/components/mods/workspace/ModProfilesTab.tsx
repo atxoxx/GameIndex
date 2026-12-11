@@ -2,7 +2,7 @@
 // is atomic enough for daily use: every mod's enabled flag is written, then
 // the saved load order is restored when the engine supports it.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -41,6 +41,11 @@ export default function ModProfilesTab({ game, onChanged }: ProfilesTabProps) {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<ModProfile | null>(null);
 
+  // Latest games list for the legacy-preset merge: keying `load` on the games
+  // array re-ran both backend fetches on every unrelated game patch.
+  const gamesRef = useRef(games);
+  gamesRef.current = games;
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -55,7 +60,7 @@ export default function ModProfilesTab({ game, onChanged }: ProfilesTabProps) {
       }));
       // Presets saved before the DB profile table existed still live in
       // localStorage; surface them until the next save mirrors them.
-      const legacy = games.flatMap((g) =>
+      const legacy = gamesRef.current.flatMap((g) =>
         getGamePresets(g.id).map((preset) => ({
           id: preset.id,
           gameId: preset.gameId ?? g.id,
@@ -75,24 +80,34 @@ export default function ModProfilesTab({ game, onChanged }: ProfilesTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [game.id, games, showToast]);
+  }, [game.id, showToast]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const gameName = useCallback(
-    (id: string) => {
-      const g = games.find((row) => row.id === id);
-      return g ? gameDisplayName(g) : id;
-    },
-    [games]
-  );
+  const gameNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of games) map.set(g.id, gameDisplayName(g));
+    return map;
+  }, [games]);
 
   const visible = useMemo(() => {
     const list = scope === "game" ? profiles.filter((p) => p.gameId === game.id) : profiles;
     return [...list].sort((a, b) => b.updatedAt - a.updatedAt);
   }, [profiles, scope, game.id]);
+
+  // Per-profile enabled/total counts, memoised with the list instead of
+  // scanning every modStates record again on each render.
+  const visibleRows = useMemo(
+    () =>
+      visible.map((profile) => ({
+        profile,
+        enabled: Object.values(profile.modStates).filter(Boolean).length,
+        total: Object.keys(profile.modStates).length,
+      })),
+    [visible]
+  );
 
   const saveCurrent = useCallback(async () => {
     const name = newName.trim();
@@ -243,9 +258,7 @@ export default function ModProfilesTab({ game, onChanged }: ProfilesTabProps) {
           </div>
         ) : (
           <ul className="mods-profiles-list">
-            {visible.map((profile) => {
-              const enabled = Object.values(profile.modStates).filter(Boolean).length;
-              const total = Object.keys(profile.modStates).length;
+            {visibleRows.map(({ profile, enabled, total }) => {
               const isHere = profile.gameId === game.id;
               return (
                 <li key={profile.id} className="mods-profiles-row">
@@ -255,7 +268,7 @@ export default function ModProfilesTab({ game, onChanged }: ProfilesTabProps) {
                   <div className="mods-profiles-info">
                     <strong>{profile.name}</strong>
                     <span>
-                      {gameName(profile.gameId)} · {t("mods.profiles.state", { enabled, total })}
+                      {gameNameById.get(profile.gameId) ?? profile.gameId} · {t("mods.profiles.state", { enabled, total })}
                     </span>
                     <span className="mods-profiles-date">
                       <CalendarDays size={11} aria-hidden="true" />{" "}

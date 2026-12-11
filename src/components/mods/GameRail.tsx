@@ -2,7 +2,7 @@
 // search + three filter chips + a sort menu, then compact game rows. The
 // per-game detail (engines, progress) lives in the workspace, not here.
 
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   Boxes,
@@ -49,7 +49,80 @@ interface GameRailProps {
   onToggleCollapsed: () => void;
 }
 
-export default function GameRail({
+interface GameRailRowProps {
+  game: Game;
+  entry?: ModsOverviewEntry;
+  isSelected: boolean;
+  collapsed: boolean;
+  onSelect: (id: string) => void;
+  t: ReturnType<typeof useLanguage>["t"];
+}
+
+const GameRailRow = memo(function GameRailRow({
+  game: g,
+  entry,
+  isSelected,
+  collapsed,
+  onSelect,
+  t,
+}: GameRailRowProps) {
+  const modCount = entry?.total ?? 0;
+  const enabled = entry?.enabled ?? 0;
+  const updates = entry?.updates ?? 0;
+  const size = formatStorage(entry?.totalSizeBytes ?? g.modsSizeBytes ?? 0);
+  const name = gameDisplayName(g);
+
+  return (
+    <button
+      type="button"
+      className={`mods-rail__row${isSelected ? " is-selected" : ""}${
+        modCount > 0 ? " has-mods" : ""
+      }`}
+      onClick={() => onSelect(g.id)}
+      title={name}
+    >
+      <span className="mods-rail__cover">
+        {g.coverArtUrl ? (
+          <img src={g.coverArtUrl} alt="" loading="lazy" />
+        ) : (
+          <span>{name.slice(0, 2).toUpperCase()}</span>
+        )}
+      </span>
+
+      {!collapsed && (
+        <span className="mods-rail__row-main">
+          <span className="mods-rail__name">{name}</span>
+          <span className="mods-rail__row-sub">
+            {modCount > 0 ? (
+              <>
+                <span className="mods-rail__mods">
+                  {enabled > 0
+                    ? t("mods.enabledCount", {
+                        enabled: String(enabled),
+                        total: String(modCount),
+                      })
+                    : t("mods.modsCount", { count: String(modCount) })}
+                </span>
+                {size && <span className="mods-rail__size">{size}</span>}
+              </>
+            ) : (
+              <span className="mods-rail__nomods">{t("mods.noModsYet")}</span>
+            )}
+          </span>
+        </span>
+      )}
+
+      {!collapsed && updates > 0 && (
+        <span className="mods-rail__updates" title={t("mods.updatesAvailable", { count: String(updates) })}>
+          <ArrowUpCircle size={12} />
+          {updates}
+        </span>
+      )}
+    </button>
+  );
+});
+
+function GameRail({
   games,
   totalGames,
   overview,
@@ -238,65 +311,17 @@ export default function GameRail({
         </div>
       ) : (
         <div className="mods-rail__list">
-          {games.map((g) => {
-            const entry = overview.get(g.id);
-            const modCount = entry?.total ?? 0;
-            const enabled = entry?.enabled ?? 0;
-            const updates = entry?.updates ?? 0;
-            const size = formatStorage(entry?.totalSizeBytes ?? g.modsSizeBytes ?? 0);
-            const isSelected = g.id === selectedGameId;
-            const name = gameDisplayName(g);
-
-            return (
-              <button
-                key={g.id}
-                type="button"
-                className={`mods-rail__row${isSelected ? " is-selected" : ""}${
-                  modCount > 0 ? " has-mods" : ""
-                }`}
-                onClick={() => onSelect(g.id)}
-                title={name}
-              >
-                <span className="mods-rail__cover">
-                  {g.coverArtUrl ? (
-                    <img src={g.coverArtUrl} alt="" loading="lazy" />
-                  ) : (
-                    <span>{name.slice(0, 2).toUpperCase()}</span>
-                  )}
-                </span>
-
-                {!collapsed && (
-                  <span className="mods-rail__row-main">
-                    <span className="mods-rail__name">{name}</span>
-                    <span className="mods-rail__row-sub">
-                      {modCount > 0 ? (
-                        <>
-                          <span className="mods-rail__mods">
-                            {enabled > 0
-                              ? t("mods.enabledCount", {
-                                  enabled: String(enabled),
-                                  total: String(modCount),
-                                })
-                              : t("mods.modsCount", { count: String(modCount) })}
-                          </span>
-                          {size && <span className="mods-rail__size">{size}</span>}
-                        </>
-                      ) : (
-                        <span className="mods-rail__nomods">{t("mods.noModsYet")}</span>
-                      )}
-                    </span>
-                  </span>
-                )}
-
-                {!collapsed && updates > 0 && (
-                  <span className="mods-rail__updates" title={t("mods.updatesAvailable", { count: String(updates) })}>
-                    <ArrowUpCircle size={12} />
-                    {updates}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          {games.map((g) => (
+            <GameRailRow
+              key={g.id}
+              game={g}
+              entry={overview.get(g.id)}
+              isSelected={g.id === selectedGameId}
+              collapsed={collapsed}
+              onSelect={onSelect}
+              t={t}
+            />
+          ))}
         </div>
       )}
 
@@ -312,3 +337,5 @@ export default function GameRail({
     </div>
   );
 }
+
+export default memo(GameRail);

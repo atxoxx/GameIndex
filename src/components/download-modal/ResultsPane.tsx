@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, memo, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import type { CacheCheckStatus, DisplayMatch, IsDownloaded, SortKey } from "./types";
 import { ResultRow } from "./ResultRow";
@@ -13,7 +13,7 @@ import type { SourceMatchGroup } from "./sourceNavigation";
  *  reachable through the "show more" button and selection extension. */
 const FLAT_PAGE_SIZE = 150;
 
-export function ResultsPane({
+function ResultsPaneImpl({
   matches,
   selectedId,
   onSelect,
@@ -364,3 +364,12 @@ export function ResultsPane({
     </div>
   );
 }
+
+/**
+ * Memoized pane: the modal re-renders on every download-progress tick, but
+ * the results only change when matches/filters/cache probes do. With the
+ * caller's callbacks stabilized, a tick now bails out here instead of
+ * re-creating a page of row elements (the rows themselves already bail via
+ * ResultRow's custom equality).
+ */
+export const ResultsPane = memo(ResultsPaneImpl);

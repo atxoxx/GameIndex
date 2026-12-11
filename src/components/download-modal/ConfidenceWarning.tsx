@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { MatchedDownload } from "../../types/source";
 import { useLanguage } from "../../context/LanguageContext";
 import { isHighConfidence, matchTier } from "./statusLabels";
@@ -7,7 +8,7 @@ import { isHighConfidence, matchTier } from "./statusLabels";
  * result is not a high-confidence match (score < 0.8) so the user double-checks
  * before downloading the wrong game.
  */
-export function ConfidenceWarning({
+function ConfidenceWarningImpl({
   matches,
   gameName,
 }: {
@@ -50,3 +51,7 @@ export function ConfidenceWarning({
     </div>
   );
 }
+
+/** Memoized: `matches` identity is stable between search publishes, so a
+ *  progress-tick re-render of the modal no longer re-scans every match. */
+export const ConfidenceWarning = memo(ConfidenceWarningImpl);

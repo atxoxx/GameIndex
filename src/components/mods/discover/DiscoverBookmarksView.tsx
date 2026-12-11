@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
 import { Bookmark, Heart, Search, Trash2 } from "lucide-react";
 import { Button } from "../../ui";
 import { useLanguage } from "../../../context/LanguageContext";
@@ -18,7 +18,7 @@ interface DiscoverBookmarksViewProps {
   onNavigateBrowse: () => void;
 }
 
-export default function DiscoverBookmarksView({
+function DiscoverBookmarksView({
   bookmarks,
   installedKeys,
   onOpen,
@@ -31,8 +31,9 @@ export default function DiscoverBookmarksView({
   const { t } = useLanguage();
   const [filter, setFilter] = useState("");
 
+  const deferredFilter = useDeferredValue(filter);
   const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = deferredFilter.trim().toLowerCase();
     if (!q) return bookmarks;
     return bookmarks.filter(
       (b) =>
@@ -41,7 +42,13 @@ export default function DiscoverBookmarksView({
         b.mod.source.toLowerCase().includes(q) ||
         (b.gameTitle && b.gameTitle.toLowerCase().includes(q)),
     );
-  }, [bookmarks, filter]);
+  }, [bookmarks, deferredFilter]);
+
+  // Stable per-card handler: an inline lambda here would defeat card memo.
+  const handleRemoveBookmark = useCallback(
+    (mod: RemoteModSummary) => onRemoveBookmark(mod.source, mod.id),
+    [onRemoveBookmark]
+  );
 
   if (bookmarks.length === 0) {
     return (
@@ -99,7 +106,7 @@ export default function DiscoverBookmarksView({
             isBookmarked={true}
             onOpen={onOpen}
             onOpenExternal={onOpenExternal}
-            onToggleBookmark={() => onRemoveBookmark(b.mod.source, b.mod.id)}
+            onToggleBookmark={handleRemoveBookmark}
             onQuickInstall={onQuickInstall}
           />
         ))}
@@ -111,3 +118,5 @@ export default function DiscoverBookmarksView({
     </div>
   );
 }
+
+export default memo(DiscoverBookmarksView);

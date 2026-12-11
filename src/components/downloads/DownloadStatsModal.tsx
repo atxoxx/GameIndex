@@ -122,6 +122,25 @@ const DirectIcon = () => (
   </svg>
 );
 
+/** Shared empty dataset returned while the modal is closed (see mergedDownloads). */
+const EMPTY_MERGED_DOWNLOADS: MergedDownload[] = [];
+
+const EXPORT_COLUMNS: ExportColumn[] = [
+  { key: "id", label: "ID" },
+  { key: "name", label: "Name" },
+  { key: "protocol", label: "Protocol" },
+  { key: "status", label: "Status" },
+  { key: "source", label: "Source" },
+  { key: "size", label: "Size" },
+  { key: "progress", label: "Progress" },
+  { key: "speed", label: "Speed" },
+  { key: "avgSpeed", label: "Avg speed" },
+  { key: "peers", label: "Peers / Seeds" },
+  { key: "savePath", label: "Save path" },
+  { key: "added", label: "Added" },
+  { key: "history", label: "From history" },
+];
+
 const PROTOCOL_LABEL_KEY: Record<string, string> = {
   torrent: "downloadStats.protocolTorrent",
   direct: "downloadStats.protocolDirect",
@@ -193,11 +212,16 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
   // precedence over any live row with the same id, so a download that was
   // deleted keeps its recorded stats instead of silently dropping out.
   const mergedDownloads = useMemo<MergedDownload[]>(() => {
+    // While closed the modal renders nothing, but the parent still passes a
+    // fresh `downloads` array on every progress tick — recomputing the merge
+    // and every downstream stat per tick for an invisible modal was pure
+    // waste. The dataset is rebuilt the moment the modal opens.
+    if (!open) return EMPTY_MERGED_DOWNLOADS;
     const historyIds = new Set(history.map((h) => h.downloadId));
     const historyRows = history.map(historyToDownload);
     const liveRows = downloads.filter((d) => !historyIds.has(d.id));
     return [...historyRows, ...liveRows];
-  }, [downloads, history]);
+  }, [downloads, history, open]);
 
   // ── Metrics Calculation ──────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -387,7 +411,8 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
 
   // ── Search in Diagnostics ────────────────────────────────────────────────
   const filteredDiagnostics = useMemo(() => {
-    if (!diagSearch.trim()) return mergedDownloads;
+    // Only the diagnostics tab reads this; skip the scan on other tabs.
+    if (activeTab !== "diagnostics" || !diagSearch.trim()) return mergedDownloads;
     const q = diagSearch.toLowerCase().trim();
     return mergedDownloads.filter(
       (d) =>
@@ -396,44 +421,31 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
         d.kind.toLowerCase().includes(q) ||
         d.status.kind.toLowerCase().includes(q),
     );
-  }, [mergedDownloads, diagSearch]);
+  }, [mergedDownloads, diagSearch, activeTab]);
 
   // ── Export builders ─────────────────────────────────────────────────────
-  const exportColumns: ExportColumn[] = [
-    { key: "id", label: "ID" },
-    { key: "name", label: "Name" },
-    { key: "protocol", label: "Protocol" },
-    { key: "status", label: "Status" },
-    { key: "source", label: "Source" },
-    { key: "size", label: "Size" },
-    { key: "progress", label: "Progress" },
-    { key: "speed", label: "Speed" },
-    { key: "avgSpeed", label: "Avg speed" },
-    { key: "peers", label: "Peers / Seeds" },
-    { key: "savePath", label: "Save path" },
-    { key: "added", label: "Added" },
-    { key: "history", label: "From history" },
-  ];
-  const exportRows: ExportRow[] = mergedDownloads.map((d) => ({
-    id: d.id,
-    name: d.name,
-    protocol: d.kind,
-    status: d.status.kind,
-    source: d.sourceName,
-    size: formatBytesShort(d.totalSize ?? d.downloaded, sizeUnit),
-    progress: formatProgress(d.progress),
-    speed: d.isHistory ? "" : formatBytesPerSecond(d.downloadSpeed, speedUnit),
-    avgSpeed:
-      d.averageSpeed && d.averageSpeed > 0
-        ? formatBytesPerSecond(d.averageSpeed, speedUnit)
-        : "",
-    peers: d.kind === "torrent" ? `${d.peers} / ${d.seeds}` : "",
-    savePath: d.savePath,
-    added: d.addedAt ? formatDateTime(d.addedAt * 1000, language) : "",
-    history: d.isHistory ? "yes" : "no",
-  }));
-
+  // Rows are built lazily inside `buildExportContent` (only when the user
+  // actually exports): formatting every row on every render — including
+  // while the modal was closed or on another tab — was steady per-tick work.
   const buildExportContent = (format: ExportFormatId): string => {
+    const exportRows: ExportRow[] = mergedDownloads.map((d) => ({
+      id: d.id,
+      name: d.name,
+      protocol: d.kind,
+      status: d.status.kind,
+      source: d.sourceName,
+      size: formatBytesShort(d.totalSize ?? d.downloaded, sizeUnit),
+      progress: formatProgress(d.progress),
+      speed: d.isHistory ? "" : formatBytesPerSecond(d.downloadSpeed, speedUnit),
+      avgSpeed:
+        d.averageSpeed && d.averageSpeed > 0
+          ? formatBytesPerSecond(d.averageSpeed, speedUnit)
+          : "",
+      peers: d.kind === "torrent" ? `${d.peers} / ${d.seeds}` : "",
+      savePath: d.savePath,
+      added: d.addedAt ? formatDateTime(d.addedAt * 1000, language) : "",
+      history: d.isHistory ? "yes" : "no",
+    }));
     if (format === "json") {
       const payload = {
         exportedAt: new Date().toISOString(),
@@ -488,18 +500,18 @@ export default function DownloadStatsModal({ open, onClose, downloads, history, 
     }
 
     if (format === "csv") {
-      return toCsv({ columns: exportColumns, rows: exportRows });
+      return toCsv({ columns: EXPORT_COLUMNS, rows: exportRows });
     }
 
     if (format === "html") {
       return toHtmlTable(
-        { columns: exportColumns, rows: exportRows },
+        { columns: EXPORT_COLUMNS, rows: exportRows },
         t("downloadStats.title"),
       );
     }
 
     if (format === "text") {
-      return toPlainText({ columns: exportColumns, rows: exportRows });
+      return toPlainText({ columns: EXPORT_COLUMNS, rows: exportRows });
     }
 
     return [

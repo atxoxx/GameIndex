@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Check, Download, ExternalLink, Heart, ThumbsUp } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { RemoteModSummary } from "../../../types/mods";
@@ -14,7 +15,7 @@ interface RemoteModCompactRowProps {
   onQuickInstall?: (mod: RemoteModSummary) => void;
 }
 
-export default function RemoteModCompactRow({
+function RemoteModCompactRow({
   mod,
   installed,
   isBookmarked,
@@ -114,3 +115,5 @@ export default function RemoteModCompactRow({
     </div>
   );
 }
+
+export default memo(RemoteModCompactRow);

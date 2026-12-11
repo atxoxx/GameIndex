@@ -139,20 +139,27 @@ export default function BandwidthSparkline() {
   const { ref: chartRef, width: chartWidth } = useChartWidth(!collapsed);
 
   const windowMs = timeWindow * 1000;
-  const now = Date.now();
+  // Anchor "now" to the latest sample instead of `Date.now()` per render:
+  // a fresh timestamp on every render (e.g. each hover move) invalidated
+  // the window/spline memos below and rebuilt the whole curve per pointer
+  // move. The newest sample is at most ~1 s old, so the window is visually
+  // identical, and it only advances when a new sample actually arrives.
+  const now = history.length > 0 ? history[history.length - 1].ts : Date.now();
   const visibleHistory = useMemo(
     () => sliceToWindow(history, now, windowMs),
     [history, now, windowMs],
   );
 
-  const peakDown = useMemo(
-    () => Math.max(...visibleHistory.map((pt) => pt.down), totalDownloadSpeed, 0),
-    [visibleHistory, totalDownloadSpeed],
-  );
-  const peakUp = useMemo(
-    () => Math.max(...visibleHistory.map((pt) => pt.up), totalUploadSpeed, 0),
-    [visibleHistory, totalUploadSpeed],
-  );
+  // Single pass for both peaks (was two map+spread allocations per render).
+  const { peakDown, peakUp } = useMemo(() => {
+    let down = Math.max(totalDownloadSpeed, 0);
+    let up = Math.max(totalUploadSpeed, 0);
+    for (const pt of visibleHistory) {
+      if (pt.down > down) down = pt.down;
+      if (pt.up > up) up = pt.up;
+    }
+    return { peakDown: down, peakUp: up };
+  }, [visibleHistory, totalDownloadSpeed, totalUploadSpeed]);
   const peakSpeed = Math.max(peakDown, peakUp);
   const scale = useMemo(
     () => computeBandwidthScale(visibleHistory, totalDownloadSpeed, totalUploadSpeed),

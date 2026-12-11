@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -64,7 +64,7 @@ function kindButtonLabel(
   return t("mods.discover.install");
 }
 
-export default function RemoteModDetailModal({
+function RemoteModDetailModal({
   open,
   gameId,
   source,
@@ -105,20 +105,26 @@ export default function RemoteModDetailModal({
   }, [open, onClose]);
 
   const files = detail?.files ?? [];
-  const primaryFile = useMemo(
-    () => files.find((f) => f.isPrimary) ?? files[0] ?? null,
-    [files],
-  );
+  const primaryFile = useMemo(() => {
+    const list = detail?.files ?? [];
+    return list.find((f) => f.isPrimary) ?? list[0] ?? null;
+  }, [detail]);
 
   const descriptionText = detail?.description?.trim() || summary.summary?.trim() || "";
-  const parsed = descriptionText
-    ? parseDescription(
-        descriptionText,
-        setLightboxIndex,
-        t("mods.discover.spoiler"),
-        (url) => void openUrl(url),
-      )
-    : null;
+  // Parsing a long description on every render (install/tab/lightbox state)
+  // dominated modal interactions; memoise on the text + language only.
+  const parsed = useMemo(
+    () =>
+      descriptionText
+        ? parseDescription(
+            descriptionText,
+            setLightboxIndex,
+            t("mods.discover.spoiler"),
+            (url) => void openUrl(url),
+          )
+        : null,
+    [descriptionText, t]
+  );
 
   const hasDistinctLeadSummary = Boolean(
     summary.summary &&
@@ -132,9 +138,15 @@ export default function RemoteModDetailModal({
       !summary.summary.includes("[url]") &&
       !summary.summary.includes("\n\n"),
   );
-  const descMedia: MediaItem[] = parsed?.media ?? [];
-  const galleryMedia: MediaItem[] = (detail?.gallery ?? []).map(buildMediaItem);
-  const allMedia: MediaItem[] = [...descMedia, ...galleryMedia];
+  const descMedia: MediaItem[] = useMemo(() => parsed?.media ?? [], [parsed]);
+  const galleryMedia: MediaItem[] = useMemo(
+    () => (detail?.gallery ?? []).map(buildMediaItem),
+    [detail]
+  );
+  const allMedia: MediaItem[] = useMemo(
+    () => [...descMedia, ...galleryMedia],
+    [descMedia, galleryMedia]
+  );
 
   // Steam Workshop items install through the Steam client, so offer a deep
   // link that opens the subscribe page in Steam instead of the browser.
@@ -588,3 +600,5 @@ export default function RemoteModDetailModal({
 
   return createPortal(modal, document.body);
 }
+
+export default memo(RemoteModDetailModal);

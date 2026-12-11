@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { ENGINE_LABELS, type GameMod, type ModEngine } from "../../types/mods";
-import { exportModName, modDisplayName } from "./modNames";
+import { exportModName, isWorkshopPlaceholder, modDisplayName, workshopItemId } from "./modNames";
 
 function formatModSize(bytes?: number): string {
   if (bytes == null || bytes <= 0) return "—";
@@ -171,9 +171,18 @@ export default memo(ModRowBase, (prev, next) => {
   // copy cannot act on an old array), and they are always invoked with the
   // row's own mod. Ignoring their identity is what lets a drag hover (which
   // rebuilds every lambda) repaint only the two affected rows.
+  if (prev.mod !== next.mod) return false;
+  // Whole-record identity would repaint every row when titles for a few
+  // Workshop items land; only rows whose own resolved title changed repaint.
+  let titlesEqual = prev.workshopTitles === next.workshopTitles;
+  if (!titlesEqual && isWorkshopPlaceholder(next.mod.name)) {
+    const id = workshopItemId(next.mod);
+    titlesEqual = id == null || prev.workshopTitles[id] === next.workshopTitles[id];
+  } else if (!titlesEqual) {
+    titlesEqual = true;
+  }
   return (
-    prev.mod === next.mod &&
-    prev.workshopTitles === next.workshopTitles &&
+    titlesEqual &&
     prev.orderIndex === next.orderIndex &&
     prev.isSelected === next.isSelected &&
     prev.isMultiSelected === next.isMultiSelected &&

@@ -217,6 +217,20 @@ export default function ModsPage() {
     return withMods ?? candidates[0] ?? games[0] ?? null;
   }, [gameParam, games, candidates, effectiveOverview]);
 
+  const selectedGameIdForModsSized = selectedGame?.id ?? null;
+  const handleModsSized = useCallback(
+    (info: { totalBytes: number; folder?: string }) => {
+      if (!selectedGameIdForModsSized) return;
+      updateGame(selectedGameIdForModsSized, {
+        modsSizeBytes: info.totalBytes > 0 ? info.totalBytes : undefined,
+        modsFolder: info.folder,
+        modsDetectedAt:
+          info.totalBytes > 0 ? new Date().toISOString() : undefined,
+      });
+    },
+    [updateGame, selectedGameIdForModsSized]
+  );
+
   // Canonicalise the URL once the default game resolves.
   useEffect(() => {
     if (!selectedGame || !overviewReady) return;
@@ -259,6 +273,15 @@ export default function ModsPage() {
     },
     [setSearchParams]
   );
+
+  const handleToggleModdedFilter = useCallback(() => {
+    setRailFilter((prev) => (prev === "modded" ? "all" : "modded"));
+  }, []);
+  const handleOpenUpdatesTab = useCallback(() => setTab("updates"), [setTab]);
+  const handleFilterAll = useCallback(() => setRailFilter("all"), []);
+  const handleToggleRailCollapsed = useCallback(() => {
+    setIsRailCollapsed((v) => !v);
+  }, []);
 
   // Every tab keeps the rail; only search expands the candidate pool when the
   // query is non-empty, so the default list stays "games we can mod". The
@@ -380,11 +403,9 @@ export default function ModsPage() {
               activeRatio={globalStats.activeRatio}
               updates={globalStats.totalUpdates}
               storageLabel={formatStorage(globalStats.totalStorageBytes)}
-              onToggleModded={() =>
-                setRailFilter((prev) => (prev === "modded" ? "all" : "modded"))
-              }
-              onOpenUpdates={() => setTab("updates")}
-              onFilterAll={() => setRailFilter("all")}
+              onToggleModded={handleToggleModdedFilter}
+              onOpenUpdates={handleOpenUpdatesTab}
+              onFilterAll={handleFilterAll}
             />
           </div>
         </PageWidget>
@@ -439,7 +460,7 @@ export default function ModsPage() {
                 refreshing={refreshing}
                 onRefresh={refreshOverview}
                 collapsed={isRailCollapsed}
-                onToggleCollapsed={() => setIsRailCollapsed((v) => !v)}
+                onToggleCollapsed={handleToggleRailCollapsed}
               />
             </div>
           </PageWidget>
@@ -455,14 +476,7 @@ export default function ModsPage() {
                   onTabChange={setTab}
                   onChanged={refreshOverview}
                   onStatsChange={rememberStats}
-                  onModsSized={(info) =>
-                    updateGame(selectedGame.id, {
-                      modsSizeBytes: info.totalBytes > 0 ? info.totalBytes : undefined,
-                      modsFolder: info.folder,
-                      modsDetectedAt:
-                        info.totalBytes > 0 ? new Date().toISOString() : undefined,
-                    })
-                  }
+                  onModsSized={handleModsSized}
                 />
               ) : (
                 <div className="mods-detail-empty">{t("mods.selectGame")}</div>
