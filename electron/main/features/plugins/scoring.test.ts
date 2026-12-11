@@ -64,14 +64,25 @@ describe("titleSimilarity", () => {
     expect(titleSimilarity("Stellar Odyssey (2020)", "Stellar Odyssey")).toBe(1);
   });
 
-  it("down-ranks a title whose year conflicts with the requested one", () => {
+  it("treats a bare year as a hint, not identity: mildly discounted, never sequel-penalised", () => {
     const same = titleSimilarity("Football Manager 2024", "Football Manager 2024");
     const different = titleSimilarity(
       "Football Manager 2024",
       "Football Manager 2023",
     );
     expect(same).toBe(1);
-    expect(different).toBeLessThan(0.35);
+    // Year tokens are excluded from the required words and take only the
+    // -0.12 year adjustment (0.85 + 0.1 all-exact bonus - 0.12), not the
+    // *0.35 sequel-number penalty a wrong sequel number takes.
+    expect(different).toBeCloseTo(0.83);
+    expect(different).toBeLessThan(same);
+    expect(different).toBeGreaterThan(0.35);
+
+    // With no year in the query, the scorer is year-blind: both listings
+    // score identically (ranking.test-style year-blindness).
+    const yearlessAgainst2024 = titleSimilarity("Football Manager", "Football Manager 2024");
+    const yearlessAgainst2023 = titleSimilarity("Football Manager", "Football Manager 2023");
+    expect(yearlessAgainst2024).toBe(yearlessAgainst2023);
   });
 
   it("keeps a localized alias competitive through bestTitleSimilarity", () => {

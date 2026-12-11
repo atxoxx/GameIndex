@@ -11,6 +11,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { GameMetadataResult, StoreGameSummary } from "../../../../src/types/game";
+import { flushAllSqliteStores } from "../sqliteStore";
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gameindex-store-cache-"));
 
@@ -99,6 +100,9 @@ function seedRendererCache(): void {
       },
     }),
   );
+  // Full-blob writes coalesce in sqliteStore (150ms debounce); flush so the
+  // seeded rows are actually in SQLite before tests capture/compare them.
+  flushAllSqliteStores();
 }
 
 describe("targeted store cache writes", () => {
@@ -222,6 +226,8 @@ describe("targeted store cache writes", () => {
       }),
     );
 
+    // Full-blob writes coalesce in sqliteStore; flush before raw-row checks.
+    flushAllSqliteStores();
     expect(categoryRow("renderer-category-key")).toBeUndefined();
     expect(detailRow("renderer-slug")).toBeUndefined();
     expect(categoryRow("replacement-key")?.fetched_at).toBe(400);

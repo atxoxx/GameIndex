@@ -9,6 +9,7 @@ import path from "node:path";
 import type Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CommandContext } from "../ipc";
+import { flushAllSqliteStores } from "../state/sqliteStore";
 import type {
   GameAchievementData,
   GameMetadataResult,
@@ -198,6 +199,8 @@ describe("save_achievements_batch command", () => {
         },
       }),
     );
+    // Full-blob writes coalesce in sqliteStore; flush before raw-row checks.
+    flushAllSqliteStores();
     expect(achievementRow("command-achievement-two")).toBeUndefined();
     expect(achievementRow("command-achievement-keep")).toBeUndefined();
     expect(achievementRow("command-achievement-skip")).toBeUndefined();
@@ -208,6 +211,7 @@ describe("save_achievements_batch command", () => {
     expect(achievementRow("command-achievement-replacement")?.payload_json).toContain("REPLACEMENT");
 
     achievements.replaceCacheFromPayload(JSON.stringify({ games: {} }));
+    flushAllSqliteStores();
     expect(achievementRow("command-achievement-replacement")).toBeUndefined();
     expect(achievements.cachePayload()).toEqual({ games: {} });
   });

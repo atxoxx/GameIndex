@@ -94,6 +94,7 @@ vi.mock("../ipc", () => ({
 vi.mock("../lib/kwin", () => ({
   ensureKwinOverlayKeepAbove: vi.fn(async () => undefined),
   reapplyKwinOverlayKeepAbove: vi.fn(async () => undefined),
+  unloadKwinOverlayKeepAbove: vi.fn(async () => undefined),
 }));
 vi.mock("../lib/winStacking", () => ({
   displayIndexContaining: vi.fn(() => null),
@@ -190,7 +191,9 @@ describe("overlay disposal lifecycle", () => {
     installOverlay();
     const win = createOverlayWindow();
 
-    presentOverlay(false);
+    // presentOverlay is gated on settings.enabled (false in this fixture);
+    // the explicit-show force option is how a caller presents anyway.
+    presentOverlay(false, { force: true });
 
     expect(win.setBounds).toHaveBeenLastCalledWith(
       expect.objectContaining({ width: 420, height: 600 }),

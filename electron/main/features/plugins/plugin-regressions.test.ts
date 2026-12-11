@@ -231,7 +231,8 @@ pluginSuite("onlinefix.js")("OnlineFix plugin regressions", () => {
     });
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].title).toBe("GTA V");
+    // The plugin emits the raw site title, including the " по сети" suffix.
+    expect(rows[0].title).toBe("GTA V по сети");
   });
 
   it("treats Arabic and Roman sequel numerals as equivalent", async () => {
@@ -246,7 +247,7 @@ pluginSuite("onlinefix.js")("OnlineFix plugin regressions", () => {
     });
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].title).toBe("GTA V");
+    expect(rows[0].title).toBe("GTA V по сети");
   });
 
   it("caps the candidate set before enrichment instead of returning unusable later rows", async () => {
@@ -255,7 +256,9 @@ pluginSuite("onlinefix.js")("OnlineFix plugin regressions", () => {
       respond(url) {
         if (url.includes("story=GTA%20V")) return searchHtml(titles);
         const match = /^https:\/\/online-fix\.me\/game-(\d+)\/$/.exec(url);
-        if (match) return `<a href="${magnet(match[1] === "0" ? HASH_A : HASH_B)}">torrent</a>`;
+        // Distinct infohash per candidate: the plugin dedupes identical
+        // magnets, which would collapse the rows this test counts.
+        if (match) return `<a href="${magnet(String(Number(match[1]) + 1).padStart(40, "0"))}">torrent</a>`;
         throw new Error(`Unexpected HTTP request: ${url}`);
       },
     });

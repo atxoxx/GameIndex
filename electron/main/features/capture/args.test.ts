@@ -11,9 +11,12 @@ import {
   even,
   ffmpegCandidates,
   ffprobeSibling,
+  isLinuxCapture,
   isLoopbackEndpointName,
+  pulseDeviceName,
   replaySegmentSeconds,
   uniqueOutputPath,
+  x11Display,
 } from "./args";
 
 function makeConfig(overrides: Partial<CaptureConfig> = {}): CaptureConfig {
@@ -48,6 +51,17 @@ function countOf(args: string[], token: string): number {
   return args.filter((arg) => arg === token).length;
 }
 
+// The builders choose grabber/audio by platform (explicit config platform,
+// else the host): Windows uses gdigrab+dshow, Linux uses x11grab+pulse.
+// Derive every expectation from the same helpers the production code uses so
+// the suite passes on both Windows and Linux hosts.
+const IS_LINUX = isLinuxCapture(makeConfig());
+const GRABBER = IS_LINUX ? "x11grab" : "gdigrab";
+const AUDIO_FORMAT = IS_LINUX ? "pulse" : "dshow";
+function audioInput(device: string): string {
+  return IS_LINUX ? pulseDeviceName(device) : `audio=${device}`;
+}
+
 describe("buildRecordingArgs", () => {
   it("starts with the quiet, overwrite-friendly ffmpeg preamble", () => {
     const args = buildRecordingArgs(makeConfig(), "C:/tmp/rec.tmp");
@@ -56,23 +70,34 @@ describe("buildRecordingArgs", () => {
     expect(args).toContain("-y");
   });
 
-  it("captures the configured desktop region with gdigrab", () => {
-    const args = buildRecordingArgs(
-      makeConfig({ offsetX: 1920, offsetY: 40, showCursor: true }),
-      "C:/tmp/rec.tmp",
-    );
+  it(`captures the configured desktop region with ${GRABBER}`, () => {
+    const config = makeConfig({ offsetX: 1920, offsetY: 40, showCursor: true });
+    const args = buildRecordingArgs(config, "C:/tmp/rec.tmp");
 
-    expect(valueAfter(args, "-f")).toBe("gdigrab");
+    expect(valueAfter(args, "-f")).toBe(GRABBER);
     expect(valueAfter(args, "-framerate")).toBe("60");
-    expect(valueAfter(args, "-draw_mouse")).toBe("1");
-    expect(valueAfter(args, "-offset_x")).toBe("1920");
-    expect(valueAfter(args, "-offset_y")).toBe("40");
     expect(valueAfter(args, "-video_size")).toBe("1920x1080");
+    if (IS_LINUX) {
+      // x11grab has no -draw_mouse/-offset_x/-offset_y: the rectangle travels
+      // as `-video_size` plus a `<display>+<x>,<y>` input URL.
+      expect(args).not.toContain("-draw_mouse");
+      expect(args).not.toContain("-offset_x");
+      expect(args).not.toContain("-offset_y");
+      expect(args).toContain(`${x11Display(config)}+1920,40`);
+    } else {
+      expect(valueAfter(args, "-draw_mouse")).toBe("1");
+      expect(valueAfter(args, "-offset_x")).toBe("1920");
+      expect(valueAfter(args, "-offset_y")).toBe("40");
+    }
   });
 
   it("hides the cursor when showCursor is off", () => {
     const args = buildRecordingArgs(makeConfig({ showCursor: false }), "C:/tmp/rec.tmp");
-    expect(valueAfter(args, "-draw_mouse")).toBe("0");
+    if (IS_LINUX) {
+      expect(args).not.toContain("-draw_mouse");
+    } else {
+      expect(valueAfter(args, "-draw_mouse")).toBe("0");
+    }
   });
 
   it("rounds the video size down to even numbers", () => {
@@ -83,14 +108,36 @@ describe("buildRecordingArgs", () => {
     expect(valueAfter(args, "-video_size")).toBe("1920x1078");
   });
 
-  it("ends the video input with `-i desktop`", () => {
-    const args = buildRecordingArgs(makeConfig(), "C:/tmp/rec.tmp");
-    const desktop = args.lastIndexOf("desktop");
+  it("ends the video input with `-i desktop` (or the x11grab display URL)", () => {
+    const config = makeConfig();
+    const args = buildRecordingArgs(config, "C:/tmp/rec.tmp");
+    const input = IS_LINUX ? `${x11Display(config)}+0,0` : "desktop";
+    const desktop = args.lastIndexOf(input);
     expect(desktop).toBeGreaterThan(0);
     expect(args[desktop - 1]).toBe("-i");
     expect(args.slice(0, desktop)).toEqual(
-      expect.arrayContaining(["-f", "gdigrab", "-video_size", "1920x1080"]),
+      expect.arrayContaining(["-f", GRABBER, "-video_size", "1920x1080"]),
     );
+  });
+
+  it("uses x11grab and bare pulse sources on Linux", () => {
+    const args = buildRecordingArgs(
+      makeConfig({
+        platform: "linux",
+        display: ":99",
+        offsetX: 1920,
+        offsetY: 40,
+        gameAudioDevice: '"alsa_output.test.monitor"',
+      }),
+      "/tmp/rec.tmp",
+    );
+
+    expect(valueAfter(args, "-f")).toBe("x11grab");
+    expect(args).not.toContain("-draw_mouse");
+    expect(args).toContain(":99+1920,40");
+    expect(args).toContain("pulse");
+    expect(args).toContain("alsa_output.test.monitor");
+    expect(args).not.toContain("desktop");
   });
 
   it("writes mp4 to a raw mpegts temp file", () => {
@@ -140,10 +187,10 @@ describe("buildRecordingArgs", () => {
       "C:/tmp/rec.tmp",
     );
 
-    // One video input plus one dshow input.
+    // One video input plus one audio input (dshow on Windows, pulse on Linux).
     expect(countOf(args, "-i")).toBe(2);
-    expect(args).toContain("dshow");
-    expect(args).toContain('audio="CABLE Output"');
+    expect(args).toContain(AUDIO_FORMAT);
+    expect(args).toContain(audioInput('"CABLE Output"'));
     expect(args).toContain("-map");
     expect(args).toContain("1:a:0");
     expect(args).not.toContain("-filter_complex");
@@ -158,8 +205,8 @@ describe("buildRecordingArgs", () => {
 
     expect(countOf(args, "-i")).toBe(3);
     // Microphone first, then game audio.
-    expect(args.indexOf('audio="Microphone"')).toBeLessThan(
-      args.indexOf('audio="CABLE Output"'),
+    expect(args.indexOf(audioInput('"Microphone"'))).toBeLessThan(
+      args.indexOf(audioInput('"CABLE Output"')),
     );
 
     const graph = valueAfter(args, "-filter_complex") ?? "";
@@ -195,7 +242,7 @@ describe("buildRecordingArgs", () => {
     );
 
     expect(countOf(args, "-i")).toBe(2);
-    expect(countOf(args, 'audio="Same"')).toBe(1);
+    expect(countOf(args, audioInput('"Same"'))).toBe(1);
     expect(args).toContain("1:a:0");
     expect(args).not.toContain("-filter_complex");
   });
@@ -209,7 +256,7 @@ describe("buildRecordingArgs", () => {
     expect(audioDevices(config).length).toBeLessThanOrEqual(2);
 
     const args = buildRecordingArgs(config, "C:/tmp/rec.tmp");
-    expect(countOf(args, "-f")).toBe(4); // gdigrab + 2× dshow + output format
+    expect(countOf(args, "-f")).toBe(4); // grabber + 2× audio format + output format
     expect(countOf(args, "-i")).toBe(3); // desktop + 2 audio inputs
   });
 });
@@ -265,7 +312,7 @@ describe("buildReplayArgs", () => {
       makeConfig({ gameAudioDevice: '"CABLE Output"' }),
       "C:/tmp/replay",
     );
-    expect(args).toContain('audio="CABLE Output"');
+    expect(args).toContain(audioInput('"CABLE Output"'));
     expect(args).toContain("1:a:0");
   });
 });

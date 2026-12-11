@@ -11,6 +11,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Achievement, GameAchievementData } from "../../../../src/types/game";
+import { flushAllSqliteStores } from "../sqliteStore";
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gameindex-achievements-store-"));
 
@@ -202,6 +203,8 @@ describe("targeted achievement cache writes", () => {
       }),
     );
 
+    // Full-blob writes coalesce in sqliteStore; flush before raw-row checks.
+    flushAllSqliteStores();
     expect(rawRow("bulk-keep")).toBeUndefined();
     expect(achievements.getCachedGame("bulk-update")?.achievements).toEqual(replacement.achievements);
     expect(achievements.getCachedGame("bulk-update")?.achievements[0].unlockTime).toBe(30);
@@ -231,6 +234,7 @@ describe("targeted achievement cache writes", () => {
     });
 
     achievements.replaceCacheFromPayload(JSON.stringify({ games: {} }));
+    flushAllSqliteStores();
     expect(rawRow("full-new")).toBeUndefined();
     expect(achievements.cachePayload()).toEqual({ games: {} });
   });

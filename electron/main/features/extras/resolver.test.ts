@@ -568,7 +568,7 @@ describe("GameIndex Browser capture", () => {
     expect(fresh).toMatchObject({ state: "staging", filename: "Game.zip" });
     expect(window.webContents.downloadURL).toHaveBeenCalledWith(
       "https://example.com/files/Game.zip",
-      { headers: { Referer: "https://example.com" } },
+      { headers: { Referer: "https://example.com/download" } },
     );
   });
 
@@ -649,7 +649,7 @@ describe("GameIndex Browser capture", () => {
     await confirmResolverCapture(window, capture.id);
     expect(window.webContents.downloadURL).toHaveBeenCalledWith(
       "https://example.com/files/Game.7z",
-      { headers: { Referer: "https://example.com" } },
+      { headers: { Referer: "https://example.com/download?token=secret" } },
     );
 
     const item = new FakeDownloadItem(
@@ -678,7 +678,7 @@ describe("GameIndex Browser capture", () => {
     await confirmResolverCapture(window, capture.id);
     expect(window.webContents.downloadURL).toHaveBeenCalledWith(
       "https://example.com/Game.torrent",
-      { headers: { Referer: "https://example.com" } },
+      { headers: { Referer: "https://example.com/download" } },
     );
 
     const item = new FakeDownloadItem(
@@ -793,7 +793,7 @@ describe("GameIndex Browser capture", () => {
     expect(retried).not.toBeNull();
     expect(window.webContents.downloadURL).toHaveBeenLastCalledWith(
       "https://example.com/Game.part02.rar",
-      { headers: { Referer: "https://example.com" } },
+      { headers: { Referer: "https://example.com/download" } },
     );
     expect(h.importCompletedFile).toHaveBeenCalledTimes(1);
   });

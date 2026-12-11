@@ -10,6 +10,8 @@ vi.mock("electron", async () => {
 
   class FakeBrowserWindow extends EventEmitter {
     destroyed = false;
+    // openDetailWindow registers renderer-lifecycle listeners on webContents.
+    webContents = new EventEmitter();
     isDestroyed = vi.fn(() => this.destroyed);
     isMinimized = vi.fn(() => false);
     setTitle = vi.fn();

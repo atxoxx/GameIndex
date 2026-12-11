@@ -142,15 +142,17 @@ describe("runDownloadSearch aliases", () => {
   });
 
   it("passes aliases to the cached-source index", async () => {
-    const searchSources = vi.fn((_query: string, _aliases?: readonly string[]) => [
-      sourceRow("The Witcher 3: Wild Hunt"),
-    ]);
+    const searchSources = vi.fn(
+      (_query: string, _aliases?: readonly string[], _releaseYear?: number | null) => [
+        sourceRow("The Witcher 3: Wild Hunt"),
+      ],
+    );
     const outcome = await runDownloadSearch(
       { query: "Witcher 3", aliases: ["Wiedźmin 3"] },
       deps({ searchSources, listPlugins: () => [] }),
     );
 
-    expect(searchSources).toHaveBeenCalledWith("Witcher 3", ["Wiedźmin 3"]);
+    expect(searchSources).toHaveBeenCalledWith("Witcher 3", ["Wiedźmin 3"], null);
     expect(outcome.results[0].title).toBe("The Witcher 3: Wild Hunt");
   });
 });

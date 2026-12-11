@@ -17,6 +17,8 @@ const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gameindex-games-store
 
 vi.mock("electron", () => ({
   app: { on: vi.fn(), getPath: vi.fn(() => userDataDir) },
+  // libraryStore emits game-changed via ipc.emit, which iterates windows.
+  BrowserWindow: { getAllWindows: vi.fn(() => []) },
 }));
 
 let db: Database.Database;
