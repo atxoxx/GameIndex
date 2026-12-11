@@ -16,12 +16,26 @@ export interface SteamPlayerSummary {
   personaname: string;
   avatarfull?: string;
   profileurl?: string;
+  /** Persona state: 0 offline, 1 online, 2 busy, 3 away, 4 snooze, 5 looking-to-trade, 6 looking-to-play. */
+  personastate?: number;
+  /** AppID of the game the player is currently in, when playing. */
+  gameid?: string;
+  /** Display name of the game the player is currently in, when playing. */
+  gameextrainfo?: string;
 }
 
 export interface SteamOwnedGame {
   appid: number;
   name: string;
   playtime_forever?: number;
+  playtime_2weeks?: number;
+  playtime_windows_forever?: number;
+  playtime_mac_forever?: number;
+  playtime_linux_forever?: number;
+  playtime_deck_forever?: number;
+  /** False when the game's community stats are not visible (achievement
+   *  fetches for such games are skipped — the API answers private/error). */
+  has_community_visible_stats?: boolean;
   rtime_last_played?: number;
   img_icon_url?: string;
 }
@@ -62,6 +76,238 @@ export async function fetchOwnedGames(
     retries: 3,
   });
   return body.response?.games ?? [];
+}
+
+export interface SteamVanityResolution {
+  steamId?: string;
+  resolved?: boolean;
+  message?: string;
+}
+
+/**
+ * Resolve a user's SteamID64 input to a canonical SteamID64.
+ *
+ * Accepts a bare 17-digit SteamID64 (returned as-is, no network), a
+ * `steamcommunity.com/profiles/<id64>` URL (the id is extracted, no network),
+ * a `steamcommunity.com/id/<vanity>` URL, or a bare vanity name (the last two
+ * go through `ISteamUser/ResolveVanityURL/v1`). Never throws: an unresolvable
+ * input returns `{ resolved: false, message }` so the connect form can show
+ * the reason inline.
+ */
+export async function resolveVanityUrl(
+  input: string,
+  apiKey: string,
+): Promise<{ steamId?: string; resolved?: boolean; message?: string }> {
+  const raw = (input ?? "").trim();
+  if (!raw) {
+    return { resolved: false, message: "Enter a SteamID64, vanity name, or profile URL." };
+  }
+  if (/^\d{17}$/.test(raw)) {
+    return { steamId: raw, resolved: true };
+  }
+  const profileMatch = raw.match(/profiles\/(\d{17})(?!\d)/);
+  if (profileMatch) {
+    return { steamId: profileMatch[1], resolved: true };
+  }
+
+  let vanity: string | null = null;
+  const idMatch = raw.match(/\/id\/([A-Za-z0-9_-]+)/);
+  if (idMatch) {
+    vanity = idMatch[1];
+  } else if (/^[A-Za-z0-9_-]{2,64}$/.test(raw)) {
+    vanity = raw;
+  }
+  if (!vanity) {
+    return {
+      resolved: false,
+      message:
+        "That doesn't look like a SteamID64, vanity name, or steamcommunity.com profile URL.",
+    };
+  }
+
+  const key = (apiKey ?? "").trim();
+  if (!key) {
+    return {
+      resolved: false,
+      message: "A Steam Web API key is required to resolve a vanity name.",
+    };
+  }
+
+  try {
+    const url =
+      `${API_BASE}/ISteamUser/ResolveVanityURL/v1/?key=${encodeURIComponent(key)}` +
+      `&vanityurl=${encodeURIComponent(vanity)}&format=json`;
+    const body = await httpJson<{
+      response?: { success?: number; steamid?: string; message?: string };
+    }>(url, { timeoutMs: 20_000, retries: 2 });
+    const steamId = body.response?.steamid?.trim();
+    if (body.response?.success === 1 && steamId && /^\d{17}$/.test(steamId)) {
+      return { steamId, resolved: true };
+    }
+    return {
+      resolved: false,
+      message:
+        body.response?.message?.trim() ||
+        `Could not resolve the Steam vanity name "${vanity}" — check the spelling against your profile URL.`,
+    };
+  } catch (error) {
+    return {
+      resolved: false,
+      message: `Could not resolve "${vanity}" — ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
+}
+
+export interface SteamWishlistEntry {
+  appid: number;
+  priority?: number;
+  dateAdded?: number;
+}
+
+/**
+ * `IWishlistService/GetWishlist/v1`. An empty or private wishlist (and any
+ * transport failure) returns `[]`; the caller distinguishes "nothing to
+ * import" from a successful import by the empty result and must never wipe
+ * an existing wishlist on it.
+ */
+export async function fetchSteamWishlist(
+  apiKey: string,
+  steamId: string,
+): Promise<Array<{ appid: number; priority?: number; dateAdded?: number }>> {
+  const key = (apiKey ?? "").trim();
+  const id = (steamId ?? "").trim();
+  if (!key || !id) return [];
+
+  try {
+    const url =
+      `${API_BASE}/IWishlistService/GetWishlist/v1/?key=${encodeURIComponent(key)}` +
+      `&steamid=${encodeURIComponent(id)}&format=json`;
+    const body = await httpJson<{
+      response?: {
+        apps?: Array<{
+          appid?: number;
+          priority?: number;
+          date_added?: number;
+          added_date?: number;
+          dateAdded?: number;
+        }>;
+      };
+      apps?: Array<{
+        appid?: number;
+        priority?: number;
+        date_added?: number;
+        added_date?: number;
+        dateAdded?: number;
+      }>;
+    }>(url, { timeoutMs: 30_000, retries: 2 });
+
+    const rows = body.response?.apps ?? body.apps ?? [];
+    const out: Array<{ appid: number; priority?: number; dateAdded?: number }> = [];
+    for (const row of rows) {
+      const appid = Number(row?.appid);
+      if (!Number.isFinite(appid) || appid <= 0) continue;
+      const entry: { appid: number; priority?: number; dateAdded?: number } = {
+        appid: Math.trunc(appid),
+      };
+      const priority = Number(row?.priority);
+      if (Number.isFinite(priority)) entry.priority = priority;
+      const dateAdded = Number(row?.date_added ?? row?.added_date ?? row?.dateAdded);
+      if (Number.isFinite(dateAdded) && dateAdded > 0) entry.dateAdded = dateAdded;
+      out.push(entry);
+    }
+    return out;
+  } catch (error) {
+    console.warn(
+      "[steam] wishlist fetch failed (treating as empty/private):",
+      error instanceof Error ? error.message : error,
+    );
+    return [];
+  }
+}
+
+export interface SteamFriendPresence {
+  steamId: string;
+  personaName?: string;
+  avatarUrl?: string;
+  personaState: number;
+  gameId?: string;
+  gameName?: string;
+}
+
+/**
+ * Friends + presence (`GetFriendList`, relationship=friend, then
+ * `GetPlayerSummaries` in batches of ≤100). Returns ALL friends — the
+ * renderer filters to those currently playing. A private/unavailable
+ * friend list returns `[]`.
+ */
+export async function fetchSteamFriendsPresence(
+  apiKey: string,
+  steamId: string,
+): Promise<
+  Array<{
+    steamId: string;
+    personaName?: string;
+    avatarUrl?: string;
+    personaState: number;
+    gameId?: string;
+    gameName?: string;
+  }>
+> {
+  const key = (apiKey ?? "").trim();
+  const id = (steamId ?? "").trim();
+  if (!key || !id) return [];
+
+  let friendIds: string[] = [];
+  try {
+    const url =
+      `${API_BASE}/ISteamUser/GetFriendList/v1/?key=${encodeURIComponent(key)}` +
+      `&steamid=${encodeURIComponent(id)}&relationship=friend&format=json`;
+    const body = await httpJson<{
+      friendslist?: { friends?: Array<{ steamid?: string }> };
+    }>(url, { timeoutMs: 30_000, retries: 2 });
+    friendIds = (body.friendslist?.friends ?? [])
+      .map((friend) => (typeof friend?.steamid === "string" ? friend.steamid.trim() : ""))
+      .filter((friendId) => /^\d{17}$/.test(friendId));
+  } catch (error) {
+    console.warn(
+      "[steam] friend-list fetch failed (treating as no friends):",
+      error instanceof Error ? error.message : error,
+    );
+    return [];
+  }
+  if (friendIds.length === 0) return [];
+
+  const byId = new Map<string, SteamPlayerSummary>();
+  for (let start = 0; start < friendIds.length; start += 100) {
+    const batch = friendIds.slice(start, start + 100);
+    try {
+      const players = await fetchPlayerSummaries(key, batch);
+      for (const player of players) {
+        if (player?.steamid) byId.set(player.steamid, player);
+      }
+    } catch (error) {
+      console.warn(
+        "[steam] player-summaries batch failed:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  return friendIds.map((friendId) => {
+    const player = byId.get(friendId);
+    const personaState = Number(player?.personastate);
+    const gameId = player?.gameid?.trim();
+    return {
+      steamId: friendId,
+      personaName: player?.personaname || undefined,
+      avatarUrl: player?.avatarfull || undefined,
+      personaState: Number.isFinite(personaState) ? personaState : 0,
+      gameId: gameId ? gameId : undefined,
+      gameName: player?.gameextrainfo?.trim() || undefined,
+    };
+  });
 }
 
 /** `STEAM_API_KEY` fallback for owned-games sync when no session is stored. */

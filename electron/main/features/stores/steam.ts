@@ -21,8 +21,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isWindows, mapBoundedOrder, programFilesX86, regQueryValues } from "./proc";
-import { parseAppManifest, parseLibraryFolders, type SteamAppManifest } from "./vdf";
+import {
+  parseAppManifest,
+  parseLibraryFolders,
+  parseVdf,
+  vdfNumber,
+  vdfObject,
+  vdfString,
+  type SteamAppManifest,
+  type VdfObject,
+  type VdfValue,
+} from "./vdf";
 import { resolveExecutable } from "./exe";
+import type { SteamFamilyGroup, SteamFamilyMember } from "../../../../src/types/steam";
 import type { DetectedInstall, StoreScanResult } from "./types";
 
 export interface SteamLibrary {
@@ -439,4 +450,200 @@ export async function scanSteam(): Promise<StoreScanResult> {
 export async function steamManifestFor(appId: number): Promise<SteamManifestInfo | null> {
   const { manifests } = await scanSteamManifests();
   return manifests.find((entry) => entry.appId === appId) ?? null;
+}
+
+// ── Family group (localconfig.vdf) ─────────────────────────────────────
+
+/** SteamID64 base for accountid32: `steamId64 = 76561197960265728 + accountId`. */
+const STEAMID64_BASE = 76561197960265728n;
+
+function accountIdFromSteamId(steamId: string): number {
+  try {
+    const value = BigInt(steamId);
+    const accountId = value - STEAMID64_BASE;
+    return accountId >= 0n && accountId <= BigInt(Number.MAX_SAFE_INTEGER)
+      ? Number(accountId)
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function isObjectNode(value: VdfValue | undefined): value is VdfObject {
+  return Boolean(value) && typeof value === "object";
+}
+
+/** The members container of a group node, across the key spellings Steam has used. */
+function membersNode(group: VdfObject): VdfObject | null {
+  for (const key of ["members", "Members", "users", "Users", "family_members", "FamilyMembers"]) {
+    const node = vdfObject(group, key);
+    if (node) return node;
+  }
+  return null;
+}
+
+function parseFamilyMembers(
+  members: VdfObject,
+  currentAccountId: number | null,
+): SteamFamilyMember[] {
+  const out: SteamFamilyMember[] = [];
+  const seen = new Set<string>();
+
+  const push = (steamIdRaw: string, value: VdfValue | undefined): void => {
+    const steamId = steamIdRaw.trim();
+    if (!/^\d{17}$/.test(steamId) || seen.has(steamId)) return;
+    seen.add(steamId);
+
+    const obj = isObjectNode(value) ? value : null;
+    let role = obj ? (vdfNumber(obj, "role") ?? 0) : 0;
+    if (!obj || role === 0) {
+      if (typeof value === "string") {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) role = parsed;
+      }
+    }
+    const accountId = accountIdFromSteamId(steamId);
+    const currentFlag = obj
+      ? (vdfString(obj, "iscurrentuser") ?? vdfString(obj, "currentuser") ?? "")
+          .trim()
+          .toLowerCase()
+      : "";
+    out.push({
+      steamId,
+      accountId,
+      role: Math.trunc(role) || 0,
+      personaName:
+        (obj
+          ? (vdfString(obj, "personaname") ??
+            vdfString(obj, "persona_name") ??
+            vdfString(obj, "displayname") ??
+            vdfString(obj, "name"))
+          : null) || undefined,
+      avatarUrl:
+        (obj
+          ? (vdfString(obj, "avatarurl") ??
+            vdfString(obj, "avatarfull") ??
+            vdfString(obj, "avatar"))
+          : null) || undefined,
+      profileUrl:
+        (obj ? (vdfString(obj, "profileurl") ?? vdfString(obj, "profile_url")) : null) ||
+        undefined,
+      isCurrentUser:
+        currentFlag === "1" ||
+        currentFlag === "true" ||
+        (currentAccountId !== null && accountId !== 0 && accountId === currentAccountId),
+    });
+  };
+
+  for (const [key, value] of Object.entries(members)) {
+    if (/^\d{17}$/.test(key)) {
+      push(key, value);
+      continue;
+    }
+    // Entry keyed by account id or index, with the SteamID64 inside the value.
+    if (isObjectNode(value)) {
+      const steamId =
+        vdfString(value, "steamid") ??
+        vdfString(value, "steamId") ??
+        vdfString(value, "steam_id") ??
+        vdfString(value, "id");
+      if (steamId) push(steamId, value);
+    }
+  }
+  return out;
+}
+
+/**
+ * Depth-first search for a family-group node: an object holding a members
+ * container whose entries are keyed by (or carry) SteamID64s. `parentKey` is
+ * the VDF key the node was stored under (often the numeric group id).
+ */
+function findFamilyGroupNode(
+  node: VdfObject,
+  parentKey: string,
+  currentAccountId: number | null,
+  depth: number,
+): SteamFamilyGroup | null {
+  if (depth > 12) return null;
+
+  const members = membersNode(node);
+  if (members) {
+    const parsed = parseFamilyMembers(members, currentAccountId);
+    if (parsed.length > 0) {
+      const role = vdfNumber(node, "role") ?? vdfNumber(node, "myrole") ?? 0;
+      const groupId =
+        vdfString(node, "groupid") ??
+        vdfString(node, "group_id") ??
+        vdfString(node, "id") ??
+        (/^[\w-]+$/.test(parentKey) ? parentKey : "");
+      const name =
+        vdfString(node, "groupname") ??
+        vdfString(node, "group_name") ??
+        vdfString(node, "name") ??
+        vdfString(node, "title") ??
+        "";
+      return {
+        groupId,
+        name: name || "Steam Family",
+        role: Math.trunc(role) || 0,
+        members: parsed,
+      };
+    }
+  }
+
+  for (const [key, value] of Object.entries(node)) {
+    if (!isObjectNode(value)) continue;
+    const found = findFamilyGroupNode(value, key, currentAccountId, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * The current user's Steam Family group, parsed from
+ * `userdata/<accountid>/config/localconfig.vdf` across every library folder.
+ * `localconfig.vdf` does not reliably carry persona names or avatar URLs, so
+ * those stay `undefined` (the tile falls back to the account id) until a
+ * summaries enrichment pass exists. Returns `null` when Steam is not
+ * installed, no localconfig exists, or no family group is recorded there.
+ * Never throws.
+ */
+export async function getSteamFamilyGroup(): Promise<SteamFamilyGroup | null> {
+  try {
+    const { root } = await findSteamRoot();
+    if (!root) return null;
+    const libraries = await steamLibraries(root);
+
+    for (const library of libraries) {
+      const userdataDir = path.join(library.root, "userdata");
+      let accountDirs: fs.Dirent[];
+      try {
+        accountDirs = await fs.promises.readdir(userdataDir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of accountDirs) {
+        if (!entry.isDirectory()) continue;
+        const accountId = Number(entry.name);
+        const currentAccountId = Number.isFinite(accountId) ? Math.trunc(accountId) : null;
+        const localconfigPath = path.join(userdataDir, entry.name, "config", "localconfig.vdf");
+        let raw = "";
+        try {
+          raw = await fs.promises.readFile(localconfigPath, "utf8");
+        } catch {
+          continue;
+        }
+        if (!raw) continue;
+        const group = findFamilyGroupNode(parseVdf(raw), "", currentAccountId, 0);
+        if (group) return group;
+      }
+    }
+    return null;
+  } catch (error) {
+    console.warn(
+      "[steam] could not read the family group:",
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
 }

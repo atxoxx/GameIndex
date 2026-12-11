@@ -74,6 +74,22 @@ export interface ScanReport {
   installs: DetectedInstall[];
 }
 
+/**
+ * Per-platform playtime breakdown from `IPlayerService/GetOwnedGames`
+ * (camelCase DTO form of the wire fields in `steamApi.SteamOwnedGame`).
+ * All values are minutes. These are informational: the canonical display
+ * playtime stays `playtime_forever`, and per-OS values never overwrite it.
+ */
+export interface SteamPlaytimeFields {
+  playtime2Weeks?: number;
+  playtimeWindowsForever?: number;
+  playtimeMacForever?: number;
+  playtimeLinuxForever?: number;
+  playtimeDeckForever?: number;
+  /** False when Steam reports no community-visible stats for the game. */
+  hasCommunityVisibleStats?: boolean;
+}
+
 export interface ImportSummary {
   created: number;
   updated: number;

@@ -1,35 +1,88 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
 import { useGameActions } from "../../context/GameContext";
 import { useAchievements } from "../../context/AchievementContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { WishlistContext } from "../../context/WishlistContext";
 import {
   clearStoreSyncStatus,
   loadStoreSyncStatus,
   saveStoreSyncStatus,
 } from "../../sync/stores/syncStatus";
 import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
-import { formatPlayTime, formatSyncedPlayTime, resolveSteamAppId, type Game } from "../../types/game";
+import {
+  formatPlayTime,
+  formatSyncedPlayTime,
+  resolveSteamAppId,
+  type Game,
+  type StoreGameSummary,
+  type StoreLink,
+} from "../../types/game";
 import type {
   SteamAuthState,
   SteamFamilyGroup,
+  SteamFriendPresence,
   SteamSession,
   SteamSettings,
   SteamSyncResult,
+  SteamWishlistEntry,
   SyncedGameEntry,
 } from "../../types/steam";
 import { STEAM_SETTINGS_KEY } from "../../types/steam";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
 import {
   applyLinkedStorePatch,
+  isImportExcluded,
   mergeStoreFields,
   pickSameTitleCandidate,
+  upsertStoreLink,
 } from "../../utils/storeIdentity";
 import { clearRemovedSteamGame, getRemovedSteamGame } from "../../utils/removedSteamGames";
 
 const STEAM_SYNC_INFO_KEY = "gamelib-steam-sync-info";
+
+/**
+ * Resolve whatever the user pasted into the SteamID field — a 17-digit
+ * SteamID64, a bare vanity name, or a steamcommunity.com profile URL — to a
+ * canonical SteamID64. Numeric/profile inputs resolve locally; vanity names
+ * go through the `steam_resolve_vanity` command (`{ input, apiKey }`, the
+ * same object-arg shape as `steam_connect`). Throws with a user-facing
+ * message when the input cannot be resolved.
+ */
+async function resolveSteamIdInput(raw: string, apiKey: string): Promise<string> {
+  const input = raw.trim();
+  if (/^\d{17}$/.test(input)) return input;
+  const profileMatch = input.match(/profiles\/(\d{17})(?!\d)/);
+  if (profileMatch) return profileMatch[1];
+
+  const vanityLike =
+    /(?:^|\/)id\/[A-Za-z0-9_-]+/.test(input) || /^[A-Za-z0-9_-]{2,64}$/.test(input);
+  if (!vanityLike) {
+    throw new Error(
+      "Enter a 17-digit SteamID64, a vanity name, or a steamcommunity.com profile URL.",
+    );
+  }
+
+  const resolved = await invoke<{ steamId?: string; resolved?: boolean; message?: string }>(
+    "steam_resolve_vanity",
+    { input, apiKey },
+  );
+  if (!resolved?.resolved || !resolved.steamId) {
+    throw new Error(resolved?.message || "Could not resolve that Steam profile.");
+  }
+  return resolved.steamId;
+}
+
+/** The store-link row every Steam-synced game carries. */
+function steamStoreLink(entry: SyncedGameEntry): StoreLink {
+  return {
+    store: "steam",
+    storeId: String(entry.appid),
+    playtimeMinutes: entry.playtimeForever,
+  };
+}
 
 /**
  * useSteamIntegration — owns every piece of Steam state on the Settings
@@ -83,6 +136,8 @@ export function summarizeSteamSyncResult(
     newGames: number;
     now: number;
     achievements?: number;
+    /** Synced entries skipped by the import exclusion list. */
+    skipped?: number;
   },
 ): StoredStoreSyncStatus {
   const cancelled = result.cancelled === true;
@@ -94,6 +149,7 @@ export function summarizeSteamSyncResult(
     newGames: context.newGames,
     playtime: result.playtimeUpdated,
     achievements: context.achievements ?? result.achievementsSynced,
+    skipped: context.skipped,
     warnings: [...new Set(context.warnings)],
     error: result.success || cancelled ? undefined : result.error,
   };
@@ -128,6 +184,18 @@ function steamLibraryPatch(
   if (entry.familySharedBy !== undefined && entry.familySharedBy !== game.familySharedBy) {
     patch.familySharedBy = entry.familySharedBy;
   }
+  // Store identity is additive: upsert the Steam link (never drop links to
+  // other stores) and carry the community-stats flag so achievement syncs
+  // can skip games Steam will never answer for.
+  const linkPatch = patch as Partial<Game> & {
+    storeLinks?: StoreLink[];
+    hasCommunityVisibleStats?: boolean;
+  };
+  const currentLinks = (game as Game & { storeLinks?: StoreLink[] }).storeLinks;
+  linkPatch.storeLinks = upsertStoreLink(currentLinks, steamStoreLink(entry));
+  if (entry.hasCommunityVisibleStats !== undefined) {
+    linkPatch.hasCommunityVisibleStats = entry.hasCommunityVisibleStats;
+  }
   if (syncPlaytime) {
     const syncedPlayTime = formatSyncedPlayTime(entry.playtimeForever);
     if (syncedPlayTime && game.playTime !== syncedPlayTime) patch.playTime = syncedPlayTime;
@@ -155,6 +223,17 @@ export function useSteamIntegration(active = true) {
   const [isSteamLoggingIn, setIsSteamLoggingIn] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<SteamSyncResult | null>(null);
+  /** Last sync succeeded (summaries unreachable=false) with zero owned games. */
+  const [profilePrivate, setProfilePrivate] = useState(false);
+  /** Friends currently in a game; refreshed on connect/mount, never polled. */
+  const [friendsPlaying, setFriendsPlaying] = useState<SteamFriendPresence[]>([]);
+  /** Existing rows title-linked (merged) by the most recent sync. */
+  const [linkedCount, setLinkedCount] = useState(0);
+  /** Synced entries skipped by the import exclusion list in the last sync. */
+  const [skippedCount, setSkippedCount] = useState(0);
+  // Nullable on purpose: the hook must also work outside a WishlistProvider
+  // (tests, isolated mounts) — wishlist import then simply no-ops.
+  const wishlistCtx = useContext(WishlistContext);
   // Last sync summary, hydrated from localStorage so it survives leaving
   // Settings (or restarting the app). Kept in sync with `syncResult` by
   // `handleSyncNow`.
@@ -202,6 +281,32 @@ export function useSteamIntegration(active = true) {
       setIsLoadingFamily(false);
     }
   };
+
+  /**
+   * One-shot friends-presence refresh (mount/connect only — no polling).
+   * The backend returns every friend; only friends currently in a game are
+   * exposed. Failures degrade to an empty list.
+   */
+  async function refreshFriendsPresence(
+    sessionArg?: SteamSession,
+    apiKeyOverride?: string,
+  ): Promise<void> {
+    const s = sessionArg ?? steamAuth.session;
+    if (!s) {
+      setFriendsPlaying([]);
+      return;
+    }
+    try {
+      const all = await invoke<SteamFriendPresence[]>("steam_get_friends_presence", {
+        apiKey: apiKeyOverride ?? "",
+        steamId: s.steamId,
+      });
+      setFriendsPlaying((all ?? []).filter((friend) => Boolean(friend.gameId)));
+    } catch (err) {
+      console.warn("Failed to fetch Steam friends presence:", err);
+      setFriendsPlaying([]);
+    }
+  }
   // The user gets their API key from
   // https://steamcommunity.com/dev/apikey and their SteamID64 from
   // https://steamid.pro/ (both linked from the inputs in the tab).
@@ -254,9 +359,13 @@ export function useSteamIntegration(active = true) {
             const legacySteamId =
               localStorage.getItem("gamelib-steam-steamid");
             if (!session?.hasApiKey && legacySteamId) {
+              const resolvedLegacyId = await resolveSteamIdInput(
+                legacySteamId,
+                legacyKey,
+              ).catch(() => legacySteamId);
               await invoke("steam_connect", {
                 apiKey: legacyKey,
-                steamId: legacySteamId,
+                steamId: resolvedLegacyId,
               }).catch(() => undefined);
             }
             localStorage.removeItem("gamelib-steam-apikey");
@@ -267,6 +376,7 @@ export function useSteamIntegration(active = true) {
         if (session) {
           setSteamAuth({ isAuthenticated: true, session });
           void refreshFamilyGroup();
+          void refreshFriendsPresence(session);
           const saved = localStorage.getItem("gamelib-steam-sync-info");
           if (saved) {
             try {
@@ -309,9 +419,23 @@ export function useSteamIntegration(active = true) {
     setIsSteamLoggingIn(true);
     try {
       const typedKey = steamApiKey.trim();
+      // Accept a SteamID64, a vanity name, or a profile URL in the ID field.
+      const resolvedId = await resolveSteamIdInput(steamId, typedKey).catch((err) => {
+        throw new Error(
+          err instanceof Error && err.message ? err.message : t("settings.integration.steamInvalidId"),
+        );
+      });
+      if (resolvedId !== steamId.trim()) {
+        setSteamId(resolvedId);
+        try {
+          localStorage.setItem("gamelib-steam-steamid", resolvedId);
+        } catch {
+          /* ignore */
+        }
+      }
       const session: SteamSession = await invoke("steam_connect", {
         ...(typedKey ? { apiKey: typedKey } : {}),
-        steamId: steamId.trim(),
+        steamId: resolvedId,
       });
       setHasApiKey(true);
       try {
@@ -322,6 +446,7 @@ export function useSteamIntegration(active = true) {
 
       setSteamAuth({ isAuthenticated: true, session });
       void refreshFamilyGroup();
+      void refreshFriendsPresence(session, typedKey);
 
       localStorage.setItem("gamelib-steam-sync-info", JSON.stringify({
         displayName: session.displayName,
@@ -348,6 +473,9 @@ export function useSteamIntegration(active = true) {
     syncInFlight.current = true;
     setIsSyncing(true);
     setSyncResult(null);
+    setProfilePrivate(false);
+    setLinkedCount(0);
+    setSkippedCount(0);
     const warnings: string[] = [];
     let achievementsSynced = 0;
     try {
@@ -359,6 +487,19 @@ export function useSteamIntegration(active = true) {
       });
       setSyncResult(result);
       warnings.push(...(result.warnings ?? []));
+      // A successful sync (the session was validated against GetPlayerSummaries
+      // at connect, and GetOwnedGames just answered) with zero owned games
+      // means the profile's game details are private — say so plainly instead
+      // of reporting an empty-but-successful sync.
+      const isProfilePrivate =
+        result.success &&
+        !result.cancelled &&
+        (result.profilePrivate ?? (result.syncedGames?.length ?? 0) === 0);
+      if (isProfilePrivate) {
+        setProfilePrivate(true);
+        const hint = t("settings.integration.steamPrivateHint");
+        if (!warnings.includes(hint)) warnings.push(hint);
+      }
       const now = Math.floor(Date.now() / 1000);
       if (result.success) {
         // Push the freshly-synced ownership list into the backend
@@ -389,8 +530,21 @@ export function useSteamIntegration(active = true) {
         const linkedPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         const linkedIds = new Set<string>();
         const missingGenreGames: { id: string; name: string; steamAppId?: number }[] = [];
+        // "separate" link mode: never title-link — only exact SteamID matches
+        // patch existing rows, everything else imports as its own row.
+        let linkModeSeparate = false;
+        try {
+          linkModeSeparate = localStorage.getItem("gamelib-store-link-mode") === "separate";
+        } catch {
+          /* default is merge */
+        }
+        let importSkipped = 0;
         for (const entry of result.syncedGames ?? []) {
           if (shouldSkipFamilySharedEntry(steamSettings.syncFamilySharing, entry.familySharedBy)) continue;
+          if (isImportExcluded("steam", String(entry.appid))) {
+            importSkipped += 1;
+            continue;
+          }
           if (existingAppIds.has(entry.appid)) continue;
           const isInstalled = installedSet.has(entry.appid) || !!entry.exePath;
           const steamCdnCover = `https://cdn.akamai.steamstatic.com/steam/apps/${entry.appid}/library_600x900_2x.jpg`;
@@ -413,16 +567,23 @@ export function useSteamIntegration(active = true) {
             sizeDetectedAt: entry.sizeBytes !== undefined ? new Date().toISOString() : undefined,
             lastPlayed: entry.rtimeLastPlayed ? entry.rtimeLastPlayed * 1000 : undefined,
             familySharedBy: entry.familySharedBy,
+            storeLinks: upsertStoreLink(undefined, steamStoreLink(entry)),
           };
+          if (entry.hasCommunityVisibleStats !== undefined) {
+            (incoming as Game & { hasCommunityVisibleStats?: boolean }).hasCommunityVisibleStats =
+              entry.hasCommunityVisibleStats;
+          }
           // Second pass: the same title may already be in the library from
           // another store or a local import. Link it instead of adding a
           // second row for this game, and keep the user's own fields (notes,
           // rating, history) on the row they already have.
-          const candidate = pickSameTitleCandidate(
-            games,
-            incoming,
-            (game) => resolveSteamAppId(game) != null,
-          );
+          const candidate = linkModeSeparate
+            ? null
+            : pickSameTitleCandidate(
+                games,
+                incoming,
+                (game) => resolveSteamAppId(game) != null,
+              );
           if (candidate && !linkedIds.has(candidate.id)) {
             linkedIds.add(candidate.id);
             // `syncPlaytime` is off: still fill gaps from the entry, but do
@@ -480,6 +641,9 @@ export function useSteamIntegration(active = true) {
           newGames.push(incoming);
         }
         if (linkedPatches.length > 0) patchGames(linkedPatches);
+        setLinkedCount(linkedPatches.length);
+        setSkippedCount(importSkipped);
+        setSyncResult({ ...result, linkedCount: linkedPatches.length });
 
         if (steamSettings.syncAchievements) {
           // Replaces the old cache-only reload: a bulk sync now actually
@@ -505,6 +669,7 @@ export function useSteamIntegration(active = true) {
         const existingPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         for (const entry of result.syncedGames ?? []) {
           if (shouldSkipFamilySharedEntry(steamSettings.syncFamilySharing, entry.familySharedBy)) continue;
+          if (isImportExcluded("steam", String(entry.appid))) continue;
           if (!existingAppIds.has(entry.appid)) continue;
           const game = games.find((g) => resolveSteamAppId(g) === entry.appid);
           if (!game) continue;
@@ -568,6 +733,7 @@ export function useSteamIntegration(active = true) {
           newGames: newGames.length,
           now,
           achievements: achievementsSynced,
+          skipped: importSkipped,
         });
         setLastStatus(status);
         saveStoreSyncStatus("steam", status);
@@ -627,6 +793,87 @@ export function useSteamIntegration(active = true) {
     }
   }
 
+  /**
+   * Import the Steam wishlist into the local wishlist. Additive only: an
+   * empty/private wishlist warns and returns 0 — the existing wishlist is
+   * never wiped or decremented. Returns the number of entries added.
+   */
+  async function syncWishlist(): Promise<number> {
+    const s = steamAuth.session;
+    if (!s) {
+      showToast(t("settings.apiKeyRequired"), "error");
+      return 0;
+    }
+    if (!wishlistCtx) return 0;
+
+    let items: SteamWishlistEntry[];
+    try {
+      items =
+        (await invoke<SteamWishlistEntry[]>("steam_get_wishlist", {
+          apiKey: steamApiKey.trim(),
+          steamId: s.steamId,
+        })) ?? [];
+    } catch (err) {
+      showToast(t("settings.steamConnectFailed", { error: err }), "error");
+      return 0;
+    }
+
+    if (items.length === 0) {
+      showToast(t("settings.integration.steamWishlistEmpty"), "info");
+      return 0;
+    }
+
+    const games = getGames();
+    const knownSlugs = new Set(wishlistCtx.wishlist.map((entry) => entry.slug));
+    let added = 0;
+
+    for (const item of items) {
+      const appid = Number(item?.appid);
+      if (!Number.isFinite(appid) || appid <= 0) continue;
+      const slug = String(appid);
+      if (knownSlugs.has(slug) || wishlistCtx.isWishlisted(slug)) continue;
+
+      // Name: owned library row first, then the appdetails-backed stats
+      // helper, then an appid placeholder (the CDN cover still identifies it).
+      let name = games.find((game) => resolveSteamAppId(game) === appid)?.name;
+      if (!name) {
+        try {
+          const stats = await invoke<{ details?: { name?: string } | null }>(
+            "get_steam_game_stats",
+            { appId: appid },
+          );
+          name = stats?.details?.name || undefined;
+        } catch {
+          /* fall through to the placeholder */
+        }
+      }
+
+      const summary: StoreGameSummary = {
+        id: appid,
+        name: name || `Steam app ${appid}`,
+        slug,
+        summary: null,
+        rating: null,
+        aggregatedRating: null,
+        coverUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900_2x.jpg`,
+        logoUrl: null,
+        genres: [],
+        platforms: ["Steam"],
+        firstReleaseDate: null,
+        totalRatingCount: 0,
+        hypes: 0,
+      };
+      wishlistCtx.toggle(summary);
+      knownSlugs.add(slug);
+      added += 1;
+    }
+
+    if (added > 0) {
+      showToast(t("settings.integration.steamWishlistSynced", { count: added }), "success");
+    }
+    return added;
+  }
+
   async function disconnectSteam() {
     try {
       await invoke("steam_logout");
@@ -635,6 +882,10 @@ export function useSteamIntegration(active = true) {
       invoke("set_steam_owned", { appids: [] }).catch(() => undefined);
       setSteamAuth({ isAuthenticated: false });
       setFamilyGroup(null);
+      setFriendsPlaying([]);
+      setProfilePrivate(false);
+      setLinkedCount(0);
+      setSkippedCount(0);
       setSyncResult(null);
       setLastStatus(null);
       clearStoreSyncStatus("steam");
@@ -658,9 +909,24 @@ export function useSteamIntegration(active = true) {
     }
   }
 
+  // Snapshot count (getGames() is the same action-time read the sync uses):
+  // owned on Steam but not installed on this machine.
+  const ownedNotInstalledCount = getGames().filter(
+    (game) => resolveSteamAppId(game) != null && !game.installed,
+  ).length;
+
   return {
     steamAuthReady,
     steamAuth,
+    avatarUrl: steamAuth.session?.avatarUrl,
+    personaState: steamAuth.session?.personaState,
+    profilePrivate,
+    friendsPlaying,
+    refreshFriendsPresence,
+    syncWishlist,
+    ownedNotInstalledCount,
+    linkedCount,
+    skippedCount,
     familyGroup,
     isLoadingFamily,
     refreshFamilyGroup,

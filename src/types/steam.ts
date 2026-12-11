@@ -11,6 +11,10 @@ export interface SteamSession {
   hasApiKey?: boolean;
   /** Display name pulled from ISteamUser/GetPlayerSummaries at connect time. */
   displayName?: string;
+  /** Full-size avatar URL from GetPlayerSummaries at connect time. */
+  avatarUrl?: string;
+  /** Persona state (0 offline … 6 looking-to-play) at connect time. */
+  personaState?: number;
 }
 
 /** Auth state for the Settings UI. */
@@ -40,6 +44,11 @@ export interface SteamSyncResult {
    *  (manifest present, StateFlags not fully-installed) — used to remove
    *  uninstalled games from the library without nuking games mid-update. */
   manifestAppids?: number[];
+  /** True when the sync succeeded with zero owned games (private game details). */
+  profilePrivate?: boolean;
+  /** Library rows title-linked to an existing row instead of duplicated;
+   *  counted by the renderer import pass (the backend cannot know). */
+  linkedCount?: number;
 }
 
 export interface SyncedGameEntry {
@@ -62,6 +71,41 @@ export interface SyncedGameEntry {
   rtimeLastPlayed?: number;
   /** SteamID64 or account info of owner if shared via Steam Family Sharing */
   familySharedBy?: string;
+  /** Recent (2-week) playtime in minutes, when Steam reported it. */
+  playtime2Weeks?: number;
+  /** Lifetime playtime on Windows in minutes, when reported. */
+  playtimeWindowsForever?: number;
+  /** Lifetime playtime on macOS in minutes, when reported. */
+  playtimeMacForever?: number;
+  /** Lifetime playtime on Linux in minutes, when reported. */
+  playtimeLinuxForever?: number;
+  /** Lifetime playtime on Steam Deck in minutes, when reported. */
+  playtimeDeckForever?: number;
+  /** False when the game has no community-visible stats — achievement
+   *  fetches skip such games (see achievements/steam.ts). */
+  hasCommunityVisibleStats?: boolean;
+}
+
+/** One entry of the Steam wishlist (`steam_get_wishlist`). */
+export interface SteamWishlistEntry {
+  appid: number;
+  priority?: number;
+  /** Unix seconds when the game was wishlisted, when Steam reported it. */
+  dateAdded?: number;
+}
+
+/** One friend's presence row (`steam_get_friends_presence`).
+ *  The backend returns every friend; the renderer filters by `gameId`. */
+export interface SteamFriendPresence {
+  steamId: string;
+  personaName?: string;
+  avatarUrl?: string;
+  /** Persona state (0 offline … 6 looking-to-play). */
+  personaState: number;
+  /** AppID of the game being played, when in a game. */
+  gameId?: string;
+  /** Display name of the game being played, when in a game. */
+  gameName?: string;
 }
 
 /** A single launch action/executable Steam offers for a game (from the

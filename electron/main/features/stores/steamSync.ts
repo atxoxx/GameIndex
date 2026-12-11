@@ -9,7 +9,32 @@
  */
 import path from "node:path";
 import { measureFolder } from "./exe";
+import type { SteamOwnedGame } from "./steamApi";
 import { scanSteamManifests, type SteamManifestInfo } from "./steam";
+import type { SteamPlaytimeFields } from "./types";
+
+/**
+ * Map one `GetOwnedGames` row onto the camelCase playtime DTO. Only fields
+ * Steam actually reported are carried over; `playtimeForever` itself is
+ * mapped by the caller (it is gated on the user's sync-playtime toggle).
+ */
+export function steamOwnedGameFields(game: SteamOwnedGame): SteamPlaytimeFields {
+  const fields: SteamPlaytimeFields = {};
+  const put = (key: keyof SteamPlaytimeFields, value: unknown): void => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      (fields as Record<string, unknown>)[key] = value;
+    }
+  };
+  put("playtime2Weeks", game.playtime_2weeks);
+  put("playtimeWindowsForever", game.playtime_windows_forever);
+  put("playtimeMacForever", game.playtime_mac_forever);
+  put("playtimeLinuxForever", game.playtime_linux_forever);
+  put("playtimeDeckForever", game.playtime_deck_forever);
+  if (typeof game.has_community_visible_stats === "boolean") {
+    fields.hasCommunityVisibleStats = game.has_community_visible_stats;
+  }
+  return fields;
+}
 
 export interface SteamInstallScan {
   installedAppids: Set<number>;

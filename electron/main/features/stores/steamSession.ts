@@ -18,7 +18,8 @@ import { safeStorage } from "electron";
 import path from "node:path";
 import { deleteDocument, readDocumentText, writeDocumentText } from "../../state/db/documents";
 import { fetchOwnedGames, fetchPlayerSummaries, fallbackSteamApiKey } from "./steamApi";
-import { steamInstallScan as steamInstallScanRaw } from "./steamSync";
+import { steamInstallScan as steamInstallScanRaw, steamOwnedGameFields } from "./steamSync";
+import type { SteamPlaytimeFields } from "./types";
 import { resolveExecutable } from "./exe";
 import {
   SyncCancelledError,
@@ -31,6 +32,10 @@ export interface SteamSession {
   steamId: string;
   apiKey: string;
   displayName?: string;
+  /** Full-size avatar URL from `GetPlayerSummaries` at connect time. */
+  avatarUrl?: string;
+  /** Persona state (0 offline … 6 looking-to-play) at connect time. */
+  personaState?: number;
 }
 
 interface StoredSession {
@@ -82,15 +87,22 @@ interface SteamSessionSaveInput {
   /** Empty/missing keeps the existing stored key (renderer never re-reads it). */
   apiKey?: string;
   displayName?: string;
+  avatarUrl?: string;
+  personaState?: number;
 }
 
 export function saveSteamSession(input: SteamSessionSaveInput): void {
+  const existing = loadSteamSession();
   const provided = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
-  const apiKey = provided || loadSteamSession()?.apiKey || "";
+  const apiKey = provided || existing?.apiKey || "";
+  const avatarUrl = input.avatarUrl ?? existing?.avatarUrl;
+  const personaState = input.personaState ?? existing?.personaState;
   const session: SteamSession = {
     steamId: input.steamId,
     apiKey,
     ...(input.displayName ? { displayName: input.displayName } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(personaState !== undefined ? { personaState } : {}),
   };
   const json = JSON.stringify(session);
   const canEncrypt = safeStorage.isEncryptionAvailable();
@@ -129,9 +141,14 @@ export async function connectSteam(
   }
 
   let displayName: string | undefined;
+  let avatarUrl: string | undefined;
+  let personaState: number | undefined;
   try {
     const players = await fetchPlayerSummaries(key, [id]);
     displayName = players[0]?.personaname;
+    avatarUrl = players[0]?.avatarfull || undefined;
+    const state = Number(players[0]?.personastate);
+    personaState = Number.isFinite(state) ? state : undefined;
   } catch (error) {
     throw new Error(
       `Steam rejected the API key or Steam ID — ${
@@ -140,12 +157,18 @@ export async function connectSteam(
     );
   }
 
-  const session: SteamSession = { steamId: id, apiKey: key, displayName };
+  const session: SteamSession = {
+    steamId: id,
+    apiKey: key,
+    displayName,
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(personaState !== undefined ? { personaState } : {}),
+  };
   saveSteamSession(session);
   return session;
 }
 
-export interface SteamSyncedGame {
+export interface SteamSyncedGame extends SteamPlaytimeFields {
   appid: number;
   name: string;
   playtimeForever: number;
@@ -169,6 +192,10 @@ export interface SteamSyncResult {
   warnings?: string[];
   /** True when the user cancelled; partial data must not reconcile removals. */
   cancelled?: boolean;
+  /** True when the owned-games call succeeded but returned zero games —
+   *  the profile's game details are private. The renderer turns this into
+   *  the privacy hint under the tile. */
+  profilePrivate?: boolean;
 }
 
 /**
@@ -254,6 +281,7 @@ export async function syncSteamGames(options: {
           appid: game.appid,
           name: game.name,
           playtimeForever: options.includePlaytime ? (game.playtime_forever ?? 0) : 0,
+          ...steamOwnedGameFields(game),
         };
         if (game.rtime_last_played && game.rtime_last_played > 0) {
           entry.rtimeLastPlayed = game.rtime_last_played;
@@ -312,5 +340,6 @@ export async function syncSteamGames(options: {
     manifestAppids,
     warnings: warnings.length > 0 ? warnings : undefined,
     cancelled: cancelled ? true : undefined,
+    profilePrivate: !cancelled && synced.length === 0 ? true : undefined,
   };
 }

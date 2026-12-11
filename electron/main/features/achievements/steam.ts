@@ -19,6 +19,7 @@ import { cheerioSync } from "../../lib/lazyDeps";
 import type { Achievement, GameAchievementData } from "../../../../src/types/game";
 import { httpText } from "../../lib/http";
 import { getSecret } from "../../lib/secrets";
+import { readDocumentJson, writeDocumentJson } from "../../state/db/documents";
 import { loadSteamSession } from "../stores/steamSession";
 import { findCachedBySteamAppId } from "./store";
 import { clampPercent, sortAchievements } from "./util";
@@ -96,6 +97,148 @@ function buildUrl(path: string, params: Record<string, string | number>): string
     .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
     .join("&");
   return `${API_BASE}${path}?${query}`;
+}
+
+// ── Backend kv cache (schema + global percentages) ───────────────────────
+//
+// Bulk achievement syncs used to re-fetch the (immutable-per-language) schema
+// and the global percentages for every game on every run. Both are cached in
+// the `kv` document domain: schema rows for ~7 days, global percentages for
+// ~1 day. A cache hit skips the network entirely; player unlock state is
+// never cached here (it changes constantly).
+
+const SCHEMA_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const GLOBAL_PERCENT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface CachedSchemaRows {
+  fetchedAt: number;
+  rows: SteamSchemaRow[];
+}
+
+interface CachedPercents {
+  fetchedAt: number;
+  percents: Record<string, number>;
+}
+
+interface CachedCommunitySchema {
+  fetchedAt: number;
+  achievements: Achievement[];
+}
+
+function readSchemaCache(steamAppId: number, language: string): SteamSchemaRow[] | null {
+  try {
+    const cached = readDocumentJson<CachedSchemaRows>(
+      "kv",
+      `steam-ach-schema:${steamAppId}:${language || "english"}`,
+    );
+    if (
+      cached &&
+      Array.isArray(cached.rows) &&
+      cached.rows.length > 0 &&
+      Date.now() - cached.fetchedAt < SCHEMA_CACHE_TTL_MS
+    ) {
+      return cached.rows;
+    }
+  } catch {
+    /* cache is best-effort */
+  }
+  return null;
+}
+
+function writeSchemaCache(
+  steamAppId: number,
+  language: string,
+  rows: SteamSchemaRow[],
+): void {
+  if (rows.length === 0) return;
+  try {
+    writeDocumentJson("kv", `steam-ach-schema:${steamAppId}:${language || "english"}`, {
+      fetchedAt: Date.now(),
+      rows,
+    } satisfies CachedSchemaRows);
+  } catch {
+    /* cache is best-effort */
+  }
+}
+
+function readPercentCache(steamAppId: number): Map<string, number> | null {
+  try {
+    const cached = readDocumentJson<CachedPercents>("kv", `steam-ach-global:${steamAppId}`);
+    if (
+      cached &&
+      cached.percents &&
+      typeof cached.percents === "object" &&
+      Date.now() - cached.fetchedAt < GLOBAL_PERCENT_CACHE_TTL_MS
+    ) {
+      return new Map(Object.entries(cached.percents));
+    }
+  } catch {
+    /* cache is best-effort */
+  }
+  return null;
+}
+
+function writePercentCache(steamAppId: number, percents: Map<string, number>): void {
+  try {
+    writeDocumentJson("kv", `steam-ach-global:${steamAppId}`, {
+      fetchedAt: Date.now(),
+      percents: Object.fromEntries(percents),
+    } satisfies CachedPercents);
+  } catch {
+    /* cache is best-effort */
+  }
+}
+
+function readCommunitySchemaCache(
+  steamAppId: number,
+  language: string,
+): Achievement[] | null {
+  try {
+    const cached = readDocumentJson<CachedCommunitySchema>(
+      "kv",
+      `steam-ach-community:${steamAppId}:${language || "english"}`,
+    );
+    if (
+      cached &&
+      Array.isArray(cached.achievements) &&
+      cached.achievements.length > 0 &&
+      Date.now() - cached.fetchedAt < SCHEMA_CACHE_TTL_MS
+    ) {
+      return cached.achievements;
+    }
+  } catch {
+    /* cache is best-effort */
+  }
+  return null;
+}
+
+function writeCommunitySchemaCache(
+  steamAppId: number,
+  language: string,
+  achievements: Achievement[],
+): void {
+  if (achievements.length === 0) return;
+  try {
+    writeDocumentJson(
+      "kv",
+      `steam-ach-community:${steamAppId}:${language || "english"}`,
+      { fetchedAt: Date.now(), achievements } satisfies CachedCommunitySchema,
+    );
+  } catch {
+    /* cache is best-effort */
+  }
+}
+
+/** Extra per-game flags threaded in from the store sync (optional 4th arg). */
+export interface SteamAchievementFetchOptions {
+  /** False when the game has no community-visible stats — skip the fetch. */
+  hasCommunityVisibleStats?: boolean;
+}
+
+export function steamStatsNotVisibleError(steamAppId: number): Error {
+  return new Error(
+    `Steam community stats are not visible for appid ${steamAppId} — skipping achievement fetch.`,
+  );
 }
 
 // ── Schema ────────────────────────────────────────────────────────────
@@ -181,6 +324,9 @@ async function fetchSchemaRows(
   language: string,
   apiKey?: string | null,
 ): Promise<SteamSchemaRow[]> {
+  const cached = readSchemaCache(steamAppId, language);
+  if (cached) return cached;
+
   const params: Record<string, string | number> = {
     appid: steamAppId,
     l: language || "english",
@@ -192,11 +338,16 @@ async function fetchSchemaRows(
   if (!response.ok) {
     throw new Error(`Steam schema API returned HTTP ${response.status}`);
   }
-  return parseSteamSchemaJson(response.text);
+  const rows = parseSteamSchemaJson(response.text);
+  writeSchemaCache(steamAppId, language, rows);
+  return rows;
 }
 
 /** Global unlock percentages (keyless). A failure means "no rarity", not an error. */
 async function fetchGlobalPercents(steamAppId: number): Promise<Map<string, number>> {
+  const cached = readPercentCache(steamAppId);
+  if (cached) return cached;
+
   const url = buildUrl("/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", {
     gameid: steamAppId,
     format: "json",
@@ -204,7 +355,9 @@ async function fetchGlobalPercents(steamAppId: number): Promise<Map<string, numb
   try {
     const response = await httpText(url, { timeoutMs: 30_000, retries: 3 });
     if (!response.ok) return new Map();
-    return parseGlobalPercentJson(response.text);
+    const percents = parseGlobalPercentJson(response.text);
+    writePercentCache(steamAppId, percents);
+    return percents;
   } catch (error) {
     // Log instead of swallowing — the string-as-percent mismatch bit us once
     // already; a future wire-format change should be visible.
@@ -314,6 +467,9 @@ export async function fetchSteamCommunitySchema(
   steamAppId: number,
   language = "english",
 ): Promise<Achievement[]> {
+  const cached = readCommunitySchemaCache(steamAppId, language);
+  if (cached) return cached;
+
   const url = `${COMMUNITY_STATS_BASE}/${steamAppId}/achievements?l=${encodeURIComponent(
     language || "english",
   )}`;
@@ -324,7 +480,9 @@ export async function fetchSteamCommunitySchema(
         `be public or may have no achievements.`,
     );
   }
-  return parseCommunityAchievements(response.text);
+  const achievements = parseCommunityAchievements(response.text);
+  writeCommunitySchemaCache(steamAppId, language, achievements);
+  return achievements;
 }
 
 // ── Player unlocks ────────────────────────────────────────────────────
@@ -409,9 +567,15 @@ export async function fetchSteamAchievements(
   steamAppId: number,
   steamId: string,
   apiToken: string,
+  options?: SteamAchievementFetchOptions,
 ): Promise<GameAchievementData> {
   if (!steamAppId || steamAppId <= 0) {
     throw new Error("A Steam AppID is required to fetch achievements.");
+  }
+  // Games without community-visible stats can never answer the player-
+  // achievements call; fetching anyway burns quota on a guaranteed failure.
+  if (options?.hasCommunityVisibleStats === false) {
+    throw steamStatsNotVisibleError(steamAppId);
   }
   const token = apiToken?.trim();
   if (!token) {
@@ -447,13 +611,19 @@ export async function steamAchievementsOrCached(
   steamAppId: number,
   steamId: string,
   apiToken: string,
+  options?: SteamAchievementFetchOptions,
 ): Promise<GameAchievementData> {
+  if (options?.hasCommunityVisibleStats === false) {
+    const cached = findCachedBySteamAppId(steamAppId);
+    if (cached) return cached.data;
+    throw steamStatsNotVisibleError(steamAppId);
+  }
   if (!apiToken.trim()) {
     const cached = findCachedBySteamAppId(steamAppId);
     if (cached) return cached.data;
     throw new Error(STEAM_NOT_CONFIGURED);
   }
-  return fetchSteamAchievements(steamAppId, steamId, apiToken);
+  return fetchSteamAchievements(steamAppId, steamId, apiToken, options);
 }
 
 // ── Steam Store search (manual links) ─────────────────────────────────
