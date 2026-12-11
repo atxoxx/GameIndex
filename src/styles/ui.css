@@ -84,6 +84,8 @@
 
 .ui-btn--icon-only.ui-btn--lg {
   width: 40px;
+  min-width: 40px;
+  min-height: 40px;
   padding: 0;
 }
 
@@ -199,6 +201,17 @@
   to { transform: rotate(360deg); }
 }
 
+/* Spinner tracks the icon slot of each size so loading never widens the gap. */
+.ui-btn--sm .ui-btn__spinner {
+  width: 13px;
+  height: 13px;
+}
+
+.ui-btn--lg .ui-btn__spinner {
+  width: 16px;
+  height: 16px;
+}
+
 /* ── Card ────────────────────────────────────────────────────────────── */
 
 .ui-card {
@@ -277,7 +290,7 @@
 }
 
 .ui-badge--md {
-  padding: var(--space-3xs) var(--space-sm);
+  padding: var(--space-2xs) var(--space-md);
   font-size: var(--text-xs);
 }
 
@@ -407,6 +420,56 @@
   border-bottom: none;
   border-left: 1px solid var(--color-border-light);
   border-top: 1px solid var(--color-border-light);
+}
+
+.ui-tooltip--left .ui-tooltip__arrow {
+  bottom: auto;
+  right: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-right: 1px solid var(--color-border-light);
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.ui-tooltip--right .ui-tooltip__arrow {
+  bottom: auto;
+  left: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-right: none;
+  border-bottom: none;
+  border-left: 1px solid var(--color-border-light);
+  border-top: 1px solid var(--color-border-light);
+}
+
+.ui-tooltip--left {
+  animation-name: ui-tooltip-in-left;
+}
+
+.ui-tooltip--right {
+  animation-name: ui-tooltip-in-right;
+}
+
+@keyframes ui-tooltip-in-left {
+  from {
+    opacity: 0;
+    transform: translate(calc(-100% - 4px), -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-100%, -50%) scale(1);
+  }
+}
+
+@keyframes ui-tooltip-in-right {
+  from {
+    opacity: 0;
+    transform: translate(4px, -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%) scale(1);
+  }
 }
 
 .ui-tooltip__content {
@@ -648,19 +711,26 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard);
 }
 
 .perf-hint__close:hover {
   color: var(--color-text-primary);
-  background: var(--color-bg-tertiary);
+  background: var(--color-bg-hover);
+}
+
+.perf-hint__close:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -973,6 +1043,7 @@
   gap: var(--space-sm);
   width: 100%;
   min-width: 0;
+  min-height: 34px;
   padding: var(--space-sm) var(--space-md);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
@@ -1002,8 +1073,8 @@
 }
 
 .msd__trigger:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .msd__summary {
@@ -1145,6 +1216,11 @@
 .msd__search-clear:hover {
   color: var(--color-text-primary);
   background: var(--color-bg-hover);
+}
+
+.msd__search-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .msd__search-clear svg {
@@ -1321,6 +1397,11 @@
 .msd__clear:hover {
   color: var(--color-danger);
   background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+}
+
+.msd__clear:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1905,8 +1986,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
@@ -1920,6 +2001,11 @@
 .ui-drawer__close:hover {
   background: var(--panel-tint-sunken);
   color: var(--color-text-primary);
+}
+
+.ui-drawer__close:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .ui-drawer__body {
@@ -1939,8 +2025,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-sm);
-  padding: var(--space-lg) var(--space-xl);
-  border-top: 1px solid color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+  padding: var(--space-md) var(--space-xl);
+  border-top: 1px solid var(--color-border);
   background: var(--color-bg-secondary);
 }
 
@@ -2020,7 +2106,7 @@
   padding: var(--space-xs);
   overflow-y: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--color-bg-elevated) 94%, transparent);
   box-shadow: var(--elevation-4);
   backdrop-filter: blur(var(--blur-md));
@@ -2056,7 +2142,7 @@
   min-height: 36px;
   padding: 0 var(--space-sm);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
@@ -2073,6 +2159,10 @@
   background: var(--panel-tint-raised);
   color: var(--color-text-primary);
   outline: none;
+}
+
+.ui-popover__item:focus-visible {
+  box-shadow: var(--ring-accent-soft);
 }
 
 .ui-popover__item.is-active {
@@ -2095,6 +2185,11 @@
   flex: 0 0 auto;
   color: currentColor;
   opacity: 0.8;
+}
+
+.ui-popover__item-icon svg {
+  width: 14px;
+  height: 14px;
 }
 
 .ui-popover__item-label {
@@ -2131,7 +2226,7 @@
 .ui-popover__field input,
 .ui-popover__field select {
   width: 100%;
-  min-height: 32px;
+  min-height: 34px;
   padding: 0 var(--space-sm);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -2143,8 +2238,8 @@
 
 .ui-popover__field input:focus-visible,
 .ui-popover__field select:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .ui-popover__actions {
@@ -2185,6 +2280,13 @@
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ui-popover__delete:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .ui-popover__delete:hover {

@@ -73,6 +73,11 @@
   border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
 }
 
+.array-editor-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
 .array-editor-remove svg {
   width: 15px;
   height: 15px;
@@ -102,6 +107,8 @@
   align-items: center;
   gap: var(--space-xs);
   align-self: flex-start;
+  min-height: 34px;
+  font-family: inherit;
   padding: var(--space-sm) var(--space-md);
   background: transparent;
   border: 1px dashed var(--color-border-light);
@@ -118,6 +125,11 @@
 .array-editor-add-trigger:hover {
   border-color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.array-editor-add-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .array-editor-add-trigger svg {

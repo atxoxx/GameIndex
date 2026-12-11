@@ -361,18 +361,7 @@ export function UpdateModal() {
         style={{ maxWidth: 520 }}
       >
         <div className="modal-header">
-          <div
-            className="modal-header-icon"
-            style={{
-              background: "color-mix(in srgb, var(--accent-primary) 15%, transparent)",
-              color: "var(--accent-primary)",
-              borderRadius: "var(--radius-xl)",
-              padding: "var(--space-sm)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
+          <div className="modal-header-icon">
             <svg
               viewBox="0 0 24 24"
               width="24"

@@ -9,19 +9,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--space-2xs) var(--space-sm);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   cursor: text;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-  min-height: 40px;
+  min-height: 34px;
   box-sizing: border-box;
 }
 
 .tag-input.is-focused .tag-input-field {
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-glow);
+  box-shadow: var(--ring-accent-soft);
 }
 
 .tag-chip {
@@ -58,6 +58,11 @@
   color: var(--color-danger);
 }
 
+.tag-chip-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
 .tag-chip-remove svg {
   width: 12px;
   height: 12px;
@@ -70,9 +75,10 @@
   background: transparent;
   outline: none;
   color: var(--color-text-primary);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-family: inherit;
-  padding: var(--space-2xs) var(--space-3xs);
+  line-height: 1.4;
+  padding: 0 var(--space-3xs);
 }
 
 .tag-input-control::placeholder {
@@ -87,6 +93,7 @@
 }
 
 .tag-suggestion {
+  font-family: inherit;
   padding: var(--space-3xs) var(--space-sm);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
@@ -102,6 +109,11 @@
 .tag-suggestion:hover {
   border-color: var(--color-accent);
   color: var(--color-accent);
+}
+
+.tag-suggestion:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 /* ---- */

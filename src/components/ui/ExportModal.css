@@ -46,12 +46,13 @@
 
 .export-modal__filename:focus-within {
   border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
-  box-shadow: 0 0 0 3px var(--color-accent-soft);
+  box-shadow: var(--ring-accent-soft);
 }
 
 .export-modal__filename input {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 34px;
   padding: var(--space-sm) var(--space-md);
   border: 0;
   background: transparent;
@@ -117,6 +118,11 @@
 
 .export-modal__check:hover {
   border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+}
+
+.export-modal__check:focus-within {
+  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+  box-shadow: var(--ring-accent-soft);
 }
 
 .export-modal__check input {

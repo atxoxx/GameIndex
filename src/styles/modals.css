@@ -261,7 +261,10 @@
 
 .confirm-modal .ui-btn--danger:hover {
   box-shadow: 0 0 20px color-mix(in srgb, var(--color-danger) 50%, transparent);
-  transform: translateY(-1px);
+}
+
+.confirm-modal .ui-btn--danger:focus-visible {
+  box-shadow: var(--ring-accent-soft), 0 0 14px color-mix(in srgb, var(--color-danger) 35%, transparent);
 }
 
 /* ==============================
@@ -299,6 +302,12 @@
   .update-restarting-icon {
     animation: none;
   }
+}
+
+.modal-footer-count {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Footer left cluster — mirrors .modal-footer-actions on the other side */
@@ -373,15 +382,22 @@
 
 .folder-scan-header-icon,
 .backup-progress-header-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-lg);
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-accent) 15%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   color: var(--color-accent);
+}
+
+.folder-scan-header-icon svg,
+.backup-progress-header-icon svg {
+  width: 18px;
+  height: 18px;
 }
 
 .folder-scan-body,
@@ -841,11 +857,11 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;

@@ -18,12 +18,18 @@
   border: 1px solid color-mix(in srgb, var(--color-text-primary) 12%, transparent);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
+  font-family: inherit;
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+.game-status-selector-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .game-status-selector-btn:hover {
@@ -64,7 +70,8 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
   box-shadow: var(--shadow-lg);
   padding: var(--space-xs) 0;
   min-width: 140px;
@@ -77,14 +84,21 @@
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
+  min-height: 36px;
   padding: var(--space-sm) var(--space-md);
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
+  font-family: inherit;
   font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.game-status-dropdown-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-accent-border);
 }
 
 .game-status-dropdown-item:hover {
@@ -204,7 +218,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
+  min-height: 34px;
   padding: var(--space-xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-secondary);
@@ -227,6 +243,12 @@
 .store-toolbar-toggle:hover {
   color: var(--color-text-primary);
   border-color: var(--color-accent);
+}
+
+.store-sort-trigger:focus-visible,
+.store-toolbar-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .store-sort-trigger.has-active,
@@ -266,6 +288,7 @@
   gap: var(--space-sm);
   width: 100%;
   padding: var(--space-xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   background: transparent;
@@ -278,6 +301,11 @@
 .store-sort-option:hover {
   background: var(--color-bg-tertiary);
   color: var(--color-text-primary);
+}
+
+.store-sort-option:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-accent-border);
 }
 
 .store-sort-option.active {
@@ -357,6 +385,12 @@
 
 .store-card-compare:hover {
   background: color-mix(in srgb, var(--color-accent) 80%, black);
+}
+
+.store-card-hide:focus-visible,
+.store-card-compare:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 /* Pinned state: stay visible and read as "already in the comparison". */
@@ -470,6 +504,7 @@
 
 .store-preset-chip-apply {
   padding: var(--space-3xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   background: transparent;
@@ -481,9 +516,15 @@
   color: var(--color-accent);
 }
 
+.store-preset-chip-apply:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-accent-border);
+}
+
 .store-preset-chip-remove {
   display: inline-flex;
   padding: var(--space-3xs) var(--space-xs);
+  font-family: inherit;
   color: var(--color-text-tertiary);
   background: transparent;
   border: none;
@@ -492,6 +533,11 @@
 
 .store-preset-chip-remove:hover {
   color: var(--color-danger);
+}
+
+.store-preset-chip-remove:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-accent-border);
 }
 
 .store-preset-chip-remove svg {
@@ -504,6 +550,7 @@
   align-items: center;
   gap: var(--space-2xs);
   padding: var(--space-3xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-accent);
   background: transparent;
@@ -525,6 +572,7 @@
 
 .store-preset-name-input {
   padding: var(--space-3xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-text-primary);
   background: var(--color-bg-primary);
@@ -532,8 +580,20 @@
   border-radius: var(--radius-sm);
 }
 
+.store-preset-name-input:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
+.store-preset-save:focus-visible,
+.store-preset-save-confirm:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
 .store-preset-save-confirm {
   padding: var(--space-3xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-accent-contrast);
   background: var(--color-accent);
@@ -604,7 +664,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
+  min-height: 34px;
   padding: var(--space-xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   background: var(--color-bg-tertiary);
@@ -621,6 +683,11 @@
 .store-bulk-action:hover:not(:disabled) {
   color: var(--color-text-primary);
   border-color: var(--color-accent);
+}
+
+.store-bulk-action:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .store-bulk-action.primary {
@@ -704,7 +771,9 @@
 }
 
 .store-compare-open {
+  min-height: 34px;
   padding: var(--space-xs) var(--space-md);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-accent-contrast);
   background: var(--color-accent);
@@ -718,8 +787,16 @@
   cursor: not-allowed;
 }
 
+.store-compare-open:focus-visible,
+.store-compare-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
+}
+
 .store-compare-clear {
+  min-height: 34px;
   padding: var(--space-xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-text-tertiary);
   background: transparent;
@@ -807,7 +884,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
+  min-height: 34px;
   padding: var(--space-xs) var(--space-md);
+  font-family: inherit;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-accent);
@@ -827,6 +906,11 @@
 .store-compare-add-toggle.active {
   background: color-mix(in srgb, var(--color-accent) 20%, transparent);
   border-color: var(--color-accent);
+}
+
+.store-compare-add-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .store-compare-add-toggle:disabled {
@@ -851,8 +935,9 @@
 }
 
 .store-compare-picker-input:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  box-shadow: var(--ring-accent-soft);
 }
 
 .store-compare-picker-results {
@@ -1311,6 +1396,7 @@
 
 .store-search-clear-all {
   padding: var(--space-3xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.3px;
@@ -1329,6 +1415,11 @@
   color: var(--color-danger);
   border-color: var(--color-danger);
   background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+}
+
+.store-search-clear-all:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 .store-search-recent-row {
@@ -1382,6 +1473,7 @@
 
 .store-search-popular-chip {
   padding: var(--space-2xs) var(--space-sm);
+  font-family: inherit;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   background: var(--color-bg-tertiary);
@@ -1393,6 +1485,11 @@
 .store-search-popular-chip:hover {
   color: var(--color-accent);
   border-color: var(--color-accent);
+}
+
+.store-search-popular-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
 
 /* ── Skeleton shimmer (upgrade grey blocks) ──────────────────────────── */

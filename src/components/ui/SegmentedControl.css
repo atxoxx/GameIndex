@@ -1,5 +1,6 @@
 .ui-segmented {
   display: inline-flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3xs);
   width: fit-content;
@@ -11,6 +12,10 @@
 }
 
 .ui-segmented__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
   padding: var(--space-2xs) var(--space-md);
   border: 0;
   border-radius: var(--radius-sm);
@@ -42,6 +47,6 @@
 }
 
 .ui-segmented__button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--ring-accent-soft);
 }
