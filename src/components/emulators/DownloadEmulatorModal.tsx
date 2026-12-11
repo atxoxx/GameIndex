@@ -104,6 +104,10 @@ interface CatalogRow {
   installed: boolean;
 }
 
+// Static catalog indexed once at module load instead of a linear scan per
+// catalog row and per selection change.
+const KNOWN_BY_KEY = new Map(KNOWN_EMULATORS.map((k) => [k.key, k]));
+
 /**
  * "Download Emulator" wizard. Steps: pick a catalog entry → choose an
  * install folder → watch the backend download + auto-extract → finish
@@ -161,22 +165,23 @@ export default function DownloadEmulatorModal({ onClose, onInstalled }: Props) {
     [catalog, selectedKey],
   );
 
-  const selectedKnown = useMemo(
-    () => KNOWN_EMULATORS.find((k) => k.key === selectedKey) ?? null,
-    [selectedKey],
+  const selectedKnown = KNOWN_BY_KEY.get(selectedKey) ?? null;
+
+  const installedKeys = useMemo(
+    () =>
+      new Set(installedEmulators.map((e) => `${e.name}\u0000${e.platform}`)),
+    [installedEmulators],
   );
 
   const rows = useMemo<CatalogRow[]>(() => {
     return catalog.map((d) => {
-      const known = KNOWN_EMULATORS.find((k) => k.key === d.key);
+      const known = KNOWN_BY_KEY.get(d.key);
       const installed = known
-        ? installedEmulators.some(
-            (e) => e.name === known.name && e.platform === known.platform,
-          )
+        ? installedKeys.has(`${known.name}\u0000${known.platform}`)
         : false;
       return { download: d, known, installed };
     });
-  }, [catalog, installedEmulators]);
+  }, [catalog, installedKeys]);
 
   const archiveName = useMemo(
     () => (selectedEntry ? archiveNameFromUrl(selectedEntry.url) : ""),

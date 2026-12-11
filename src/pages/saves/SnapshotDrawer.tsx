@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Button, Skeleton } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
-import type { BackupManifest, SaveBackup } from "../../types/saves";
+import type { BackupManifest, ManifestFile, SaveBackup } from "../../types/saves";
 import { formatClockTime, formatRelative } from "../../utils/savesTime";
 import { SnapshotKindBadge, SnapshotStatusBadge } from "./SavesBadges";
 
 /** File rows rendered at once; the rest are reachable through search. */
 const MAX_FILES = 250;
+
+/** Stable fallback so `files` keeps its identity while no manifest is loaded. */
+const EMPTY_FILES: ManifestFile[] = [];
 
 interface SnapshotDrawerProps {
   backup: SaveBackup | null;
@@ -27,7 +30,7 @@ interface SnapshotDrawerProps {
  * with the page: a library-wide timeline can hold hundreds of snapshots, and
  * only the one the user opens needs its contents loaded.
  */
-export default function SnapshotDrawer({
+function SnapshotDrawerBase({
   backup,
   onClose,
   onRestore,
@@ -121,25 +124,36 @@ export default function SnapshotDrawer({
     };
   }, [backupId]);
 
-  const files = manifest?.files ?? [];
+  const files = manifest?.files ?? EMPTY_FILES;
+  // The input stays bound to the raw query; only the file filtering lags, so
+  // typing in a long manifest never waits on the list re-render.
+  const deferredQuery = useDeferredValue(query);
   const filteredFiles = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = deferredQuery.trim().toLowerCase();
     if (!needle) return files;
     return files.filter((file) => file.rel.toLowerCase().includes(needle));
-  }, [files, query]);
+  }, [files, deferredQuery]);
 
   const groups = useMemo(() => {
     const locations = [...(manifest?.locations ?? [])].sort((a, b) => a.index - b.index);
+    // Single pass over the files instead of filtering the whole list once
+    // per location; per-location order is preserved.
+    const byLocation = new Map<number, ManifestFile[]>();
+    for (const file of filteredFiles) {
+      const list = byLocation.get(file.locationIndex);
+      if (list) list.push(file);
+      else byLocation.set(file.locationIndex, [file]);
+    }
     let remaining = MAX_FILES;
     return locations
       .map((location) => {
-        const matching = filteredFiles.filter((file) => file.locationIndex === location.index);
+        const matching = byLocation.get(location.index) ?? EMPTY_FILES;
         const visible = matching.slice(0, Math.max(0, remaining));
         remaining -= visible.length;
         return { location, files: visible, total: matching.length };
       })
-      .filter((group) => group.total > 0 || query.trim() === "");
-  }, [manifest, filteredFiles, query]);
+      .filter((group) => group.total > 0 || deferredQuery.trim() === "");
+  }, [manifest, filteredFiles, deferredQuery]);
 
   if (!backup) return null;
 
@@ -308,3 +322,15 @@ export default function SnapshotDrawer({
     document.body,
   );
 }
+
+/**
+ * Memoized on the backup alone: the page re-renders per progress tick, and an
+ * open drawer (up to MAX_FILES rows) must not re-render with it. The page's
+ * callbacks close over stable state setters, and a changed backup re-renders.
+ */
+const SnapshotDrawer = memo(
+  SnapshotDrawerBase,
+  (prev, next) => prev.backup === next.backup,
+);
+
+export default SnapshotDrawer;

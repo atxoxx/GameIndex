@@ -48,6 +48,10 @@ type SavesDialog =
 
 const TAB_IDS: SavesTab[] = ["games", "snapshots", "system", "settings"];
 
+/** Stable empty fallbacks so child memos see identical props while loading. */
+const EMPTY_SNAPSHOTS: SaveBackup[] = [];
+const EMPTY_ENTRIES: TrackedSaveGame[] = [];
+
 function readTab(value: string | null): SavesTab {
   return value && (TAB_IDS as string[]).includes(value) ? (value as SavesTab) : "games";
 }
@@ -109,6 +113,14 @@ export default function SavesPage() {
     [health],
   );
 
+  const missingLocations = useMemo(
+    () =>
+      health.length > 0
+        ? health.filter((entry) => !entry.exists).length
+        : (summary?.missingLocations ?? 0),
+    [health, summary],
+  );
+
   const selectedEntry = gameParam ? (overview.byId.get(gameParam) ?? null) : null;
   const defaultEntry = useMemo(
     () =>
@@ -163,6 +175,13 @@ export default function SavesPage() {
       );
     },
     [setSearchParams],
+  );
+
+  // Stable so the memoized roster rows in GamesTab can bail out on the page's
+  // unrelated renders (progress ticks, bulk updates).
+  const handleSelectGame = useCallback(
+    (gameId: string) => updateParams("games", gameId),
+    [updateParams],
   );
 
   const handleScan = useCallback(async () => {
@@ -381,14 +400,9 @@ export default function SavesPage() {
   }
 
   const restoreTarget = dialog?.kind === "restore" ? dialog.backup : null;
-  const deleteTargets = dialog?.kind === "delete" ? dialog.backups : [];
+  const deleteTargets = dialog?.kind === "delete" ? dialog.backups : EMPTY_SNAPSHOTS;
   const deleteGameTarget = dialog?.kind === "deleteGame" ? dialog.entry : null;
-  const backupAllEntries = dialog?.kind === "backupAll" ? dialog.entries : [];
-
-  const missingLocations =
-    health.length > 0
-      ? health.filter((entry) => !entry.exists).length
-      : (summary?.missingLocations ?? 0);
+  const backupAllEntries = dialog?.kind === "backupAll" ? dialog.entries : EMPTY_ENTRIES;
 
   const globalProgress =
     progress &&
@@ -523,7 +537,7 @@ export default function SavesPage() {
               overview={overview}
               loading={loading}
               selectedId={selectedEntry?.gameId ?? null}
-              onSelect={(gameId) => updateParams("games", gameId)}
+              onSelect={handleSelectGame}
               health={healthById}
               progress={progress}
               busyGameId={busyGameId}
@@ -555,7 +569,7 @@ export default function SavesPage() {
 
           {tab === "snapshots" && (
             <SnapshotsTab
-              backups={backups ?? []}
+              backups={backups ?? EMPTY_SNAPSHOTS}
               games={games}
               loading={loading}
               initialGameId={gameParam ?? "all"}

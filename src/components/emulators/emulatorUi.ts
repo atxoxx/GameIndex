@@ -149,7 +149,9 @@ export function filterAndSortRoms(
     return true;
   });
 
-  const sorted = [...filtered].sort((a, b) => {
+  // `filter` already produced a fresh array, so it can be sorted in place
+  // instead of copying it again.
+  const sorted = filtered.sort((a, b) => {
     let result = 0;
     switch (sortKey) {
       case "size":
@@ -202,10 +204,14 @@ function isPlaylist(game: Game): boolean {
 }
 
 export function groupMultiDiscRoms(games: Game[]): GroupedRoms {
+  // Resolve each game's disc key once and reuse it for the display pass
+  // below instead of re-trimming/lower-casing every ROM a second time.
+  const keys = games.map((game) => discKey(game));
   const byKey = new Map<string, Game[]>();
-  for (const game of games) {
-    const key = discKey(game);
+  for (let index = 0; index < games.length; index += 1) {
+    const key = keys[index];
     if (!key) continue;
+    const game = games[index];
     const list = byKey.get(key) ?? [];
     list.push(game);
     byKey.set(key, list);
@@ -230,8 +236,9 @@ export function groupMultiDiscRoms(games: Game[]): GroupedRoms {
 
   const display: Game[] = [];
   const emitted = new Set<string>();
-  for (const game of games) {
-    const key = discKey(game);
+  for (let index = 0; index < games.length; index += 1) {
+    const game = games[index];
+    const key = keys[index];
     const representative = key ? representatives.get(key) : undefined;
     if (!representative) {
       display.push(game);

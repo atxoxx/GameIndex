@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { Game } from "../../types/game";
 import { gameDisplayName, formatSize } from "../../types/game";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -15,7 +15,7 @@ interface Props {
   onUninstall: (game: Game) => void;
 }
 
-export function HealthBacklogTab({ games, issues, onLaunch, onOpenFolder, onUninstall }: Props) {
+function HealthBacklogTabBase({ games, issues, onLaunch, onOpenFolder, onUninstall }: Props) {
   const { t } = useLanguage();
   const { unit } = useSizeUnit();
   const byId = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
@@ -79,3 +79,6 @@ export function HealthBacklogTab({ games, issues, onLaunch, onOpenFolder, onUnin
     </ul>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this issue list. */
+export const HealthBacklogTab = memo(HealthBacklogTabBase);

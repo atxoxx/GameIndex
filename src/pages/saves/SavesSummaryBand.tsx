@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { Archive, Clock, FolderOpen, Gamepad2, TriangleAlert } from "lucide-react";
 import { StatBand, type StatBandItem } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -14,7 +15,7 @@ interface SavesSummaryBandProps {
 }
 
 /** The page's summary row: figures only, no tiles or frames. */
-export default function SavesSummaryBand({
+function SavesSummaryBandBase({
   summary,
   overview,
   missingLocations,
@@ -22,7 +23,10 @@ export default function SavesSummaryBand({
   const { t, language } = useLanguage();
   const { formatBytes } = useSizeUnit();
 
-  const installed = overview.tracked.filter((entry) => entry.installed).length;
+  const installed = useMemo(
+    () => overview.tracked.filter((entry) => entry.installed).length,
+    [overview.tracked],
+  );
   const attention = overview.counts.attention;
   const lastBackupAt = summary?.lastBackupAt ?? null;
 
@@ -65,3 +69,12 @@ export default function SavesSummaryBand({
 
   return <StatBand items={items} ariaLabel={t("saves.kpi.label")} className="saves-stats" />;
 }
+
+/**
+ * Memoized: progress ticks re-render the page per frame, but the band's
+ * figures depend only on these props — all data, no callbacks — so the
+ * default shallow comparison lets it bail out of those renders.
+ */
+const SavesSummaryBand = memo(SavesSummaryBandBase);
+
+export default SavesSummaryBand;

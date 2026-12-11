@@ -37,12 +37,6 @@ const FAMILIES: { key: PlatformCategory; label: string }[] = [
   { key: "other", label: "Other" },
 ];
 
-function sameExecutable(a: string, b: string): boolean {
-  const left = a.trim().toLowerCase();
-  const right = b.trim().toLowerCase();
-  return left.length > 0 && left === right;
-}
-
 export default function EmulatorAddModal({
   emulators,
   onClose,
@@ -98,15 +92,35 @@ export default function EmulatorAddModal({
     setTab(next);
   }
 
+  // Index the configured emulators once so each catalog/discovered row is
+  // an O(1) lookup instead of a scan over every configured emulator.
+  const addedExecutablePaths = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of emulators) {
+      const path = e.executablePath.trim().toLowerCase();
+      if (path) set.add(path);
+    }
+    return set;
+  }, [emulators]);
+
+  const addedKnownKeys = useMemo(
+    () =>
+      new Set(
+        emulators.map(
+          (e) => `${e.name.trim().toLowerCase()}\u0000${e.platform.trim().toLowerCase()}`,
+        ),
+      ),
+    [emulators],
+  );
+
   function discoveredAdded(d: DiscoveredEmulator): boolean {
-    return emulators.some((e) => sameExecutable(e.executablePath, d.executablePath));
+    const path = d.executablePath.trim().toLowerCase();
+    return path.length > 0 && addedExecutablePaths.has(path);
   }
 
   function knownAdded(k: KnownEmulator): boolean {
-    return emulators.some(
-      (e) =>
-        e.name.trim().toLowerCase() === k.name.trim().toLowerCase() &&
-        e.platform.trim().toLowerCase() === k.platform.trim().toLowerCase(),
+    return addedKnownKeys.has(
+      `${k.name.trim().toLowerCase()}\u0000${k.platform.trim().toLowerCase()}`,
     );
   }
 

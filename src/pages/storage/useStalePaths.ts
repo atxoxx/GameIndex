@@ -190,5 +190,9 @@ export function useStalePaths(games: Game[]): UseStalePathsResult {
     setBump((value) => value + 1);
   }, []);
 
-  return { staleMap, refresh, refreshAll, checking };
+  // Stable identity while the fields are unchanged (see useLeftoverScan).
+  return useMemo(
+    () => ({ staleMap, refresh, refreshAll, checking }),
+    [staleMap, refresh, refreshAll, checking],
+  );
 }

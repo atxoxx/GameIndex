@@ -61,5 +61,10 @@ export function useLeftoverScan(games: Game[]) {
     );
   }, [folders]);
 
-  return { roots, knownPaths, folders, totals, scanning, error, scan, reset };
+  // Stable identity while the fields are unchanged: the page keys callbacks
+  // on this object, so a fresh literal per render would recreate them all.
+  return useMemo(
+    () => ({ roots, knownPaths, folders, totals, scanning, error, scan, reset }),
+    [roots, knownPaths, folders, totals, scanning, error, scan, reset],
+  );
 }

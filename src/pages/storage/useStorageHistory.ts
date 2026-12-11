@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   EMPTY_HISTORY,
@@ -101,5 +101,9 @@ export function useStorageHistory({ totalBytes, gameCount }: Options) {
     }
   }, []);
 
-  return { history, ready, error, record, clear, refresh };
+  // Stable identity while the fields are unchanged (see useLeftoverScan).
+  return useMemo(
+    () => ({ history, ready, error, record, clear, refresh }),
+    [history, ready, error, record, clear, refresh],
+  );
 }

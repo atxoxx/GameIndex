@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatBytesShort } from "../../types/download";
 import { Button } from "../ui";
@@ -21,7 +22,7 @@ const ICON = {
   "aria-hidden": true,
 } as const;
 
-export default function EmulatorRomBulkBar({
+function EmulatorRomBulkBarBase({
   selectedCount,
   totalBytes,
   onLaunch,
@@ -91,3 +92,5 @@ export default function EmulatorRomBulkBar({
     </div>
   );
 }
+
+export default memo(EmulatorRomBulkBarBase);

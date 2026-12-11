@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { gameDisplayName } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
 import { Button } from "../../components/ui";
@@ -11,7 +11,7 @@ interface Props {
   onMerge: (keepId: string, removeIds: string[]) => void;
 }
 
-export function HealthDuplicatesTab({ groups, onMerge }: Props) {
+function HealthDuplicatesTabBase({ groups, onMerge }: Props) {
   const { t } = useLanguage();
   const [keepers, setKeepers] = useState<Record<string, string>>({});
 
@@ -87,3 +87,6 @@ export function HealthDuplicatesTab({ groups, onMerge }: Props) {
     </ul>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this issue list. */
+export const HealthDuplicatesTab = memo(HealthDuplicatesTabBase);

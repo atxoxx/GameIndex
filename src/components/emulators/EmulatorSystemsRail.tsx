@@ -2,7 +2,7 @@
 // the emulator's own mark, its platform and how many ROMs it owns, and the
 // selected row paints its brand accent into the card edge.
 
-import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useMemo, useState, type KeyboardEvent } from "react";
 
 type RailSort = "ready" | "name" | "roms";
 import { Pencil, Plus, Search, X } from "lucide-react";
@@ -29,7 +29,7 @@ interface SystemsRailProps {
   onEdit: (emulator: Emulator) => void;
 }
 
-export default function EmulatorSystemsRail({
+function EmulatorSystemsRailBase({
   emulators,
   romCounts,
   selectedId,
@@ -52,16 +52,20 @@ export default function EmulatorSystemsRail({
       }
       return matchesStatusFilter(emu, statusFilter);
     });
-    return [...base].sort((a, b) => {
-      if (sortMode === "name") return a.name.localeCompare(b.name);
+    // Decorate once so the ready check (two trims) is not repeated for
+    // every comparison the sort performs.
+    const decorated = base.map((emu) => ({ emu, ready: isEmulatorReady(emu) }));
+    decorated.sort((a, b) => {
+      if (sortMode === "name") return a.emu.name.localeCompare(b.emu.name);
       if (sortMode === "roms") {
-        const delta = (romCounts[b.id] ?? 0) - (romCounts[a.id] ?? 0);
-        return delta !== 0 ? delta : a.name.localeCompare(b.name);
+        const delta = (romCounts[b.emu.id] ?? 0) - (romCounts[a.emu.id] ?? 0);
+        return delta !== 0 ? delta : a.emu.name.localeCompare(b.emu.name);
       }
-      const readyDelta = Number(isEmulatorReady(b)) - Number(isEmulatorReady(a));
+      const readyDelta = Number(b.ready) - Number(a.ready);
       if (readyDelta !== 0) return readyDelta;
-      return a.name.localeCompare(b.name);
+      return a.emu.name.localeCompare(b.emu.name);
     });
+    return decorated.map((entry) => entry.emu);
   }, [emulators, search, statusFilter, sortMode, romCounts]);
 
   const onKeyDown = useCallback(
@@ -84,11 +88,14 @@ export default function EmulatorSystemsRail({
     [rows, selectedId, onSelect]
   );
 
-  const filters: { key: EmuStatusFilter; label: string }[] = [
-    { key: "all", label: t("emulators.filter.all") },
-    { key: "ready", label: t("emulators.status.configured") },
-    { key: "needsSetup", label: t("emulators.status.notConfigured") },
-  ];
+  const filters = useMemo<{ key: EmuStatusFilter; label: string }[]>(
+    () => [
+      { key: "all", label: t("emulators.filter.all") },
+      { key: "ready", label: t("emulators.status.configured") },
+      { key: "needsSetup", label: t("emulators.status.notConfigured") },
+    ],
+    [t]
+  );
 
   return (
     <aside className="emu-wb-rail" aria-label={t("emulators.list.title")}>
@@ -192,57 +199,16 @@ export default function EmulatorSystemsRail({
             )}
           </div>
         ) : (
-          rows.map((emu) => {
-            const visual = emulatorVisual(emu);
-            const ready = isEmulatorReady(emu);
-            const count = romCounts[emu.id] ?? 0;
-            const active = emu.id === selectedId;
-            return (
-              <div
-                key={emu.id}
-                className={`emu-wb-system${active ? " is-active" : ""}`}
-                style={{ ["--emu-accent" as string]: visual.accent }}
-              >
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  tabIndex={-1}
-                  className="emu-wb-system-main"
-                  onClick={() => onSelect(emu.id)}
-                  onDoubleClick={() => onEdit(emu)}
-                >
-                  <span className="emu-wb-system-art" aria-hidden>
-                    {visual.logo ? (
-                      <img src={visual.logo} alt="" loading="lazy" decoding="async" />
-                    ) : (
-                      <span>{visual.glyph}</span>
-                    )}
-                  </span>
-                  <span className="emu-wb-system-text">
-                    <span className="emu-wb-system-name">{emu.name}</span>
-                    <span className="emu-wb-system-sub">
-                      {emu.platform}
-                      {count > 0 && <span className="emu-wb-system-count"> · {count}</span>}
-                    </span>
-                  </span>
-                  <span
-                    className={`emu-wb-system-state${ready ? " is-ready" : ""}`}
-                    title={ready ? t("emulators.status.configured") : t("emulators.status.notConfigured")}
-                  />
-                </button>
-                <button
-                  type="button"
-                  className="emu-wb-system-edit"
-                  title={t("emulators.edit")}
-                  aria-label={`${t("emulators.edit")} ${emu.name}`}
-                  onClick={() => onEdit(emu)}
-                >
-                  <Pencil size={13} aria-hidden />
-                </button>
-              </div>
-            );
-          })
+          rows.map((emu) => (
+            <SystemRow
+              key={emu.id}
+              emulator={emu}
+              count={romCounts[emu.id] ?? 0}
+              active={emu.id === selectedId}
+              onSelect={onSelect}
+              onEdit={onEdit}
+            />
+          ))
         )}
       </div>
 
@@ -254,3 +220,71 @@ export default function EmulatorSystemsRail({
     </aside>
   );
 }
+
+// Memoized per emulator: the catalog visual lookup and ready check run
+// once per row object instead of on every rail re-render (e.g. each
+// keystroke in the rail search or a page-level state change).
+const SystemRow = memo(function SystemRow({
+  emulator: emu,
+  count,
+  active,
+  onSelect,
+  onEdit,
+}: {
+  emulator: Emulator;
+  count: number;
+  active: boolean;
+  onSelect: (id: string) => void;
+  onEdit: (emulator: Emulator) => void;
+}) {
+  const { t } = useLanguage();
+  const visual = useMemo(() => emulatorVisual(emu), [emu]);
+  const ready = useMemo(() => isEmulatorReady(emu), [emu]);
+
+  return (
+    <div
+      className={`emu-wb-system${active ? " is-active" : ""}`}
+      style={{ ["--emu-accent" as string]: visual.accent }}
+    >
+      <button
+        type="button"
+        role="option"
+        aria-selected={active}
+        tabIndex={-1}
+        className="emu-wb-system-main"
+        onClick={() => onSelect(emu.id)}
+        onDoubleClick={() => onEdit(emu)}
+      >
+        <span className="emu-wb-system-art" aria-hidden>
+          {visual.logo ? (
+            <img src={visual.logo} alt="" loading="lazy" decoding="async" />
+          ) : (
+            <span>{visual.glyph}</span>
+          )}
+        </span>
+        <span className="emu-wb-system-text">
+          <span className="emu-wb-system-name">{emu.name}</span>
+          <span className="emu-wb-system-sub">
+            {emu.platform}
+            {count > 0 && <span className="emu-wb-system-count"> · {count}</span>}
+          </span>
+        </span>
+        <span
+          className={`emu-wb-system-state${ready ? " is-ready" : ""}`}
+          title={ready ? t("emulators.status.configured") : t("emulators.status.notConfigured")}
+        />
+      </button>
+      <button
+        type="button"
+        className="emu-wb-system-edit"
+        title={t("emulators.edit")}
+        aria-label={`${t("emulators.edit")} ${emu.name}`}
+        onClick={() => onEdit(emu)}
+      >
+        <Pencil size={13} aria-hidden />
+      </button>
+    </div>
+  );
+});
+
+export default memo(EmulatorSystemsRailBase);

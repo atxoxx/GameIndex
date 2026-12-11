@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { AlertTriangle, ChevronRight, HardDrive, RefreshCw } from "lucide-react";
 import { formatSize } from "../../types/game";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -32,7 +33,7 @@ function driveShortLabel(label: string): string {
  * sheet. Capacity is split into library bytes and everything else, so the bar
  * answers "how much of this disk is my games" at a glance.
  */
-export function DriveRail({
+function DriveRailBase({
   drives,
   usage,
   activeDrive,
@@ -162,3 +163,7 @@ export function DriveRail({
     </aside>
   );
 }
+
+/** All callbacks are stable state setters / `useCallback`s from the page, so
+ *  the default shallow comparison is enough to skip keystroke renders. */
+export const DriveRail = memo(DriveRailBase);

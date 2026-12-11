@@ -5,7 +5,7 @@
 // actually ready to launch" overview, with a one-click guided fix that
 // opens the emulator editor on the BIOS folder field.
 
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, CheckCircle2, RefreshCw, Settings2, ShieldQuestionMark } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -22,7 +22,7 @@ interface EmulatorBiosBoardProps {
   onFix: (emulator: Emulator) => void;
 }
 
-export default function EmulatorBiosBoard({ emulators, onCheck, onFix }: EmulatorBiosBoardProps) {
+function EmulatorBiosBoardBase({ emulators, onCheck, onFix }: EmulatorBiosBoardProps) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const [entries, setEntries] = useState<BiosBoardEntry[] | null>(null);
@@ -48,8 +48,30 @@ export default function EmulatorBiosBoard({ emulators, onCheck, onFix }: Emulato
     void load();
   }, [load]);
 
-  const byId = new Map(emulators.map((e) => [e.id, e]));
-  const totals = entries ? biosBoardTotals(entries) : null;
+  const byId = useMemo(() => new Map(emulators.map((e) => [e.id, e])), [emulators]);
+  const totals = useMemo(() => (entries ? biosBoardTotals(entries) : null), [entries]);
+
+  // Resolve each row's emulator + requirement counts once per entries
+  // change instead of re-filtering requirements on every render.
+  const derivedRows = useMemo(
+    () =>
+      (entries ?? []).map((entry) => {
+        let mandatoryMissing = 0;
+        let badHashes = 0;
+        for (const req of entry.check.requirements) {
+          if (req.mandatory && !req.found) mandatoryMissing += 1;
+          if (req.hashOk === false) badHashes += 1;
+        }
+        return {
+          entry,
+          status: biosBoardStatus(entry),
+          emu: byId.get(entry.emulatorId) ?? null,
+          mandatoryMissing,
+          badHashes,
+        };
+      }),
+    [entries, byId]
+  );
 
   return (
     <section className="emu-bios-board" aria-label={t("emulators.biosBoard.title")}>
@@ -90,13 +112,7 @@ export default function EmulatorBiosBoard({ emulators, onCheck, onFix }: Emulato
         <p className="emu-bios-board__empty">{t("emulators.biosBoard.none")}</p>
       ) : (
         <ul className="emu-bios-board__rows">
-          {entries.map((entry) => {
-            const status = biosBoardStatus(entry);
-            const emu = byId.get(entry.emulatorId) ?? null;
-            const mandatoryMissing = entry.check.requirements.filter(
-              (r) => r.mandatory && !r.found
-            ).length;
-            const badHashes = entry.check.requirements.filter((r) => r.hashOk === false).length;
+          {derivedRows.map(({ entry, status, emu, mandatoryMissing, badHashes }) => {
             return (
               <li
                 key={entry.emulatorId}
@@ -143,3 +159,5 @@ export default function EmulatorBiosBoard({ emulators, onCheck, onFix }: Emulato
     </section>
   );
 }
+
+export default memo(EmulatorBiosBoardBase);

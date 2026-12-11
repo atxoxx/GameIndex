@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { Button, Skeleton } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -43,6 +43,96 @@ interface GamesTabProps {
   onDeleteSnapshot: (backup: SaveBackup) => void;
   onDeleteGameSnapshots: (entry: TrackedSaveGame) => void;
 }
+
+interface GameListRowProps {
+  entry: TrackedSaveGame;
+  isActive: boolean;
+  isChecked: boolean;
+  canSelect: boolean;
+  index: number;
+  visible: TrackedSaveGame[];
+  onSelect: (gameId: string) => void;
+  onToggleSelect: (gameId: string) => void;
+  registerButton: (gameId: string, element: HTMLButtonElement | null) => void;
+  focusGame: (gameId: string) => void;
+}
+
+/**
+ * One roster row. Memoized because the rail can list the whole library and
+ * the tab re-renders per progress tick / bulk update from the page: only the
+ * rows whose entry or flags actually changed re-render. All callbacks are
+ * stable (see GamesTab), and `visible` keeps its identity across those
+ * renders because it is memoized on the search/filter/sort inputs.
+ */
+const GameListRow = memo(function GameListRow({
+  entry,
+  isActive,
+  isChecked,
+  canSelect,
+  index,
+  visible,
+  onSelect,
+  onToggleSelect,
+  registerButton,
+  focusGame,
+}: GameListRowProps) {
+  const { t, language } = useLanguage();
+  return (
+    <li
+      className={[
+        "saves-game",
+        isActive ? "is-active" : "",
+        isChecked ? "is-checked" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <label className="saves-game__select" title={t("saves.rail.selectGame", { name: entry.name })}>
+        <input
+          type="checkbox"
+          checked={isChecked}
+          onChange={() => onToggleSelect(entry.gameId)}
+          disabled={!canSelect}
+          aria-label={t("saves.rail.selectGame", { name: entry.name })}
+        />
+      </label>
+      <button
+        type="button"
+        className="saves-game__main"
+        ref={(element) => registerButton(entry.gameId, element)}
+        onClick={() => onSelect(entry.gameId)}
+        aria-current={isActive ? "true" : undefined}
+        tabIndex={isActive ? 0 : -1}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          const next = visible[index + (event.key === "ArrowDown" ? 1 : -1)];
+          if (!next) return;
+          onSelect(next.gameId);
+          focusGame(next.gameId);
+        }}
+      >
+        <SavesCover game={entry.game} name={entry.name} size="sm" />
+        <span className="saves-game__body">
+          <span className="saves-game__name">{entry.name}</span>
+          <span className="saves-game__meta">
+            {t("saves.game.locations", {
+              count: entry.includedLocations.length,
+            })}
+            <span aria-hidden="true"> · </span>
+            {entry.latest
+              ? formatRelative(entry.latest.createdAt, language)
+              : t("saves.game.noBackup")}
+          </span>
+        </span>
+        <ProtectionBadge
+          state={entry.state}
+          title={t(protectionLabelKey(entry.state))}
+        />
+      </button>
+    </li>
+  );
+});
 
 const FILTERS: { id: GameFilter; labelKey: string }[] = [
   { id: "all", labelKey: "saves.filter.all" },
@@ -103,9 +193,12 @@ export default function GamesTab({
     previousBulk.current = bulk;
   }, [bulk]);
 
+  // The input stays bound to the raw value; only the rail filtering (which
+  // walks and sorts the whole roster) lags a frame behind the keystroke.
+  const deferredSearch = useDeferredValue(search);
   const visible = useMemo(
-    () => filterTrackedGames(overview.tracked, { filter, search, sort }),
-    [overview.tracked, filter, search, sort],
+    () => filterTrackedGames(overview.tracked, { filter, search: deferredSearch, sort }),
+    [overview.tracked, filter, deferredSearch, sort],
   );
 
   const selectable = useMemo(
@@ -128,22 +221,32 @@ export default function GamesTab({
     onSelect(visible[0].gameId);
   }, [loading, visible, selectedId, onSelect]);
 
-  const toggleSelected = (gameId: string) => {
+  // Stable callbacks so the memoized roster rows can bail out (see GameListRow).
+  const toggleSelected = useCallback((gameId: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(gameId)) next.delete(gameId);
       else next.add(gameId);
       return next;
     });
-  };
+  }, []);
 
-  const toggleAll = () => {
+  const toggleAll = useCallback(() => {
     setSelected((prev) => {
       const allSelected = selectable.length > 0 && selectable.every((entry) => prev.has(entry.gameId));
       if (allSelected) return new Set();
       return new Set(selectable.map((entry) => entry.gameId));
     });
-  };
+  }, [selectable]);
+
+  const registerButton = useCallback((gameId: string, element: HTMLButtonElement | null) => {
+    if (element) buttonRefs.current.set(gameId, element);
+    else buttonRefs.current.delete(gameId);
+  }, []);
+
+  const focusGame = useCallback((gameId: string) => {
+    buttonRefs.current.get(gameId)?.focus();
+  }, []);
 
   if (!loading && overview.tracked.length === 0) {
     return (
@@ -280,71 +383,21 @@ export default function GamesTab({
           </div>
         ) : (
           <ul className="saves-rail__list" aria-label={t("saves.page.yourGames")}>
-            {visible.map((entry) => {
-              const isActive = entry.gameId === selectedId;
-              const canSelect = entry.includedLocations.length > 0;
-              const isChecked = selected.has(entry.gameId);
-              return (
-                <li
-                  key={entry.gameId}
-                  className={[
-                    "saves-game",
-                    isActive ? "is-active" : "",
-                    isChecked ? "is-checked" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  <label className="saves-game__select" title={t("saves.rail.selectGame", { name: entry.name })}>
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => toggleSelected(entry.gameId)}
-                      disabled={!canSelect}
-                      aria-label={t("saves.rail.selectGame", { name: entry.name })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="saves-game__main"
-                    ref={(element) => {
-                      if (element) buttonRefs.current.set(entry.gameId, element);
-                      else buttonRefs.current.delete(entry.gameId);
-                    }}
-                    onClick={() => onSelect(entry.gameId)}
-                    aria-current={isActive ? "true" : undefined}
-                    tabIndex={isActive ? 0 : -1}
-                    onKeyDown={(event) => {
-                      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-                      event.preventDefault();
-                      const index = visible.indexOf(entry);
-                      const next = visible[index + (event.key === "ArrowDown" ? 1 : -1)];
-                      if (!next) return;
-                      onSelect(next.gameId);
-                      buttonRefs.current.get(next.gameId)?.focus();
-                    }}
-                  >
-                    <SavesCover game={entry.game} name={entry.name} size="sm" />
-                    <span className="saves-game__body">
-                      <span className="saves-game__name">{entry.name}</span>
-                      <span className="saves-game__meta">
-                        {t("saves.game.locations", {
-                          count: entry.includedLocations.length,
-                        })}
-                        <span aria-hidden="true"> · </span>
-                        {entry.latest
-                          ? formatRelative(entry.latest.createdAt, language)
-                          : t("saves.game.noBackup")}
-                      </span>
-                    </span>
-                    <ProtectionBadge
-                      state={entry.state}
-                      title={t(protectionLabelKey(entry.state))}
-                    />
-                  </button>
-                </li>
-              );
-            })}
+            {visible.map((entry, index) => (
+              <GameListRow
+                key={entry.gameId}
+                entry={entry}
+                index={index}
+                visible={visible}
+                isActive={entry.gameId === selectedId}
+                isChecked={selected.has(entry.gameId)}
+                canSelect={entry.includedLocations.length > 0}
+                onSelect={onSelect}
+                onToggleSelect={toggleSelected}
+                registerButton={registerButton}
+                focusGame={focusGame}
+              />
+            ))}
           </ul>
         )}
       </div>

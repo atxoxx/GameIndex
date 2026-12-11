@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -8,6 +8,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { formatSize, gameDisplayName, type Game } from "../../types/game";
 import { Button } from "../../components/ui";
+import { createCommitCoalescer } from "../../utils/coalesce";
 import { relocateExe, gameTotalBytes } from "./utils";
 import type { DriveUsage } from "./useDriveUsage";
 
@@ -42,22 +43,33 @@ export function MoveGameDialog({ games, onMoved, onClose }: Props) {
   const [errors, setErrors] = useState<string[]>([]);
   const unlistenRef = useRef<UnlistenFn | null>(null);
 
-  const totalRequiredBytes = games.reduce((sum, g) => sum + gameTotalBytes(g), 0);
+  const totalRequiredBytes = useMemo(
+    () => games.reduce((sum, g) => sum + gameTotalBytes(g), 0),
+    [games],
+  );
 
-  // Listen for progress ticks
+  // Listen for progress ticks. The backend reports per chunk, so coalesce to
+  // one commit per frame instead of re-rendering the dialog per event.
   useEffect(() => {
     let cancelled = false;
+    const commitProgress = createCommitCoalescer<MoveProgressPayload>(
+      (payload) => {
+        setCopied(payload.copiedBytes);
+        setTotal(payload.totalBytes);
+        setPhase(payload.phase as typeof phase);
+      },
+      { deferWhileHidden: true },
+    );
     listen<MoveProgressPayload>("game-move-progress", (e) => {
       if (cancelled) return;
-      setCopied(e.payload.copiedBytes);
-      setTotal(e.payload.totalBytes);
-      setPhase(e.payload.phase as typeof phase);
+      commitProgress.push(e.payload);
     }).then((fn) => {
       if (cancelled) fn();
       else unlistenRef.current = fn;
     });
     return () => {
       cancelled = true;
+      commitProgress.cancel();
       unlistenRef.current?.();
     };
   }, []);

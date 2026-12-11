@@ -3,7 +3,7 @@
 // Selection lives in the page (the inspector is a sibling column), so this
 // component only reports which ROM the user pointed at.
 
-import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -60,7 +60,7 @@ interface RomBrowserProps {
   onRomContextMenu: (e: React.MouseEvent, game: Game) => void;
 }
 
-export default function EmulatorRomBrowser({
+function EmulatorRomBrowserBase({
   emulator,
   accentColor,
   glyph,
@@ -111,16 +111,18 @@ export default function EmulatorRomBrowser({
   const moreRef = useRef<HTMLButtonElement | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
 
-  const regionOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const g of games) if (g.romRegion) set.add(g.romRegion);
-    return [...set].sort();
-  }, [games]);
-
-  const languageOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const g of games) if (g.romLanguage) set.add(g.romLanguage);
-    return [...set].sort();
+  // One pass over the library collects both option sets.
+  const { regionOptions, languageOptions } = useMemo(() => {
+    const regions = new Set<string>();
+    const languages = new Set<string>();
+    for (const g of games) {
+      if (g.romRegion) regions.add(g.romRegion);
+      if (g.romLanguage) languages.add(g.romLanguage);
+    }
+    return {
+      regionOptions: [...regions].sort(),
+      languageOptions: [...languages].sort(),
+    };
   }, [games]);
 
   const filtered = useMemo(
@@ -151,35 +153,52 @@ export default function EmulatorRomBrowser({
     [filtered]
   );
 
-  const selectedBytes = useMemo(
-    () =>
-      games
-        .filter((g) => selectedGameIds.has(g.id))
-        .reduce((sum, g) => sum + (g.sizeBytes ?? 0), 0),
+  // Single filtered pass drives both the bulk-action list and its byte
+  // total (previously the library was filtered twice per selection change).
+  const selectedGames = useMemo(
+    () => games.filter((g) => selectedGameIds.has(g.id)),
     [games, selectedGameIds]
   );
 
-  const toggleSelectGame = (id: string) => {
+  const selectedBytes = useMemo(
+    () => selectedGames.reduce((sum, g) => sum + (g.sizeBytes ?? 0), 0),
+    [selectedGames]
+  );
+
+  const toggleSelectGame = useCallback((id: string) => {
     setSelectedGameIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
 
-  const toggleSelectAll = () => {
+  const toggleSelectAll = useCallback(() => {
     if (selectedGameIds.size === displayGames.length && displayGames.length > 0) {
       setSelectedGameIds(new Set());
     } else {
       setSelectedGameIds(new Set(displayGames.map((g) => g.id)));
     }
-  };
+  }, [selectedGameIds, displayGames]);
 
-  const selectedGames = useMemo(
-    () => games.filter((g) => selectedGameIds.has(g.id)),
-    [games, selectedGameIds]
-  );
+  const toggleSelectDup = useCallback((id: string) => {
+    setSelectedDupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleBulkLaunchRequest = useCallback(() => setConfirmBulkLaunch(true), []);
+  const handleBulkDeleteRequest = useCallback(() => setConfirmBulkDelete(true), []);
+  const handleClearSelection = useCallback(() => setSelectedGameIds(new Set()), []);
+  const handleBulkOpenLocations = useCallback(() => {
+    for (const game of selectedGames) {
+      if (game.romPath) onOpenLocation(game.romPath);
+    }
+  }, [selectedGames, onOpenLocation]);
 
   const findDuplicates = useCallback(async () => {
     setFindingDups(true);
@@ -222,12 +241,15 @@ export default function EmulatorRomBrowser({
     [t, recalcId, emulator.id, findingDups, onRecalcSizes, findDuplicates]
   );
 
-  const sortOptions: Record<RomSortKey, string> = {
-    name: t("emulators.sort.name"),
-    size: t("emulators.games.size"),
-    playtime: t("game.playTime"),
-    dateAdded: t("emulators.sort.dateAdded"),
-  };
+  const sortOptions = useMemo<Record<RomSortKey, string>>(
+    () => ({
+      name: t("emulators.sort.name"),
+      size: t("emulators.games.size"),
+      playtime: t("game.playTime"),
+      dateAdded: t("emulators.sort.dateAdded"),
+    }),
+    [t]
+  );
 
   const hasFilters = favoritesOnly || Boolean(region) || Boolean(language);
 
@@ -395,14 +417,10 @@ export default function EmulatorRomBrowser({
       <EmulatorRomBulkBar
         selectedCount={selectedGameIds.size}
         totalBytes={selectedBytes}
-        onLaunch={() => setConfirmBulkLaunch(true)}
-        onOpenLocations={() => {
-          for (const game of selectedGames) {
-            if (game.romPath) onOpenLocation(game.romPath);
-          }
-        }}
-        onDelete={() => setConfirmBulkDelete(true)}
-        onClear={() => setSelectedGameIds(new Set())}
+        onLaunch={handleBulkLaunchRequest}
+        onOpenLocations={handleBulkOpenLocations}
+        onDelete={handleBulkDeleteRequest}
+        onClear={handleClearSelection}
       />
 
       {filtered.length === 0 ? (
@@ -522,25 +540,12 @@ export default function EmulatorRomBrowser({
                         <span className="emu-dup-group-size">{formatBytesShort(group.sizeBytes)}</span>
                       </div>
                       {group.games.map((game) => (
-                        <div key={game.id} className="emu-dup-game">
-                          <input
-                            type="checkbox"
-                            checked={selectedDupIds.has(game.id)}
-                            onChange={() =>
-                              setSelectedDupIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(game.id)) next.delete(game.id);
-                                else next.add(game.id);
-                                return next;
-                              })
-                            }
-                            aria-label={t("emulators.duplicates.selectDuplicate", { name: game.name })}
-                          />
-                          <span className="emu-dup-game-name">{game.name}</span>
-                          <span className="emu-mono emu-dup-game-path" title={game.romPath}>
-                            {game.romPath}
-                          </span>
-                        </div>
+                        <DuplicateGameRow
+                          key={game.id}
+                          game={game}
+                          checked={selectedDupIds.has(game.id)}
+                          onToggle={toggleSelectDup}
+                        />
                       ))}
                     </div>
                   ))
@@ -620,3 +625,33 @@ export default function EmulatorRomBrowser({
     </div>
   );
 }
+
+// Memoized per game so toggling one duplicate in the modal does not
+// re-render every other duplicate row.
+const DuplicateGameRow = memo(function DuplicateGameRow({
+  game,
+  checked,
+  onToggle,
+}: {
+  game: Game;
+  checked: boolean;
+  onToggle: (id: string) => void;
+}) {
+  const { t } = useLanguage();
+  return (
+    <div className="emu-dup-game">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={() => onToggle(game.id)}
+        aria-label={t("emulators.duplicates.selectDuplicate", { name: game.name })}
+      />
+      <span className="emu-dup-game-name">{game.name}</span>
+      <span className="emu-mono emu-dup-game-path" title={game.romPath}>
+        {game.romPath}
+      </span>
+    </div>
+  );
+});
+
+export default memo(EmulatorRomBrowserBase);

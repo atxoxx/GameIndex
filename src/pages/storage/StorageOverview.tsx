@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -52,7 +52,7 @@ interface Props {
  * and what changed. Nothing here is a KPI tile; panels carry the tone and the
  * figures sit directly on it.
  */
-export function StorageOverview({
+function StorageOverviewBase({
   games,
   drives,
   driveUsage,
@@ -75,11 +75,14 @@ export function StorageOverview({
 
   const total = useMemo(() => totalBytesWithMods(games), [games]);
   const platforms = useMemo(() => platformBuckets(games), [games]);
+  // Decorate once: the sort compares each total O(log n) times, so carrying
+  // the computed bytes through the sort avoids recomputing them per compare.
   const biggest = useMemo(
     () =>
-      [...games]
-        .filter((game) => gameTotalBytes(game) > 0)
-        .sort((a, b) => gameTotalBytes(b) - gameTotalBytes(a))
+      games
+        .map((game) => ({ game, bytes: gameTotalBytes(game) }))
+        .filter((entry) => entry.bytes > 0)
+        .sort((a, b) => b.bytes - a.bytes)
         .slice(0, 8),
     [games],
   );
@@ -102,7 +105,7 @@ export function StorageOverview({
     [months],
   );
 
-  const largestShare = biggest.length > 0 ? gameTotalBytes(biggest[0]) : 0;
+  const largestShare = biggest.length > 0 ? biggest[0].bytes : 0;
 
   return (
     <div className="overview">
@@ -209,8 +212,7 @@ export function StorageOverview({
             <StorageEmpty compact icon={<BarChart3 />} title={t("storage.overview.nothingSized")} />
           ) : (
             <ul className="overview__ranking">
-              {biggest.map((game, index) => {
-                const bytes = gameTotalBytes(game);
+              {biggest.map(({ game, bytes }, index) => {
                 const width = largestShare > 0 ? (bytes / largestShare) * 100 : 0;
                 return (
                   <li key={game.id}>
@@ -416,3 +418,24 @@ export function StorageOverview({
     </div>
   );
 }
+
+/**
+ * Bail out of the page's unrelated renders (search keystrokes, selection
+ * changes) by comparing only the data props. The page's inline callbacks
+ * close over state that is itself covered here (`games`, `driveUsage`,
+ * `leftover*`, `scanningLeftovers`) or stable setters, so ignoring them
+ * cannot strand a stale handler — same convention as `GameRow`.
+ */
+export const StorageOverview = memo(
+  StorageOverviewBase,
+  (prev, next) =>
+    prev.games === next.games &&
+    prev.drives === next.drives &&
+    prev.driveUsage === next.driveUsage &&
+    prev.recommendations === next.recommendations &&
+    prev.history === next.history &&
+    prev.leftover === next.leftover &&
+    prev.leftoverFolders === next.leftoverFolders &&
+    prev.scanningLeftovers === next.scanningLeftovers &&
+    prev.remeasuringAll === next.remeasuringAll,
+);

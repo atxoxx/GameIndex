@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Game } from "../../types/game";
 import { gameDisplayName, formatSize } from "../../types/game";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
@@ -14,7 +14,7 @@ interface Props {
   onRemeasureAll: (ids: string[]) => void;
 }
 
-export function HealthSizesTab({ games, issues, onRemeasure, onRemeasureAll }: Props) {
+function HealthSizesTabBase({ games, issues, onRemeasure, onRemeasureAll }: Props) {
   const { t } = useLanguage();
   const { unit } = useSizeUnit();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -90,3 +90,6 @@ export function HealthSizesTab({ games, issues, onRemeasure, onRemeasureAll }: P
     </div>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this issue list. */
+export const HealthSizesTab = memo(HealthSizesTabBase);

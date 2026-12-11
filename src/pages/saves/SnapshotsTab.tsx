@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Search, Trash2, X } from "lucide-react";
 import { Button, Skeleton } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -76,9 +76,12 @@ export default function SnapshotsTab({
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [backups]);
 
+  // Keep the input bound to the raw value; defer only the list filtering so
+  // typing never waits on re-filtering and re-grouping the whole timeline.
+  const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(
-    () => filterSnapshots(backups, { search, gameId, kind, sort }),
-    [backups, search, gameId, kind, sort],
+    () => filterSnapshots(backups, { search: deferredSearch, gameId, kind, sort }),
+    [backups, deferredSearch, gameId, kind, sort],
   );
 
   const groups = useMemo(() => groupSnapshotsByDay(filtered), [filtered]);
@@ -95,7 +98,10 @@ export default function SnapshotsTab({
     return counts;
   }, [backups]);
 
-  const totalBytes = filtered.reduce((sum, backup) => sum + backup.totalBytes, 0);
+  const totalBytes = useMemo(
+    () => filtered.reduce((sum, backup) => sum + backup.totalBytes, 0),
+    [filtered],
+  );
   const today = todayKey();
   const yesterday = yesterdayKey();
   const hasFilters = search.trim() !== "" || gameId !== "all" || kind !== "all";

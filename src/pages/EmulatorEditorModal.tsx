@@ -115,6 +115,18 @@ export default function EmulatorEditorModal({
     []
   );
 
+  // The catalog options are static: build them once instead of recreating
+  // every <option> on each form keystroke.
+  const knownOptions = useMemo(
+    () =>
+      sortedKnown.map((k) => (
+        <option key={k.key} value={k.key}>
+          {k.glyph} {k.name} — {k.platform}
+        </option>
+      )),
+    [sortedKnown]
+  );
+
   const linuxPresets = useMemo(
     () => (isLinuxHost && selectedKnown ? linuxLaunchPresets(selectedKnown) : []),
     [isLinuxHost, selectedKnown]
@@ -324,11 +336,7 @@ export default function EmulatorEditorModal({
                   }}
                 >
                   <option value="custom">{t("emulators.custom")}</option>
-                  {sortedKnown.map((k) => (
-                    <option key={k.key} value={k.key}>
-                      {k.glyph} {k.name} — {k.platform}
-                    </option>
-                  ))}
+                  {knownOptions}
                 </select>
               </label>
 

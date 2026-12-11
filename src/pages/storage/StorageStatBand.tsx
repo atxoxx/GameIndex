@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   AlertTriangle,
   Gamepad2,
@@ -15,6 +15,7 @@ import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useLanguage } from "../../context/LanguageContext";
 import type { DriveUsage } from "./useDriveUsage";
 import {
+  gameTotalBytes,
   getLargestGame,
   sizeCoverage,
   totalBytesWithMods,
@@ -38,7 +39,7 @@ interface Props {
  * the two states that need action (unmeasured, broken paths) are clickable.
  * Replaces the four-card hero that used to push the library below the fold.
  */
-export function StorageStatBand({ games, staleCount, driveUsage, onFilter, onOpenTab }: Props) {
+function StorageStatBandBase({ games, staleCount, driveUsage, onFilter, onOpenTab }: Props) {
   const { t } = useLanguage();
   const { unit } = useSizeUnit();
 
@@ -114,7 +115,7 @@ export function StorageStatBand({ games, staleCount, driveUsage, onFilter, onOpe
     {
       id: "largest",
       label: t("storageStat.largest"),
-      value: largest ? formatSize(totalBytesWithMods([largest]), unit) : "—",
+      value: largest ? formatSize(gameTotalBytes(largest), unit) : "—",
       icon: <Sparkles />,
       detail: largest ? largest.displayName || largest.name : t("storageStat.noGames"),
       hint: largest ? largest.displayName || largest.name : undefined,
@@ -137,3 +138,17 @@ export function StorageStatBand({ games, staleCount, driveUsage, onFilter, onOpe
     />
   );
 }
+
+/**
+ * The page re-renders per search keystroke; the band's figures depend only on
+ * these three data props, so it can bail out of those renders. The callbacks
+ * close over stable state setters in the page, and language/unit changes
+ * still reach the component through context.
+ */
+export const StorageStatBand = memo(
+  StorageStatBandBase,
+  (prev, next) =>
+    prev.games === next.games &&
+    prev.staleCount === next.staleCount &&
+    prev.driveUsage === next.driveUsage,
+);

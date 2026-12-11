@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { Game } from "../../types/game";
 
 interface SavesCoverProps {
@@ -13,7 +13,7 @@ interface SavesCoverProps {
  * Cover URLs change when the user picks new artwork, so the failure flag is
  * reset whenever the URL changes instead of staying stuck on the first error.
  */
-export default function SavesCover({ game, name, size = "md" }: SavesCoverProps) {
+function SavesCoverBase({ game, name, size = "md" }: SavesCoverProps) {
   const cover = game?.coverArtUrl;
   const [failed, setFailed] = useState(false);
 
@@ -33,3 +33,8 @@ export default function SavesCover({ game, name, size = "md" }: SavesCoverProps)
     </span>
   );
 }
+
+/** Memoized: covers sit inside list rows that re-render with their parents. */
+const SavesCover = memo(SavesCoverBase);
+
+export default SavesCover;

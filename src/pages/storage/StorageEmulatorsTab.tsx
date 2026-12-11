@@ -17,6 +17,10 @@ interface SizeResult {
   rootPath: string;
 }
 
+/** Stable fallback so emulators without ROMs keep a referentially identical
+ *  `roms` prop and their memoized card can bail out. */
+const EMPTY_ROMS: Game[] = [];
+
 /**
  * Emulators tab — install footprint and ROM sizes side by side.
  *
@@ -100,6 +104,13 @@ export function StorageEmulatorsTab() {
     [showToast, t],
   );
 
+  const handleMeasure = useCallback(
+    (emulator: Emulator) => {
+      void measure(emulator);
+    },
+    [measure],
+  );
+
   const measureAll = useCallback(async () => {
     // Sequential on purpose: each measure is a full folder walk, and firing
     // them in parallel would just contend for the same I/O queue.
@@ -171,10 +182,10 @@ export function StorageEmulatorsTab() {
             <EmulatorStorageCard
               key={emulator.id}
               emulator={emulator}
-              roms={romsByEmulator.get(emulator.id) ?? []}
+              roms={romsByEmulator.get(emulator.id) ?? EMPTY_ROMS}
               installBytes={installBytes[emulator.id]}
               measuring={measuring.has(emulator.id)}
-              onMeasure={() => measure(emulator)}
+              onMeasure={handleMeasure}
               onOpenRomFolder={openRomFolder}
             />
           ))}

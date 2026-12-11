@@ -152,17 +152,34 @@ export function useLibraryHealth(games: Game[], active: boolean): LibraryHealth 
     setScanToken((token) => token + 1);
   }, []);
 
-  return {
-    scanning,
-    scannedAt,
-    scan,
-    stalePaths,
-    duplicateGroups,
-    metadataIssues,
-    orphanArtwork,
-    sizeIssues,
-    backlogIssues,
-    counts,
-    score,
-  };
+  // Stable identity while the derived fields are unchanged, so consumers can
+  // key `useCallback`s on the whole result without recreating them per render.
+  return useMemo(
+    () => ({
+      scanning,
+      scannedAt,
+      scan,
+      stalePaths,
+      duplicateGroups,
+      metadataIssues,
+      orphanArtwork,
+      sizeIssues,
+      backlogIssues,
+      counts,
+      score,
+    }),
+    [
+      scanning,
+      scannedAt,
+      scan,
+      stalePaths,
+      duplicateGroups,
+      metadataIssues,
+      orphanArtwork,
+      sizeIssues,
+      backlogIssues,
+      counts,
+      score,
+    ],
+  );
 }

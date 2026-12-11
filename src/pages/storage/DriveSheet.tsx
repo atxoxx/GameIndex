@@ -48,14 +48,17 @@ export function DriveSheet({
   const { unit } = useSizeUnit();
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  const sorted = useMemo(
-    () => [...games].sort((a, b) => gameTotalBytes(b) - gameTotalBytes(a)),
-    [games],
-  );
-  const libraryBytes = useMemo(
-    () => games.reduce((sum, game) => sum + gameTotalBytes(game), 0),
-    [games],
-  );
+  // Decorate once: the sort compares each game's total O(log n) times, so
+  // carrying the bytes through the sort also gives the library total for free.
+  const { sorted, listed, libraryBytes } = useMemo(() => {
+    const entries = games.map((game) => ({ game, bytes: gameTotalBytes(game) }));
+    entries.sort((a, b) => b.bytes - a.bytes);
+    return {
+      sorted: entries,
+      listed: entries.slice(0, MAX_LISTED),
+      libraryBytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
+    };
+  }, [games]);
   const freePct = usage && usage.total > 0 ? (usage.available / usage.total) * 100 : null;
   const usedPct = freePct == null ? null : 100 - freePct;
   const libraryPct = usage && usage.total > 0 ? Math.min(100, (libraryBytes / usage.total) * 100) : null;
@@ -195,8 +198,7 @@ export function DriveSheet({
               <p className="drive-sheet__empty">{t("storage.emptyDrive", { drive })}</p>
             ) : (
               <ul className="drive-sheet__list">
-                {sorted.slice(0, MAX_LISTED).map((game) => {
-                  const bytes = gameTotalBytes(game);
+                {listed.map(({ game, bytes }) => {
                   const share = libraryBytes > 0 ? (bytes / libraryBytes) * 100 : 0;
                   const art = game.coverArtUrl || game.iconUrl;
                   return (

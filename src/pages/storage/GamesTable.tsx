@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -57,7 +58,7 @@ const ROW_ESTIMATE = 49;
  * the window. Expansion and the context menu live above the window so scrolling
  * a row away cannot reset either.
  */
-export function GamesTable({
+function GamesTableBase({
   games,
   staleMap,
   maxBytes,
@@ -108,15 +109,19 @@ export function GamesTable({
     focusedGameIdRef.current = id;
   }, []);
 
+  const visibleGames = virtual.active ? virtual.visibleItems : games;
+
   // A focused row can leave the virtual window during scroll. When it mounts
   // again, restore focus without scrolling the page away from the user's place.
+  // Keyed on the visible window: selection, expansion and menu renders do not
+  // remount rows, so they must not pay for the DOM scan either.
   useLayoutEffect(() => {
     const key = focusedGameIdRef.current;
     if (!key || document.activeElement !== document.body) return;
     const rows = virtual.containerRef.current?.querySelectorAll<HTMLElement>("[data-game-id]");
     const target = rows ? [...rows].find((row) => row.dataset.gameId === key) : null;
     target?.focus({ preventScroll: true });
-  });
+  }, [visibleGames, virtual.containerRef]);
 
   // Clicking outside the table is a deliberate focus change; do not reclaim it.
   useEffect(() => {
@@ -159,9 +164,6 @@ export function GamesTable({
   );
 
   const colSpan = 3 + columns.size + (selectMode ? 1 : 0);
-  const visibleGames = virtual.active
-    ? virtual.visibleItems
-    : games;
 
   const head = (
     <tr>
@@ -307,3 +309,28 @@ export function GamesTable({
     </>
   );
 }
+
+/**
+ * Memoized like `GameRow`: the page re-renders per search keystroke and per
+ * selection change, but the table only needs to re-render when its data props
+ * actually change. Function props are excluded — each one either is a stable
+ * callback from the page or closes over a prop that is compared here (sort,
+ * allSelected), so a bailout can never strand a stale handler. `emptyAction`
+ * is compared by presence: its content is a button bound to the page's stable
+ * reset callback, and presence flips exactly when the empty copy changes.
+ */
+export const GamesTable = memo(GamesTableBase, (prev, next) => {
+  return (
+    prev.games === next.games &&
+    prev.staleMap === next.staleMap &&
+    prev.maxBytes === next.maxBytes &&
+    prev.columns === next.columns &&
+    prev.sort === next.sort &&
+    prev.selectMode === next.selectMode &&
+    prev.selected === next.selected &&
+    prev.allSelected === next.allSelected &&
+    prev.emptyTitle === next.emptyTitle &&
+    prev.emptyDescription === next.emptyDescription &&
+    !!prev.emptyAction === !!next.emptyAction
+  );
+});

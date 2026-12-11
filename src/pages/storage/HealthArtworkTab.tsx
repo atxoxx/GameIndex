@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { formatSize } from "../../types/game";
 import { useSizeUnit } from "../../hooks/useSizeUnit";
 import { useLanguage } from "../../context/LanguageContext";
@@ -11,7 +11,7 @@ interface Props {
   onDelete: (relativePaths: string[]) => void;
 }
 
-export function HealthArtworkTab({ orphans, onDelete }: Props) {
+function HealthArtworkTabBase({ orphans, onDelete }: Props) {
   const { t } = useLanguage();
   const { unit } = useSizeUnit();
   // Track deselection (not selection) so a fresh scan's new orphans start
@@ -116,3 +116,6 @@ export function HealthArtworkTab({ orphans, onDelete }: Props) {
     </div>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this issue list. */
+export const HealthArtworkTab = memo(HealthArtworkTabBase);

@@ -2,7 +2,7 @@
 // safe fixes. Nothing here deletes a file on its own — unlink removes the
 // library row, and the file stays where it is.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -49,7 +49,142 @@ const KIND_ICON: Record<string, typeof AlertTriangle> = {
   duplicate_rom: Copy,
 };
 
-export default function EmulatorHealthTab({
+interface FindingRowProps {
+  finding: EmulatorHealthFinding;
+  emulator: Emulator | undefined;
+  expanded: boolean;
+  deep: boolean;
+  onEditEmulator: (emulator: Emulator) => void;
+  onUnlinkRom: (gameId: string) => Promise<void> | void;
+  onRecalcSizes: (emulatorId: string) => Promise<void> | void;
+  onToggleExpanded: (id: string) => void;
+  onRescan: (deep: boolean) => Promise<void>;
+}
+
+// Memoized per finding so enrich-progress ticks and expanding one
+// duplicate group do not re-render every other finding row.
+const FindingRow = memo(function FindingRow({
+  finding,
+  emulator,
+  expanded,
+  deep,
+  onEditEmulator,
+  onUnlinkRom,
+  onRecalcSizes,
+  onToggleExpanded,
+  onRescan,
+}: FindingRowProps) {
+  const { t } = useLanguage();
+  const Icon = KIND_ICON[finding.kind] ?? Info;
+  const isDuplicate = finding.kind === "duplicate_rom";
+
+  const renderFix = (item: EmulatorHealthFinding) => {
+    if (item.fix === "edit_emulator" && item.emulatorId) {
+      return emulator ? (
+        <Button variant="secondary" size="sm" onClick={() => onEditEmulator(emulator)}>
+          {t("emulators.health.fixEdit")}
+        </Button>
+      ) : null;
+    }
+    if (item.fix === "unlink_rom" && item.gameId) {
+      return (
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<Unlink size={13} />}
+          onClick={async () => {
+            await onUnlinkRom(item.gameId!);
+            await onRescan(deep);
+          }}
+        >
+          {t("emulators.health.fixUnlink")}
+        </Button>
+      );
+    }
+    if (item.fix === "recalc_sizes" && item.emulatorId) {
+      return (
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<RefreshCw size={13} />}
+          onClick={async () => {
+            await onRecalcSizes(item.emulatorId!);
+            await onRescan(deep);
+          }}
+        >
+          {t("emulators.health.fixRecalc")}
+        </Button>
+      );
+    }
+    if (item.fix === "review_duplicates") {
+      return (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => onToggleExpanded(item.id)}
+        >
+          {expanded ? t("emulators.health.hideCopies") : t("emulators.health.review")}
+        </Button>
+      );
+    }
+    return null;
+  };
+
+  return (
+    <li className={`emu-wb-health-row is-${finding.severity}`}>
+      <span className="emu-wb-health-icon" aria-hidden>
+        <Icon size={15} />
+      </span>
+      <div className="emu-wb-health-info">
+        <div className="emu-wb-health-title">
+          <strong>{t(`emulators.health.kind.${finding.kind}`)}</strong>
+          <span className="emu-wb-health-scope">
+            {finding.emulatorName ?? t("emulators.health.libraryScope")}
+          </span>
+        </div>
+        <p>
+          {finding.gameName ? `${finding.gameName} — ` : ""}
+          {finding.path ?? finding.message}
+        </p>
+        {finding.missingFiles.length > 0 && (
+          <p className="emu-wb-health-files">{finding.missingFiles.join(", ")}</p>
+        )}
+
+        {isDuplicate && expanded && (
+          <div className="emu-wb-health-copies">
+            {(finding.paths ?? []).map((path, index) => {
+              const gameId = finding.gameIds?.[index];
+              return (
+                <div key={path} className="emu-wb-health-copy">
+                  <span className="emu-mono" title={path}>{path}</span>
+                  {gameId && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<Unlink size={12} />}
+                      onClick={async () => {
+                        await onUnlinkRom(gameId);
+                        await onRescan(deep);
+                      }}
+                    >
+                      {t("emulators.health.unlinkCopy")}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {finding.bytes ? (
+        <span className="emu-wb-health-bytes">{formatBytesShort(finding.bytes)}</span>
+      ) : null}
+      <div className="emu-wb-health-fix">{renderFix(finding)}</div>
+    </li>
+  );
+});
+
+function EmulatorHealthTabBase({
   emulators,
   selected,
   onEditEmulator,
@@ -168,58 +303,16 @@ export default function EmulatorHealthTab({
   const errors = report?.errors ?? 0;
   const warnings = report?.warnings ?? 0;
 
-  const renderFix = (finding: EmulatorHealthFinding) => {
-    if (finding.fix === "edit_emulator" && finding.emulatorId) {
-      const emu = emulators.find((e) => e.id === finding.emulatorId);
-      return emu ? (
-        <Button variant="secondary" size="sm" onClick={() => onEditEmulator(emu)}>
-          {t("emulators.health.fixEdit")}
-        </Button>
-      ) : null;
-    }
-    if (finding.fix === "unlink_rom" && finding.gameId) {
-      return (
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Unlink size={13} />}
-          onClick={async () => {
-            await onUnlinkRom(finding.gameId!);
-            await scan(deep);
-          }}
-        >
-          {t("emulators.health.fixUnlink")}
-        </Button>
-      );
-    }
-    if (finding.fix === "recalc_sizes" && finding.emulatorId) {
-      return (
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<RefreshCw size={13} />}
-          onClick={async () => {
-            await onRecalcSizes(finding.emulatorId!);
-            await scan(deep);
-          }}
-        >
-          {t("emulators.health.fixRecalc")}
-        </Button>
-      );
-    }
-    if (finding.fix === "review_duplicates") {
-      return (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setExpanded(expanded === finding.id ? null : finding.id)}
-        >
-          {expanded === finding.id ? t("emulators.health.hideCopies") : t("emulators.health.review")}
-        </Button>
-      );
-    }
-    return null;
-  };
+  // Cached id index so each finding row resolves its emulator in O(1)
+  // instead of scanning the whole emulator list per row.
+  const emulatorById = useMemo(
+    () => new Map(emulators.map((emu) => [emu.id, emu])),
+    [emulators]
+  );
+  const handleToggleExpanded = useCallback((id: string) => {
+    setExpanded((prev) => (prev === id ? null : id));
+  }, []);
+
 
   return (
     <div className="emu-wb-tab-body emu-wb-health">
@@ -297,65 +390,20 @@ export default function EmulatorHealthTab({
           </div>
         ) : (
           <ul className="emu-wb-health-list">
-            {findings.map((finding) => {
-              const Icon = KIND_ICON[finding.kind] ?? Info;
-              const isDuplicate = finding.kind === "duplicate_rom";
-              return (
-                <li
-                  key={finding.id}
-                  className={`emu-wb-health-row is-${finding.severity}`}
-                >
-                  <span className="emu-wb-health-icon" aria-hidden>
-                    <Icon size={15} />
-                  </span>
-                  <div className="emu-wb-health-info">
-                    <div className="emu-wb-health-title">
-                      <strong>{t(`emulators.health.kind.${finding.kind}`)}</strong>
-                      <span className="emu-wb-health-scope">
-                        {finding.emulatorName ?? t("emulators.health.libraryScope")}
-                      </span>
-                    </div>
-                    <p>
-                      {finding.gameName ? `${finding.gameName} — ` : ""}
-                      {finding.path ?? finding.message}
-                    </p>
-                    {finding.missingFiles.length > 0 && (
-                      <p className="emu-wb-health-files">{finding.missingFiles.join(", ")}</p>
-                    )}
-
-                    {isDuplicate && expanded === finding.id && (
-                      <div className="emu-wb-health-copies">
-                        {(finding.paths ?? []).map((path, index) => {
-                          const gameId = finding.gameIds?.[index];
-                          return (
-                            <div key={path} className="emu-wb-health-copy">
-                              <span className="emu-mono" title={path}>{path}</span>
-                              {gameId && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  leftIcon={<Unlink size={12} />}
-                                  onClick={async () => {
-                                    await onUnlinkRom(gameId);
-                                    await scan(deep);
-                                  }}
-                                >
-                                  {t("emulators.health.unlinkCopy")}
-                                </Button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                  {finding.bytes ? (
-                    <span className="emu-wb-health-bytes">{formatBytesShort(finding.bytes)}</span>
-                  ) : null}
-                  <div className="emu-wb-health-fix">{renderFix(finding)}</div>
-                </li>
-              );
-            })}
+            {findings.map((finding) => (
+              <FindingRow
+                key={finding.id}
+                finding={finding}
+                emulator={finding.emulatorId ? emulatorById.get(finding.emulatorId) : undefined}
+                expanded={expanded === finding.id}
+                deep={deep}
+                onEditEmulator={onEditEmulator}
+                onUnlinkRom={onUnlinkRom}
+                onRecalcSizes={onRecalcSizes}
+                onToggleExpanded={handleToggleExpanded}
+                onRescan={scan}
+              />
+            ))}
           </ul>
         )}
       </Panel>
@@ -398,3 +446,5 @@ export default function EmulatorHealthTab({
     </div>
   );
 }
+
+export default memo(EmulatorHealthTabBase);

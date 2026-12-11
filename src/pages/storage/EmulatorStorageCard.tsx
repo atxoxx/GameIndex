@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { memo, useDeferredValue, useState, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Game } from "../../types/game";
@@ -18,11 +18,79 @@ interface Props {
   roms: Game[];
   installBytes?: number | null;
   measuring: boolean;
-  onMeasure: () => void;
+  onMeasure: (emulator: Emulator) => void;
   onOpenRomFolder: (g: Game) => void;
 }
 
-export function EmulatorStorageCard({
+// Memoized per ROM so re-renders inside one card (search typing, expand
+// toggles) do not re-render every other ROM row in the card.
+const StorageRomRow = memo(function StorageRomRow({
+  game: g,
+  onOpenRomFolder,
+}: {
+  game: Game;
+  onOpenRomFolder: (g: Game) => void;
+}) {
+  const { t } = useLanguage();
+  const { unit } = useSizeUnit();
+  const total = gameTotalBytes(g);
+  const hasMods = (g.modsSizeBytes ?? 0) > 0;
+  const path = g.sizeRootPath || g.path;
+
+  return (
+    <li className="emu-storage-rom">
+      <div className="emu-storage-rom-left">
+        <GameThumbnail
+          iconUrl={g.iconUrl}
+          coverArtUrl={g.coverArtUrl}
+          steamAppId={g.steamAppId}
+          name={g.name}
+          className="emu-storage-rom-thumb"
+        />
+        <span className="emu-storage-rom-name" title={g.name}>
+          {g.name}
+        </span>
+      </div>
+
+      <div className="emu-storage-rom-size-cell">
+        {hasMods && (g.sizeBytes ?? 0) > 0 ? (
+          <div className="emu-storage-rom-equation">
+            <span className="emu-storage-rom-formula">
+              {formatSize(g.sizeBytes ?? 0, unit)} + {formatSize(g.modsSizeBytes ?? 0, unit)} =
+            </span>
+            <span className="emu-storage-rom-total">
+              {formatSize(total, unit)}
+            </span>
+          </div>
+        ) : (
+          <span className="emu-storage-rom-total">
+            {formatSize(total, unit)}
+          </span>
+        )}
+      </div>
+
+      <div className="emu-storage-rom-actions-cell">
+        {path ? (
+          <button
+            type="button"
+            className="emu-storage-rom-open-btn"
+            onClick={() => onOpenRomFolder(g)}
+            title={path}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            </svg>
+            <span>{t("downloadRow.openFolder")}</span>
+          </button>
+        ) : (
+          <span className="emu-storage-rom-no-path">—</span>
+        )}
+      </div>
+    </li>
+  );
+});
+
+function EmulatorStorageCardBase({
   emulator,
   roms,
   installBytes,
@@ -38,17 +106,25 @@ export function EmulatorStorageCard({
 
   const romBytes = useMemo(() => roms.reduce((s, g) => s + gameTotalBytes(g), 0), [roms]);
   const globalBytes = (installBytes ?? 0) + romBytes;
-  const accent = accentForPlatform(emulator.platform);
-  const known = KNOWN_EMULATORS.find((k) => k.name === emulator.name);
-  const logo =
-    resolvePublicAssetUrl(known?.logo) ?? resolvePublicAssetUrl(emulator.iconUrl);
+  const accent = useMemo(() => accentForPlatform(emulator.platform), [emulator.platform]);
+  const known = useMemo(
+    () => KNOWN_EMULATORS.find((k) => k.name === emulator.name),
+    [emulator.name],
+  );
+  const logo = useMemo(
+    () => resolvePublicAssetUrl(known?.logo) ?? resolvePublicAssetUrl(emulator.iconUrl),
+    [known, emulator.iconUrl],
+  );
   const bodyId = `emu-storage-body-${emulator.id}`;
 
+  // The input stays bound to the raw value; only the (potentially long) ROM
+  // list filtering is deferred so a keystroke never waits on the re-render.
+  const deferredRomSearch = useDeferredValue(romSearch);
   const filteredRoms = useMemo(() => {
-    if (!romSearch.trim()) return roms;
-    const q = romSearch.trim().toLowerCase();
+    if (!deferredRomSearch.trim()) return roms;
+    const q = deferredRomSearch.trim().toLowerCase();
     return roms.filter((g) => g.name.toLowerCase().includes(q));
-  }, [roms, romSearch]);
+  }, [roms, deferredRomSearch]);
 
   async function openInstallFolder() {
     if (!emulator.executablePath) return;
@@ -120,7 +196,7 @@ export function EmulatorStorageCard({
           <Button
             variant={installBytes == null ? "secondary" : "ghost"}
             size="sm"
-            onClick={onMeasure}
+            onClick={() => onMeasure(emulator)}
             isLoading={measuring}
             title={t("storage.measureEmulator")}
           >
@@ -219,63 +295,9 @@ export function EmulatorStorageCard({
             </div>
           ) : (
             <ul className="emu-storage-card-roms">
-              {filteredRoms.map((g) => {
-                const total = gameTotalBytes(g);
-                const hasMods = (g.modsSizeBytes ?? 0) > 0;
-                const path = g.sizeRootPath || g.path;
-
-                return (
-                  <li key={g.id} className="emu-storage-rom">
-                    <div className="emu-storage-rom-left">
-                      <GameThumbnail
-                        iconUrl={g.iconUrl}
-                        coverArtUrl={g.coverArtUrl}
-                        steamAppId={g.steamAppId}
-                        name={g.name}
-                        className="emu-storage-rom-thumb"
-                      />
-                      <span className="emu-storage-rom-name" title={g.name}>
-                        {g.name}
-                      </span>
-                    </div>
-
-                    <div className="emu-storage-rom-size-cell">
-                      {hasMods && (g.sizeBytes ?? 0) > 0 ? (
-                        <div className="emu-storage-rom-equation">
-                          <span className="emu-storage-rom-formula">
-                            {formatSize(g.sizeBytes ?? 0, unit)} + {formatSize(g.modsSizeBytes ?? 0, unit)} =
-                          </span>
-                          <span className="emu-storage-rom-total">
-                            {formatSize(total, unit)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="emu-storage-rom-total">
-                          {formatSize(total, unit)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="emu-storage-rom-actions-cell">
-                      {path ? (
-                        <button
-                          type="button"
-                          className="emu-storage-rom-open-btn"
-                          onClick={() => onOpenRomFolder(g)}
-                          title={path}
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                          </svg>
-                          <span>{t("downloadRow.openFolder")}</span>
-                        </button>
-                      ) : (
-                        <span className="emu-storage-rom-no-path">—</span>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
+              {filteredRoms.map((g) => (
+                <StorageRomRow key={g.id} game={g} onOpenRomFolder={onOpenRomFolder} />
+              ))}
             </ul>
           )}
         </div>
@@ -283,3 +305,18 @@ export function EmulatorStorageCard({
     </li>
   );
 }
+
+/**
+ * Measuring one emulator used to re-render every card (and every ROM row) on
+ * the tab. Bail out unless this card's own data changed; `onMeasure` merely
+ * receives the compared `emulator` prop, and language changes arrive via
+ * context.
+ */
+export const EmulatorStorageCard = memo(
+  EmulatorStorageCardBase,
+  (prev, next) =>
+    prev.emulator === next.emulator &&
+    prev.roms === next.roms &&
+    prev.installBytes === next.installBytes &&
+    prev.measuring === next.measuring,
+);

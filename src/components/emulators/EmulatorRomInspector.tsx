@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { Button, Tooltip } from "../ui";
 import type { Game } from "../../types/game";
@@ -52,7 +53,7 @@ function fmtDate(ts: number | undefined, locale: string): string {
   });
 }
 
-export default function EmulatorRomInspector({
+function EmulatorRomInspectorBase({
   game,
   discs,
   visual,
@@ -271,3 +272,5 @@ export default function EmulatorRomInspector({
     </aside>
   );
 }
+
+export default memo(EmulatorRomInspectorBase);

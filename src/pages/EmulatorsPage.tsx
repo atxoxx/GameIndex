@@ -181,12 +181,25 @@ export default function EmulatorsPage() {
     return computeEmulatorKpis(emulators, romStats.counts, totalSize);
   }, [emulators, romStats]);
 
+  // Cached id indexes (exact + case-insensitive, first row wins for the
+  // latter) so selection lookups are O(1) instead of rescanning the list.
+  const emulatorById = useMemo(() => {
+    const byId = new Map<string, Emulator>();
+    const byLowerId = new Map<string, Emulator>();
+    for (const emu of emulators) {
+      byId.set(emu.id, emu);
+      const lowerId = emu.id.trim().toLowerCase();
+      if (!byLowerId.has(lowerId)) byLowerId.set(lowerId, emu);
+    }
+    return { byId, byLowerId };
+  }, [emulators]);
+
   const selectedEmulator = useMemo<Emulator | null>(() => {
     const preferredId = localSelectedId ?? emulatorId;
     if (preferredId) {
       const hit =
-        emulators.find((e) => e.id === preferredId) ??
-        emulators.find((e) => e.id.trim().toLowerCase() === preferredId.trim().toLowerCase());
+        emulatorById.byId.get(preferredId) ??
+        emulatorById.byLowerId.get(preferredId.trim().toLowerCase());
       if (hit) return hit;
       // Clicking a row switches immediately, even before the route/list settle.
       if (selectedOverride && selectedOverride.id === preferredId) return selectedOverride;
@@ -202,7 +215,7 @@ export default function EmulatorsPage() {
       /* ignore */
     }
     return emulators.find((e) => e.id === remembered) ?? emulators[0];
-  }, [emulatorId, localSelectedId, selectedOverride, emulators]);
+  }, [emulatorId, localSelectedId, selectedOverride, emulators, emulatorById]);
 
   // Keep the local selection in sync with deep links and back/forward.
   useEffect(() => {
@@ -253,10 +266,10 @@ export default function EmulatorsPage() {
     (id: string) => {
       setSelectedRomId(null);
       setLocalSelectedId(id);
-      setSelectedOverride(emulators.find((e) => e.id === id) ?? null);
+      setSelectedOverride(emulatorById.byId.get(id) ?? null);
       navigate(`/emulators/${encodeURIComponent(id)}`);
     },
-    [emulators, navigate]
+    [emulatorById, navigate]
   );
 
   const setTab = useCallback(
@@ -290,13 +303,22 @@ export default function EmulatorsPage() {
     [selectedGames, selectedRomId]
   );
 
-  const selectedDiscs = useMemo(() => {
-    if (!selectedRom) return [];
+  // Disc-set index built once per grouping so picking a ROM in the
+  // inspector is a map lookup instead of scanning every disc set.
+  const discsByGameId = useMemo(() => {
+    const map = new Map<string, Game[]>();
     for (const discs of groupedRoms.groups.values()) {
-      if (discs.some((disc) => disc.id === selectedRom.id)) return discs;
+      for (const disc of discs) {
+        if (!map.has(disc.id)) map.set(disc.id, discs);
+      }
     }
-    return [];
-  }, [groupedRoms, selectedRom]);
+    return map;
+  }, [groupedRoms]);
+
+  const selectedDiscs = useMemo(
+    () => (selectedRom ? discsByGameId.get(selectedRom.id) : undefined) ?? [],
+    [discsByGameId, selectedRom]
+  );
 
   const selectedRomCount = selectedEmulator
     ? romStats.counts[selectedEmulator.id] ?? 0
@@ -312,11 +334,21 @@ export default function EmulatorsPage() {
     return latest || undefined;
   }, [selectedGames]);
 
+  // Latest-value refs (same pattern as the scan task refs below) keep the
+  // scan/recalc/bulk-delete callbacks stable across unrelated re-renders,
+  // so the memoized ROM browser does not churn on every library update.
+  const gamesRef = useRef(games);
+  gamesRef.current = games;
+  const inspectRomRef = useRef(inspectRom);
+  inspectRomRef.current = inspectRom;
+  const selectedRomIdRef = useRef(selectedRomId);
+  selectedRomIdRef.current = selectedRomId;
+
   const mergeScanned = useCallback(
     (scanned: Game[]) => {
-      mergeGames(mergeScannedRomRows(games, scanned));
+      mergeGames(mergeScannedRomRows(gamesRef.current, scanned));
     },
-    [games, mergeGames]
+    [mergeGames]
   );
 
   // Retry handlers live on the task rows; refs keep them stable without
@@ -700,12 +732,15 @@ export default function EmulatorsPage() {
           showToast(String(err), "error");
         }
       }
-      removeGames((g) => ids.includes(g.id));
-      if (inspectRom && ids.includes(inspectRom.id)) setInspectRom(null);
-      if (selectedRomId && ids.includes(selectedRomId)) setSelectedRomId(null);
+      // A Set keeps bulk removal O(library + deleted) instead of running
+      // an Array.includes scan per game in the predicate.
+      const idSet = new Set(ids);
+      removeGames((g) => idSet.has(g.id));
+      if (inspectRomRef.current && idSet.has(inspectRomRef.current.id)) setInspectRom(null);
+      if (selectedRomIdRef.current && idSet.has(selectedRomIdRef.current)) setSelectedRomId(null);
       showToast(t("emulators.games.romDeleted") + " ✓", "success");
     },
-    [removeGames, inspectRom, selectedRomId, showToast, t]
+    [removeGames, showToast, t]
   );
 
   const handleRecalcSizes = useCallback(
@@ -713,7 +748,7 @@ export default function EmulatorsPage() {
       setRecalcId(emuId);
       try {
         const updated = await invoke<Game[]>("recalc_rom_sizes", { emulatorId: emuId });
-        patchGames(buildRomSizePatches(games, updated));
+        patchGames(buildRomSizePatches(gamesRef.current, updated));
         showToast(t("emulators.games.recalcDone", { count: updated.length }), "success");
       } catch (err) {
         showToast(String(err), "error");
@@ -721,7 +756,7 @@ export default function EmulatorsPage() {
         setRecalcId(null);
       }
     },
-    [games, patchGames, showToast, t]
+    [patchGames, showToast, t]
   );
 
   const openRename = useCallback((g: Game) => {
@@ -762,6 +797,45 @@ export default function EmulatorsPage() {
     setOverflowMenu(null);
     setShowDownload(true);
   }, []);
+
+  // Stable wrappers for the memoized workbench children: recreating these
+  // inline on every page render (rail search, rename typing, menus) would
+  // defeat their memoization and re-render the whole ROM table/grid.
+  const handleScanSelected = useCallback(() => {
+    if (selectedEmulator) void handleScan(selectedEmulator);
+  }, [selectedEmulator, handleScan]);
+  const handleAddRomSelected = useCallback(() => {
+    if (selectedEmulator) void handleAddRom(selectedEmulator);
+  }, [selectedEmulator, handleAddRom]);
+  const handleRecalcSelected = useCallback(() => {
+    if (selectedEmulator) void handleRecalcSizes(selectedEmulator.id);
+  }, [selectedEmulator, handleRecalcSizes]);
+  const handleLaunchExeSelected = useCallback(() => {
+    if (selectedEmulator) void handleLaunchExe(selectedEmulator);
+  }, [selectedEmulator, handleLaunchExe]);
+  const handleCheckBiosSelected = useCallback(() => {
+    if (selectedEmulator) void handleCheckBios(selectedEmulator);
+  }, [selectedEmulator, handleCheckBios]);
+  const handleFindRomFoldersSelected = useCallback(() => {
+    if (selectedEmulator) void handleFindRomFolders(selectedEmulator);
+  }, [selectedEmulator, handleFindRomFolders]);
+  const handleEditSelected = useCallback(() => {
+    if (selectedEmulator) openEdit(selectedEmulator);
+  }, [selectedEmulator, openEdit]);
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedEmulator) setConfirmDelete(selectedEmulator);
+  }, [selectedEmulator]);
+  const handleDeleteRomRequest = useCallback((g: Game) => setConfirmDeleteRom(g), []);
+  const handleInspectRomRequest = useCallback((g: Game) => setSelectedRomId(g.id), []);
+  const handleOpenDetailsRequest = useCallback((g: Game) => setInspectRom(g), []);
+  const handleToggleFavoriteRom = useCallback(
+    (g: Game) => updateGame(g.id, { favorite: !g.favorite }),
+    [updateGame]
+  );
+  const handleRomContextMenu = useCallback(
+    (e: React.MouseEvent, g: Game) => romMenu.open(e, g),
+    [romMenu.open]
+  );
 
   const overflowItems: ContextMenuItem[] = useMemo(
     () => [
@@ -1095,13 +1169,13 @@ export default function EmulatorsPage() {
                     lastScanned={lastScanned[selectedEmulator.id]}
                     scanning={scanningId === selectedEmulator.id}
                     ready={ready}
-                    onLaunchExe={() => void handleLaunchExe(selectedEmulator)}
-                    onScan={() => void handleScan(selectedEmulator)}
-                    onEdit={() => openEdit(selectedEmulator)}
-                    onDelete={() => setConfirmDelete(selectedEmulator)}
+                    onLaunchExe={handleLaunchExeSelected}
+                    onScan={handleScanSelected}
+                    onEdit={handleEditSelected}
+                    onDelete={handleDeleteSelected}
                     onOpenFolder={handleOpenFolder}
-                    onCheckBios={() => void handleCheckBios(selectedEmulator)}
-                    onFindRomFolders={() => void handleFindRomFolders(selectedEmulator)}
+                    onCheckBios={handleCheckBiosSelected}
+                    onFindRomFolders={handleFindRomFoldersSelected}
                     onOpenUrl={openUrl}
                     onFixSetup={handleFixSetup}
                   />
@@ -1125,16 +1199,16 @@ export default function EmulatorsPage() {
                         runningGameIds={runningGameIds}
                         recalcId={recalcId}
                         scanning={scanningId === selectedEmulator.id}
-                        onScan={() => void handleScan(selectedEmulator)}
-                        onAddRom={() => void handleAddRom(selectedEmulator)}
-                        onRecalcSizes={() => void handleRecalcSizes(selectedEmulator.id)}
+                        onScan={handleScanSelected}
+                        onAddRom={handleAddRomSelected}
+                        onRecalcSizes={handleRecalcSelected}
                         onLaunch={launchGame}
                         onOpenLocation={handleOpenLocation}
                         onRename={openRename}
-                        onDelete={(g) => setConfirmDeleteRom(g)}
-                        onInspect={(g) => setSelectedRomId(g.id)}
+                        onDelete={handleDeleteRomRequest}
+                        onInspect={handleInspectRomRequest}
                         onDeleteRoms={handleDeleteRoms}
-                        onRomContextMenu={(e, g) => romMenu.open(e, g)}
+                        onRomContextMenu={handleRomContextMenu}
                       />
 
                       <EmulatorRomInspector
@@ -1146,14 +1220,14 @@ export default function EmulatorsPage() {
                         ready={ready}
                         romCount={selectedRomCount}
                         onLaunch={launchGame}
-                        onDetails={(g) => setInspectRom(g)}
+                        onDetails={handleOpenDetailsRequest}
                         onOpenLocation={handleOpenLocation}
                         onRename={openRename}
-                        onDelete={(g) => setConfirmDeleteRom(g)}
-                        onToggleFavorite={(g) => updateGame(g.id, { favorite: !g.favorite })}
-                        onSelectDisc={(g) => setSelectedRomId(g.id)}
-                        onScan={() => void handleScan(selectedEmulator)}
-                        onAddRom={() => void handleAddRom(selectedEmulator)}
+                        onDelete={handleDeleteRomRequest}
+                        onToggleFavorite={handleToggleFavoriteRom}
+                        onSelectDisc={handleInspectRomRequest}
+                        onScan={handleScanSelected}
+                        onAddRom={handleAddRomSelected}
                       />
                     </div>
                   )}
@@ -1162,10 +1236,10 @@ export default function EmulatorsPage() {
                     <EmulatorFirmwareTab
                       emulator={selectedEmulator}
                       emulators={emulators}
-                      onEdit={() => openEdit(selectedEmulator)}
+                      onEdit={handleEditSelected}
                       onEditEmulator={openEdit}
                       onOpenFolder={handleOpenFolder}
-                      onCheckBios={(emu) => void handleCheckBios(emu)}
+                      onCheckBios={handleCheckBios}
                     />
                   )}
 

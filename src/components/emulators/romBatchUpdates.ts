@@ -25,15 +25,9 @@ export function buildRomSizePatches(
   existing: readonly Game[],
   updated: readonly Game[],
 ): Array<{ id: string; patch: Partial<Game> }> {
-  const sizeById = new Map(
-    existing.map((game) => [
-      game.id,
-      {
-        sizeBytes: game.sizeBytes,
-        modsSizeBytes: game.modsSizeBytes,
-      },
-    ]),
-  );
+  // Index the rows themselves instead of allocating a size-only copy per
+  // ROM in the library just to read the two fields back.
+  const sizeById = new Map(existing.map((game) => [game.id, game]));
 
   const patches: Array<{ id: string; patch: Partial<Game> }> = [];
   for (const game of updated) {

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { HealthCategory, HealthCounts, HealthScore } from "./health";
 import { HealthCategoryIcon } from "./HealthCategoryIcon";
@@ -25,7 +26,7 @@ const CATEGORIES: {
 const RING_RADIUS = 42;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-export function HealthOverviewTab({ score, counts, onSelectCategory }: Props) {
+function HealthOverviewTabBase({ score, counts, onSelectCategory }: Props) {
   const { t } = useLanguage();
 
   return (
@@ -92,3 +93,6 @@ export function HealthOverviewTab({ score, counts, onSelectCategory }: Props) {
     </div>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this static grid. */
+export const HealthOverviewTab = memo(HealthOverviewTabBase);

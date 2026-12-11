@@ -357,9 +357,36 @@ export function LibraryHealthCenter() {
     }
   }, [pendingOrphans, showToast, t, unit, health]);
 
+  // Stable callbacks for the memoized tabs: inline arrows here would defeat
+  // their memoization and re-render the active issue list on every bulk tick.
+  const handleSelectCategory = useCallback(
+    (category: HealthTabId) => setActiveTab(category),
+    [setActiveTab]
+  );
+
+  const handleMergeRequest = useCallback((keepId: string, removeIds: string[]) => {
+    setPendingDuplicates({ keepId, removeIds });
+  }, []);
+
+  const handleRemeasureAllRequest = useCallback(
+    (ids: string[]) => void handleRemeasureAll(ids),
+    [handleRemeasureAll]
+  );
+
   const scannedLabel = health.scannedAt
     ? t("storage.health.scannedAt", { time: formatTime(health.scannedAt, language) })
     : t("storage.health.neverScanned");
+
+  const tabItems = useMemo(
+    () =>
+      TABS.map((tab) => ({
+        id: tab.id,
+        label: t(`storage.health.tab.${tab.id}`),
+        icon: () => <HealthCategoryIcon category={tab.id} />,
+        count: tab.category ? health.counts[tab.category] : health.counts.total,
+      })),
+    [t, health.counts]
+  );
 
   return (
     <div className="health-page">
@@ -386,14 +413,7 @@ export function LibraryHealthCenter() {
         className="health-subtabs"
         value={activeTab}
         onChange={setActiveTab}
-        items={TABS.map((tab) => ({
-          id: tab.id,
-          label: t(`storage.health.tab.${tab.id}`),
-          icon: () => <HealthCategoryIcon category={tab.id} />,
-          count: tab.category
-            ? health.counts[tab.category]
-            : health.counts.total,
-        }))}
+        items={tabItems}
       />
 
       {/* ── Active panel ─────────────────────────────────────────────── */}
@@ -418,7 +438,7 @@ export function LibraryHealthCenter() {
           <HealthOverviewTab
             score={health.score}
             counts={health.counts}
-            onSelectCategory={(category) => setActiveTab(category)}
+            onSelectCategory={handleSelectCategory}
           />
         )}
         {activeTab === "paths" && (
@@ -434,7 +454,7 @@ export function LibraryHealthCenter() {
         {activeTab === "duplicates" && (
           <HealthDuplicatesTab
             groups={health.duplicateGroups}
-            onMerge={(keepId, removeIds) => setPendingDuplicates({ keepId, removeIds })}
+            onMerge={handleMergeRequest}
           />
         )}
         {activeTab === "metadata" && (
@@ -453,7 +473,7 @@ export function LibraryHealthCenter() {
             games={games}
             issues={health.sizeIssues}
             onRemeasure={handleRemeasure}
-            onRemeasureAll={(ids) => void handleRemeasureAll(ids)}
+            onRemeasureAll={handleRemeasureAllRequest}
           />
         )}
         {activeTab === "backlog" && (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Game } from "../../types/game";
 import { gameDisplayName } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
@@ -15,7 +15,7 @@ interface Props {
   onOpenFolder: (game: Game) => void;
 }
 
-export function HealthPathsTab({ games, issues, onRelink, onLocate, onClear, onOpenFolder }: Props) {
+function HealthPathsTabBase({ games, issues, onRelink, onLocate, onClear, onOpenFolder }: Props) {
   const { t } = useLanguage();
   const [busyId, setBusyId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
@@ -93,3 +93,6 @@ export function HealthPathsTab({ games, issues, onRelink, onLocate, onClear, onO
     </ul>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this issue list. */
+export const HealthPathsTab = memo(HealthPathsTabBase);

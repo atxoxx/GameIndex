@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   Archive,
   Clock,
@@ -49,7 +49,7 @@ interface GameSavePaneProps {
  * Locations and recent snapshots live together so a restore decision can be
  * made without leaving the roster. Long-term browsing stays a tab away.
  */
-export default function GameSavePane({
+function GameSavePaneBase({
   entry,
   health,
   progress,
@@ -379,3 +379,33 @@ export default function GameSavePane({
     </div>
   );
 }
+
+/**
+ * Only progress belonging to this pane's game can change what it renders, so
+ * ticks for other games (and library scans) bail out instead of re-rendering
+ * the locations and snapshot lists per frame. Callbacks are excluded — the
+ * page's handlers are stable `useCallback`s or thin wrappers over them, and
+ * language changes still arrive via context.
+ */
+function samePaneProgress(
+  prev: SaveProgress | null,
+  next: SaveProgress | null,
+  entry: TrackedSaveGame | null,
+): boolean {
+  const a = entry && prev?.gameId === entry.gameId ? prev : null;
+  const b = entry && next?.gameId === entry.gameId ? next : null;
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.percent === b.percent && a.message === b.message;
+}
+
+const GameSavePane = memo(
+  GameSavePaneBase,
+  (prev, next) =>
+    prev.entry === next.entry &&
+    prev.health === next.health &&
+    prev.busyGameId === next.busyGameId &&
+    samePaneProgress(prev.progress, next.progress, next.entry),
+);
+
+export default GameSavePane;

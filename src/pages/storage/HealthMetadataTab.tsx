@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Game } from "../../types/game";
 import { gameDisplayName } from "../../types/game";
 import { useLanguage } from "../../context/LanguageContext";
@@ -27,7 +27,7 @@ const ART_GAP_KEYS: Record<ArtGap, string> = {
   logo: "storage.health.metadata.gap.logo",
 };
 
-export function HealthMetadataTab({ games, issues, onEnrich, onEnrichAll }: Props) {
+function HealthMetadataTabBase({ games, issues, onEnrich, onEnrichAll }: Props) {
   const { t } = useLanguage();
   const [busyId, setBusyId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
@@ -96,3 +96,6 @@ export function HealthMetadataTab({ games, issues, onEnrich, onEnrichAll }: Prop
     </div>
   );
 }
+
+/** Memoized so the center's scan/bulk/dialog renders skip this issue list. */
+export const HealthMetadataTab = memo(HealthMetadataTabBase);

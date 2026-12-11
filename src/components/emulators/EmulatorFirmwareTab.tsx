@@ -2,7 +2,7 @@
 // readiness board. Firmware is the number one reason an emulator "is set up"
 // but still refuses to boot, so it gets a first-class tab instead of a banner.
 
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -27,7 +27,7 @@ interface FirmwareTabProps {
   onCheckBios: (emulator: Emulator) => void;
 }
 
-export default function EmulatorFirmwareTab({
+function EmulatorFirmwareTabBase({
   emulator,
   emulators,
   onEdit,
@@ -59,10 +59,19 @@ export default function EmulatorFirmwareTab({
     void load();
   }, [load]);
 
-  const mandatory = result?.requirements.filter((r) => r.mandatory) ?? [];
-  const mandatoryMissing = mandatory.filter((r) => !r.found);
-  const badHashes = result?.requirements.filter((r) => r.hashOk === false) ?? [];
-  const allGood = result?.configured && result.requirements.length > 0 && mandatoryMissing.length === 0 && badHashes.length === 0;
+  const { mandatoryMissing, badHashes, allGood } = useMemo(() => {
+    const requirements = result?.requirements ?? [];
+    const missing = requirements.filter((r) => r.mandatory && !r.found);
+    const bad = requirements.filter((r) => r.hashOk === false);
+    return {
+      mandatoryMissing: missing,
+      badHashes: bad,
+      allGood: result?.configured && requirements.length > 0 && missing.length === 0 && bad.length === 0,
+    };
+  }, [result]);
+
+  const handleCheck = useCallback((emu: Emulator) => onCheckBios(emu), [onCheckBios]);
+  const handleFix = useCallback((emu: Emulator) => onEditEmulator(emu), [onEditEmulator]);
 
   return (
     <div className="emu-wb-tab-body emu-wb-firmware">
@@ -180,10 +189,12 @@ export default function EmulatorFirmwareTab({
       <Panel tone="plain">
         <EmulatorBiosBoard
           emulators={emulators}
-          onCheck={(emu) => onCheckBios(emu)}
-          onFix={(emu) => onEditEmulator(emu)}
+          onCheck={handleCheck}
+          onFix={handleFix}
         />
       </Panel>
     </div>
   );
 }
+
+export default memo(EmulatorFirmwareTabBase);

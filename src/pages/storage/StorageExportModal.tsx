@@ -61,7 +61,7 @@ export function StorageExportModal({
           ? formatDateTime(game.sizeDetectedAt, language)
           : "",
       })),
-    [games, unit],
+    [games, unit, language],
   );
 
   const build = (format: ExportFormatId): string => {

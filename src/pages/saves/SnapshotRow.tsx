@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Check, FolderOpen, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui";
 import { useLanguage } from "../../context/LanguageContext";
@@ -26,7 +27,7 @@ interface SnapshotRowProps {
  * One snapshot line. The body is a button that opens the manifest drawer;
  * destructive and OS actions sit beside it so they never nest inside it.
  */
-export default function SnapshotRow({
+function SnapshotRowBase({
   backup,
   game,
   showGame = false,
@@ -109,3 +110,22 @@ export default function SnapshotRow({
     </li>
   );
 }
+
+/**
+ * Memoized: the timeline can hold hundreds of rows, and toggling one
+ * checkbox (or a progress tick in the page) must not re-render them all.
+ * Callbacks are excluded — each parent's handler closes over the compared
+ * `backup`/`game` props, so a bailout cannot strand a stale row handler;
+ * language/unit changes still arrive via context.
+ */
+const SnapshotRow = memo(
+  SnapshotRowBase,
+  (prev, next) =>
+    prev.backup === next.backup &&
+    (prev.game ?? null) === (next.game ?? null) &&
+    prev.showGame === next.showGame &&
+    prev.selectable === next.selectable &&
+    prev.selected === next.selected,
+);
+
+export default SnapshotRow;

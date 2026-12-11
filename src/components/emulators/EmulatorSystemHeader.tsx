@@ -3,7 +3,7 @@
 // a quiet stats line and the actions that matter, so the ROM workspace starts
 // above the fold.
 
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   FolderOpen,
@@ -63,7 +63,7 @@ function relativeTime(
   });
 }
 
-export default function EmulatorSystemHeader({
+function EmulatorSystemHeaderBase({
   emulator,
   known,
   visual,
@@ -275,3 +275,5 @@ export default function EmulatorSystemHeader({
     </header>
   );
 }
+
+export default memo(EmulatorSystemHeaderBase);
