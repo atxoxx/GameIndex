@@ -571,12 +571,23 @@ describe("DownloadModal browser-gated plugin rows", () => {
       { path: "C:/Downloads" },
     ));
     fireEvent.click(screen.getByRole("button", { name: "downloadModal.resolverDone" }));
-    expect(onClose).toHaveBeenCalledOnce();
+    // Twice in this test only because the mock onClose does not unmount the
+    // modal: handleResolverConfirm's detach branch closes at confirm (1),
+    // then Done closes again (2). In the real app the parent unmounts on the
+    // first call, so the Done click can't happen after a file confirm.
+    expect(onClose).toHaveBeenCalledTimes(2);
     unmount();
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith(
-      "close_download_resolver",
+    // The confirm above took the detach branch: the session is kept alive
+    // (hidden) so staging finishes in the background, so unmount must NOT
+    // close it (the cleanup effect skips detached sessions). The plain
+    // "closes its owned browser on unmount" case is covered separately.
+    expect(invokeMock).toHaveBeenCalledWith(
+      "resolver_detach_session",
       { sessionId: "resolver-test" },
-    ));
+    );
+    expect(invokeMock.mock.calls.some(
+      ([cmd]) => cmd === "close_download_resolver",
+    )).toBe(false);
   });
 
   it("dismisses a browser capture when confirmation is cancelled", async () => {

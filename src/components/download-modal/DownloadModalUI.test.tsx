@@ -137,9 +137,12 @@ describe("ResultsPane", () => {
     const view = wrap(<ResultsPane {...props} />);
 
     expect(screen.getByText("Versions: 2")).toBeInTheDocument();
-    // Collapsed: the selected variant represents its group.
-    expect(screen.getByText("Paint the Town Red v0.14.7")).toBeInTheDocument();
-    expect(screen.queryByText("Paint the Town Red v0.14.10")).not.toBeInTheDocument();
+    // Collapsed: the pinned representative (matches[0], the newer variant)
+    // represents its group and never changes with selection — so the older
+    // selected variant is hidden until the group is expanded. (getAllByText:
+    // the title appears both in the pinned group header and in the row.)
+    expect(screen.getAllByText("Paint the Town Red v0.14.10").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Paint the Town Red v0.14.7")).not.toBeInTheDocument();
     expect(screen.getByText("Other Game")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Versions: 2/ }));
@@ -150,7 +153,8 @@ describe("ResultsPane", () => {
         <ResultsPane {...props} expandedGroups={new Set(["plugin:knaben"])} />
       </LanguageProvider>,
     );
-    expect(screen.getByText("Paint the Town Red v0.14.10")).toBeInTheDocument();
+    // Expanded: both variants are visible (newer also remains in the pinned header).
+    expect(screen.getAllByText("Paint the Town Red v0.14.10").length).toBeGreaterThan(0);
     expect(screen.getByText("Paint the Town Red v0.14.7")).toBeInTheDocument();
   });
 

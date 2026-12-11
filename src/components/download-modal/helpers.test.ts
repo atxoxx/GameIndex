@@ -114,14 +114,17 @@ describe("sortMatches recommended", () => {
     expect(sorted.map((m) => m.id)).toEqual(["y", "x"]);
   });
 
-  it("sorts plugin results by the chosen key while keeping them grouped last", () => {
+  it("sorts results by the chosen key across providers (unified ordering)", () => {
     const list = [
       match({ id: "s1", provider: "source", fileSize: "1 GB" }),
       match({ id: "p1", provider: "plugin", fileSize: "5 GB" }),
       match({ id: "p2", provider: "plugin", fileSize: "40 GB" }),
     ];
     const sorted = sortMatches(list, "size_desc", false);
-    expect(sorted.map((m) => m.id)).toEqual(["s1", "p2", "p1"]);
+    // Unified ordering (helpers.ts): the old sources-first partition was
+    // removed so "recommended" is one ranking, not two block-local ones —
+    // plugins are no longer grouped last, they interleave by the key.
+    expect(sorted.map((m) => m.id)).toEqual(["p2", "p1", "s1"]);
   });
 });
 
@@ -140,9 +143,13 @@ describe("sortMatches name_asc", () => {
 
 describe("mergeDuplicateResults", () => {
   it("merges rows with the same infohash and unions mirrors", () => {
+    // mergeDuplicateResults only honours a valid 40-hex infohash (or a
+    // btih extracted from a magnet) — a short pseudo-hash like "ABC" no
+    // longer keys a merge. Use real 40-hex values differing only by
+    // case/trailing space, which normalise to the same key.
     const merged = mergeDuplicateResults([
-      match({ id: "a", infohash: "ABC", uris: ["magnet:a"], matchScore: 0.5 }),
-      match({ id: "b", infohash: "abc ", uris: ["magnet:b"], matchScore: 0.7 }),
+      match({ id: "a", infohash: "a".repeat(40), uris: ["magnet:a"], matchScore: 0.5 }),
+      match({ id: "b", infohash: `${"A".repeat(40)} `, uris: ["magnet:b"], matchScore: 0.7 }),
     ]);
     expect(merged).toHaveLength(1);
     expect(merged[0].matchScore).toBe(0.7);

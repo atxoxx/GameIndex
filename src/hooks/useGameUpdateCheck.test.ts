@@ -8,6 +8,20 @@ import { deriveUpdateStatus, useGameUpdateCheck } from "./useGameUpdateCheck";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../context/SourceContext", () => ({ searchDownloads: vi.fn() }));
+// Auto mounts deliberately defer the local detect + source search behind a
+// 6s interaction window (see the hook's scheduling comment); run that task
+// immediately here, the same precedent as GamePage.test.tsx, so the
+// fingerprint/search assertions below exercise the flow, not the timer.
+vi.mock("../utils/idle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../utils/idle")>();
+  return {
+    ...actual,
+    deferAfterDelayToIdle: (task: () => void) => {
+      task();
+      return () => {};
+    },
+  };
+});
 
 const mockedInvoke = vi.mocked(invoke);
 const mockedSearch = vi.mocked(searchDownloads);
