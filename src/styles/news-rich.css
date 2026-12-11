@@ -85,6 +85,9 @@
 
 .news-rich__html h3 {
   font-size: var(--text-lg);
+  /* Same treatment as the BBCode .news-rich__heading--3 above. */
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .news-rich__html h4,
@@ -410,10 +413,15 @@
   text-align: left;
 }
 
-.news-rich__align--center p,
-.news-rich__align--right p {
+.news-rich__align--center p {
   margin-left: auto;
   margin-right: auto;
+}
+
+/* Right-aligned blocks hug the right edge instead of centering as a column. */
+.news-rich__align--right p {
+  margin-left: auto;
+  margin-right: 0;
 }
 
 /* ── Sanitized feed HTML ─────────────────────────────────────────────── */

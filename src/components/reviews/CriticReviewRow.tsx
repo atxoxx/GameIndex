@@ -98,48 +98,50 @@ export function CriticReviewRow({
           </span>
         )}
 
-        {onSaveQuote && (
+        <div className="rv-row-top-actions">
+          {onSaveQuote && (
+            <button
+              ref={quoteFocus.ref}
+              tabIndex={quoteFocus.tabIndex}
+              type="button"
+              className="rv-copy-review-btn"
+              onClick={quoteFocus.onClick}
+              onMouseDown={(event) => event.preventDefault()}
+              title={t("review.saveQuote")}
+              aria-label={t("review.saveQuote")}
+            >
+              <Quote size={13} />
+            </button>
+          )}
+          {onBookmark && (
+            <button
+              ref={bookmarkFocus.ref}
+              tabIndex={bookmarkFocus.tabIndex}
+              type="button"
+              className={`rv-copy-review-btn${bookmarked ? " is-bookmarked" : ""}`}
+              onClick={bookmarkFocus.onClick}
+              aria-pressed={bookmarked}
+              title={bookmarked ? t("review.savedBookmark") : t("review.saveBookmark")}
+              aria-label={bookmarked ? t("review.savedBookmark") : t("review.saveBookmark")}
+            >
+              <Bookmark size={13} fill={bookmarked ? "currentColor" : "none"} />
+            </button>
+          )}
           <button
-            ref={quoteFocus.ref}
-            tabIndex={quoteFocus.tabIndex}
+            ref={copyFocus.ref}
+            tabIndex={copyFocus.tabIndex}
             type="button"
             className="rv-copy-review-btn"
-            onClick={quoteFocus.onClick}
-            onMouseDown={(event) => event.preventDefault()}
-            title={t("review.saveQuote")}
-            aria-label={t("review.saveQuote")}
+            onClick={copyFocus.onClick}
+            title={t("reviewsTab.copyReviewText")}
+            aria-label={t("reviewsTab.copyReviewText")}
           >
-            <Quote size={13} />
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+            </svg>
           </button>
-        )}
-        {onBookmark && (
-          <button
-            ref={bookmarkFocus.ref}
-            tabIndex={bookmarkFocus.tabIndex}
-            type="button"
-            className={`rv-copy-review-btn${bookmarked ? " is-bookmarked" : ""}`}
-            onClick={bookmarkFocus.onClick}
-            aria-pressed={bookmarked}
-            title={bookmarked ? t("review.savedBookmark") : t("review.saveBookmark")}
-            aria-label={bookmarked ? t("review.savedBookmark") : t("review.saveBookmark")}
-          >
-            <Bookmark size={13} fill={bookmarked ? "currentColor" : "none"} />
-          </button>
-        )}
-        <button
-          ref={copyFocus.ref}
-          tabIndex={copyFocus.tabIndex}
-          type="button"
-          className="rv-copy-review-btn"
-          onClick={copyFocus.onClick}
-          title={t("reviewsTab.copyReviewText")}
-          aria-label={t("reviewsTab.copyReviewText")}
-        >
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-        </button>
+        </div>
       </header>
 
       {review.title && <h3 className="rv-critic-title">“{review.title}”</h3>}

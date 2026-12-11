@@ -526,7 +526,7 @@ export default function AchievementsPage() {
         <div className="ach-section-header-row">
           <div className="ach-section-title-group">
             <h3 className="achievements-section-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
                 <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
                 <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
               </svg>
@@ -656,18 +656,32 @@ export default function AchievementsPage() {
           {/* Sort dropdown */}
           <div className="achievements-sort">
             <label className="achievements-sort-label">{t("achievementsPage.sort")}</label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortBy)}
-              className="achievements-sort-select"
-              aria-label={t("achievementsPage.sort")}
-            >
-              <option value="completion">{t("achievementsPage.completionPct")}</option>
-              <option value="gamerscore">{t("achievementsPage.sortGamerscore")}</option>
-              <option value="name">{t("achievementsPage.name")}</option>
-              <option value="total">{t("achievementsPage.totalAchievements")}</option>
-              <option value="recent">{t("achievementsPage.recentlySynced")}</option>
-            </select>
+            <div className="achievements-sort-control">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortBy)}
+                className="achievements-sort-select"
+                aria-label={t("achievementsPage.sort")}
+              >
+                <option value="completion">{t("achievementsPage.completionPct")}</option>
+                <option value="gamerscore">{t("achievementsPage.sortGamerscore")}</option>
+                <option value="name">{t("achievementsPage.name")}</option>
+                <option value="total">{t("achievementsPage.totalAchievements")}</option>
+                <option value="recent">{t("achievementsPage.recentlySynced")}</option>
+              </select>
+              <svg
+                className="achievements-sort-chevron"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </div>
           </div>
         </div>
 

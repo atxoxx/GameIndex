@@ -128,11 +128,19 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .changelog-count {
+  /* Same 20px pill shell as .release-group-count further down. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 20px;
+  box-sizing: border-box;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   padding: var(--space-4xs) var(--space-xs);
   border: 1px solid var(--color-border);
@@ -396,6 +404,7 @@
   line-height: 18px;
   text-align: center;
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .release-group-list {
@@ -484,6 +493,11 @@
 
 .release-notes--compact .release-commit {
   padding: var(--space-3xs) var(--space-sm);
+}
+
+/* Compact rows use smaller text, so the bullet sits a step higher. */
+.release-notes--compact .release-commit-bullet {
+  margin-top: var(--space-xs);
 }
 
 .release-notes--compact .release-group-head {

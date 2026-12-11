@@ -1160,7 +1160,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--space-sm);
 }
 
@@ -1249,7 +1249,10 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin-top: 0;
+  /* Pin to the card foot so bars line up across a grid row even when a
+     neighbour's description wraps to two lines. */
+  margin-top: auto;
+  padding-top: var(--space-xs);
 }
 
 .achievement-card-rarity-bar {
@@ -1302,8 +1305,9 @@
 }
 
 .achievement-card-date svg {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
 }
 
 /* ── Compact List View Mode ───────────────────────────────────────────── */
@@ -1386,6 +1390,8 @@
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ach-compact-desc {
@@ -1422,10 +1428,19 @@
 }
 
 .ach-compact-rarity-pill {
+  /* Same pill treatment as the card points tag / recent-feed rarity pill,
+     instead of bare coloured text that sat lower than its neighbours. */
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-4xs) var(--space-xs);
+  border-radius: var(--radius-full);
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  line-height: 1.4;
 }
 
 .ach-compact-date-col {
@@ -1438,6 +1453,8 @@
   font-size: var(--text-2xs);
   color: var(--color-success);
   font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ach-compact-locked-label {
@@ -2487,6 +2504,7 @@
 
 .ach-shelf__rarity {
   margin-left: auto;
+  padding-left: var(--space-sm);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
@@ -2673,7 +2691,8 @@
 .ach-sync-failures button:hover{color:var(--color-text-primary);background:var(--color-bg-hover)}
 .ach-sync-failures button:focus-visible{outline:2px solid var(--color-focus-ring);outline-offset:2px}
 .ach-sync-progress{font-size:var(--text-xs);color:var(--color-text-muted)}
-.ach-game-resync-btn{display:inline-flex;align-items:center;gap:4px;margin-top:var(--space-xs);padding:2px 8px;border:0;border-radius:var(--radius-full);background:var(--color-bg-tertiary);color:var(--color-text-secondary);font:inherit;font-size:var(--text-2xs);cursor:pointer}
+.ach-game-resync-btn{display:inline-flex;align-items:center;gap:var(--space-2xs);margin-top:var(--space-xs);padding:var(--space-3xs) var(--space-sm);min-height:24px;border:0;border-radius:var(--radius-full);background:var(--color-bg-tertiary);color:var(--color-text-secondary);font:inherit;font-size:var(--text-2xs);line-height:1.4;cursor:pointer}
+.ach-game-resync-btn svg{flex-shrink:0}
 .ach-game-resync-btn:hover{color:var(--color-text-primary)}
 .ach-loading-skeleton{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--space-sm)}
 .ach-first-run-actions{display:inline-flex;gap:var(--space-xs)}

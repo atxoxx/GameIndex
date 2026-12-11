@@ -105,6 +105,9 @@
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  /* Reserve both lines so the price row lines up across a gallery row
+     whether a title takes one line or two. */
+  min-height: calc(var(--text-md) * var(--line-height-normal) * 2);
   overflow: hidden;
   font-family: var(--font-display);
   font-size: var(--text-md);
@@ -143,6 +146,7 @@
 .dlc-card__price-was {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .dlc-card__actions {
@@ -294,6 +298,7 @@
   font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -337,6 +342,7 @@
   display: block;
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .dlc-table__actions-col {

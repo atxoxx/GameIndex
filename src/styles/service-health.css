@@ -75,6 +75,7 @@ html[data-sidebar-position="right"] .app-layout {
   align-items: center;
   gap: var(--space-2xs);
   flex-shrink: 0;
+  min-height: 26px;
   padding: var(--space-3xs) var(--space-sm);
   border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
   border-radius: var(--radius-sm);
@@ -109,6 +110,7 @@ html[data-sidebar-position="right"] .app-layout {
 .app-health-banner__retry-icon {
   width: 13px;
   height: 13px;
+  flex-shrink: 0;
 }
 
 .app-health-banner__retry-icon.is-spinning {
