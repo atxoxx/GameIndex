@@ -167,7 +167,9 @@ export const DownloadGridCard = React.memo(
       <div
         className={`dl-card dlc-card${selected ? " dl-card--selected" : ""}${
           isError ? " dl-card--error" : ""
-        }${isCompleted ? " dl-card--completed" : ""}`}
+        }${isCompleted ? " dl-card--completed" : ""}${isPaused ? " dl-card--paused" : ""}${
+          isSeeding ? " dl-card--seeding" : ""
+        }`}
         ref={itemRef}
         data-download-id={download.id}
         onContextMenu={(e) => {

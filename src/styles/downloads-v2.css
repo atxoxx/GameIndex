@@ -331,15 +331,34 @@
 .dlp .dl-sparkline-legend-item {
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+  /* Quiet like the stat pill next to it — the legacy pill chrome (bordered
+     chip) made the three readouts in this group look like different controls. */
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.dlp .dl-sparkline-collapse-btn {
+  border-color: transparent;
+  background: transparent;
+}
+
+.dlp .dl-sparkline-collapse-btn:hover {
+  border-color: transparent;
+  background: var(--dlp-soft-strong);
 }
 
 .dlp .dl-sparkline-canvas-wrapper {
+  /* Height follows the SVG viewBox; the legacy fixed 160px left dead bands
+     above and below the 112px-tall chart. */
+  height: auto;
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
 .dlp .dl-sparkline-svg {
   display: block;
+  height: auto;
 }
 
 /* ── Filter toolbar ────────────────────────────────────────────────────── */
@@ -947,6 +966,10 @@
 
 .dlp .dlrow-size {
   flex-shrink: 0;
+  /* Fixed-width, right-aligned size column: the bar no longer grows/shrinks
+     by a few px every time the downloaded figure gains a digit. */
+  min-width: 15ch;
+  text-align: right;
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-tertiary);
@@ -979,6 +1002,9 @@
 }
 
 .dlp .dlrow-speed {
+  /* Floor width so the ETA / swarm facts after the speed don't jump sideways
+     as the figure's digit count changes between ticks. */
+  min-width: 12ch;
   color: var(--color-accent);
   font-weight: var(--font-weight-semibold);
 }
@@ -1249,6 +1275,9 @@
 
 .dlp .dlrow-files .dl-file-item:hover {
   background: var(--dlp-soft);
+  /* Legacy sheets nudge file rows 2px sideways on hover; every other row
+     surface here stays put, so the drawer rows shouldn't jump either. */
+  transform: none;
 }
 
 /* ── Grid cards ────────────────────────────────────────────────────────── */
@@ -1357,11 +1386,34 @@
   background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
 }
 
+/* Same status colouring as the detailed queue rows — a completed/paused/
+   errored card shouldn't keep the downloading accent fill. */
+.dlp .dlc-card.dl-card--completed .dl-card-bar-fill {
+  background: var(--color-success);
+}
+
+.dlp .dlc-card.dl-card--paused .dl-card-bar-fill {
+  background: var(--color-warning);
+}
+
+.dlp .dlc-card.dl-card--seeding .dl-card-bar-fill {
+  background: var(--color-info);
+}
+
+.dlp .dlc-card.dl-card--error .dl-card-bar-fill {
+  background: var(--color-danger);
+}
+
 .dlp .dlc-card .dl-card-telemetry {
   margin-top: 0;
   justify-content: flex-start;
   gap: var(--space-sm);
   color: var(--color-text-muted);
+}
+
+.dlp .dlc-card .dl-card-speed {
+  /* Keeps ETA/swarm in the same spot across cards as speeds change width. */
+  min-width: 11ch;
 }
 
 .dlp .dlc-card .dl-card-activity {
@@ -1406,6 +1458,12 @@
   color: var(--color-text-primary);
 }
 
+/* Mirror the queue-row primary hovers; these were missing on grid cards. */
+.dlp .dlc-primary--pause:hover,
+.dlp .dlc-primary--resume:hover {
+  background: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+}
+
 .dlp .dlc-primary--stop {
   background: color-mix(in srgb, var(--color-warning) 14%, transparent);
   color: var(--color-warning);
@@ -1414,6 +1472,10 @@
 .dlp .dlc-primary--retry {
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
   color: var(--color-danger);
+}
+
+.dlp .dlc-primary--retry:hover {
+  background: color-mix(in srgb, var(--color-danger) 20%, transparent);
 }
 
 .dlp .dlc-more {

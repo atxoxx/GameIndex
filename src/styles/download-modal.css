@@ -2956,6 +2956,18 @@
   height: 13px;
 }
 
+/* The owned state is a warning ("you already own this"), not an accent —
+   keep its tile in the same warning tone as the confidence card below. */
+.dlm .dl-ownership-icon-box--owned {
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-warning);
+}
+
+.dlm .dl-ownership-icon-box--checking {
+  background: var(--dlm-well-strong);
+  color: var(--dlm-ink-3);
+}
+
 .dlm .dl-ownership-content {
   flex: 1;
   min-width: 0;
@@ -2975,14 +2987,17 @@
 
 .dlm .dl-ownership-store-pills {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2xs);
+  /* Breathing room when the pills wrap under the text on narrow panels. */
+  margin-top: var(--space-2xs);
 }
 
 .dlm .dl-store-badge {
   padding: var(--space-4xs) var(--space-xs);
   border-radius: var(--radius-full);
-  background: var(--dlm-well-strong);
-  color: var(--dlm-ink-2);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  color: var(--color-warning);
   font-size: var(--dlm-font-micro);
   font-weight: var(--font-weight-bold);
   text-transform: uppercase;
@@ -2992,6 +3007,7 @@
 .dlm .dl-ownership-close-btn {
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   width: 22px;
   height: 22px;
   border: 0;
@@ -3015,13 +3031,27 @@
   background: color-mix(in srgb, var(--color-warning) 10%, transparent);
 }
 
+/* Same 26px tile as the ownership icon next to it, instead of a bare glyph —
+   the two banners now read as a pair. */
 .dlm .dl-confidence-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
   color: var(--color-warning);
 }
 
+.dlm .dl-confidence-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
 .dlm .dl-confidence-text {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
+  line-height: 1.45;
   color: var(--color-text-primary);
 }
 

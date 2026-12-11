@@ -421,10 +421,10 @@
 
 .dsh-path {
   display: inline-flex;
+  flex: 1 1 0;
   align-items: center;
   gap: var(--space-3xs);
   min-width: 0;
-  max-width: 52%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -516,6 +516,9 @@
   }
 
   .dsh-path {
+    /* Own line on narrow screens — the size/time stats wrap below it
+       instead of squeezing the path to a sliver. */
+    flex: 1 1 100%;
     max-width: 100%;
   }
 

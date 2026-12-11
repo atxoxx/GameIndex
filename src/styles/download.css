@@ -5959,8 +5959,9 @@ input[type="checkbox"].dl-file-checkbox:focus-visible {
 }
 
 .dl-file-progress-bar {
-  height: 6px;
-  background: var(--color-bg-tertiary);
+  /* Same 4px soft track as the queue-row bars. */
+  height: 4px;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
   border-radius: var(--radius-full);
   overflow: hidden;
   position: relative;
@@ -5968,9 +5969,13 @@ input[type="checkbox"].dl-file-checkbox:focus-visible {
 
 .dl-file-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--color-accent) 0%, color-mix(in srgb, var(--color-accent) 80%, white) 100%);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-accent) 78%, transparent),
+    var(--color-accent)
+  );
   border-radius: var(--radius-full);
-  transition: width 0.3s ease;
+  transition: width 0.4s var(--ease-standard, ease);
 }
 
 .dl-file-percentage {
@@ -7746,7 +7751,9 @@ input[type="checkbox"].dl-file-checkbox:focus-visible {
 
 .dl-torrent-file {
   display: grid;
-  grid-template-columns: 1fr auto 120px auto;
+  /* Fixed, right-aligned size column so the progress bars line up in a
+     column instead of starting wherever each row's size text happens to end. */
+  grid-template-columns: minmax(0, 1fr) 84px 120px auto;
   align-items: center;
   gap: var(--space-md);
   padding: var(--space-xs) var(--space-sm);
@@ -7795,11 +7802,12 @@ input[type="checkbox"].dl-file-checkbox:focus-visible {
 .dl-torrent-file-size {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .dl-torrent-file-bar {
-  height: 6px;
-  background: color-mix(in srgb, var(--color-text-primary) 10%, var(--color-bg-tertiary));
+  height: 4px;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
   border-radius: var(--radius-full, 999px);
   overflow: hidden;
 }

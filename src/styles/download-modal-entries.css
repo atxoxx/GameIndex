@@ -619,6 +619,9 @@
 .dl-result-card.dlm-entry .dl-table-size,
 .dl-result-card.dlm-entry .dl-table-seeds,
 .dl-result-card.dlm-entry .dl-table-match {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--dlm-ink-2, var(--color-text-secondary));
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
