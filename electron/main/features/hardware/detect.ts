@@ -237,9 +237,9 @@ function lspciDevices() {
 
 async function linuxGpus(): Promise<DetectedGpu[]> {
   const cards = linuxDrmCards();
-  // Spawn each helper at most once per detection pass.
-  const smi = await nvidiaSmiGpus();
   if (cards.length === 0) {
+    // Spawn each helper at most once per detection pass.
+    const smi = await nvidiaSmiGpus();
     // No DRM devices (headless box / VM). Fall back to nvidia-smi so a
     // discrete card that has no DRM node yet is still listed.
     return smi.map((gpu, index) => ({
@@ -255,7 +255,13 @@ async function linuxGpus(): Promise<DetectedGpu[]> {
     }));
   }
 
-  const [vulkan, lspci] = await Promise.all([vulkanDevices(), lspciDevices()]);
+  // nvidia-smi, vulkaninfo and lspci are independent probes; run them
+  // concurrently instead of serializing three helper spawns.
+  const [smi, vulkan, lspci] = await Promise.all([
+    nvidiaSmiGpus(),
+    vulkanDevices(),
+    lspciDevices(),
+  ]);
   const ids = pciIds();
 
   return cards.map((card, index) => {
@@ -307,19 +313,23 @@ async function linuxGpus(): Promise<DetectedGpu[]> {
 // ── Windows GPU detection ────────────────────────────────────────────
 
 async function windowsGpus(): Promise<DetectedGpu[]> {
-  const raw = await run(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,AdapterRAM,PNPDeviceID | ConvertTo-Json -Compress",
-    ],
-    8000,
-  );
+  // The CIM query and nvidia-smi are independent spawns; run them together
+  // instead of serializing both behind the PowerShell cold start.
+  const [raw, smi] = await Promise.all([
+    run(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,AdapterRAM,PNPDeviceID | ConvertTo-Json -Compress",
+      ],
+      8000,
+    ),
+    nvidiaSmiGpus(),
+  ]);
   if (!raw) return [];
   const controllers = parseWindowsVideoControllers(raw);
-  const smi = await nvidiaSmiGpus();
 
   const seen = new Set<string>();
   const out: DetectedGpu[] = [];

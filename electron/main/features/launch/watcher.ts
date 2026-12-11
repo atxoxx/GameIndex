@@ -173,6 +173,7 @@ async function mapWithLimit<T>(
 async function buildRefs(inputs: GameRefInput[]): Promise<GameRef[]> {
   const refs: GameRef[] = [];
   const needExe: GameRef[] = [];
+  const steamRefs: Array<{ ref: GameRef; appId: number }> = [];
 
   for (const input of inputs) {
     if (input.emulatorId) continue;
@@ -180,16 +181,7 @@ async function buildRefs(inputs: GameRefInput[]): Promise<GameRef[]> {
     const exePath = typeof input.exePath === "string" && input.exePath.trim()
       ? input.exePath.trim()
       : null;
-    let installDir = exePath ? getGameRootDir(exePath) : null;
-
-    if (input.platform === "Steam" && input.steamAppId) {
-      try {
-        const steamDir = await steamGameInstallPath(input.steamAppId);
-        if (steamDir) installDir = steamDir;
-      } catch {
-        /* no usable Steam install — keep the exe-derived dir */
-      }
-    }
+    const installDir = exePath ? getGameRootDir(exePath) : null;
 
     const ref: GameRef = {
       gameId: input.gameId,
@@ -201,6 +193,26 @@ async function buildRefs(inputs: GameRefInput[]): Promise<GameRef[]> {
       installed: input.installed !== false,
     };
     refs.push(ref);
+    if (input.platform === "Steam" && input.steamAppId) {
+      steamRefs.push({ ref, appId: input.steamAppId });
+    }
+  }
+
+  // Steam rows resolve their install dir from the local manifests. Doing
+  // that one AppID at a time serialized a libraryfolders.vdf read plus an
+  // appmanifest read per game into the index rebuild; the lookups are
+  // independent, so run a bounded batch (the 60 s manifest cache still
+  // dedupes AppIDs repeated within the window).
+  await mapWithLimit(steamRefs, 4, async ({ ref, appId }) => {
+    try {
+      const steamDir = await steamGameInstallPath(appId);
+      if (steamDir) ref.installDir = steamDir;
+    } catch {
+      /* no usable Steam install — keep the exe-derived dir */
+    }
+  });
+
+  for (const ref of refs) {
     if (!ref.exePath && ref.installDir) needExe.push(ref);
   }
 
@@ -517,18 +529,35 @@ function noteSessionSeen(gameId: string): void {
   emptySnapshotStreaks.delete(gameId);
 }
 
-async function trackSessions(base: ProcessInfo[]): Promise<void> {
+/**
+ * Lazy detailed snapshot shared by one poll cycle. `trackSessions`,
+ * `detectPassiveGames` and the deep scan used to each spawn their own
+ * `Get-CimInstance Win32_Process` snapshot (≈0.5 s of PowerShell per spawn)
+ * within the same cycle; one memoized snapshot serves all three.
+ * `invalidate()` drops it after a long await (a post-exit script inside
+ * `finalizeSession`) so later consumers in the cycle re-read a fresh table.
+ */
+interface DetailedSnapshot {
+  get: () => Promise<ProcessInfo[] | null>;
+  invalidate: () => void;
+}
+
+function createDetailedSnapshot(): DetailedSnapshot {
+  let pending: Promise<ProcessInfo[] | null> | null = null;
+  return {
+    get: () => {
+      pending ??= listProcessesDetailed();
+      return pending;
+    },
+    invalidate: () => {
+      pending = null;
+    },
+  };
+}
+
+async function trackSessions(base: ProcessInfo[], detailedSnapshot: DetailedSnapshot): Promise<void> {
   if (activeSessions.size === 0) return;
   const byPid = new Map(base.map((process) => [process.pid, process]));
-  let detailed: ProcessInfo[] | null = null;
-  let detailedFailed = false;
-  const detailedSnapshot = async (): Promise<ProcessInfo[] | null> => {
-    if (detailed === null && !detailedFailed) {
-      detailed = await listProcessesDetailed();
-      if (detailed === null) detailedFailed = true;
-    }
-    return detailed;
-  };
 
   for (const session of [...activeSessions.values()]) {
     if (activeSessions.get(session.gameId) !== session) continue;
@@ -542,7 +571,7 @@ async function trackSessions(base: ProcessInfo[]): Promise<void> {
     }
 
     // The tracked process is gone (or never existed): look for the real game.
-    const processes = await detailedSnapshot();
+    const processes = await detailedSnapshot.get();
     if (processes === null) {
       // Failed snapshot: skip this cycle for the session (streak pauses).
       continue;
@@ -564,6 +593,9 @@ async function trackSessions(base: ProcessInfo[]): Promise<void> {
           } min.`,
         );
         await finalizeSession(session.gameId);
+        // The finalize awaited a post-exit script: the shared snapshot is
+        // stale by however long that took, so the next consumer re-reads.
+        detailedSnapshot.invalidate();
       }
       continue;
     }
@@ -579,12 +611,16 @@ async function trackSessions(base: ProcessInfo[]): Promise<void> {
       if (streak >= EMPTY_SNAPSHOTS_TO_FINALIZE) {
         emptySnapshotStreaks.delete(session.gameId);
         await finalizeSession(session.gameId);
+        detailedSnapshot.invalidate();
       }
     }
   }
 }
 
-async function detectPassiveGames(base: ProcessInfo[]): Promise<void> {
+async function detectPassiveGames(
+  base: ProcessInfo[],
+  detailedSnapshot: DetailedSnapshot,
+): Promise<void> {
   if (index.games.length === 0) return;
 
   const tracked = new Set(activeSessions.keys());
@@ -606,11 +642,11 @@ async function detectPassiveGames(base: ProcessInfo[]): Promise<void> {
   }
 
   if (candidates.length === 0) {
-    await deepScanPassiveGames(tracked, claimedPids);
+    await deepScanPassiveGames(tracked, claimedPids, detailedSnapshot);
     return;
   }
 
-  const detailed = await listProcessesDetailed();
+  const detailed = await detailedSnapshot.get();
   if (detailed === null) return;
   const byPid = new Map(detailed.map((process) => [process.pid, process]));
 
@@ -637,6 +673,7 @@ async function detectPassiveGames(base: ProcessInfo[]): Promise<void> {
 async function deepScanPassiveGames(
   tracked: Set<string>,
   claimedPids: Set<number>,
+  detailedSnapshot: DetailedSnapshot,
 ): Promise<void> {
   if (activeSessions.size > 0) return;
   const now = Date.now();
@@ -645,7 +682,7 @@ async function deepScanPassiveGames(
 
   let processes: ProcessInfo[] | null;
   try {
-    processes = await listProcessesDetailed();
+    processes = await detailedSnapshot.get();
   } catch {
     return;
   }
@@ -683,8 +720,9 @@ export async function pollOnce(): Promise<void> {
       console.warn("[launch] watcher poll skipped: process snapshot failed");
       return;
     }
-    await trackSessions(base);
-    await detectPassiveGames(base);
+    const detailedSnapshot = createDetailedSnapshot();
+    await trackSessions(base, detailedSnapshot);
+    await detectPassiveGames(base, detailedSnapshot);
     runSessionPeriodic(
       (session) => activeSessions.get(session.gameId)?.lastWorkingSetBytes ?? null,
     );

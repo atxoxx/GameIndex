@@ -376,26 +376,30 @@ export async function getStatus(config: BackupConfig): Promise<BackupStatus> {
   const lastBytesRaw = kvGet(KV_LAST_BYTES);
   const lastAt = lastAtRaw ? Number.parseInt(lastAtRaw, 10) : Number.NaN;
   const lastBytes = lastBytesRaw ? Number.parseInt(lastBytesRaw, 10) : Number.NaN;
-  const domains: DomainStatus[] = [];
-
-  for (const spec of availableDomains(config).filter((candidate) => candidate.available)) {
-    // A directory domain needs both numbers from the same walk; measuring it
-    // twice (size, then count) was doubling the artwork scan.
-    if (spec.kind === "dir") {
-      const measured = await measureDirectory(spec.source);
-      domains.push({
-        name: spec.name,
-        sizeBytes: measured.bytes,
-        itemCount: measured.files,
-      });
-      continue;
-    }
-    domains.push({
-      name: spec.name,
-      sizeBytes: await sizeOfDomain(spec),
-      itemCount: await countDomain(spec.name),
-    });
-  }
+  // Domains are independent (DB counts are sync, directory domains walk
+  // their own trees), so measure them concurrently instead of serializing
+  // every walk behind the previous one. `Promise.all` preserves spec order.
+  const domains: DomainStatus[] = await Promise.all(
+    availableDomains(config)
+      .filter((candidate) => candidate.available)
+      .map(async (spec): Promise<DomainStatus> => {
+        // A directory domain needs both numbers from the same walk; measuring
+        // it twice (size, then count) would double the artwork scan.
+        if (spec.kind === "dir") {
+          const measured = await measureDirectory(spec.source);
+          return {
+            name: spec.name,
+            sizeBytes: measured.bytes,
+            itemCount: measured.files,
+          };
+        }
+        const [sizeBytes, itemCount] = await Promise.all([
+          sizeOfDomain(spec),
+          countDomain(spec.name),
+        ]);
+        return { name: spec.name, sizeBytes, itemCount };
+      }),
+  );
 
   return {
     lastBackupAt: Number.isFinite(lastAt) && lastAt > 0 ? lastAt : null,
@@ -837,6 +841,8 @@ async function stageDirectory(
   const target = path.join(stagingDir, ...spec.entry.split("/"));
   let total = 0;
   let skipped = false;
+  /** Staging subdirs already created (one mkdir per folder, not per file). */
+  const ensuredDirs = new Set<string>();
 
   const walk = async (dir: string, rel: string): Promise<void> => {
     let entries: fs.Dirent[];
@@ -865,7 +871,11 @@ async function stageDirectory(
         continue;
       }
       const destination = path.join(target, ...nextRel.split("/"));
-      await fsp.mkdir(path.dirname(destination), { recursive: true });
+      const destDir = path.dirname(destination);
+      if (!ensuredDirs.has(destDir)) {
+        await fsp.mkdir(destDir, { recursive: true });
+        ensuredDirs.add(destDir);
+      }
       await fsp.copyFile(abs, destination);
       total += size;
     }

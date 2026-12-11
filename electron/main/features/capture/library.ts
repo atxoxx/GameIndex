@@ -217,31 +217,34 @@ export function isClipFile(filePath: string): boolean {
 
 /** Newest-first clip files across every clips folder, capped for IPC. */
 export async function listClipFiles(): Promise<string[]> {
-  const entries: Array<{ filePath: string; mtime: number }> = [];
-  for (const dir of clipFolders()) {
-    let dirents: Awaited<ReturnType<typeof fsp.readdir>>;
-    try {
-      dirents = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    const found = await Promise.all(
-      dirents
-        // `.recording-*.ts` staging files belong to an in-flight recording.
-        .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && isClipFile(entry.name))
-        .map(async (entry) => {
-          const filePath = path.join(dir, entry.name);
-          let mtime = 0;
-          try {
-            mtime = (await fsp.stat(filePath)).mtimeMs;
-          } catch {
-            /* vanished between readdir and stat */
-          }
-          return { filePath, mtime };
-        }),
-    );
-    entries.push(...found);
-  }
+  // Folders are independent reads; scan them concurrently (the results are
+  // merged and sorted by mtime below, so folder order does not matter).
+  const perFolder = await Promise.all(
+    clipFolders().map(async (dir) => {
+      let dirents: Awaited<ReturnType<typeof fsp.readdir>>;
+      try {
+        dirents = await fsp.readdir(dir, { withFileTypes: true });
+      } catch {
+        return [];
+      }
+      return Promise.all(
+        dirents
+          // `.recording-*.ts` staging files belong to an in-flight recording.
+          .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && isClipFile(entry.name))
+          .map(async (entry) => {
+            const filePath = path.join(dir, entry.name);
+            let mtime = 0;
+            try {
+              mtime = (await fsp.stat(filePath)).mtimeMs;
+            } catch {
+              /* vanished between readdir and stat */
+            }
+            return { filePath, mtime };
+          }),
+      );
+    }),
+  );
+  const entries = perFolder.flat();
   entries.sort((a, b) => b.mtime - a.mtime);
   return entries.slice(0, MAX_RECENT_CLIPS).map((entry) => entry.filePath);
 }

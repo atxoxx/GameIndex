@@ -30,7 +30,11 @@ export interface SteamAppManifest {
 }
 
 let cachedRoot: { value: string | null; at: number } | null = null;
+/** Shared in-flight root resolution so concurrent callers spawn one `reg.exe`. */
+let rootInFlight: Promise<string | null> | null = null;
 const manifestCache = new Map<number, { value: SteamAppManifest | null; at: number }>();
+/** Shared in-flight manifest reads per AppID (same dedupe as the root). */
+const manifestInFlight = new Map<number, Promise<SteamAppManifest | null>>();
 
 function readRegistrySteamPath(): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
@@ -67,7 +71,18 @@ function readRegistrySteamPath(): Promise<string | null> {
 export async function findSteamInstallDir(): Promise<string | null> {
   const now = Date.now();
   if (cachedRoot && now - cachedRoot.at < MANIFEST_CACHE_TTL_MS) return cachedRoot.value;
+  if (rootInFlight) return rootInFlight;
 
+  const pending = findSteamInstallDirUncached(now);
+  rootInFlight = pending;
+  const release = (): void => {
+    if (rootInFlight === pending) rootInFlight = null;
+  };
+  pending.then(release, release);
+  return pending;
+}
+
+async function findSteamInstallDirUncached(now: number): Promise<string | null> {
   let found = await readRegistrySteamPath();
   if (!found && IS_WINDOWS) {
     const candidates = ["C:\\Program Files (x86)\\Steam", "C:\\Program Files\\Steam"];
@@ -235,9 +250,20 @@ export async function findAppManifest(appId: number): Promise<SteamAppManifest |
   const now = Date.now();
   const cached = manifestCache.get(appId);
   if (cached && now - cached.at < MANIFEST_CACHE_TTL_MS) return cached.value;
-  const value = await findAppManifestUncached(appId);
-  manifestCache.set(appId, { value, at: now });
-  return value;
+  const inFlight = manifestInFlight.get(appId);
+  if (inFlight) return inFlight;
+
+  const pending = (async (): Promise<SteamAppManifest | null> => {
+    const value = await findAppManifestUncached(appId);
+    manifestCache.set(appId, { value, at: now });
+    return value;
+  })();
+  manifestInFlight.set(appId, pending);
+  const release = (): void => {
+    if (manifestInFlight.get(appId) === pending) manifestInFlight.delete(appId);
+  };
+  pending.then(release, release);
+  return pending;
 }
 
 /** `<library>\steamapps\common\<installdir>` for an AppID, or `null`. */

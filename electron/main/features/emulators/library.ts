@@ -225,20 +225,33 @@ export async function scanEmulatorRoms(emulatorId: string): Promise<Game[]> {
   const timestamp = nowMs();
   const scanned: Game[] = [];
   try {
-    for (let index = 0; index < candidates.length; index += 1) {
+    // Stat in bounded chunks: one async round-trip per ROM made a 20k-file
+    // folder scan thread-libuv-bound. Chunking keeps row order (Promise.all
+    // preserves it), still checks cancellation between chunks (a superseding
+    // scan may finish up to one chunk of extra stats), and yields to the
+    // event loop every other chunk as before.
+    const CHUNK = 16;
+    let chunks = 0;
+    for (let start = 0; start < candidates.length; start += CHUNK) {
       if (token.cancelled) break;
-      const romPath = path.join(folder, candidates[index].name);
-      let size: number | undefined;
-      try {
-        size = (await fsp.stat(romPath)).size;
-      } catch {
-        size = undefined;
-      }
-      const game = buildRomGame(emulator, romPath, size, timestamp);
-      const previous = existing.get(game.id);
-      if (previous) applyExistingRom(previous, game);
-      scanned.push(game);
-      if (index % YIELD_EVERY === YIELD_EVERY - 1) await yieldToLoop();
+      const games = await Promise.all(
+        candidates.slice(start, start + CHUNK).map(async (entry) => {
+          const romPath = path.join(folder, entry.name);
+          let size: number | undefined;
+          try {
+            size = (await fsp.stat(romPath)).size;
+          } catch {
+            size = undefined;
+          }
+          const game = buildRomGame(emulator, romPath, size, timestamp);
+          const previous = existing.get(game.id);
+          if (previous) applyExistingRom(previous, game);
+          return game;
+        }),
+      );
+      scanned.push(...games);
+      chunks += 1;
+      if (chunks % 2 === 0) await yieldToLoop();
     }
   } finally {
     if (scanTokens.get(emulatorId) === token) scanTokens.delete(emulatorId);
@@ -358,23 +371,31 @@ export async function recalcRomSizes(emulatorId: string): Promise<Game[]> {
   );
   const timestamp = nowMs();
   const updated: Game[] = [];
-  for (let index = 0; index < rows.length; index += 1) {
-    const game = rows[index];
-    const romPath = game.romPath as string;
-    let size: number | undefined;
-    try {
-      size = (await fsp.stat(romPath)).size;
-    } catch {
-      size = undefined;
-    }
-    const next: Game = {
-      ...game,
-      sizeBytes: size,
-      sizeDetectedAt: size !== undefined ? String(timestamp) : undefined,
-      sizeRootPath: romPath,
-    };
-    updated.push(next);
-    if (index % YIELD_EVERY === YIELD_EVERY - 1) await yieldToLoop();
+  // Same bounded-chunk stat pattern as the folder scan: rows keep their
+  // order, and the loop still yields to the event loop between chunks.
+  const CHUNK = 16;
+  let chunks = 0;
+  for (let start = 0; start < rows.length; start += CHUNK) {
+    const games = await Promise.all(
+      rows.slice(start, start + CHUNK).map(async (game): Promise<Game> => {
+        const romPath = game.romPath as string;
+        let size: number | undefined;
+        try {
+          size = (await fsp.stat(romPath)).size;
+        } catch {
+          size = undefined;
+        }
+        return {
+          ...game,
+          sizeBytes: size,
+          sizeDetectedAt: size !== undefined ? String(timestamp) : undefined,
+          sizeRootPath: romPath,
+        };
+      }),
+    );
+    updated.push(...games);
+    chunks += 1;
+    if (chunks % 2 === 0) await yieldToLoop();
   }
   if (updated.length > 0) upsertGames(updated);
   return updated;

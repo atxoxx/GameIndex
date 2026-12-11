@@ -420,6 +420,13 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
   // Game audio: an explicit dshow device wins; otherwise use Chromium loopback
   // (works without Stereo Mix), and only fall back to a dshow loopback endpoint
   // when loopback capture is unavailable.
+  // Mic resolution (device list + probe spawn) is independent of the game
+  // audio branch below, so start it now and let the two probes overlap
+  // instead of serializing both ffmpeg opens on the recording-start path.
+  const micDevicePromise = resolveMicDevice(settings);
+  // If the game-audio branch throws first, the awaited return below never
+  // runs; keep that early exit from surfacing as an unhandled rejection.
+  void micDevicePromise.catch(() => undefined);
   let gameAudioDevice: string | null = null;
   let systemAudio = false;
   if (settings.videoGameAudio) {
@@ -446,7 +453,7 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
     showCursor: Boolean(settings.videoShowCursor),
     maxClipSeconds: clamp(Math.round(Number(settings.videoMaxClipSeconds) || 0), 0, 86_400),
     replaySeconds: clamp(Math.round(Number(settings.replayBufferSeconds) || 60), 5, 600),
-    micDevice: await resolveMicDevice(settings),
+    micDevice: await micDevicePromise,
     gameAudioDevice,
     systemAudio,
     container,

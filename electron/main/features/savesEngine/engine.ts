@@ -63,14 +63,6 @@ interface LocationPlan {
   files: CollectedFile[];
 }
 
-function modifiedMsOf(target: string): number {
-  try {
-    return Math.trunc(fs.statSync(target).mtimeMs);
-  } catch {
-    return 0;
-  }
-}
-
 /** Walk a directory collecting regular files (symlinks are never followed). */
 async function walkFiles(
   root: string,
@@ -97,13 +89,15 @@ async function walkFiles(
     if (!entry.isFile()) continue;
     const rel = path.relative(root, abs).replace(/\\/g, "/");
     if (isIgnored(patterns, entry.name, rel)) continue;
-    let size = 0;
+    let stat: fs.Stats;
     try {
-      size = (await fsp.stat(abs)).size;
+      stat = await fsp.stat(abs);
     } catch {
       continue;
     }
-    out.push({ rel, abs, size, modifiedMs: modifiedMsOf(abs) });
+    // Reuse this stat for the mtime: a second (sync) stat per file used to
+    // double the syscall cost of every backup discovery walk.
+    out.push({ rel, abs, size: stat.size, modifiedMs: Math.trunc(stat.mtimeMs) });
   }
 }
 
@@ -178,14 +172,13 @@ export async function createBackup(options: CreateBackupOptions): Promise<SaveBa
   const archivePath = uniqueArchivePath(gameDir, createdAt, kind);
 
   try {
-    // Discover first so the progress bar has an honest total.
-    const plans: LocationPlan[] = [];
-    let totalFiles = 0;
-    for (const location of locations) {
-      const plan = await planLocation(location, ignorePatterns, signal);
-      plans.push(plan);
-      totalFiles += plan.files.length;
-    }
+    // Discover first so the progress bar has an honest total. Locations are
+    // independent trees (often on different volumes), so plan them in
+    // parallel; `Promise.all` keeps the manifest's location order intact.
+    const plans = await Promise.all(
+      locations.map((location) => planLocation(location, ignorePatterns, signal)),
+    );
+    const totalFiles = plans.reduce((sum, plan) => sum + plan.files.length, 0);
     onProgress?.(0, totalFiles, "Collecting save files");
 
     const entries: PendingEntry[] = [];
@@ -338,6 +331,8 @@ export async function restoreSnapshot(
 
   const reader = await openSnapshotReader(backup);
   const warnings: string[] = [];
+  /** Directories already created by this restore (one mkdir per folder, not per file). */
+  const ensuredDirs = new Set<string>();
   let restoredFiles = 0;
   let totalBytes = 0;
   const total = manifest.files.length;
@@ -367,7 +362,11 @@ export async function restoreSnapshot(
       }
 
       try {
-        await fsp.mkdir(path.dirname(destination), { recursive: true });
+        const dir = path.dirname(destination);
+        if (!ensuredDirs.has(dir)) {
+          await fsp.mkdir(dir, { recursive: true });
+          ensuredDirs.add(dir);
+        }
         await fsp.writeFile(destination, data);
         restoredFiles += 1;
         totalBytes += data.byteLength;

@@ -160,6 +160,8 @@ let capabilities: CaptureCapabilities | null = null;
 let detection: Promise<CaptureCapabilities> | null = null;
 /** `ffmpeg -encoders` probe, cached with the engine capability. */
 let encoderCache: Set<string> | null = null;
+/** Shared in-flight `-encoders` probe (status card + recording start can race). */
+let encoderInFlight: Promise<Set<string>> | null = null;
 
 /**
  * Set by `controller.ts` so this module can read the user's configured binary
@@ -308,6 +310,7 @@ export function resetCapabilities(): void {
   capabilities = null;
   detection = null;
   encoderCache = null;
+  encoderInFlight = null;
 }
 
 /**
@@ -316,16 +319,25 @@ export function resetCapabilities(): void {
  */
 export async function availableEncoders(caps: CaptureCapabilities): Promise<Set<string>> {
   if (encoderCache) return encoderCache;
+  if (encoderInFlight) return encoderInFlight;
   if (!caps.ffmpeg) {
     encoderCache = new Set();
     return encoderCache;
   }
-  const result = await run(caps.ffmpeg, ["-hide_banner", "-encoders"], 10_000);
-  encoderCache =
-    result.code === 0
-      ? parseAvailableEncoders(`${result.stdout}\n${result.stderr}`)
-      : new Set<string>();
-  return encoderCache;
+  const pending = (async (): Promise<Set<string>> => {
+    const result = await run(caps.ffmpeg as string, ["-hide_banner", "-encoders"], 10_000);
+    encoderCache =
+      result.code === 0
+        ? parseAvailableEncoders(`${result.stdout}\n${result.stderr}`)
+        : new Set<string>();
+    return encoderCache;
+  })();
+  encoderInFlight = pending;
+  const release = (): void => {
+    if (encoderInFlight === pending) encoderInFlight = null;
+  };
+  pending.then(release, release);
+  return pending;
 }
 
 /** One short ffmpeg helper run (trim, thumbnail, mux, concat). */
@@ -621,6 +633,8 @@ function parseDshowAudioDevices(stderr: string): string[] {
 
 let audioCache: { at: number; list: AudioDeviceList } | null = null;
 const AUDIO_CACHE_MS = 60_000;
+/** Shared in-flight enumeration so concurrent non-force callers spawn ffmpeg once. */
+let audioListInFlight: Promise<AudioDeviceList> | null = null;
 
 /**
  * Enumerate dshow audio endpoints. ffmpeg does not say which are playback and
@@ -628,34 +642,46 @@ const AUDIO_CACHE_MS = 60_000;
  * device names ffmpeg itself accepts for `-i audio="<name>"`. Cached for a
  * minute because spawning ffmpeg per recording start was a visible delay.
  */
+
 export async function listAudioDevices(force = false): Promise<AudioDeviceList> {
   if (!force && audioCache && Date.now() - audioCache.at < AUDIO_CACHE_MS) {
     return audioCache.list;
   }
-  const caps = await detectCapabilities();
-  if (!caps.supported || !caps.ffmpeg) return { output: [], input: [] };
-  const result = await run(
-    caps.ffmpeg,
-    ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-    12_000,
-  );
-  const names = parseDshowAudioDevices(result.stderr);
-  const output: AudioDeviceInfo[] = [];
-  const input: AudioDeviceInfo[] = [];
-  for (const name of names) {
-    if (isLoopbackEndpointName(name)) {
-      output.push({ id: name, name, isDefault: output.length === 0 });
-    } else {
-      input.push({ id: name, name, isDefault: input.length === 0 });
+  if (!force && audioListInFlight) return audioListInFlight;
+  const pending = (async (): Promise<AudioDeviceList> => {
+    const caps = await detectCapabilities();
+    if (!caps.supported || !caps.ffmpeg) return { output: [], input: [] };
+    const result = await run(
+      caps.ffmpeg,
+      ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+      12_000,
+    );
+    const names = parseDshowAudioDevices(result.stderr);
+    const output: AudioDeviceInfo[] = [];
+    const input: AudioDeviceInfo[] = [];
+    for (const name of names) {
+      if (isLoopbackEndpointName(name)) {
+        output.push({ id: name, name, isDefault: output.length === 0 });
+      } else {
+        input.push({ id: name, name, isDefault: input.length === 0 });
+      }
     }
-  }
-  const list = { output, input };
-  audioCache = { at: Date.now(), list };
-  return list;
+    const list = { output, input };
+    audioCache = { at: Date.now(), list };
+    return list;
+  })();
+  audioListInFlight = pending;
+  const release = (): void => {
+    if (audioListInFlight === pending) audioListInFlight = null;
+  };
+  pending.then(release, release);
+  return pending;
 }
 
 let audioProbeCache: Map<string, { ok: boolean; at: number }> | null = null;
 const AUDIO_PROBE_MS = 60_000;
+/** Shared in-flight probes per device (game + mic resolution can race). */
+const audioProbeInFlight = new Map<string, Promise<boolean>>();
 
 /**
  * Open one dshow endpoint for a fraction of a second before a take starts.
@@ -672,27 +698,40 @@ export async function probeAudioDevice(device: string): Promise<boolean> {
   audioProbeCache ??= new Map();
   const cached = audioProbeCache.get(name);
   if (cached && Date.now() - cached.at < AUDIO_PROBE_MS) return cached.ok;
-  const caps = await detectCapabilities();
-  if (!caps.supported || !caps.ffmpeg) return false;
-  const result = await run(
-    caps.ffmpeg,
-    ["-hide_banner", "-loglevel", "error", "-f", "dshow", "-i", `audio=${name}`, "-t", "0.2", "-f", "null", "-"],
-    6_000,
-  );
-  const ok = result.code === 0;
-  audioProbeCache.set(name, { ok, at: Date.now() });
-  if (!ok) {
-    console.warn(
-      `[capture] audio endpoint "${name}" could not be opened:`,
-      lastLines(result.stderr, 1) || result.error || `exit ${result.code}`,
+  const inFlight = audioProbeInFlight.get(name);
+  if (inFlight) return inFlight;
+
+  const pending = (async (): Promise<boolean> => {
+    const caps = await detectCapabilities();
+    if (!caps.supported || !caps.ffmpeg) return false;
+    const result = await run(
+      caps.ffmpeg as string,
+      ["-hide_banner", "-loglevel", "error", "-f", "dshow", "-i", `audio=${name}`, "-t", "0.2", "-f", "null", "-"],
+      6_000,
     );
-  }
-  return ok;
+    const ok = result.code === 0;
+    audioProbeCache?.set(name, { ok, at: Date.now() });
+    if (!ok) {
+      console.warn(
+        `[capture] audio endpoint "${name}" could not be opened:`,
+        lastLines(result.stderr, 1) || result.error || `exit ${result.code}`,
+      );
+    }
+    return ok;
+  })();
+  audioProbeInFlight.set(name, pending);
+  const release = (): void => {
+    if (audioProbeInFlight.get(name) === pending) audioProbeInFlight.delete(name);
+  };
+  pending.then(release, release);
+  return pending;
 }
 
 /** Drop the cached device list/probe answers (settings/engine changes). */
 export function resetAudioDevices(): void {
   audioCache = null;
+  audioListInFlight = null;
+  audioProbeInFlight.clear();
   audioProbeCache?.clear();
   audioProbeCache = null;
 }

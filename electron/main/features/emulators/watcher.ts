@@ -35,19 +35,22 @@ async function folderSignature(folder: string): Promise<Signature | null> {
   } catch {
     return null;
   }
-  const signature: Signature = [];
-  for (const entry of entries) {
-    let size = 0;
-    let modified = 0;
-    try {
-      const stat = await fsp.stat(path.join(folder, entry.name));
-      size = stat.size;
-      modified = Math.floor(stat.mtimeMs);
-    } catch {
-      continue;
-    }
-    signature.push([entry.name, size, modified]);
-  }
+  // Stats are independent per entry; `Promise.all` keeps the entry order
+  // (the signature is sorted below anyway) without serializing one libuv
+  // round-trip per ROM on every full sweep.
+  const statted = await Promise.all(
+    entries.map(async (entry): Promise<[string, number, number] | null> => {
+      try {
+        const stat = await fsp.stat(path.join(folder, entry.name));
+        return [entry.name, stat.size, Math.floor(stat.mtimeMs)];
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const signature: Signature = statted.filter(
+    (row): row is [string, number, number] => row !== null,
+  );
   signature.sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
   return signature;
 }
