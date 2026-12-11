@@ -1,6 +1,5 @@
 import { shell, type WebContents } from "electron";
 
-import { emit } from "./ipc";
 import { isAuthWindowContents, isAuthWindowCreationInProgress } from "./surfaces/authWindow";
 import {
   isResolverWindowContents,
@@ -32,6 +31,5 @@ export function installRendererGuard(contents: WebContents): void {
 
   contents.on("render-process-gone", (_event, details) => {
     console.error("[renderer] process gone:", details.reason);
-    emit("__gi_renderer-gone", details.reason);
   });
 }

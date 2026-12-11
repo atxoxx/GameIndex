@@ -81,8 +81,7 @@ function AppShell() {
   const runningGameIds = useRunningIds();
   const { showToast } = useToast();
 
-  // Backend database recovery (`database:recovered` {domain, quarantinedTo},
-  // broadcast inside the `gi:event` envelope and/or as its own event).
+  // Backend database recovery (`database:recovered` {domain, quarantinedTo}).
   // Guarded: harmless when the event never fires or there is no runtime.
   useEffect(() => {
     let disposed = false;
@@ -105,22 +104,6 @@ function AppShell() {
       if (disposed) fn();
       else unlistens.push(fn);
     };
-    void listen<unknown>("gi:event", (event) => {
-      const payload = event.payload;
-      if (typeof payload === "string") {
-        if (payload === "database:recovered") showRecovered(null);
-        return;
-      }
-      if (payload && typeof payload === "object") {
-        const rec = payload as Record<string, unknown>;
-        const name = String(rec.type ?? rec.event ?? "");
-        if (name === "database:recovered") showRecovered(rec);
-      }
-    })
-      .then(track)
-      .catch(() => {
-        /* no Tauri runtime */
-      });
     void listen<Record<string, unknown>>("database:recovered", (event) =>
       showRecovered(event.payload)
     )

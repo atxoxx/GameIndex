@@ -127,6 +127,3 @@ export function convertFileSrc(filePath: string, _protocol = "asset"): string {
   const normalized = filePath.replace(/\\/g, "/");
   return `${ASSET_ORIGIN}/${encodeURIComponent(normalized)}`;
 }
-
-/** Path used by the preload when it needs the raw asset origin. */
-export const __ASSET_ORIGIN = ASSET_ORIGIN;

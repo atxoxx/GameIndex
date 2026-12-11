@@ -102,16 +102,6 @@ export function getBridge(): GiBridge | null {
   return window.__giBridge ?? null;
 }
 
-export function requireBridge(): GiBridge {
-  const bridge = getBridge();
-  if (!bridge) {
-    throw new Error(
-      "[gameindex] Electron bridge unavailable — run the app through `npm run dev:electron`.",
-    );
-  }
-  return bridge;
-}
-
 /** True inside the Electron shell (used by `isTauri()` in the shim). */
 export function isElectronRuntime(): boolean {
   return getBridge() !== null;

@@ -4,7 +4,7 @@
  * Ported from `src-tauri/src/size.rs`. Moves copy the whole install tree to the
  * new parent, verify the byte count, and only then delete the source; a
  * cancelled or failed copy leaves the original untouched. Progress is streamed
- * as `game-move-progress` (≤ 1 per 150 ms) and completion as `game-move-done`.
+ * as `game-move-progress` (≤ 1 per 150 ms).
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -17,7 +17,7 @@ export interface MoveGameResult {
   sizeBytes: number;
 }
 
-export interface UninstallResult {
+interface UninstallResult {
   deletedBytes: number;
   path: string;
 }
@@ -145,7 +145,6 @@ export async function moveGameInstall(
     emitMoveProgress(gameId, total, total, "cleaning");
     await fs.rm(source, { recursive: true, force: true });
 
-    emit("game-move-done", { gameId, toPath: newRoot });
     return { toPath: newRoot, sizeBytes: newSize };
   } catch (error) {
     if (isCancelled(gameId)) {
@@ -166,11 +165,6 @@ export function cancelMoveGame(gameId: string): boolean {
   if (!state) return false;
   state.cancelled = true;
   return true;
-}
-
-/** True while a move for this game is running. */
-export function isMoveRunning(gameId: string): boolean {
-  return activeMoves.has(gameId);
 }
 
 const PROTECTED_ROOTS = new Set([

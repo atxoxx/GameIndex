@@ -51,11 +51,6 @@ export type TypedCommandHandler<K extends CommandName> = (
   ctx: CommandContext,
 ) => Result<K> | Promise<Result<K>>;
 
-/** All typed handlers, keyed by their command name. */
-export type TypedCommandHandlers = {
-  [K in CommandName]: TypedCommandHandler<K>;
-};
-
 /** Register a handler whose args/result are checked against the contract. */
 export function registerTypedCommand<K extends CommandName>(
   name: K,
@@ -203,10 +198,6 @@ let commandsReady = false;
 /** Called by `registerCommandHandlers()` once the full table is installed. */
 export function setCommandsReady(ready: boolean): void {
   commandsReady = ready;
-}
-
-export function isCommandsReady(): boolean {
-  return commandsReady;
 }
 
 function assertPlainArgs(cmd: string, args: unknown): CommandArgs {
@@ -520,6 +511,9 @@ export async function applyWindowOp(
       app.relaunch();
       app.exit(0);
       return;
+    case "exit":
+      app.exit(0);
+      return;
     default:
       if (method.startsWith("exit:")) {
         app.exit(Number(method.slice("exit:".length)) || 0);
@@ -707,13 +701,5 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle("gi:clipboard-text", (_event, text: string) => {
     clipboard.writeText(String(text ?? ""));
-  });
-
-  ipcMain.on("gi:window-info", (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    event.returnValue = {
-      label: getWindowLabel(win),
-      id: win?.id ?? 0,
-    };
   });
 }

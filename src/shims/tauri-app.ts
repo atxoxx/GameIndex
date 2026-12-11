@@ -9,7 +9,3 @@ export async function getVersion(): Promise<string> {
 export async function getName(): Promise<string> {
   return "GameIndex";
 }
-
-export async function getTauriVersion(): Promise<string> {
-  return "2 (electron-compat)";
-}

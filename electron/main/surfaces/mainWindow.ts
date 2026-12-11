@@ -10,7 +10,7 @@
  * brings the window back when the last tracked session ends.
  */
 import { BrowserWindow } from "electron";
-import { emit, onEvent, setWindowLabel } from "../ipc";
+import { onEvent, setWindowLabel } from "../ipc";
 import { isQuitting } from "../quitState";
 import { getAppSetting } from "../state/appSettings";
 import { installWindowMemoryPurge } from "../lib/memoryPurge";
@@ -48,9 +48,6 @@ const UNRESPONSIVE_GRACE_MS = 3_000;
  * An active download or tracked play session does not block recovery: both
  * live in the main process and re-hydrate from the renderer on reload, while
  * the crashed/hung window is unusable until it is reloaded.
- *
- * `__gi_renderer-recovery` is an internal diagnostic (same `__gi_` namespace
- * as `__gi_renderer-gone`), not a UI event.
  */
 function installRendererRecovery(win: BrowserWindow): void {
   const guard = new RendererRecoveryGuard();
@@ -87,7 +84,6 @@ function installRendererRecovery(win: BrowserWindow): void {
     }
     guard.record(now);
     console.error(`[main] recovering main window renderer after ${reason}`);
-    emit("__gi_renderer-recovery", { window: "main", reason, action });
     if (action === "recreate" || win.webContents.isCrashed()) {
       // A crashed renderer needs a fresh load; the entry URL is the same one
       // `createMainWindow` used, so the surface boots normally (splash-first
@@ -103,11 +99,6 @@ function installRendererRecovery(win: BrowserWindow): void {
   win.webContents.on("unresponsive", () => {
     hung = true;
     console.error("[main] renderer unresponsive — waiting for it to recover");
-    emit("__gi_renderer-recovery", {
-      window: "main",
-      reason: "unresponsive",
-      action: "wait",
-    });
     clearGrace();
     graceTimer = setTimeout(() => {
       graceTimer = null;

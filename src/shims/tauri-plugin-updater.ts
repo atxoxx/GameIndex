@@ -39,7 +39,7 @@ export interface Update {
   close(): Promise<void>;
 }
 
-export interface CheckOptions {
+interface CheckOptions {
   target?: string;
   timeout?: number;
   headers?: Record<string, string>;

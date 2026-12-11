@@ -72,7 +72,7 @@ export interface UpdaterCheckResult {
   reason?: string;
 }
 
-/** Emit an updater failure on the existing event channel + a dedicated one. */
+/** Emit an updater failure on the existing event channel. */
 export function emitUpdaterError(error: unknown): void {
   const message = redactErrorText(error instanceof Error ? error.message : String(error));
   console.error("[updater] error:", message);
@@ -80,11 +80,6 @@ export function emitUpdaterError(error: unknown): void {
     recordBreadcrumb("updater", message);
   } catch {
     /* best effort */
-  }
-  try {
-    emit("updater:error", { message });
-  } catch {
-    /* renderer may not be up yet */
   }
   try {
     emit("updater-progress", { event: "Error", data: { message } });
@@ -672,7 +667,3 @@ export async function applyPortableUpdate(
   setTimeout(() => app.quit(), 250);
 }
 
-/** Test seam: clears the GitHub release cache. */
-export function resetUpdaterCache(): void {
-  channelCache = null;
-}

@@ -14,5 +14,5 @@ export async function relaunch(): Promise<void> {
 
 /** Exit the application. */
 export async function exit(code?: number): Promise<void> {
-  await bridgeCall(code === undefined ? "exit" : `exit:${code}`);
+  await bridgeCall(code === undefined ? "exit:0" : `exit:${code}`);
 }

@@ -11,8 +11,6 @@ import { getBridge } from "./bridge";
 import { listen, type UnlistenFn } from "./tauri-event";
 import type { SizeLike, PositionLike } from "./tauri-window";
 
-export type { SizeLike as WebviewSize, PositionLike as WebviewPosition };
-
 function bridgeOp<T>(op: string, args?: unknown): Promise<T> {
   const bridge = getBridge();
   if (!bridge) {

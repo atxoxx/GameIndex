@@ -145,6 +145,6 @@ describe("renderer navigation guard", () => {
 
     contents.emit("render-process-gone", {}, { reason: "crashed" });
 
-    expect(h.emit).toHaveBeenCalledWith("__gi_renderer-gone", "crashed");
+    expect(h.emit).not.toHaveBeenCalled();
   });
 });

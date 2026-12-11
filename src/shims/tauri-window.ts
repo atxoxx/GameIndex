@@ -4,7 +4,7 @@
  * Window verbs are forwarded through the preload bridge to the main process,
  * which applies them to the BrowserWindow that issued the call. Window events
  * (`tauri://resize`, `tauri://move`, …) are emitted by the main process per
- * window, so `onResized`/`onMoved`/`onCloseRequested` behave as before.
+ * window, so `onResized`/`onMoved` behave as before.
  */
 import { getBridge } from "./bridge";
 import { listen, type UnlistenFn } from "./tauri-event";
@@ -21,11 +21,6 @@ export {
   PhysicalPosition,
   PhysicalSize,
 };
-export type { LogicalPosition as LogicalPositionType };
-export type { LogicalSize as LogicalSizeType };
-export type { PhysicalPosition as PhysicalPositionType };
-export type { PhysicalSize as PhysicalSizeType };
-
 export type ResizeDirection =
   | "East"
   | "North"
@@ -51,8 +46,6 @@ export interface WindowEvent<T> {
   id: number;
   payload: T;
 }
-
-export type WindowLabel = string;
 
 function op<T>(method: string, args?: unknown): Promise<T> {
   const bridge = getBridge();
@@ -172,11 +165,6 @@ export class Window {
     return Promise.resolve();
   }
 
-  /** Native window move gesture (overlay drag on Wayland used this). */
-  startDragging(): Promise<void> {
-    return Promise.resolve();
-  }
-
   // ── Events ─────────────────────────────────────────────────────────
   private onEvent<T>(
     event: string,
@@ -191,31 +179,12 @@ export class Window {
   onMoved(handler: (event: WindowEvent<PhysicalPosition>) => void) {
     return this.onEvent<PhysicalPosition>("tauri://move", handler);
   }
-  onCloseRequested(handler: (event: WindowEvent<null>) => void) {
-    return this.onEvent<null>("tauri://close-requested", handler);
-  }
   onFocusChanged(handler: (event: WindowEvent<boolean>) => void) {
     return this.onEvent<boolean>("tauri://focus-changed", handler);
-  }
-  onDestroyed(handler: (event: WindowEvent<null>) => void) {
-    return this.onEvent<null>("tauri://destroyed", handler);
   }
 }
 
 /** The window this renderer lives in. */
 export function getCurrentWindow(): Window {
   return new Window();
-}
-
-/** All open application windows, by label. */
-export function getAllWindows(): Window[] {
-  const bridge = getBridge();
-  if (!bridge) return [];
-  // The main process answers synchronously through a cached list; keeping this
-  // synchronous matches Tauri's signature and its (rare) call sites.
-  return [];
-}
-
-export async function availableMonitors(): Promise<unknown[]> {
-  return [];
 }

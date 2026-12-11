@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const shim = (file: string): string => fileURLToPath(new URL(file, import.meta.url));
 
-export interface ShimAlias {
+interface ShimAlias {
   find: string;
   replacement: string;
 }

@@ -80,7 +80,6 @@ import {
 import {
   normalizeHeroGridLayout,
   normalizeHeroGridLayoutMap,
-  resolveHeroGridLayout,
   type HeroGridLayout,
   type HeroGridLayoutMap,
 } from "./heroGrid";
@@ -940,8 +939,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   // Hydrate the backend-backed toggles. Runs on mount and again whenever
-  // the backend broadcasts a settings change (see the `gi:event` listener
-  // below), so a secondary window always re-pulls the persisted truth
+  // the backend broadcasts a settings change (see the `settings:changed`
+  // listener below), so a secondary window always re-pulls the persisted truth
   // instead of trusting its possibly-stale copy. Failures keep the
   // localStorage-side defaults so the Settings UI still renders (e.g.
   // `npm run dev` in a plain browser with no Tauri bridge).
@@ -985,30 +984,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     void hydrateBackendSettings();
   }, [hydrateBackendSettings]);
 
-  // Backend settings changes are broadcast as `gi:event` with a
-  // "settings:changed" payload (which may be empty). Re-pull the
-  // backend-backed toggles so secondary windows track writes made in the
-  // main window. A payload-less event also re-pulls: the hydration is two
-  // cheap reads and the alternative is a silently stale toggle.
+  // Backend settings changes are broadcast as "settings:changed" with a
+  // {keys} payload. Re-pull the backend-backed toggles so secondary
+  // windows track writes made in the main window. A payload-less event
+  // also re-pulls: the hydration is two cheap reads and the alternative
+  // is a silently stale toggle.
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    listen<unknown>("gi:event", (event) => {
+    listen<unknown>("settings:changed", () => {
       if (disposed) return;
-      const payload = event.payload;
-      const name =
-        typeof payload === "string"
-          ? payload
-          : payload && typeof payload === "object"
-            ? String(
-                (payload as { type?: unknown; event?: unknown }).type ??
-                  (payload as { type?: unknown; event?: unknown }).event ??
-                  "",
-              )
-            : "";
-      if (!name || name.includes("settings")) {
-        void hydrateBackendSettings();
-      }
+      void hydrateBackendSettings();
     })
       .then((fn) => {
         if (disposed) {
@@ -2773,14 +2759,6 @@ const GENERIC_WIDGET_INTERFACE_KEY: Partial<Record<PageWidgetKey, InterfaceItemK
   dashboard: "widgetDashboard",
 };
 
-/** Whether a global Interface element (nav item, badge, generic widget) is
- *  currently switched on. */
-export function useInterfaceItemVisible(key: InterfaceItemKey): boolean {
-  const ctx = useContext(LayoutSettingsContext);
-  if (!ctx) return true;
-  return ctx.interfaceVisibility[key] !== false;
-}
-
 /** Whether a page widget should be mounted at all. Combines the per-page
  *  Layout Studio map with the global generic toggle for the shared categories
  *  (`hero`, `kpis`, `filters`, `subtabs`, `dashboard`). */
@@ -2867,15 +2845,6 @@ export function useHeroElementLayout(scope: HeroScope): {
     order: resolveHeroElementOrder(ctx.heroElementOrder, scope),
     hidden: resolveHeroElementHidden(ctx.heroElementVisibility, scope),
   };
-}
-
-/** Effective hero grid layout for a scope, or `null` when no grid has been
- *  authored (the hero then renders its flex/`order` layout). Defaults to
- *  `null` outside a SettingsProvider (isolated tests, static renders). */
-export function useHeroGridLayout(scope: HeroScope): HeroGridLayout | null {
-  const ctx = useContext(LayoutSettingsContext);
-  if (!ctx) return null;
-  return resolveHeroGridLayout(ctx.heroGridLayout, scope);
 }
 
 /** Effective detail-page top-bar order + OFF-only hidden entries for a scope.
