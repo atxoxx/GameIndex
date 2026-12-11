@@ -22,7 +22,7 @@
 // queue preview, step states) so this file stays focused on the
 // orchestration: state, backend calls, and keyboard handling.
 
-import { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue, startTransition } from "react";
+import { useState, useEffect, useCallback, useContext, useRef, useMemo, useDeferredValue, startTransition } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -37,7 +37,7 @@ import { useDeferredVisibleInterval } from "../useDeferredVisibleInterval";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { AlertTriangle, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { UNSAFE_NavigationContext } from "react-router-dom";
 import { Button } from "../ui";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { type OwnershipResult, type PostAction } from "../../types/download";
@@ -175,7 +175,16 @@ export default function DownloadModal({
     pauseDownload,
     resumeDownload,
   } = useDownloadActions();
-  const navigate = useNavigate();
+  // Router-optional navigation: useNavigate throws outside a <Router>, and
+  // this modal gets rendered bare in tests/storybook-style mounts. The
+  // navigation context (HashRouter in AppProviders) provides push directly.
+  const navigationContext = useContext(UNSAFE_NavigationContext);
+  const navigate = useCallback(
+    (to: string) => {
+      navigationContext?.navigator.push(to);
+    },
+    [navigationContext],
+  );
   const { activeDownloads, completedDownloads } = useDownloadLive();
   const { defaultDownloadPath, debridProvider, debridApiKey } = useDownloadSettings();
   const webviewContentFilter = useWebviewContentFilterEnabled();
