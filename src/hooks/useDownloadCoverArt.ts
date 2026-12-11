@@ -233,13 +233,24 @@ export function useDownloadCoverArt(download: TorrentDownload): {
       if (coverArtCache.has(normCleaned)) {
         setRemoteArtwork(coverArtCache.get(normCleaned) || null);
       }
+      // A fetch started moments ago (no local art yet) must not leave
+      // `loading` stuck on: that effect's cleanup already muted its
+      // `.finally`, and this early return is the only path left to clear it.
+      setLoading(false);
       return;
     }
 
-    if (!cleanedName || cleanedName.length < 2) return;
+    if (!cleanedName || cleanedName.length < 2) {
+      setLoading(false);
+      return;
+    }
 
     let isMounted = true;
     setLoading(true);
+    // Drop any artwork resolved for a previous title: this branch only runs
+    // on a cache miss, so the held value cannot belong to the current
+    // cleaned name and would otherwise flash as this download's poster.
+    setRemoteArtwork(null);
 
     fetchPosterShared(normCleaned, cleanedName)
       .then((art) => {

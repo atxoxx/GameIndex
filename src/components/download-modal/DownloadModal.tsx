@@ -528,7 +528,9 @@ export default function DownloadModal({
   const newerCount = useMemo(() => {
     if (!installedVersion) return 0;
     return filteredMatches.filter((m) => {
-      const ver = parseVersionFromTitle(m.title);
+      // Match the updates-only filter (and the rows' "newer" badge): an
+      // explicit plugin version wins over the title heuristic.
+      const ver = m.version?.trim() || parseVersionFromTitle(m.title);
       return ver ? compareVersions(ver, installedVersion) > 0 : false;
     }).length;
   }, [filteredMatches, installedVersion]);
@@ -2062,6 +2064,13 @@ export default function DownloadModal({
     cancelledRef.current = false;
     setError(null);
     setStep("starting");
+    // The temp-torrent handle is detached before `startSelectedDownload`
+    // (so an unmount mid-start cannot delete the launching download). If
+    // that start fails, the catch below re-attaches it — otherwise the
+    // file list (which reads through `tempTorrentId` for live listings)
+    // comes back empty and the orphaned list-only torrent leaks.
+    let startedTempId: string | null = null;
+    let startedTempReused = false;
     try {
       if (fetchMode === "debrid") {
         await addDebridDownload(
@@ -2079,6 +2088,11 @@ export default function DownloadModal({
       }
       let activeId = tempTorrentId;
       if (!activeId) {
+        // Snapshot the known ids before the add (as the other list-only
+        // paths do): after `addDownload` resolves, the optimistic merge
+        // may already have published `dl.id`, so a post-await membership
+        // test cannot tell a reused download from a fresh temp.
+        const knownBeforeAdd = currentKnownIds();
         const dl = await addDownload(
           sourceUri,
           finalSavePath,
@@ -2090,7 +2104,7 @@ export default function DownloadModal({
           gamePoster ?? null,
         );
         if (cancelledRef.current) {
-          if (!tempIdReusesExistingRef.current && !currentKnownIds().has(dl.id)) {
+          if (!knownBeforeAdd.has(dl.id)) {
             invoke("torrent_remove", { id: dl.id, deleteFiles: true }).catch((e) =>
               console.error("Failed to clean up cancelled temporary torrent:", e),
             );
@@ -2098,8 +2112,11 @@ export default function DownloadModal({
           return;
         }
         activeId = dl.id;
+        tempIdReusesExistingRef.current = knownBeforeAdd.has(dl.id);
         setTempTorrentId(activeId);
       }
+      startedTempId = activeId;
+      startedTempReused = tempIdReusesExistingRef.current;
       tempIdReusesExistingRef.current = false;
       setTempTorrentId(null);
       await startSelectedDownload(activeId, Array.from(selectedFiles), autoExtract);
@@ -2109,6 +2126,13 @@ export default function DownloadModal({
       if (cancelledRef.current) return;
       console.error("[DownloadModal] file-selection download failed:", err);
       setError(String(err));
+      // Re-attach the detached temp handle (see `startedTempId`): the
+      // listing is read through it, and the unmount cleanup must still be
+      // able to remove the list-only torrent if the user backs out.
+      if (startedTempId) {
+        tempIdReusesExistingRef.current = startedTempReused;
+        setTempTorrentId(startedTempId);
+      }
       setStep("file_selection");
     }
   }, [

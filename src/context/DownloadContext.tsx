@@ -595,7 +595,10 @@ function downloadsEqual(a: TorrentDownload, b: TorrentDownload): boolean {
     a.scheduledStartAt !== b.scheduledStartAt ||
     a.priority !== b.priority ||
     a.uploaded !== b.uploaded ||
-    a.postActionStatus !== b.postActionStatus
+    a.postActionStatus !== b.postActionStatus ||
+    a.averageSpeed !== b.averageSpeed ||
+    a.debridProvider !== b.debridProvider ||
+    a.automationPaused !== b.automationPaused
   ) {
     return false;
   }
@@ -957,8 +960,18 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
           // completion scan and no deep compare. The file revision joins the
           // fingerprint so a structural file-list change is never skipped
           // even when the summary counters happen to match.
+          // The fingerprint must cover every scalar the row readers (and
+          // `downloadsEqual`) can observe — counters alone miss changes that
+          // arrive on their own, e.g. a schedule being set on a held download
+          // (`scheduleDownload` has no optimistic update, so the tick is its
+          // only delivery), extraction finishing, or an error message being
+          // refined. A field missing here makes the tick below return early
+          // and the change is dropped until some counter happens to move.
           const sig = snapshot
-            .map((d) => `${d.id}:${d.status.kind}:${d.downloaded}:${d.totalSize}:${d.progress}:${d.downloadSpeed}:${d.uploadSpeed}:${d.peers}:${d.seeds}:${d.filesRevision ?? -1}:${d.fileProgressRevision ?? -1}:${d.files.length}`)
+            .map(
+              (d) =>
+                `${d.id}:${d.status.kind}:${d.status.kind === "error" ? d.status.message : ""}:${d.downloaded}:${d.totalSize}:${d.progress}:${d.downloadSpeed}:${d.uploadSpeed}:${d.peers}:${d.seeds}:${d.filesRevision ?? -1}:${d.fileProgressRevision ?? -1}:${d.files.length}:${d.kind}:${d.sourceUri}:${d.queuePosition ?? -1}:${d.extracted ?? ""}:${d.autoExtract ?? ""}:${d.savePath}:${d.peakSpeed ?? -1}:${d.averageSpeed ?? -1}:${d.debridCached ?? ""}:${d.shouldSeed ?? ""}:${d.magnetUri ?? ""}:${d.scheduledStartAt ?? -1}:${d.priority ?? -1}:${d.uploaded ?? -1}:${d.postActionStatus ?? ""}:${d.debridProvider ?? ""}:${d.automationPaused ?? ""}`,
+            )
             .join("|");
           if (sig === lastSnapshotSigRef.current) return;
           lastSnapshotSigRef.current = sig;
@@ -1187,6 +1200,12 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
         // summary-only progress ticks keep the files it just fetched.
         prevRowsRef.current = new Map(list.map((row) => [row.id, row]));
         setDownloads(list);
+        // The snapshot this replaces may be older than the last progress
+        // tick (the two channels race). Clearing the fingerprint forces the
+        // next tick to re-deliver instead of early-returning on a signature
+        // that matches the pre-refresh state, which would strand the UI on
+        // this possibly-stale list for as long as the counters stay static.
+        lastSnapshotSigRef.current = null;
       }
     } catch (err) {
       // Engine not initialised yet. Ignore — the next progress event
@@ -1195,18 +1214,24 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Generation guard for concurrent history reloads (completion notify,
+  // tab-mount refresh and remove all fire these): only the newest request
+  // may commit, so a slow older response cannot overwrite fresher rows or
+  // clear the loading flag while the newest request is still in flight.
+  const historyLoadSeqRef = useRef(0);
   const refreshHistory = useCallback(async () => {
+    const seq = ++historyLoadSeqRef.current;
     setHistoryLoading(true);
     try {
       const rows = await invoke<DownloadHistory[]>("download_history_get");
-      if (Array.isArray(rows)) setHistory(rows);
+      if (seq === historyLoadSeqRef.current && Array.isArray(rows)) setHistory(rows);
     } catch (err) {
       // The history table may not exist yet on very first boot (the
       // backend creates it lazily). Non-fatal — the modal just shows
       // live downloads until the next refresh.
       console.error("[DownloadContext] download_history_get failed:", err);
     } finally {
-      setHistoryLoading(false);
+      if (seq === historyLoadSeqRef.current) setHistoryLoading(false);
     }
   }, []);
 

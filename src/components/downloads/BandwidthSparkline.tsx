@@ -142,9 +142,16 @@ export default function BandwidthSparkline() {
   // Anchor "now" to the latest sample instead of `Date.now()` per render:
   // a fresh timestamp on every render (e.g. each hover move) invalidated
   // the window/spline memos below and rebuilt the whole curve per pointer
-  // move. The newest sample is at most ~1 s old, so the window is visually
-  // identical, and it only advances when a new sample actually arrives.
-  const now = history.length > 0 ? history[history.length - 1].ts : Date.now();
+  // move. While sampling runs the newest sample is at most ~1 s old, so the
+  // window is visually identical, and it only advances when a new sample
+  // actually arrives. But the sampler suspends itself when the transfer goes
+  // idle (and while the window is hidden), so once the latest sample is
+  // stale the anchor must fall back to real time — otherwise old traffic
+  // stays frozen in the window forever, with the live dot pinned to its
+  // right edge and axis labels stuck minutes in the past.
+  const latestSampleTs = history.length > 0 ? history[history.length - 1].ts : 0;
+  const now =
+    latestSampleTs > 0 && Date.now() - latestSampleTs <= 5000 ? latestSampleTs : Date.now();
   const visibleHistory = useMemo(
     () => sliceToWindow(history, now, windowMs),
     [history, now, windowMs],

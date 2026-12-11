@@ -70,6 +70,10 @@ export default function AddDownloadModal({ open, onClose }: AddDownloadModalProp
 
   const cancelledRef = useRef(false);
   const lastInspectedUriRef = useRef<string>("");
+  // Generation of the latest inspection: a slow `addDownload` for an older
+  // input must not publish its torrent/files over a newer inspection (or
+  // resurrect a temp torrent after the input stopped being a magnet).
+  const inspectSeqRef = useRef(0);
 
   // Detect URI protocol & file kind
   const trimmed = inputValue.trim();
@@ -191,6 +195,7 @@ export default function AddDownloadModal({ open, onClose }: AddDownloadModalProp
       if (clean === lastInspectedUriRef.current && files.length > 0) return;
 
       cancelledRef.current = false;
+      const seq = ++inspectSeqRef.current;
       lastInspectedUriRef.current = clean;
       setInspecting(true);
       setInspectError(null);
@@ -216,6 +221,12 @@ export default function AddDownloadModal({ open, onClose }: AddDownloadModalProp
           cleanupTempTorrent(newDl.id);
           return;
         }
+        if (seq !== inspectSeqRef.current) {
+          // Superseded by a newer inspection while this add was in flight:
+          // drop its temp torrent instead of publishing another input's files.
+          cleanupTempTorrent(newDl.id);
+          return;
+        }
 
         setInspectedTorrentId(newDl.id);
         if (newDl.magnetUri) {
@@ -228,7 +239,7 @@ export default function AddDownloadModal({ open, onClose }: AddDownloadModalProp
           setInspecting(false);
         }
       } catch (err) {
-        if (cancelledRef.current) return;
+        if (cancelledRef.current || seq !== inspectSeqRef.current) return;
         console.error("[AddDownloadModal] inspect failed:", err);
         setInspectError(String(err));
         setInspecting(false);
@@ -261,6 +272,9 @@ export default function AddDownloadModal({ open, onClose }: AddDownloadModalProp
       }, 400);
       return () => window.clearTimeout(timeout);
     } else {
+      // Invalidate any in-flight inspection for the previous input so its
+      // late resolution cannot resurrect a temp torrent/files just cleared.
+      inspectSeqRef.current += 1;
       if (inspectedTorrentId) {
         cleanupTempTorrent(inspectedTorrentId);
         setInspectedTorrentId(null);

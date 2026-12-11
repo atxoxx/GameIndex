@@ -844,7 +844,10 @@ export function filterMatches(
 
   if (updatesOnly && installedVersion) {
     list = list.filter((m) => {
-      const ver = parseVersionFromTitle(m.title);
+      // Same precedence rows use for their "newer" badge
+      // (`parseReleaseMetadata`): an explicit plugin version wins over the
+      // title heuristic, so a badged update is never filtered out here.
+      const ver = m.version?.trim() || parseVersionFromTitle(m.title);
       return ver ? compareVersions(ver, installedVersion) > 0 : false;
     });
   }
