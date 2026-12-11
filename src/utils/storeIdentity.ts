@@ -1,5 +1,6 @@
-import type { Game } from "../types/game";
-import { parsePlayTime, slugify } from "../types/game";
+import type { Game, StoreLink } from "../types/game";
+import { formatPlayTime, parsePlayTime, slugify } from "../types/game";
+import { readJson } from "./persistedJson";
 
 /**
  * Store identity helpers — one game owned on several launchers should be one
@@ -16,6 +17,147 @@ import { parsePlayTime, slugify } from "../types/game";
  *  Treat the field structurally so a tagged game keeps its tags on merge. */
 type TaggedGame = Game & { tags?: string[] };
 type StoreMergePatch = Partial<Game> & { tags?: string[] };
+
+/** localStorage key for user import exclusions: a JSON array of
+ *  `{ store, storeId }` entries the syncs must never import. */
+export const IMPORT_EXCLUSIONS_KEY = "gamelib-import-exclusions";
+
+function storeNameKey(store: string): string {
+  return store.trim().toLowerCase();
+}
+
+/**
+ * Insert or replace one store link, keyed by (`store`, `storeId`).
+ * Playtime is monotonic: when both the existing link and the incoming
+ * link carry `playtimeMinutes`, the greater value wins so a stale sync
+ * payload can never lower a store's recorded playtime. `lastSeenAt`
+ * defaults to now when the caller does not supply one.
+ */
+export function upsertStoreLink(
+  links: StoreLink[] | undefined,
+  link: StoreLink,
+): StoreLink[] {
+  const next: StoreLink[] = [];
+  let replaced = false;
+  for (const existing of links ?? []) {
+    if (
+      !replaced &&
+      storeNameKey(existing.store) === storeNameKey(link.store) &&
+      existing.storeId === link.storeId
+    ) {
+      replaced = true;
+      const playtimeMinutes =
+        existing.playtimeMinutes !== undefined && link.playtimeMinutes !== undefined
+          ? Math.max(existing.playtimeMinutes, link.playtimeMinutes)
+          : (link.playtimeMinutes ?? existing.playtimeMinutes);
+      next.push({
+        store: link.store,
+        storeId: link.storeId,
+        ...(playtimeMinutes !== undefined ? { playtimeMinutes } : {}),
+        lastSeenAt: link.lastSeenAt ?? existing.lastSeenAt ?? Date.now(),
+      });
+    } else {
+      next.push(existing);
+    }
+  }
+  if (!replaced) {
+    next.push({
+      ...link,
+      lastSeenAt: link.lastSeenAt ?? Date.now(),
+    });
+  }
+  return next;
+}
+
+/** Drop every link for one store (case-insensitive). */
+export function removeStoreLink(
+  links: StoreLink[] | undefined,
+  store: string,
+): StoreLink[] {
+  const key = storeNameKey(store);
+  return (links ?? []).filter((link) => storeNameKey(link.store) !== key);
+}
+
+/** Synthesize a link from a row's legacy per-store id fields, for rows
+ *  synced before `storeLinks` existed. */
+function legacyStoreLink(game: Game, store: string): StoreLink | undefined {
+  switch (storeNameKey(store)) {
+    case "steam": {
+      const appid =
+        typeof game.steamAppId === "number" && Number.isFinite(game.steamAppId)
+          ? game.steamAppId
+          : undefined;
+      return appid === undefined
+        ? undefined
+        : { store: "steam", storeId: String(appid), playtimeMinutes: game.steamPlaytime };
+    }
+    case "epic":
+      return game.epicNamespace && game.epicCatalogItemId
+        ? {
+            store: "epic",
+            storeId: `${game.epicNamespace}/${game.epicCatalogItemId}`,
+            playtimeMinutes: game.epicPlaytime,
+          }
+        : undefined;
+    case "gog":
+      return game.gogGameId
+        ? { store: "gog", storeId: String(game.gogGameId), playtimeMinutes: game.gogPlaytime }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The link for `store` on a row, from `storeLinks` when present and
+ * otherwise synthesized from the row's legacy store id fields (so
+ * pre-`storeLinks` rows still resolve). Store matching is
+ * case-insensitive.
+ */
+export function findStoreLink(game: Game, store: string): StoreLink | undefined {
+  const key = storeNameKey(store);
+  const explicit = (game.storeLinks ?? []).find(
+    (link) => storeNameKey(link.store) === key,
+  );
+  return explicit ?? legacyStoreLink(game, store);
+}
+
+/**
+ * Whether importing `storeId` from `store` is excluded by the user.
+ * Reads `gamelib-import-exclusions` (a JSON array of `{ store, storeId }`)
+ * and tolerates missing/malformed storage and malformed entries — a
+ * broken exclusion list must never block (or crash) a sync. Entries may
+ * also be `"store:storeId"` strings for forward compatibility.
+ */
+export function isImportExcluded(store: string, storeId: string): boolean {
+  const raw = readJson<unknown>(IMPORT_EXCLUSIONS_KEY, []);
+  if (!Array.isArray(raw) || !storeId) return false;
+  const wantedStore = storeNameKey(store);
+  const wantedId = String(storeId);
+  for (const entry of raw) {
+    if (typeof entry === "string") {
+      const sep = entry.indexOf(":");
+      if (sep > 0 && storeNameKey(entry.slice(0, sep)) === wantedStore && entry.slice(sep + 1) === wantedId) {
+        return true;
+      }
+      continue;
+    }
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as { store?: unknown; storeId?: unknown; id?: unknown };
+    const entryStore = typeof record.store === "string" ? record.store : undefined;
+    const entryId = record.storeId ?? record.id;
+    if (
+      entryStore !== undefined &&
+      storeNameKey(entryStore) === wantedStore &&
+      entryId !== undefined &&
+      entryId !== null &&
+      String(entryId) === wantedId
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Normalized title key used to recognise the same store title across
@@ -143,6 +285,28 @@ function greaterNumber(
   return best;
 }
 
+/** Explicit link playtime for one store on a row (no legacy synthesis —
+ *  the legacy numeric field is already a candidate on its own). */
+function linkPlaytimeMinutes(game: Game, store: string): number | undefined {
+  const key = storeNameKey(store);
+  return (game.storeLinks ?? []).find((link) => storeNameKey(link.store) === key)
+    ?.playtimeMinutes;
+}
+
+function storeLinksEqual(a: StoreLink[] | undefined, b: StoreLink[]): boolean {
+  const left = a ?? [];
+  if (left.length !== b.length) return false;
+  return left.every((link, index) => {
+    const other = b[index];
+    return (
+      link.store === other.store &&
+      link.storeId === other.storeId &&
+      link.playtimeMinutes === other.playtimeMinutes &&
+      link.lastSeenAt === other.lastSeenAt
+    );
+  });
+}
+
 /**
  * Combine the shared merge with a store's own sync patch when linking a row
  * to a new store.
@@ -180,8 +344,13 @@ export function applyLinkedStorePatch(
  *   when `keep` is not installed; an installed `keep` never gets downgraded.
  * - Artwork and metadata fill gaps on `keep` but never overwrite it.
  * - `genres` and `tags` are unioned (case-insensitively, `keep` first).
- * - The newest `lastPlayed`, the longest Steam/GOG playtime and (only when
- *   `keep` has none) a formatted `playTime` are taken from the sources.
+ * - The newest `lastPlayed` is taken from the sources. Playtime is
+ *   monotonic: `steamPlaytime`/`gogPlaytime`/`epicPlaytime` take the
+ *   greatest value any input carries (explicit link playtimes count
+ *   too), and the display `playTime` becomes the formatted max of the
+ *   locally tracked minutes and every per-store numeric field present —
+ *   a sync can raise `playTime` but never lower it. `storeLinks` are
+ *   unioned by (store, storeId) with the same monotonic playtime rule.
  * - `familySharedBy` moves only when `keep` has none.
  *
  * The caller's own fields — notes, rating, play history, launch settings —
@@ -265,36 +434,83 @@ export function mergeStoreFields(keep: Game, others: Game[]): Partial<Game> {
   const lastPlayed = greaterNumber(keep.lastPlayed, sources.map((game) => game.lastPlayed));
   if (lastPlayed !== undefined && lastPlayed !== keep.lastPlayed) patch.lastPlayed = lastPlayed;
 
-  const steamPlaytime = greaterNumber(
-    keep.steamPlaytime,
-    sources.map((game) => game.steamPlaytime),
-  );
+  const steamPlaytime = greaterNumber(keep.steamPlaytime, [
+    ...sources.map((game) => game.steamPlaytime),
+    ...sources.map((game) => linkPlaytimeMinutes(game, "steam")),
+    linkPlaytimeMinutes(keep, "steam"),
+  ]);
   if (steamPlaytime !== undefined && steamPlaytime !== keep.steamPlaytime) {
     patch.steamPlaytime = steamPlaytime;
   }
 
-  const gogPlaytime = greaterNumber(
-    keep.gogPlaytime,
-    sources.map((game) => game.gogPlaytime),
-  );
+  const epicPlaytime = greaterNumber(keep.epicPlaytime, [
+    ...sources.map((game) => game.epicPlaytime),
+    ...sources.map((game) => linkPlaytimeMinutes(game, "epic")),
+    linkPlaytimeMinutes(keep, "epic"),
+  ]);
+  if (epicPlaytime !== undefined && epicPlaytime !== keep.epicPlaytime) {
+    patch.epicPlaytime = epicPlaytime;
+  }
+
+  const gogPlaytime = greaterNumber(keep.gogPlaytime, [
+    ...sources.map((game) => game.gogPlaytime),
+    ...sources.map((game) => linkPlaytimeMinutes(game, "gog")),
+    linkPlaytimeMinutes(keep, "gog"),
+  ]);
   if (gogPlaytime !== undefined && gogPlaytime !== keep.gogPlaytime) {
     patch.gogPlaytime = gogPlaytime;
   }
 
-  // Play history belongs to the kept row: only fill a playtime it never had.
-  if (parsePlayTime(keep.playTime ?? "") <= 0) {
-    let best: string | undefined;
-    let bestMinutes = 0;
-    for (const source of sources) {
-      const candidate = source.playTime?.trim();
-      if (!candidate) continue;
-      const minutes = parsePlayTime(candidate);
-      if (minutes > bestMinutes) {
-        best = candidate;
-        bestMinutes = minutes;
-      }
+  // Per-store links union onto the kept row (monotonic playtime per link).
+  let mergedLinks: StoreLink[] = [...(keep.storeLinks ?? [])];
+  for (const source of sources) {
+    for (const link of source.storeLinks ?? []) {
+      mergedLinks = upsertStoreLink(mergedLinks, link);
     }
-    if (best) patch.playTime = best;
+  }
+  if (!storeLinksEqual(keep.storeLinks, mergedLinks)) {
+    patch.storeLinks = mergedLinks;
+  }
+
+  // Display playtime never goes backwards: it is the formatted max of the
+  // locally tracked minutes and every per-store numeric field present
+  // (after this merge). A source's bare formatted `playTime` string only
+  // counts when the kept row tracked none — it carries no store authority
+  // over a real local history.
+  const localMinutes = parsePlayTime(keep.playTime ?? "");
+  let displayMinutes = localMinutes;
+  for (const minutes of [
+    keep.steamPlaytime,
+    keep.gogPlaytime,
+    keep.epicPlaytime,
+    patch.steamPlaytime,
+    patch.gogPlaytime,
+    patch.epicPlaytime,
+    ...sources.flatMap((game) => [
+      game.steamPlaytime,
+      game.gogPlaytime,
+      game.epicPlaytime,
+      linkPlaytimeMinutes(game, "steam"),
+      linkPlaytimeMinutes(game, "gog"),
+      linkPlaytimeMinutes(game, "epic"),
+    ]),
+    linkPlaytimeMinutes(keep, "steam"),
+    linkPlaytimeMinutes(keep, "gog"),
+    linkPlaytimeMinutes(keep, "epic"),
+  ]) {
+    if (minutes !== undefined && Number.isFinite(minutes) && minutes > displayMinutes) {
+      displayMinutes = minutes;
+    }
+  }
+  if (localMinutes <= 0) {
+    for (const source of sources) {
+      const minutes = parsePlayTime(source.playTime?.trim() ?? "");
+      if (minutes > displayMinutes) displayMinutes = minutes;
+    }
+  }
+  if (displayMinutes > localMinutes) {
+    const formatted = formatPlayTime(displayMinutes);
+    if (formatted !== keep.playTime) patch.playTime = formatted;
   }
 
   if (!keep.familySharedBy) {

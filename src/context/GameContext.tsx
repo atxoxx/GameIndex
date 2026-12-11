@@ -696,6 +696,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setGames,
     scheduleWatcherIndexRebuild,
     untrackedGameIdsRef,
+    // Upload hookup only: lets the session-end handler resolve the
+    // exiting game's Epic/GOG ids for playtime upload.
+    gamesRef,
   });
 
   // Keep the shared ref in sync with sessions state (sessions owns the Set)

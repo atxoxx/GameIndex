@@ -1,27 +1,27 @@
 /**
  * Tombstones for Steam games removed from the library.
  *
- * Removing a Steam entry (uninstall detected by the watcher or a sync, the
- * in-app Storage uninstall, or a manual library delete) deletes its row —
- * including every manually added field on it (tags, collection, custom
- * edits). The next Steam sync then re-adds the still-owned game as a
- * brand-new row built only from Steam data, so the manual data looked gone
- * for good.
+ * Thin compatibility wrappers over the generalized store tombstones in
+ * `removedStoreGames` (`store="steam"`), keeping the original
+ * appid-keyed exports working for their existing callers
+ * (`GameContext` removal paths, the Steam sync apply pass).
  *
- * To break that cycle, removal first saves a snapshot of the row here,
- * keyed by Steam appid. The Steam sync apply pass consults it:
- *   • game still not installed → skip it (no resurrection);
- *   • game installed again → restore the snapshot (original id included,
- *     so shelf memberships, sessions and notes keyed by that id reattach)
- *     merged with the fresh Steam fields, then clear the tombstone.
- *
- * Renderer-local storage is enough: both the removal paths and every sync
- * apply pass run here, and the snapshot only ever holds summary-shaped rows.
+ * Tombstones saved by older builds under the legacy
+ * `gamelib.removed_steam_games_v1` record are migrated into the generic
+ * store on first read so a pending Steam restore is never lost.
  */
 import { resolveSteamAppId, type Game } from "../types/game";
 import { readJson, writeJson } from "./persistedJson";
+import {
+  clearRemoved,
+  getRemovedSnapshot,
+  listRemoved,
+  snapshotRemovedGames,
+  type RemovedStoreGameSnapshot,
+} from "./removedStoreGames";
 
 const REMOVED_STEAM_GAMES_KEY = "gamelib.removed_steam_games_v1";
+const STEAM_STORE = "steam";
 
 export interface RemovedSteamGame {
   appid: number;
@@ -30,8 +30,40 @@ export interface RemovedSteamGame {
   removedAt: number;
 }
 
-function loadRemovedSteamGames(): Record<string, RemovedSteamGame> {
+function loadLegacyRemovedSteamGames(): Record<string, RemovedSteamGame> {
   return readJson<Record<string, RemovedSteamGame>>(REMOVED_STEAM_GAMES_KEY, {});
+}
+
+/** Move any legacy-key tombstones into generic Steam storage (best effort). */
+function migrateLegacyRemovedSteamGames(): void {
+  try {
+    const legacy = loadLegacyRemovedSteamGames();
+    const games = Object.values(legacy)
+      .filter((entry) => entry && typeof entry.game?.id === "string" && entry.game.id)
+      .map((entry) => entry.game);
+    if (games.length === 0) return;
+    snapshotRemovedGames(STEAM_STORE, games);
+    writeJson(REMOVED_STEAM_GAMES_KEY, {});
+  } catch {
+    /* best effort — legacy entries are re-read on the next access */
+  }
+}
+
+function toRemovedSteamGame(entry: RemovedStoreGameSnapshot): RemovedSteamGame | null {
+  const appid = resolveSteamAppId(entry.snapshot);
+  if (appid == null) return null;
+  return { appid, game: entry.snapshot, removedAt: entry.removedAt ?? 0 };
+}
+
+function findSteamEntry(appid: number): RemovedStoreGameSnapshot | null {
+  migrateLegacyRemovedSteamGames();
+  const byGameId = listRemoved(STEAM_STORE).find(
+    (entry) => resolveSteamAppId(entry.snapshot) === appid,
+  );
+  if (byGameId) return byGameId;
+  // Defensive: a snapshot taken under its row id resolves through the
+  // generic getter too (covers rows whose id no longer parses to appid).
+  return getRemovedSnapshot(STEAM_STORE, String(appid));
 }
 
 /**
@@ -42,27 +74,25 @@ export function saveRemovedSteamGame(game: Game): boolean {
   const appid = resolveSteamAppId(game);
   if (appid == null) return false;
   try {
-    const removed = loadRemovedSteamGames();
-    removed[String(appid)] = { appid, game: { ...game }, removedAt: Date.now() };
-    writeJson(REMOVED_STEAM_GAMES_KEY, removed);
-    return true;
+    snapshotRemovedGames(STEAM_STORE, [game]);
+    return getRemovedSnapshot(STEAM_STORE, game.id) !== null;
   } catch {
     return false;
   }
 }
 
 export function getRemovedSteamGame(appid: number): RemovedSteamGame | null {
-  const entry = loadRemovedSteamGames()[String(appid)];
-  if (!entry || entry.appid !== appid || typeof entry.game?.id !== "string") return null;
-  return entry;
+  const entry = findSteamEntry(appid);
+  if (!entry) return null;
+  const converted = toRemovedSteamGame(entry);
+  if (!converted || converted.appid !== appid || typeof converted.game?.id !== "string") return null;
+  return converted;
 }
 
 export function clearRemovedSteamGame(appid: number): void {
   try {
-    const removed = loadRemovedSteamGames();
-    if (!(String(appid) in removed)) return;
-    delete removed[String(appid)];
-    writeJson(REMOVED_STEAM_GAMES_KEY, removed);
+    const entry = findSteamEntry(appid);
+    if (entry) clearRemoved(STEAM_STORE, entry.snapshot.id);
   } catch {
     /* best effort — a stale tombstone only delays a future restore */
   }

@@ -40,12 +40,72 @@ interface GameProgressEvent {
   elapsedSeconds: number;
 }
 
+function uploadToggleOn(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Queue a finished session's playtime with the owning store (Epic / GOG),
+ * when that store's upload toggle is on (`gamelib-epic-upload-playtime` /
+ * `gamelib-gog-upload-playtime`, both default off). Fire-and-forget: the
+ * backend commands are new and may not exist in older builds, so any
+ * failure is swallowed. Epic gets both the manifest `artifactId`
+ * (appName when the row carries one) and the namespace/catalog pair so
+ * the backend can resolve either way; GOG gets its product id under both
+ * key spellings.
+ */
+function queueSessionPlaytimeUpload(
+  game: Game | undefined,
+  elapsedSeconds: number,
+  finishedAt: number | undefined,
+): void {
+  if (!game) return;
+  const minutes = Math.round(elapsedSeconds / 60);
+  if (!Number.isFinite(minutes) || minutes < 1) return;
+  const endedAtUnix = Math.floor(
+    (finishedAt && finishedAt > 0 ? finishedAt : Date.now()) / 1000,
+  );
+  try {
+    if (
+      uploadToggleOn("gamelib-epic-upload-playtime") &&
+      game.epicNamespace &&
+      game.epicCatalogItemId
+    ) {
+      invoke("epic_queue_playtime", {
+        artifactId:
+          (game as Game & { epicAppName?: string }).epicAppName ??
+          game.epicCatalogItemId,
+        namespace: game.epicNamespace,
+        catalogItemId: game.epicCatalogItemId,
+        minutes,
+        endedAtUnix,
+      }).catch(() => undefined);
+    }
+    if (uploadToggleOn("gamelib-gog-upload-playtime") && game.gogGameId) {
+      invoke("gog_queue_playtime", {
+        productId: game.gogGameId,
+        gogGameId: game.gogGameId,
+        minutes,
+        endedAtUnix,
+      }).catch(() => undefined);
+    }
+  } catch {
+    /* best effort — playtime upload must never break session teardown */
+  }
+}
+
 export function useSessions(options: {
   setGames: React.Dispatch<React.SetStateAction<Game[]>>;
   scheduleWatcherIndexRebuild: () => void;
   untrackedGameIdsRef: React.MutableRefObject<Set<string>>;
+  /** Library snapshot for session-end store uploads (optional). */
+  gamesRef?: React.MutableRefObject<Game[]>;
 }) {
-  const { setGames, scheduleWatcherIndexRebuild, untrackedGameIdsRef } = options;
+  const { setGames, scheduleWatcherIndexRebuild, untrackedGameIdsRef, gamesRef } = options;
 
   const [runningGameIds, setRunningGameIds] = useState<string[]>([]);
   const [closingGameIds, setClosingGameIds] = useState<string[]>([]);
@@ -133,6 +193,14 @@ export function useSessions(options: {
         return;
       }
 
+      // Session-end store playtime upload (Epic/GOG), toggle-gated and
+      // fire-and-forget inside the helper.
+      queueSessionPlaytimeUpload(
+        gamesRef?.current.find((g) => g.id === gameId),
+        elapsedSeconds,
+        finishedAt,
+      );
+
       // Update session playtime + lastPlayed (drives the "Continue
       // Playing" rail). Only stamp `lastPlayed` when the Rust payload
       // carries a real timestamp (`finishedAt > 0`) so an unset system
@@ -165,7 +233,7 @@ export function useSessions(options: {
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [setGames, untrackedGameIdsRef]);
+  }, [setGames, untrackedGameIdsRef, gamesRef]);
 
   // Listen for game-started events (passive detection by the watcher)
   useEffect(() => {

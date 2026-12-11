@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
 import { useGameActions } from "../../context/GameContext";
+import { useAchievements } from "../../context/AchievementContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   clearStoreSyncStatus,
@@ -10,14 +11,53 @@ import {
   saveStoreSyncStatus,
 } from "../../sync/stores/syncStatus";
 import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
-import { formatPlayTime, formatSyncedPlayTime, type Game } from "../../types/game";
+import {
+  formatPlayTime,
+  parsePlayTime,
+  type AchievementSyncTarget,
+  type Game,
+} from "../../types/game";
 import type { GogAuthState, GogSyncedGame, GogSyncResult } from "../../types/gog";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
 import {
   applyLinkedStorePatch,
+  findStoreLink,
+  isImportExcluded,
   mergeStoreFields,
   pickSameTitleCandidate,
+  upsertStoreLink,
 } from "../../utils/storeIdentity";
+import {
+  bumpMissing,
+  clearRemoved,
+  listRemoved,
+  snapshotRemovedGames,
+} from "../../utils/removedStoreGames";
+
+/** Backend sync result plus renderer-computed title-link count for this
+ *  run (the Settings banner reads it off `gogSyncResult`). */
+export type GogSyncResultWithLinkedCount = GogSyncResult & { linkedCount?: number };
+
+/** localStorage toggles (read fresh each sync so Settings writes apply
+ *  without a remount). Playtime defaults on; achievements default off. */
+function gogToggle(key: string, defaultOn: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return defaultOn;
+    return raw === "true";
+  } catch {
+    return defaultOn;
+  }
+}
+
+/** Playtime minutes from a sync entry, tolerating a future
+ *  `gogPlaytime` field alongside the existing `playtimeMinutes`. */
+function gogEntryPlaytimeMinutes(entry: GogSyncedGame): number | undefined {
+  const value =
+    (entry as GogSyncedGame & { gogPlaytime?: number }).gogPlaytime ??
+    entry.playtimeMinutes;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
 
 /** See `shouldReconcileEpicRemovals` — same guard, GOG's own identifiers. */
 interface GogRemovalGuard {
@@ -60,8 +100,19 @@ export function summarizeGogSyncResult(
 /**
  * Every field a GOG sync writes onto a library row, shared by the
  * store-id-matched refresh and the title-based link pass.
+ *
+ * `syncPlaytime` (`gamelib-gog-sync-playtime`, default on) gates every
+ * playtime write — `gogPlaytime`, the display `playTime`, and
+ * `lastPlayed` together — while identity/install fields always apply.
+ * When on, display playtime is monotonic: it becomes the max of the
+ * locally tracked minutes and all per-store numeric fields, so a sync
+ * can raise it but never lower it.
  */
-function gogLibraryPatch(game: Game, entry: GogSyncedGame): Partial<Game> {
+function gogLibraryPatch(
+  game: Game,
+  entry: GogSyncedGame,
+  syncPlaytime = true,
+): Partial<Game> {
   const patch: Partial<Game> = {};
   if (!game.gogGameId) patch.gogGameId = entry.gogGameId;
   if (game.installed !== entry.isInstalled) patch.installed = entry.isInstalled;
@@ -71,23 +122,37 @@ function gogLibraryPatch(game: Game, entry: GogSyncedGame): Partial<Game> {
     patch.sizeRootPath = entry.sizeRootPath;
     patch.sizeDetectedAt = new Date().toISOString();
   }
-  const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
-  if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
-    patch.lastPlayed = syncedLastPlayed;
-  }
-  // Store playtime is authoritative: overwrite whatever value the game was
-  // imported with. A store reporting no playtime leaves the existing value
-  // alone rather than blanking it to "0h".
-  const syncedPlayTime = formatSyncedPlayTime(entry.playtimeMinutes);
-  if (syncedPlayTime && game.playTime !== syncedPlayTime) {
-    patch.playTime = syncedPlayTime;
-  }
-  if (
-    entry.playtimeMinutes !== undefined &&
-    entry.playtimeMinutes > 0 &&
-    game.gogPlaytime !== entry.playtimeMinutes
-  ) {
-    patch.gogPlaytime = entry.playtimeMinutes;
+  const incomingMinutes = gogEntryPlaytimeMinutes(entry);
+  const existingLink = findStoreLink(game, "gog");
+  const linkPlaytime = syncPlaytime
+    ? (incomingMinutes ?? existingLink?.playtimeMinutes)
+    : existingLink?.playtimeMinutes;
+  patch.storeLinks = upsertStoreLink(game.storeLinks, {
+    store: "gog",
+    storeId: String(entry.gogGameId),
+    ...(linkPlaytime !== undefined ? { playtimeMinutes: linkPlaytime } : {}),
+    lastSeenAt: Date.now(),
+  });
+  if (syncPlaytime) {
+    const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
+    if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
+      patch.lastPlayed = syncedLastPlayed;
+    }
+    if (incomingMinutes !== undefined && game.gogPlaytime !== incomingMinutes) {
+      patch.gogPlaytime = incomingMinutes;
+    }
+    const localMinutes = parsePlayTime(game.playTime ?? "");
+    const displayMinutes = Math.max(
+      localMinutes,
+      game.steamPlaytime ?? 0,
+      game.gogPlaytime ?? 0,
+      game.epicPlaytime ?? 0,
+      existingLink?.playtimeMinutes ?? 0,
+      incomingMinutes ?? 0,
+    );
+    if (displayMinutes > localMinutes) {
+      patch.playTime = formatPlayTime(displayMinutes);
+    }
   }
   return patch;
 }
@@ -104,6 +169,7 @@ function gogLibraryPatch(game: Game, entry: GogSyncedGame): Partial<Game> {
 export function useGogIntegration(active = true) {
   const { showToast } = useToast();
   const { getGames, addGames, patchGames, removeGames } = useGameActions();
+  const { syncGogAchievements } = useAchievements();
   const { t } = useLanguage();
 
   const [gogAuth, setGogAuth] = useState<GogAuthState>({ isAuthenticated: false });
@@ -183,14 +249,37 @@ export function useGogIntegration(active = true) {
     setGogSyncResult(null);
     const warnings: string[] = [];
     let addedCount = 0;
+    let linkedCount = 0;
+    let excludedSkipped = 0;
     try {
       const result: GogSyncResult = await invoke("gog_sync_library");
       setGogSyncResult(result);
+      let resultForStatus: GogSyncResultWithLinkedCount = result;
       warnings.push(...(result.warnings ?? []));
       if (result.success) {
         // `errors` are non-fatal when `success` is true (pages/metadata that
         // failed); they belong in the warnings disclosure, not the error.
         warnings.push(...(result.errors ?? []));
+        const syncPlaytime = gogToggle("gamelib-gog-sync-playtime", true);
+        let separateLinkMode = false;
+        try {
+          separateLinkMode = localStorage.getItem("gamelib-store-link-mode") === "separate";
+        } catch { /* storage unavailable — title linking stays on */ }
+        // User import exclusions: never import (or refresh) these titles.
+        // They still count as synced for missing-game reconciliation, so
+        // an excluded row already in the library is left untouched.
+        const visibleEntries = (result.syncedGames ?? []).filter((entry) => {
+          if (isImportExcluded("gog", String(entry.gogGameId))) {
+            excludedSkipped += 1;
+            return false;
+          }
+          return true;
+        });
+        if (excludedSkipped > 0) {
+          warnings.push(
+            `Skipped ${excludedSkipped} excluded GOG game${excludedSkipped === 1 ? "" : "s"}.`
+          );
+        }
         const games = getGames();
         const existingGogIds = new Set(
           games.filter((gm) => gm.gogGameId).map((gm) => gm.gogGameId)
@@ -198,59 +287,141 @@ export function useGogIntegration(active = true) {
         const newGames: Game[] = [];
         const linkedPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         const linkedIds = new Set<string>();
-        for (const entry of result.syncedGames ?? []) {
+        const achievementTargets: AchievementSyncTarget[] = [];
+        const achievementGameIds = new Set<string>();
+        const rememberAchievementTarget = (gameId: string, entry: GogSyncedGame) => {
+          if (achievementGameIds.has(gameId)) return;
+          achievementGameIds.add(gameId);
+          achievementTargets.push({
+            gameId,
+            storeId: String(entry.gogGameId),
+          });
+        };
+        for (const entry of visibleEntries) {
           if (existingGogIds.has(entry.gogGameId)) continue;
+          const incomingMinutes = gogEntryPlaytimeMinutes(entry);
           const incoming: Game = {
             id: entry.id,
             name: entry.title,
             path: entry.installPath ?? "",
             platform: "GOG",
             installed: entry.isInstalled,
-            playTime: formatPlayTime(entry.playtimeMinutes ?? 0),
+            playTime: syncPlaytime ? formatPlayTime(incomingMinutes ?? 0) : "0h",
             addedAt: Date.now(),
             gogGameId: entry.gogGameId,
-            gogPlaytime: entry.playtimeMinutes,
+            gogPlaytime: syncPlaytime ? incomingMinutes : undefined,
+            storeLinks: [
+              {
+                store: "gog",
+                storeId: String(entry.gogGameId),
+                ...(syncPlaytime && incomingMinutes !== undefined
+                  ? { playtimeMinutes: incomingMinutes }
+                  : {}),
+                lastSeenAt: Date.now(),
+              },
+            ],
             coverArtUrl: entry.coverUrl,
             sizeBytes: entry.sizeBytes,
             sizeRootPath: entry.sizeRootPath,
             sizeDetectedAt:
               entry.sizeBytes !== undefined ? new Date().toISOString() : undefined,
-            lastPlayed: entry.lastPlayed ? entry.lastPlayed * 1000 : undefined,
+            lastPlayed:
+              syncPlaytime && entry.lastPlayed ? entry.lastPlayed * 1000 : undefined,
           };
+          // With playtime sync off, the merge source must not smuggle
+          // GOG playtime in through the numeric fields or the link.
+          const mergeSource: Game = syncPlaytime
+            ? incoming
+            : {
+                ...incoming,
+                playTime: "",
+                gogPlaytime: undefined,
+                storeLinks: incoming.storeLinks?.map((link) => ({
+                  ...link,
+                  playtimeMinutes: undefined,
+                })),
+              };
           // Second pass: link to a row that already carries this title but no
           // GOG id (local import / another store) instead of adding a row.
-          const candidate = pickSameTitleCandidate(
-            games,
-            incoming,
-            (game) => Boolean(game.gogGameId),
-          );
+          // "Separate" link mode disables title matching (exact id only).
+          const candidate = separateLinkMode
+            ? null
+            : pickSameTitleCandidate(
+                games,
+                incoming,
+                (game) => Boolean(game.gogGameId) || Boolean(findStoreLink(game, "gog")),
+              );
           if (candidate && !linkedIds.has(candidate.id)) {
             linkedIds.add(candidate.id);
+            clearRemoved("gog", candidate.id);
+            rememberAchievementTarget(candidate.id, entry);
             linkedPatches.push({
               id: candidate.id,
               patch: applyLinkedStorePatch(
                 candidate,
-                mergeStoreFields(candidate, [incoming]),
-                gogLibraryPatch(candidate, entry),
+                mergeStoreFields(candidate, [mergeSource]),
+                gogLibraryPatch(candidate, entry, syncPlaytime),
               ),
             });
             continue;
           }
+          // Tombstone from an earlier grace-period delete: the title is
+          // back, so restore the snapshot row (original id and user
+          // fields included) merged with the fresh GOG fields.
+          const tombstone = listRemoved("gog").find(
+            (candidateEntry) =>
+              candidateEntry.snapshot.gogGameId !== undefined &&
+              String(candidateEntry.snapshot.gogGameId) === String(entry.gogGameId),
+          );
+          if (tombstone) {
+            const restored: Game = {
+              ...tombstone.snapshot,
+              ...applyLinkedStorePatch(
+                tombstone.snapshot,
+                mergeStoreFields(tombstone.snapshot, [mergeSource]),
+                gogLibraryPatch(tombstone.snapshot, entry, syncPlaytime),
+              ),
+            };
+            newGames.push(restored);
+            clearRemoved("gog", tombstone.snapshot.id);
+            rememberAchievementTarget(restored.id, entry);
+            continue;
+          }
           newGames.push(incoming);
+          rememberAchievementTarget(incoming.id, entry);
         }
+        linkedCount = linkedPatches.length;
         if (linkedPatches.length > 0) patchGames(linkedPatches);
 
         const existingPatches: Array<{ id: string; patch: Partial<Game> }> = [];
-        for (const entry of result.syncedGames ?? []) {
+        for (const entry of visibleEntries) {
           if (!existingGogIds.has(entry.gogGameId)) continue;
           const game = games.find((g) => g.gogGameId === entry.gogGameId);
           if (!game) continue;
-          const patch = gogLibraryPatch(game, entry);
+          // Seen again: any grace-period tombstone for this row is done.
+          clearRemoved("gog", game.id);
+          rememberAchievementTarget(game.id, entry);
+          const patch = gogLibraryPatch(game, entry, syncPlaytime);
           if (Object.keys(patch).length > 0) {
             existingPatches.push({ id: game.id, patch });
           }
         }
         if (existingPatches.length > 0) patchGames(existingPatches);
+
+        // Achievements are opt-in (`gamelib-gog-sync-achievements`,
+        // default off) and best-effort — a failure must not turn a good
+        // library sync into an error.
+        if (
+          gogToggle("gamelib-gog-sync-achievements", false) &&
+          achievementTargets.length > 0 &&
+          syncGogAchievements
+        ) {
+          try {
+            await syncGogAchievements(achievementTargets);
+          } catch (err) {
+            warnings.push(String(err));
+          }
+        }
 
         if (newGames.length > 0) {
           addedCount = newGames.length;
@@ -268,8 +439,10 @@ export function useGogIntegration(active = true) {
           );
         }
 
-        // Titles GOG no longer reports are removed, behind the completeness
-        // guards — a partial page fetch must never wipe the library.
+        // Titles GOG no longer reports are snapshotted and hard-deleted
+        // only on the second consecutive complete-sync miss (tombstone
+        // grace), behind the completeness guards — a partial page fetch
+        // must never wipe the library.
         const syncedGogIds = new Set(
           (result.syncedGames ?? []).map((entry) => entry.gogGameId)
         );
@@ -286,16 +459,29 @@ export function useGogIntegration(active = true) {
             missingCount: missing.length,
           })
         ) {
-          const missingIds = new Set(missing.map((game) => game.id));
-          removeGames((game) => missingIds.has(game.id));
-          const message = t("storeSync.removedMissing", {
-            count: missing.length,
-            plural: missing.length === 1 ? "" : "s",
-            store: t("settings.integration.gogGalaxy"),
-          });
-          warnings.push(message);
-          showToast(message, "info");
+          snapshotRemovedGames("gog", missing);
+          const hardDeleted = missing.filter(
+            (game) => bumpMissing("gog", game.id) >= 2,
+          );
+          if (hardDeleted.length > 0) {
+            const missingIds = new Set(hardDeleted.map((game) => game.id));
+            removeGames((game) => missingIds.has(game.id));
+            const message = t("storeSync.removedMissing", {
+              count: hardDeleted.length,
+              plural: hardDeleted.length === 1 ? "" : "s",
+              store: t("settings.integration.gogGalaxy"),
+            });
+            warnings.push(message);
+            showToast(message, "info");
+          }
         }
+
+        resultForStatus = {
+          ...result,
+          gamesSkipped: result.gamesSkipped + excludedSkipped,
+          linkedCount,
+        };
+        setGogSyncResult(resultForStatus);
 
         setGogAuth((prev) => ({ ...prev, lastSync: result.lastSync }));
         // Merge `lastSync` into the existing entry instead of rewriting it:
@@ -313,7 +499,7 @@ export function useGogIntegration(active = true) {
         } catch { /* malformed entry — ignore */ }
       }
 
-      const status = summarizeGogSyncResult(result, {
+      const status = summarizeGogSyncResult(resultForStatus, {
         warnings,
         newGames: addedCount,
         now: Math.floor(Date.now() / 1000),

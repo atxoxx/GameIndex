@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { useToast } from "../../context/ToastContext";
 import { useGameActions } from "../../context/GameContext";
+import { useAchievements } from "../../context/AchievementContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   clearStoreSyncStatus,
@@ -10,14 +11,58 @@ import {
   saveStoreSyncStatus,
 } from "../../sync/stores/syncStatus";
 import { useStoreSyncProgress } from "../../sync/stores/useStoreSyncProgress";
-import { formatPlayTime, formatSyncedPlayTime, type Game } from "../../types/game";
+import {
+  formatPlayTime,
+  parsePlayTime,
+  type AchievementSyncTarget,
+  type Game,
+} from "../../types/game";
 import type { EpicAuthState, EpicSyncedGame, EpicSyncResult } from "../../types/epic";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
 import {
   applyLinkedStorePatch,
+  findStoreLink,
+  isImportExcluded,
   mergeStoreFields,
   pickSameTitleCandidate,
+  upsertStoreLink,
 } from "../../utils/storeIdentity";
+import {
+  bumpMissing,
+  clearRemoved,
+  listRemoved,
+  snapshotRemovedGames,
+} from "../../utils/removedStoreGames";
+
+/** Backend sync result plus renderer-computed title-link count for this
+ *  run (the Settings banner reads it off `epicSyncResult`). */
+export type EpicSyncResultWithLinkedCount = EpicSyncResult & { linkedCount?: number };
+
+/** localStorage toggles (read fresh each sync so Settings writes apply
+ *  without a remount). Playtime defaults on; achievements default off. */
+function epicToggle(key: string, defaultOn: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return defaultOn;
+    return raw === "true";
+  } catch {
+    return defaultOn;
+  }
+}
+
+/** Epic composite store id used in `storeLinks`: namespace/catalogItemId. */
+function epicStoreId(entry: { namespace: string; catalogItemId: string }): string {
+  return `${entry.namespace}/${entry.catalogItemId}`;
+}
+
+/** Playtime minutes from a sync entry, tolerating the backend's newer
+ *  `epicPlaytime` field alongside the existing `playtimeMinutes`. */
+function epicEntryPlaytimeMinutes(entry: EpicSyncedGame): number | undefined {
+  const value =
+    (entry as EpicSyncedGame & { epicPlaytime?: number }).epicPlaytime ??
+    entry.playtimeMinutes;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
 
 /** Shared shape of the "may we delete library rows?" guard for account
  *  stores whose sync result can be partial. */
@@ -67,8 +112,19 @@ export function summarizeEpicSyncResult(
 /**
  * Every field an Epic sync writes onto a library row, shared by the
  * store-id-matched refresh and the title-based link pass.
+ *
+ * `syncPlaytime` (`gamelib-epic-sync-playtime`, default on) gates every
+ * playtime write — `epicPlaytime`, the display `playTime`, and
+ * `lastPlayed` together — while identity/install fields always apply.
+ * When on, display playtime is monotonic: it becomes the max of the
+ * locally tracked minutes and all per-store numeric fields, so a sync
+ * can raise it but never lower it.
  */
-function epicLibraryPatch(game: Game, entry: EpicSyncedGame): Partial<Game> {
+function epicLibraryPatch(
+  game: Game,
+  entry: EpicSyncedGame,
+  syncPlaytime = true,
+): Partial<Game> {
   const patch: Partial<Game> = {};
   if (!game.epicNamespace || !game.epicCatalogItemId) {
     patch.epicNamespace = entry.namespace;
@@ -81,16 +137,37 @@ function epicLibraryPatch(game: Game, entry: EpicSyncedGame): Partial<Game> {
     patch.sizeRootPath = entry.sizeRootPath;
     patch.sizeDetectedAt = new Date().toISOString();
   }
-  const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
-  if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
-    patch.lastPlayed = syncedLastPlayed;
-  }
-  // Store playtime is authoritative: overwrite whatever value the game was
-  // imported with. A store reporting no playtime leaves the existing value
-  // alone rather than blanking it to "0h".
-  const syncedPlayTime = formatSyncedPlayTime(entry.playtimeMinutes);
-  if (syncedPlayTime && game.playTime !== syncedPlayTime) {
-    patch.playTime = syncedPlayTime;
+  const incomingMinutes = epicEntryPlaytimeMinutes(entry);
+  const existingLink = findStoreLink(game, "epic");
+  const linkPlaytime = syncPlaytime
+    ? (incomingMinutes ?? existingLink?.playtimeMinutes)
+    : existingLink?.playtimeMinutes;
+  patch.storeLinks = upsertStoreLink(game.storeLinks, {
+    store: "epic",
+    storeId: epicStoreId(entry),
+    ...(linkPlaytime !== undefined ? { playtimeMinutes: linkPlaytime } : {}),
+    lastSeenAt: Date.now(),
+  });
+  if (syncPlaytime) {
+    const syncedLastPlayed = entry.lastPlayed ? entry.lastPlayed * 1000 : undefined;
+    if (syncedLastPlayed && (!game.lastPlayed || syncedLastPlayed > game.lastPlayed)) {
+      patch.lastPlayed = syncedLastPlayed;
+    }
+    if (incomingMinutes !== undefined && game.epicPlaytime !== incomingMinutes) {
+      patch.epicPlaytime = incomingMinutes;
+    }
+    const localMinutes = parsePlayTime(game.playTime ?? "");
+    const displayMinutes = Math.max(
+      localMinutes,
+      game.steamPlaytime ?? 0,
+      game.gogPlaytime ?? 0,
+      game.epicPlaytime ?? 0,
+      existingLink?.playtimeMinutes ?? 0,
+      incomingMinutes ?? 0,
+    );
+    if (displayMinutes > localMinutes) {
+      patch.playTime = formatPlayTime(displayMinutes);
+    }
   }
   return patch;
 }
@@ -107,6 +184,7 @@ function epicLibraryPatch(game: Game, entry: EpicSyncedGame): Partial<Game> {
 export function useEpicIntegration(active = true) {
   const { showToast } = useToast();
   const { getGames, addGames, patchGames, removeGames } = useGameActions();
+  const { syncEpicAchievements } = useAchievements();
   const { t } = useLanguage();
 
   const [epicAuth, setEpicAuth] = useState<EpicAuthState>({ isAuthenticated: false });
@@ -216,9 +294,12 @@ export function useEpicIntegration(active = true) {
     setEpicSyncResult(null);
     const warnings: string[] = [];
     let addedCount = 0;
+    let linkedCount = 0;
+    let excludedSkipped = 0;
     try {
       const result: EpicSyncResult = await invoke("epic_sync_library");
       setEpicSyncResult(result);
+      let resultForStatus: EpicSyncResultWithLinkedCount = result;
       warnings.push(...(result.warnings ?? []));
       if (result.success) {
         // `errors` are non-fatal when `success` is true (a page or a metadata
@@ -231,6 +312,29 @@ export function useEpicIntegration(active = true) {
           (g) => `${g.namespace}:${g.catalogItemId}`
         );
         invoke("set_epic_owned", { ids: ownedIds }).catch(() => undefined);
+        const syncPlaytime = epicToggle("gamelib-epic-sync-playtime", true);
+        let separateLinkMode = false;
+        try {
+          separateLinkMode = localStorage.getItem("gamelib-store-link-mode") === "separate";
+        } catch { /* storage unavailable — title linking stays on */ }
+        // User import exclusions: never import (or refresh) these titles.
+        // They still count as synced for missing-game reconciliation, so
+        // an excluded row already in the library is left untouched.
+        const visibleEntries = (result.syncedGames ?? []).filter((entry) => {
+          if (
+            isImportExcluded("epic", epicStoreId(entry)) ||
+            isImportExcluded("epic", entry.catalogItemId)
+          ) {
+            excludedSkipped += 1;
+            return false;
+          }
+          return true;
+        });
+        if (excludedSkipped > 0) {
+          warnings.push(
+            `Skipped ${excludedSkipped} excluded Epic game${excludedSkipped === 1 ? "" : "s"}.`
+          );
+        }
         const games = getGames();
         const existingEpicIds = new Set(
           games
@@ -240,45 +344,114 @@ export function useEpicIntegration(active = true) {
         const newGames: Game[] = [];
         const linkedPatches: Array<{ id: string; patch: Partial<Game> }> = [];
         const linkedIds = new Set<string>();
-        for (const entry of result.syncedGames ?? []) {
+        const achievementTargets: AchievementSyncTarget[] = [];
+        const achievementGameIds = new Set<string>();
+        const rememberAchievementTarget = (gameId: string, entry: EpicSyncedGame) => {
+          if (achievementGameIds.has(gameId)) return;
+          achievementGameIds.add(gameId);
+          achievementTargets.push({
+            gameId,
+            storeId:
+              (entry as EpicSyncedGame & { appName?: string }).appName ?? entry.catalogItemId,
+            namespace: entry.namespace,
+          });
+        };
+        for (const entry of visibleEntries) {
           if (existingEpicIds.has(`${entry.namespace}-${entry.catalogItemId}`)) continue;
+          const incomingMinutes = epicEntryPlaytimeMinutes(entry);
           const incoming: Game = {
             id: entry.id,
             name: entry.title,
             path: entry.installPath ?? "",
             platform: "Epic",
             installed: entry.isInstalled,
-            playTime: formatPlayTime(entry.playtimeMinutes ?? 0),
+            playTime: syncPlaytime ? formatPlayTime(incomingMinutes ?? 0) : "0h",
             addedAt: Date.now(),
             epicNamespace: entry.namespace,
             epicCatalogItemId: entry.catalogItemId,
+            epicPlaytime: syncPlaytime ? incomingMinutes : undefined,
+            storeLinks: [
+              {
+                store: "epic",
+                storeId: epicStoreId(entry),
+                ...(syncPlaytime && incomingMinutes !== undefined
+                  ? { playtimeMinutes: incomingMinutes }
+                  : {}),
+                lastSeenAt: Date.now(),
+              },
+            ],
             coverArtUrl: entry.coverUrl,
             sizeBytes: entry.sizeBytes,
             sizeRootPath: entry.sizeRootPath,
             sizeDetectedAt: entry.sizeBytes !== undefined ? new Date().toISOString() : undefined,
-            lastPlayed: entry.lastPlayed ? entry.lastPlayed * 1000 : undefined,
+            lastPlayed:
+              syncPlaytime && entry.lastPlayed ? entry.lastPlayed * 1000 : undefined,
           };
+          // With playtime sync off, the merge source must not smuggle
+          // Epic playtime in through the numeric fields or the link.
+          const mergeSource: Game = syncPlaytime
+            ? incoming
+            : {
+                ...incoming,
+                playTime: "",
+                epicPlaytime: undefined,
+                storeLinks: incoming.storeLinks?.map((link) => ({
+                  ...link,
+                  playtimeMinutes: undefined,
+                })),
+              };
           // Second pass: link to a row that already carries this title but no
           // Epic id (local import / another store) instead of adding a row.
-          const candidate = pickSameTitleCandidate(
-            games,
-            incoming,
-            (game) => Boolean(game.epicNamespace && game.epicCatalogItemId),
-          );
+          // "Separate" link mode disables title matching (exact id only).
+          const candidate = separateLinkMode
+            ? null
+            : pickSameTitleCandidate(
+                games,
+                incoming,
+                (game) =>
+                  Boolean(game.epicNamespace && game.epicCatalogItemId) ||
+                  Boolean(findStoreLink(game, "epic")),
+              );
           if (candidate && !linkedIds.has(candidate.id)) {
             linkedIds.add(candidate.id);
+            clearRemoved("epic", candidate.id);
+            rememberAchievementTarget(candidate.id, entry);
             linkedPatches.push({
               id: candidate.id,
               patch: applyLinkedStorePatch(
                 candidate,
-                mergeStoreFields(candidate, [incoming]),
-                epicLibraryPatch(candidate, entry),
+                mergeStoreFields(candidate, [mergeSource]),
+                epicLibraryPatch(candidate, entry, syncPlaytime),
               ),
             });
             continue;
           }
+          // Tombstone from an earlier grace-period delete: the title is
+          // back, so restore the snapshot row (original id and user
+          // fields included) merged with the fresh Epic fields.
+          const tombstone = listRemoved("epic").find(
+            (candidateEntry) =>
+              candidateEntry.snapshot.epicNamespace === entry.namespace &&
+              candidateEntry.snapshot.epicCatalogItemId === entry.catalogItemId,
+          );
+          if (tombstone) {
+            const restored: Game = {
+              ...tombstone.snapshot,
+              ...applyLinkedStorePatch(
+                tombstone.snapshot,
+                mergeStoreFields(tombstone.snapshot, [mergeSource]),
+                epicLibraryPatch(tombstone.snapshot, entry, syncPlaytime),
+              ),
+            };
+            newGames.push(restored);
+            clearRemoved("epic", tombstone.snapshot.id);
+            rememberAchievementTarget(restored.id, entry);
+            continue;
+          }
           newGames.push(incoming);
+          rememberAchievementTarget(incoming.id, entry);
         }
+        linkedCount = linkedPatches.length;
         if (linkedPatches.length > 0) patchGames(linkedPatches);
         if (newGames.length > 0) {
           addedCount = newGames.length;
@@ -291,22 +464,43 @@ export function useEpicIntegration(active = true) {
         }
 
         const existingPatches: Array<{ id: string; patch: Partial<Game> }> = [];
-        for (const entry of result.syncedGames ?? []) {
+        for (const entry of visibleEntries) {
           const existingId = `${entry.namespace}-${entry.catalogItemId}`;
           if (!existingEpicIds.has(existingId)) continue;
           const game = games.find(
             (g) => g.epicNamespace === entry.namespace && g.epicCatalogItemId === entry.catalogItemId
           );
           if (!game) continue;
-          const patch = epicLibraryPatch(game, entry);
+          // Seen again: any grace-period tombstone for this row is done.
+          clearRemoved("epic", game.id);
+          rememberAchievementTarget(game.id, entry);
+          const patch = epicLibraryPatch(game, entry, syncPlaytime);
           if (Object.keys(patch).length > 0) {
             existingPatches.push({ id: game.id, patch });
           }
         }
         if (existingPatches.length > 0) patchGames(existingPatches);
 
-        // The account no longer lists some owned titles: remove the rows this
-        // sync did not see, but only behind the completeness guards below.
+        // Achievements are opt-in (`gamelib-epic-sync-achievements`,
+        // default off) and best-effort — a failure must not turn a good
+        // library sync into an error.
+        if (
+          epicToggle("gamelib-epic-sync-achievements", false) &&
+          achievementTargets.length > 0 &&
+          syncEpicAchievements
+        ) {
+          try {
+            await syncEpicAchievements(achievementTargets);
+          } catch (err) {
+            warnings.push(String(err));
+          }
+        }
+
+        // The account no longer lists some owned titles: snapshot the rows
+        // this complete sync did not see and hard-delete only on the
+        // second consecutive complete-sync miss (tombstone grace). A
+        // first miss keeps the row untouched so one flaky page fetch can
+        // never wipe user fields.
         const syncedKeys = new Set(
           (result.syncedGames ?? []).map(
             (entry) => `${entry.namespace}:${entry.catalogItemId}`
@@ -328,16 +522,29 @@ export function useEpicIntegration(active = true) {
             missingCount: missing.length,
           })
         ) {
-          const missingIds = new Set(missing.map((game) => game.id));
-          removeGames((game) => missingIds.has(game.id));
-          const message = t("storeSync.removedMissing", {
-            count: missing.length,
-            plural: missing.length === 1 ? "" : "s",
-            store: t("settings.integration.epicGames"),
-          });
-          warnings.push(message);
-          showToast(message, "info");
+          snapshotRemovedGames("epic", missing);
+          const hardDeleted = missing.filter(
+            (game) => bumpMissing("epic", game.id) >= 2,
+          );
+          if (hardDeleted.length > 0) {
+            const missingIds = new Set(hardDeleted.map((game) => game.id));
+            removeGames((game) => missingIds.has(game.id));
+            const message = t("storeSync.removedMissing", {
+              count: hardDeleted.length,
+              plural: hardDeleted.length === 1 ? "" : "s",
+              store: t("settings.integration.epicGames"),
+            });
+            warnings.push(message);
+            showToast(message, "info");
+          }
         }
+
+        resultForStatus = {
+          ...result,
+          gamesSkipped: result.gamesSkipped + excludedSkipped,
+          linkedCount,
+        };
+        setEpicSyncResult(resultForStatus);
 
         setEpicAuth((prev) => ({ ...prev, lastSync: result.lastSync }));
         // Merge `lastSync` into the existing entry instead of rewriting it:
@@ -355,7 +562,7 @@ export function useEpicIntegration(active = true) {
         } catch { /* malformed entry — ignore */ }
       }
 
-      const status = summarizeEpicSyncResult(result, {
+      const status = summarizeEpicSyncResult(resultForStatus, {
         warnings,
         newGames: addedCount,
         now: Math.floor(Date.now() / 1000),

@@ -93,6 +93,21 @@ export function gameIsRecomp(game: Game): boolean {
   return game.recomp ?? false;
 }
 
+/**
+ * One store's identity for a library row, kept alongside the legacy
+ * per-store id fields (`steamAppId`, `epicNamespace`/`epicCatalogItemId`,
+ * `gogGameId`, …) so a title owned on several launchers can be tracked
+ * per store without losing which store reported what. `storeId` is the
+ * store-native id as a string: Steam appid as digits, GOG numeric
+ * product id, Epic `${namespace}/${catalogItemId}` composite.
+ */
+export interface StoreLink {
+  store: string;
+  storeId: string;
+  playtimeMinutes?: number;
+  lastSeenAt?: number;
+}
+
 export interface Game {
   id: string;
   name: string;
@@ -140,6 +155,10 @@ export interface Game {
   epicNamespace?: string;
   /** Epic Games Store catalog item ID */
   epicCatalogItemId?: string;
+  /** Playtime in minutes reported by Epic (used as fallback for playTime) */
+  epicPlaytime?: number;
+  /** Per-store identities for this row (one entry per linked store). */
+  storeLinks?: StoreLink[];
   /** The exe path that the game watcher detected at runtime.
    *  Set when the game was resolved via PE-header analysis during
    *  sync, or discovered dynamically by the passive process poll.

@@ -25,8 +25,10 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useEpicIntegration } from "../../pages/settings/useEpicIntegration";
 import { useGogIntegration } from "../../pages/settings/useGogIntegration";
 import { useSteamIntegration } from "../../pages/settings/useSteamIntegration";
+import { loadStoreSyncStatus } from "./syncStatus";
 import { pushNotification } from "../../state/notificationStore";
 import { startTask, type TaskHandle } from "../../state/taskStore";
+import { readJson, writeJson } from "../../utils/persistedJson";
 import { afterShellRevealed } from "../../utils/reveal";
 import type {
   StoreSyncProgress,
@@ -43,6 +45,127 @@ const StoreSyncContext = createContext<StoreSyncContextValue | null>(null);
 // Kept separate so first demand can activate the integrations without adding
 // an implementation detail to the public useStoreSync() value.
 const StoreSyncActivationContext = createContext<(() => void) | null>(null);
+
+/** Local-launcher stores whose syncs stay manual for now: their hooks
+ *  (`useHumbleIntegration`, `useRockstarIntegration`,
+ *  `useUplayIntegration`, beta stores) are mounted by the Settings page,
+ *  not by this provider, and `GameContext` exposes no reload-the-library
+ *  action a bare backend DTO could be applied through from here. The
+ *  include/backoff keys below are store-generic, so these stores can be
+ *  scheduled the moment their hooks move into this provider. */
+export const LOCAL_AUTOSYNC_STORES = [
+  "humble",
+  "rockstar",
+  "uplay",
+  "battlenet",
+  "ea",
+  "xbox",
+  "itch",
+] as const;
+
+interface AutosyncBackoff {
+  failures: number;
+  nextAt: number;
+}
+
+function readAutosyncBackoff(store: string): AutosyncBackoff {
+  const raw = readJson<Partial<AutosyncBackoff>>(
+    `gamelib-autosync-backoff-${store}`,
+    {},
+  );
+  return {
+    failures:
+      typeof raw.failures === "number" && Number.isFinite(raw.failures) && raw.failures > 0
+        ? Math.floor(raw.failures)
+        : 0,
+    nextAt:
+      typeof raw.nextAt === "number" && Number.isFinite(raw.nextAt) && raw.nextAt > 0
+        ? raw.nextAt
+        : 0,
+  };
+}
+
+/** Whether `store` is included in auto-sync passes
+ *  (`gamelib-autosync-include-<store> === "false"` opts out). */
+export function autosyncIncluded(store: string): boolean {
+  try {
+    return localStorage.getItem(`gamelib-autosync-include-${store}`) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function autosyncInBackoff(store: string): boolean {
+  return readAutosyncBackoff(store).nextAt > Date.now();
+}
+
+/** Persist one auto-sync outcome: the status key the Settings page reads
+ *  (`gamelib-autosync-status-<store>`) plus the backoff window — success
+ *  resets it, failure backs off by `interval * min(2^failures, 8)`. */
+function recordAutosyncOutcome(store: string, ok: boolean, intervalMs: number): void {
+  try {
+    writeJson(`gamelib-autosync-status-${store}`, { at: Date.now(), ok });
+  } catch { /* status keys are advisory */ }
+  if (ok) {
+    writeJson(`gamelib-autosync-backoff-${store}`, { failures: 0, nextAt: 0 });
+    return;
+  }
+  const failures = readAutosyncBackoff(store).failures + 1;
+  const delay = Math.max(0, intervalMs) * Math.min(2 ** failures, 8);
+  writeJson(`gamelib-autosync-backoff-${store}`, {
+    failures,
+    nextAt: Date.now() + delay,
+  });
+}
+
+function launchToggleOn(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
+interface AutosyncRunDeps {
+  statusBefore: StoredStoreSyncStatus | null;
+  statusNow: () => StoredStoreSyncStatus | null;
+  intervalMs: number;
+}
+
+type CloudAutosyncStore = "steam" | "epic" | "gog";
+
+/**
+ * Run one store's auto-sync (launch or interval) behind the include and
+ * backoff gates, then record the outcome. The hooks swallow backend
+ * failures into their persisted sync status instead of throwing, so the
+ * outcome is read back from that fresh status (falling back to the
+ * hook's in-memory status, then to "resolved = ok").
+ */
+async function runAutosyncStore(
+  store: CloudAutosyncStore,
+  run: () => Promise<void>,
+  deps: AutosyncRunDeps,
+): Promise<void> {
+  if (!autosyncIncluded(store)) return;
+  if (autosyncInBackoff(store)) return;
+  const startedAt = Date.now();
+  let threw = false;
+  try {
+    await run();
+  } catch {
+    threw = true;
+  }
+  const persisted = loadStoreSyncStatus(store);
+  const freshPersisted =
+    persisted && persisted.lastSync * 1000 >= startedAt - 5_000 ? persisted : null;
+  const after = deps.statusNow();
+  const candidate =
+    freshPersisted ?? (after && after !== deps.statusBefore ? after : null);
+  const ok =
+    !threw &&
+    (candidate ? candidate.success === true && !candidate.cancelled : true);
+  recordAutosyncOutcome(store, ok, deps.intervalMs);
+}
 
 interface StoreSyncTaskOptions {
   /** Human store name, interpolated into `tasks.storeSync`. */
@@ -226,37 +349,94 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
   latest.current = { steam, epic, gog };
 
   const launchSyncHandled = useRef(false);
+  const epicLaunchSyncHandled = useRef(false);
+  const gogLaunchSyncHandled = useRef(false);
+  const intervalMsRef = useRef(0);
+  intervalMsRef.current = syncIntervalMinutes * 60_000;
   const intervalPassRunning = useRef(false);
   const hydratedRef = useRef(gamesHydrated);
   hydratedRef.current = gamesHydrated;
 
-  // "Auto sync on launch": run once, only after the keychain probe resolved
-  // and found a session. Wait for the library to hydrate too: a sync before
-  // that would compare against an empty `games` list and fail to patch the
-  // playtime/install state of entries that are about to load.
+  // "Auto sync on launch": run once per store, only after the keychain
+  // probe resolved and found a session. Wait for the library to hydrate
+  // too: a sync before that would compare against an empty `games` list
+  // and fail to patch the playtime/install state of entries that are
+  // about to load. Steam keeps its own `autoSyncOnLaunch` setting; Epic
+  // and GOG launch syncs are opt-in via `gamelib-epic-autosync-launch` /
+  // `gamelib-gog-autosync-launch` (default off). Each store has its own
+  // handled flag so a slow probe for one never eats another's pass.
   useEffect(() => {
-    if (!active) return;
-    if (launchSyncHandled.current) return;
-    if (!steam.steamAuthReady || !steam.steamAuth.isAuthenticated) return;
-    if (!gamesHydrated) return;
-    launchSyncHandled.current = true;
+    if (!active || !gamesHydrated) return;
 
-    const current = latest.current.steam;
-    if (!current.steamSettings.autoSyncOnLaunch) return;
-    if (current.isSyncing) return;
-    void current.handleSyncNow();
-  }, [active, steam.steamAuthReady, steam.steamAuth.isAuthenticated, gamesHydrated]);
+    const steamNow = latest.current.steam;
+    if (
+      !launchSyncHandled.current &&
+      steamNow.steamAuthReady &&
+      steamNow.steamAuth.isAuthenticated
+    ) {
+      launchSyncHandled.current = true;
+      if (steamNow.steamSettings.autoSyncOnLaunch && !steamNow.isSyncing) {
+        void runAutosyncStore("steam", () => steamNow.handleSyncNow(), {
+          statusBefore: steamNow.lastStatus,
+          statusNow: () => latest.current.steam.lastStatus,
+          intervalMs: intervalMsRef.current,
+        });
+      }
+    }
+
+    const epicNow = latest.current.epic;
+    if (!epicLaunchSyncHandled.current && epicNow.epicAuth.isAuthenticated) {
+      epicLaunchSyncHandled.current = true;
+      if (
+        launchToggleOn("gamelib-epic-autosync-launch") &&
+        !epicNow.isEpicSyncing
+      ) {
+        void runAutosyncStore("epic", () => epicNow.handleEpicSync(), {
+          statusBefore: epicNow.lastStatus,
+          statusNow: () => latest.current.epic.lastStatus,
+          intervalMs: intervalMsRef.current,
+        });
+      }
+    }
+
+    const gogNow = latest.current.gog;
+    if (!gogLaunchSyncHandled.current && gogNow.gogAuth.isAuthenticated) {
+      gogLaunchSyncHandled.current = true;
+      if (
+        launchToggleOn("gamelib-gog-autosync-launch") &&
+        !gogNow.isGogSyncing
+      ) {
+        void runAutosyncStore("gog", () => gogNow.handleGogSync(), {
+          statusBefore: gogNow.lastStatus,
+          statusNow: () => latest.current.gog.lastStatus,
+          intervalMs: intervalMsRef.current,
+        });
+      }
+    }
+  }, [
+    active,
+    gamesHydrated,
+    steam.steamAuthReady,
+    steam.steamAuth.isAuthenticated,
+    epic.epicAuth.isAuthenticated,
+    gog.gogAuth.isAuthenticated,
+  ]);
 
   // Background interval from Settings → Data sync. One pass walks
   // Steam → Epic → GOG sequentially, so two stores never fetch at once; the
   // ref guard stops a slow pass from overlapping the next tick, and the
-  // per-store checks skip stores that are disconnected, logging in, or
-  // already syncing manually. Passes are silent: a background refresh must not
-  // toast on every tick (the persisted banner still records the outcome).
+  // per-store checks skip stores that are disconnected, logging in,
+  // already syncing manually, opted out via
+  // `gamelib-autosync-include-<store>`, or inside their backoff window
+  // (see `runAutosyncStore`). Local-launcher stores stay manual — their
+  // hooks live in Settings, not this provider (see
+  // `LOCAL_AUTOSYNC_STORES`). Passes are silent: a background refresh must
+  // not toast on every tick (the persisted banner still records it).
   useEffect(() => {
     if (!active || syncIntervalMinutes <= 0) return;
 
     let stopped = false;
+    const intervalMs = syncIntervalMinutes * 60_000;
 
     const runPass = async () => {
       if (stopped || intervalPassRunning.current) return;
@@ -270,7 +450,15 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
           !steamNow.isSteamLoggingIn &&
           !steamNow.isSyncing
         ) {
-          await steamNow.handleSyncNow(undefined, { silent: true });
+          await runAutosyncStore(
+            "steam",
+            () => steamNow.handleSyncNow(undefined, { silent: true }),
+            {
+              statusBefore: steamNow.lastStatus,
+              statusNow: () => latest.current.steam.lastStatus,
+              intervalMs,
+            },
+          );
         }
 
         const epicNow = latest.current.epic;
@@ -280,7 +468,15 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
           !epicNow.isEpicLoggingIn &&
           !epicNow.isEpicSyncing
         ) {
-          await epicNow.handleEpicSync({ silent: true });
+          await runAutosyncStore(
+            "epic",
+            () => epicNow.handleEpicSync({ silent: true }),
+            {
+              statusBefore: epicNow.lastStatus,
+              statusNow: () => latest.current.epic.lastStatus,
+              intervalMs,
+            },
+          );
         }
 
         const gogNow = latest.current.gog;
@@ -290,7 +486,15 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
           !gogNow.isGogLoggingIn &&
           !gogNow.isGogSyncing
         ) {
-          await gogNow.handleGogSync({ silent: true });
+          await runAutosyncStore(
+            "gog",
+            () => gogNow.handleGogSync({ silent: true }),
+            {
+              statusBefore: gogNow.lastStatus,
+              statusNow: () => latest.current.gog.lastStatus,
+              intervalMs,
+            },
+          );
         }
       } finally {
         intervalPassRunning.current = false;
@@ -299,7 +503,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
 
     const timer = window.setInterval(
       () => void runPass(),
-      syncIntervalMinutes * 60_000,
+      intervalMs,
     );
     return () => {
       stopped = true;
