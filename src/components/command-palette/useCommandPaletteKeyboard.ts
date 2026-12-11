@@ -11,7 +11,7 @@ interface UseCommandPaletteKeyboardParams {
   scope: PaletteCategory;
   setScope: (scope: PaletteCategory) => void;
   rawQuery: string;
-  setPeekOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  onTogglePeek: () => void;
   setActionDrawerOpen: (open: boolean) => void;
   setCheatSheetOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setRandomGameKey: React.Dispatch<React.SetStateAction<number>>;
@@ -21,6 +21,10 @@ interface UseCommandPaletteKeyboardParams {
   inputRef: React.RefObject<HTMLInputElement | null>;
   /** Runs the row's primary action and records the query. */
   onExecute: (index: number) => void;
+  /** Runs the row's secondary action (e.g. open its page) and records the query. */
+  onSecondaryExecute?: (index: number) => void;
+  /** When true, plain Enter prefers the secondary action when one exists. */
+  enterOpensPage?: boolean;
   /** False after a hover selection: do not scroll the list under the pointer. */
   scrollOnSelectRef: React.MutableRefObject<boolean>;
 }
@@ -33,7 +37,7 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     scope,
     setScope,
     rawQuery,
-    setPeekOpen,
+    onTogglePeek,
     setActionDrawerOpen,
     setCheatSheetOpen,
     setRandomGameKey,
@@ -42,6 +46,8 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     listRef,
     inputRef,
     onExecute,
+    onSecondaryExecute,
+    enterOpensPage,
     scrollOnSelectRef,
   } = params;
 
@@ -91,9 +97,11 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
-        setPeekOpen((prev) => !prev);
+        onTogglePeek();
       } else if (e.altKey) {
         if (itemHasDrawerActions(currentItem)) setActionDrawerOpen(true);
+      } else if (enterOpensPage && currentItem?.onSecondarySelect && onSecondaryExecute) {
+        onSecondaryExecute(selectedIndex);
       } else {
         onExecute(selectedIndex);
       }
@@ -157,7 +165,7 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     rawQuery,
     setSelectedIndex,
     setScope,
-    setPeekOpen,
+    onTogglePeek,
     setActionDrawerOpen,
     setCheatSheetOpen,
     setRandomGameKey,
@@ -166,6 +174,8 @@ export function useCommandPaletteKeyboard(params: UseCommandPaletteKeyboardParam
     listRef,
     inputRef,
     onExecute,
+    onSecondaryExecute,
+    enterOpensPage,
     scrollOnSelectRef,
   ]);
 

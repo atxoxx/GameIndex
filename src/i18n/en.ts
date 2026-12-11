@@ -8326,6 +8326,8 @@ export const en: TranslationDict = {
   "commandPalette.activeFilters": "Filters",
   "commandPalette.resultsLabel": "Command results",
   "commandPalette.itemCount": "{count} results",
+  "commandPalette.showAllResults": "Show all {count}",
+  "commandPalette.storeSearchFailed": "Couldn't load store results",
   "commandPalette.title": "Command palette",
   "commandPalette.scopeSettings": "Settings",
   "commandPalette.scopeDocs": "Guides",

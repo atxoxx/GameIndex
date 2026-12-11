@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Search } from "lucide-react";
 import AsyncSurface from "./AsyncSurface";
 import { useGames } from "../context/GameContext";
@@ -47,7 +47,7 @@ import {
   createNavigationItems,
   createSystemActions,
 } from "./command-palette/commandPaletteActions";
-import { SCOPE_PREFIXES } from "./command-palette/commandPaletteScopes";
+import { SCOPE_ORDER, SCOPE_PREFIXES } from "./command-palette/commandPaletteScopes";
 import {
   buildSettingsEntries,
   useDocsPaletteEntries,
@@ -74,6 +74,23 @@ interface CommandPaletteProps {
 // the palette itself carries the ~100 KB modal + 76 KB of CSS.
 const DownloadModal = lazy(() => import("./DownloadModal"));
 
+// Remember-last-session state lives at module level so a fresh mount on the
+// next open can restore it (only when the cpRememberLast setting is on).
+let lastPaletteState: { query: string; scope: PaletteCategory } | null = null;
+
+/** Groups whose truncated rows can be expanded in place via "show all". */
+const SHOW_ALL_CATEGORY_BY_GROUP: Partial<Record<PaletteGroup, PaletteCategory>> = {
+  games: "games",
+  mods: "mods",
+  wishlist: "wishlist",
+  downloads: "downloads",
+  actions: "actions",
+  navigation: "navigation",
+  themes: "themes",
+  settings: "settings",
+  docs: "docs",
+};
+
 const GROUP_TITLE_KEYS: Record<PaletteGroup, string> = {
   pinned: "commandPalette.sectionPinned",
   queries: "commandPalette.sectionRecentQueries",
@@ -95,6 +112,7 @@ const GROUP_TITLE_KEYS: Record<PaletteGroup, string> = {
 
 export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     games,
     launchGame,
@@ -115,6 +133,11 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     commandPaletteMode,
     isSimpleUi,
     showFullLinuxUi,
+    cpDefaultScope,
+    cpPreviewDefault,
+    cpStoreSearchEnabled,
+    cpRememberLast,
+    cpEnterOpensPage,
   } = useSettings();
   const { showToast } = useToast();
   const { t, language, setLanguage, languages } = useLanguage();
@@ -145,15 +168,34 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     [wishlistCtx?.toggle]
   );
 
-  const [rawQuery, setRawQuery] = useState("");
-  const [scope, setScope] = useState<PaletteCategory>("all");
+  const [rawQuery, setRawQuery] = useState(() =>
+    cpRememberLast ? (lastPaletteState?.query ?? "") : ""
+  );
+  const [scope, setScope] = useState<PaletteCategory>(() => {
+    if (cpRememberLast && lastPaletteState) return lastPaletteState.scope;
+    return SCOPE_ORDER.includes(cpDefaultScope as PaletteCategory)
+      ? (cpDefaultScope as PaletteCategory)
+      : "all";
+  });
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [peekOpen, setPeekOpen] = useState(false);
+  const [peekOpen, setPeekOpen] = useState<boolean | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<
+    Partial<Record<PaletteGroup, boolean>>
+  >({});
   const [isWide, setIsWide] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 1200
   );
 
   const isCompact = commandPaletteMode === "simple" || isSimpleUi;
+  const defaultVisible = cpPreviewDefault && isWide;
+  const effectivePreview = peekOpen ?? defaultVisible;
+  const onTogglePeek = useCallback(() => {
+    setPeekOpen((prev) => !(prev ?? defaultVisible));
+  }, [defaultVisible]);
+
+  useEffect(() => {
+    lastPaletteState = { query: rawQuery, scope };
+  }, [rawQuery, scope]);
 
   useEffect(() => {
     const onResize = () => setIsWide(window.innerWidth >= 1200);
@@ -213,16 +255,16 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   }, []);
 
   // Escape backs out one layer: sub-modals, then a peeked preview, then the
-  // palette. On wide screens the preview is part of the frame, so Escape closes
-  // the palette directly.
+  // palette. A preview that is open only because the user peeked it (it is not
+  // the default-visible frame) closes first; otherwise Escape closes directly.
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (actionDrawerOpen || cheatSheetOpen) return;
-      if (peekOpen && !isWide) {
+      if (peekOpen === true && !defaultVisible) {
         e.preventDefault();
-        setPeekOpen(false);
+        setPeekOpen(null);
         return;
       }
       e.preventDefault();
@@ -230,14 +272,19 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, actionDrawerOpen, cheatSheetOpen, peekOpen, isWide, onClose]);
+  }, [isOpen, actionDrawerOpen, cheatSheetOpen, peekOpen, defaultVisible, onClose]);
 
   const parsedFilters = useMemo(() => parseQueryFilters(rawQuery), [rawQuery]);
   const cleanQuery = parsedFilters.cleanQuery;
   const calcResult = useMemo(() => evaluateExpression(cleanQuery), [cleanQuery]);
-  const { results: igdbResults, loading: isSearchingIgdb } = useCommandPaletteStoreSearch(
+  const {
+    results: igdbResults,
+    loading: isSearchingIgdb,
+    error: storeError,
+    retry,
+  } = useCommandPaletteStoreSearch(
     cleanQuery,
-    scope === "all" || scope === "store"
+    cpStoreSearchEnabled && (scope === "all" || scope === "store")
   );
 
   const handleQueryChange = (val: string) => {
@@ -248,6 +295,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     }
     setRawQuery(val);
     setSelectedIndex(0);
+    setExpandedGroups({});
   };
 
   const systemActions = useMemo(() => {
@@ -335,6 +383,35 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const docsEntries = useDocsPaletteEntries(t, language, docsEnabled);
   const libraryStats = useMemo(() => calculateLibraryStats(games), [games]);
 
+  // Frequencies behind the header's suggestion chips: top 8 of each facet,
+  // deduped case-insensitively while keeping the first-seen display casing.
+  const suggestionContext = useMemo(() => {
+    const topValues = (values: Iterable<string | undefined>) => {
+      const counts = new Map<string, { display: string; count: number }>();
+      for (const raw of values) {
+        const display = raw?.trim() ?? "";
+        if (!display) continue;
+        const key = display.toLowerCase();
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          counts.set(key, { display, count: 1 });
+        }
+      }
+      return [...counts.values()]
+        .sort((a, b) => b.count - a.count || a.display.localeCompare(b.display))
+        .slice(0, 8)
+        .map((entry) => entry.display);
+    };
+    return {
+      genres: topValues(games.flatMap((g) => g.genres ?? [])),
+      developers: topValues(games.map((g) => g.developer)),
+      publishers: topValues(games.map((g) => g.publisher)),
+      platforms: topValues(games.map((g) => g.platform)),
+    };
+  }, [games]);
+
   // Scoring every game/setting/doc on each keystroke made the palette feel
   // sticky on large libraries. Defer the whole query snapshot (not just the
   // string) so the urgent render keeps its previous inputs and does not
@@ -384,6 +461,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     setRecentVersion,
     pinVersion,
     setPinVersion,
+    expandedGroups,
+    currentPath: location.pathname,
   });
 
   const executeItem = useCallback(
@@ -394,6 +473,22 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         saveRecentQuery(cleanQuery);
       }
       item.onSelect();
+    },
+    [items, cleanQuery]
+  );
+
+  const executeSecondaryItem = useCallback(
+    (index: number) => {
+      const item = items[index];
+      if (!item) return;
+      if (cleanQuery.trim().length >= 2 && !item.recentQuery) {
+        saveRecentQuery(cleanQuery);
+      }
+      if (item.onSecondarySelect) {
+        item.onSecondarySelect();
+      } else {
+        item.onSelect();
+      }
     },
     [items, cleanQuery]
   );
@@ -432,7 +527,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     scope,
     setScope,
     rawQuery,
-    setPeekOpen,
+    onTogglePeek,
     setActionDrawerOpen,
     setCheatSheetOpen,
     setRandomGameKey,
@@ -441,6 +536,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     listRef,
     inputRef,
     onExecute: executeItem,
+    onSecondaryExecute: executeSecondaryItem,
+    enterOpensPage: cpEnterOpensPage,
     scrollOnSelectRef: scrollSelectionIntoViewRef,
   });
 
@@ -452,8 +549,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   if (!isOpen) return null;
 
   const activeDescendantId = currentSelectedItem ? `${listId}-opt-${selectedIndex}` : undefined;
-  const showPreview = !isCompact && (isWide || peekOpen);
-  const canPeek = !isCompact && !isWide;
+  const showPreview = !isCompact && effectivePreview;
+  const canPeek = !isCompact;
   const isSearching = rawQuery.trim().length > 0;
   let currentGroup: string | null = null;
 
@@ -490,6 +587,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
               activeDescendantId={activeDescendantId}
               itemCount={items.length}
               compact={isCompact}
+              suggestionContext={suggestionContext}
             />
 
             {!isCompact && (
@@ -498,6 +596,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                 onSelectScope={(next) => {
                   setScope(next);
                   setSelectedIndex(0);
+                  setExpandedGroups({});
                   inputRef.current?.focus();
                 }}
                 scopeCounts={scopeCounts}
@@ -511,9 +610,21 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
               onSetRawQuery={(next) => {
                 setRawQuery(next);
                 setSelectedIndex(0);
+                setExpandedGroups({});
               }}
               t={t}
             />
+
+            {storeError &&
+              cleanQuery.trim().length >= 2 &&
+              (scope === "all" || scope === "store") && (
+                <div className="cp-filters">
+                  <span>{t("commandPalette.storeSearchFailed")}</span>
+                  <button type="button" className="cp-empty-action" onClick={retry}>
+                    {t("common.retry")}
+                  </button>
+                </div>
+              )}
 
             <div
               ref={listRef}
@@ -597,6 +708,28 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                   const showGroup = group !== currentGroup;
                   currentGroup = group;
                   const isSelected = index === selectedIndex;
+                  const nextItem = items[index + 1];
+                  const nextGroup: PaletteGroup | null = nextItem
+                    ? (nextItem.group ??
+                      (nextItem.category === "all" ? "utility" : nextItem.category))
+                    : null;
+                  const isLastInGroup = nextGroup !== group;
+                  const renderedInGroup = groupCounts.get(group) ?? 0;
+                  const showAllCategory = SHOW_ALL_CATEGORY_BY_GROUP[group];
+                  const isStoreOverflow =
+                    group === "store" &&
+                    scopeCounts.store > renderedInGroup &&
+                    scope !== "store";
+                  const totalInGroup = isStoreOverflow
+                    ? scopeCounts.store
+                    : showAllCategory
+                      ? scopeCounts[showAllCategory]
+                      : 0;
+                  const showAllResults =
+                    isLastInGroup &&
+                    !expandedGroups[group] &&
+                    (isStoreOverflow ||
+                      (showAllCategory !== undefined && totalInGroup > renderedInGroup));
 
                   return (
                     <div key={item.id} className="cp-group-block">
@@ -624,6 +757,25 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                         onActivate={handleRowActivate}
                         onHover={handleRowHover}
                       />
+                      {showAllResults && (
+                        <div style={{ padding: "var(--space-2xs) var(--space-sm)" }}>
+                          <button
+                            type="button"
+                            className="cp-empty-action"
+                            onClick={() => {
+                              if (group === "store") {
+                                setScope("store");
+                                setSelectedIndex(0);
+                                inputRef.current?.focus();
+                              } else {
+                                setExpandedGroups((prev) => ({ ...prev, [group]: true }));
+                              }
+                            }}
+                          >
+                            {t("commandPalette.showAllResults", { count: totalInGroup })}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -649,7 +801,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
               onOpenActionDrawer={() => setActionDrawerOpen(true)}
               onClose={onClose}
               navigate={navigate}
-              canClosePeek={!isWide}
+              canClosePeek={!defaultVisible}
             />
           )}
         </div>
