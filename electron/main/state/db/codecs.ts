@@ -17,7 +17,7 @@ import {
   readDocumentJson,
   writeDocumentJson,
 } from "./documents";
-import { openDb, prepare, withTransaction } from "./sqlite";
+import { boundParamsEqual, openDb, prepare, withTransaction } from "./sqlite";
 import type { DbDomain } from "./schema";
 import { syncReadLinks } from "./news";
 import { replaceStoreCacheEntries } from "./storeCache";
@@ -45,9 +45,10 @@ function meta<T>(domain: DbDomain, name: string): T | null {
 // ── Diff-based table sync ────────────────────────────────────────────────────
 // Whole-table DELETE+INSERT rewrites every row on every save (and defeats WAL
 // checkpointing). Instead: compare each incoming row's bound-parameter tuple
-// against the stored tuple serialized the same way, upsert only new/changed
-// rows, and delete only ids that disappeared. Callers run this inside their
-// existing transaction.
+// against the stored tuple element-wise (`boundParamsEqual`, the same
+// semantics as comparing their JSON serializations without copying payloads),
+// upsert only new/changed rows, and delete only ids that disappeared. Callers
+// run this inside their existing transaction.
 
 interface SyncTableOptions {
   domain: DbDomain;
@@ -65,13 +66,13 @@ interface SyncTableOptions {
 
 function syncTable(options: SyncTableOptions): void {
   const { domain } = options;
-  const existing = new Map<string, { key: unknown[]; signature: string }>();
+  const existing = new Map<string, { key: unknown[]; params: unknown[] }>();
   for (const row of all(domain, options.selectSql)) {
     const key = options.keyOfRow(row);
     if (key.length === 0 || key.some((part) => part === "" || part == null)) continue;
     existing.set(JSON.stringify(key), {
       key,
-      signature: JSON.stringify(options.paramsOfRow(row)),
+      params: options.paramsOfRow(row),
     });
   }
   const upsert = prepare(domain, options.upsertSql);
@@ -80,7 +81,8 @@ function syncTable(options: SyncTableOptions): void {
   for (const row of options.incoming) {
     const id = JSON.stringify(row.key);
     seen.add(id);
-    if (existing.get(id)?.signature !== JSON.stringify(row.params)) {
+    const stored = existing.get(id);
+    if (!stored || !boundParamsEqual(stored.params, row.params)) {
       upsert.run(...row.params);
     }
   }
@@ -1140,9 +1142,10 @@ export const sourcesCodec: SqliteDocumentCodec = {
           Math.floor(Date.now() / 1000),
         );
       }
+      const deleteSource = prepare("sources", "DELETE FROM sources WHERE id = ?");
       for (const row of all("sources", "SELECT id FROM sources")) {
         const id = text(row.id);
-        if (!keep.has(id)) prepare("sources", "DELETE FROM sources WHERE id = ?").run(id);
+        if (!keep.has(id)) deleteSource.run(id);
       }
 
       const cacheKeep = new Set<string>();
@@ -1162,10 +1165,11 @@ export const sourcesCodec: SqliteDocumentCodec = {
           JSON.stringify(entry.data),
         );
       }
+      const deleteCache = prepare("sources", "DELETE FROM sources_cache WHERE source_id = ?");
       for (const row of all("sources", "SELECT source_id FROM sources_cache")) {
         const id = text(row.source_id);
         if (!cacheKeep.has(id)) {
-          prepare("sources", "DELETE FROM sources_cache WHERE source_id = ?").run(id);
+          deleteCache.run(id);
         }
       }
     });

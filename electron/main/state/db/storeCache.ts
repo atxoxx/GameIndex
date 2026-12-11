@@ -5,7 +5,7 @@
  * and detail fetches use these upserts so one new page does not rewrite every
  * cached page (or every cached detail) in `store_cache.db`.
  */
-import { openDb, prepare, withTransaction } from "./sqlite";
+import { boundParamsEqual, openDb, prepare, withTransaction } from "./sqlite";
 
 export interface StoreCacheEntryWrite {
   data: unknown;
@@ -187,7 +187,7 @@ export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
       upsertSqlText: string,
       deleteSqlText: string,
     ): void => {
-      const existing = new Map<string, string>();
+      const existing = new Map<string, unknown[]>();
       const rows = prepare(
         "store_cache",
         `SELECT ${keyColumn}, payload_json, fetched_at FROM ${table}`,
@@ -195,7 +195,7 @@ export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
       for (const row of rows) {
         const key = typeof row[keyColumn] === "string" ? (row[keyColumn] as string) : "";
         if (!key) continue;
-        existing.set(key, JSON.stringify([row.payload_json ?? null, row.fetched_at ?? null]));
+        existing.set(key, [row.payload_json ?? null, row.fetched_at ?? null]);
       }
       const upsert = prepare("store_cache", upsertSqlText);
       const remove = prepare("store_cache", deleteSqlText);
@@ -207,8 +207,8 @@ export function replaceStoreCacheEntries(doc: StoreCacheReplacement): void {
           table === "store_cache"
             ? [key, payload(entry.data), fetchedAt(entry.fetchedAt)]
             : [key, payload(entry.data), fetchedAt(entry.fetchedAt)];
-        const signature = JSON.stringify([params[1], params[2]]);
-        if (existing.get(key) !== signature) upsert.run(...params);
+        const stored = existing.get(key);
+        if (!stored || !boundParamsEqual(stored, [params[1], params[2]])) upsert.run(...params);
       }
       for (const key of existing.keys()) {
         if (!seen.has(key)) remove.run(key);

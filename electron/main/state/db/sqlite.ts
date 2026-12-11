@@ -434,9 +434,62 @@ export function openDb(domain: DbDomain): SqliteDatabase {
   return db;
 }
 
+/**
+ * Element-wise equality for bound-parameter tuples with the same semantics as
+ * comparing `JSON.stringify(a) === JSON.stringify(b)` (the diff signature the
+ * codecs used), without copying and escaping every value — payload columns
+ * can be tens of KB. Inside a JSON array, `undefined`/functions/symbols and
+ * non-finite numbers serialize to `null`, so they normalize to `null` here;
+ * `-0` already compares equal to `0` with `===`, matching JSON. Non-scalar
+ * pairs (objects, arrays, bigint) fall back to the JSON comparison so their
+ * semantics are preserved exactly.
+ */
+export function boundParamsEqual(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return JSON.stringify(a) === JSON.stringify(b);
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x === y) continue;
+    let xn: unknown = x;
+    if (
+      xn === undefined ||
+      typeof xn === "function" ||
+      typeof xn === "symbol" ||
+      (typeof xn === "number" && !Number.isFinite(xn))
+    ) {
+      xn = null;
+    }
+    let yn: unknown = y;
+    if (
+      yn === undefined ||
+      typeof yn === "function" ||
+      typeof yn === "symbol" ||
+      (typeof yn === "number" && !Number.isFinite(yn))
+    ) {
+      yn = null;
+    }
+    if (xn === yn) continue;
+    if (
+      typeof xn === "bigint" ||
+      typeof yn === "bigint" ||
+      (xn !== null && typeof xn === "object") ||
+      (yn !== null && typeof yn === "object")
+    ) {
+      return JSON.stringify(a) === JSON.stringify(b);
+    }
+    return false;
+  }
+  return true;
+}
+
 /** Cached prepared statement for a domain connection. */
 export function prepare(domain: DbDomain, sql: string): SqliteStatement {
-  const db = openDb(domain);
+  // Fast path: once a domain is bootstrapped, `openDb()` would only return
+  // the cached connection (its bootstrap memo would no-op), so skip both
+  // calls on this per-statement hot path. Anything not yet bootstrapped
+  // goes through `openDb()` exactly as before.
+  const cachedDb = connections.get(domain);
+  const db = cachedDb && bootstrapped.has(domain) ? cachedDb : openDb(domain);
   let cache = statements.get(db);
   if (!cache) {
     cache = new Map();

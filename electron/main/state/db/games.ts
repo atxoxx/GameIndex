@@ -222,20 +222,28 @@ function maxPosition(): number {
   return Number(row?.p ?? -1);
 }
 
-/** Replace the whole library (`save_games`). Returns `{ written, deleted }`. */
-export function replaceLibraryRows(games: Game[]): { written: number; deleted: number } {
+/**
+ * Replace the whole library (`save_games`). Returns `{ written, deleted }`
+ * plus the deleted ids (in stored order) so the caller does not need a
+ * second whole-table id scan just to announce the removals.
+ */
+export function replaceLibraryRows(games: Game[]): {
+  written: number;
+  deleted: number;
+  deletedIds: string[];
+} {
   const db = openDb("games");
   const incomingIds = new Set(games.map((game) => game.id));
 
   const run = db.transaction(() => {
-    let deleted = 0;
+    const deletedIds: string[] = [];
     const deleteStmt = prepare("games", "DELETE FROM games WHERE id = ?");
     const existing = prepare("games", "SELECT id FROM games").all() as { id?: string }[];
     for (const row of existing) {
       const id = typeof row.id === "string" ? row.id : "";
       if (id && !incomingIds.has(id)) {
         deleteStmt.run(id);
-        deleted += 1;
+        deletedIds.push(id);
       }
     }
 
@@ -243,11 +251,11 @@ export function replaceLibraryRows(games: Game[]): { written: number; deleted: n
     games.forEach((game, index) => {
       upsert.run(...bindRow(game, index));
     });
-    return deleted;
+    return deletedIds;
   });
 
-  const deleted = run();
-  return { written: games.length, deleted };
+  const deletedIds = run();
+  return { written: games.length, deleted: deletedIds.length, deletedIds };
 }
 
 /**

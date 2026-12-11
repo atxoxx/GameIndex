@@ -5,7 +5,7 @@
  * use these writers so updating one game (or a provider batch) never rewrites
  * every other achievement payload in the database.
  */
-import { openDb, prepare, withTransaction } from "./sqlite";
+import { boundParamsEqual, openDb, prepare, withTransaction } from "./sqlite";
 
 type Row = Record<string, unknown>;
 
@@ -133,7 +133,7 @@ export function vacuumAchievements(): void {
 export function replaceAchievementCachePayloads(games: Record<string, unknown>): void {
   const db = openDb("achievements");
   withTransaction(db, () => {
-    const existing = new Map<string, string>();
+    const existing = new Map<string, unknown[]>();
     const cols = ["game_id", "steam_app_id", "payload_json", "last_synced", "source", "provider_id"];
     for (const row of prepare(
       "achievements",
@@ -141,7 +141,7 @@ export function replaceAchievementCachePayloads(games: Record<string, unknown>):
     ).all() as Row[]) {
       const gameId = typeof row.game_id === "string" ? row.game_id : "";
       if (!gameId) continue;
-      existing.set(gameId, JSON.stringify(cols.map((col) => row[col] ?? null)));
+      existing.set(gameId, cols.map((col) => row[col] ?? null));
     }
     const upsert = prepare("achievements", UPSERT_ACHIEVEMENT);
     const seen = new Set<string>();
@@ -149,7 +149,8 @@ export function replaceAchievementCachePayloads(games: Record<string, unknown>):
       const data = (raw ?? {}) as Row;
       const params = bindAchievement(gameId, data, raw);
       seen.add(gameId);
-      if (existing.get(gameId) !== JSON.stringify(params)) upsert.run(...params);
+      const stored = existing.get(gameId);
+      if (!stored || !boundParamsEqual(stored, params)) upsert.run(...params);
     }
     const remove = prepare("achievements", "DELETE FROM achievements_cache WHERE game_id = ?");
     for (const gameId of existing.keys()) {

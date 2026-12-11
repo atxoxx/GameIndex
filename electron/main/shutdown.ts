@@ -27,7 +27,7 @@ import { shutdownTelemetry } from "./features/telemetry";
 import { flushCacheSync } from "./features/metadata/cache";
 import { stopYouTubeEmbedHost } from "./youtubeEmbedHost";
 import { flushAllSqliteStores } from "./state/sqliteStore";
-import { checkpointAllDbs, closeAllDatabases } from "./state/db";
+import { closeAllDatabases } from "./state/db";
 import { recordBreadcrumb } from "./features/diagnostics/crashLog";
 
 interface ShutdownStep {
@@ -131,10 +131,10 @@ const steps: ShutdownStep[] = [
   },
   {
     name: "close-databases",
-    run: () => {
-      checkpointAllDbs();
-      closeAllDatabases();
-    },
+    // `closeAllDatabases` checkpoints (TRUNCATE) each WAL itself before
+    // closing, so a separate `checkpointAllDbs()` pass here only repeated
+    // the same checkpoint over every domain database.
+    run: () => closeAllDatabases(),
   },
 ];
 

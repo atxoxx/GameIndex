@@ -305,12 +305,13 @@ export function replaceFeedRows(feeds: readonly NewsFeedRow[]): void {
         index,
       );
     });
+    const remove = prepare("news", "DELETE FROM news_feeds WHERE url = ?");
     for (const row of prepare("news", "SELECT url FROM news_feeds").all() as {
       url?: unknown;
     }[]) {
       const url = asText(row.url);
       if (url && !keep.has(url)) {
-        prepare("news", "DELETE FROM news_feeds WHERE url = ?").run(url);
+        remove.run(url);
       }
     }
   });

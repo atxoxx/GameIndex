@@ -30,7 +30,6 @@ import {
   deleteGameRows,
   ensureStorage,
   getGameRow,
-  listGameIds,
   listGameRows,
   listGameSummaries,
   listStoreWatcherGameRows,
@@ -145,14 +144,13 @@ function dedupeById(games: Game[]): Game[] {
 export function replaceLibrary(rows: unknown): SaveStats {
   const incoming = dedupeById(assertGames(rows));
   ensureStorage("games");
-  const existingIds = listGameIds();
+  // `replaceLibraryRows` already scans the stored ids inside its transaction
+  // to find removals; reuse that list instead of scanning the table again
+  // here just to announce them.
   const stats = replaceLibraryRows(incoming);
-  const incomingIds = new Set(incoming.map((game) => game.id));
-  for (const id of existingIds) {
-    if (!incomingIds.has(id)) emitGameChanged(id, null);
-  }
+  for (const id of stats.deletedIds) emitGameChanged(id, null);
   for (const game of incoming) emitGameChangedFor(game.id);
-  return stats;
+  return { written: stats.written, deleted: stats.deleted };
 }
 
 /**

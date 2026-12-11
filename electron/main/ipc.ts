@@ -221,6 +221,18 @@ function argKeysSummary(args: CommandArgs): string {
   }
 }
 
+/** True when a handler result is still settling asynchronously. */
+function isThenable(value: unknown): boolean {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  try {
+    return typeof (value as { then?: unknown }).then === "function";
+  } catch {
+    // A throwing `then` getter: `Promise.resolve()` already claimed the
+    // value, so keep the timer path exactly as before.
+    return true;
+  }
+}
+
 function logCommandFailure(cmd: string, args: CommandArgs, error: unknown): void {
   const message = redactSecrets(error instanceof Error ? error.message : String(error));
   console.error(`[ipc] command "${cmd}" failed (args: ${argKeysSummary(args)}): ${message}`);
@@ -268,7 +280,11 @@ export function dispatchCommand(
     logCommandFailure(cmd, plainArgs, error);
     throw error;
   });
-  if (isLongRunningCommand(cmd)) return guarded;
+  // A synchronous handler has already settled by the time it returns, so the
+  // 15 s budget below could never fire for it; skipping the timer (and the
+  // `Promise.race`) changes nothing observable, it only avoids allocating a
+  // timer per sync dispatch. Async results keep the budget unchanged.
+  if (!isThenable(result) || isLongRunningCommand(cmd)) return guarded;
 
   // Fast-command wall-clock budget. The handler keeps running past the
   // deadline (a main-process handler cannot be cancelled safely); the
