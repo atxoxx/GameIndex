@@ -22,7 +22,12 @@ export const LANDING_PAGE_CYCLE = [
   "downloads",
   "storage",
   "news",
+  "emulators",
+  "ports",
+  "mods",
+  "saves",
   "community",
+  "friends",
 ] as const satisfies readonly LandingPage[];
 
 /**

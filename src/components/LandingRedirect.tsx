@@ -34,6 +34,11 @@ const LANDING_TO_PATH: Record<LandingPage, string> = {
   storage: "/storage",
   news: "/news",
   community: "/community",
+  friends: "/friends",
+  emulators: "/emulators",
+  ports: "/ports",
+  mods: "/mods",
+  saves: "/saves",
 };
 
 export function LandingRedirect() {

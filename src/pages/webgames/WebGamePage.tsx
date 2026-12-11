@@ -655,7 +655,7 @@ export default function WebGamePage() {
                     className="webgame-tag"
                     onClick={() =>
                       navigate(`/webgames/${candidate.source}/${candidate.id}`, {
-                        webGameUrl: candidate.url,
+                        state: { webGameUrl: candidate.url },
                       })
                     }
                   >

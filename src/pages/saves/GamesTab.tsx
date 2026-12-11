@@ -177,7 +177,7 @@ export default function GamesTab({
   onDeleteSnapshot,
   onDeleteGameSnapshots,
 }: GamesTabProps) {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<GameFilter>("all");
   const [sort, setSort] = usePersistedState<GameSort>(

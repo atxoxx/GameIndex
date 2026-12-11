@@ -161,6 +161,7 @@ function useSourceFeed<T>(
           data: prev.data,
           loading: false,
           error: errorMessage(err, fallbackRef.current),
+          fetchedAt: prev.fetchedAt,
           key,
         }));
       }

@@ -62,13 +62,12 @@ function EmulatorFirmwareTabBase({
     void load();
   }, [load]);
 
-  const { mandatoryMissing, badHashes, allGood } = useMemo(() => {
+  const { mandatoryMissing, allGood } = useMemo(() => {
     const requirements = result?.requirements ?? [];
     const missing = requirements.filter((r) => r.mandatory && !r.found);
     const bad = requirements.filter((r) => r.hashOk === false);
     return {
       mandatoryMissing: missing,
-      badHashes: bad,
       allGood: result?.configured && requirements.length > 0 && missing.length === 0 && bad.length === 0,
     };
   }, [result]);

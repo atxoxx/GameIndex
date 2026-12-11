@@ -98,7 +98,7 @@ function useSafeToast(): ((message: string, tone?: "success" | "error" | "warnin
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     const toast = useToast();
-    return (message, tone) => toast.showToast(message, tone);
+    return (message, tone) => toast.showToast(message, tone ?? "info");
   } catch {
     return null;
   }

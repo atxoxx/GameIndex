@@ -438,7 +438,7 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
         source: detected.source,
         kind: detected.kind,
         confidence: undefined,
-        fingerprint: detected.fingerprint,
+        fingerprint: detected.fingerprint ?? undefined,
         checkedAt: cached.installedVersion === explicitVersion ? cached.checkedAt : Date.now(),
       };
       const next = loadCache();

@@ -160,6 +160,13 @@ export interface PluginRawResult {
  * when the user picks an explicit sort.
  */
 export interface DownloadSearchResult extends MatchedDownload {
+  /**
+   * Stable per-row id when the backend supplies one. Sentinel rows carry
+   * prefixed ids (`error:<provider>:<sourceId>`, `notice:no-sources`) that
+   * the download modal routes into its failed-sources strip / no-sources
+   * empty state instead of rendering them as results.
+   */
+  id?: string;
   /** "source" = enabled source cache match, "plugin" = plugin result. */
   provider: "source" | "plugin";
   /** Set when `provider === "plugin"` — the plugin that produced this hit. */

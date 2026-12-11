@@ -230,7 +230,7 @@ function normalizeName(name: string): string {
 }
 
 /** Split comma- or semicolon-separated multi-value metadata (franchises, co-developers). */
-function tokenizeList(str?: string): string[] {
+function tokenizeList(str?: string | null): string[] {
   if (!str) return [];
   return str
     .split(/[;,]/)
@@ -243,7 +243,7 @@ function tokenizeList(str?: string): string[] {
  * of re-tokenizing (split + trim + lowercase) the current game's
  * franchise/developer/publisher for every library row.
  */
-function tokenSet(value?: string): Set<string> {
+function tokenSet(value?: string | null): Set<string> {
   return new Set(tokenizeList(value));
 }
 
@@ -1256,7 +1256,7 @@ function RelationGroupSection({
           {(group.subtitle || subtitleKey) && (
             <span className="game-relations-group-subtitle">
               {group.type === "shared_genres"
-                ? (tPlural ?? ((key: string, count: number, vars?: Record<string, unknown>) => t(key, vars)))
+                ? (tPlural ?? ((key: string, _count: number, vars?: Record<string, unknown>) => t(key, vars)))
                     ("relations.group.sharedGenresSub", group.games.length, {
                       count: group.games.length,
                     })

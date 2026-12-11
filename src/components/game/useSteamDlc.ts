@@ -61,7 +61,7 @@ export function useSteamDlc(
   appId: number | null | undefined,
   langCode?: string,
 ): UseSteamDlcResult {
-  const lang = steamCodeForUi(langCode);
+  const lang = steamCodeForUi(langCode ?? "");
   const [data, setData] = useState<SteamGameDlcsResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
