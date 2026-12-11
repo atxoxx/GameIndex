@@ -1573,6 +1573,8 @@ export const ru: TranslationDict = {
   "downloadModal.filterType": "Тип загрузки",
   "downloadModal.filterUpdatesOnly": "Только обновления",
   "downloadModal.filterUpdatesOnlyTitle": "Показывать только версии новее установленной",
+  "downloadModal.filterDirectOnly": "Только прямые загрузки",
+  "downloadModal.filterDirectOnlyTitle": "Показывать только релизы, которые GameIndex может скачать сам (magnet, торрент-файл или прямая ссылка), без открытия браузера",
   "downloadModal.platformConsole": "Консоль",
   "downloadModal.platformPc": "Игры для ПК",
   "downloadModal.groupsLabel": "Группы",

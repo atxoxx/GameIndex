@@ -16,6 +16,7 @@ export interface DownloadFilters {
   typeFilter: DownloadTypeFilter;
   cacheFilter: CacheFilter;
   updatesOnly: boolean;
+  directOnly: boolean;
   sortBy: SortKey;
 }
 
@@ -27,6 +28,7 @@ export const DEFAULT_FILTERS: DownloadFilters = {
   typeFilter: "all",
   cacheFilter: "all",
   updatesOnly: false,
+  directOnly: false,
   sortBy: "recommended",
 };
 

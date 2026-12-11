@@ -103,6 +103,7 @@ export function DownloadToolbar({
     if (filters.typeFilter !== "all") n++;
     if (filters.cacheFilter !== "all") n++;
     if (filters.updatesOnly) n++;
+    if (filters.directOnly) n++;
     return n;
   }, [filters]);
 
@@ -170,6 +171,15 @@ export function DownloadToolbar({
         category: t("downloadModal.filterUpdatesOnlyTitle"),
         value: t("downloadModal.filterUpdatesOnly"),
         clear: () => onChange({ updatesOnly: false }),
+      });
+    }
+
+    if (filters.directOnly) {
+      chips.push({
+        key: "direct",
+        category: t("downloadModal.filterDirectOnlyTitle"),
+        value: t("downloadModal.filterDirectOnly"),
+        clear: () => onChange({ directOnly: false }),
       });
     }
 
@@ -578,6 +588,27 @@ export function DownloadToolbar({
             </div>
 
             <div className="dl-filter-popover-footer">
+              <button
+                type="button"
+                className={`dl-update-filter-btn${filters.directOnly ? " active" : ""}`}
+                onClick={() => onChange({ directOnly: !filters.directOnly })}
+                title={t("downloadModal.filterDirectOnlyTitle")}
+                aria-pressed={Boolean(filters.directOnly)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <polyline points="5 12 12 19 19 12" />
+                </svg>
+                <span>{t("downloadModal.filterDirectOnly")}</span>
+              </button>
               {installedVersion && (
                 <button
                   type="button"

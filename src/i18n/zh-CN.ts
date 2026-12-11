@@ -1573,6 +1573,8 @@ export const zhCN: TranslationDict = {
   "downloadModal.filterType": "下载类型",
   "downloadModal.filterUpdatesOnly": "仅更新",
   "downloadModal.filterUpdatesOnlyTitle": "仅显示比已安装版本更新的发布",
+  "downloadModal.filterDirectOnly": "仅直接下载",
+  "downloadModal.filterDirectOnlyTitle": "仅显示 GameIndex 无需打开浏览器即可自行下载的版本（磁力链接、种子文件或直链）",
   "downloadModal.platformConsole": "主机",
   "downloadModal.platformPc": "PC 游戏",
   "downloadModal.groupsLabel": "发布组",

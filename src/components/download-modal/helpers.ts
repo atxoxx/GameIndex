@@ -755,6 +755,25 @@ export function platformCategoryOf(
   return "pc";
 }
 
+/**
+ * Whether GameIndex can download this result itself — a magnet, a .torrent
+ * file, or a direct HTTP link the engines can fetch — without opening the
+ * in-app browser resolver. Browser-challenge hosters and web-link-only
+ * hits (no downloadable URI at all) don't count.
+ */
+export function isDirectlyDownloadable(
+  match: Pick<DownloadSearchResult, "uris" | "magnet" | "torrentUrl">,
+): boolean {
+  const uris = [match.magnet, match.torrentUrl, ...(match.uris ?? [])];
+  for (const uri of uris) {
+    if (!uri) continue;
+    const { isMagnet, isTorrentFile, isDirect } = classifyUri(uri, match.torrentUrl ?? null);
+    if (isMagnet || isTorrentFile) return true;
+    if (isDirect && !hosterNeedsBrowser(uri) && !browserOnlyHoster(uri)) return true;
+  }
+  return false;
+}
+
 /** Which download methods a match actually offers. */
 export function matchDownloadTypes(
   match: DownloadSearchResult,
@@ -785,6 +804,7 @@ export function filterMatches(
   groupFilter = "all",
   updatesOnly = false,
   installedVersion?: string | null,
+  directOnly = false,
 ): DisplayMatch[] {
   let list = matches;
 
@@ -827,6 +847,10 @@ export function filterMatches(
       const ver = parseVersionFromTitle(m.title);
       return ver ? compareVersions(ver, installedVersion) > 0 : false;
     });
+  }
+
+  if (directOnly) {
+    list = list.filter(isDirectlyDownloadable);
   }
 
   if (searchQuery && searchQuery.trim()) {

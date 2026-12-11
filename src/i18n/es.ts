@@ -1573,6 +1573,8 @@ export const es: TranslationDict = {
   "downloadModal.filterType": "Tipo de descarga",
   "downloadModal.filterUpdatesOnly": "Solo actualizaciones",
   "downloadModal.filterUpdatesOnlyTitle": "Mostrar solo versiones más recientes que la instalada",
+  "downloadModal.filterDirectOnly": "Solo descargas directas",
+  "downloadModal.filterDirectOnlyTitle": "Mostrar solo versiones que GameIndex puede descargar directamente (magnet, archivo torrent o enlace directo) sin abrir el navegador",
   "downloadModal.platformConsole": "Consola",
   "downloadModal.platformPc": "Juegos de PC",
   "downloadModal.groupsLabel": "Grupos",

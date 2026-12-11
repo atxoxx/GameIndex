@@ -224,6 +224,7 @@ export default function DownloadModal({
   const [typeFilter, setTypeFilter] = useState<DownloadTypeFilter>(() => loadLastFilters().typeFilter);
   const [cacheFilter, setCacheFilter] = useState<CacheFilter>(() => loadLastFilters().cacheFilter ?? "all");
   const [updatesOnly, setUpdatesOnly] = useState<boolean>(() => loadLastFilters().updatesOnly);
+  const [directOnly, setDirectOnly] = useState<boolean>(() => loadLastFilters().directOnly ?? false);
   const [sortBy, setSortBy] = useState<SortKey>(() => loadLastFilters().sortBy);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -327,6 +328,7 @@ export default function DownloadModal({
       typeFilter,
       cacheFilter,
       updatesOnly,
+      directOnly,
       sortBy,
     }),
     [
@@ -337,6 +339,7 @@ export default function DownloadModal({
       typeFilter,
       cacheFilter,
       updatesOnly,
+      directOnly,
       sortBy,
     ],
   );
@@ -349,6 +352,7 @@ export default function DownloadModal({
     setTypeFilter(next.typeFilter);
     setCacheFilter(next.cacheFilter ?? "all");
     setUpdatesOnly(next.updatesOnly);
+    setDirectOnly(next.directOnly ?? false);
     setSortBy(next.sortBy);
   }, []);
 
@@ -482,6 +486,7 @@ export default function DownloadModal({
       groupFilter,
       updatesOnly,
       installedVersion,
+      directOnly,
     );
     if (cacheFilterAvailable && cacheFilter === "cached") {
       return base.filter((m) => rowCacheStatuses.get(m.id) === "cached");
@@ -496,6 +501,7 @@ export default function DownloadModal({
     groupFilter,
     updatesOnly,
     installedVersion,
+    directOnly,
     cacheFilter,
     cacheFilterAvailable,
     rowCacheStatuses,
@@ -2227,6 +2233,7 @@ export default function DownloadModal({
     platformFilter !== "all" ||
     typeFilter !== "all" ||
     updatesOnly ||
+    directOnly ||
     Boolean(searchQuery.trim());
 
   // ── Compare handlers ──────────────────────────────────────────────

@@ -3,6 +3,7 @@ import {
   browserOnlyHoster,
   filterMatches,
   hosterNeedsBrowser,
+  isDirectlyDownloadable,
   mergeDuplicateResults,
   sortMatches,
   stableMatchId,
@@ -25,6 +26,38 @@ function match(overrides: Partial<DisplayMatch>): DisplayMatch {
     ...overrides,
   };
 }
+
+describe("isDirectlyDownloadable", () => {
+  it("accepts magnets, torrent files, and plain direct links", () => {
+    expect(isDirectlyDownloadable(match({ magnet: "magnet:?xt=urn:btih:abc" }))).toBe(true);
+    expect(
+      isDirectlyDownloadable(match({ uris: ["https://example.com/game.torrent"] })),
+    ).toBe(true);
+    expect(
+      isDirectlyDownloadable(match({ uris: ["https://cdn.example.com/game.zip"] })),
+    ).toBe(true);
+  });
+
+  it("rejects browser-challenge hosters and web-link-only hits", () => {
+    expect(
+      isDirectlyDownloadable(match({ uris: ["https://ankergames.net/download/eyJ4"] })),
+    ).toBe(false);
+    expect(
+      isDirectlyDownloadable(match({ uris: ["https://rapidgator.net/file/abc"] })),
+    ).toBe(false);
+    expect(isDirectlyDownloadable(match({}))).toBe(false);
+  });
+
+  it("directOnly filter keeps only directly downloadable rows", () => {
+    const rows = [
+      match({ id: "a", magnet: "magnet:?xt=urn:btih:abc" }),
+      match({ id: "b", uris: ["https://ankergames.net/download/eyJ4"] }),
+      match({ id: "c", uris: ["https://cdn.example.com/game.zip"] }),
+    ];
+    const filtered = filterMatches(rows, "all", "", "all", "all", "all", false, null, true);
+    expect(filtered.map((m) => m.id)).toEqual(["a", "c"]);
+  });
+});
 
 describe("stableMatchId", () => {
   it("survives score/order changes but separates distinct releases", () => {
