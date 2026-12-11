@@ -1,12 +1,36 @@
-import { FolderOpen, Settings2, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { FolderOpen, Settings2, ShieldCheck, Sparkles } from "lucide-react";
 import { Button } from "../../../ui";
 import { Field, FieldGrid, SectionHeader, SettingCard, ToggleCard } from "../EditFields";
 import { GlobalSettingHint, TriStateCard } from "../CompatibilityShared";
 import { useEditGame } from "../EditGameContext";
+import { AnticheatWarningChip } from "../../AnticheatWarningChip";
+
+/** Mirror of the backend `get_recommended_runner` result (recommend.ts). */
+interface RunnerRecommendationResult {
+  runner: { path: string; name: string } | null;
+  reasonCode: string;
+  reason: string;
+  confidence: "strong" | "weak" | "none";
+}
+
+const RECOMMENDATION_REASON_KEYS: Record<string, string> = {
+  windows_proton: "compatibility.recommendedReason.windowsProton",
+  windows_ge_fallback: "compatibility.recommendedReason.windowsGeFallback",
+  windows_wine_only: "compatibility.recommendedReason.windowsWineOnly",
+  anti_cheat_ge: "compatibility.recommendedReason.antiCheatGe",
+  anti_cheat_proton: "compatibility.recommendedReason.antiCheatProton",
+  anti_cheat_wine_only: "compatibility.recommendedReason.antiCheatWineOnly",
+  native_no_runner: "compatibility.recommendedReason.nativeNoRunner",
+  unknown_game_type: "compatibility.recommendedReason.unknownGameType",
+  no_runners: "compatibility.recommendedReason.noRunners",
+};
 
 export function RunnerSection() {
   const {
     t,
+    game,
     globalCompatSettings,
     availableRunners,
     availablePrefixes,
@@ -27,7 +51,9 @@ export function RunnerSection() {
     setCompatWorkingDir,
     compatOnlineFix,
     setCompatOnlineFix,
+    compatAnticheat,
     onlineFixInfo,
+    anticheatInfo,
     handlePickWorkingDir,
     compatWayland,
     setCompatWayland,
@@ -45,6 +71,51 @@ export function RunnerSection() {
     dirtyBySection,
     resetSection,
   } = useEditGame();
+
+  // Local per-game suggestion (backend heuristic, no network). Asking again
+  // only when the installed runners / game / anti-cheat draft change keeps
+  // this cheap; the already-scanned runner list is passed through so the
+  // backend does not re-scan (and re-measure) runner folders.
+  const [recommendation, setRecommendation] =
+    useState<RunnerRecommendationResult | null>(null);
+  const runnerPathsSignature = useMemo(
+    () => availableRunners.map((runner) => runner.path).join("|"),
+    [availableRunners],
+  );
+  useEffect(() => {
+    if (availableRunners.length === 0) {
+      setRecommendation(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<RunnerRecommendationResult>("get_recommended_runner", {
+      gameId: game.id,
+      exePath: game.path,
+      // Tri-state draft: only an explicit on/off overrides the stored
+      // profile / marker detection the backend derives from `gameId`.
+      hasAntiCheat: compatAnticheat === null ? undefined : compatAnticheat,
+      runners: availableRunners,
+    })
+      .then((result) => {
+        if (!cancelled) setRecommendation(result ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setRecommendation(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Re-ask only when the installed set, game or anti-cheat draft changes.
+  }, [runnerPathsSignature, availableRunners, game.id, game.path, compatAnticheat]);
+  const recommendedReasonKey = recommendation
+    ? RECOMMENDATION_REASON_KEYS[recommendation.reasonCode]
+    : undefined;
+  const recommendedReason = recommendation
+    ? (recommendedReasonKey ? t(recommendedReasonKey) : "") || recommendation.reason
+    : "";
+  const suggestedRunnerPath = recommendation?.runner?.path ?? null;
+  const suggestionAlreadySelected =
+    Boolean(suggestedRunnerPath) && suggestedRunnerPath === compatCustomRunner.trim();
 
   return (
     <section className="edit-section" aria-labelledby="edit-section-runner">
@@ -108,7 +179,40 @@ export function RunnerSection() {
             </Button>
           </div>
         )}
+
+        {recommendation?.runner && recommendation.confidence !== "none" ? (
+          <div className="edit-inline-row">
+            <span className="settings-helper-lead">
+              <Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+              {t("gameEdit.compatibility.suggestedRunner")}:{" "}
+              <strong>{recommendation.runner.name}</strong> — {recommendedReason}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={suggestionAlreadySelected}
+              onClick={() => {
+                if (!suggestedRunnerPath) return;
+                // Existing per-game mechanism: the same draft setters the
+                // runner dropdown uses. Nothing is persisted until the
+                // dialog's normal Save writes the compatibility profile.
+                setCompatRunnerType("custom");
+                setCompatCustomRunner(suggestedRunnerPath);
+              }}
+            >
+              {suggestionAlreadySelected
+                ? t("gameEdit.compatibility.suggestionAlreadyApplied")
+                : t("gameEdit.compatibility.applySuggestedRunner")}
+            </Button>
+          </div>
+        ) : recommendation ? (
+          <span className="settings-helper-lead">
+            {t("gameEdit.compatibility.noStrongRecommendation")} — {recommendedReason}
+          </span>
+        ) : null}
       </SettingCard>
+
+      <AnticheatWarningChip info={anticheatInfo} />
 
       <SettingCard
         id="compat-prefix"

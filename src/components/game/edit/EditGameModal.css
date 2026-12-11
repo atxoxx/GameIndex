@@ -1023,6 +1023,29 @@
   color: var(--color-accent);
 }
 
+.edit-badge.is-warning {
+  border-color: color-mix(in srgb, var(--color-warning) 35%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  color: var(--color-warning);
+}
+
+/* Per-game anti-cheat warning chip (AnticheatWarningChip): sentence-sized
+   text, so it wraps instead of using the fixed-height badge layout. */
+.anticheat-warning-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.anticheat-warning-chip {
+  height: auto;
+  min-height: 18px;
+  padding: var(--space-2xs) var(--space-xs);
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+
 /* ---- */
 .edit-tristate-card .edit-card-header {
   align-items: center;

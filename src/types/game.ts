@@ -390,6 +390,44 @@ export interface OnlineFixInfo {
   root: string | null;
 }
 
+/** Anti-cheat kinds the local compatibility check can evidence. */
+export type AnticheatKind = "eac" | "battleye" | "other";
+
+/** Why a detected/known anti-cheat is expected to trouble a Linux launch. */
+export type AnticheatProblemReason =
+  | "runtime_missing"
+  | "anticheat_support_disabled"
+  | "non_proton_runner"
+  | "known_blocked_title";
+
+/** One advisory anti-cheat problem from `detect_anticheat_problem`. */
+export interface AnticheatProblem {
+  kind: AnticheatKind;
+  system: string;
+  reason: AnticheatProblemReason;
+  detail: string;
+}
+
+/**
+ * Per-game anti-cheat compatibility result returned by
+ * `detect_anticheat_problem`. Advisory only — `warning` must never be used
+ * to block a launch.
+ */
+export interface AnticheatCheckResult {
+  applicable: boolean;
+  warning: boolean;
+  detected: boolean;
+  systems: AnticheatKind[];
+  markers: string[];
+  knownBlocked: boolean;
+  knownBlockedSystem: string | null;
+  eacRuntimeAvailable: boolean;
+  battleyeRuntimeAvailable: boolean;
+  anticheatSupportEnabled: boolean | null;
+  runnerIsProton: boolean | null;
+  problems: AnticheatProblem[];
+}
+
 export interface CompatibilityProfile {  /** Explicitly toggle compatibility layer on or off for this game */
   enabled?: boolean;
   /** Runner choice override: default (use global settings), proton, wine, or custom */

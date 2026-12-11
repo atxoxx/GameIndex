@@ -1,6 +1,7 @@
 import { Field, FieldGrid, SectionHeader, SettingCard } from "../EditFields";
 import { GlobalSettingHint, TriStateCard } from "../CompatibilityShared";
 import { useEditGame } from "../EditGameContext";
+import { AnticheatWarningChip } from "../../AnticheatWarningChip";
 
 export function ToolsSection() {
   const {
@@ -17,6 +18,7 @@ export function ToolsSection() {
     setCompatController,
     compatAnticheat,
     setCompatAnticheat,
+    anticheatInfo,
     compatGameMode,
     setCompatGameMode,
     compatPrime,
@@ -111,6 +113,7 @@ export function ToolsSection() {
         onChange={setCompatAnticheat}
         globalValue={globalCompatSettings?.enableAnticheatSupport}
       />
+      <AnticheatWarningChip info={anticheatInfo} />
       <TriStateCard
         id="compat-gamemode"
         title={t("gameEdit.compatibility.gamemodeTitle")}

@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import { useLanguage } from "../../../../context/LanguageContext";
 import { useToast } from "../../../../context/ToastContext";
-import type { Game, OnlineFixInfo } from "../../../../types/game";
+import type { AnticheatCheckResult, Game, OnlineFixInfo } from "../../../../types/game";
 import type { CompatibilitySettings } from "../../../../pages/settings/compatibility/types";
 
 export interface UseCompatibilityDraftArgs {
@@ -224,6 +224,44 @@ export function useCompatibilityDraft({
       .catch(() => {});
   }, []);
 
+  // Advisory anti-cheat warning (backend `detect_anticheat_problem`): only
+  // warns on concrete evidence (markers next to the exe or a known-blocked
+  // title) plus a missing runtime / disabled support / non-Proton runner.
+  // Re-runs when the runner or the toggle changes so the chip clears as
+  // soon as the setup is fixed. Never gates a launch.
+  const [anticheatInfo, setAnticheatInfo] = useState<AnticheatCheckResult | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    invoke<AnticheatCheckResult>("detect_anticheat_problem", {
+      exePath: game.path || "",
+      title: game.name || "",
+      steamAppId: game.steamAppId ?? null,
+      runnerType: compatRunnerType,
+      customRunnerPath: compatCustomRunner.trim() || null,
+      defaultRunnerPath: globalCompatSettings?.defaultRunnerPath ?? null,
+      enableAnticheatSupport:
+        compatAnticheat ?? globalCompatSettings?.enableAnticheatSupport ?? null,
+    })
+      .then((info) => {
+        if (!cancelled) setAnticheatInfo(info ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setAnticheatInfo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    game.path,
+    game.name,
+    game.steamAppId,
+    compatRunnerType,
+    compatCustomRunner,
+    compatAnticheat,
+    globalCompatSettings?.defaultRunnerPath,
+    globalCompatSettings?.enableAnticheatSupport,
+  ]);
+
   const handleToggleExcludeGlobalEnv = (key: string) => {
     setExcludedGlobalEnv((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
@@ -415,6 +453,7 @@ export function useCompatibilityDraft({
     compatWorkingDir,
     compatOnlineFix,
     onlineFixInfo,
+    anticheatInfo,
     compatDxvk,
     compatVkd3d,
     compatVkd3dDescriptorHeap,
