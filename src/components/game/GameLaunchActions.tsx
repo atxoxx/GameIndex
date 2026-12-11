@@ -239,18 +239,50 @@ export default function GameLaunchActions({
           </button>
           {optionsMenuOpen && (
             <div className="game-quick-actions__menu" role="menu" aria-label={t("gameContext.launchOptions")}>
+              {/* Every configured alternative executable, launched directly.
+                  The picker stays reachable below for managing the list. */}
+              {(game.extraExecutables ?? []).map((exe, index) => {
+                const fileName = exe.path.split(/[/\\]/).pop() || exe.path;
+                const label = exe.label?.trim() || fileName;
+                const detail = [
+                  label !== fileName ? fileName : null,
+                  exe.runAsAdmin ? t("game.execExtras.adminBadge") : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <button
+                    key={`${exe.path}-${index}`}
+                    type="button"
+                    className="game-quick-actions__item"
+                    role="menuitem"
+                    title={exe.path}
+                    onClick={() => {
+                      setOptionsMenuOpen(false);
+                      launchGame(game, exe);
+                    }}
+                  >
+                    <IconPlay size={14} />
+                    <span>{label}</span>
+                    {detail && <span className="game-quick-actions__shortcut">{detail}</span>}
+                  </button>
+                );
+              })}
               {hasExtras && (
-                <button
-                  type="button"
-                  className="game-quick-actions__item"
-                  role="menuitem"
-                  onClick={() => {
-                    setOptionsMenuOpen(false);
-                    setPickerOpen(true);
-                  }}
-                >
-                  <span>{t("game.execExtras.chooserTitle")}</span>
-                </button>
+                <>
+                  <div className="game-quick-actions__divider" />
+                  <button
+                    type="button"
+                    className="game-quick-actions__item"
+                    role="menuitem"
+                    onClick={() => {
+                      setOptionsMenuOpen(false);
+                      setPickerOpen(true);
+                    }}
+                  >
+                    <span>{t("game.execExtras.chooserTitle")}</span>
+                  </button>
+                </>
               )}
               <button
                 type="button"

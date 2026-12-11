@@ -250,7 +250,7 @@ export default function GameContextMenu({
             icon: <Play size={15} />,
             submenu: game.extraExecutables.map((exe, i) => ({
               id: `launch-exe-${i}`,
-              label: exe.label?.trim() || game.path.split(/[/\\]/).pop() || exe.path,
+              label: exe.label?.trim() || exe.path.split(/[/\\]/).pop() || exe.path,
               onSelect: () => onLaunchExe(exe),
             })),
           }
