@@ -211,22 +211,3 @@ export async function measureFolder(
   }
   return total;
 }
-
-/** Resolve a possibly-relative manifest path and confirm it exists. */
-export function existingDir(value: string | undefined | null): string | null {
-  if (!value) return null;
-  try {
-    return fs.statSync(value).isDirectory() ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-export function existingFile(value: string | undefined | null): string | null {
-  if (!value) return null;
-  try {
-    return fs.statSync(value).isFile() ? value : null;
-  } catch {
-    return null;
-  }
-}

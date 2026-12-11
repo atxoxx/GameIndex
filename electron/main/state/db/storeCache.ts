@@ -17,13 +17,13 @@ export interface StoreCacheEvictions {
   details?: readonly string[];
 }
 
-export interface StoreCacheBatchWrite {
+interface StoreCacheBatchWrite {
   categories?: Readonly<Record<string, StoreCacheEntryWrite>>;
   details?: Readonly<Record<string, StoreCacheEntryWrite>>;
   evictions?: StoreCacheEvictions;
 }
 
-export interface StoreCacheBatchResult {
+interface StoreCacheBatchResult {
   categories: number;
   details: number;
 }

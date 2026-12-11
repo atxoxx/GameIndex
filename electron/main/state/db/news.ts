@@ -19,7 +19,7 @@ import { asCount, asOptionalText, asText } from "./rowDecode";
 type Row = Record<string, unknown>;
 
 /** A `news_feeds` row, structurally compatible with `NewsFeedRecord`. */
-export interface NewsFeedRow {
+interface NewsFeedRow {
   url: string;
   name: string;
   category: string;
@@ -43,7 +43,7 @@ export interface NewsArticleRow {
 }
 
 /** A `news_saved` row, structurally compatible with `NewsSavedRecord`. */
-export interface NewsSavedRow {
+interface NewsSavedRow {
   link: string;
   title: string;
   description: string;
@@ -55,7 +55,7 @@ export interface NewsSavedRow {
 }
 
 /** A `news_history` row, structurally compatible with `NewsHistoryRecord`. */
-export interface NewsHistoryRow {
+interface NewsHistoryRow {
   link: string;
   title: string;
   description: string;

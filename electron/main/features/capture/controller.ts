@@ -845,7 +845,7 @@ export async function toggleRecording(): Promise<RecordingState> {
 }
 
 // ── Replay buffer ───────────────────────────────────────────────────
-export interface StartReplayOptions {
+interface StartReplayOptions {
   /** Armed automatically on game start (eligible for crash re-arm with backoff). */
   autoArmed?: boolean;
   /** Internal: re-arm attempt index carried across crash restarts. */
@@ -1080,7 +1080,7 @@ function thumbCacheDir(): string {
   return path.join(app.getPath("userData"), "capture", "thumbs");
 }
 
-export interface ClipDetails {
+interface ClipDetails {
   path: string;
   durationMs: number;
   width: number;
@@ -1162,7 +1162,7 @@ export async function getClipThumbnail(
   }
 }
 
-export interface TrimClipRequest {
+interface TrimClipRequest {
   path?: string;
   startMs?: number;
   endMs?: number;

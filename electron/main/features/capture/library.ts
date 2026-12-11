@@ -300,14 +300,6 @@ export function listClips(): ClipRow[] {
   );
 }
 
-export function getClip(id: string): ClipRow | null {
-  return readDocument().clips.find((row) => row.id === id) ?? null;
-}
-
-export function getClipByPath(filePath: string): ClipRow | null {
-  return readDocument().clips.find((row) => row.path === filePath) ?? null;
-}
-
 function fileSize(filePath: string): number | undefined {
   try {
     const stat = fs.statSync(filePath);

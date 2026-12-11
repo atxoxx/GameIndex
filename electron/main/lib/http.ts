@@ -392,7 +392,7 @@ export async function httpRaw(url: string, options: HttpOptions = {}): Promise<R
   return request(url, { ...options, raw: true });
 }
 
-export interface TextResponse {
+interface TextResponse {
   status: number;
   ok: boolean;
   url: string;

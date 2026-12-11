@@ -15,13 +15,6 @@ export type VideoEncoder = "h264_nvenc" | "h264_amf" | "h264_qsv" | "libx264" | 
 /** Hardware candidates in preference order; libx264 is the software fallback. */
 const H264_PREFERENCE: readonly VideoEncoder[] = ["h264_nvenc", "h264_amf", "h264_qsv"];
 
-/** Every encoder name the recorder may ask for, best first. */
-export const VIDEO_ENCODER_CANDIDATES: readonly VideoEncoder[] = [
-  ...H264_PREFERENCE,
-  "libx264",
-  "libvpx-vp9",
-];
-
 /**
  * Parse `ffmpeg -hide_banner -encoders` output into encoder names.
  *

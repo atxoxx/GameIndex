@@ -251,9 +251,3 @@ export async function steamGameInstallPath(appId: number): Promise<string | null
 export function steamLaunchUrl(appId: number, showSelection: boolean): string {
   return showSelection ? `steam://launch/${appId}/dialog` : `steam://run/${appId}`;
 }
-
-/** Test hook: drop the install-root + manifest caches. */
-export function resetSteamCaches(): void {
-  cachedRoot = null;
-  manifestCache.clear();
-}

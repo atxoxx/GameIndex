@@ -185,22 +185,6 @@ export function updateLaunchSplashStatus(
   emitState(snapshot);
 }
 
-/**
- * Back-compat shim for the earlier scaffold: merge a status patch.
- *
- * Prefer `updateLaunchSplashStatus(status, errorMessage)`; this exists so a
- * caller written against the scaffold's `{ status, errorMessage }` patch shape
- * keeps working (extra keys are ignored).
- */
-export function updateLaunchSplashState(patch: Record<string, unknown>): void {
-  if (!patch || typeof patch !== "object") return;
-  if (typeof patch.status !== "string") return;
-  updateLaunchSplashStatus(
-    patch.status,
-    patch.errorMessage == null ? null : String(patch.errorMessage),
-  );
-}
-
 /** Reveal the splash after its entry has rendered. */
 export function showLaunchSplashWindow(): void {  const win = getLaunchSplashWindow();
   if (!win) return;

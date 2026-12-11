@@ -42,7 +42,7 @@ export interface SqliteDocumentCodec {
   save(name: string, value: unknown): void;
 }
 
-export interface SqliteStoreOptions<T> {
+interface SqliteStoreOptions<T> {
   /** Domain database under `<userData>/db/`. */
   domain: DbDomain;
   /** Document name inside the domain (usually the legacy file stem). */

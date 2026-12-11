@@ -73,20 +73,6 @@ export function iniSetting(ini: IniMap, keys: string[]): string | null {
   return null;
 }
 
-/** Same as `iniSetting`, with stray quotes trimmed (path values). */
-export function iniPathSetting(ini: IniMap, keys: string[]): string {
-  const value = iniSetting(ini, keys);
-  return value ? value.trim().replace(/^"+|"+$/g, "").trim() : "";
-}
-
-export function readIniFile(file: string): IniMap | null {
-  try {
-    return parseIni(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
 /** Write with a `<name>.gameindex-backup` copy first, then an atomic rename. */
 export function writeTextWithBackup(file: string, content: string): void {
   const dir = path.dirname(file);

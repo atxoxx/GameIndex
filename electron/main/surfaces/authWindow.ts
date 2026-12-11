@@ -44,7 +44,7 @@ export type AuthSuccess =
       matches: (url: URL) => boolean;
     };
 
-export interface AuthWindowOptions {
+interface AuthWindowOptions {
   provider: string;
   url: string;
   title: string;

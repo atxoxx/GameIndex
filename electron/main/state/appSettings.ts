@@ -185,23 +185,6 @@ export function getAllAppSettings(): AppSettings {
   return { ...loadAppSettings() };
 }
 
-/** Keys actually present in the stored document (names only, sorted). */
-export function getStoredAppSettingKeys(): string[] {
-  try {
-    const raw = readDocumentJson<unknown>("kv", "app-settings");
-    return isPlainObject(raw) ? Object.keys(raw).sort() : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveAppSettings(): void {
-  // SQLite writes are synchronous and durable; keep the export for callers that
-  // still ask for an explicit flush.
-  ensureLegacyImported();
-  store.write(stampForWrite(store.read()));
-}
-
 export function setAppSetting<K extends keyof AppSettings>(
   key: K,
   value: AppSettings[K],

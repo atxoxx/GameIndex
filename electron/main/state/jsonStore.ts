@@ -115,36 +115,3 @@ export function createJsonStore<T>(
     },
   };
 }
-
-/** Read a plain text file under `userData`, returning `fallback` when absent. */
-export function readUserDataText(fileName: string, fallback: string): string {
-  try {
-    return fs.readFileSync(resolveFile(fileName), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
-    console.error(`[json-store] failed to read ${fileName}:`, error);
-    return fallback;
-  }
-}
-
-/** Atomically replace a plain text file under `userData`. */
-export function writeUserDataText(fileName: string, content: string): void {
-  const file = resolveFile(fileName);
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, content, "utf8");
-    fs.renameSync(tmp, file);
-  } catch (error) {
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {
-      /* best effort */
-    }
-    throw new Error(
-      `[json-store] failed to write ${fileName}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
-}

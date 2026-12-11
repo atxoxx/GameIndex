@@ -9,7 +9,6 @@
  * table (`metrics_json` keeps only the aggregate fields).
  */
 import {
-  appendSessionSample,
   appendSessionSamples,
   closeAllDatabases,
   deleteSessionRow,
@@ -18,7 +17,6 @@ import {
   finishSessionRow,
   getSessionSamples as readSessionSamples,
   listFinishedSessionRows,
-  listSessionRows,
   relinkSessionRows,
   startSessionRow,
 } from "./db";
@@ -46,11 +44,6 @@ export function stripSamples(
     // Legacy/corrupt blob: pass it through unchanged.
   }
   return metricsJson;
-}
-
-export function listSessions(): SessionRecord[] {
-  ensureStorage("sessions");
-  return listSessionRows();
 }
 
 /** Finished rows only, newest first (what the Activity page consumes). */
@@ -83,15 +76,6 @@ export function finishSession(
 ): boolean {
   ensureStorage("sessions");
   return finishSessionRow(id, patch);
-}
-
-/**
- * Append one telemetry sample. Kept for existing callers; the periodic
- * telemetry path batches through `appendSamples` instead.
- */
-export function appendSample(sessionId: number, sample: unknown): boolean {
-  ensureStorage("sessions");
-  return appendSessionSample(sessionId, sample);
 }
 
 /**

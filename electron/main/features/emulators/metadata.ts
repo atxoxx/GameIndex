@@ -17,15 +17,13 @@
  *    those exact matches, and counts everything else as `failed` (unknown),
  *    never as a match.
  */
-import path from "node:path";
 import { getGame, listGames, patchGameRecord, upsertGames } from "../../state/libraryStore";
 import type { Game } from "../../../../src/types/game";
-import { parseRomFilename, normalizeTitle } from "./naming";
+import { normalizeTitle } from "./naming";
 import { romCleanTitle } from "./library";
 import { createThrottledEmitter } from "./progress";
 import { getEmulator } from "./store";
 import type {
-  ParsedRomName,
   RomEnrichSummary,
   RomMetadataCandidate,
   RomProfile,
@@ -38,27 +36,6 @@ function requireGame(gameId: string): Game {
   const game = getGame(gameId);
   if (!game) throw new Error(`ROM not found: ${gameId}`);
   return game;
-}
-
-function romStem(game: Game): string {
-  if (game.romPath) {
-    const stem = path.basename(game.romPath, path.extname(game.romPath));
-    if (stem) return stem;
-  }
-  return game.name;
-}
-
-/** `rom_identify` — filename parsing with an explicit unknown verdict. */
-export function identifyRom(gameId: string): ParsedRomName {
-  const game = requireGame(gameId);
-  const parsed = parseRomFilename(romStem(game));
-  if (!parsed.cleanTitle) {
-    return {
-      cleanTitle: game.name.trim(),
-      code: game.name.trim() ? "ok" : "unknown",
-    };
-  }
-  return parsed;
 }
 
 /**

@@ -326,7 +326,7 @@ export function saveGamePayload(gameId: string, json: string): void {
   });
 }
 
-export interface AchievementGamePayload {
+interface AchievementGamePayload {
   gameId: string;
   /** The same JSON string accepted by `save_achievement`. */
   data: string;

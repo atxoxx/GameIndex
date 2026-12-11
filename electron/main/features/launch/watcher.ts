@@ -703,14 +703,6 @@ export function isWatcherRunning(): boolean {
   return started;
 }
 
-/** Snapshot of the current index, for diagnostics/tests. */
-export function watcherSnapshot(): {
-  games: GameRef[];
-  active: ActiveSession[];
-} {
-  return { games: [...index.games], active: [...activeSessions.values()] };
-}
-
 let lifecycleInstalled = false;
 
 /**

@@ -76,19 +76,6 @@ export interface RomMetadataCandidate {
   igdbId?: number;
 }
 
-export interface RomMetadataPatch {
-  name?: string;
-  coverArtUrl?: string;
-  description?: string;
-  developer?: string;
-  publisher?: string;
-  releaseDate?: string;
-  genres?: string[];
-  screenshots?: string[];
-  region?: string;
-  language?: string;
-}
-
 export interface RomEnrichSummary {
   requested: number;
   matched: number;

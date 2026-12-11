@@ -32,60 +32,6 @@ const MANUAL_SOURCE = "manual";
 
 // ── Schema parsing + payload building (pure) ──────────────────────────
 
-interface SchemaAchievementRow {
-  name?: unknown;
-  displayName?: unknown;
-  description?: unknown;
-  icon?: unknown;
-  icongray?: unknown;
-  hidden?: unknown;
-}
-
-function rowString(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-/**
- * Parse a raw `GetSchemaForGame/v2` body into schema rows. Every row comes back
- * locked with no rarity — Steam's schema carries no unlock state, and manual
- * sources do not display rarity.
- */
-export function parseSchemaResponse(json: string): Achievement[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch (error) {
-    throw new Error(
-      `Could not parse the Steam achievement schema: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
-  const game = (parsed as { game?: { availableGameStats?: { achievements?: unknown } } } | null)
-    ?.game;
-  const rows = game?.availableGameStats?.achievements;
-  if (!Array.isArray(rows)) return [];
-  const out: Achievement[] = [];
-  for (const entry of rows as SchemaAchievementRow[]) {
-    const apiName = rowString(entry?.name);
-    if (!apiName) continue;
-    out.push({
-      apiName,
-      displayName: rowString(entry?.displayName),
-      description:
-        Number(entry?.hidden ?? 0) === 1
-          ? "Hidden achievement"
-          : rowString(entry?.description),
-      icon: rowString(entry?.icon),
-      iconGray: rowString(entry?.icongray),
-      achieved: false,
-      unlockTime: 0,
-      percent: 0,
-    });
-  }
-  return out;
-}
-
 /**
  * Overlay the persisted manual-unlock map onto a fetched schema and recompute
  * the counters. Matching uses the uppercased api name; the earliest known

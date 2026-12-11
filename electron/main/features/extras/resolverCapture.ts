@@ -23,7 +23,7 @@ export type CaptureKind = "file" | "magnet" | "torrent";
 /** Keep resolver sessions bounded even if a page exposes endless links. */
 export const DEFAULT_MAX_CAPTURES = 200;
 
-export interface CaptureUrlInfo {
+interface CaptureUrlInfo {
   url: string;
   scheme: string | null;
   host: string | null;

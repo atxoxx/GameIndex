@@ -219,7 +219,7 @@ function decodeValue(kind: ColumnKind, raw: unknown): unknown | typeof SKIP {
   }
 }
 
-export interface EncodedGameRow {
+interface EncodedGameRow {
   /** Column name → bound value (`null` for absent). */
   values: Record<string, unknown>;
   /** Fields the column set cannot represent; serialized to `extra_json`. */

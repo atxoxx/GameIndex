@@ -109,17 +109,6 @@ export function argNumber(
   return null;
 }
 
-export function argBool(
-  args: Record<string, unknown>,
-  ...keys: string[]
-): boolean | null {
-  for (const key of keys) {
-    const value = args[key];
-    if (typeof value === "boolean") return value;
-  }
-  return null;
-}
-
 export function argStringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")

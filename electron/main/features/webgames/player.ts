@@ -374,7 +374,7 @@ function releaseAwake(gameKey: string): void {
 /* Window                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export interface WebGamePlayerRequest {
+interface WebGamePlayerRequest {
   source: WebGameSource;
   gameId: string;
   title: string;
@@ -845,35 +845,4 @@ function guardGuest(contents: WebContents, host: BrowserWindow): void {
     hideShellFailure(host);
   });
   installDownloadGuard(contents.session, (message) => showShellFailure(host, message));
-}
-
-export function closeWebGamePlayer(rawSource?: unknown, rawGameId?: unknown): null {
-  const source = typeof rawSource === "string" ? rawSource : "";
-  const gameId = String(rawGameId ?? "").trim();
-  if (!source || !gameId) {
-    for (const window of players.values()) {
-      if (!window.isDestroyed()) window.close();
-    }
-    players.clear();
-    topLevelGames.clear();
-    for (const key of Array.from(blockers.keys())) releaseAwake(key);
-    return null;
-  }
-  const key = webGamePlayerKey(source as WebGameSource, gameId);
-  const window = players.get(key);
-  if (window && !window.isDestroyed()) window.close();
-  players.delete(key);
-  topLevelGames.delete(source as WebGameSource);
-  releaseAwake(key);
-  return null;
-}
-
-export function setWebGameVolume(rawSource: unknown, rawVolume: unknown): number {
-  const source = String(rawSource ?? "") as WebGameSource;
-  const value = Number(rawVolume);
-  const current = volumes.get(source) ?? DEFAULT_VOLUME;
-  if (!Number.isFinite(value)) return current;
-  const clamped = Math.min(1, Math.max(0, value));
-  volumes.set(source, clamped);
-  return clamped;
 }

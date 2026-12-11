@@ -196,22 +196,6 @@ export interface UninstallEntry {
   values: Record<string, string>;
 }
 
-/**
- * Read every uninstall entry once. Store scanners share the result instead of
- * each spawning `reg.exe` per hive.
- */
-export async function readUninstallEntries(): Promise<UninstallEntry[]> {
-  const out: UninstallEntry[] = [];
-  for (const hive of UNINSTALL_HIVES) {
-    const subkeys = await regEnumSubkeys(hive);
-    for (const subkey of subkeys) {
-      const values = await regQueryValues(`${hive}\\${subkey}`);
-      if (Object.keys(values).length > 0) out.push({ subkey, values });
-    }
-  }
-  return out;
-}
-
 /** Trim surrounding quotes and expand `%VARS%` in a registry path. */
 export function cleanRegistryPath(value: string | undefined): string {
   if (!value) return "";

@@ -9,8 +9,6 @@ import path from "node:path";
 /** electron-vite sets this in `dev`; undefined for packaged builds. */
 const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL;
 
-export const isDev = Boolean(DEV_SERVER_URL);
-
 export function preloadPath(): string {
   return path.join(__dirname, "../preload/index.cjs");
 }

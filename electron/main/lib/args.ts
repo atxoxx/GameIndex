@@ -136,13 +136,6 @@ export function requireBool(value: unknown, label = "enabled"): boolean {
   throw new Error(`[INVALID_ARG] ${label} must be a boolean`);
 }
 
-/** Require a non-empty string id (trimmed). */
-export function requireId(value: unknown, label = "id"): string {
-  const id = typeof value === "string" ? value.trim() : "";
-  if (!id) throw new Error(`[INVALID_ARG] ${label} must be a non-empty string`);
-  return id;
-}
-
 /**
  * Filter an unknown value down to non-empty string ids. Unlike `map(String)`
  * this drops numbers/objects/null instead of turning them into junk ids

@@ -69,13 +69,6 @@ export function listModsForGame(gameId: string): ModRow[] {
     .sort(compareRows);
 }
 
-export function listAllMods(): ModRow[] {
-  return modsStore
-    .read()
-    .mods.slice()
-    .sort((a, b) => a.gameId.localeCompare(b.gameId) || compareRows(a, b));
-}
-
 export function getMod(modId: string): ModRow | null {
   return modsStore.read().mods.find((row) => row.id === modId) ?? null;
 }

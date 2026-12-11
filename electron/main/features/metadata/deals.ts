@@ -9,7 +9,7 @@ import { cheerioSync } from "../../lib/lazyDeps";
 
 import { httpJson, httpText } from "../../lib/http";
 import { cached, cacheGet, cacheSet, TTL } from "./cache";
-import { collapse, decodeEntities } from "./text";
+import { collapse } from "./text";
 
 export interface DealItem {
   id: string;
@@ -637,14 +637,4 @@ export async function fetchGamePricesBatch(gameNames: string[]): Promise<Record<
   });
   await Promise.all(workers);
   return resolved;
-}
-
-/** Exported for the harness: parse the ITAD homepage fixture. */
-export function parseItadDealsFixture(html: string): DealItem[] {
-  return parseItadDeals(html);
-}
-
-/** Exported for the harness: Game Pass product title helper. */
-export function gamepassTitleForTest(product: DisplayProduct): string | null {
-  return decodeEntities(product.LocalizedProperties?.[0]?.ProductTitle ?? "") || null;
 }

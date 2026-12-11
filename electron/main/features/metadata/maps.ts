@@ -702,13 +702,3 @@ export async function searchMapGames(query: string, limit = 8): Promise<string[]
   ranked.sort((a, b) => a.priority - b.priority || a.length - b.length || a.title.localeCompare(b.title));
   return ranked.slice(0, capped).map((entry) => entry.title);
 }
-
-/** Exported for the harness: parse fixtures without network. */
-export const mapParsers = {
-  mapgenie: parseMapGenie,
-  gamemaps: parseGameMapsHome,
-  gamemappers: parseGameMappersSitemap,
-  wand: parseWandMaps,
-  gamemapscom: parseGamemapsComHome,
-  result: toResult,
-};

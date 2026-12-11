@@ -291,17 +291,6 @@ async function detectAdapters(): Promise<string[]> {
   }
 }
 
-/** Blocking adapter detection (harness/reporting); cached for the process. */
-export async function sampleGpuAdaptersNow(): Promise<string[]> {
-  if (!IS_WINDOWS) return [];
-  const names = await detectAdapters();
-  if (names.length > 0) {
-    adapterNames = names;
-    adapterDetectedAt = Date.now();
-  }
-  return getGpuAdapterNames();
-}
-
 /** Kick adapter detection when uncached/stale; names expire after 60 s so a driver change re-probes. */
 export function pumpGpuAdapters(now = Date.now()): void {
   if (!IS_WINDOWS || adapterDetecting) return;

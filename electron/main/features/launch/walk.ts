@@ -34,7 +34,7 @@ export interface WalkResult {
 }
 
 /** Kinds of real program headers we recognize without requiring an extension. */
-export type ProgramSignature = "elf" | "script" | "macho" | "pe" | null;
+type ProgramSignature = "elf" | "script" | "macho" | "pe" | null;
 
 /**
  * Read the first bytes of `filePath` and classify the executable format.

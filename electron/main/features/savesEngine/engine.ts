@@ -140,7 +140,7 @@ async function planLocation(
   return { location, missing: false, files };
 }
 
-export interface CreateBackupOptions {
+interface CreateBackupOptions {
   gameId: string;
   gameName: string;
   /** Locations the user wants included (already filtered by `include`). */

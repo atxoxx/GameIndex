@@ -278,25 +278,3 @@ export async function streamDownloadSearch(
     if (searchId && activeSearches.get(searchId) === run) activeSearches.delete(searchId);
   }
 }
-
-/** Cancel an in-flight search by id (idempotent). */
-export function cancelDownloadSearch(searchId: string): void {
-  const run = activeSearches.get(searchId);
-  if (!run) return;
-  run.cancelled = true;
-  run.superseded = true;
-  activeSearches.delete(searchId);
-  emit(SEARCH_EVENT, {
-    searchId,
-    sourceName: "",
-    completedSources: 1,
-    totalSources: 1,
-    newResults: [],
-    isDone: true,
-  } satisfies DownloadSearchProgressEvent);
-}
-
-/** Diagnostics used by the harness / settings page. */
-export function activeDownloadSearches(): number {
-  return activeSearches.size;
-}

@@ -117,7 +117,7 @@ export function isBetaAuthenticated(key: BetaKey): boolean {
   return record(key).session !== null;
 }
 
-export interface BetaSessionResult {
+interface BetaSessionResult {
   username: string;
   loggedInAt: number;
   beta: true;
@@ -226,16 +226,4 @@ export async function syncBetaLibrary(key: BetaKey): Promise<BetaSyncResult> {
     syncedGames: synced,
     note,
   };
-}
-
-/** Command names for one store, matching the renderer's `betaCommand()`. */
-export function betaCommandNames(key: BetaKey): string[] {
-  return [
-    `${key}_is_authenticated`,
-    `${key}_get_settings`,
-    `${key}_save_settings`,
-    `${key}_start_login`,
-    `${key}_sync_library`,
-    `${key}_logout`,
-  ];
 }

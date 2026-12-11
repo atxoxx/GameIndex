@@ -155,12 +155,6 @@ async function fetchSensors(): Promise<HardwareSensors | null> {
   }
 }
 
-/** One blocking probe (harness/reporting); returns null when LHM is closed. */
-export async function sampleHardwareSensorsNow(): Promise<HardwareSensors | null> {
-  const parsed = await fetchSensors();
-  return parsed ?? peekLhm();
-}
-
 /** Kick a background refresh when the cache is stale. */
 export function pumpLhm(now = Date.now()): void {
   if (fetching) return;

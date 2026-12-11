@@ -20,7 +20,7 @@
  */
 import { BrowserWindow, Notification, app, globalShortcut, screen } from "electron";
 import os from "node:os";
-import { emit, emitTo, getWindowLabel, onEvent, setWindowLabel } from "../ipc";
+import { emit, emitTo, onEvent, setWindowLabel } from "../ipc";
 import {
   ensureKwinOverlayKeepAbove,
   reapplyKwinOverlayKeepAbove,
@@ -697,14 +697,6 @@ export function getOverlayWindow(): BrowserWindow | null {
   return overlayWindow && !overlayWindow.isDestroyed() ? overlayWindow : null;
 }
 
-export function getOverlayLabel(): string {
-  return getWindowLabel(getOverlayWindow());
-}
-
-export function currentSlideTheme(): string {
-  return String(getOverlaySettings().backgroundStyle ?? "glass");
-}
-
 export function createOverlayWindow(): BrowserWindow {
   const existing = getOverlayWindow();
   if (existing) return existing;
@@ -874,7 +866,7 @@ export function createOverlayWindow(): BrowserWindow {
   return win;
 }
 
-export interface PresentOverlayOptions {
+interface PresentOverlayOptions {
   /** Explicit show (the `overlay_show` command) bypasses the enabled gate. */
   force?: boolean;
 }
@@ -1002,13 +994,6 @@ export function setOverlayCollapsed(isCollapsed: boolean): void {
     }
     restoreCapturedForeground();
   }
-}
-
-/** Toggle whether the HUD receives mouse input. */
-export function setOverlayInteractive(interactive: boolean): void {
-  const win = getOverlayWindow();
-  if (!win) return;
-  win.setIgnoreMouseEvents(!interactive, { forward: true });
 }
 
 /**
@@ -1191,10 +1176,6 @@ export function startOverlayLiveMetrics(options: {
     },
     { exePath: session?.exePath ?? null, pid: session?.pid ?? null, gameId: session?.gameId ?? null },
   );
-}
-
-export function stopOverlayLiveMetrics(): void {
-  stopLiveMetrics();
 }
 
 function spawnLiveMetrics(settings: OverlaySettings): void {

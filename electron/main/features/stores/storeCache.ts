@@ -196,18 +196,7 @@ export interface StoreCacheEntryPatch<T> {
   fetchedAt?: number;
 }
 
-export interface StoreCachePatch {
-  /** Keys are persisted verbatim (renderer category keys and backend keys coexist). */
-  categories?: Record<string, StoreCacheEntryPatch<StoreGameSummary[]>>;
-  /** Detail keys are renderer/backend slugs and are also persisted verbatim. */
-  detailCache?: Record<string, StoreCacheEntryPatch<GameMetadataResult>>;
-  evictions?: {
-    categories?: readonly string[];
-    details?: readonly string[];
-  };
-}
-
-export interface StoreCachePatchResult {
+interface StoreCachePatchResult {
   categories: number;
   details: number;
 }
@@ -726,7 +715,7 @@ export function storeCacheStats(): {
   };
 }
 
-export interface StoreCachePruneResult {
+interface StoreCachePruneResult {
   count: number;
   bytes: number;
 }

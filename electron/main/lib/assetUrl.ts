@@ -22,10 +22,3 @@ export function normalizeAssetUrl(value: unknown): string | null {
   if (match) return `giasset://local/${match[1]}`;
   return trimmed;
 }
-
-/** Same, but leaves `null`/`undefined`/empty values untouched. */
-export function normalizeOptionalAssetUrl(value: unknown): string | undefined {
-  if (value === null || value === undefined) return undefined;
-  const normalized = normalizeAssetUrl(value);
-  return normalized ?? undefined;
-}

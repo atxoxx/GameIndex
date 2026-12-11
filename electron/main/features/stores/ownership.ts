@@ -84,14 +84,6 @@ export function setEpicOwned(ids: string[]): void {
   }));
 }
 
-export function ownedSteamAppIds(): number[] {
-  return [...steamSet()];
-}
-
-export function ownedEpicIds(): string[] {
-  return [...epicSet()];
-}
-
 export function isSteamOwned(appId: number): boolean {
   return steamSet().has(appId);
 }

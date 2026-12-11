@@ -405,19 +405,6 @@ export async function scanSteam(): Promise<StoreScanResult> {
   };
 }
 
-/** Map an appid to its install directory, using the manifest scan. */
-export async function steamInstallDir(appId: number): Promise<string | null> {
-  const { manifests } = await scanSteamManifests();
-  const manifest = manifests.find((entry) => entry.appId === appId);
-  if (!manifest) return null;
-  try {
-    if (fs.statSync(manifest.installPath).isDirectory()) return manifest.installPath;
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 export async function steamManifestFor(appId: number): Promise<SteamManifestInfo | null> {
   const { manifests } = await scanSteamManifests();
   return manifests.find((entry) => entry.appId === appId) ?? null;

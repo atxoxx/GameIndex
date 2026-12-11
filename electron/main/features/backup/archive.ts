@@ -806,7 +806,7 @@ export class BackupProgressReporter {
 
 // ── Creation ────────────────────────────────────────────────────────────────
 
-export interface CreateArchiveOptions {
+interface CreateArchiveOptions {
   targetPath: string;
   /** Domain names to include; `undefined` = every available domain. */
   domains?: string[] | null;
@@ -1435,7 +1435,7 @@ function resolveDomainSpec(
   };
 }
 
-export interface RestoreArchiveOptions {
+interface RestoreArchiveOptions {
   sourcePath: string;
   domains?: string[] | null;
   mode?: string | null;

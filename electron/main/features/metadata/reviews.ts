@@ -327,11 +327,6 @@ export async function fetchExternalReviews(
   throw new Error(`Unknown review source: ${source}`);
 }
 
-/** Exported for the harness: Metacritic HTML → score summary. */
-export function parseMetacriticScoreFixture(html: string, url: string): MetacriticScore {
-  return parseMetacriticScores(html, url);
-}
-
 /** Small helper kept for callers that only need plain text. */
 export function reviewText(html: string): string {
   return decodeEntities(htmlToText(html));

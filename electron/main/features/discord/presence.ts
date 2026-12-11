@@ -562,24 +562,6 @@ export function startDiscordPresence(): void {
   }
 }
 
-/** Remove the presence listener + socket (teardown/tests; quit uses the same path). */
-export function stopDiscordPresence(): void {
-  disposed = true;
-  unsubscribePresence?.();
-  unsubscribePresence = null;
-  clearRetryTimer();
-  if (socket) {
-    try {
-      socket.write(encodeFrame(OP.CLOSE, {}));
-    } catch {
-      /* already gone */
-    }
-    socket.destroy();
-    socket = null;
-  }
-  started = false;
-}
-
 /**
  * Flip the master switch. Disabling clears whatever is on the profile right
  * away (the renderer also emits `stopped`, this just makes it immediate).
@@ -598,9 +580,4 @@ export function setDiscordPresenceEnabled(enabled: boolean): void {
   }
   reportedConnected = null;
   clearActivity();
-}
-
-/** Connection state, for diagnostics/tests. */
-export function isDiscordPresenceConnected(): boolean {
-  return connected;
 }

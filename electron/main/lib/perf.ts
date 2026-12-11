@@ -15,7 +15,7 @@
 /** A handler that blocks longer than this is visible as jank in the UI. */
 export const SLOW_COMMAND_THRESHOLD_MS = 50;
 
-export interface SlowCommandReport {
+interface SlowCommandReport {
   cmd: string;
   ms: number;
   /** False when the handler threw or rejected. */
@@ -79,9 +79,4 @@ export function recordSlowCommand(report: SlowCommandReport): void {
 /** Copy of the recent slow commands, oldest first. */
 export function getRecentSlowCommands(): RecentSlowCommand[] {
   return [...recentSlowCommands];
-}
-
-/** Test/teardown helper. */
-export function clearRecentSlowCommands(): void {
-  recentSlowCommands.length = 0;
 }

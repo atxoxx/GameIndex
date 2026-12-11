@@ -281,12 +281,6 @@ function statusFromPayload(payload: GamePayload): CrackWatchStatus {
   };
 }
 
-/** Fixture entry point for the harness: parse a saved game page. */
-export function parseCrackwatchFixture(html: string): CrackWatchStatus | null {
-  const payload = parseGamePayload(html);
-  return payload ? statusFromPayload(payload) : null;
-}
-
 // ── Anubis gate ────────────────────────────────────────────────────────
 
 interface AnubisChallenge {

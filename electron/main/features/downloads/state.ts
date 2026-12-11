@@ -311,10 +311,6 @@ export function prunePendingPartDeletes(paths: readonly string[]): void {
   stateStore.flush();
 }
 
-export function writeState(next: DownloadsState): DownloadsState {
-  return stateStore.write(next);
-}
-
 export function updateState(mutate: (state: DownloadsState) => DownloadsState): DownloadsState {
   return stateStore.update(mutate);
 }

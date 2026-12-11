@@ -119,9 +119,6 @@ export async function unloadKwinOverlayKeepAbove(): Promise<void> {
   }
 }
 
-/** Alias matching the disable/teardown naming used by callers. */
-export const disableKwinOverlayKeepAbove = unloadKwinOverlayKeepAbove;
-
 /** Install the KWin keep-above script once per app run (marked installed only on success). */
 export async function ensureKwinOverlayKeepAbove(): Promise<void> {
   if (installed || !isKdeWayland()) return;

@@ -411,8 +411,3 @@ export async function syncHumbleLibrary(): Promise<HumbleSyncResult> {
     syncedGames,
   };
 }
-
-/** Stable error text for every browser-flow store login. */
-export const AUTH_FLOW_UNAVAILABLE =
-  "This sign-in needs the embedded browser window, which is not available in the Electron build yet. " +
-  "Use Steam (API key) for owned-game sync, or rely on local install detection.";

@@ -57,7 +57,7 @@ export function isFile(candidate: string): boolean {
   }
 }
 
-export interface DirStats {
+interface DirStats {
   bytes: number;
   files: number;
 }

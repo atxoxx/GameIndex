@@ -9,11 +9,6 @@ import path from "node:path";
 
 const IS_WINDOWS = process.platform === "win32";
 
-/** Current wall-clock time in Unix milliseconds (the clock the renderer uses). */
-export function nowUnixMs(): number {
-  return Date.now();
-}
-
 /**
  * Separator-normalised path for matching. Case folding is win32-only (the
  * filesystem is case-insensitive there): POSIX paths stay case-sensitive,
@@ -108,13 +103,4 @@ export function isInsideDir(candidateNorm: string, dirNorm: string): boolean {
   if (!dir || !candidateNorm.startsWith(dir)) return false;
   const remainder = candidateNorm.slice(dir.length);
   return remainder === "" || isPathSep(remainder[0]) || remainder[0] === ":";
-}
-
-/** Absolute-looking path test that accepts both Windows and POSIX forms. */
-export function looksAbsolute(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) return true;
-  if (trimmed.startsWith("\\\\")) return true;
-  return trimmed.startsWith("/");
 }

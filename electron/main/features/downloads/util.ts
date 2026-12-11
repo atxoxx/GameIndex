@@ -193,27 +193,6 @@ export function frontendIdFromBtihHex(hash: string): string | null {
   return `dl_${numeric.toString()}`;
 }
 
-/** True when the URI points at a local `.torrent` file. */
-export function localTorrentPath(uri: string): string | null {
-  const trimmed = uri.trim();
-  if (trimmed.startsWith("file://")) {
-    try {
-      return decodeURIComponent(trimmed.slice("file://".length));
-    } catch {
-      return trimmed.slice("file://".length);
-    }
-  }
-  if (
-    (trimmed.endsWith(".torrent") || trimmed.includes(".torrent?")) &&
-    !trimmed.startsWith("http://") &&
-    !trimmed.startsWith("https://") &&
-    !trimmed.startsWith("magnet:")
-  ) {
-    return trimmed;
-  }
-  return null;
-}
-
 /** True when a record is counted against the scheduler concurrency cap. */
 export function isActiveRecord(record: DownloadRecord): boolean {
   return (
@@ -227,17 +206,6 @@ export function compareDownloads(a: DownloadRecord, b: DownloadRecord): number {
   const bDone = b.status.kind === "completed";
   if (aDone === bDone) return b.addedAt - a.addedAt;
   return aDone ? 1 : -1;
-}
-
-/** Keep a relative path strictly inside `root` (defence in depth). */
-export function safeJoin(root: string, relative: string): string {
-  const cleaned = sanitizeRelPath(relative);
-  const target = path.resolve(root, cleaned);
-  const base = path.resolve(root);
-  if (target !== base && !target.startsWith(base + path.sep)) {
-    return path.join(base, "download");
-  }
-  return target;
 }
 
 /** Byte/second limit from a kbps setting; 0 = unlimited. */

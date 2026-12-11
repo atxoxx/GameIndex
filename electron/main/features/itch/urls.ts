@@ -31,7 +31,7 @@ const SORTS: Record<ItchSort, string | null> = {
   "price-desc": null,
 };
 
-export interface ItchBrowseUrl {
+interface ItchBrowseUrl {
   url: string;
   page: number;
   /** Price filter the page itself cannot express (it was the third facet). */

@@ -751,17 +751,6 @@ export async function refreshPortsCatalog(
   return startSync(force, requested);
 }
 
-/**
- * Ask the running sync to stop between pages. Returns false when no sync is
- * running. The run still finishes through the normal partial-merge path and
- * reports `cancelled: true` in its final progress.
- */
-export function cancelPortsSync(): boolean {
-  if (!inFlight) return false;
-  syncCancelRequested = true;
-  return true;
-}
-
 /** `github:owner/repo` for a repository URL string, or null for other hosts. */
 function repoKeyFromUrlString(raw: string): string | null {
   try {

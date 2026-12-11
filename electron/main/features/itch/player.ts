@@ -101,7 +101,7 @@ function attachGuards(window: BrowserWindow): void {
   });
 }
 
-export interface ItchPlayerRequest {
+interface ItchPlayerRequest {
   gameId: string;
   title: string;
   playUrl?: string | null;
@@ -180,20 +180,5 @@ export function openItchPlayer(request: ItchPlayerRequest): null {
     console.error(`[itch] failed to open ${initial}:`, error);
   });
 
-  return null;
-}
-
-export function closeItchPlayer(rawGameId: unknown): null {
-  const gameId = String(rawGameId ?? "").trim();
-  if (!gameId) {
-    for (const window of players.values()) {
-      if (!window.isDestroyed()) window.close();
-    }
-    players.clear();
-    return null;
-  }
-  const window = players.get(gameId);
-  if (window && !window.isDestroyed()) window.close();
-  players.delete(gameId);
   return null;
 }

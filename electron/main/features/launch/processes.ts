@@ -641,13 +641,3 @@ export async function killMatchingProcesses(
   }
   return killed;
 }
-
-/**
- * Read-only `(pid, exe path)` snapshot for the overlay's current-game probe.
- * `null` on snapshot failure (distinct from a successful empty snapshot).
- */
-export async function snapshotProcesses(): Promise<Array<{ pid: number; exePath: string }> | null> {
-  const base = await listProcessBase();
-  if (base === null) return null;
-  return base.map((entry) => ({ pid: entry.pid, exePath: entry.exePath }));
-}

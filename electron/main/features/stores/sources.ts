@@ -499,16 +499,3 @@ export function saveSourceCacheRaw(data: string): void {
   }
   writeDocumentText("sources", SOURCE_CACHE_DOCUMENT, data);
 }
-
-/** Drop a source's cached catalogue (used by remove, and after a failed add). */
-export function invalidateSourceCache(id: string): void {
-  writeSources((document) => {
-    const cache = { ...document.cache };
-    delete cache[id];
-    return { ...document, cache };
-  });
-}
-
-export function sourcesDocumentSnapshot(): SourcesDocument {
-  return sourcesStore.read();
-}

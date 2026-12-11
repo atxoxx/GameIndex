@@ -819,7 +819,7 @@ function categoryWhereSort(category: string): { where: string; sort: string } {
   }
 }
 
-export interface StoreGamesQuery {
+interface StoreGamesQuery {
   category?: string;
   query?: string;
   offset?: number;
@@ -1230,4 +1230,3 @@ export async function fetchSpotlightGames(
     return fetchIgdbStoreGames({ category: fallbackCategory, limit: capped });
   });
 }
-

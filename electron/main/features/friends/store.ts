@@ -12,31 +12,23 @@
  */
 import { safeStorage } from "electron";
 import {
-  deleteDocument,
   readDocumentRow,
   readDocumentText,
   writeDocumentJson,
   writeDocumentText,
 } from "../../state/db/documents";
-import { userDataPath } from "../../lib/paths";
 import type {
   NostrIdentityErrorResult,
   NostrPrivkeyLoadResult,
   NostrPrivkeySaveResult,
 } from "../../../../shared/ipc-contract";
 
-const DB_FILE = "friends-db.json";
 const SECRET_DOCUMENT = "friends-secrets";
 const ENCRYPTED_PREFIX = "enc:v1:";
 const PRIVATE_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 interface SecretDocument {
   nostrPrivkey: string | null;
-}
-
-/** Location of the pre-SQLite renderer document (parked on first run). */
-export function friendsDbPath(): string {
-  return userDataPath(DB_FILE);
 }
 
 /** Raw JSON text, exactly as the renderer round-trips it. */
@@ -52,11 +44,6 @@ export function loadFriendsDb(): string {
 export function saveFriendsDb(content: unknown): void {
   const text = typeof content === "string" ? content : JSON.stringify(content ?? {});
   writeDocumentText("kv", "friends-db", text);
-}
-
-/** Drop the stored graph (used when the renderer resets friends). */
-export function clearFriendsDb(): void {
-  deleteDocument("kv", "friends-db");
 }
 
 function errorMessage(error: unknown): string {

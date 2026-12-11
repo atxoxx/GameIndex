@@ -33,20 +33,6 @@ export interface SteamOwnedGamesResponse {
   };
 }
 
-/** `steam_connect` validation: 17 digits, then a GetPlayerSummaries probe. */
-export function describeSteamSession(
-  apiKey: string,
-  steamId: string,
-): { ok: boolean; error?: string } {
-  if (!/^\d{17}$/.test(steamId)) {
-    return { ok: false, error: `Invalid Steam ID: ${steamId || "(empty)"}` };
-  }
-  if (!apiKey.trim()) {
-    return { ok: false, error: "A Steam Web API key is required." };
-  }
-  return { ok: true };
-}
-
 export async function fetchPlayerSummaries(
   apiKey: string,
   steamIds: string[],

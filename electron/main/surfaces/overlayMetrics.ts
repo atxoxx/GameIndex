@@ -277,7 +277,3 @@ export function stopLiveMetrics(): void {
   lastCpu = null;
   stopTelemetry();
 }
-
-export function isLiveMetricsRunning(): boolean {
-  return timer !== null;
-}

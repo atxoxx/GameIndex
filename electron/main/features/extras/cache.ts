@@ -49,7 +49,7 @@ const store = createSqliteStore<CacheDocument>({
   }),
 });
 
-export interface CacheHit<T> {
+interface CacheHit<T> {
   value: T;
   at: number;
 }

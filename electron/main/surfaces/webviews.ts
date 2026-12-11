@@ -418,12 +418,3 @@ export function installEmbeddedWebviews(): void {
     },
   });
 }
-
-export function closeAllWebviews(): void {
-  for (const label of [...webviews.keys()]) closeWebview(label);
-}
-
-/** Test/teardown helper: number of live previews. */
-export function liveWebviewCount(): number {
-  return webviews.size;
-}

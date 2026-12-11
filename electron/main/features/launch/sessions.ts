@@ -90,10 +90,6 @@ export function elapsedSeconds(session: ActiveSession): number {
   return Math.max(0, Math.floor((Date.now() - session.attachedAtMs) / 1000));
 }
 
-export function hasActiveSessions(): boolean {
-  return activeSessions.size > 0;
-}
-
 /** Names of every other active session (tray/overlay status line). */
 export function remainingGameNameAfter(gameId: string): string | undefined {
   for (const [id, session] of activeSessions) {
@@ -120,7 +116,7 @@ function emitGameStarted(session: ActiveSession, pid: number, exePath: string): 
   emit("game-started", payload);
 }
 
-export interface RegisterSessionInput {
+interface RegisterSessionInput {
   gameId: string;
   gameName: string;
   platform: string;

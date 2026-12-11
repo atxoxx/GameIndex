@@ -36,7 +36,7 @@ export interface MangohudReading {
   at: number;
 }
 
-export interface LinuxTelemetry {
+interface LinuxTelemetry {
   cpuTempC: number | null;
   gpuPercent: number | null;
   gpuTempC: number | null;

@@ -46,12 +46,6 @@ import { nowSecs } from "./util";
 
 export const NEXUS_SOURCE = "nexus";
 export const WORKSHOP_SOURCE = "workshop";
-export const THUNDERSTORE_SOURCE = "thunderstore";
-export const GAMEBANANA_SOURCE = "gamebanana";
-export const MODDB_SOURCE = "moddb";
-export const CURSEFORGE_SOURCE = "curseforge";
-export const MODIO_SOURCE = "modio";
-
 const SOURCE_META: Record<string, { name: string; homepage: string }> = {
   nexus: { name: "Nexus Mods", homepage: "https://www.nexusmods.com" },
   thunderstore: { name: "Thunderstore", homepage: "https://thunderstore.io" },

@@ -30,7 +30,6 @@ import {
   DEFAULT_MAX_CAPTURES,
   boundCaptureList,
   captureDedupeKey,
-  classifyCapture,
   createCapture,
   deduplicateCaptures,
   extractCaptureFilename,
@@ -1044,14 +1043,4 @@ export function dismissResolverCapture(window: BrowserWindow | null, captureId: 
 export function retryResolverCapture(window: BrowserWindow | null, captureId: string): void {
   const session = sessionForWindow(window);
   if (session) retryCapture(session, captureId);
-}
-
-export function closeResolver(window: BrowserWindow | null): void {
-  const session = sessionForWindow(window);
-  session?.window.close();
-}
-
-/** True for direct-download URLs or magnet links. */
-export function isDownloadableUrl(url: string): boolean {
-  return isCapturableUrl(url) || classifyCapture(url).kind === "magnet";
 }

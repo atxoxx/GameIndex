@@ -936,10 +936,6 @@ export function debridProvider(id: string): DebridProvider {
   return provider;
 }
 
-export function supportedDebridProviders(): string[] {
-  return Object.keys(PROVIDERS);
-}
-
 /**
  * Resolve a provider-listed file into a direct, downloadable URL:
  *  - AllDebrid / Real-Debrid links need an unlock call.

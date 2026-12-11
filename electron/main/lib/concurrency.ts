@@ -12,7 +12,7 @@
  * promise and always releases its slot.
  */
 
-export interface BoundedQueue {
+interface BoundedQueue {
   /** Run `task` once a slot is free. */
   run<T>(task: () => Promise<T> | T): Promise<T>;
   /** Tasks currently holding a slot. */

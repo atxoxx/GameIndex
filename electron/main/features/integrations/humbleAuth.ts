@@ -53,10 +53,6 @@ export function getHumbleCookies(): AuthCookie[] {
   return readSecret<AuthCookie[]>(COOKIES_KEY) ?? [];
 }
 
-export function getHumbleSession(): HumbleSession | null {
-  return readSecret<HumbleSession>(SESSION_KEY);
-}
-
 export async function humbleStartLogin(): Promise<HumbleSession> {
   const result = await openAuthWindow({
     provider: "humble",

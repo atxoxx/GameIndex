@@ -96,10 +96,3 @@ export async function scanLocalInstalls(
     installs: [...byKey.values()],
   };
 }
-
-/** Installed games grouped by store, for the settings tiles. */
-export function countByStore(report: ScanReport): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const store of report.stores) counts[store.store] = store.installs.length;
-  return counts;
-}

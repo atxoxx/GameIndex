@@ -38,7 +38,6 @@ import { getGame } from "../../state/libraryStore";
 import {
   deleteLink,
   getLink,
-  getLinksForGame,
   upsertGame,
   upsertLink,
 } from "./store";
@@ -258,10 +257,6 @@ function updateSettings(mutate: (doc: SettingsDocument) => SettingsDocument): vo
     next.version = 1;
     return next;
   });
-}
-
-export function isLocalAchievementsEnabled(): boolean {
-  return settingsStore.read().localAchievementsEnabled;
 }
 
 export function setLocalAchievementsEnabled(enabled: boolean): void {
@@ -854,10 +849,6 @@ export function setForcedRaGameId(gameId: string, raGameId: number | null): Achi
   });
 }
 
-export function getLinksForRetroGame(gameId: string): AchievementLink[] {
-  return getLinksForGame(gameId).filter((link) => link.source === SOURCE);
-}
-
 // ── Search ────────────────────────────────────────────────────────────
 
 export async function searchRetroGames(
@@ -974,12 +965,4 @@ export async function syncRetroGame(gameId: string): Promise<GameAchievementData
   });
 
   return data;
-}
-
-/** Kept for callers that need the raw console list without a settings round-trip. */
-export function isRetroConfigured(): boolean {
-  return (
-    settingsStore.read().retro.username !== null &&
-    decryptSecret(settingsStore.read().retro.apiKey) !== null
-  );
 }

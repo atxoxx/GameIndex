@@ -12,16 +12,14 @@ import type {
   WebGamesFeed,
   WebGamesQuery,
 } from "../../../../src/types/webgames";
-import { fetchGxGameDetail, fetchGxGames, fetchGxGenres, resolveGxPlayUrl } from "./gx";
+import { fetchGxGameDetail, fetchGxGames, resolveGxPlayUrl } from "./gx";
 import { fetchNewgroundsDetail, fetchNewgroundsGames, resolveNewgroundsPlay } from "./newgrounds";
 import {
-  BROWSERCRAFT_GENRES,
   fetchBrowsercraftDetail,
   fetchBrowsercraftGames,
   resolveBrowsercraftPlay,
 } from "./browsercraft";
 import {
-  FOUNDPLAY_GENRES,
   fetchFoundplayDetail,
   fetchFoundplayGames,
   resolveFoundplayPlay,
@@ -104,26 +102,4 @@ export function fetchWebGameDetail(
 
 export function resolveWebGamePlay(source: unknown, id: unknown): Promise<string> {
   return adapter(source).play(id);
-}
-
-/**
- * Genre labels for a source's toolbar: live (taxonomy-cached) for gx, the
- * static built-in lists for browsercraft/foundplay, and none for the
- * portals without a genre taxonomy here. Returns display labels; the same
- * strings work as category values for browsercraft's local genre filter.
- */
-export async function getWebGameGenres(source: unknown): Promise<string[]> {
-  if (!isWebGameSource(source)) {
-    throw new Error(`Unknown web-game source: ${String(source)}`);
-  }
-  switch (source) {
-    case "gx":
-      return (await fetchGxGenres()).map((genre) => genre.label);
-    case "browsercraft":
-      return BROWSERCRAFT_GENRES.map((genre) => genre.label);
-    case "foundplay":
-      return FOUNDPLAY_GENRES.map((genre) => genre.label);
-    default:
-      return [];
-  }
 }

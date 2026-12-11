@@ -374,7 +374,7 @@ export function clearArticles(): void {
   store.mutateCache((document) => ({ ...document, articles: [] }));
 }
 
-export interface NewsCachePruneResult {
+interface NewsCachePruneResult {
   count: number;
   bytes: number;
 }

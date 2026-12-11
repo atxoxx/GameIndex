@@ -33,7 +33,7 @@ export interface ParsedFeedItem {
   attrs: Record<string, string> | null;
 }
 
-export interface ParsedFeed {
+interface ParsedFeed {
   title: string | null;
   link: string | null;
   description: string | null;

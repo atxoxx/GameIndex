@@ -20,7 +20,7 @@ import { mangohudLogDir } from "../../lib/mangohud";
 import { splitLaunchArgs } from "../../lib/launchArgs";
 import { warnOnce } from "../../lib/warnOnce";
 import { commandAvailable, steamRoots } from "./platform";
-import { DEFAULT_COMPATIBILITY_SETTINGS, getCompatibilitySettings } from "./settings";
+import { getCompatibilitySettings } from "./settings";
 import { gamescopeTokens, type CompatProfile } from "./launch";
 import { specificGpuEnv, specificGpuSelection, type GpuSelection } from "./gpuSelection";
 import {
@@ -285,11 +285,6 @@ export function applySteamLaunchOptions(appId: number | string, prefix: string):
   if (prefix) writeDocumentText("kv", markerKey(appId), prefix);
   else deleteDocument("kv", markerKey(appId));
   return true;
-}
-
-/** Clear managed options using the default settings (used when disabling). */
-export function defaultSteamLaunchPrefix(gameId: string): string {
-  return buildSteamLaunchPrefix(DEFAULT_COMPATIBILITY_SETTINGS, null, { gameId });
 }
 
 /** Current settings and per-game profile, plus the Steam prefix to persist. */

@@ -14,7 +14,7 @@ import { emit } from "../../ipc";
 import { killMatchingProcesses, killProcessTree, pidMatchesExe } from "./processes";
 import { activeSessions, finalizeSession } from "./sessions";
 
-export interface ForceCloseResult {
+interface ForceCloseResult {
   pid: number;
   killed: boolean;
 }

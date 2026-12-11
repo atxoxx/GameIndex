@@ -158,11 +158,6 @@ async function runShutdown(): Promise<void> {
   }
 }
 
-/** Whether the coordinator has finished its steps (diagnostics/tests). */
-export function isShutdownComplete(): boolean {
-  return shutdownDone;
-}
-
 /**
  * Install the single `before-quit` coordinator (idempotent). Replaces the
  * old ad-hoc handler in index.ts; module-level backstop handlers remain

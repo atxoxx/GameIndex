@@ -54,7 +54,7 @@ export class RendererRecoveryGuard {
   }
 }
 
-export interface RecoveryBlockers {
+interface RecoveryBlockers {
   quitting: boolean;
 }
 

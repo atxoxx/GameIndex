@@ -77,7 +77,7 @@ export function loadSteamSession(): SteamSession | null {
   }
 }
 
-export interface SteamSessionSaveInput {
+interface SteamSessionSaveInput {
   steamId: string;
   /** Empty/missing keeps the existing stored key (renderer never re-reads it). */
   apiKey?: string;

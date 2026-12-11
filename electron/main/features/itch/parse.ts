@@ -25,7 +25,7 @@ import type {
   ItchUpload,
 } from "../../../../src/types/itch";
 
-export interface ItchGridParse {
+interface ItchGridParse {
   games: ItchGameSummary[];
   total: number | null;
 }

@@ -293,10 +293,6 @@ export function installConsoleCapture(): void {
   }
 }
 
-export function isConsoleCaptureInstalled(): boolean {
-  return consoleCaptureInstalled;
-}
-
 let processHandlersInstalled = false;
 
 function describeUnknown(error: unknown): { message: string; stack?: string } {

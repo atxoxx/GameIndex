@@ -25,7 +25,7 @@ export const BAKED_ENV_KEYS = [
   "STEAMGRIDDB_API_KEY",
 ] as const;
 
-export type SecretName =
+type SecretName =
   | (typeof BAKED_ENV_KEYS)[number]
   | "IGDB_CLIENT_ID"
   | "IGDB_CLIENT_SECRET"
@@ -84,22 +84,4 @@ export function getSecret(name: SecretName | string): string | null {
   if (baked && baked.trim()) return baked.trim();
 
   return null;
-}
-
-export function hasSecret(name: SecretName | string): boolean {
-  return getSecret(name) !== null;
-}
-
-/**
- * Throwing variant for commands that cannot degrade gracefully. The message is
- * surfaced in the UI, so it names the missing variable instead of the feature.
- */
-export function requireSecret(name: SecretName | string): string {
-  const value = getSecret(name);
-  if (!value) {
-    throw new Error(
-      `Missing ${name}. Add it to .env before building, or set it in the environment.`,
-    );
-  }
-  return value;
 }

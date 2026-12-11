@@ -7,7 +7,7 @@
  */
 import { emit } from "../../ipc";
 
-export interface ThrottledEmitter {
+interface ThrottledEmitter {
   /** Send a payload now unless the throttle window has not elapsed. */
   send(payload: unknown, force?: boolean): void;
   /** Forget the last send (call when a new run starts). */

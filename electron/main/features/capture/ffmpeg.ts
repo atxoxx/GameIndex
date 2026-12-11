@@ -427,58 +427,6 @@ export async function muxSystemAudio(
   return result.code === 0 && (fileSizeOf(outputPath) ?? 0) > 0;
 }
 
-/** Concatenate finished clip parts (same codecs) into one file. */
-export async function concatClipParts(
-  caps: CaptureCapabilities,
-  parts: string[],
-  outputPath: string,
-  container: CaptureContainer,
-): Promise<boolean> {
-  if (parts.length === 0) return false;
-  if (parts.length === 1) {
-    try {
-      fs.rmSync(outputPath, { force: true });
-      fs.renameSync(parts[0], outputPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  if (!caps.ffmpeg) return false;
-  const listPath = path.join(path.dirname(outputPath), `.concat-${Date.now()}-${process.pid}.txt`);
-  try {
-    fs.writeFileSync(
-      listPath,
-      `${parts.map((file) => `file '${file.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n")}\n`,
-      "utf8",
-    );
-    const args = [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      listPath,
-      "-map",
-      "0",
-      "-c",
-      "copy",
-    ];
-    if (container === "mp4") args.push("-movflags", "+faststart");
-    args.push(outputPath);
-    const result = await run(caps.ffmpeg, args, 180_000);
-    return result.code === 0 && (fileSizeOf(outputPath) ?? 0) > 0;
-  } catch {
-    return false;
-  } finally {
-    unlinkQuietly(listPath);
-  }
-}
-
 /** File size helper for callers that only need the byte count. */
 export function fileSizeBytes(filePath: string): number | null {
   return fileSizeOf(filePath);

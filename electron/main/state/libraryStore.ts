@@ -23,8 +23,6 @@
  * connections on quit. That is still registered on `before-quit` (and the
  * SQLite layer registers its own hook as a backstop).
  */
-import { app } from "electron";
-import path from "node:path";
 import type { Game } from "../../../src/types/game";
 import { emit } from "../ipc";
 import {
@@ -45,9 +43,6 @@ import {
 } from "./db";
 import type { GamePatch, StoreWatcherGameRow } from "./db/games";
 import { HEAVY_GAME_FIELDS } from "./db/gameRows";
-import { DB_FILES } from "./db/schema";
-
-export const LIBRARY_VERSION = 1;
 
 /** Large arrays fetched on demand by `get_game_detail` (mirrors Rust). */
 export { HEAVY_GAME_FIELDS };
@@ -59,17 +54,7 @@ const PATCH_PROTECTED_FIELDS = new Set<string>([
   "id",
 ]);
 
-/**
- * Kept for API compatibility: the shape the JSON document had. Nothing writes
- * it any more, but other workstreams still import the type.
- */
-export interface LibraryDocument {
-  version: number;
-  games: Game[];
-  updatedAt: string;
-}
-
-export interface SaveStats {
+interface SaveStats {
   written: number;
   deleted: number;
 }
@@ -91,15 +76,6 @@ function emitGameChanged(id: string, game: Game | null): void {
 
 function emitGameChangedFor(id: string): void {
   emitGameChanged(id, getGameRow(id));
-}
-
-function libraryFile(): string {
-  return path.join(app.getPath("userData"), "db", DB_FILES.games);
-}
-
-/** Absolute path of the backing database (was the JSON document path). */
-export function getLibraryPath(): string {
-  return libraryFile();
 }
 
 /**

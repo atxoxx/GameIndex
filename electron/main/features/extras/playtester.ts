@@ -270,11 +270,6 @@ const NON_GAME_PREFIXES = [
   "/redirect",
 ];
 
-/** Fixture entry point for the harness: parse a saved listing page. */
-export function parsePlaytesterFlightFixture(html: string): PlaytesterGame[] {
-  return parsePlaytesterFlight(html);
-}
-
 /** Pure parser exported for the harness. */
 export function parsePlaytesterCards(html: string): PlaytesterGame[] {
   const $ = cheerioSync().load(html);

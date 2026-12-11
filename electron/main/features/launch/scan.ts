@@ -186,8 +186,3 @@ export function cancelExeScans(scanId?: string | null): void {
   }
   for (const state of activeScans.values()) state.cancelled = true;
 }
-
-/** True while a scan with this id is running (diagnostics/tests). */
-export function isScanRunning(scanId: string): boolean {
-  return activeScans.has(scanId);
-}

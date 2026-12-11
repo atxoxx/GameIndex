@@ -918,20 +918,3 @@ export async function runDownloadSearch(
     cancelled,
   };
 }
-
-/**
- * Source-count helper shared by the streaming command (the terminal frame must
- * know how many sources the run expects before any of them finish).
- */
-export function countSearchSources(deps: Pick<DownloadSearchDeps, "listPlugins">): {
-  plugins: DownloadSearchPlugin[];
-  totalSources: number;
-} {
-  let plugins: DownloadSearchPlugin[] = [];
-  try {
-    plugins = deps.listPlugins();
-  } catch {
-    plugins = [];
-  }
-  return { plugins, totalSources: 1 + plugins.length };
-}

@@ -187,12 +187,6 @@ function recognisedExtensions(platform: string): Set<string> {
   return new Set(romExtensionsForPlatform(platform).map((ext) => ext.toLowerCase()));
 }
 
-/** Cancel an in-flight scan of one emulator (no-op when none is running). */
-export function cancelRomScan(emulatorId: string): void {
-  const token = scanTokens.get(emulatorId);
-  if (token) token.cancelled = true;
-}
-
 /**
  * Scan an emulator's ROM folder (flat, like Rust) and upsert one row per
  * recognised ROM. Existing rows keep playtime/metadata/user state.

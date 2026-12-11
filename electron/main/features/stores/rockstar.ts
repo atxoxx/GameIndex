@@ -163,5 +163,3 @@ export async function launchRockstarTitle(
   child.unref();
   return child.pid ?? 0;
 }
-
-export { GAMES as ROCKSTAR_GAMES };

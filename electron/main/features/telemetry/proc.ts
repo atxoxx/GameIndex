@@ -133,11 +133,3 @@ export function powershellArgs(script: string): string[] {
     encoded,
   ];
 }
-
-/** Run a PowerShell script and return its stdout (empty string on failure). */
-export async function runPowerShell(script: string, timeoutMs: number): Promise<CaptureResult> {
-  if (!IS_WINDOWS) {
-    return { code: null, stdout: "", stderr: "", timedOut: false, spawnError: "not windows" };
-  }
-  return capture("powershell.exe", powershellArgs(script), timeoutMs);
-}

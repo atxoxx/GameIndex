@@ -24,18 +24,6 @@ export const CLEANUP_CATEGORIES: readonly CleanupCategory[] = [
   "artwork",
 ];
 
-/**
- * Artwork is the only category that removes user-visible content (files), so
- * it is never preselected in the manual preview and automatic sweeps require
- * the unreferenced grace period recorded here.
- */
-export const SAFE_CLEANUP_CATEGORIES: readonly CleanupCategory[] = [
-  "metadata",
-  "storeCache",
-  "news",
-  "achievements",
-];
-
 export interface CleanupCategoryResult {
   bytes: number;
   count: number;

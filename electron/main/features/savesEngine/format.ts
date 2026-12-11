@@ -110,16 +110,6 @@ export function safeComponent(value: string): string {
   return cleaned.slice(0, 80);
 }
 
-/** `YYYYMMDD-HHMMSS` in local time (filesystem-safe, sortable). */
-export function timestampName(atMs = Date.now()): string {
-  const date = new Date(atMs);
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  return (
-    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
-    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-  );
-}
-
 /** True when a path is a `.gisave` archive (as opposed to a directory). */
 export function isArchivePath(target: string): boolean {
   return path.extname(target).replace(/^\./, "").toLowerCase() === ARCHIVE_EXT;

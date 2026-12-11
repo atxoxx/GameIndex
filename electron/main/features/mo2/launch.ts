@@ -87,7 +87,7 @@ function launchElevated(moExe: string, cwd: string, args: string[]): Promise<num
   });
 }
 
-export interface Mo2LaunchInput {
+interface Mo2LaunchInput {
   gameId: string;
   gameName: string;
   instancePath: string;

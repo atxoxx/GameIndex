@@ -159,8 +159,3 @@ export async function searchLaunchboxImages(gameName: string): Promise<LaunchBox
     return parseLaunchboxImages(detail.text);
   });
 }
-
-/** Exported for the harness. */
-export function parseLaunchboxImagesFixture(html: string): LaunchBoxImageResult[] {
-  return parseLaunchboxImages(html);
-}
