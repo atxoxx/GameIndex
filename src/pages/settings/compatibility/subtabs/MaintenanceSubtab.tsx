@@ -57,21 +57,21 @@ export function MaintenanceSubtab() {
                 marginTop: "var(--space-md)",
               }}
             >
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   {t("compatibility.osKernel")}
                 </span>
                 <strong>{systemStatus?.osName || "..."} ({systemStatus?.kernelVersion || "..."})</strong>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   {t("compatibility.displayServer")}
                 </span>
                 <Badge variant="accent">{systemStatus?.displayServer || "..."}</Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   Vulkan
                 </span>
@@ -80,7 +80,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   GameMode
                 </span>
@@ -89,7 +89,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   MangoHud
                 </span>
@@ -98,7 +98,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   Gamescope
                 </span>
@@ -107,7 +107,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   Winetricks
                 </span>
@@ -116,7 +116,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   UMU-Launcher
                 </span>
@@ -125,7 +125,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   {t("compatibility.eacRuntime")}
                 </span>
@@ -134,7 +134,7 @@ export function MaintenanceSubtab() {
                 </Badge>
               </div>
 
-              <div style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+              <div className="compat-status-tile" style={{ padding: "var(--space-sm)", background: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--text-xs)", display: "block" }}>
                   {t("compatibility.battleyeRuntime")}
                 </span>

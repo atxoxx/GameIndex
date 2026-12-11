@@ -7,7 +7,7 @@ import { useLanguage } from "../../../../context/LanguageContext";
 import { useOptionalGames } from "../../../../context/GameContext";
 import { gameDisplayName } from "../../../../types/game";
 import { useToast } from "../../../../context/ToastContext";
-import { Button, Card, Badge } from "../../../../components/ui";
+import { Button, Badge } from "../../../../components/ui";
 import SettingsSection from "../../SettingsSection";
 import SettingsToggleCard from "../../SettingsToggleCard";
 import { CompatibilityIcon } from "../../settingsIcons";
@@ -118,7 +118,7 @@ function SteamLaunchMismatchCard() {
   const warnings = result?.warnings ?? [];
 
   return (
-    <Card className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
+    <div className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
       <div className="settings-control">
         <div
           style={{
@@ -199,7 +199,7 @@ function SteamLaunchMismatchCard() {
           </>
         )}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -330,7 +330,7 @@ function WinetricksChecklistCard() {
   };
 
   return (
-    <Card className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
+    <div className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
       <div className="settings-control">
         <div
           style={{
@@ -361,7 +361,7 @@ function WinetricksChecklistCard() {
         <label className="settings-label" style={{ marginTop: "var(--space-md)" }}>
           {t("compatibility.winetricksPrefix")}
         </label>
-        <div style={{ display: "flex", gap: "var(--space-sm)", alignItems: "center" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-sm)", alignItems: "center" }}>
           <select
             className="settings-select"
             style={{ flex: 1, minWidth: 0 }}
@@ -523,7 +523,7 @@ function WinetricksChecklistCard() {
           </div>
         )}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -600,7 +600,7 @@ export function ToolsSubtab() {
         </div>
 
         {settings.enableAnticheatSupport && (
-          <Card className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
+          <div className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
             <div className="settings-control">
               <label className="settings-label">{t("compatibility.anticheatRuntimes")}</label>
               <p className="settings-helper-lead">{t("compatibility.anticheatRuntimesDesc")}</p>
@@ -639,7 +639,7 @@ export function ToolsSubtab() {
                 )}
               </div>
             </div>
-          </Card>
+          </div>
         )}
 
         <SteamLaunchMismatchCard />

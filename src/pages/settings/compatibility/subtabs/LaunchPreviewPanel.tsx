@@ -283,7 +283,7 @@ export function LaunchPreviewPanel() {
                     padding: "var(--space-sm)",
                     borderRadius: "var(--radius-sm)",
                     border: "1px solid var(--color-border)",
-                    background: "var(--color-surface-hover)",
+                    background: "var(--color-bg-tertiary)",
                     fontFamily: "var(--font-mono, monospace)",
                     fontSize: "var(--text-xs)",
                     lineHeight: 1.5,

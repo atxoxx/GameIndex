@@ -18,19 +18,17 @@ export function GamescopeSubtab() {
         title={t("compatibility.subtabGamescope")}
         desc={t("compatibility.subtabGamescopeDesc")}
       >
-        <div className="settings-behavior-card">
-          <SettingsToggleCard
-            title={
-              <>
-                {t("compatibility.enableGamescope")}
-                <NotInstalledBadge available={systemStatus?.gamescopeAvailable} />
-              </>
-            }
-            desc={t("compatibility.enableGamescopeDesc")}
-            checked={settings.enableGamescope}
-            onChange={(v) => updateSettings((prev) => ({ ...prev, enableGamescope: v }))}
-          />
-        </div>
+        <SettingsToggleCard
+          title={
+            <>
+              {t("compatibility.enableGamescope")}
+              <NotInstalledBadge available={systemStatus?.gamescopeAvailable} />
+            </>
+          }
+          desc={t("compatibility.enableGamescopeDesc")}
+          checked={settings.enableGamescope}
+          onChange={(v) => updateSettings((prev) => ({ ...prev, enableGamescope: v }))}
+        />
 
         {settings.enableGamescope && (
           <div className="gamescope-config-card">
@@ -56,10 +54,11 @@ export function GamescopeSubtab() {
               <div className="gamescope-control-row">
                 <label className="settings-label">{t("compatibility.renderResolution")}</label>
                 <p className="settings-helper-lead">{t("compatibility.renderResolutionDesc")}</p>
-                <div style={{ display: "flex", gap: "var(--space-sm)", marginTop: "var(--space-2xs)" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-sm)", marginTop: "var(--space-2xs)" }}>
                   <input
                     type="number"
                     className="settings-input"
+                    style={{ flex: 1, minWidth: 0 }}
                     placeholder={t("compatibility.renderWidthPlaceholder")}
                     value={settings.gamescopeGameWidth || ""}
                     onChange={(e) => {
@@ -70,6 +69,7 @@ export function GamescopeSubtab() {
                   <input
                     type="number"
                     className="settings-input"
+                    style={{ flex: 1, minWidth: 0 }}
                     placeholder={t("compatibility.renderHeightPlaceholder")}
                     value={settings.gamescopeGameHeight || ""}
                     onChange={(e) => {
@@ -104,10 +104,11 @@ export function GamescopeSubtab() {
               <div className="gamescope-control-row">
                 <label className="settings-label">{t("compatibility.outputResolution")}</label>
                 <p className="settings-helper-lead">{t("compatibility.outputResolutionDesc")}</p>
-                <div style={{ display: "flex", gap: "var(--space-sm)", marginTop: "var(--space-2xs)" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-sm)", marginTop: "var(--space-2xs)" }}>
                   <input
                     type="number"
                     className="settings-input"
+                    style={{ flex: 1, minWidth: 0 }}
                     placeholder={t("compatibility.displayWidthPlaceholder")}
                     value={settings.gamescopeWindowWidth || ""}
                     onChange={(e) => {
@@ -118,6 +119,7 @@ export function GamescopeSubtab() {
                   <input
                     type="number"
                     className="settings-input"
+                    style={{ flex: 1, minWidth: 0 }}
                     placeholder={t("compatibility.displayHeightPlaceholder")}
                     value={settings.gamescopeWindowHeight || ""}
                     onChange={(e) => {
@@ -230,7 +232,7 @@ export function GamescopeSubtab() {
 
             {/* Toggles: VRR, HDR, Stretch */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--space-md)", marginTop: "var(--space-sm)" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: "var(--space-sm)", cursor: "pointer", fontSize: "var(--text-md)" }}>
+              <label className="settings-checkbox-label" style={{ display: "flex", alignItems: "center", gap: "var(--space-sm)", cursor: "pointer", fontSize: "var(--text-md)" }}>
                 <input
                   type="checkbox"
                   checked={settings.gamescopeAdaptiveSync}
@@ -239,7 +241,7 @@ export function GamescopeSubtab() {
                 <span>{t("compatibility.adaptiveSync")}</span>
               </label>
 
-              <label style={{ display: "flex", alignItems: "center", gap: "var(--space-sm)", cursor: "pointer", fontSize: "var(--text-md)" }}>
+              <label className="settings-checkbox-label" style={{ display: "flex", alignItems: "center", gap: "var(--space-sm)", cursor: "pointer", fontSize: "var(--text-md)" }}>
                 <input
                   type="checkbox"
                   checked={settings.gamescopeHdr}
@@ -248,7 +250,7 @@ export function GamescopeSubtab() {
                 <span>{t("compatibility.hdrEnabled")}</span>
               </label>
 
-              <label style={{ display: "flex", alignItems: "center", gap: "var(--space-sm)", cursor: "pointer", fontSize: "var(--text-md)" }}>
+              <label className="settings-checkbox-label" style={{ display: "flex", alignItems: "center", gap: "var(--space-sm)", cursor: "pointer", fontSize: "var(--text-md)" }}>
                 <input
                   type="checkbox"
                   checked={settings.gamescopeStretch}

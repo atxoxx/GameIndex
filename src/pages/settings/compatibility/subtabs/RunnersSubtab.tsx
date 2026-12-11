@@ -307,7 +307,7 @@ export function RunnersSubtab() {
             </button>
           </div>
 
-          <div style={{ display: "flex", gap: "var(--space-xs)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-xs)" }}>
             {runnerViewMode === "installed" && (
               <>
                 <Button
@@ -757,7 +757,7 @@ export function RunnersSubtab() {
                   />
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-md)" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: "var(--space-md)" }}>
                   <div className="runner-custom-field">
                     <label className="settings-label" htmlFor="custom-runner-name">
                       {t("compatibility.customRunnerBinary")}
@@ -929,11 +929,11 @@ export function RunnersSubtab() {
                 <p className="settings-helper-lead">
                   {t("compatibility.defaultRunnerDesc")}
                 </p>
-                <div style={{ display: "flex", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-sm)" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-sm)" }}>
                   <select
                     id="compat-default-runner"
                     className="settings-select"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, minWidth: 0 }}
                     value={settings.defaultRunnerPath || ""}
                     onChange={(e) => {
                       const val = e.target.value || null;
@@ -969,12 +969,12 @@ export function RunnersSubtab() {
                 <p className="settings-helper-lead">
                   {t("compatibility.defaultPrefixLocationDesc")}
                 </p>
-                <div style={{ display: "flex", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-sm)" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-sm)" }}>
                   <input
                     id="compat-prefix-dir"
                     type="text"
                     className="settings-input"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, minWidth: 0 }}
                     placeholder="~/.local/share/GameIndex/wineprefixes"
                     value={settings.defaultPrefixBaseDir || ""}
                     onChange={(e) => {
@@ -998,11 +998,11 @@ export function RunnersSubtab() {
                 <p className="settings-helper-lead">
                   {t("compatibility.defaultPrefixDesc")}
                 </p>
-                <div style={{ display: "flex", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-sm)" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-sm)" }}>
                   <select
                     id="compat-default-prefix"
                     className="settings-select"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, minWidth: 0 }}
                     value={settings.defaultPrefix || ""}
                     onChange={(e) => handleSetDefaultPrefix(e.target.value || null)}
                   >

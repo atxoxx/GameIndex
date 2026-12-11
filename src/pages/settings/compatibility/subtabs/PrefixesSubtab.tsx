@@ -705,7 +705,7 @@ export function PrefixesSubtab() {
                           </span>
                         ))
                     )}
-                    <span>
+                    <span style={{ overflowWrap: "anywhere" }}>
                       Checked {new Date(healthByPath[p.path].checkedAt).toLocaleString(language)}
                       {healthByPath[p.path].runnerPath ? ` · Runner: ${healthByPath[p.path].runnerPath}` : " · No runner found"}
                       {healthByPath[p.path].arch ? ` · ${healthByPath[p.path].arch}` : ""}
@@ -959,7 +959,7 @@ export function PrefixesSubtab() {
                 </select>
               </div>
               <div className="prefix-modal-field">
-                <label style={{ display: "flex", alignItems: "center", gap: "var(--space-xs)", cursor: "pointer" }}>
+                <label className="settings-checkbox-label" style={{ display: "flex", alignItems: "center", gap: "var(--space-xs)", cursor: "pointer" }}>
                   <input
                     type="checkbox"
                     checked={newPrefixCustomPath}
@@ -1137,7 +1137,7 @@ export function PrefixesSubtab() {
               ></Button>
             </div>
             <div className="prefix-modal-body">
-              <p style={{ fontSize: "var(--text-sm)", margin: 0, display: "flex", alignItems: "center", gap: "var(--space-sm)" }}>
+              <p style={{ fontSize: "var(--text-sm)", margin: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-sm)" }}>
                 <Badge
                   variant={repairResult.result.success ? healthStatusVariant(repairResult.result.after.status) : "danger"}
                   size="sm"
@@ -1171,7 +1171,12 @@ export function PrefixesSubtab() {
                   whiteSpace: "pre-wrap",
                   wordBreak: "break-word",
                   fontSize: "var(--text-xs)",
+                  lineHeight: 1.5,
                   padding: "var(--space-sm)",
+                  background: "var(--color-bg-tertiary)",
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "var(--radius-sm)",
+                  fontFamily: "var(--font-mono, monospace)",
                 }}
               >
                 {repairResult.result.output}

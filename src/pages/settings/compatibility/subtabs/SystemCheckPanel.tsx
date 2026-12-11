@@ -114,7 +114,7 @@ export function SystemCheckPanel() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))",
                 gap: "var(--space-md)",
               }}
             >
@@ -128,8 +128,8 @@ export function SystemCheckPanel() {
                       gap: "var(--space-sm)",
                     }}
                   >
-                    <strong>{check.label}</strong>
-                    <Badge variant={check.ok ? "success" : "danger"}>
+                    <strong style={{ minWidth: 0, overflowWrap: "anywhere" }}>{check.label}</strong>
+                    <Badge variant={check.ok ? "success" : "danger"} style={{ flexShrink: 0 }}>
                       {check.ok ? "Ready" : "Missing"}
                     </Badge>
                   </div>

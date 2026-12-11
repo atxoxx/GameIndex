@@ -1,5 +1,5 @@
 import { useLanguage } from "../../../../context/LanguageContext";
-import { Button, Card } from "../../../../components/ui";
+import { Button } from "../../../../components/ui";
 import SettingsSection from "../../SettingsSection";
 import { CompatibilityIcon } from "../../settingsIcons";
 import { useCompatibility } from "../CompatibilityContext";
@@ -58,7 +58,7 @@ export function EnvDllSubtab() {
         desc={t("settings.compatibility.sectionEnvDesc")}
       >
         {/* Environment Variables */}
-        <Card className="settings-behavior-card">
+        <div className="settings-behavior-card">
           <div className="settings-control">
             <label className="settings-label">{t("compatibility.environmentVariables")}</label>
             <p className="settings-helper-lead">{t("compatibility.environmentVariablesDesc")}</p>
@@ -105,7 +105,7 @@ export function EnvDllSubtab() {
                       title={formatEnvPresetVars(preset.vars)}
                       onClick={() => handleTogglePreset(preset)}
                     >
-                      {preset.label} <code>{formatEnvPresetVars(preset.vars)}</code>
+                      {preset.label} <code style={{ overflowWrap: "anywhere" }}>{formatEnvPresetVars(preset.vars)}</code>
                     </Button>
                   );
                 })}
@@ -125,11 +125,11 @@ export function EnvDllSubtab() {
               ))}
             </div>
 
-            <div style={{ display: "flex", gap: "var(--space-md)", marginTop: "var(--space-md)" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-md)", marginTop: "var(--space-md)" }}>
               <input
                 type="text"
                 className="settings-input"
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 0 }}
                 placeholder={t("edit.placeholder.envKey")}
                 value={newEnvKey}
                 onChange={(e) => setNewEnvKey(e.target.value)}
@@ -137,7 +137,7 @@ export function EnvDllSubtab() {
               <input
                 type="text"
                 className="settings-input"
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 0 }}
                 placeholder={t("edit.placeholder.envValue")}
                 value={newEnvVal}
                 onChange={(e) => setNewEnvVal(e.target.value)}
@@ -147,10 +147,10 @@ export function EnvDllSubtab() {
               </Button>
             </div>
           </div>
-        </Card>
+        </div>
 
         {/* DLL Overrides */}
-        <Card className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
+        <div className="settings-behavior-card" style={{ marginTop: "var(--space-md)" }}>
           <div className="settings-control">
             <label className="settings-label">{t("compatibility.dllOverrides")}</label>
             <p className="settings-helper-lead">{t("compatibility.dllOverridesDesc")}</p>
@@ -168,11 +168,11 @@ export function EnvDllSubtab() {
               ))}
             </div>
 
-            <div style={{ display: "flex", gap: "var(--space-md)", marginTop: "var(--space-md)" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-md)", marginTop: "var(--space-md)" }}>
               <input
                 type="text"
                 className="settings-input"
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 0 }}
                 placeholder={t("edit.placeholder.dll")}
                 value={newDllName}
                 onChange={(e) => setNewDllName(e.target.value)}
@@ -194,7 +194,7 @@ export function EnvDllSubtab() {
               </Button>
             </div>
           </div>
-        </Card>
+        </div>
       </SettingsSection>
     </div>
   );

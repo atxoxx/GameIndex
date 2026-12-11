@@ -138,17 +138,15 @@ export function GraphicsSubtab() {
             <div className="settings-control">
               <label className="settings-label">{t("compatibility.virtualDesktop")}</label>
               <p className="settings-helper-lead">{t("compatibility.virtualDesktopDesc")}</p>
-              <div style={{ display: "flex", gap: "var(--space-md)", alignItems: "center", marginTop: "var(--space-xs)" }}>
+              <label className="settings-checkbox-label" style={{ marginTop: "var(--space-xs)" }}>
                 <input
                   type="checkbox"
                   id="compat-virtual-desktop"
                   checked={settings.virtualDesktop}
                   onChange={(e) => updateSettings((prev) => ({ ...prev, virtualDesktop: e.target.checked }))}
                 />
-                <label htmlFor="compat-virtual-desktop" style={{ fontSize: "var(--text-md)", cursor: "pointer" }}>
-                  {t("compatibility.enableVirtualDesktop")}
-                </label>
-              </div>
+                <span>{t("compatibility.enableVirtualDesktop")}</span>
+              </label>
               {settings.virtualDesktop && (
                 <input
                   type="text"
@@ -274,12 +272,12 @@ function ShaderCachePanel() {
           {t("compatibility.sharedShaderCacheDir")}
         </label>
         <p className="settings-helper-lead">{t("compatibility.sharedShaderCacheDirDesc")}</p>
-        <div style={{ display: "flex", gap: "var(--space-sm)", marginTop: "var(--space-xs)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-sm)", marginTop: "var(--space-xs)" }}>
           <input
             type="text"
             id="compat-shared-shader-cache-dir"
             className="settings-input"
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
             placeholder={usage?.sharedDir ?? ""}
             value={dirDraft}
             onChange={(e) => setDirDraft(e.target.value)}
@@ -313,19 +311,19 @@ function ShaderCachePanel() {
                 style={{
                   display: "flex",
                   gap: "var(--space-md)",
-                  alignItems: "baseline",
+                  alignItems: "center",
                   fontSize: "var(--text-sm)",
                 }}
               >
-                <Badge variant="accent">{shaderCacheKindLabel(dir.kind)}</Badge>
-                <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={dir.path}>
+                <Badge variant="accent" style={{ flexShrink: 0 }}>{shaderCacheKindLabel(dir.kind)}</Badge>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={dir.path}>
                   {dir.scope === "shared"
                     ? t("compatibility.shaderCacheShared")
                     : (dir.prefixPath?.split(/[\\/]/).pop() ?? dir.prefixPath ?? "")}
                   {" — "}
                   {dir.path}
                 </span>
-                <span>{formatBytes(dir.sizeBytes)}</span>
+                <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>{formatBytes(dir.sizeBytes)}</span>
               </div>
             ))}
             {existingDirs.length > visibleDirs.length && (

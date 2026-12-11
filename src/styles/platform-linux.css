@@ -245,3 +245,94 @@
   transform: none;
   will-change: auto;
 }
+
+/* ============================================================================
+   Compatibility settings harmonization (visual only)
+   Scoped under `.compat-tab-shell` so these refinements win over the base
+   `.compat-*` / `.runner-*` / `.prefix-*` / `.gamescope-*` rules in
+   CompatibilityTab.css without touching that file: pill rows keep their
+   size instead of squeezing, long names/paths wrap inside their cards
+   instead of overflowing, and card action rows wrap onto a new line on
+   narrow widths instead of crushing the title/meta column. */
+.compat-tab-shell .compat-subtab-btn,
+.compat-tab-shell .runner-view-pill-btn,
+.compat-tab-shell .runner-source-pill,
+.compat-tab-shell .runner-filter-pill,
+.compat-tab-shell .prefix-filter-pill,
+.compat-tab-shell .gamescope-pill-btn {
+  flex-shrink: 0;
+}
+
+.compat-tab-shell .runner-view-pills {
+  flex-wrap: wrap;
+}
+
+.compat-tab-shell .runner-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+
+.compat-tab-shell .settings-launcher-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+}
+
+.compat-tab-shell .runner-progress-header {
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.compat-tab-shell .runner-card,
+.compat-tab-shell .runner-release-item {
+  flex-wrap: wrap;
+}
+
+.compat-tab-shell .runner-card-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.compat-tab-shell .runner-card-name,
+.compat-tab-shell .runner-release-title-row strong,
+.compat-tab-shell .prefix-card-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compat-tab-shell .runner-card-path {
+  max-width: min(450px, 100%);
+}
+
+.compat-tab-shell .prefix-card-identity {
+  flex: 1;
+}
+
+.compat-tab-shell .prefix-card-path {
+  max-width: min(500px, 100%);
+}
+
+.compat-tab-shell .compat-item-row > * {
+  min-width: 0;
+}
+
+.compat-tab-shell .compat-item-code {
+  overflow-wrap: anywhere;
+}
+
+.compat-tab-shell .gamescope-config-card .settings-input {
+  min-width: 0;
+}
+
+.compat-tab-shell .quick-verb-item input[type="checkbox"] {
+  flex-shrink: 0;
+}
+
+.compat-tab-shell .prefix-modal-dialog .quick-verb-item > button {
+  flex-shrink: 0;
+}
+
+.compat-tab-shell .compat-status-tile {
+  min-width: 0;
+}
+
+.compat-tab-shell .compat-status-tile strong {
+  overflow-wrap: anywhere;
+}

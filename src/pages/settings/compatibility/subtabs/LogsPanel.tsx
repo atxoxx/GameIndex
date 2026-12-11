@@ -262,7 +262,7 @@ export function LogsPanel() {
                         >
                           {entry.gameTitle ?? entry.gameId ?? entry.fileName}
                         </strong>
-                        <Badge variant={entry.source === "steam" ? "accent" : "default"}>
+                        <Badge variant={entry.source === "steam" ? "accent" : "default"} style={{ flexShrink: 0 }}>
                           {entry.source === "steam" ? "Steam" : "Direct"}
                         </Badge>
                       </span>
@@ -300,10 +300,10 @@ export function LogsPanel() {
               marginBottom: "var(--space-sm)",
             }}
           >
-            <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <strong style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {preview?.gameTitle ?? selectedEntry?.gameTitle ?? t("wineLogs.noLogsYet")}
             </strong>
-            {preview?.truncated && <Badge variant="warning">Truncated preview</Badge>}
+            {preview?.truncated && <Badge variant="warning" style={{ flexShrink: 0 }}>Truncated preview</Badge>}
             <span style={{ flex: 1 }} />
             <Button
               variant="secondary"
@@ -389,7 +389,7 @@ export function LogsPanel() {
                 padding: "var(--space-sm)",
                 borderRadius: "var(--radius-sm)",
                 border: "1px solid var(--color-border)",
-                background: "var(--color-surface-hover)",
+                background: "var(--color-bg-tertiary)",
                 fontFamily: "var(--font-mono, monospace)",
                 fontSize: "var(--text-xs)",
                 lineHeight: 1.5,
