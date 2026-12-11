@@ -111,10 +111,10 @@ function requestThumbnail(path: string): Promise<string | null> {
 interface MediaSrcOptions {
   /**
    * Ask the backend for a bounded, cached derivative first (Gallery wall and
-   * filmstrip tiles). For stills, a missing derivative falls back to the
-   * original capture. For videos the derivative is a captured poster frame:
-   * when the backend has none the tile shows its placeholder instead of
-   * pulling the whole clip file.
+   * filmstrip tiles). A missing derivative falls back to the original
+   * capture; for videos that fallback streams via range requests with
+   * `preload="metadata"` (near-viewport tiles only), so the tile shows a
+   * poster frame instead of pulling the whole clip file.
    */
   thumbnail?: boolean;
 }
@@ -173,9 +173,10 @@ export function useMediaFallbackSrc(path: string, options: MediaSrcOptions = {})
         showingThumbnailRef.current = true;
         setSrc(convertFileSrc(cached));
       } else if (isVideoPath(path)) {
-        // No poster frame from the backend: placeholder, don't pull the
-        // whole video file into a tile.
-        setFailed(true);
+        // No poster frame from the backend: stream the original with range
+        // requests (the tile uses preload="metadata", gated to near-viewport
+        // tiles) so the clip shows its first frame as a preview.
+        setSrc(convertFileSrc(path));
       } else {
         setSrc(convertFileSrc(path));
       }
@@ -191,15 +192,14 @@ export function useMediaFallbackSrc(path: string, options: MediaSrcOptions = {})
           showingThumbnailRef.current = true;
           setSrc(convertFileSrc(thumbnailPath));
         } else if (isVideoPath(path)) {
-          setFailed(true);
+          setSrc(convertFileSrc(path));
         } else {
           setSrc(convertFileSrc(path));
         }
       })
       .catch(() => {
         if (gen !== genRef.current) return;
-        if (isVideoPath(path)) setFailed(true);
-        else setSrc(convertFileSrc(path));
+        setSrc(convertFileSrc(path));
       });
 
     return () => {
