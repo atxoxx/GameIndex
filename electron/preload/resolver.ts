@@ -333,7 +333,7 @@ button{cursor:pointer}
 .security{font-size:12px;color:#f5b942}.security.secure{color:#6ee7b7}
 .address input{width:100%;border:0;outline:0;background:transparent;color:#f3f5fa;font-size:12px}
 .tray-toggle{position:relative}.tray-toggle span{position:absolute;right:-2px;top:-3px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:#635bff;color:#fff;font-size:9px;line-height:14px;font-weight:800}
-.tray{position:fixed;z-index:2147483646;top:48px;right:0;bottom:0;width:340px;max-width:92vw;display:flex;flex-direction:column;background:#0e1017;border-left:1px solid rgba(243,245,250,.12);box-shadow:-8px 0 24px rgba(0,0,0,.22);transform:translateX(100%);transition:transform .18s ease;pointer-events:auto}
+.tray{position:fixed;z-index:2147483646;top:48px;left:0;bottom:0;width:340px;max-width:92vw;display:flex;flex-direction:column;background:#0e1017;border-right:1px solid rgba(243,245,250,.12);box-shadow:8px 0 24px rgba(0,0,0,.22);transform:translateX(-100%);transition:transform .18s ease;pointer-events:auto}
 .tray.open{transform:translateX(0)}
 .tray-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px}
 .tray-head strong{display:block;font-size:14px}.tray-head span{display:block;color:#8e98b0;font-size:10px;margin-top:2px}
