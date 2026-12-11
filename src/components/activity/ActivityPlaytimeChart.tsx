@@ -175,5 +175,3 @@ export function ActivityPlaytimeChart({
     </Panel>
   );
 }
-
-export default ActivityPlaytimeChart;

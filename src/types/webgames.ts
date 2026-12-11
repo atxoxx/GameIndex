@@ -142,14 +142,3 @@ export interface WebGamesQuery {
   /** Alias of `refresh` at the command layer: force a fresh fetch. */
   force?: boolean;
 }
-
-/** Per-source sort/facet option lists used by the toolbar. */
-export interface WebGamesFacets {
-  sorts: { value: string; labelKey: string }[];
-  categories: { value: string; labelKey: string }[];
-  /** Extra filters the toolbar renders (id + option list). */
-  showsPlatform?: boolean;
-  showsInterval?: boolean;
-  showsMultiplayer?: boolean;
-  showsPhone?: boolean;
-}

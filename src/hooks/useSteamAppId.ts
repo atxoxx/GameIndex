@@ -267,7 +267,7 @@ function startResolve(
 }
 
 
-export interface UseSteamAppIdResult {
+interface UseSteamAppIdResult {
   /** Resolved Steam appid, or `undefined` when the hook is still
    *  resolving (or if no game was passed). NEVER returns `null` —
    *  the badge treats a known-miss the same as a missing appid and

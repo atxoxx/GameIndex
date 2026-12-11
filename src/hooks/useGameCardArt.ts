@@ -46,7 +46,7 @@ export interface UseGameCardArtOptions {
   fullResolution?: boolean;
 }
 
-export interface UseGameCardArtResult {
+interface UseGameCardArtResult {
   /** The final active image URL to display in <img> or background */
   displayUrl: string | null;
   /** True when the currently displayed image is animated (APNG / animated WebP) */
@@ -318,5 +318,3 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     sgdbFailed: Boolean(sgdbAnimatedFailed && sgdbStaticFailed),
   };
 }
-
-export default useGameCardArt;

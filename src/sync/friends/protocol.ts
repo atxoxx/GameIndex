@@ -56,7 +56,7 @@ const TRUNCATED = {
   gamesDropped: "games-dropped",
 } as const;
 
-export type DecodedFriendCode =
+type DecodedFriendCode =
   | { pubkey: string }
   | { legacyDeviceId: string }
   | null;

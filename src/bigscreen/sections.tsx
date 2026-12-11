@@ -166,7 +166,7 @@ export const SECTIONS: BigScreenSection[] = [
 ];
 
 /** Discover's three areas, in tab order. */
-export interface DiscoverArea {
+interface DiscoverArea {
   path: string;
   labelKey: string;
   blurbKey: string;
@@ -209,12 +209,6 @@ export function sectionForPath(pathname: string): SectionId {
     }
   }
   return best?.id ?? "home";
-}
-
-/** Path of the section that owns `pathname` (used for nav highlight). */
-export function getActiveTabPath(pathname: string): string {
-  const section = SECTION_BY_ID.get(sectionForPath(pathname));
-  return section?.path ?? "/home";
 }
 
 /** The section record owning `pathname`. */

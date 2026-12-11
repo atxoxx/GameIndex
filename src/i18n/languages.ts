@@ -11,7 +11,7 @@
 // `en`); the remaining five are the configured "top" languages we always
 // fetch so the About section can switch without a refetch.
 
-export interface UiLanguage {
+interface UiLanguage {
   /** UI locale code, matches a dictionary in `src/i18n/`. */
   code: string;
   /** Steam storefront `l=` code used for localized fetches. */
@@ -36,15 +36,8 @@ export const UI_LANGUAGES: UiLanguage[] = [
 /** Default UI language (also the ultimate fallback for missing translations). */
 export const DEFAULT_LANGUAGE = "en";
 
-/** The fixed set of Steam `l=` codes we fetch localized About text for. */
-export const ABOUT_FETCH_LANGUAGES: string[] = UI_LANGUAGES.map((l) => l.steamCode);
-
 export function steamCodeForUi(uiCode: string): string {
   return UI_LANGUAGES.find((l) => l.code === uiCode)?.steamCode ?? "english";
-}
-
-export function uiCodeForSteam(steamCode: string): string {
-  return UI_LANGUAGES.find((l) => l.steamCode === steamCode)?.code ?? "en";
 }
 
 export function isSupportedUiCode(code: string): boolean {

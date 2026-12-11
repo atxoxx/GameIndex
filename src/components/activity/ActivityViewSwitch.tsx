@@ -53,5 +53,3 @@ export function ActivityViewSwitch<T extends string = string>({
     </div>
   );
 }
-
-export default ActivityViewSwitch;

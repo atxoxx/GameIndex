@@ -16,7 +16,7 @@ export interface VrGroupMeta {
   sources: Set<string>;
 }
 
-export interface VrCatalogIndex {
+interface VrCatalogIndex {
   catalog: VrModsCatalog;
   groups: VrModGameGroup[];
   /**

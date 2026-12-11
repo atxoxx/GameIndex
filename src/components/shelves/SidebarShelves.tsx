@@ -13,7 +13,7 @@ import { MAX_SHELVES, shelfDisplayName, type Shelf } from "../../types/shelf";
 import { ShelfIcon } from "./ShelfIcon";
 import { ShelfBuilderModal } from "./ShelfBuilderModal";
 
-export interface SidebarShelvesProps {
+interface SidebarShelvesProps {
   /** Hidden entirely while the sidebar is collapsed to the icon rail. */
   isIconRail: boolean;
 }

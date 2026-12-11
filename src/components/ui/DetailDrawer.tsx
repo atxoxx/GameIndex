@@ -180,5 +180,3 @@ export function DetailDrawer({
     document.body,
   );
 }
-
-export default DetailDrawer;

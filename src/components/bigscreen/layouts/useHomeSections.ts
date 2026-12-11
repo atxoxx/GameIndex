@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import type { Game } from "../../../types/game";
 import { useGames } from "../../../context/GameContext";
 
-export interface HomeSections {
+interface HomeSections {
   /** Everything in the library, unchanged. */
   all: Game[];
   /** Most recently played first. */

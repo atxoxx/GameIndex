@@ -17,7 +17,7 @@ import type {
  * overload. Argument names mirror the command signatures exactly.
  */
 
-export interface SpeedrunSummaryArgs {
+interface SpeedrunSummaryArgs {
   gameName: string;
   steamAppId?: number;
   speedrunGameId?: string;
@@ -37,7 +37,7 @@ export interface SpeedrunLeaderboardArgs {
   refresh?: boolean;
 }
 
-export interface SpeedrunHistoryArgs {
+interface SpeedrunHistoryArgs {
   speedrunGameId: string;
   categoryId: string;
   levelId?: string;

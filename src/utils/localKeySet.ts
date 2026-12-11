@@ -36,7 +36,7 @@ function writeStringArray(key: string, values: Iterable<string>, max: number): v
   }
 }
 
-export interface LocalKeySet {
+interface LocalKeySet {
   read(): Set<string>;
   has(key: string): boolean;
   /** Flip one key and return its new membership state. */
@@ -152,7 +152,7 @@ export function createLocalKeySet(storageKey: string, max: number): LocalKeySet 
   };
 }
 
-export interface LocalSeenSet {
+interface LocalSeenSet {
   /** Keys not present at the previous visit. Empty on a first-ever visit. */
   computeNew(keys: Iterable<string>): Set<string>;
   /** Record the current keys as seen. */

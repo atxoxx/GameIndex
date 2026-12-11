@@ -63,5 +63,3 @@ export function GameActivityHabitsView({
     </div>
   );
 }
-
-export default GameActivityHabitsView;

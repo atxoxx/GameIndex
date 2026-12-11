@@ -376,5 +376,3 @@ export function FriendDetailPane({
     </section>
   );
 }
-
-export default FriendDetailPane;

@@ -31,7 +31,7 @@ import {
 export type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 /** One column in the rail: a plain-language area of the app. */
-export interface StudioNavGroup {
+interface StudioNavGroup {
   id: "shell" | "library" | "store" | "discover" | "progress" | "tools";
   labelKey: string;
   pages: InterfacePageKey[];

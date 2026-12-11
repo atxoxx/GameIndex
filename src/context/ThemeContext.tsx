@@ -123,7 +123,7 @@ export function isAppFontId(value: unknown): value is AppFontId {
   return typeof value === "string" && APP_FONTS.some((font) => font.id === value);
 }
 
-export interface UiStyleConfig {
+interface UiStyleConfig {
   id: UiStyleId;
   name: string;
   badge: string;

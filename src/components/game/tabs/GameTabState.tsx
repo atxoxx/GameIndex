@@ -64,5 +64,3 @@ export function GameTabSkeleton({
     </div>
   );
 }
-
-export default GameTabEmpty;

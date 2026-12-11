@@ -135,5 +135,3 @@ export function GameActivityOverviewView({
     </div>
   );
 }
-
-export default GameActivityOverviewView;

@@ -19,14 +19,6 @@ export { foldSearchText };
 /** Parse a raw query string into words + quoted phrases. */
 export const parseQuery = parseSearchQuery;
 
-/** True when every word and phrase is present in the folded haystack. */
-export function textMatches(
-  parsed: ReturnType<typeof parseSearchQuery>,
-  foldedField: string
-): boolean {
-  return searchTextMatches(parsed, [foldedField]);
-}
-
 /**
  * True when the parsed query matches any of the given fields. Fields are
  * folded per-field so a token can never straddle a field boundary.

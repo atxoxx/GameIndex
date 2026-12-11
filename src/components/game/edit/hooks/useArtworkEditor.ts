@@ -17,7 +17,7 @@ import type { Game } from "../../../../types/game";
 
 type ImageSlot = "icon" | "cover" | "hero" | "logo";
 
-export interface UseArtworkEditorArgs {
+interface UseArtworkEditorArgs {
   game: Game;
   markBaseline: (updates: Record<string, unknown>) => void;
 }

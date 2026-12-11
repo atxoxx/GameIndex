@@ -58,7 +58,7 @@ export function computeEmulatorKpis(
 // ── BIOS status board ─────────────────────────────────────────────
 // Verdicts for the batch firmware check (`check_all_bios_status`).
 
-export type BiosBoardStatus = "ready" | "missing" | "unconfigured";
+type BiosBoardStatus = "ready" | "missing" | "unconfigured";
 
 export interface BiosBoardTotals {
   ready: number;
@@ -178,14 +178,7 @@ export function filterAndSortRoms(
 // disc 1) and the inspector exposes the other discs, so a 3-disc RPG does
 // not flood the library with three near-identical cards.
 
-export interface MultiDiscGroup {
-  /** Display game (playlist or first disc). */
-  representative: Game;
-  /** Every disc in disc order, including the representative. */
-  discs: Game[];
-}
-
-export interface GroupedRoms {
+interface GroupedRoms {
   /** Display order: singles and one entry per multi-disc set. */
   games: Game[];
   /** Representative game id → all discs of that set. */

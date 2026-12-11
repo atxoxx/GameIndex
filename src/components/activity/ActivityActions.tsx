@@ -167,5 +167,3 @@ export function ActivityActions({
     </div>
   );
 }
-
-export default ActivityActions;

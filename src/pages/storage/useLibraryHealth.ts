@@ -20,7 +20,7 @@ import {
   type StalePathIssue,
 } from "./health";
 
-export interface LibraryHealth {
+interface LibraryHealth {
   /** True while a scan is in flight. */
   scanning: boolean;
   /** Unix ms of the last completed scan, or null before the first one. */

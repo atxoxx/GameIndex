@@ -59,11 +59,6 @@ export function setHandheldDetected(next: boolean): void {
   emit();
 }
 
-/** Test seam: override device detection (SteamOS emulation). */
-export function __setHandheldDetectedForTests(value: boolean): void {
-  setHandheldDetected(value);
-}
-
 export function useHandheldMode(): {
   /** Effective state — explicit preference, else the detected device. */
   enabled: boolean;

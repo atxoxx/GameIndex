@@ -219,7 +219,7 @@ export function filterTrackedGames(
 
 export type SnapshotSort = "newest" | "oldest" | "size";
 
-export interface SnapshotFilters {
+interface SnapshotFilters {
   search: string;
   gameId: string;
   kind: "all" | string;

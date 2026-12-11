@@ -106,10 +106,6 @@ export function formatDate(
   return formatLocaleDate(value, locale) || null;
 }
 
-export function firstRepoProject(project: PortProject) {
-  return project.links.find((link) => link.kind !== "website") ?? project.links[0] ?? null;
-}
-
 /**
  * Extended catalog fields the backend worker is adding to `PortProject`
  * (optional, so older catalogs simply have none). Read through this local

@@ -6,7 +6,7 @@ import { Button } from "../ui";
 import { Popover } from "../ui/Popover";
 import type { WeeklyGoalProgress } from "../../utils/activity/weeklyGoal";
 
-export interface ActivityGoalRingProps {
+interface ActivityGoalRingProps {
   progress: WeeklyGoalProgress;
   setTarget: (minutes: number) => void;
   clear: () => void;
@@ -159,5 +159,3 @@ export function ActivityGoalRing({ progress, setTarget, clear }: ActivityGoalRin
     </Popover>
   );
 }
-
-export default ActivityGoalRing;

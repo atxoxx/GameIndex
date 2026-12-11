@@ -17,39 +17,6 @@ export interface Stats {
   lastPlayed: string;
 }
 
-export interface HwAverages {
-  avgFps: number;
-  /** Lowest measured session minimum (0 when no session reported one). */
-  minFps: number;
-  maxFps: number;
-  /**
-   * 1st-percentile FPS pooled across the sessions' real samples, falling back
-   * to the lowest measured minimum. 0 when there is nothing to measure.
-   */
-  onePercentLowFps: number;
-  avgCpu: number;
-  maxCpu: number;
-  avgGpu: number;
-  maxGpu: number;
-  avgCpuT: number;
-  maxCpuT: number;
-  avgGpuT: number;
-  maxGpuT: number;
-  avgRamPct: number;
-  maxRamPct: number;
-}
-
-export interface PerfTimelineData {
-  cpu: number[];
-  gpu: number[];
-  cpuTemp: number[];
-  gpuTemp: number[];
-  ram: number[];
-  fps: number[];
-  labels: string[];
-  real: boolean;
-}
-
 /** Seeded series generator — deterministic smooth curves consistent with
  *  session metrics, used when no real per-sample telemetry exists. */
 export function generateConsistentSeries(

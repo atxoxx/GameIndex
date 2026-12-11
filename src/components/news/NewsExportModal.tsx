@@ -107,5 +107,3 @@ export function NewsExportModal({
     />
   );
 }
-
-export default NewsExportModal;

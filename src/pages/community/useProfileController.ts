@@ -192,5 +192,3 @@ export function useProfileController() {
     setCaptureCount,
   };
 }
-
-export type ProfileController = ReturnType<typeof useProfileController>;

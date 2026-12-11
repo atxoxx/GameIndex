@@ -165,5 +165,3 @@ export function FriendsCockpit({
     </section>
   );
 }
-
-export default FriendsCockpit;

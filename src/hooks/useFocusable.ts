@@ -26,7 +26,7 @@
 import { useCallback, useRef, type AriaRole, type KeyboardEvent } from "react";
 import { useGamepad } from "./GamepadProvider";
 
-export interface FocusableProps {
+interface FocusableProps {
   /** Callback ref. Spreads onto the focusable element. */
   ref: (el: HTMLElement | null) => void;
   /** Always `0` so the element joins the natural tab order. */

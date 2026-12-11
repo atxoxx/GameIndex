@@ -31,7 +31,7 @@ const ICON_MAP: Record<ShelfIconName, LucideIcon> = {
   timer: Timer,
 };
 
-export interface ShelfIconProps {
+interface ShelfIconProps {
   name: string;
   size?: number;
   className?: string;
@@ -44,5 +44,3 @@ export function ShelfIcon({ name, size = 16, className }: ShelfIconProps) {
     : Layers;
   return <Icon size={size} className={className} aria-hidden="true" />;
 }
-
-export default ShelfIcon;

@@ -202,5 +202,3 @@ export function SyncStatusChip({
     </div>
   );
 }
-
-export default SyncStatusChip;

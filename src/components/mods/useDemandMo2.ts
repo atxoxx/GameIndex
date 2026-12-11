@@ -27,5 +27,3 @@ export function useDemandMo2(
 
   return { ...controller, requested: active, request };
 }
-
-export type DemandMo2Controller = ReturnType<typeof useDemandMo2>;

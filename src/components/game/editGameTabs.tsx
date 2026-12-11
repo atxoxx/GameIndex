@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 /** Section of the edit-game modal, in tab order. */
 export type EditGameTab = "details" | "media" | "launch" | "compatibility";
 
-export interface EditGameTabDef {
+interface EditGameTabDef {
   key: EditGameTab;
   /** i18n key for the tab label, shared with the modal's own rail. */
   labelKey: string;

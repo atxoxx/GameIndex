@@ -879,23 +879,6 @@ export function reactionImagePath(reactionType: number): string | null {
   return STEAM_REACTIONS[reactionType] ? `reactions/${reactionType}.png` : null;
 }
 
-/** Options controlling a Steam reviews query. Mirrors the params the
- *  backend forwards to Steam's `IUserReviewsService/GetAppReviews` endpoint. */
-export interface ReviewQueryOptions {
-  /** Display order → Steam `filter` enum (Helpful/Recent/Funny). */
-  display: "summary" | "all" | "recent" | "funny";
-  /** Recommendation → Steam `review_type`: "all"|"positive"|"negative". */
-  reviewType: "all" | "positive" | "negative";
-  /** Purchase source → Steam `purchase_type`: "all"|"steam"|"other". */
-  purchaseType: "all" | "steam" | "other";
-  language: string;
-  playtimePreset: "none" | "over_1h" | "over_10h" | "custom";
-  playtimeMinHours: number;
-  playtimeMaxHours: number;
-  playtimeDevice: "all" | "deck";
-  useHelpfulSystem: boolean;
-}
-
 /** Steam language codes accepted by the appreviews `language=` param.
  *  Each entry is a tuple of (Steam code, display label, ISO country code
  *  for the inline-SVG `FlagIcon` — "globe" for the all-languages entry).
@@ -1233,11 +1216,6 @@ export interface BatchSyncResult {
   error?: string | null;
 }
 
-/** Whole-library achievements cache, keyed by game ID. */
-export interface AchievementsCache {
-  games: Record<string, GameAchievementData>;
-}
-
 /**
  * Compact per-game achievement summary computed by the backend. Replaces
  * the full `GameAchievementData` for every count-only UI surface so the
@@ -1340,14 +1318,6 @@ export const RARITY_COLORS: Record<AchievementRarity, string> = {
 /** Supported store sources for metadata enrichment. */
 export type StoreSource = "steam" | "igdb" | "launchbox" | "manual";
 
-
-/** All valid store source values for runtime validation. */
-export const STORE_SOURCES: readonly StoreSource[] = [
-  "steam",
-  "igdb",
-  "launchbox",
-  "manual",
-] as const;
 
 /**
  * Library source filter for distinguishing between different game
@@ -1676,14 +1646,6 @@ export const VIEW_DENSITY_STORAGE_KEY = "gamelib_store_density_v1";
 
 /** Default density when nothing is stored (or stored value is invalid). */
 export const DEFAULT_DENSITY: ViewDensity = "cozy";
-
-/** All valid density values, for runtime validation in the hook. */
-export const VIEW_DENSITIES: readonly ViewDensity[] = [
-  "compact",
-  "cozy",
-  "cinematic",
-  "list",
-] as const;
 
 // ─── Size Unit ──────────────────────────────────────────────────────────────
 
@@ -2565,35 +2527,6 @@ export interface GpuInfo {
   vulkanIndex?: number | null;
   /** RandR offload provider name (e.g. "NVIDIA-G0") — PRIME render offload. */
   nvidiaProvider?: string | null;
-}
-
-/** Build per-session metric series for trend charts. Each data point comes from
- * a single real recorded session (oldest → newest), so the line connects actual
- * measurements, not synthetic interpolations. */
-export function buildSessionMetricsSeries(sessions: GameSession[]): {
-  fps: number[];
-  gpu: number[];
-  cpu: number[];
-  ram: number[];
-  gpuTemp: number[];
-  cpuTemp: number[];
-  labels: string[];
-} {
-  const withMetrics = sessions
-    .filter((s) => s.metrics !== undefined)
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-  const fmt = new Intl.DateTimeFormat(getActiveLocale(), { month: "short", day: "numeric" });
-
-  return {
-    fps: withMetrics.map((s) => s.metrics!.avgFps),
-    gpu: withMetrics.map((s) => s.metrics!.avgGpuUsage),
-    cpu: withMetrics.map((s) => s.metrics!.avgCpuUsage),
-    ram: withMetrics.map((s) => s.metrics!.avgRamUsage),
-    gpuTemp: withMetrics.map((s) => s.metrics!.avgGpuTemp),
-    cpuTemp: withMetrics.map((s) => s.metrics!.avgCpuTemp),
-    labels: withMetrics.map((s) => fmt.format(new Date(s.date))),
-  };
 }
 
 /** Aggregated activity stats over a time period. */

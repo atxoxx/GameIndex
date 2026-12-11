@@ -54,7 +54,7 @@ export function formatBackupRelative(
   return formatBackupDate(epochSec, locale);
 }
 
-export interface DomainColorInfo {
+interface DomainColorInfo {
   category: string;
   color: string;
 }

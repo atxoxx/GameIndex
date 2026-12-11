@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { PaletteCategory } from "./commandPaletteTypes";
 
-export interface PaletteScopeDef {
+interface PaletteScopeDef {
   id: PaletteCategory;
   labelKey: string;
   icon: LucideIcon;

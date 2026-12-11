@@ -131,7 +131,7 @@ interface StoreModeProps extends BaseProps {
   collectionName?: string;
 }
 
-export type GameRelationsCardProps = LibraryModeProps | StoreModeProps;
+type GameRelationsCardProps = LibraryModeProps | StoreModeProps;
 
 /* ─── Module-level collection cache ─────────────────────────────────────
  *

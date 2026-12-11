@@ -264,12 +264,6 @@ export function webGameTint(source: WebGameSource): string {
   return storeTint(WEBGAME_TINT_NAME[source]);
 }
 
-export function discountTier(pct: number): "mega" | "large" | "" {
-  if (pct >= 90) return "mega";
-  if (pct >= 75) return "large";
-  return "";
-}
-
 /** Calendar date in the app's display language; `null` when unparseable. */
 export function formatExpiry(
   isoDate: string | null | undefined,

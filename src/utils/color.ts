@@ -35,14 +35,6 @@ export interface RgbColor {
   b: number;
 }
 
-export interface AccentStates {
-  base: string;
-  hover: string;
-  active: string;
-  glow: string;
-  soft: string;
-}
-
 /** Parse a 3- or 6-char hex string (with or without `#`) into RGB. */
 export function hexToRgb(hex: string): RgbColor {
   let h = hex.replace("#", "");
@@ -114,7 +106,7 @@ export function parseRgbaColor(value: string): RgbaColor | null {
   };
 }
 
-export interface OklabColor {
+interface OklabColor {
   l: number;
   a: number;
   b: number;
@@ -229,41 +221,6 @@ export function darken(color: RgbColor, factor: number): RgbColor {
 }
 
 /**
- * Generate CSS-ready accent state tokens from a base hex color.
- *
- * Returns `color-mix()`-based strings for `hover`, `active`,
- * `glow`, and `soft`, which can be dropped directly into
- * CSS custom properties or inline styles.
- *
- * Also returns the base hex and an `rgb` object with
- * programmatically computed lighten/darken values for
- * canvas or dynamic style use.
- */
-export function generateAccentStates(baseHex: string): {
-  base: string;
-  hover: string;
-  active: string;
-  glow: string;
-  soft: string;
-  /** JS-computed RGB equivalents (useful for canvas, inline style overrides). */
-  js: { hover: string; active: string };
-} {
-  const rgb = hexToRgb(baseHex);
-
-  return {
-    base: baseHex,
-    hover: `color-mix(in srgb, ${baseHex} 85%, white 15%)`,
-    active: `color-mix(in srgb, ${baseHex} 70%, black 30%)`,
-    glow: `color-mix(in srgb, ${baseHex} 25%, transparent)`,
-    soft: `color-mix(in srgb, ${baseHex} 15%, var(--color-bg-secondary))`,
-    js: {
-      hover: rgbToHex(lighten(rgb, 0.15)),
-      active: rgbToHex(darken(rgb, 0.3)),
-    },
-  };
-}
-
-/**
  * Compute relative luminance from RGB (sRGB, linearized).
  * Used for contrast-ratio calculations and determining whether
  * overlays should use light or dark text.
@@ -301,7 +258,7 @@ export function textColorFor(backgroundHex: string): "#ffffff" | "#050508" {
  * HSL helpers + harmonized palette derivation
  * ========================================================================== */
 
-export interface HslColor {
+interface HslColor {
   h: number;
   s: number;
   l: number;

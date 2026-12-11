@@ -1841,9 +1841,3 @@ export class FriendsSyncEngine {
     }
   }
 }
-
-export function createFriendsSyncEngine(
-  options: FriendsSyncEngineOptions
-): FriendsSyncEngine {
-  return new FriendsSyncEngine(options);
-}

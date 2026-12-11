@@ -517,5 +517,3 @@ export function useAllWebGames(enabled: boolean, fallbackError: string) {
     results,
   };
 }
-
-export type AllWebGamesController = ReturnType<typeof useAllWebGames>;

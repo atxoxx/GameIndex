@@ -18,13 +18,6 @@ export const ACHIEVEMENT_SOURCES: readonly AchievementSource[] = [
   "epic",
 ];
 
-/** Resolve a payload's active source, defaulting to steam for legacy data. */
-export function sourceOfPayload(
-  data: { source?: AchievementSource } | null | undefined,
-): AchievementSource {
-  return data?.source ?? "steam";
-}
-
 export default function AchievementSourceBadge({
   source,
 }: {

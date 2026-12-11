@@ -28,7 +28,7 @@ import {
 import "./ActivityPage.css";
 import "../../styles/activity.css";
 
-export interface WrappedViewProps {
+interface WrappedViewProps {
   sessions: GameSession[];
   games: Game[];
 }

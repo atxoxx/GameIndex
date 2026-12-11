@@ -24,8 +24,6 @@ import {
 import {
   type EditAreaKey,
   type EditSectionKey,
-  AREA_FOR_SECTION,
-  DEFAULT_SECTION,
 } from "./draftKeys";
 
 export interface EditSectionDef {
@@ -36,7 +34,7 @@ export interface EditSectionDef {
   icon: ReactNode;
 }
 
-export interface EditAreaDef {
+interface EditAreaDef {
   key: EditAreaKey;
   labelKey: string;
   icon: ReactNode;
@@ -110,26 +108,6 @@ export const SECTIONS_BY_KEY = EDIT_AREAS.reduce((acc, area) => {
   for (const item of area.sections) acc[item.key] = item;
   return acc;
 }, {} as Record<EditSectionKey, EditSectionDef>);
-
-export function getAreaDef(key: EditAreaKey): EditAreaDef {
-  return EDIT_AREAS.find((area) => area.key === key) ?? EDIT_AREAS[0];
-}
-
-export function getSectionDef(key: EditSectionKey): EditSectionDef {
-  return SECTIONS_BY_KEY[key];
-}
-
-export function getAreaForSection(key: EditSectionKey): EditAreaKey {
-  return AREA_FOR_SECTION[key];
-}
-
-export function getDefaultSection(key: EditAreaKey): EditSectionKey {
-  return DEFAULT_SECTION[key];
-}
-
-export function isAreaKey(value: string): value is EditAreaKey {
-  return EDIT_AREAS.some((area) => area.key === value);
-}
 
 export interface EditSearchField {
   /** DOM id of the control (or of its wrapper when the control is composite). */
@@ -218,7 +196,3 @@ export const SEARCH_FIELDS: EditSearchField[] = [
   { id: "compat-pre-launch", labelKey: "gameEdit.compatibility.preLaunchCommand", section: "environment", keywords: ["wrapper", "taskset", "prime-run"] },
   { id: "compat-maintenance", labelKey: "gameEdit.compatibility.maintenanceTools", section: "maintenance", keywords: ["winecfg", "winetricks", "regedit", "prefix"] },
 ];
-
-export function fieldsForSection(section: EditSectionKey): EditSearchField[] {
-  return SEARCH_FIELDS.filter((field) => field.section === section);
-}

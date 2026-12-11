@@ -1,7 +1,6 @@
 import {
   type Achievement,
   type AchievementRarity,
-  type GameAchievementData,
   getAchievementRarity,
 } from "../../types/game";
 import { formatDate, formatDateTime } from "../../utils/localeFormat";
@@ -41,86 +40,12 @@ export function calculateGameGamerscore(achievements: Achievement[]): {
   return { earned, total, pct };
 }
 
-/** Calculate Gamerscore across all cached games in the library */
-export function calculateLibraryGamerscore(
-  gamesData: Record<string, GameAchievementData>
-): { earned: number; total: number; pct: number } {
-  let earned = 0;
-  let total = 0;
-
-  for (const data of Object.values(gamesData)) {
-    for (const a of data.achievements ?? []) {
-      const pts = getAchievementPoints(a.percent);
-      total += pts;
-      if (a.achieved) {
-        earned += pts;
-      }
-    }
-  }
-
-  const pct = total > 0 ? Math.round((earned / total) * 100) : 0;
-  return { earned, total, pct };
-}
-
 export interface MonthlyActivityItem {
   monthKey: string; // YYYY-MM
   label: string;    // e.g. "Jan 2026"
   shortLabel: string; // e.g. "Jan"
   count: number;
   points: number;
-}
-
-/** Aggregate monthly unlock history over the last N months (default 6) */
-export function getMonthlyUnlockActivity(
-  gamesData: Record<string, GameAchievementData>,
-  monthsCount = 6,
-  locale?: string
-): MonthlyActivityItem[] {
-  const now = new Date();
-  const months: MonthlyActivityItem[] = [];
-
-  // Generate recent N months buckets
-  for (let i = monthsCount - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const monthKey = `${year}-${month}`;
-    const label = formatDate(d, locale, { month: "short", year: "numeric" });
-    const shortLabel = formatDate(d, locale, { month: "short" });
-
-    months.push({
-      monthKey,
-      label,
-      shortLabel,
-      count: 0,
-      points: 0,
-    });
-  }
-
-  const monthMap = new Map<string, MonthlyActivityItem>();
-  for (const m of months) {
-    monthMap.set(m.monthKey, m);
-  }
-
-  // Populate unlock counts from achievements
-  for (const data of Object.values(gamesData)) {
-    for (const a of data.achievements ?? []) {
-      if (a.achieved && a.unlockTime > 0) {
-        const unlockDate = new Date(a.unlockTime * 1000);
-        const year = unlockDate.getFullYear();
-        const month = String(unlockDate.getMonth() + 1).padStart(2, "0");
-        const key = `${year}-${month}`;
-
-        const entry = monthMap.get(key);
-        if (entry) {
-          entry.count++;
-          entry.points += getAchievementPoints(a.percent);
-        }
-      }
-    }
-  }
-
-  return months;
 }
 
 /** Format timestamp (seconds) into human-readable date */

@@ -10,7 +10,7 @@ import type {
  * module is mocked in tests) can import the labels/defaults without pulling in
  * the provider, and so the settings surfaces share one source of truth.
  */
-export interface OverlayTickerLayoutOption {
+interface OverlayTickerLayoutOption {
   id: OverlayTickerLayout;
   labelKey: string;
   hintKey: string;
@@ -72,11 +72,6 @@ export function tickerWidgetEnabled(list: readonly string[], key: string): boole
   if (list.includes(key)) return true;
   if ((key === "gameName" || key === "sessionClock") && list.includes("session")) return true;
   return false;
-}
-
-/** Enabled ticker widgets in display order (the order array, legacy `session` as-is). */
-export function orderedTickerWidgets(list: readonly string[]): string[] {
-  return [...list];
 }
 
 /**

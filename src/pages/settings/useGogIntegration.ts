@@ -20,7 +20,7 @@ import {
 } from "../../utils/storeIdentity";
 
 /** See `shouldReconcileEpicRemovals` — same guard, GOG's own identifiers. */
-export interface GogRemovalGuard {
+interface GogRemovalGuard {
   libraryComplete: boolean | undefined;
   cancelled: boolean | undefined;
   syncedCount: number;

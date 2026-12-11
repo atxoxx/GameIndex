@@ -3,7 +3,6 @@ import { gameDisplayName, gameIsRecomp, gameIsVr, PLAY_STATUS_DETAILS, parsePlay
 import type {
   SidebarGroup,
   SidebarGroupBy,
-  SidebarSortDirection,
   SidebarStats,
   SidebarViewOptions,
 } from "./types";
@@ -18,7 +17,6 @@ const PINNED_IDS_STORAGE_KEY = "gamelib.sidebar.pinned_ids:v1";
 const COLLAPSED_SECTIONS_STORAGE_KEY = "gamelib.sidebar.collapsed_sections:v1";
 const SIDEBAR_VIEW_OPTIONS_STORAGE_KEY = "gamelib.sidebar.view_options:v1";
 const SIDEBAR_GROUP_BY_STORAGE_KEY = "gamelib.sidebar.group_by:v1";
-const SIDEBAR_SORT_DIRECTION_STORAGE_KEY = "gamelib.sidebar.sort_direction:v1";
 
 export const DEFAULT_VIEW_OPTIONS: SidebarViewOptions = {
   groupBy: "none",
@@ -159,32 +157,6 @@ export function saveSidebarGroupBy(groupBy: SidebarGroupBy): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.setItem(SIDEBAR_GROUP_BY_STORAGE_KEY, groupBy);
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
-/**
- * Load persisted sort direction.
- */
-export function loadSidebarSortDirection(): SidebarSortDirection {
-  try {
-    if (typeof localStorage === "undefined") return "asc";
-    const raw = localStorage.getItem(SIDEBAR_SORT_DIRECTION_STORAGE_KEY);
-    if (raw === "asc" || raw === "desc") return raw;
-    return "asc";
-  } catch {
-    return "asc";
-  }
-}
-
-/**
- * Save sidebar sort direction.
- */
-export function saveSidebarSortDirection(dir: SidebarSortDirection): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(SIDEBAR_SORT_DIRECTION_STORAGE_KEY, dir);
   } catch {
     /* ignore storage errors */
   }

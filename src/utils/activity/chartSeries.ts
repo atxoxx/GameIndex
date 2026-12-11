@@ -8,12 +8,6 @@ import { sessionDayKey } from "./sessionTime";
 
 export type PlaytimeAggregation = "day" | "week" | "month";
 
-export const PLAYTIME_AGGREGATIONS: readonly PlaytimeAggregation[] = [
-  "day",
-  "week",
-  "month",
-];
-
 export interface PlaytimePoint {
   /** YYYY-MM-DD (day/week start) or YYYY-MM (month). */
   key: string;

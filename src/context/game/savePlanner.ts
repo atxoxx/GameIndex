@@ -9,7 +9,7 @@ import type { Game } from "../../types/game";
  * summary-only library can never overwrite heavy columns for untouched
  * rows. Deletions are expressed explicitly via `delete_games`.
  */
-export type SavePlan =
+type SavePlan =
   | { kind: "skip" }
   | { kind: "rows"; rows: Game[]; removedIds: string[] };
 

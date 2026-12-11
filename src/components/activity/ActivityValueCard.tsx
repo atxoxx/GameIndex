@@ -11,7 +11,7 @@ import {
 } from "../../types/game";
 import { Panel } from "../ui";
 
-export interface ActivityValueCardProps {
+interface ActivityValueCardProps {
   games: Game[];
 }
 
@@ -116,5 +116,3 @@ export function ActivityValueCard({ games }: ActivityValueCardProps) {
     </Panel>
   );
 }
-
-export default ActivityValueCard;

@@ -13,7 +13,7 @@
 export const BB_MAX_DEPTH = 6;
 export const BB_MAX_OUTPUT = 30_000;
 
-export interface TagMatch {
+interface TagMatch {
   kind: "open" | "close" | "self";
   tag: string;
   attrs?: Record<string, string>;
@@ -105,10 +105,6 @@ export function safeHttpUrl(raw: string | null | undefined): string | null {
 
 export function isSafeUrl(href: string): boolean {
   return safeHttpUrl(href) !== null;
-}
-
-export function isKnownTag(tag: string): boolean {
-  return KNOWN_TAGS.has(tag.toLowerCase());
 }
 
 export function parseTagBody(body: string): { tag: string; attrs?: Record<string, string> } {

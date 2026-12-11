@@ -17,7 +17,7 @@ import { BUILTIN_PRESETS } from "./layoutPresets";
 import type { LayoutPreset } from "./types";
 import "./StudioGuide.css";
 
-export interface StudioGuideProps {
+interface StudioGuideProps {
   onApplyPreset: (preset: LayoutPreset) => void;
   onDismiss: () => void;
 }

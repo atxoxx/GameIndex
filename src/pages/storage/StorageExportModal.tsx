@@ -87,5 +87,3 @@ export function StorageExportModal({
     />
   );
 }
-
-export default StorageExportModal;

@@ -217,7 +217,7 @@ async function main() {
     ``,
     `export type GeneratedAppFontId = ${union};`,
     ``,
-    `export interface GeneratedAppFont {`,
+    `interface GeneratedAppFont {`,
     `  id: GeneratedAppFontId;`,
     `  family: string;`,
     `  /** CSS font-family value; also used for the live preview cards. */`,

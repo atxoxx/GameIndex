@@ -6,7 +6,7 @@ import {
   type SourceReliability,
 } from "./reliability";
 
-export interface SourceReliabilityIndex {
+interface SourceReliabilityIndex {
   bySource: Map<string, SourceReliability>;
   get: (sourceName: string) => SourceReliability | undefined;
 }

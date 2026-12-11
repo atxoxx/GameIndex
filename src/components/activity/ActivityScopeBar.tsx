@@ -342,5 +342,3 @@ export function ActivityScopeBar({
     </div>
   );
 }
-
-export default ActivityScopeBar;

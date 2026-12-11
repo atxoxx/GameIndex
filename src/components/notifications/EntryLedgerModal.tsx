@@ -167,5 +167,3 @@ export function EntryLedgerModal({
     </DetailDrawer>
   );
 }
-
-export default EntryLedgerModal;

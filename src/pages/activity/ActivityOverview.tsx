@@ -431,5 +431,3 @@ export function ActivityOverview({
     </div>
   );
 }
-
-export default ActivityOverview;

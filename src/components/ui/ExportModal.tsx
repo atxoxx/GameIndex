@@ -318,5 +318,3 @@ export function ExportModal({
     document.body,
   );
 }
-
-export default ExportModal;

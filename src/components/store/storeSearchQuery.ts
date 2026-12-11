@@ -123,15 +123,6 @@ export function setStoreSearchQueryInSearchParams(params: URLSearchParams, query
   }
 }
 
-/** Serialize a query into a `?q=...` string (empty → ""). */
-export function serializeStoreSearchQuery(query: string): string {
-  const trimmed = query.trim();
-  if (!trimmed) return "";
-  const p = new URLSearchParams();
-  p.set(STORE_SEARCH_QUERY_PARAM, trimmed);
-  return `?${p.toString()}`;
-}
-
 /**
  * Build a URL with the search query merged into an existing search string.
  * `basePath` should be the pathname (e.g. "/store"); `existingSearch` is the

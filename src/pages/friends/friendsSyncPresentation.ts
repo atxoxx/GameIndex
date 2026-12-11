@@ -62,7 +62,7 @@ export function peerCurrentlyPlaying(state: PeerSyncState | undefined): string |
   return typeof playing === "string" && playing.trim() ? playing.trim() : undefined;
 }
 
-export type DeliveryState = "seen" | "delivered" | "none";
+type DeliveryState = "seen" | "delivered" | "none";
 
 /**
  * How far our latest state got.
@@ -84,7 +84,7 @@ export function peerDeliveryState(state: PeerSyncState | undefined): DeliverySta
   return "none";
 }
 
-export type SyncPhaseTone = "idle" | "connecting" | "online" | "degraded" | "offline";
+type SyncPhaseTone = "idle" | "connecting" | "online" | "degraded" | "offline";
 
 /**
  * Maps a phase plus pending work onto the four visual states the chip and the

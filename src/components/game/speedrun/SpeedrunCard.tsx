@@ -25,7 +25,7 @@ import "./Speedrun.css";
 // out of the game-page chunk.
 const SpeedrunDetailsModal = lazy(() => import("./SpeedrunDetailsModal"));
 
-export interface SpeedrunCardProps {
+interface SpeedrunCardProps {
   game: Game;
 }
 

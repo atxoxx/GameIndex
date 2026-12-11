@@ -64,25 +64,6 @@ export interface SidebarSearchProps {
   onClear: () => void;
 }
 
-/** Props for the view options dropdown (Group By, Sort, Density, etc.). */
-export interface SidebarViewOptionsDropdownProps {
-  anchorEl: HTMLElement | null;
-  onClose: () => void;
-  groupBy: SidebarGroupBy;
-  onGroupByChange: (groupBy: SidebarGroupBy) => void;
-  sort: LibrarySort;
-  onSortChange: (sort: LibrarySort) => void;
-  sortDirection: SidebarSortDirection;
-  onToggleSortDirection: () => void;
-  density: SidebarDensity;
-  onDensityChange: (density: SidebarDensity) => void;
-  viewOptions: SidebarViewOptions;
-  onToggleOption: (key: keyof SidebarViewOptions) => void;
-  onExpandAllGroups?: () => void;
-  onCollapseAllGroups?: () => void;
-  hasGroups: boolean;
-}
-
 /** Props for the header bar in the sidebar. */
 export interface SidebarHeaderProps {
   isIconRail: boolean;
@@ -226,13 +207,6 @@ export interface SidebarImportDropdownProps {
   onClose: () => void;
   onImportExe: () => void;
   onImportFolder: () => void;
-}
-
-/** Props for the interactive drag resize handle. */
-export interface SidebarResizeHandleProps {
-  isResizing: boolean;
-  onStartResize: (e: React.MouseEvent) => void;
-  onResetWidth: () => void;
 }
 
 /** Props for the bottom stats footer. */

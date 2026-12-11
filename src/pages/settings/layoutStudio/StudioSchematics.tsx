@@ -240,21 +240,6 @@ export function SchematicGameGrid({
   );
 }
 
-/** Schematic Filter Chips row. */
-export function SchematicFilterChips({ chips }: { chips: string[] }) {
-  return (
-    <div className="studio-schematic-chips">
-      {chips.map((chip, i) => (
-        <span key={i} className="studio-schematic-chip">
-          <span>{chip}</span>
-          <i className="studio-schematic-chip__x">×</i>
-        </span>
-      ))}
-      <span className="studio-schematic-chip studio-schematic-chip--reset">Reset</span>
-    </div>
-  );
-}
-
 /** Schematic Segmented Tabs. */
 export function SchematicSegmentedTabs({
   tabs,
@@ -376,32 +361,3 @@ export function SchematicDonut({
     </svg>
   );
 }
-
-/** Schematic Disk Meter: drive letter, label, space, and a track. */
-export function SchematicDiskMeter({
-  drive,
-  label,
-  used,
-  total,
-  percent,
-}: {
-  drive: string;
-  label: string;
-  used: string;
-  total: string;
-  percent: number;
-}) {
-  return (
-    <div className="studio-schematic-disk">
-      <div className="studio-schematic-disk__head">
-        <span className="studio-schematic-disk__drive">{drive}</span>
-        <span className="studio-schematic-disk__label">{label}</span>
-        <span className="studio-schematic-disk__space">
-          {used} / {total}
-        </span>
-      </div>
-      <Track value={percent} />
-    </div>
-  );
-}
-

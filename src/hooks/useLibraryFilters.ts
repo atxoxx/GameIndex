@@ -29,7 +29,7 @@ export {
   type LibraryStatus,
 };
 
-export interface UseLibraryFiltersOptions {
+interface UseLibraryFiltersOptions {
   /** Completion timestamps for the `recently_completed` sort. */
   completedAtOf?: (gameId: string) => number | undefined;
 }

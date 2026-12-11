@@ -195,5 +195,3 @@ export function useItchFeed(enabled: boolean, fallbackError: string) {
     reload,
   };
 }
-
-export type ItchFeedController = ReturnType<typeof useItchFeed>;

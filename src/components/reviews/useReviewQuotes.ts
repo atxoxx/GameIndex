@@ -154,5 +154,3 @@ export function useReviewQuotes(gameId: string) {
     isBookmarked: (reviewKey: string) => bookmarkedKeys.has(reviewKey),
   };
 }
-
-export default useReviewQuotes;

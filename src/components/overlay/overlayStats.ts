@@ -8,7 +8,7 @@ import type { OverlayMetrics } from "../../context/OverlayContext";
  */
 
 /** A summarised FPS distribution over the retained samples. */
-export interface FpsStats {
+interface FpsStats {
   /** Mean of the samples. */
   avg: number;
   /** Lowest sample. */

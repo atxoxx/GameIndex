@@ -51,5 +51,3 @@ export function FriendAvatar({
     </span>
   );
 }
-
-export default FriendAvatar;

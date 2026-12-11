@@ -60,14 +60,6 @@ export function sentimentKey(
   return SENTIMENT_KEYS.find((entry) => normalized >= entry.min)?.key ?? null;
 }
 
-export function scorePercent(
-  value: number | null | undefined,
-  scale: 100 | 10 = 100
-): number | null {
-  if (value == null) return null;
-  return Math.max(0, Math.min(100, Math.round(scale === 10 ? value * 10 : value)));
-}
-
 export function formatCount(
   value: number | null | undefined,
   locale: string = getActiveLocale()

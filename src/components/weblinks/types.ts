@@ -72,11 +72,3 @@ export interface SteamSectionDef {
   /** Whether an AppID is strictly required to navigate (false for store search fallback) */
   requiresAppId?: boolean;
 }
-
-export interface CustomLinkItem {
-  id: string;
-  url: string;
-  label: string;
-  host: string;
-  tag?: string;
-}

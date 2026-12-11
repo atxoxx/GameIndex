@@ -932,5 +932,3 @@ export function useDealsPageController() {
     now,
   };
 }
-
-export type DealsPageController = ReturnType<typeof useDealsPageController>;

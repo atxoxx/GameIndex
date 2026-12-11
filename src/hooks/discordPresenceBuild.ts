@@ -123,7 +123,7 @@ export function buildDownloadPresence(
   };
 }
 
-export interface BrowsingHint {
+interface BrowsingHint {
   details: string;
   detailsUrl?: string;
   largeImage?: string;

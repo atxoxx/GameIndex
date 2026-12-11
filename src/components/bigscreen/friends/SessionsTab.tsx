@@ -19,7 +19,7 @@ import { FilterChip, Icons, countdownLabel, formatDateTime, useFocusableInput, u
 export type SessionView = "upcoming" | "past" | "agenda";
 export type SessionFilter = "all" | "mine" | "invited";
 
-export interface SessionsTabProps {
+interface SessionsTabProps {
   social: UseFriendsSocialResult;
   profileName: string;
   /** Friends pre-selected by the friend-card "Invite to Lobby" action. */

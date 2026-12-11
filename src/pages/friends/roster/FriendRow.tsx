@@ -409,5 +409,3 @@ export const FriendRow = memo(FriendRowBase, (prev, next) => {
     prev.pending === next.pending
   );
 });
-
-export default FriendRow;

@@ -130,40 +130,6 @@ export interface PeriodComparison {
   activeDays: Delta | null;
 }
 
-/** Compare the selected window against the immediately preceding window of
- *  equal length. `range === "all"` yields null deltas (no prior baseline). */
-export function buildPeriodComparison(
-  sessions: GameSession[],
-  range: DateRangeKey,
-  today = new Date(),
-): PeriodComparison | null {
-  if (range === "all") return null;
-
-  const days = rangeDays(range);
-  const { startDate } = computeRangeWindow(range, sessions, today);
-  const start = dateFromDayKey(startDate);
-
-  const prevEnd = new Date(start);
-  prevEnd.setDate(prevEnd.getDate() - 1);
-  const prevStart = new Date(prevEnd);
-  prevStart.setDate(prevStart.getDate() - (days - 1));
-
-  const current = filterSessionsByWindow(sessions, startDate, dayKey(today));
-  const previous = filterSessionsByWindow(sessions, dayKey(prevStart), dayKey(prevEnd));
-
-  const cur = computePeriodStats(current, days);
-  const prev = computePeriodStats(previous, days);
-
-  return {
-    current: cur,
-    previous: prev,
-    playtime: computeDelta(cur.minutes, prev.minutes),
-    sessions: computeDelta(cur.sessions, prev.sessions),
-    games: computeDelta(cur.games, prev.games),
-    activeDays: computeDelta(cur.activeDays, prev.activeDays),
-  };
-}
-
 // ─── Personal records ────────────────────────────────────────────────────────
 
 export type RecordIcon = "clock" | "calendar" | "gamepad" | "target" | "zap" | "trophy" | "sparkles";
@@ -176,7 +142,7 @@ export interface RecordItem {
   icon: RecordIcon;
 }
 
-export interface RecordsOptions {
+interface RecordsOptions {
   sessions: GameSession[];
   games: Game[];
   language: string;
@@ -424,7 +390,7 @@ export function longestStreak(sessions: GameSession[]): number {
   return best;
 }
 
-export interface MilestoneStats {
+interface MilestoneStats {
   hours: number;
   sessions: number;
   games: number;
@@ -1286,7 +1252,7 @@ export function calculateTelemetryInsights(
 
 // ─── Resolution Breakdown ────────────────────────────────────────────────────
 
-export interface ResolutionStat {
+interface ResolutionStat {
   resolution: string;
   minutes: number;
   hours: number;

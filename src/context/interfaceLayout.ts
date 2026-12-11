@@ -1001,7 +1001,7 @@ export type SidebarSectionKey =
   | "alphabetRail"
   | "statsFooter";
 
-export interface SidebarSectionDef {
+interface SidebarSectionDef {
   key: SidebarSectionKey;
   labelKey: string;
 }
@@ -1356,12 +1356,6 @@ export function resolveDetailTopBarHidden(
 // the host platform + the user's Linux support level. These helpers turn those
 // two flags into a single source of truth so the runtime detail pages and the
 // Layout Studio can never disagree about which items a host can actually offer.
-
-/** Host capabilities that gate Linux-only / Deck detail UI. */
-export interface DetailUiCapabilities {
-  showFullLinuxUi: boolean;
-  showDeckVerified: boolean;
-}
 
 /** Top-bar keys that require the full Linux UI (Wine/Proton tooling). */
 export const LINUX_ONLY_DETAIL_TOP_BAR_KEYS: readonly DetailTopBarKey[] = [

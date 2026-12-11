@@ -68,5 +68,3 @@ export function ModPresetExportModal({
     />
   );
 }
-
-export default ModPresetExportModal;

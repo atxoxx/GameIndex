@@ -88,16 +88,3 @@ export function buildActivityExportPayload(
     })),
   };
 }
-
-/** Client-side download used when the app runs outside the Tauri shell. */
-export function downloadTextFile(contents: string, fileName: string, type: string): void {
-  const blob = new Blob([contents], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}

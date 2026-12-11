@@ -82,7 +82,7 @@ export interface TaskHandle {
   cancel(detail?: string): void;
 }
 
-export interface StartTaskInput {
+interface StartTaskInput {
   area: string;
   title: string;
   detail?: string;

@@ -108,7 +108,7 @@ function requestThumbnail(path: string): Promise<string | null> {
   return promise;
 }
 
-export interface MediaSrcOptions {
+interface MediaSrcOptions {
   /**
    * Ask the backend for a bounded, cached derivative first (Gallery wall and
    * filmstrip tiles). For stills, a missing derivative falls back to the

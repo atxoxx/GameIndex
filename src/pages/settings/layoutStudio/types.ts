@@ -23,16 +23,6 @@ import type { HeroGridLayoutMap } from "../../../context/heroGrid";
 
 export type ViewportPreset = "desktop" | "handheld" | "ultrawide" | "compact";
 
-export type FilterFilterMode = "all" | "visible" | "hidden" | "modified";
-
-export type StudioGroupKey =
-  | "layout"
-  | "header"
-  | "sidebar"
-  | "badges"
-  | "widgets"
-  | "details";
-
 export interface OrderListItem {
   id: string;
   label: string;

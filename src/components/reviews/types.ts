@@ -12,7 +12,6 @@ export type SourceFilter =
   | "opencritic";
 
 export type DisplayOrder = "summary" | "all" | "recent" | "funny";
-export type ReviewTypeFilter = "all" | "positive" | "negative";
 export type PurchaseTypeFilter = "all" | "steam" | "other";
 export type PlaytimePresetFilter = "none" | "over_1h" | "over_10h" | "custom";
 export type PlaytimeDeviceFilter = "all" | "deck";
@@ -45,12 +44,6 @@ export interface ReviewItem {
   steamPurchase?: boolean;
   authorSteamId?: string;
   hw?: SteamHardware | string;
-}
-
-export interface DropdownItem {
-  value: string;
-  label: string;
-  flag?: string;
 }
 
 export interface ExternalSourceDescriptor {

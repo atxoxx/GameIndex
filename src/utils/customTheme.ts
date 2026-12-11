@@ -219,7 +219,7 @@ export interface ThemeImportIssue {
   detail?: string;
 }
 
-export interface ThemeImportResult {
+interface ThemeImportResult {
   themes: ImportedTheme[];
   errors: ThemeImportIssue[];
 }

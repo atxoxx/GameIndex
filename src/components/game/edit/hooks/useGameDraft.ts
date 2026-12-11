@@ -16,7 +16,7 @@ import {
   parsePlayTime,
 } from "../../../../types/game";
 
-export interface UseGameDraftArgs {
+interface UseGameDraftArgs {
   game: Game;
   markBaseline: (updates: Record<string, unknown>) => void;
 }

@@ -99,7 +99,7 @@ const BigScreenDesktopFallback = lazy(
   () => import("../components/bigscreen/BigScreenDesktopFallback"),
 );
 
-export interface RoutePair {
+interface RoutePair {
   /** Route path (no leading slash — React Router child route). */
   path: string;
   /** Factory for the desktop page. */

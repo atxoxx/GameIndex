@@ -143,7 +143,7 @@ export function isWebGameFavourite(key: string): boolean {
   return loadFavourites().some((entry) => entry.key === key);
 }
 
-export interface WebGameFavourites {
+interface WebGameFavourites {
   entries: WebGameFavouriteEntry[];
   keys: Set<string>;
   toggle: (summary: WebGameSummary) => boolean;
@@ -194,11 +194,6 @@ export function useWebGameFavourite(
   return { isFavourite: isWebGameFavourite(key), toggle };
 }
 
-/** Live set of favourite `source:id` keys, for a filter. */
-export function useFavouriteWebGames(): Set<string> {
-  return useWebGameFavourites().keys;
-}
-
 /* ── Hidden games ───────────────────────────────────────────────────── */
 
 const hiddenGames = createLocalKeySet("gamelib.webgames.hidden.v1", 2000);
@@ -218,11 +213,7 @@ export function clearHiddenWebGames(): void {
   hiddenGames.clear();
 }
 
-export function isWebGameHidden(key: string): boolean {
-  return hiddenGames.has(key);
-}
-
-export interface WebGameHidden {
+interface WebGameHidden {
   hiddenKeys: Set<string>;
   hide: (key: string) => void;
   unhide: (key: string) => void;

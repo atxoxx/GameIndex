@@ -34,7 +34,7 @@ export const DEFAULT_SESSION_FILTERS: ActivitySessionFilters = {
   density: "comfortable",
 };
 
-export interface SessionNoteLike {
+interface SessionNoteLike {
   note: string;
   tags: string[];
 }

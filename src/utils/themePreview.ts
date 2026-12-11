@@ -7,7 +7,7 @@ import type { ThemeConfig } from "../context/ThemeContext";
  * `:root` and has no selector of its own), so the pickers paint from this
  * table instead.
  */
-export interface ThemePreviewColors {
+interface ThemePreviewColors {
   bg: string;
   text: string;
   accent: string;

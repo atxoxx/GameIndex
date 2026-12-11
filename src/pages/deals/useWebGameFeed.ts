@@ -380,5 +380,3 @@ export function useWebGameFeed(source: WebGameSource, enabled: boolean, fallback
     pageSizeHint: PAGE_SIZE_HINT,
   };
 }
-
-export type WebGameFeedController = ReturnType<typeof useWebGameFeed>;

@@ -33,10 +33,6 @@ export const WEBGAMES_FILTER_KEY = "gamelib.deals.filters.webgames_v1";
 /** The merged "All portals" view keeps its own filter document. */
 export const WEBGAMES_ALL_FILTER_KEY = `${WEBGAMES_FILTER_KEY}.all`;
 
-export function webGamesFilterKey(source: WebGameSource): string {
-  return `${WEBGAMES_FILTER_KEY}.${source}`;
-}
-
 /** Sorts the merged view can compute locally (it has no server ordering). */
 export const WEBGAMES_ALL_SORTS: { value: string; label: string }[] = [
   { value: "topRated", label: "webgames.sort.topRated" },
@@ -114,7 +110,7 @@ export function webGameGenreLabel(
   return key ? t(key) : capitalize(value);
 }
 
-export interface WebGamesFacetConfig {
+interface WebGamesFacetConfig {
   /** Sort ids in toolbar order; the first is the default. */
   sorts: { value: string; label: string }[];
   categories: { value: string; label: string }[];

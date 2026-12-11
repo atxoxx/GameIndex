@@ -26,7 +26,6 @@ import type { Game } from "../../../../types/game";
 import {
   PLAY_STATUS_DETAILS,
   formatPlayTime,
-  gameDisplayName,
 } from "../../../../types/game";
 import { NO_IGDB_MATCH_SOURCE, useGameActions, useGames, useRunningIds } from "../../../../context/GameContext";
 import { useLanguage } from "../../../../context/LanguageContext";
@@ -485,21 +484,6 @@ export function DetailFactGrid({ game }: { game: Game }) {
   );
 }
 
-export function DetailChips({ game }: { game: Game }) {
-  const { t } = useLanguage();
-  const year = extractYear(game.releaseDate);
-  return (
-    <div className="bstd-chips">
-      <span className="bst-chip bst-chip--brand">{game.platform}</span>
-      <span className="bst-chip">
-        {game.installed ? t("game.readyToPlay") : t("game.notInstalled")}
-      </span>
-      {year ? <span className="bst-chip">{year}</span> : null}
-      {game.developer ? <span className="bst-chip">{game.developer}</span> : null}
-    </div>
-  );
-}
-
 export function DetailRail({ game }: { game: Game }) {  const { t } = useLanguage();
   const achievements = game.steamAchievements;
   const unlocked = achievements?.filter((entry) => entry.achieved).length ?? 0;
@@ -912,10 +896,3 @@ export function DetailPlayers({ appId }: { appId: number | null }) {
     </span>
   );
 }
-
-/** Small helper used by the not-found path and the layouts' titles. */
-export function detailTitle(game: Game): string {
-  return gameDisplayName(game);
-}
-
-export const detailIcons = { Star, Heart, Play, LayoutGrid };

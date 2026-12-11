@@ -4,7 +4,7 @@ import type { PaletteCategory, PaletteItem } from "./commandPaletteTypes";
 import { SCOPE_ORDER } from "./commandPaletteScopes";
 import { itemHasDrawerActions } from "./commandPaletteUtils";
 
-export interface UseCommandPaletteKeyboardParams {
+interface UseCommandPaletteKeyboardParams {
   items: PaletteItem[];
   selectedIndex: number;
   setSelectedIndex: React.Dispatch<React.SetStateAction<number>>;

@@ -39,7 +39,7 @@ export function recordBreadcrumb(area: string, message: string): void {
   safeInvoke("crashlog_breadcrumb", { area, message });
 }
 
-export interface FrontendCrashInput {
+interface FrontendCrashInput {
   kind?: string;
   message: string;
   stack?: string | null;

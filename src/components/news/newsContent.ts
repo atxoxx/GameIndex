@@ -21,9 +21,9 @@ import { decodeHtmlEntities, sanitizeRichHtml } from "../../utils/sanitizeHtml";
 // Re-exported for existing callers that still import these names from here.
 export { decodeHtmlEntities, sanitizeNewsHtml } from "../../utils/sanitizeHtml";
 
-export type NewsFormat = "bbcode" | "html" | "text";
+type NewsFormat = "bbcode" | "html" | "text";
 
-export type NewsContent =
+type NewsContent =
   | { kind: "bbcode"; nodes: BbNode[] }
   | { kind: "html"; html: string }
   | { kind: "text"; paragraphs: string[] };

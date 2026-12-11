@@ -76,13 +76,6 @@ export function sessionDayKey(session: GameSession): string {
   return localDayKey(new Date(session.date));
 }
 
-function sessionsIn(sessions: GameSession[], startDate: string, endDate: string): boolean {
-  return sessions.some((session) => {
-    const day = sessionDayKey(session);
-    return day >= startDate && day <= endDate;
-  });
-}
-
 /**
  * Resolve a range key (plus custom endpoints) into concrete local day keys.
  *
@@ -202,9 +195,4 @@ export function formatRangeLabel(range: ActivityRange, language: string): string
     year: "numeric",
   });
   return `${startLabel} – ${endLabel}`;
-}
-
-/** Whether any session falls inside the range. */
-export function rangeHasSessions(sessions: GameSession[], range: ActivityRange): boolean {
-  return sessionsIn(sessions, range.startDate, range.endDate);
 }

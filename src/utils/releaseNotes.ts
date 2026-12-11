@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
  * the parsers here cover exactly the constructs those notes can contain.
  */
 
-export const GITHUB_REPO = "atxoxx/GameIndex";
+const GITHUB_REPO = "atxoxx/GameIndex";
 export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100`;
 

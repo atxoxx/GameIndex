@@ -172,5 +172,3 @@ export function ActivitySessionDrawer({
     </DetailDrawer>
   );
 }
-
-export default ActivitySessionDrawer;

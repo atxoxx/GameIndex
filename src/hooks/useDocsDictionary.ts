@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { useLanguage } from "../context/LanguageContext";
 import { ensureDocsLoaded, isDocsLoaded } from "../i18n";
 
-export interface DocsDictionaryState {
+interface DocsDictionaryState {
   /** True once the active locale's docs pack has loaded. */
   ready: boolean;
   /** True while switching to a locale whose pack has not loaded yet. */

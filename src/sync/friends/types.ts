@@ -165,12 +165,7 @@ export type ChatEnvelope =
   | ChatRequestEnvelope
   | ChatAcceptEnvelope;
 
-export type FriendsEnvelope =
-  | PresenceEnvelope
-  | SnapshotEnvelope
-  | ChatEnvelope;
-
-export type ParseRelayError =
+type ParseRelayError =
   | "bad-signature"
   | "bad-version"
   | "not-for-me"
@@ -178,27 +173,27 @@ export type ParseRelayError =
   | "malformed"
   | "stale";
 
-export type ParsedPresence = {
+type ParsedPresence = {
   sender: string;
   kind: "presence";
   payload: PresenceEnvelope;
 };
 
-export type ParsedSnapshot = {
+type ParsedSnapshot = {
   sender: string;
   kind: "snapshot";
   payload: SnapshotEnvelope;
 };
 
-export type ParsedChat = {
+type ParsedChat = {
   sender: string;
   kind: "chat";
   payload: ChatEnvelope;
 };
 
-export type ParsedRelayEvent = ParsedPresence | ParsedSnapshot | ParsedChat;
+type ParsedRelayEvent = ParsedPresence | ParsedSnapshot | ParsedChat;
 
-export type ParseFailure = { error: ParseRelayError };
+type ParseFailure = { error: ParseRelayError };
 
 export type ParseRelayEventResult = ParsedRelayEvent | ParseFailure;
 

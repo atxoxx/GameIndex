@@ -84,8 +84,3 @@ export function writeWeeklyGoal(value: number, storage: Storage | undefined = gl
     /* no-op */
   }
 }
-
-/** Convenience for a date picker default: the Monday of the current week. */
-export function currentWeekStartKey(date = new Date()): string {
-  return localDayKey(startOfWeek(date));
-}

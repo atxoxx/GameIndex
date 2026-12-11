@@ -13,28 +13,11 @@ export interface SteamSession {
   displayName?: string;
 }
 
-export interface SteamLoginResult {
-  session: SteamSession;
-}
-
 /** Auth state for the Settings UI. */
 export interface SteamAuthState {
   isAuthenticated: boolean;
   session?: SteamSession;
   lastSync?: number;
-}
-
-export interface SteamGame {
-  appid: number;
-  name: string;
-  /** Total playtime in minutes */
-  playtimeForever: number;
-  /** Windows-specific playtime in minutes */
-  playtimeWindowsForever: number;
-  /** Whether the game has publicly visible stats (achievements) */
-  hasCommunityVisibleStats: boolean;
-  /** Unix timestamp of last played */
-  rtimeLastPlayed?: number;
 }
 
 export interface SteamSyncResult {

@@ -112,5 +112,3 @@ export function ActivityExportModal({
     />
   );
 }
-
-export default ActivityExportModal;

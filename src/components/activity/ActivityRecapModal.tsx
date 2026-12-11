@@ -224,5 +224,3 @@ export function ActivityRecapModal({
     document.body,
   );
 }
-
-export default ActivityRecapModal;

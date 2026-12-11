@@ -20,7 +20,6 @@ import {
   type NavVisibility,
 } from "./presets";
 
-export const PREFS_KV_KEY = "bigscreen.prefs.v1";
 export const PREFS_LS_KEY = "gamelib.bigscreen.prefs";
 
 export interface BigScreenPrefs {

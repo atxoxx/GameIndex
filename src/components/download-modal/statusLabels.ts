@@ -14,9 +14,9 @@ export const HIGH_MATCH_SCORE = 0.8;
 export const STRONG_MATCH_SCORE = 0.4;
 
 /** Coarse confidence buckets used by the row, the dossier and the warning. */
-export type MatchTier = "high" | "partial" | "low";
+type MatchTier = "high" | "partial" | "low";
 
-export type MatchTierLabelKey =
+type MatchTierLabelKey =
   | "downloadModal.matchHigh"
   | "downloadModal.matchPartial"
   | "downloadModal.matchPossible";

@@ -13,7 +13,7 @@ import { ShelfIcon } from "./ShelfIcon";
 import { shelfDisplayName, type Shelf } from "../../types/shelf";
 import { formatNumber } from "../../utils/localeFormat";
 
-export interface ShelfRailsProps {
+interface ShelfRailsProps {
   /** Overrides the default navigation to a game's detail page. */
   onCardClick?: (game: Game) => void;
   /** Max games shown per rail. */

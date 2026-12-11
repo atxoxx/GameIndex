@@ -47,17 +47,6 @@ export function fetchSteamDlc(
   return promise;
 }
 
-/** Drop a cached catalog (e.g. after ownership mutations settle). */
-export function invalidateSteamDlc(appId: number, lang?: string): void {
-  if (lang) {
-    cache.delete(cacheKey(appId, lang));
-    return;
-  }
-  for (const key of [...cache.keys()]) {
-    if (key.startsWith(`${appId}:`)) cache.delete(key);
-  }
-}
-
 export interface UseSteamDlcResult {
   data: SteamGameDlcsResult | null;
   loading: boolean;
@@ -119,5 +108,3 @@ export function useSteamDlc(
 
   return { data, loading, refreshing, error, setData, refresh, load };
 }
-
-export default useSteamDlc;

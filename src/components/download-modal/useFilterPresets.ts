@@ -51,7 +51,7 @@ export function saveLastFilters(filters: DownloadFilters): void {
   writeJson(LAST_KEY, filters);
 }
 
-export interface FilterPresetsApi {
+interface FilterPresetsApi {
   presets: FilterPreset[];
   savePreset: (name: string, filters: DownloadFilters) => void;
   deletePreset: (id: string) => void;

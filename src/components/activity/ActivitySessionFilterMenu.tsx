@@ -116,5 +116,3 @@ export function ActivitySessionFilterMenu({
     </div>
   );
 }
-
-export default ActivitySessionFilterMenu;

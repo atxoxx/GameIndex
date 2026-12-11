@@ -36,7 +36,7 @@ export type SetupStepId =
   | "downloads"
   | "finish";
 
-export interface SetupStepDef {
+interface SetupStepDef {
   id: SetupStepId;
   /** Translation key for the rail label. */
   titleKey: string;

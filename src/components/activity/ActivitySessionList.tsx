@@ -817,5 +817,3 @@ const ActivitySessionRow = memo(ActivitySessionRowBase, (prev, next) => {
     prev.expanded === next.expanded
   );
 });
-
-export default ActivitySessionList;

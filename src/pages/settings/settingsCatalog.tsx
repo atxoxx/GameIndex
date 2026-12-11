@@ -73,8 +73,6 @@ const TAB_ORDER: SettingsTab[] = [
   "diagnostics",
 ];
 
-export const SETTINGS_TABS: readonly SettingsTab[] = TAB_ORDER;
-
 export function isSettingsTab(
   value: string | undefined,
   options?: { showFullLinuxUi?: boolean },
@@ -1064,8 +1062,6 @@ export function buildSettingsCatalog(
 
   return { meta, groups, searchIndex, tabOrder };
 }
-
-export type SettingsCatalog = ReturnType<typeof buildSettingsCatalog>;
 
 /** Which rail group owns each tab. Kept next to the group definitions so a
  *  moved tab is a one-line change here instead of a chain of ifs. */

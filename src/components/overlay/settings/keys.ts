@@ -92,6 +92,3 @@ export const QUICK_SETTING_KEYS = [
   "hudLocked",
   "guidesEnabled",
 ] as const;
-
-export type OverlaySettingKey = (typeof OVERLAY_SETTING_KEYS)[number];
-export type QuickSettingKey = (typeof QUICK_SETTING_KEYS)[number];

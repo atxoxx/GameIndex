@@ -7,7 +7,7 @@ export type ExportFormatId =
   | "text"
   | "opml";
 
-export interface ExportFormatSpec {
+interface ExportFormatSpec {
   id: ExportFormatId;
   /** i18n key for the picker label. */
   labelKey: string;

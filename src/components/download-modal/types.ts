@@ -62,7 +62,7 @@ export interface SourceFilterOption {
  * `title` is the release title, `matchTitle` the plugin's clean name, and
  * `infohash` the torrent identity that survives renames.
  */
-export type DownloadLookupTarget = Pick<
+type DownloadLookupTarget = Pick<
   DownloadSearchResult,
   "title" | "matchTitle" | "infohash"
 >;

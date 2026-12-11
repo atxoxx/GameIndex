@@ -67,7 +67,7 @@ const ROMAN_TABLE: Array<[number, string]> = [
   [1, "i"],
 ];
 
-export interface FoldedText {
+interface FoldedText {
   /** Folded string, not whitespace-collapsed (kept index-aligned with `map`). */
   folded: string;
   /** Source index for every character in `folded`. */
@@ -156,9 +156,6 @@ export function foldSearchText(input: string | null | undefined): string {
   if (!input) return "";
   return foldWithMap(input).folded.replace(WHITESPACE_COLLAPSE, " ").trim();
 }
-
-/** Alias kept for readability at call sites that think in terms of "normalize". */
-export const normalizeSearchText = foldSearchText;
 
 export interface QueryToken {
   /** Folded form used for matching. */

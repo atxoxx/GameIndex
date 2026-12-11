@@ -113,5 +113,3 @@ export function ProfileExportModal({
     />
   );
 }
-
-export default ProfileExportModal;

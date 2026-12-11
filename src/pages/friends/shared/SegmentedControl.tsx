@@ -84,5 +84,3 @@ export function SegmentedControl<T extends string>({
     </div>
   );
 }
-
-export default SegmentedControl;

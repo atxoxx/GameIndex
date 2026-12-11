@@ -40,7 +40,7 @@ const SOURCE_OPTIONS: { value: LibrarySource; label?: string; labelKey?: string 
   { value: "itch", label: "itch.io" },
 ];
 
-export interface ShelfBuilderModalProps {
+interface ShelfBuilderModalProps {
   open: boolean;
   /** The shelf being edited, or null when creating a new one. */
   shelf: Shelf | null;

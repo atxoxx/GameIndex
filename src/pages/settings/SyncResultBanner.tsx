@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { StoredStoreSyncStatus } from "../../types/storeSync";
 
-export interface SyncResultBannerProps {
+interface SyncResultBannerProps {
   /** Persisted summary of the store's last sync. */
   status: StoredStoreSyncStatus;
   /** Per-store success wording (counts differ between Steam/Epic/GOG). */

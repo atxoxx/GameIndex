@@ -136,7 +136,7 @@ export interface MilestoneItem {
   unlockedAt?: number;
 }
 
-export interface PerfectGameInfo {
+interface PerfectGameInfo {
   gameId: string;
   gameName: string;
   coverArtUrl?: string;
@@ -146,7 +146,7 @@ export interface PerfectGameInfo {
 }
 export type PerfectGame = PerfectGameInfo;
 
-export interface NearCompletionGameInfo {
+interface NearCompletionGameInfo {
   gameId: string;
   gameName: string;
   coverArtUrl?: string;

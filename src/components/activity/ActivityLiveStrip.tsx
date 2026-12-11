@@ -4,7 +4,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { formatPlayTime, gameDisplayName } from "../../types/game";
 import { GameThumbnail } from "./GameThumbnail";
 
-export interface ActivityLiveStripProps {
+interface ActivityLiveStripProps {
   onOpenGame: (gameId: string) => void;
 }
 
@@ -77,5 +77,3 @@ export function ActivityLiveStrip({ onOpenGame }: ActivityLiveStripProps) {
     </div>
   );
 }
-
-export default ActivityLiveStrip;

@@ -64,7 +64,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-export interface SpeedrunUsernameState {
+interface SpeedrunUsernameState {
   username: string;
   setUsername: (value: string) => void;
   clearUsername: () => void;
@@ -80,5 +80,3 @@ export function useSpeedrunUsername(): SpeedrunUsernameState {
   }, []);
   return { username, setUsername, clearUsername };
 }
-
-export default useSpeedrunUsername;

@@ -34,7 +34,7 @@ export function resetPreloadCache(): void {
   started.clear();
 }
 
-export interface IntentPrefetchHandlers {
+interface IntentPrefetchHandlers {
   onPointerEnter: () => void;
   onPointerDown: () => void;
   onFocus: () => void;

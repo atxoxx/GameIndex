@@ -160,5 +160,3 @@ export function ActivitySessionsTab({
     </div>
   );
 }
-
-export default ActivitySessionsTab;

@@ -77,10 +77,6 @@ export function preloadWrappedView(): void {
   preloadOnce("activity-wrapped", () => import("../pages/activity/WrappedView"));
 }
 
-export function preloadVrModsTab(): void {
-  preloadOnce("vr-mods-tab", () => import("../pages/ports/vrMods/VrModsTab"));
-}
-
 export function preloadEmulatorEditorModal(): void {
   preloadOnce("emulator-editor", () => import("../pages/EmulatorEditorModal"));
 }

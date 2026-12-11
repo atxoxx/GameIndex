@@ -57,7 +57,7 @@ import {
 } from "./commandPaletteSources";
 import { playActionSound, playLaunchSound } from "../../utils/soundEffects";
 
-export interface UseCommandPaletteItemsParams {
+interface UseCommandPaletteItemsParams {
   rawQuery: string;
   cleanQuery: string;
   scope: PaletteCategory;

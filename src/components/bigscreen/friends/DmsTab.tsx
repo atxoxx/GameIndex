@@ -29,7 +29,7 @@ import {
 import type { UseFriendsSocialResult } from "../../../hooks/useFriendsSocial";
 import { FriendAvatar, Icons, isOnline, useFocusableInput } from "./friendsUtils";
 
-export interface DmsTabProps {
+interface DmsTabProps {
   social: UseFriendsSocialResult;
   profileName: string;
   /** Our own pubkey, needed for the pair thread id. */

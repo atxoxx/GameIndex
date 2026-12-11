@@ -39,43 +39,6 @@ export interface GogGameStats {
   lastSession?: number;
 }
 
-/** Per-product element of `embed.gog.com/user/data/games` owned[].
- *  The Rust deserializer coerces GOG's array-vs-object stats
- *  quirk into the `stats?: GogGameStats` you'll see — empty array
- *  becomes undefined, the account-keyed object becomes the entry. */
-export interface GogLibraryGame {
-  game: {
-    id: string;
-    title: string;
-    isHidden?: boolean;
-    url?: string;
-  };
-  stats?: GogGameStats;
-}
-
-/** Per-product metadata from `api.gog.com/products`. We always
- *  prefer `boxArtImage` and fall back to `backgroundImage`. */
-export interface GogProductMeta {
-  id: string;
-  title: string;
-  coverUrl?: string;
-  images?: {
-    boxArtImage?: string;
-    backgroundImage?: string;
-    logo?: string;
-    icon?: string;
-  };
-  /** Install size as reported by the API (MB). */
-  sizeMb?: number;
-  /** Release date as Unix seconds. */
-  releaseDate?: number;
-  developer?: string;
-  publisher?: string;
-  description?: string;
-  genres?: string[];
-  storeUrl?: string;
-}
-
 /** Single synced game entry — what the React side receives via
  *  `invoke("gog_sync_library")` and feeds into `addGames(...)`. */
 export interface GogSyncedGame {

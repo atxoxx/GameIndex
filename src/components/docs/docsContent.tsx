@@ -17,7 +17,7 @@ export * from "./docsData";
 /** Backward-compatible group identifier type */
 export type DocGroupId = "start" | "use" | "discover" | "manage" | "linux" | "master";
 
-export interface DocSectionDef {
+interface DocSectionDef {
   id: string;
   group: DocGroupId;
   icon: LucideIcon;
@@ -56,8 +56,6 @@ export const DOC_SECTIONS: readonly DocSectionDef[] = ALL_SUBCATEGORIES.map((s) 
   group: CATEGORY_TO_GROUP[s.categoryId] || "use",
   icon: s.icon,
 }));
-
-export const DOC_SECTION_IDS: readonly string[] = DOC_SECTIONS.map((s) => s.id);
 
 /** Human-readable reading time for an article body. */
 export function docReadMinutes(body: string): number {
@@ -543,9 +541,6 @@ export function renderDocBody(text: string, navigate?: DocNavigate): ReactNode {
 
   return <>{blocks}</>;
 }
-
-/** Alias kept for memo-friendly call sites. */
-export const parseDocBody = renderDocBody;
 
 interface DocBodyProps {
   text: string;

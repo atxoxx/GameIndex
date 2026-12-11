@@ -43,7 +43,7 @@ import { THEME_COLORS, clearRecentItems, clearRecentQueries } from "./commandPal
 import type { ThemeConfig } from "../../context/ThemeContext";
 import type { ViewDensity } from "../../types/game";
 
-export interface CreateActionsParams {
+interface CreateActionsParams {
   navigate: NavigateFunction;
   onClose: () => void;
   showToast: (message: string, type?: "success" | "error" | "info" | "warning") => void;

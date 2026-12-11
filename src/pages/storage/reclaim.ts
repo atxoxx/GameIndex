@@ -112,7 +112,7 @@ export function monthlyReclaim(
   return buckets;
 }
 
-export interface LibraryTrend {
+interface LibraryTrend {
   /** Signed byte change between the first and last snapshot. */
   delta: number;
   /** Share change, 0 when there is nothing to compare against. */

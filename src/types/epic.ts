@@ -1,12 +1,3 @@
-/** Epic authentication tokens returned after OAuth flow. */
-export interface EpicAuthTokens {
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: number;
-  accountId: string;
-  displayName?: string;
-}
-
 /** A synced Epic game entry from the backend. */
 export interface EpicSyncedGame {
   id: string;
@@ -44,13 +35,6 @@ export interface EpicSyncResult {
    * (removing games that disappeared from the account) is unsafe otherwise.
    */
   libraryComplete?: boolean;
-}
-
-/** Filter options for Epic games in the sidebar. */
-export interface EpicFilterOptions {
-  statuses: string[];
-  categories: string[];
-  namespaces: string[];
 }
 
 /** Auth state for the Settings UI. */

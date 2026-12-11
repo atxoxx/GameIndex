@@ -247,25 +247,3 @@ export const PORT_SOURCE_PRIORITY: PortSourceId[] = [
   "decomps",
   "pcgamingwiki",
 ];
-
-/** Target platforms shown as badges on cards. */
-export const PORT_CARD_PLATFORMS = ["Windows", "macOS", "Linux"] as const;
-
-/** Orders status values so "sort by status" reads sensibly. */
-export const PORT_STATUS_ORDER = [
-  "playable",
-  "complete",
-  "released",
-  "in progress",
-  "development",
-  "pre-release",
-  "planned",
-] as const;
-
-/** Canonical origin buckets; anything else is shown as-is. */
-export const PORT_ORIGINS = [
-  "Recompilation",
-  "Decompilation",
-  "Recreation",
-  "Wrapper",
-] as const;

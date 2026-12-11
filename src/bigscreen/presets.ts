@@ -211,10 +211,3 @@ export function nextPreset(id: BigScreenPresetId): BigScreenPresetId {
 export function isNavVisibility(value: unknown): value is NavVisibility {
   return value === "always" || value === "compact" || value === "auto";
 }
-
-/** Card geometry shared with `GameGrid`/`GameTile`. */
-export const CARD_SHAPE_ASPECT: Record<CardShape, string> = {
-  landscape: "16 / 9",
-  poster: "2 / 3",
-  square: "1 / 1",
-};

@@ -226,7 +226,7 @@ export function formatRelativeDay(
 
 // ─── Size Tiers ────────────────────────────────────────────────────────────
 
-export type SizeTier = "massive" | "large" | "medium" | "small" | "unmeasured";
+type SizeTier = "massive" | "large" | "medium" | "small" | "unmeasured";
 
 const GB = 1024 * 1024 * 1024;
 
@@ -299,36 +299,6 @@ export function totalBytesWithMods(games: Game[]): number {
   return total;
 }
 
-export function buildSections(
-  games: Game[],
-  groupBy: GroupKey,
-  resolveGroup: (g: Game) => string
-): GameSection[] {
-  if (groupBy === "none") {
-    return [
-      {
-        key: "__all",
-        label: "",
-        games,
-        bytes: totalBytesWithMods(games),
-      },
-    ];
-  }
-  const m = new Map<string, Game[]>();
-  for (const g of games) {
-    const key = resolveGroup(g);
-    const cur = m.get(key);
-    if (cur) cur.push(g);
-    else m.set(key, [g]);
-  }
-  return Array.from(m, ([key, gs]) => ({
-    key,
-    label: key,
-    games: gs,
-    bytes: totalBytesWithMods(gs),
-  })).sort((a, b) => b.bytes - a.bytes);
-}
-
 export interface StorageBucket {
   label: string;
   bytes: number;
@@ -396,26 +366,6 @@ export function getLargestGame(games: Game[]): Game | null {
     }
   }
   return maxGame;
-}
-
-export function getStorageHealth(
-  games: Game[],
-  staleMap: Map<string, boolean>
-): { score: number; staleCount: number; unsizedCount: number; statusText: "optimal" | "good" | "needsAttention" } {
-  if (games.length === 0) {
-    return { score: 100, staleCount: 0, unsizedCount: 0, statusText: "optimal" };
-  }
-  let staleCount = 0;
-  let unsizedCount = 0;
-  for (const g of games) {
-    if (staleMap.get(g.id) === true) staleCount += 1;
-    if (g.sizeBytes == null || g.sizeBytes <= 0) unsizedCount += 1;
-  }
-  // Penalize unmeasured games and broken paths
-  const penalty = (unsizedCount * 10 + staleCount * 25) / games.length;
-  const score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
-  const statusText = score >= 90 ? "optimal" : score >= 70 ? "good" : "needsAttention";
-  return { score, staleCount, unsizedCount, statusText };
 }
 
 // ─── Export Reports ────────────────────────────────────────────────────────

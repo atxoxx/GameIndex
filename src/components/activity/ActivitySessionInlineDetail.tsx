@@ -117,5 +117,3 @@ export function ActivitySessionInlineDetail({
     </div>
   );
 }
-
-export default ActivitySessionInlineDetail;

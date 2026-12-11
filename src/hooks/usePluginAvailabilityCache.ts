@@ -20,7 +20,7 @@ const MAX_AVAILABILITY_ENTRIES = 500;
 const PLUGIN_CACHE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
 /** Per-plugin membership for a single game. */
-export type PluginAvailability = Map<string, boolean>;
+type PluginAvailability = Map<string, boolean>;
 export type PluginAvailabilityMap = Map<string, PluginAvailability>;
 
 interface StoredPluginCache {

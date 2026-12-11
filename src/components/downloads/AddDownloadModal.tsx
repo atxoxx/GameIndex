@@ -14,7 +14,7 @@ import "../../styles/download.css";
 
 const URI_PATTERN = /^(magnet:|https?:\/\/|[a-zA-Z]:\\|\/)/i;
 
-export interface AddDownloadModalProps {
+interface AddDownloadModalProps {
   open: boolean;
   onClose: () => void;
 }

@@ -10,7 +10,7 @@ import { createLocalKeySet, createLocalSeenSet } from "../../../utils/localKeySe
 const favourites = createLocalKeySet("gamelib.vrMods.favourites.v1", 500);
 const seen = createLocalSeenSet("gamelib.vrMods.seen.v1", 6000);
 
-export interface VrModFavouriteState {
+interface VrModFavouriteState {
   isFavourite: boolean;
   toggle: () => void;
 }

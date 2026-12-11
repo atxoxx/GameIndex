@@ -226,7 +226,3 @@ export function EmptyState({
     </div>
   );
 }
-
-export function InlineActions({ children }: { children: ReactNode }) {
-  return <div className="edit-inline-actions">{children}</div>;
-}

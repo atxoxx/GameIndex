@@ -198,17 +198,3 @@ export function buildClusters(
 export function clusterArticles(cluster: NewsCluster): NewsArticle[] {
   return [cluster.lead, ...cluster.related];
 }
-
-/** Every article across every cluster, deduped by link. */
-export function flattenClusters(clusters: NewsCluster[]): NewsArticle[] {
-  const seen = new Set<string>();
-  const out: NewsArticle[] = [];
-  for (const cluster of clusters) {
-    for (const article of clusterArticles(cluster)) {
-      if (seen.has(article.link)) continue;
-      seen.add(article.link);
-      out.push(article);
-    }
-  }
-  return out;
-}

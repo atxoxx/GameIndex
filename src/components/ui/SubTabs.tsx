@@ -328,5 +328,3 @@ export function SubTabs<T extends string = string>({
     </nav>
   );
 }
-
-export default SubTabs;

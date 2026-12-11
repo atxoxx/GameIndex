@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { useBigScreen } from "../context/BigScreenContext";
 
-export interface ShellSwitchProps {
+interface ShellSwitchProps {
   /** Always-rendered desktop page (also the bigscreen fallback). */
   desktop: ReactNode;
   /** Optional controller-first variant shown when Big Screen is on. */

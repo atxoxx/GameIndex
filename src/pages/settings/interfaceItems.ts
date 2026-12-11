@@ -74,10 +74,6 @@ export const NAV_BUTTON_ITEMS: InterfaceItemDef[] = [
   { key: "btnBigScreen", labelKey: "settings.interface.btnBigScreen", icon: MonitorPlay },
 ];
 
-export const NAV_ITEM_BY_KEY: Record<string, InterfaceItemDef> = Object.fromEntries(
-  [...NAV_TAB_ITEMS, ...NAV_BUTTON_ITEMS].map((item) => [item.key, item]),
-);
-
 /**
  * Icons for the detail-page top-bar items (game + store). Labels/intent live
  * in `DETAIL_TOP_BAR_LABEL_KEY` (context/interfaceLayout.ts); the glyphs live

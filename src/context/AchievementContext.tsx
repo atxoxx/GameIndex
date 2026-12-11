@@ -191,7 +191,7 @@ export interface AchievementActionsContextValue {
   ) => Promise<RaSearchResult[]>;
 }
 
-export interface AchievementContextType
+interface AchievementContextType
   extends AchievementOverviewContextValue,
     AchievementDetailsContextValue,
     AchievementSyncContextValue,

@@ -37,8 +37,6 @@ export type HealthCategory =
   | "sizes"
   | "backlog";
 
-export type HealthSeverity = "critical" | "warning" | "info";
-
 /** Whether each recorded folder for one game still exists on disk. */
 export interface PathPresence {
   path?: boolean;

@@ -15,7 +15,7 @@ export const GAME_DETAIL_ROUTE_ATTR = "data-game-detail-route";
 /** Human-readable name used for the native window title. */
 export const GAME_DETAIL_TITLE_ATTR = "data-game-detail-title";
 
-export interface GameDetailTarget {
+interface GameDetailTarget {
   route: string;
   title?: string;
 }

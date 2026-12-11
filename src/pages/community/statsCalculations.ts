@@ -13,7 +13,6 @@ import type {
   TimeOfDayKey,
   TimeOfDaySlice,
   PeriodCompare,
-  WeekdaySplit,
   MonthlyTrendItem,
   GoalPace,
   GamerLevelInfo,
@@ -206,26 +205,6 @@ export function computePeriodCompare(sessions: GameSession[]): PeriodCompare {
 }
 
 // ── Weekday Split ─────────────────────────────────────────────────
-export function computeWeekdaySplit(sessions: GameSession[]): WeekdaySplit {
-  const minutes = [0, 0, 0, 0, 0, 0, 0];
-  for (const s of sessions) {
-    const day = new Date(s.date).getDay(); // 0 = Sun ... 6 = Sat
-    minutes[(day + 6) % 7] += s.durationMin;
-  }
-
-  let favoriteIndex = -1;
-  let maxMinutes = 0;
-  let totalMinutes = 0;
-  minutes.forEach((m, i) => {
-    totalMinutes += m;
-    if (m > maxMinutes) {
-      maxMinutes = m;
-      favoriteIndex = i;
-    }
-  });
-
-  return { minutes, totalMinutes, maxMinutes, favoriteIndex };
-}
 
 // ── Monthly Trend Progression ─────────────────────────────────────
 export function computeMonthlyTrend(

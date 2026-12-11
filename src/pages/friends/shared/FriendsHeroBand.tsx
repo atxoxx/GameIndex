@@ -173,5 +173,3 @@ export function FriendsHeroBand({
     </section>
   );
 }
-
-export default FriendsHeroBand;

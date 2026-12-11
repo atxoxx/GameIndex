@@ -78,7 +78,7 @@ export interface ActivityActionsContextValue {
   ) => Promise<number>;
 }
 
-export interface ActivityContextType
+interface ActivityContextType
   extends ActivitySessionsContextValue,
     ActivityHardwareContextValue,
     ActivityStatsContextValue,

@@ -88,18 +88,7 @@ export function setWebGamePortalStatus(
   emit();
 }
 
-export function getWebGamePortalStatuses(): WebGamesPortalStatus[] {
-  return listSnapshot();
-}
-
 /** Live statuses in portal order, for the health strip. */
 export function useWebGamePortalStatuses(): WebGamesPortalStatus[] {
   return useSyncExternalStore(subscribe, listSnapshot, listSnapshot);
-}
-
-/** Test hook: forget everything without touching storage (there is none). */
-export function resetWebGameStatusForTests(): void {
-  statuses = emptyMap();
-  snapshot = null;
-  emit();
 }

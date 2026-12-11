@@ -34,11 +34,6 @@ function notifySearchCache(): void {
   for (const listener of searchCacheListeners) listener();
 }
 
-export function subscribeSearchCache(listener: () => void): () => void {
-  searchCacheListeners.add(listener);
-  return () => searchCacheListeners.delete(listener);
-}
-
 /**
  * Compatibility signature: `limit` and `sort` are intentionally omitted from
  * the key. IGDB search ignores sort clauses, and a larger page can satisfy any

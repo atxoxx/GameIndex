@@ -4,7 +4,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useSessionNotes } from "../../context/SessionNotesContext";
 import { Button } from "../ui";
 
-export interface ActivitySessionNotesProps {
+interface ActivitySessionNotesProps {
   sessionId: string;
   /** Extra action rendered beside the title. */
   action?: React.ReactNode;
@@ -176,5 +176,3 @@ export function ActivitySessionNotes({ sessionId, action }: ActivitySessionNotes
     </section>
   );
 }
-
-export default ActivitySessionNotes;

@@ -92,10 +92,6 @@ export async function ensureLocaleLoaded(lang: string): Promise<void> {
   }
 }
 
-export function isLocaleLoaded(lang: string): boolean {
-  return loaded.has(lang);
-}
-
 // ── In-app guide (`docs.*`) ────────────────────────────────────────────────
 // Guide strings are split out of the base dictionaries into their own
 // per-locale pack. `ensureDocsLoaded()` loads the active locale's pack (and

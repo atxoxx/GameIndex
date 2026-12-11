@@ -30,7 +30,7 @@ import { useCompatibilityDraft } from "./hooks/useCompatibilityDraft";
 import { useArtworkEditor } from "./hooks/useArtworkEditor";
 import { useMetadataSearch } from "./hooks/useMetadataSearch";
 
-export interface EditGameControllerArgs {
+interface EditGameControllerArgs {
   game: Game;
   onClose: () => void;
 }

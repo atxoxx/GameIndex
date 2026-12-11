@@ -422,9 +422,6 @@ export const DEFAULT_SCHEDULER_CONFIG: SchedulerConfig = {
   bandwidthRules: [],
 };
 
-/** Short weekday labels in Monday-first order (for day chips). */
-export const SCHEDULE_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-
 /** True when the download is held back by an explicit start time. */
 export function isScheduleHeld(download: TorrentDownload, now = Date.now() / 1000): boolean {
   return (

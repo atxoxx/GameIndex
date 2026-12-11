@@ -21,7 +21,7 @@ import {
 
 /** Shared shape of the "may we delete library rows?" guard for account
  *  stores whose sync result can be partial. */
-export interface StoreRemovalGuard {
+interface StoreRemovalGuard {
   /** Backend confirmed the whole account library was fetched. */
   libraryComplete: boolean | undefined;
   cancelled: boolean | undefined;

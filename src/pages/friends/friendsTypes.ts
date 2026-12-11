@@ -73,12 +73,6 @@ export interface FriendInvitation {
   requestedAt?: number;
 }
 
-export interface SyncLogEntry {
-  time: string;
-  message: string;
-  details: string[];
-}
-
 export interface UnseenCounts {
   sessions: number;
   recs: number;

@@ -316,5 +316,3 @@ export function ActivityGameRail({
     </aside>
   );
 }
-
-export default ActivityGameRail;

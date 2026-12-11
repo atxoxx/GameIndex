@@ -120,10 +120,3 @@ export interface VrReadme {
   repo: VrRepoMeta | null;
   error?: string;
 }
-
-export const VR_SOURCES: Record<VrSourceId, { name: string; url: string }> = {
-  vrportnews: { name: "VR Port News", url: "https://vrportnews.com" },
-  pcvrcentral: { name: "PCVR Central", url: "https://pcvrcentral.com/mods" },
-};
-
-export const VR_SOURCE_PRIORITY: VrSourceId[] = ["vrportnews", "pcvrcentral"];

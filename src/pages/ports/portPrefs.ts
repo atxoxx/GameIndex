@@ -14,7 +14,6 @@ import { useSyncExternalStore } from "react";
 import { createLocalKeySet, createLocalSeenSet } from "../../utils/localKeySet";
 import { projectRepoKey } from "./portFormat";
 import type { PortGameGroup } from "./portGroups";
-import type { PortProject } from "../../types/port";
 
 const FAVOURITES_V1_KEY = "gamelib.ports.favourites.v1";
 const FAVOURITES_V2_KEY = "gamelib.ports.favourites.v2";
@@ -156,21 +155,12 @@ export function toggleFavouritePort(key: string): boolean {
   return setFavouriteMembership("games", key);
 }
 
-/** Project-level favourite keys (modal star), v2 `projects` list. */
-export function readFavouriteProjects(): Set<string> {
-  return new Set(favouriteLoad().projects);
-}
-
-export function isFavouriteProject(key: string): boolean {
-  return favouriteLoad().projects.has(key);
-}
-
 /** Flip one project favourite and return its new state. */
 export function toggleFavouriteProject(key: string): boolean {
   return setFavouriteMembership("projects", key);
 }
 
-export interface PortFavouriteState {
+interface PortFavouriteState {
   isFavourite: boolean;
   toggle: () => void;
 }
@@ -197,11 +187,6 @@ export function usePortProjectFavourite(key: string): PortFavouriteState {
   };
 }
 
-/** Live set of game-level favourite keys, for the page's filter. */
-export function useFavouritePorts(): Set<string> {
-  return favouriteSnapshotState().games;
-}
-
 /** Live snapshot of both favourite buckets. */
 export function useFavouritePortKeys(): FavouriteStore {
   return favouriteSnapshotState();
@@ -218,20 +203,12 @@ export function isGroupFavourite(
 
 /* -- Hidden games --------------------------------------------------------- */
 
-export function isHiddenPort(key: string): boolean {
-  return hidden.has(key);
-}
-
 export function hidePort(key: string): void {
   if (!hidden.has(key)) hidden.toggle(key);
 }
 
 export function unhidePort(key: string): void {
   if (hidden.has(key)) hidden.toggle(key);
-}
-
-export function toggleHiddenPort(key: string): boolean {
-  return hidden.toggle(key);
 }
 
 /** Live set of hidden game keys. */
@@ -257,7 +234,6 @@ function readRecentKeys(): string[] {
 
 let recentState: string[] | null = null;
 let recentVersion = 0;
-let recentSnapshot: { version: number; list: string[] } | null = null;
 const recentListeners = new Set<() => void>();
 
 function recentLoad(): string[] {
@@ -268,20 +244,6 @@ function recentLoad(): string[] {
 function recentEmit(): void {
   recentVersion += 1;
   for (const listener of recentListeners) listener();
-}
-
-const subscribeRecent = (listener: () => void): (() => void) => {
-  recentListeners.add(listener);
-  return () => {
-    recentListeners.delete(listener);
-  };
-};
-
-const recentVersionSnapshot = (): number => recentVersion;
-
-/** Most-recently opened game keys first, capped at 50. */
-export function readRecentlyViewedPorts(): string[] {
-  return [...recentLoad()];
 }
 
 /** Record an opened game key at the front of the recent list. */
@@ -299,15 +261,6 @@ export function recordRecentlyViewedPort(key: string): void {
   recentEmit();
 }
 
-/** Live recent list, newest first. */
-export function useRecentlyViewedPorts(): string[] {
-  useSyncExternalStore(subscribeRecent, recentVersionSnapshot, recentVersionSnapshot);
-  if (!recentSnapshot || recentSnapshot.version !== recentVersion) {
-    recentSnapshot = { version: recentVersion, list: [...recentLoad()] };
-  }
-  return recentSnapshot.list;
-}
-
 /* -- New since last visit -------------------------------------------------- */
 
 /** Keys in this catalog that were not present at the previous visit. */
@@ -319,10 +272,3 @@ export function computeNewPortKeys(keys: Iterable<string>): Set<string> {
 export function markPortsSeen(keys: Iterable<string>): void {
   seen.mark(keys);
 }
-
-/** Project keys for a whole group, for the favourites filter. */
-export function groupProjectKeys(group: Pick<PortGroupLike, "projects">): string[] {
-  return group.projects.map((project) => projectRepoKey(project));
-}
-
-type PortGroupLike = { projects: PortProject[] };

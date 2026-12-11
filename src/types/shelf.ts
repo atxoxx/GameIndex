@@ -90,8 +90,6 @@ export const SHELF_COLORS = [
   "stale",
 ] as const;
 
-export type ShelfColor = (typeof SHELF_COLORS)[number];
-
 /** Lucide icon names offered by the shelf builder. */
 export const SHELF_ICONS = [
   "layers",
@@ -110,95 +108,6 @@ export const SHELF_ICONS = [
 
 export type ShelfIcon = (typeof SHELF_ICONS)[number];
 
-const VALID_STATUS: LibraryStatus[] = ["all", "installed", "not_installed"];
-const VALID_PLAY_STATUS: PlayStatus[] = [
-  "backlog",
-  "playing",
-  "completed",
-  "abandoned",
-  "on_hold",
-];
-const VALID_SOURCE: LibrarySource[] = [
-  "steam",
-  "local",
-  "gog",
-  "epic",
-  "humble",
-  "rockstar",
-  "ubisoft",
-  "battlenet",
-  "ea",
-  "xbox",
-  "itch",
-];
-
-function strArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const out = value.filter((v): v is string => typeof v === "string" && v.trim() !== "");
-  return out.length > 0 ? out : undefined;
-}
-
-function num(value: unknown): number | null | undefined {
-  if (value === null) return null;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  return undefined;
-}
-
-/**
- * Sanitize an untrusted rules object. Unknown/invalid fields are dropped so
- * corrupted stored data can never crash the evaluator.
- */
-export function parseShelfRules(raw: unknown): ShelfRules {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const o = raw as Record<string, unknown>;
-  const rules: ShelfRules = {};
-
-  if (typeof o.search === "string" && o.search.trim()) rules.search = o.search;
-  const genres = strArray(o.genres);
-  if (genres) rules.genres = genres;
-  const platforms = strArray(o.platforms);
-  if (platforms) rules.platforms = platforms;
-  const sources = strArray(o.sources)?.filter((s): s is LibrarySource =>
-    (VALID_SOURCE as string[]).includes(s)
-  );
-  if (sources && sources.length > 0) rules.sources = sources;
-  if (typeof o.status === "string" && (VALID_STATUS as string[]).includes(o.status) && o.status !== "all")
-    rules.status = o.status as LibraryStatus;
-  if (
-    typeof o.playStatus === "string" &&
-    o.playStatus !== "all" &&
-    (VALID_PLAY_STATUS as string[]).includes(o.playStatus)
-  )
-    rules.playStatus = o.playStatus as PlayStatus;
-  const modes = strArray(o.modes);
-  if (modes) rules.modes = modes;
-  const perspectives = strArray(o.perspectives);
-  if (perspectives) rules.perspectives = perspectives;
-  if (o.vrOnly === true) rules.vrOnly = true;
-  if (o.recompOnly === true) rules.recompOnly = true;
-
-  const numericKeys: (keyof ShelfRules)[] = [
-    "yearMin",
-    "yearMax",
-    "ratingMin",
-    "playtimeMinHours",
-    "playtimeMaxHours",
-    "lastPlayedWithinDays",
-    "lastPlayedBeforeDays",
-    "addedWithinDays",
-    "addedBeforeDays",
-    "completedFrom",
-    "completedTo",
-    "storyMinHours",
-    "storyMaxHours",
-  ];
-  for (const key of numericKeys) {
-    const v = num(o[key as string]);
-    if (v !== undefined) (rules as Record<string, unknown>)[key] = v;
-  }
-  return rules;
-}
-
 /** Number of active constraints in a rules object. */
 export function countShelfRules(rules: ShelfRules): number {
   let n = 0;
@@ -215,11 +124,6 @@ export function countShelfRules(rules: ShelfRules): number {
     }
   }
   return n;
-}
-
-/** True when the rules object constrains nothing (an "all games" shelf). */
-export function isShelfEmpty(rules: ShelfRules): boolean {
-  return countShelfRules(rules) === 0;
 }
 
 /**

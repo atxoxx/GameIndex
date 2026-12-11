@@ -401,5 +401,3 @@ export function useNewsPageController() {
     setSourcesOpen,
   };
 }
-
-export type NewsPageController = ReturnType<typeof useNewsPageController>;

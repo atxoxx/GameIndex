@@ -214,7 +214,7 @@ function splitInfoNote(blocks: ReleaseBlock[]): { info: InfoNote | null; rest: R
   return { info, rest };
 }
 
-export interface ReleaseNotesViewProps {
+interface ReleaseNotesViewProps {
   blocks: ReleaseBlock[];
   /** Tighter spacing/typography for the narrower update prompt. */
   compact?: boolean;

@@ -331,32 +331,6 @@ export function getSearchRelevanceScore(game: Game, normalizedQuery: string, tok
 }
 
 /**
- * Convenience wrapper: tokenize + score.
- * Exported for testing.
- */
-export function getSearchScore(game: Game, query: string): number {
-  const tokens = tokenizeSearchQuery(query);
-  return getSearchRelevanceScore(game, query, tokens);
-}
-
-/**
- * Sort a game list by search relevance descending (stable). Primary = relevance,
- * secondary = original order. Does not mutate input.
- * Exported for testing / use in filter pipeline.
- */
-export function sortBySearchRelevance(games: Game[], query: string): Game[] {
-  if (!query.trim()) return [...games];
-  const tokens = tokensForQuery(query);
-  const q = query.toLowerCase().trim();
-  const scored = games.map((g, idx) => ({ game: g, score: getSearchRelevanceScore(g, q, tokens), idx }));
-  scored.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    return a.idx - b.idx;
-  });
-  return scored.map((s) => s.game);
-}
-
-/**
  * One-entry token cache: the same query string is tokenized once per game
  * otherwise, and the filter runs from both the sidebar and the library page.
  */
@@ -781,15 +755,5 @@ export function loadFilterPresets(): FilterPreset[] {
     return parseStoredPresets(JSON.parse(raw));
   } catch {
     return [];
-  }
-}
-
-/** Persist presets to localStorage (cap at MAX). */
-export function saveFilterPresets(presets: FilterPreset[]): void {
-  try {
-    const capped = presets.slice(0, FILTER_PRESETS_MAX);
-    localStorage.setItem(FILTER_PRESETS_STORAGE_KEY, JSON.stringify(capped));
-  } catch {
-    // storage may be unavailable
   }
 }

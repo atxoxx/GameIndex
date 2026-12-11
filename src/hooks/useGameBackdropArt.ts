@@ -142,5 +142,3 @@ export function useGameBackdropArt(
     });
   }, [game, sgdb, steamAppId, animatedMediaEnabled]);
 }
-
-export default useGameBackdropArt;

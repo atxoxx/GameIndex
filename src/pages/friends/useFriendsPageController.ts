@@ -1309,5 +1309,3 @@ export function useFriendsPageController() {
     wishlist,
   };
 }
-
-export type FriendsPageController = ReturnType<typeof useFriendsPageController>;

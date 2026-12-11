@@ -1,4 +1,4 @@
-import { slugify, type Game, resolveSteamAppId } from "../../types/game";
+import { type Game, resolveSteamAppId } from "../../types/game";
 import type { SourceCategoryKey, SourceDef, SteamSectionDef, SteamSectionKey } from "./types";
 import {
   SteamIcon,
@@ -129,11 +129,6 @@ export function getModdbSlug(gameName: string): string {
   const normalized = gameName.toLowerCase().trim();
   const noQuotes = normalized.replace(/['’]/g, "");
   return noQuotes.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-}
-
-export function getSpeedrunSlug(gameName: string): string {
-  const slug = slugify(gameName);
-  return slug.replace(/-/g, "_");
 }
 
 export function buildUrl(

@@ -56,18 +56,6 @@ export interface SourceLink {
 }
 
 /**
- * One cached source. Held in memory only (not persisted) so a
- * restart re-fetches and re-validates. The Rust side returns
- * this from `sources_search_game` filtered by match score.
- */
-export interface CachedSource {
-  sourceId: string;
-  data: GameSource;
-  /** Unix seconds of when this was fetched. */
-  fetchedAt: number;
-}
-
-/**
  * A single search result returned by `sources_search_game`. The
  * frontend renders these directly in the DownloadModal.
  *

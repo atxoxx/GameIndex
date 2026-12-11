@@ -101,5 +101,3 @@ export function NoteExportModal({
     />
   );
 }
-
-export default NoteExportModal;

@@ -270,8 +270,3 @@ export function GameShelf({
     </section>
   );
 }
-
-/** Read the game a shelf card represents from a focus event target. */
-export function gameIdFromTarget(target: Element | null): string | null {
-  return target?.closest<HTMLElement>("[data-game-id]")?.dataset.gameId ?? null;
-}

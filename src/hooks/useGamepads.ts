@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 /**
  * A connected gamepad snapshot (subset of the standard Gamepad object —
@@ -112,9 +112,3 @@ export function guessLayout(id: string): ButtonLayout {
   // Generic controllers with A/B/X/Y follow the Xbox convention.
   return "xbox";
 }
-
-export const useButtonLabel = (): ((index: number) => string) => {
-  const pads = useGamepads();
-  const layout = pads[0] ? guessLayout(pads[0].id) : "xbox";
-  return useCallback((index: number) => buttonLabel(layout, index), [layout]);
-};

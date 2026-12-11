@@ -21,7 +21,7 @@ export function truncate(s: string, max: number): string {
  * i18n string that interpolates `{n}` (e.g. `"{n}m ago"`); callers
  * localize it with `t()`.
  */
-export interface RelativeTimePart {
+interface RelativeTimePart {
   key: string;
   n?: number;
 }

@@ -7,7 +7,7 @@ export interface ExportColumn {
 
 export type ExportRow = Record<string, unknown>;
 
-export interface ExportTable {
+interface ExportTable {
   columns: ExportColumn[];
   rows: ExportRow[];
 }
@@ -67,10 +67,6 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-export function escapeXmlAttribute(value: string): string {
-  return escapeHtml(value).replace(/\r?\n/g, " ");
 }
 
 /**

@@ -65,10 +65,6 @@ export function dismissNotification(id: string): void {
   notifyNotificationListeners();
 }
 
-export function isNotificationDismissed(id: string): boolean {
-  return dismissedIds.has(id);
-}
-
 function readLastSeen(): number {
   const now = Date.now();
   try {
@@ -94,33 +90,6 @@ function subscribe(listener: () => void) {
 
 function getSnapshot() {
   return `${lastSeen}:${readIds.size}:${dismissedIds.size}`;
-}
-
-/** Advance the read marker. Never moves backwards. */
-export function markNotificationsSeen(at: number = Date.now()) {
-  if (!Number.isFinite(at) || at <= lastSeen) return;
-  lastSeen = at;
-  try {
-    localStorage.setItem(STORAGE_KEY, String(at));
-  } catch {
-    /* ignore */
-  }
-  for (const listener of listeners) listener();
-}
-
-/** Test hook: forget the persisted marker. */
-export function resetNotificationsSeenForTest() {
-  lastSeen = 0;
-  readIds.clear();
-  dismissedIds.clear();
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(READ_IDS_KEY);
-    localStorage.removeItem(DISMISSED_IDS_KEY);
-  } catch {
-    /* ignore */
-  }
-  for (const listener of listeners) listener();
 }
 
 /** Build the bounded, newest-first feed from the two live stores. */

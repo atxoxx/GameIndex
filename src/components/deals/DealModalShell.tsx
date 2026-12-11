@@ -227,7 +227,7 @@ export default function DealModalShell({
   );
 }
 
-export interface DealModalStatProps {
+interface DealModalStatProps {
   label: string;
   value: ReactNode;
   hint?: string;
@@ -244,7 +244,7 @@ export function DealModalStat({ label, value, hint, tone = "default" }: DealModa
   );
 }
 
-export interface DealModalSectionProps {
+interface DealModalSectionProps {
   title: string;
   children: ReactNode;
 }

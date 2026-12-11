@@ -185,5 +185,3 @@ export function useGameAchievementSummary(
     resync,
   };
 }
-
-export default useGameAchievementSummary;

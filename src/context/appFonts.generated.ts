@@ -4,7 +4,7 @@ export type AppFontCategory = "ui" | "geometric" | "gaming";
 
 export type GeneratedAppFontId = "inter" | "geist" | "roboto" | "opensans" | "sourcesans3" | "lato" | "worksans" | "barlow" | "nunitosans" | "figtree" | "rubik" | "lexend" | "ibmplexsans" | "firasans" | "publicsans" | "dmsans" | "manrope" | "poppins" | "montserrat" | "sora" | "spacegrotesk" | "urbanist" | "jost" | "quicksand" | "bricolage" | "syne" | "rajdhani" | "orbitron" | "chakrapetch" | "oxanium" | "exo2" | "russoone" | "teko" | "michroma" | "sharetechmono";
 
-export interface GeneratedAppFont {
+interface GeneratedAppFont {
   id: GeneratedAppFontId;
   family: string;
   /** CSS font-family value; also used for the live preview cards. */

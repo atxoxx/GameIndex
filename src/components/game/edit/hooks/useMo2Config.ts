@@ -9,7 +9,7 @@ import { mergeMo2Instances } from "../../../../utils/mo2Selection";
 import { getGameMo2Config } from "../../../../utils/mo2Storage";
 import { mo2ErrorText, mo2PathKey } from "../draftMapping";
 
-export interface UseMo2ConfigArgs {
+interface UseMo2ConfigArgs {
   game: Game;
   markBaseline: (updates: Record<string, unknown>) => void;
 }

@@ -767,11 +767,6 @@ export function clearUnseenTabItems(key: UnseenTabKey): void {
   writeUnseenTabs(counts);
 }
 
-/** Reset every tab badge at once. */
-export function clearAllUnseenTabItems(): void {
-  writeUnseenTabs({ sessions: 0, recs: 0, suggestions: 0, activity: 0, dms: 0 });
-}
-
 // Window-isolated profile helper using sessionStorage
 export function getActiveProfileName(): string {
   try {
@@ -835,34 +830,6 @@ export function loadUserProfile(): UserProfile {
     writeJson(`${LS_PROFILE_PREFIX}${profileName}`, updated);
   }
   return updated;
-}
-
-/**
- * Reads the cached legacy device id. Identity is the Nostr keypair now; this
- * only remains so old payloads carrying a device id can be recognised.
- */
-let cachedDeviceId: string | null = null;
-export function getDeviceId(): string | null {
-  if (cachedDeviceId) return cachedDeviceId;
-  try {
-    const v = localStorage.getItem("gamelib.friends.deviceId");
-    if (v) {
-      cachedDeviceId = v;
-      return v;
-    }
-  } catch {
-    /* ignore */
-  }
-  return null;
-}
-
-export function setDeviceId(id: string): void {
-  cachedDeviceId = id;
-  try {
-    localStorage.setItem("gamelib.friends.deviceId", id);
-  } catch {
-    /* ignore */
-  }
 }
 
 // ── Disk mirror of the local collections ─────────────────────────────

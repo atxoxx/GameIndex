@@ -180,5 +180,3 @@ export function useGameTabState<T extends object>({
 
   return [state, update, reset];
 }
-
-export default useGameTabState;

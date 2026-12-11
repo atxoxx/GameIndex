@@ -51,7 +51,7 @@ export interface AppNotification {
   events?: NotificationEvent[];
 }
 
-export interface PushNotificationInput {
+interface PushNotificationInput {
   message: string;
   tone: NotificationTone;
   /** Optional feature tag, stored verbatim (trimmed). */

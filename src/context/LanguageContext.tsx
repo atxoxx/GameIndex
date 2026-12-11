@@ -13,7 +13,6 @@ import {
 } from "react";
 import {
   createPersistentContext,
-  useOptionalContext,
   useRequiredContext,
 } from "./createPersistentContext";
 import { invoke } from "@tauri-apps/api/core";
@@ -117,9 +116,4 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
 export function useLanguage(): LanguageContextValue {
   return useRequiredContext(LanguageContext, "useLanguage");
-}
-
-/** `null` when no LanguageProvider is mounted (isolated tests, optional hosts). */
-export function useLanguageOptional(): LanguageContextValue | null {
-  return useOptionalContext(LanguageContext);
 }
