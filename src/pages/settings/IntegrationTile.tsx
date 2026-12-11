@@ -4,7 +4,22 @@ import { Button } from "../../components/ui";
 import { DocsHelpButton } from "../../components/docs/DocsHelp";
 import { useLanguage } from "../../context/LanguageContext";
 import type { StoreSyncProgress } from "../../types/storeSync";
+import { formatRelative } from "../../utils/savesTime";
 import { ChevronDownIcon } from "./settingsIcons";
+
+export type IntegrationLastResult = "success" | "error" | "cancelled" | "syncing";
+export type IntegrationHealth = "ok" | "attention" | "disconnected";
+
+export interface AutosyncStatusLike {
+  /** Scheduler stamp (`at`); seconds or milliseconds — normalised here. */
+  at: number;
+  ok: boolean;
+}
+
+function toMillis(value: number): number {
+  if (!value || !Number.isFinite(value)) return 0;
+  return value > 1_000_000_000_000 ? value : value * 1000;
+}
 
 interface IntegrationTileProps {
   /** Brand class on the tile (`steam`, `epic`, `gog`, ...) + anchor id. */
@@ -31,6 +46,20 @@ interface IntegrationTileProps {
   progress?: StoreSyncProgress | null;
   /** Abort the running sync; the Cancel button shows only when provided. */
   onCancelSync?: () => void;
+  /** Connected account name shown in the collapsed header status line. */
+  username?: string;
+  /** Last sync timestamp (unix seconds or ms) shown relatively when collapsed. */
+  lastSyncSec?: number;
+  /** Outcome icon for the collapsed header (check / x / ⊘ / spinner). */
+  lastResult?: IntegrationLastResult | null;
+  /** 3-state health dot for the collapsed header + overview chips. */
+  health?: IntegrationHealth;
+  /** Last background auto-sync outcome, from `gamelib-autosync-status-<store>`. */
+  autosyncStatus?: AutosyncStatusLike | null;
+  /** Subtext under the description, only while expanded. */
+  linkedSubtext?: ReactNode;
+  /** Store is syncing but exposes no progress object — body shows a line. */
+  syncing?: boolean;
   /** Extra controls (toggles / forms) below the actions. */
   children?: ReactNode;
   /** Bottom danger strip (disconnect) — only when connected. */
@@ -69,6 +98,13 @@ export default function IntegrationTile({
   lastSync,
   progress,
   onCancelSync,
+  username,
+  lastSyncSec,
+  lastResult,
+  health,
+  autosyncStatus,
+  linkedSubtext,
+  syncing,
   children,
   dangerZone,
   open,
@@ -78,7 +114,7 @@ export default function IntegrationTile({
   helpArticle,
   helpHeading,
 }: IntegrationTileProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const headerRef = useRef<HTMLButtonElement>(null);
   const tileRef = useRef<HTMLDivElement>(null);
   const prevOpenRef = useRef(open);
@@ -109,6 +145,42 @@ export default function IntegrationTile({
       ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
       : 0;
 
+  const lastSyncMs = lastSyncSec ? toMillis(lastSyncSec) : 0;
+  const lastSyncRel = lastSyncMs > 0 ? formatRelative(lastSyncMs, language) : "";
+  const resultIcon =
+    lastResult === "syncing"
+      ? "⟳"
+      : lastResult === "success"
+        ? "✓"
+        : lastResult === "error"
+          ? "✗"
+          : lastResult === "cancelled"
+            ? "⊘"
+            : "";
+  const resultWord =
+    lastResult === "syncing"
+      ? t("settings.integrations.syncing")
+      : lastResult === "success"
+        ? t("settingsPage.connected")
+        : lastResult === "error"
+          ? t("settings.sync.failed")
+          : lastResult === "cancelled"
+            ? t("storeSync.cancelled")
+            : "";
+  const healthWord =
+    health === "attention"
+      ? t("settings.integrations.needsAttention")
+      : health === "ok"
+        ? t("settingsPage.connected")
+        : health === "disconnected"
+          ? t("settings.integrations.chipDisconnected", { name: String(name ?? "") })
+          : "";
+  const statusLineTitle = [username ?? "", healthWord, lastSyncRel, resultWord]
+    .filter(Boolean)
+    .join(" · ");
+  const showStatusLine = Boolean(username || lastSyncRel || resultIcon || health);
+  const autosyncMs = autosyncStatus ? toMillis(autosyncStatus.at) : 0;
+
   return (
     <div
       ref={tileRef}
@@ -136,6 +208,34 @@ export default function IntegrationTile({
               )}
             </span>
             <span className="integration-tile-desc">{description}</span>
+            {showStatusLine && (
+              <span
+                className="integration-tile-statusline"
+                title={statusLineTitle || undefined}
+                aria-hidden
+              >
+                {health && (
+                  <span
+                    className="integration-health-dot"
+                    data-health={health}
+                  />
+                )}
+                {username && (
+                  <span className="integration-tile-username">{username}</span>
+                )}
+                {lastSyncRel && (
+                  <span className="integration-tile-lastsync">{lastSyncRel}</span>
+                )}
+                {resultIcon && (
+                  <span
+                    className={`integration-tile-result-icon${lastResult === "syncing" ? " is-syncing" : ""}`}
+                    data-result={lastResult ?? undefined}
+                  >
+                    {resultIcon}
+                  </span>
+                )}
+              </span>
+            )}
           </span>
           <span
             className={`integration-tile-chevron${open ? " open" : ""}`}
@@ -154,6 +254,9 @@ export default function IntegrationTile({
       {open && (
         <div className="integration-tile-body-wrap">
           <div className="integration-tile-body">
+            {linkedSubtext && (
+              <p className="integration-linked-subtext">{linkedSubtext}</p>
+            )}
             {status}
             {note && <p className="auth-note">{note}</p>}
             <div className="integration-tile-actions">{actions}</div>
@@ -186,8 +289,26 @@ export default function IntegrationTile({
                 )}
               </div>
             )}
+            {syncing && !progress && (
+              <div className="sync-progress" role="status">
+                <span className="sync-progress-label">
+                  {t("settings.integrations.syncing")}
+                </span>
+              </div>
+            )}
             {result}
             {lastSync}
+            {autosyncStatus && autosyncMs > 0 && (
+              <p
+                className={`sync-result-time integration-autosync-chip${autosyncStatus.ok ? "" : " is-error"}`}
+                title={formatRelative(autosyncMs, language)}
+              >
+                {autosyncStatus.ok ? "✓" : "✗"}{" "}
+                {t("settings.integrations.autosyncLast", {
+                  time: formatRelative(autosyncMs, language),
+                })}
+              </p>
+            )}
             {children}
           </div>
         </div>

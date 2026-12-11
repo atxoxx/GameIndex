@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 interface ToggleProps {
   label: string;
   hint?: string;
@@ -47,4 +49,53 @@ export function UplayToggle(props: ToggleProps) {
 
 export function BetaToggle(props: ToggleProps) {
   return <Toggle {...props} />;
+}
+
+interface PersistedToggleProps {
+  label: string;
+  hint?: string;
+  /** localStorage key the toggle reads/writes as "true"/"false". */
+  storageKey: string;
+  /** Value used when the key has never been written. */
+  defaultValue?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * PersistedToggle — the shared toggle backed by a localStorage boolean,
+ * for store settings no hook owns yet (Epic/GOG sync toggles, the
+ * per-store auto-sync include). The scheduler / sync slices read the same
+ * keys directly.
+ */
+export function PersistedToggle({
+  label,
+  hint,
+  storageKey,
+  defaultValue = false,
+  disabled,
+}: PersistedToggleProps) {
+  const [checked, setChecked] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      return raw === null ? defaultValue : raw === "true";
+    } catch {
+      return defaultValue;
+    }
+  });
+  return (
+    <Toggle
+      label={label}
+      hint={hint}
+      checked={checked}
+      disabled={disabled}
+      onChange={(v) => {
+        setChecked(v);
+        try {
+          localStorage.setItem(storageKey, v ? "true" : "false");
+        } catch {
+          /* storage unavailable — the in-memory state still updates */
+        }
+      }}
+    />
+  );
 }

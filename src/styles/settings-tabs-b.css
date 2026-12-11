@@ -4824,3 +4824,215 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Collapsed tile status line (health dot / username / last sync) ─────── */
+
+.integration-tile-statusline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-3xs);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.integration-health-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+  opacity: 0.45;
+}
+
+.integration-health-dot[data-health="ok"] {
+  background: var(--color-success);
+  box-shadow: 0 0 8px var(--color-success);
+  opacity: 1;
+}
+
+.integration-health-dot[data-health="attention"] {
+  background: var(--color-warning);
+  box-shadow: 0 0 8px var(--color-warning);
+  opacity: 1;
+}
+
+.integration-tile-username {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.integration-tile-result-icon[data-result="success"] { color: var(--color-success); }
+.integration-tile-result-icon[data-result="error"] { color: var(--color-danger); }
+.integration-tile-result-icon[data-result="cancelled"] { color: var(--color-warning); }
+
+.integration-tile-result-icon.is-syncing {
+  display: inline-block;
+  color: var(--color-accent);
+  animation: integrationSpin 1s linear infinite;
+}
+
+@keyframes integrationSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .integration-tile-result-icon.is-syncing { animation: none; }
+}
+
+.integration-linked-subtext {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.integration-autosync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  align-self: flex-start;
+  padding: var(--space-3xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-secondary);
+  font-size: var(--text-xs);
+}
+
+.integration-autosync-chip.is-error {
+  color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--color-warning) 35%, transparent);
+}
+
+/* ── Overview chips: username / relative sync / result icon ─────────────── */
+
+.integration-chip-dot.attention {
+  background: var(--color-warning);
+  box-shadow: 0 0 8px var(--color-warning);
+  opacity: 1;
+}
+
+.integration-chip-user,
+.integration-chip-rel {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.integration-chip-result[data-result="success"] { color: var(--color-success); }
+.integration-chip-result[data-result="error"] { color: var(--color-danger); }
+.integration-chip-result[data-result="cancelled"] { color: var(--color-warning); }
+
+.integration-chip-result.is-syncing {
+  display: inline-block;
+  color: var(--color-accent);
+  animation: integrationSpin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .integration-chip-result.is-syncing { animation: none; }
+}
+
+/* ── Overview controls (Sync all / auto-sync interval / link mode) ──────── */
+
+.integration-overview-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.integration-overview-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.integration-overview-control-label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.integration-overview-control-hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.integration-syncing-indicator {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+/* ── Sync result banner actions (Retry / Reconnect) ─────────────────────── */
+
+.sync-result-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.sync-result-line .sync-result-actions {
+  margin-left: auto;
+}
+
+/* ── Import exclusions list (Sync & data) ───────────────────────────────── */
+
+.integration-exclusions-details {
+  margin-top: var(--space-sm);
+}
+
+.integration-exclusions-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.integration-exclusions-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.integration-exclusions-item-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.integration-exclusions-empty {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.integration-exclude-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.integration-exclude-checkbox input {
+  margin-top: var(--space-3xs);
+}
