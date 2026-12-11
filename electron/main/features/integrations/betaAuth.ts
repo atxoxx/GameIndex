@@ -266,7 +266,7 @@ function loadXboxProofKey(): LoadedProofKey {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const jwk = privateKey.export({ format: "jwk" }) as JsonWebKey;
   const deviceId = randomUUID().toUpperCase();
-  writeSecret<XboxProofKeyRecord>(XBOX_PROOF_KEY_SECRET, { jwk, deviceId });
+  writeSecret(XBOX_PROOF_KEY_SECRET, { jwk, deviceId });
   return {
     keyObject: privateKey,
     proofField: {
@@ -463,7 +463,7 @@ async function ensureXboxDeviceToken(): Promise<string> {
   if (status < 200 || status >= 300 || !token) {
     throw new Error(`Xbox device authentication failed (HTTP ${status}).`);
   }
-  writeSecret<XboxTokenRecord>(XBOX_DEVICE_TOKEN_SECRET, {
+  writeSecret(XBOX_DEVICE_TOKEN_SECRET, {
     token,
     notAfter: parseXboxNotAfter(json.NotAfter),
   });
@@ -494,7 +494,7 @@ async function ensureXboxUserToken(): Promise<string> {
   if (status < 200 || status >= 300 || !token) {
     throw new Error(`Xbox user authentication failed (HTTP ${status}).`);
   }
-  writeSecret<XboxTokenRecord>(XBOX_USER_TOKEN_SECRET, {
+  writeSecret(XBOX_USER_TOKEN_SECRET, {
     token,
     notAfter: parseXboxNotAfter(json.NotAfter),
   });

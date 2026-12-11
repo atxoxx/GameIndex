@@ -27,7 +27,6 @@ import { isHumbleLibraryUrl } from "./authMatch";
 
 const LOGIN_URL = "https://www.humblebundle.com/";
 const LIBRARY_URL = "https://www.humblebundle.com/home/library";
-const LIBRARY_ACTION_NAME = "filterUserLibrary";
 const LIBRARY_PAGE_SIZE = 250;
 const COOKIES_KEY = "humble_cookies";
 const SESSION_KEY = "humble_session";

@@ -297,7 +297,7 @@ function ResultRowImpl({
             )}
             {hasNoSeeds && (
               <EntryFlag
-                tone={noSeedsTone}
+                tone="warning"
                 label={t("downloadModal.noSeeds")}
                 title={t("downloadModal.noSeeds")}
               />
@@ -507,7 +507,7 @@ function ResultRowImpl({
             )}
             {hasNoSeeds && (
               <EntryFlag
-                tone={noSeedsTone}
+                tone="warning"
                 label={t("downloadModal.noSeeds")}
                 title={t("downloadModal.noSeeds")}
               />

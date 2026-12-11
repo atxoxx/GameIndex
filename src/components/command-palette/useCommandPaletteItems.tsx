@@ -883,9 +883,7 @@ export function useCommandPaletteItems(params: UseCommandPaletteItemsParams) {
             ? scope === "mods"
               ? lim("mods", 50)
               : lim("games", 50)
-            : scope === "mods"
-              ? lim("mods", ALL_LIMITS.games)
-              : lim("games", ALL_LIMITS.games);
+            : lim("games", ALL_LIMITS.games);
 
         // On this game's own page, surface it first (push() dedupes by id, so
         // the slice loop below will not add it again). filteredGames already
