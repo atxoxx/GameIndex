@@ -11,6 +11,7 @@ vi.mock("../../../context/LanguageContext", () => ({
 }));
 vi.mock("../../../hooks/GamepadProvider", () => ({
   useGamepad: () => ({ registerAction: () => () => {} }),
+  useGamepadActions: () => ({ registerAction: () => () => {} }),
 }));
 
 const MY_PUBKEY = "b".repeat(64);

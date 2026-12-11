@@ -10,7 +10,7 @@
 // header strip so these stay reachable), and A activates them like any
 // card.
 
-import { useGamepad } from "../../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../../hooks/GamepadProvider";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useFocusable } from "../../../hooks/useFocusable";
 import { useWallClock } from "../../../hooks/bigscreen/useWallClock";
@@ -29,7 +29,7 @@ export default function BigScreenTopBar({
   onRequestExit,
 }: BigScreenTopBarProps) {
   const { t, language } = useLanguage();
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
   const time = useWallClock(language);
   const searchProps = useFocusable(onOpenSearch);
   const guideProps = useFocusable(onOpenGuide);

@@ -61,6 +61,11 @@ vi.mock("../../hooks/GamepadProvider", () => ({
     registerAction: () => () => {},
     registerTabCycler: () => () => {},
   }),
+  useGamepadActions: () => ({
+    registerAction: () => () => {},
+    registerTabCycler: () => () => {},
+  }),
+  useFocusedElement: () => null,
 }));
 
 function renderPage() {

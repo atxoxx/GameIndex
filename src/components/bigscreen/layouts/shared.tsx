@@ -9,6 +9,7 @@
 // selected once via `<html data-bs-preset>`.
 
 import {
+  memo,
   useEffect,
   useRef,
   useState,
@@ -51,7 +52,7 @@ export interface GameTileProps {
  * `data-tile` + the layout's stylesheet; behaviour (focus registration,
  * animated art, running badge, artwork fallbacks) is identical.
  */
-export function GameTile({
+function GameTileBase({
   game,
   onSelect,
   variant = "wide",
@@ -170,6 +171,16 @@ export function GameTile({
   );
 }
 
+/**
+ * Memoised: homes re-render on every focus move (the hero follows
+ * focus), but a tile's props — stable store `game`, stable
+ * `onSelect`/`onLongPress` from the selection hook — do not change,
+ * so sibling shelves must not re-render their tiles for a hero-only
+ * update. Default shallow compare is deliberate: a changed callback
+ * identity still re-renders, keeping the `useFocusable` closure fresh.
+ */
+export const GameTile = memo(GameTileBase);
+
 export interface GameShelfProps {
   title: string;
   games: Game[];
@@ -194,7 +205,7 @@ export interface GameShelfProps {
  * horizontal moves stay inside it instead of drifting into a
  * neighbouring row.
  */
-export function GameShelf({
+function GameShelfBase({
   title,
   games,
   onSelect,
@@ -270,3 +281,10 @@ export function GameShelf({
     </section>
   );
 }
+
+/**
+ * Memoised for the same reason as {@link GameTile}: shelf data comes
+ * from the memoised home sections / stable selection callbacks, so a
+ * focus-driven hero update must not rebuild every shelf below it.
+ */
+export const GameShelf = memo(GameShelfBase);

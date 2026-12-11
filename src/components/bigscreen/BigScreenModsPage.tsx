@@ -28,7 +28,7 @@ import { useToast } from "../../context/ToastContext";
 import { usePresence } from "../../context/PresenceContext";
 import { useGameMods } from "../../hooks/useGameMods";
 import { useFocusable } from "../../hooks/useFocusable";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../hooks/GamepadProvider";
 import {
   ENGINE_LABELS,
   type GameMod,
@@ -136,7 +136,7 @@ function ModsManagerView({
   const { t } = useLanguage();
   const { showToast } = useToast();
   const { setModsGameName } = usePresence();
-  const { registerBackHandler } = useGamepad();
+  const { registerBackHandler } = useGamepadActions();
 
   const [actionMod, setActionMod] = useState<GameMod | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GameMod | null>(null);

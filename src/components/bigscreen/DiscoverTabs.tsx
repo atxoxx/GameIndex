@@ -9,7 +9,7 @@ import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useFocusable } from "../../hooks/useFocusable";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../hooks/GamepadProvider";
 import { DISCOVER_AREAS } from "../../bigscreen/sections";
 import { useBumperScopeDeclaration } from "./bigscreenLegend";
 
@@ -43,7 +43,7 @@ export default function DiscoverTabs() {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
   const backProps = useFocusable(() => navigate("/discover"));
 
   useBumperScopeDeclaration("tabs");

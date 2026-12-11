@@ -10,7 +10,7 @@
 import { useMemo, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../hooks/GamepadProvider";
 import { useBumperScopeDeclaration } from "./bigscreenLegend";
 import {
   SYSTEM_SECTIONS,
@@ -57,7 +57,7 @@ export default function BigScreenSystem() {
   const { t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
 
   useBumperScopeDeclaration("tabs");
 

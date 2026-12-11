@@ -50,7 +50,23 @@ export default function TileGrid({
   const mountedRef = useRef(false);
   const didInitialFocusRef = useRef(false);
 
-  const gamesKey = useMemo(() => games.map((game) => game.id).join("|"), [games]);
+  // Same early-out as GameGrid: a fresh `games` array with the same ids
+  // (running-state flips, playtime ticks) must not rebuild the joined
+  // key string for a multi-thousand-game library.
+  const gamesKeyRef = useRef<{ ids: string[]; key: string }>({ ids: [], key: "" });
+  const gamesKey = useMemo(() => {
+    const prev = gamesKeyRef.current;
+    if (
+      prev.ids.length === games.length &&
+      games.every((game, index) => game.id === prev.ids[index])
+    ) {
+      return prev.key;
+    }
+    const ids = games.map((game) => game.id);
+    const key = ids.join("|");
+    gamesKeyRef.current = { ids, key };
+    return key;
+  }, [games]);
   const getGameKey = useCallback((game: Game) => game.id, []);
   const indexById = useMemo(() => {
     const map = new Map<string, number>();

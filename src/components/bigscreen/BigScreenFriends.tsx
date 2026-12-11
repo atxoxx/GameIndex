@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useFocusable } from "../../hooks/useFocusable";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../hooks/GamepadProvider";
 import { useFriendsData } from "../../hooks/useFriendsData";
 import { useFriendsSocial } from "../../hooks/useFriendsSocial";
 import { useToast } from "../../context/ToastContext";
@@ -60,7 +60,7 @@ const SYNC_PHASE_LABEL: Record<FriendsSyncPhase, string> = {
 
 export default function BigScreenFriends() {
   const { t } = useLanguage();
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
   const { showToast } = useToast();
   const fd = useFriendsData();
   const social = useFriendsSocial(fd);

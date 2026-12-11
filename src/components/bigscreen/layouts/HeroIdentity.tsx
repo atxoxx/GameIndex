@@ -2,11 +2,11 @@
 // plain title as a safe fallback. Every layout uses it so a broken logo
 // can never hide the game's name.
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { Game } from "../../../types/game";
 import { gameDisplayName } from "../../../types/game";
 
-export default function HeroIdentity({
+function HeroIdentityBase({
   game,
   className,
 }: {
@@ -40,3 +40,7 @@ export default function HeroIdentity({
     </h1>
   );
 }
+
+/** Memoised: parents re-render on unrelated state while the same game
+ *  stays selected; the logo/title must not be rebuilt then. */
+export default memo(HeroIdentityBase);

@@ -5,6 +5,7 @@
 // still reachable as a wide grid further down. Horizontal navigation
 // is the primary gesture; the grid is the fallback for large libraries.
 
+import { useMemo } from "react";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { extractYear } from "../../bigscreenFormat";
 import HeroIdentity from "../HeroIdentity";
@@ -26,7 +27,7 @@ export default function PlayStationLibrary({
 }: LibraryLayoutProps) {
   const { t } = useLanguage();
   const year = focused ? extractYear(focused.releaseDate) : null;
-  const stage = games.slice(0, 30);
+  const stage = useMemo(() => games.slice(0, 30), [games]);
 
   return (
     <div

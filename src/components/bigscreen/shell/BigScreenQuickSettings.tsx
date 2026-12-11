@@ -15,7 +15,7 @@ import {
 import { useSettings, type UiScale } from "../../../context/SettingsContext";
 import type { NavVisibility } from "../../../bigscreen/presets";
 import { useFocusable } from "../../../hooks/useFocusable";
-import { useGamepad } from "../../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../../hooks/GamepadProvider";
 import PresetPicker from "./PresetPicker";
 
 const UI_SCALES: UiScale[] = ["auto", "85", "100", "110", "125", "150", "175", "200"];
@@ -82,7 +82,7 @@ export default function BigScreenQuickSettings({
     setUiScale,
   } = useSettings();
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
   const closeProps = useFocusable(onClose);
 
   useEffect(() => {

@@ -17,7 +17,7 @@
 // the page, instead of the spotlight blanking mid-journey.
 
 import { useRef } from "react";
-import { useGamepad } from "../../../hooks/GamepadProvider";
+import { useFocusedElement } from "../../../hooks/GamepadProvider";
 
 export interface FocusedGameResult<T> {
   /** Resolved against the current list — never a stale object. */
@@ -33,7 +33,7 @@ export function useFocusedGame<T>(opts: {
   getId: (item: T) => string;
 }): FocusedGameResult<T> {
   const { items, getId } = opts;
-  const { focusedElement } = useGamepad();
+  const focusedElement = useFocusedElement();
 
   // Refs, not state: the value is derived from the current `items` on
   // every render, so writing here cannot cause an extra render.

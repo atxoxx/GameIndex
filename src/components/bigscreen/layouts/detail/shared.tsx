@@ -33,7 +33,7 @@ import { useToast } from "../../../../context/ToastContext";
 import { useActivitySessions } from "../../../../context/ActivityContext";
 import { useSteamAppId } from "../../../../hooks/useSteamAppId";
 import { useGameBackdropArt } from "../../../../hooks/useGameBackdropArt";
-import { useGamepad } from "../../../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../../../hooks/GamepadProvider";
 import { usePersistedState } from "../../../../hooks/usePersistedState";
 import { useFocusable } from "../../../../hooks/useFocusable";
 import { bigScreenParentOf } from "../../../../bigscreen/sections";
@@ -113,7 +113,7 @@ export function useDetailController(game: Game, fallbackPath: string) {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useLanguage();
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
   const runningGameIds = useRunningIds();
   const { launchGame, forceCloseGame, enrichGameMetadata, updateGame } =
     useGameActions();
@@ -146,8 +146,14 @@ export function useDetailController(game: Game, fallbackPath: string) {
   const isRunning = runningGameIds.includes(game.id);
   const status = PLAY_STATUS_DETAILS[game.playStatus || "backlog"];
   const achTotal = game.steamAchievements?.length ?? 0;
-  const achCount =
-    game.steamAchievements?.filter((achievement) => achievement.achieved).length ?? 0;
+  const achCount = useMemo(
+    () =>
+      game.steamAchievements?.reduce(
+        (count, achievement) => count + (achievement.achieved ? 1 : 0),
+        0,
+      ) ?? 0,
+    [game.steamAchievements],
+  );
   const playableTrailer = useMemo(
     () => (game.videos ?? []).find(isVideoUrl) ?? null,
     [game.videos],

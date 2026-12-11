@@ -110,9 +110,12 @@ export function useVirtualGrid<TItem>(
     return result;
   }, [columns, getItemKey, items]);
 
+  // Stable identity: `useVirtualCollection` memoises its key list on
+  // `getItemKey`, so an inline arrow would rebuild it on every render.
+  const getRowKey = useCallback((row: VirtualGridRow<TItem>) => row.key, []);
   const collection = useVirtualCollection({
     items: rows,
-    getItemKey: (row) => row.key,
+    getItemKey: getRowKey,
     estimateHeight: estimateRowHeight,
     threshold: Math.max(1, Math.floor(itemThreshold / Math.max(1, columns))),
     overscan,

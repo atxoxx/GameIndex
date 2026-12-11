@@ -5,6 +5,7 @@
 // right column is a dense poster grid. This mirrors a PC store/library
 // layout: information stays put while the grid scrolls.
 
+import { useMemo } from "react";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { extractYear } from "../../bigscreenFormat";
 import HeroIdentity from "../HeroIdentity";
@@ -24,7 +25,10 @@ export default function SteamLibrary({
   autoFocusFirst,
 }: LibraryLayoutProps) {
   const { t } = useLanguage();
-  const installed = games.filter((game) => game.installed).length;
+  const installed = useMemo(
+    () => games.reduce((count, game) => count + (game.installed ? 1 : 0), 0),
+    [games],
+  );
   const year = focused ? extractYear(focused.releaseDate) : null;
 
   return (

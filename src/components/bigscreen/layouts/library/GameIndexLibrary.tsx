@@ -4,6 +4,7 @@
 // area and a persistent inspector on the right always names and
 // describes the focused game, with Play and Game Hub within reach.
 
+import { useMemo } from "react";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { extractYear } from "../../bigscreenFormat";
 import HeroIdentity from "../HeroIdentity";
@@ -26,6 +27,7 @@ export default function GameIndexLibrary({
 }: LibraryLayoutProps) {
   const { t } = useLanguage();
   const year = focused ? extractYear(focused.releaseDate) : null;
+  const recentShelf = useMemo(() => recent.slice(0, 8), [recent]);
 
   return (
     <div className="bst-library bst-library--gameindex" data-layout="gameindex">
@@ -46,7 +48,7 @@ export default function GameIndexLibrary({
       {recent.length > 0 ? (
         <GameShelf
           title={t("bigscreen.home.jumpBackIn")}
-          games={recent.slice(0, 8)}
+          games={recentShelf}
           onSelect={onSelect}
           railId="library-continue"
           variant="wide"

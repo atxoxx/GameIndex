@@ -22,7 +22,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useLanguage } from "../../context/LanguageContext";
 import { useDocsDictionary } from "../../hooks/useDocsDictionary";
 import { useFocusable } from "../../hooks/useFocusable";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../hooks/GamepadProvider";
 import { translate } from "../../i18n";
 import {
   DOC_CATEGORIES,
@@ -110,7 +110,7 @@ function HeadingStop({ title, headingId }: { title: string; headingId: string })
 function ArticleView({ sub, onBack }: { sub: DocSubcategory; onBack: () => void }) {
   const { t, language } = useLanguage();
   const navigate = useNavigate();
-  const { registerBackHandler } = useGamepad();
+  const { registerBackHandler } = useGamepadActions();
   const title = useTopicTitle(sub);
 
   const bodyKey = `docs.${sub.id}.body`;

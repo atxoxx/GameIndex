@@ -21,6 +21,16 @@ vi.mock("../../hooks/GamepadProvider", () => ({
       };
     },
   }),
+  useGamepadActions: () => ({
+    registerAction: () => () => {},
+    registerTabCycler: (fn: (direction: "forward" | "back") => void) => {
+      pads.tabCycler = fn;
+      return () => {
+        pads.tabCycler = null;
+      };
+    },
+  }),
+  useFocusedElement: () => null,
 }));
 vi.mock("../../context/ThemeContext", () => ({
   useTheme: () => ({

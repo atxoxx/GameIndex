@@ -14,6 +14,12 @@ vi.mock("../../hooks/GamepadProvider", () => ({
       return () => el.removeEventListener("click", onActivate);
     },
   }),
+  useGamepadActions: () => ({
+    registerAction: (el: HTMLElement, onActivate: () => void) => {
+      el.addEventListener("click", onActivate);
+      return () => el.removeEventListener("click", onActivate);
+    },
+  }),
 }));
 
 beforeAll(() => {

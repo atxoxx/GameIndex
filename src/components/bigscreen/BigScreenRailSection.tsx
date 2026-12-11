@@ -18,7 +18,7 @@
 // hook instance per rendered component, no hook-in-map coupling).
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useFocusedElement } from "../../hooks/GamepadProvider";
 
 export interface BigScreenRailSectionProps<T> {
   /** Stable rail identifier consumed by the spatial-nav engine. */
@@ -46,7 +46,7 @@ export default function BigScreenRailSection<T>({
   renderItem,
   headerRight,
 }: BigScreenRailSectionProps<T>) {
-  const gamepad = useGamepad();
+  const focusedElement = useFocusedElement();
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // ── Auto-scroll a focused card into view ─────────────────────
@@ -54,7 +54,7 @@ export default function BigScreenRailSection<T>({
   // and the track off genuine rects keeps this correct no matter how
   // deeply the track is nested inside the page's scroll regions.
   useEffect(() => {
-    const el = gamepad.focusedElement;
+    const el = focusedElement;
     if (!el || !scrollRef.current) return;
     if (!scrollRef.current.contains(el)) return;
     const cardRect = el.getBoundingClientRect();
@@ -69,7 +69,7 @@ export default function BigScreenRailSection<T>({
         behavior: "smooth",
       });
     }
-  }, [gamepad.focusedElement]);
+  }, [focusedElement]);
 
   return (
     <section

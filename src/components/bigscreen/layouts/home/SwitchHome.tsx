@@ -4,6 +4,7 @@
 // strip and the whole library as square icons. No full-bleed art, no
 // elevation - the identity comes from the tiles and the red accent.
 
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { extractYear } from "../../bigscreenFormat";
@@ -20,6 +21,7 @@ export default function SwitchHome() {
   const sections = useHomeSections();
   const selection = useHomeSelection(sections.pool);
   const game = selection.focused;
+  const wall = useMemo(() => sections.all.slice(0, 40), [sections.all]);
 
   if (!game) {
     return (
@@ -30,7 +32,6 @@ export default function SwitchHome() {
   }
 
   const year = extractYear(game.releaseDate);
-  const wall = sections.all.slice(0, 40);
 
   return (
     <div className="bst-home bst-home--switch" data-layout="switch">

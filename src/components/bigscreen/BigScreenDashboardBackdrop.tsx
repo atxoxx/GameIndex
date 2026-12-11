@@ -9,7 +9,7 @@
 // The component is presentational: callers resolve the URLs through
 // `useGameBackdropArt` and pass the selected game id as `artKey`.
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 export interface BigScreenDashboardBackdropProps {
   /** Best always-available static hero/banner/cover. */
@@ -26,7 +26,7 @@ interface BackdropLayer {
   animatedUrl: string | null;
 }
 
-function BackdropImage({ layer }: { layer: BackdropLayer }) {
+const BackdropImage = memo(function BackdropImage({ layer }: { layer: BackdropLayer }) {
   const [staticFailed, setStaticFailed] = useState(false);
   const [animatedLoaded, setAnimatedLoaded] = useState(false);
   const [animatedFailed, setAnimatedFailed] = useState(false);
@@ -62,9 +62,9 @@ function BackdropImage({ layer }: { layer: BackdropLayer }) {
       ) : null}
     </>
   );
-}
+});
 
-export default function BigScreenDashboardBackdrop({
+function BigScreenDashboardBackdropBase({
   staticUrl,
   animatedUrl = null,
   artKey,
@@ -130,3 +130,8 @@ export default function BigScreenDashboardBackdrop({
     </div>
   );
 }
+
+// Memoised: dashboard parents re-render while browsing (selection
+// state), but the resolved art URLs are strings — when they have not
+// changed, the cross-fade layers must not be rebuilt / re-decoded.
+export default memo(BigScreenDashboardBackdropBase);

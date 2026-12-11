@@ -5,6 +5,7 @@
 // them so it reads as a single cinematic surface. A second row appears
 // below the fold for new additions.
 
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { extractYear } from "../../bigscreenFormat";
@@ -21,6 +22,7 @@ export default function PlayStationHome() {
   const sections = useHomeSections();
   const selection = useHomeSelection(sections.pool);
   const game = selection.focused;
+  const carousel = useMemo(() => sections.pool.slice(0, 12), [sections.pool]);
 
   if (!game) {
     return (
@@ -31,7 +33,6 @@ export default function PlayStationHome() {
   }
 
   const year = extractYear(game.releaseDate);
-  const carousel = sections.pool.slice(0, 12);
 
   return (
     <div className="bst-home bst-home--playstation" data-layout="playstation">

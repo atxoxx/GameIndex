@@ -16,7 +16,7 @@ import { useNavigate } from "react-router-dom";
 import { useVisibleInterval } from "../../../hooks/useVisibleInterval";
 import { useLanguage } from "../../../context/LanguageContext";
 import { useGames } from "../../../context/GameContext";
-import { useGamepad } from "../../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../../hooks/GamepadProvider";
 import { useBigScreen } from "../../../context/BigScreenContext";
 import { useTheme } from "../../../context/ThemeContext";
 import {
@@ -101,7 +101,7 @@ export default function BigScreenGuide({
 }: BigScreenGuideProps) {
   const { t, language } = useLanguage();
   const navigate = useNavigate();
-  const gamepad = useGamepad();
+  const gamepad = useGamepadActions();
   const { games, runningGameIds, launchGame, forceCloseGame } = useGames();
   const { requestExit } = useBigScreen();
   const { currentTheme, setTheme, themes } = useTheme();

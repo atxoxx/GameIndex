@@ -22,7 +22,7 @@ import { useGameActions, useGames, useRunningIds } from "../../context/GameConte
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
 import { useFocusable } from "../../hooks/useFocusable";
-import { useGamepad } from "../../hooks/GamepadProvider";
+import { useGamepadActions } from "../../hooks/GamepadProvider";
 import { useVirtualCollection } from "../../hooks/useVirtualCollection";
 import {
   KNOWN_EMULATORS,
@@ -196,7 +196,7 @@ function EmulatorRomsView({
   const { games } = useGames();
   const { launchGame, removeGames } = useGameActions();
   const runningGameIds = useRunningIds();
-  const { registerBackHandler } = useGamepad();
+  const { registerBackHandler } = useGamepadActions();
 
   const [actionRom, setActionRom] = useState<Game | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Game | null>(null);
