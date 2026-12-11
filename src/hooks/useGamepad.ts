@@ -387,9 +387,11 @@ export function useGamepadInternal(enabled: boolean): GamepadState {
         element.removeEventListener("mousedown", setFocusedInRegistry);
         element.removeEventListener("mouseenter", setFocusedInRegistry);
 
-        entriesRef.current = entriesRef.current.filter(
-          (e) => e.element !== element,
-        );
+        // Remove only this registration: filtering by element would
+        // also drop a second live registration of the same element
+        // (and clear its focus ring) when one owner unregisters.
+        entriesRef.current = entriesRef.current.filter((e) => e !== entry);
+        if (entriesRef.current.some((e) => e.element === element)) return;
         element.removeAttribute("data-focused");
         // Never promote a sibling on unregister: focus belongs to the
         // route effect, and picking here would yank the ring onto an
@@ -411,9 +413,13 @@ export function useGamepadInternal(enabled: boolean): GamepadState {
       lastInputMs: performance.now(),
     };
     virtualMouseRef.current = next;
-    lastPublishedVMRef.current = next;
-    publishVirtualMouseToStore(next);
-    setVirtualMouse(next);
+    // Snapshot copies, never aliases of `next`: the poll loop mutates
+    // `virtualMouseRef.current` in place and `publishVirtualMouse`
+    // diffs it against `lastPublishedVMRef` — aliasing would make
+    // every later publish a no-op and freeze the cursor/store.
+    lastPublishedVMRef.current = { ...next };
+    publishVirtualMouseToStore(lastPublishedVMRef.current);
+    setVirtualMouse({ ...next });
   }, []);
 
   // ── Recenter virtual cursor (R3 button or programmatic) ─────
@@ -426,9 +432,11 @@ export function useGamepadInternal(enabled: boolean): GamepadState {
       lastInputMs: performance.now(),
     };
     virtualMouseRef.current = next;
-    lastPublishedVMRef.current = next;
-    publishVirtualMouseToStore(next);
-    setVirtualMouse(next);
+    // See toggleVirtualMouse: published snapshots must be copies, not
+    // aliases of the mutable ref the poll loop diffs against.
+    lastPublishedVMRef.current = { ...next };
+    publishVirtualMouseToStore(lastPublishedVMRef.current);
+    setVirtualMouse({ ...next });
   }, []);
 
   // ── Register tab cycler for BigScreenNav LB/RB ─────────────
