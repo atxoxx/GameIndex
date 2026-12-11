@@ -361,6 +361,28 @@ interface PreparedSourceSearch {
   releaseYear: number | null;
 }
 
+/**
+ * Enabled sources with a cached catalogue, keyed by document identity.
+ * `sourcesStore.read()` returns the same object until a write replaces it,
+ * and every write in this module goes through `writeSources` (an `update`
+ * whose mutators all return a fresh spread object), so a changed document
+ * is exactly a changed object — no manual invalidation. A `WeakMap` (not a
+ * single-entry strong cache) so a superseded document and its catalogues
+ * stay collectible after a write.
+ */
+const cachedSourcesByDocument = new WeakMap<SourcesDocument, SourceLink[]>();
+
+function cachedEnabledSources(document: SourcesDocument): SourceLink[] {
+  let cached = cachedSourcesByDocument.get(document);
+  if (!cached) {
+    cached = document.sources
+      .filter((source) => source.enabled)
+      .filter((source) => document.cache[source.id]);
+    cachedSourcesByDocument.set(document, cached);
+  }
+  return cached;
+}
+
 function prepareSourceSearch(
   query: string,
   aliases?: readonly string[],
@@ -371,8 +393,7 @@ function prepareSourceSearch(
   const alternativeNames = searchAliases(trimmed, aliases);
 
   const document = sourcesStore.read();
-  const enabled = document.sources.filter((source) => source.enabled);
-  const cached = enabled.filter((source) => document.cache[source.id]);
+  const cached = cachedEnabledSources(document);
   if (cached.length === 0) {
     // No catalogue has ever been fetched (or every source is disabled). The
     // plugin runtime that will execute live source search is not wired into

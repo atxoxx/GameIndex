@@ -70,6 +70,12 @@ interface StoredConfig {
   values: Record<string, string>;
 }
 
+interface CachedPluginSource {
+  mtimeMs: number;
+  size: number;
+  source: string;
+}
+
 export function sha256Hex(source: string | Buffer): string {
   return createHash("sha256").update(source).digest("hex");
 }
@@ -154,6 +160,8 @@ export class PluginRegistry {
   private readonly configStore: PluginConfigStore | null;
   private readonly now: () => number;
   private readonly logger: (...args: unknown[]) => void;
+  /** Source text by file path, validated against `stat` on every read. */
+  private readonly sourceCache = new Map<string, CachedPluginSource>();
 
   constructor(options: PluginRegistryOptions) {
     this.baseDir = options.baseDir;
@@ -258,18 +266,24 @@ export class PluginRegistry {
       } catch {
         /* best effort */
       }
+      this.forgetSource(id);
       throw error;
     }
+    this.forgetSource(id);
     return deepClone(record);
   }
 
   remove(id: string): boolean {
     const safeId = assertValidPluginId(id);
     const exists = this.document.read().plugins.some((entry) => entry.id === safeId);
-    if (!exists) return false;
+    if (!exists) {
+      this.forgetSource(safeId);
+      return false;
+    }
     this.mutate((doc) => {
       doc.plugins = doc.plugins.filter((entry) => entry.id !== safeId);
     });
+    this.forgetSource(safeId);
     try {
       fs.rmSync(this.pluginDir(safeId), { recursive: true, force: true });
     } catch (error) {
@@ -304,17 +318,62 @@ export class PluginRegistry {
 
   readSource(id: string): string {
     const file = this.sourcePath(id);
+    // One `statSync` per read validates the cached text: far cheaper than
+    // re-reading (and, in the runtime, re-hashing) the whole source on every
+    // search, and it cannot serve text whose file changed size or mtime.
+    let stat: fs.Stats | null = null;
     try {
-      return fs.readFileSync(file, "utf8");
+      stat = fs.statSync(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.sourceCache.delete(file);
+        throw new Error(`Plugin file is missing: ${file}`);
+      }
+      // Fall through uncached so the read below produces the original error.
+    }
+
+    if (stat !== null && stat.isFile()) {
+      const cached = this.sourceCache.get(file);
+      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+        return cached.source;
+      }
+    } else if (stat !== null) {
+      this.sourceCache.delete(file);
+    }
+
+    let source: string;
+    try {
+      source = fs.readFileSync(file, "utf8");
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ENOENT") {
+        this.sourceCache.delete(file);
         throw new Error(`Plugin file is missing: ${file}`);
       }
       throw new Error(
         `read plugin file ${file}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+
+    // Cache only if the file still matches the pre-read stat, so a writer
+    // racing the read cannot pair fresh text with a stale fingerprint.
+    if (stat !== null && stat.isFile()) {
+      try {
+        const after = fs.statSync(file);
+        if (after.isFile() && after.mtimeMs === stat.mtimeMs && after.size === stat.size) {
+          this.sourceCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, source });
+        } else {
+          this.sourceCache.delete(file);
+        }
+      } catch {
+        this.sourceCache.delete(file);
+      }
+    }
+    return source;
+  }
+
+  private forgetSource(id: string): void {
+    this.sourceCache.delete(this.sourcePath(id));
   }
 
   // ── Per-plugin config ───────────────────────────────────────────────────

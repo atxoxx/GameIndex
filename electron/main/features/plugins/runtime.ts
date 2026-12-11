@@ -188,6 +188,12 @@ export class PluginRuntime {
    * made slow plugins time out. Followers now await the same promise.
    */
   private readonly inFlight = new Map<string, Promise<PluginRawResult[]>>();
+  /**
+   * Last source text + its sha256 per plugin. `manifestFor` runs per search,
+   * and the registry cache returns the identical string for an unchanged
+   * file, so re-hashing it every time was pure repeat CPU.
+   */
+  private readonly sourceHashCache = new Map<string, { source: string; hash: string }>();
 
   constructor(options: PluginRuntimeOptions) {
     this.logger = options.logger ?? ((...args) => console.warn(...args));
@@ -616,6 +622,7 @@ export class PluginRuntime {
 
   /** Invalidate cached results for one plugin (config/toggle/remove). */
   invalidate(id: string): void {
+    this.sourceHashCache.delete(id);
     const prefix = `${id}\u0000`;
     for (const key of [...this.cache.keys()]) {
       if (key.startsWith(prefix)) this.cache.delete(key);
@@ -767,7 +774,17 @@ export class PluginRuntime {
    * refreshed for the next searches.
    */
   private async manifestFor(record: PluginRecord, source: string): Promise<PluginManifest> {
-    const hash = sha256Hex(source);
+    // Identical text (=== on strings is value equality) hashes identically,
+    // so a hit here cannot change the trust check below; a miss replaces
+    // the entry, and `invalidate()` drops it on config/toggle/remove.
+    let hash: string;
+    const cachedHash = this.sourceHashCache.get(record.id);
+    if (cachedHash && cachedHash.source === source) {
+      hash = cachedHash.hash;
+    } else {
+      hash = sha256Hex(source);
+      this.sourceHashCache.set(record.id, { source, hash });
+    }
     const stored = record.manifest;
     const storedIsTrusted =
       record.fileHash === hash &&
