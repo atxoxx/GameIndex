@@ -51,12 +51,14 @@
 }
 
 .emu-wb-rail-count {
-  padding: 0 var(--space-3xs);
+  padding: calc(var(--space-3xs) / 2) var(--space-2xs);
   border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
+  line-height: 1.4;
 }
 
 .emu-wb-rail-add,
@@ -86,6 +88,36 @@
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent);
+}
+
+/* Visible keyboard focus, matching the accent ring used by icon buttons. */
+.emu-wb-rail-add:focus-visible,
+.emu-wb-icon-btn:focus-visible,
+.emu-wb-filter:focus-visible,
+.emu-wb-chip:focus-visible,
+.emu-wb-search-clear:focus-visible,
+.emu-wb-setup-link:focus-visible,
+.emu-wb-firmware-path:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.emu-wb-select:focus-visible {
+  border-color: var(--color-accent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.emu-wb-system-main:focus-visible,
+.emu-wb-inspector-disc:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.emu-wb-systems:focus-visible {
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .emu-wb-search {
@@ -325,6 +357,7 @@
 }
 
 .emu-wb-system-edit:hover {
+  background: var(--color-bg-hover);
   color: var(--color-text-primary);
 }
 
@@ -738,7 +771,7 @@
   flex-direction: column;
   gap: var(--space-sm);
   min-width: 0;
-  padding: var(--space-sm);
+  padding: var(--space-md);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-bg-secondary);
@@ -842,6 +875,8 @@
   background: color-mix(in srgb, var(--emu-accent) 14%, transparent);
   color: var(--color-text-secondary);
   font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -899,9 +934,9 @@
   font-size: var(--text-xs);
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Wrap instead of silently truncating long dates/labels in the
+     narrow two-column facts grid. */
+  overflow-wrap: anywhere;
 }
 
 .emu-wb-inspector-notes {
@@ -1093,6 +1128,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
+  min-height: 28px;
   max-width: 52%;
   padding: var(--space-2xs) var(--space-xs);
   border: 1px solid var(--color-border);
@@ -1154,6 +1190,9 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .emu-wb-firmware-desc {
@@ -1162,19 +1201,24 @@
 }
 
 .emu-wb-firmware-warn {
+  flex-shrink: 0;
   padding: calc(var(--space-3xs) / 2) var(--space-2xs);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
   color: var(--color-warning);
   font-size: var(--text-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .emu-wb-firmware-tag {
+  flex-shrink: 0;
   padding: calc(var(--space-3xs) / 2) var(--space-2xs);
   border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
   font-size: var(--text-2xs);
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -1271,6 +1315,7 @@
 
 .emu-wb-health-icon {
   display: inline-flex;
+  flex-shrink: 0;
   margin-top: calc(var(--space-3xs) / 2);
   color: var(--color-info);
 }
@@ -1321,6 +1366,9 @@
 }
 
 .emu-wb-health-bytes {
+  flex-shrink: 0;
+  min-width: 56px;
+  text-align: right;
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
@@ -1472,6 +1520,8 @@
 
 .emu-rom-disc-pill {
   display: inline-flex;
+  /* Cluster with the running pill at the right edge of the card topbar. */
+  margin-left: auto;
   align-items: center;
   padding: calc(var(--space-3xs) / 2) var(--space-2xs);
   border-radius: var(--radius-full);
@@ -1528,6 +1578,7 @@
       "art head"
       "art actions"
       "facts facts"
+      "notes notes"
       "discs discs"
       "path path";
     align-items: start;
@@ -1536,6 +1587,7 @@
   .emu-wb-inspector-head { grid-area: head; }
   .emu-wb-inspector-actions { grid-area: actions; }
   .emu-wb-inspector-facts { grid-area: facts; border-top: 0; }
+  .emu-wb-inspector-notes { grid-area: notes; }
   .emu-wb-inspector-discs { grid-area: discs; }
   .emu-wb-inspector-path { grid-area: path; }
   .emu-wb-inspector--empty {
@@ -1602,4 +1654,6 @@
 .emu-wb-load-error{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-xs);padding:var(--space-md);border-radius:var(--radius-lg);background:color-mix(in srgb,var(--color-danger,#c0392b) 10%,transparent)}
 .emu-wb-load-error-banner{display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-xs) var(--space-sm);border-radius:var(--radius-md);background:color-mix(in srgb,var(--color-warning,#d97706) 14%,transparent);font-size:var(--text-xs)}
 .emu-wb-rail-sort{display:flex;align-items:center;gap:var(--space-xs);padding:0 var(--space-sm);font-size:var(--text-xs);color:var(--color-text-muted)}
-.emu-wb-rail-sort select{background:var(--color-bg-tertiary);border:0;border-radius:var(--radius-sm);color:var(--color-text-primary);font:inherit;padding:2px 6px}
+.emu-wb-rail-sort select{height:28px;min-width:0;padding:0 var(--space-2xs);background:var(--color-bg-secondary);border:1px solid var(--color-border);border-radius:var(--radius-sm);color:var(--color-text-secondary);font:inherit;cursor:pointer}
+.emu-wb-rail-sort select:hover{border-color:var(--color-border-light);color:var(--color-text-primary)}
+.emu-wb-rail-sort select:focus-visible{border-color:var(--color-accent);outline:2px solid var(--color-accent);outline-offset:1px}

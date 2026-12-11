@@ -167,7 +167,9 @@
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
   cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .emu-cat-pill:hover {
@@ -722,7 +724,9 @@
   border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .emu-view-btn svg {
@@ -782,12 +786,15 @@
 .emu-games-bulkcount {
   font-size: var(--text-xs);
   font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
   color: var(--color-accent);
 }
 
 .emu-games-bulksize {
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--color-text-secondary);
 }
 
@@ -866,6 +873,11 @@
   border-color: var(--color-success);
 }
 
+.emu-rom-card.is-selected.is-running {
+  border-color: var(--color-success);
+  box-shadow: 0 0 0 1px var(--color-success);
+}
+
 .emu-rom-card-topbar {
   position: absolute;
   top: 6px;
@@ -873,6 +885,7 @@
   right: 6px;
   display: flex;
   align-items: center;
+  gap: var(--space-2xs);
   justify-content: space-between;
   z-index: 3;
   pointer-events: none;
@@ -931,6 +944,11 @@
   background: var(--color-bg-primary);
   overflow: hidden;
   cursor: pointer;
+}
+
+.emu-rom-card-cover-wrap:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .emu-rom-card-cover-img {
@@ -1076,7 +1094,7 @@
 .emu-games-table {
   /* One source of truth for the fixed columns: the header cells and the row
      cells must resolve to the same width or the labels drift. */
-  --emu-col-size: 90px;
+  --emu-col-size: 104px;
   --emu-col-actions: 90px;
   display: flex;
   flex-direction: column;
@@ -1097,7 +1115,8 @@
     background var(--duration-fast) var(--ease-standard);
 }
 
-.emu-game-row:hover {
+.emu-game-row:hover,
+.emu-game-row:focus-within {
   border-color: var(--color-border-light);
   background: var(--color-bg-hover);
 }
@@ -1113,7 +1132,8 @@
 
 .emu-game-row-head {
   background: transparent;
-  border: none;
+  /* Same 1px box as data rows so header columns line up exactly. */
+  border: 1px solid transparent;
   padding: var(--space-2xs) var(--space-md);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-bold);
@@ -1205,6 +1225,8 @@
 }
 
 .emu-game-name {
+  /* Allow the name to shrink/truncate instead of pushing the badge out. */
+  min-width: 0;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
@@ -1215,12 +1237,19 @@
 
 .emu-rom-running-badge {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--space-2xs);
+  padding: var(--space-3xs) var(--space-2xs);
+  border: 1px solid color-mix(in srgb, var(--color-success) 35%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-bold);
+  line-height: 1.4;
   color: var(--color-success);
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .emu-game-path {
@@ -1234,8 +1263,12 @@
 .emu-game-size {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
-  flex-shrink: 0;
-  min-width: var(--emu-col-size, 90px);
+  /* Fixed basis (not min-width) so the mods suffix cannot push this
+     column wider than its header cell and drift the columns. */
+  flex: 0 0 var(--emu-col-size, 90px);
+  width: var(--emu-col-size, 90px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1305,7 +1338,10 @@
 }
 
 .emu-game-launch {
-  min-width: 84px;
+  /* Fixed basis to match the header's launch column exactly. */
+  flex: 0 0 84px;
+  width: 84px;
+  justify-content: center;
 }
 
 .emu-games-footer {
@@ -1547,7 +1583,9 @@
   border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .emu-preset-pill:hover {
@@ -2155,9 +2193,9 @@
   }
 }
 
-/* ROM card size readout */
+/* ROM card size readout — same tone as the table size column. */
 .emu-rom-card-size {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

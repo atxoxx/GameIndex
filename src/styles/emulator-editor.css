@@ -146,7 +146,7 @@
   height: 28px;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--emu-accent) 14%, transparent);
-  color: var(--color-accent);
+  color: var(--emu-accent, var(--color-accent));
 }
 
 .emu-editor__section-head h3 {
@@ -188,6 +188,7 @@
   font-style: normal;
   font-size: var(--text-2xs);
   letter-spacing: 0.06em;
+  line-height: 1.4;
   padding: 0 var(--space-3xs);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
@@ -206,6 +207,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
   background: transparent;
+  min-height: 22px;
   padding: 0 var(--space-2xs);
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
@@ -289,6 +291,8 @@
 
 .emu-editor__path .ui-btn {
   flex-shrink: 0;
+  /* Match the 34px text inputs so the row reads as one aligned control. */
+  min-height: 34px;
 }
 
 .emu-editor__hint {
@@ -356,11 +360,13 @@
 }
 
 .emu-editor__chip {
-  padding: calc(var(--space-3xs) / 2) var(--space-2xs);
+  padding: var(--space-3xs) var(--space-2xs);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
   font-size: var(--text-2xs);
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -401,6 +407,12 @@
 .emu-editor__preset:hover {
   color: var(--color-text-primary);
   border-color: var(--color-border-light);
+}
+
+.emu-editor__preset:focus-visible,
+.emu-editor__insert:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
 }
 
 .emu-editor__preset.is-active {
@@ -458,6 +470,10 @@
   flex-shrink: 0;
 }
 
+.emu-editor__toggle:focus-within {
+  box-shadow: 0 0 0 2px var(--color-accent-glow);
+}
+
 .emu-editor__toggle span {
   display: flex;
   flex-direction: column;
@@ -503,6 +519,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.emu-editor__validation svg {
+  flex-shrink: 0;
 }
 
 .emu-editor__validation.is-ready {
