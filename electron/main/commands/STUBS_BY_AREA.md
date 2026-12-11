@@ -9,44 +9,8 @@ same set, generated from the registrars by
 `node scripts/generate-command-catalog.mjs --write`. Refresh it after adding
 or removing command handlers.
 
-**569 catalog names - 574 registered handlers (including 29 outside the catalog) = 24 stubs.**
+**574 catalog names - 604 registered handlers (including 30 outside the catalog) = 0 stubs.**
 
 > A stub rejects the call with
 > `[gameindex] "<name>" is not implemented in the Electron build yet`.
 > A name here means the renderer calls it but no backend feature owns it yet.
-
-## battlenet (6)
-
-- `battlenet_get_settings`
-- `battlenet_is_authenticated`
-- `battlenet_logout`
-- `battlenet_save_settings`
-- `battlenet_start_login`
-- `battlenet_sync_library`
-
-## ea (6)
-
-- `ea_get_settings`
-- `ea_is_authenticated`
-- `ea_logout`
-- `ea_save_settings`
-- `ea_start_login`
-- `ea_sync_library`
-
-## itch (6)
-
-- `itch_get_settings`
-- `itch_is_authenticated`
-- `itch_logout`
-- `itch_save_settings`
-- `itch_start_login`
-- `itch_sync_library`
-
-## xbox (6)
-
-- `xbox_get_settings`
-- `xbox_is_authenticated`
-- `xbox_logout`
-- `xbox_save_settings`
-- `xbox_start_login`
-- `xbox_sync_library`

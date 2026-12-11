@@ -8,19 +8,16 @@ import { registerCommands, type CommandHandler } from "../ipc";
 import {
   fetchWebGameDetail,
   fetchWebGames,
-  getWebGameGenres,
   resolveWebGamePlay,
 } from "../features/webgames";
 import { cacheWebGameCover } from "../features/webgames/covers";
 import {
   clearWebGameStorage,
-  closeWebGamePlayer,
   getWebGamePlayerPrefs,
   openWebGameCreator,
   openWebGamePlayer,
   setWebGamePlayerFullscreen,
   setWebGamePlayerPrefs,
-  setWebGameVolume,
 } from "../features/webgames/player";
 import type { WebGameSource } from "../../../src/types/webgames";
 
@@ -50,10 +47,6 @@ export const webGameCommands: Record<string, CommandHandler> = {
       args.refresh === true || args.force === true,
     ),
 
-  resolve_webgame_play: (args) => resolveWebGamePlay(args.source, args.id),
-
-  get_webgame_genres: (args) => getWebGameGenres(args.source),
-
   open_webgame_player: async (args) => {
     const source = text(args.source) as WebGameSource;
     const gameId = text(args.gameId);
@@ -69,15 +62,11 @@ export const webGameCommands: Record<string, CommandHandler> = {
     });
   },
 
-  close_webgame_player: (args) => closeWebGamePlayer(args.source, args.gameId),
-
   open_webgame_creator: (args) => {
     const source = text(args.source) as WebGameSource;
     if (!source) throw new Error("A web-game source is required.");
     return openWebGameCreator(source);
   },
-
-  webgame_player_volume: (args) => setWebGameVolume(args.source, args.volume),
 
   webgame_player_fullscreen: (args, ctx) =>
     setWebGamePlayerFullscreen(args.fullscreen, ctx.window),

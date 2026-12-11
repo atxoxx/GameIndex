@@ -83,6 +83,27 @@ function readCatalog() {
   return names;
 }
 
+/** Keys of the `BETA_KEYS` array in features/integrations/betaStores.ts. */
+function readBetaKeys() {
+  const file = path.join(
+    ROOT,
+    "electron",
+    "main",
+    "features",
+    "integrations",
+    "betaStores.ts",
+  );
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  const m = text.match(/BETA_KEYS[^=]*=\s*\[([^\]]*)\]/s);
+  if (!m) return [];
+  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+}
+
 function readImplemented() {
   const implemented = new Set();
   for (const file of registrarFiles()) {
@@ -105,6 +126,17 @@ function readImplemented() {
     // `registerTypedCommand("name", ...)` (possibly multiline).
     const directRe = /\bregister(?:Typed)?Command\(\s*"([^"]+)"/g;
     for (const m of text.matchAll(directRe)) implemented.add(m[1]);
+    // Computed registrations in integrations.ts:
+    // `for (const key of BETA_KEYS) integrationCommands[`${key}_is_authenticated`] = ...`
+    // Expand the cross-product of the BETA_KEYS array (from betaStores.ts)
+    // with every template-literal prefix/suffix around the `${key}` hole.
+    if (path.basename(file) === "integrations.ts") {
+      const betaKeys = readBetaKeys();
+      const computedRe = /`([^`$]*)\$\{\w+\}([^`$]*)`/g;
+      for (const m of text.matchAll(computedRe)) {
+        for (const key of betaKeys) implemented.add(`${m[1]}${key}${m[2]}`);
+      }
+    }
   }
   return implemented;
 }

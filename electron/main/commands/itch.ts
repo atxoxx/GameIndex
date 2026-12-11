@@ -11,7 +11,7 @@ import {
   fetchItchOwnedGames,
   resolveItchDownload,
 } from "../features/itch/browse";
-import { closeItchPlayer, openItchPlayer } from "../features/itch/player";
+import { openItchPlayer } from "../features/itch/player";
 
 export const itchCommands: Record<string, CommandHandler> = {
   fetch_itch_games: (args) => fetchItchGames(args.filters),
@@ -30,8 +30,6 @@ export const itchCommands: Record<string, CommandHandler> = {
       playUrl: typeof args.playUrl === "string" ? args.playUrl : null,
       pageUrl: String(args.pageUrl ?? ""),
     }),
-
-  close_itch_player: (args) => closeItchPlayer(args.gameId),
 };
 
 export function registerItchCommands(): void {

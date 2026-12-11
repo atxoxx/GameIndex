@@ -25,7 +25,6 @@ battlenet_logout
 battlenet_save_settings
 battlenet_start_login
 battlenet_sync_library
-bigscreen_prefs_clear
 bigscreen_prefs_get
 bigscreen_prefs_set
 cancel_runner_install
@@ -60,12 +59,12 @@ check_ownership_for_ids
 check_paths_exist
 clear_achievements_cache
 clear_game_wine_logs
+clear_webgame_storage
 clear_wine_prefix
 close_download_resolver
 close_launch_splash
 close_preview_webview
 close_splashscreen
-close_webgame_player
 crashlog_breadcrumb
 crashlog_clear
 crashlog_delete_report
@@ -81,7 +80,6 @@ debrid_download_start
 debrid_list_files
 debrid_unrestrict_link
 debrid_update_only_files
-delete_achievement
 delete_clip
 delete_compatibility_runner
 delete_emulator
@@ -110,8 +108,6 @@ disk_usage
 download_artwork
 download_get_all_settings
 download_get_debrid_key
-download_get_settings
-download_get_transport
 download_history_clear
 download_history_get
 download_image
@@ -173,11 +169,12 @@ get_about_bundle
 get_accent_color
 get_achievement_overview
 get_achievements_for_game
-get_cleanup_settings
 get_adaptive_palette
+get_cleanup_settings
 get_collection_games
 get_compatibility_settings
 get_compatibility_system_status
+get_diagnostics_snapshot
 get_exe_file_version
 get_friends_nostr_privkey
 get_game_detail
@@ -199,6 +196,7 @@ get_ports_catalog
 get_ports_sync_status
 get_random_store_games
 get_recommended_config
+get_renderer_settings_snapshot
 get_session_samples
 get_sessions
 get_speedrun_bundle
@@ -218,6 +216,7 @@ get_theme
 get_twitch_viewers
 get_vr_mod_readme
 get_vr_mod_repo
+get_webgame_player_prefs
 gog_fetch_achievements
 gog_is_authenticated
 gog_logout
@@ -249,7 +248,6 @@ list_emulators
 list_game_artwork
 list_media_files
 list_wine_prefixes
-load_achievements_cache
 load_friends_db
 load_game_notes
 load_games_summary
@@ -326,9 +324,7 @@ news_set_read
 news_snapshot
 news_toggle_saved
 nexus_check_updates
-nexus_get_status
 nexus_premium_status
-nexus_set_api_key
 open_deal_url
 open_download_resolver
 open_folder
@@ -347,7 +343,6 @@ overlay_get_recent_screenshots
 overlay_get_session
 overlay_get_settings
 overlay_get_state
-overlay_hide
 overlay_load_history
 overlay_move_by
 overlay_native_blur_supported
@@ -361,12 +356,9 @@ overlay_save_settings
 overlay_set_collapsed
 overlay_set_corner
 overlay_set_hotkey
-overlay_set_interactive
 overlay_set_opacity
 overlay_set_window_effect
-overlay_show
 overlay_start_live_metrics
-overlay_stop_live_metrics
 patch_game
 patch_games_batch
 plugins_check_availability
@@ -399,8 +391,9 @@ rename_reel
 rename_rom_file
 reorder_reel
 reposition_preview_webview
+reset_app_settings
+reset_kv_document
 resolve_mounts
-resolve_webgame_play
 restore_main_window
 retro_get_consoles
 retro_get_settings
@@ -416,7 +409,6 @@ rockstar_detect_client
 rockstar_launch_game
 rockstar_sync_library
 rom_apply_metadata
-rom_identify
 rom_launch_plan
 rom_profile_save
 rom_saves_backup
@@ -430,7 +422,6 @@ run_app_cleanup
 run_wine_tool
 save_achievement
 save_achievements_batch
-save_achievements_cache
 save_cleanup_settings
 save_emulator
 save_friends_db
@@ -447,7 +438,6 @@ save_wishlist
 saves_add_location
 saves_backup_all
 saves_backup_game
-saves_clear_locations
 saves_delete_backup
 saves_delete_game_backups
 saves_detect_all
@@ -471,7 +461,6 @@ scan_emulator_roms
 scan_folders_for_exes
 scan_leftover_folders
 scan_orphaned_artwork
-scheduler_get_config
 scheduler_set_config
 search_downloads
 search_downloads_stream
@@ -495,11 +484,13 @@ set_local_achievements_enabled
 set_metrics_config
 set_minimize_on_launch_enabled
 set_preview_webview_visible
+set_renderer_settings_snapshot
 set_restore_on_exit_enabled
 set_speedrun_game_link
 set_startup_splash_enabled
 set_steam_owned
 set_theme
+set_webgame_player_prefs
 setup_get_state
 setup_set_state
 sgdb_get_all_assets
@@ -514,6 +505,7 @@ shelves_reorder
 shelves_save
 shelves_set_completion
 show_launch_splash_window
+show_test_notification
 sources_add
 sources_add_bulk
 sources_list
@@ -572,7 +564,7 @@ uplay_get_settings
 uplay_launch_game
 uplay_save_settings
 uplay_sync_library
-webgame_player_volume
+webgame_player_fullscreen
 webview_current_url
 webview_dismiss_consent
 webview_eval

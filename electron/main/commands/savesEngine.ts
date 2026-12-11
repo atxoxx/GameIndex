@@ -267,13 +267,6 @@ export const savesEngineCommands: Record<string, CommandHandler> = {
     return store.deleteLocation(id);
   },
 
-  /** Remove every location for a game. */
-  saves_clear_locations: (args: CommandArgs): number => {
-    const gameId = asString(args.gameId ?? args.game_id);
-    if (!gameId) throw new Error("A game id is required");
-    return store.deleteLocationsForGame(gameId);
-  },
-
   /**
    * Snapshot a game's included save locations. Auto-detects on first backup so
    * a game the user never opened still gets sensible coverage.

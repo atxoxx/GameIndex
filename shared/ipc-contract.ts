@@ -99,8 +99,6 @@ export interface CommandMap {
   >;
 
   // Overlay
-  overlay_show: CommandSpec<{ collapsed?: boolean }, null>;
-  overlay_hide: CommandSpec<undefined, null>;
   overlay_set_opacity: CommandSpec<{ opacity: number }, boolean>;
 
   // Ports
@@ -147,7 +145,6 @@ export interface CommandMap {
     null
   >;
   resolver_focus_session: CommandSpec<{ sessionId: string }, null>;
-  resolver_close: CommandSpec<undefined, null>;
 }
 
 /** Every command name covered by the typed contract. */

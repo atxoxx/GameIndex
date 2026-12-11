@@ -190,19 +190,14 @@ describe("save_achievements_batch command", () => {
     ).toBeNull();
     expect(achievementRow("command-achievement-single")?.payload_json).toContain("SINGLE");
 
-    expect(
-      achievementCommands.save_achievements_cache(
-        {
-          data: JSON.stringify({
-            games: {
-              "command-achievement-one": achievementData("ONE", 900),
-              "command-achievement-replacement": achievementData("REPLACEMENT"),
-            },
-          }),
+    achievements.replaceCacheFromPayload(
+      JSON.stringify({
+        games: {
+          "command-achievement-one": achievementData("ONE", 900),
+          "command-achievement-replacement": achievementData("REPLACEMENT"),
         },
-        context,
-      ),
-    ).toBeNull();
+      }),
+    );
     expect(achievementRow("command-achievement-two")).toBeUndefined();
     expect(achievementRow("command-achievement-keep")).toBeUndefined();
     expect(achievementRow("command-achievement-skip")).toBeUndefined();
@@ -212,12 +207,7 @@ describe("save_achievements_batch command", () => {
     );
     expect(achievementRow("command-achievement-replacement")?.payload_json).toContain("REPLACEMENT");
 
-    expect(
-      achievementCommands.save_achievements_cache(
-        { data: JSON.stringify({ games: {} }) },
-        context,
-      ),
-    ).toBeNull();
+    achievements.replaceCacheFromPayload(JSON.stringify({ games: {} }));
     expect(achievementRow("command-achievement-replacement")).toBeUndefined();
     expect(achievements.cachePayload()).toEqual({ games: {} });
   });

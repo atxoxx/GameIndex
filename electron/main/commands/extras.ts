@@ -27,7 +27,6 @@ import {
 import { getCollectionGames, getGameRelations } from "../features/extras/igdbRelations";
 import { readTextFile, saveTextFile } from "../features/extras/textFiles";
 import {
-  closeResolver,
   confirmResolverCapture,
   dismissResolverCapture,
   getResolverState,
@@ -159,10 +158,6 @@ export function registerExtrasCommands(): void {
   }, { override: true });
   registerTypedCommand("resolver_focus_session", (args) => {
     focusResolverSession(args.sessionId);
-    return null;
-  }, { override: true });
-  registerTypedCommand("resolver_close", (_args, ctx) => {
-    closeResolver(ctx.window);
     return null;
   }, { override: true });
 }

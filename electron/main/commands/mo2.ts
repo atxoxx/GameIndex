@@ -608,18 +608,6 @@ export const mo2Commands: Record<string, CommandHandler> = {
   },
 
   // ── Nexus ─────────────────────────────────────────────────────────
-  nexus_set_api_key: (args) => {
-    const key = optionalText(args, "key") ?? optionalText(args, "apiKey") ?? "";
-    modsNexus.setApiKey(key);
-    return null;
-  },
-
-  nexus_get_status: async () => {
-    const key = modsNexus.getApiKey();
-    if (!key) return { connected: false };
-    return modsNexus.validate(key);
-  },
-
   nexus_premium_status: () => modsNexus.isPremiumCached(),
 
   nexus_check_updates: async (args) => {

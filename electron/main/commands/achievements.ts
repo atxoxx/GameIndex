@@ -45,14 +45,11 @@ import {
   steamAchievementsOrCached,
 } from "../features/achievements/steam";
 import {
-  cachePayload,
   clearCache,
-  deleteCachedGame,
   findCachedBySteamAppId,
   getCachedGame,
   listAllLinks,
   listCachedGames,
-  replaceCacheFromPayload,
   saveGamePayload,
   saveGamePayloads,
 } from "../features/achievements/store";
@@ -161,20 +158,8 @@ function notifySteamUnlocks(steamAppId: number, data: { achievements: Achievemen
 
 export const achievementCommands: Record<string, CommandHandler> = {
   // ── Cache ──────────────────────────────────────────────────────────
-  load_achievements_cache: () => cachePayload(),
-
-  save_achievements_cache: (args) => {
-    replaceCacheFromPayload(stringArg(args, "data"));
-    return null;
-  },
-
   clear_achievements_cache: () => {
     clearCache();
-    return null;
-  },
-
-  delete_achievement: (args) => {
-    deleteCachedGame(requiredString(args, "gameId"));
     return null;
   },
 

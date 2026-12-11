@@ -1,12 +1,13 @@
 # Backend command porting notes (Electron / Node)
 
-> **Status: the port is done.** `commandCatalog.ts` lists 553 command names;
-> 543 handlers are registered (including 14 outside the catalog), leaving 24
-> rejecting stubs. The stubs are the
-> Battle.net / EA / Xbox / itch.io auth + settings + sync families — the beta
-> local-library connectors. Everything else in the catalog, including game
-> launch, metadata, downloads, stores, saves, backups, capture, plugins and
-> achievements, has a real handler.
+> **Status: the port is done.** `commandCatalog.ts` lists 574 command names;
+> 604 handlers are registered (including 30 outside the catalog), leaving 0
+> rejecting stubs. The Battle.net / EA / Xbox / itch.io auth + settings + sync
+> families — the beta local-library connectors — have real handlers:
+> `commands/integrations.ts` expands `BETA_KEYS` (4 stores × 6 verbs) over the
+> local scanners in `features/integrations/betaStores.ts`. Everything in the
+> catalog, including game launch, metadata, downloads, stores, saves, backups,
+> capture, plugins and achievements, has a real handler.
 >
 > The tables below describe the **first wave** of the port and are kept for the
 > command-contract details. Later passes added emulators/ROMs, the save engine,
@@ -25,11 +26,14 @@ To inspect a command's actual return shape, use the boot smoke harness:
 (separate names with `|`, not commas). Set `GI_SMOKE_DUMP=1` to write the live
 stub list to `%TEMP%\gameindex-stubs.txt`.
 
-> A handful of commands are registered by a real handler but intentionally live
-> outside the catalog (internal `__*` probes plus `load_games`, `save_games`,
-> `open_path`/`open_url`, the itch browsing helpers and `saves_cancel_operation`).
-> They work at runtime and external tooling can keep calling them; the generator
-> reports them instead of adding them automatically.
+> Some commands (30 handlers) are registered by a real handler but intentionally
+> live outside the catalog (internal `__*` probes plus `load_games`, `save_games`,
+> `open_path`/`open_url`, the itch browsing helpers, `saves_cancel_operation`,
+> the typed `resolver_*` session commands, `cache_webgame_cover`,
+> `get_port_releases` and the `overlay_set_hit_shape` /
+> `overlay_save_profile_for_current_game` helpers). They work at runtime and
+> external tooling can keep calling them; the generator reports them instead of
+> adding them automatically.
 
 ## Persistence
 
@@ -147,7 +151,7 @@ the engine but lives outside the catalog.
 | --- | --- | --- |
 | `get_launcher_settings` | impl | Camel-case object the Settings page hydrates: close-to-tray, minimize-on-launch, restore-on-exit, disable-elevation-prompts, startup-splash. |
 | `is_autostart_enabled` | impl | Actual OS login-item state via `app.getLoginItemSettings()`. |
-| `set_metrics_config` | impl | Persists the telemetry config object for the future watcher; no watcher is running yet. |
+| `set_metrics_config` | impl | Persists the telemetry config object; read at launch in `features/compatibility/launch.ts` and `features/compatibility/steamLaunchOptions.ts`. |
 | `bigscreen_prefs_get` | impl | Returns the stored opaque JSON string or `null`. |
 | `bigscreen_prefs_set` | impl | 8 KB cap, stored verbatim. |
 | `sources_list` | impl | Returns `[]` in `commands/settings.ts`; the store registrar overrides it with the real `listSources()` from `sources.db`. |
@@ -220,20 +224,15 @@ toggles and updater placeholders are **existing** handlers in
 
 ## Known gaps / stubs
 
-Only 24 catalog names still lack a real handler. They are the six-command
-auth/settings/sync family for each of the four beta local-library connectors:
-
-- `battlenet_*` — `is_authenticated`, `get_settings`, `save_settings`,
-  `start_login`, `sync_library`, `logout`
-- `ea_*` — the same six
-- `xbox_*` — the same six
-- `itch_*` — the same six (the itch **browsing** commands in `commands/itch.ts`
-  *are* implemented; these are only the account/auth family)
-
-Each rejects with `[gameindex] "<name>" is not implemented in the Electron build
-yet`. The authoritative, regenerated list is in
-[`STUBS_BY_AREA.md`](./STUBS_BY_AREA.md). Everything else in the catalog has a
-handler; examples that were stubbed in the first wave but are now real include
+No catalog names lack a real handler (0 stubs). The six-command
+auth/settings/sync family for each of the four beta local-library connectors
+(`battlenet_*`, `ea_*`, `xbox_*`, `itch_*` — `is_authenticated`, `get_settings`,
+`save_settings`, `start_login`, `sync_library`, `logout`) is implemented:
+`commands/integrations.ts` registers it by expanding `BETA_KEYS` over the local
+scanners in `features/integrations/betaStores.ts`, and the generator expands the
+same cross-product so the stub audit stays honest. The authoritative,
+regenerated list is in [`STUBS_BY_AREA.md`](./STUBS_BY_AREA.md). Examples that
+were stubbed in the first wave but are now real include
 `launch_game`, `force_close_game`, `fetch_url`, `search_game_metadata`,
 `download_image`, `torrent_*`, `debrid_*`, `saves_backup_game`,
 `get_achievement_overview`, `retro_*`, `list_emulators`, `mods_*`, `mo2_*`,

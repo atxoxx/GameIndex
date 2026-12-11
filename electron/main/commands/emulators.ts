@@ -25,7 +25,6 @@ import {
 import {
   applyRomMetadata,
   enrichEmulatorMetadata,
-  identifyRom,
   saveRomProfile,
   scrapeRomMetadata,
 } from "../features/emulators/metadata";
@@ -121,8 +120,6 @@ export const emulatorCommands: Record<string, CommandHandler> = {
   find_duplicate_roms: (args) => findDuplicateRoms(optionalText(args, "emulatorId")),
 
   // ── Identification / metadata ───────────────────────────────────────
-  rom_identify: (args) => identifyRom(text(args, "gameId")),
-
   rom_scrape_metadata: (args) => scrapeRomMetadata(text(args, "gameId")),
 
   rom_apply_metadata: (args) => applyRomMetadata(text(args, "gameId"), args.patch),

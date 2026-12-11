@@ -17,7 +17,6 @@ import { getPortCover, getPortCovers } from "../features/ports/covers";
 import { fetchPortReadme, fetchPortRepoMeta, fetchPortReleases } from "../features/ports/readme";
 import {
   applyRepoMetaToCatalog,
-  cancelPortsSync,
   getPortsCatalog,
   getPortsSyncProgress,
   refreshPortsCatalog,
@@ -35,10 +34,6 @@ export const portCommands: Record<string, CommandHandler> = {
     ),
 
   get_ports_sync_status: () => getPortsSyncProgress(),
-
-  // Cooperative cancel: the running sync stops between pages and finishes as
-  // a partial merge. Returns whether a run was active to cancel.
-  cancel_ports_sync: () => cancelPortsSync(),
 
   get_port_cover: (args) => {
     const name = text(args, "name");

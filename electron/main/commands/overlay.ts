@@ -12,7 +12,7 @@
  *     neither of which the Electron build has yet.
  */
 import { dialog } from "electron";
-import { registerCommands, registerTypedCommand, type CommandHandler } from "../ipc";
+import { registerCommands, type CommandHandler } from "../ipc";
 import {
   readCoercedString as asString,
   readFiniteNumber as asNumber,
@@ -26,14 +26,12 @@ import {
   getOverlaySettings,
   getOverlayCapabilities,
   getOverlayCollapsed,
-  hideOverlay,
   loadOverlayHistory,
   moveOverlayBy,
   nativeBlurSupported,
   openOverlaySettings,
   openScreenshotFolder,
   overlayDesktopServer,
-  presentOverlay,
   recentScreenshots,
   resizeOverlayTo,
   saveOverlayBounds,
@@ -44,24 +42,16 @@ import {
   setOverlayCollapsed,
   setOverlayCorner,
   setOverlayHotkey,
-  setOverlayInteractive,
   setOverlayOpacity,
   setOverlayWindowEffect,
   startOverlayLiveMetrics,
-  stopOverlayLiveMetrics,
   deleteScreenshot,
 } from "../surfaces/overlay";
 
 export const overlayCommands: Record<string, CommandHandler> = {
   // ── Window lifecycle ────────────────────────────────────────────
-  // `overlay_show` / `overlay_hide` are registered through the typed contract
-  // in registerOverlayCommands() below.
   overlay_open_settings: () => {
     openOverlaySettings();
-    return null;
-  },
-  overlay_set_interactive: (args) => {
-    setOverlayInteractive(requireBool(args.interactive, "interactive"));
     return null;
   },
   overlay_set_opacity: (args) => setOverlayOpacity(asNumber(args.opacity)),
@@ -150,10 +140,6 @@ export const overlayCommands: Record<string, CommandHandler> = {
     });
     return null;
   },
-  overlay_stop_live_metrics: () => {
-    stopOverlayLiveMetrics();
-    return null;
-  },
   overlay_save_history: (args) => {
     saveOverlayHistory(asString(args.json));
     return null;
@@ -173,33 +159,7 @@ export const overlayCommands: Record<string, CommandHandler> = {
     openScreenshotFolder(args.fileOrDirPath == null ? null : asString(args.fileOrDirPath)),
 };
 
-/**
- * Registers the overlay handlers. Two of them use the typed contract so the
- * argument/result shape is checked from `invoke()` in the renderer all the way
- * to the main-process handler.
- */
+/** Registers the overlay handlers from `overlayCommands`. */
 export function registerOverlayCommands(): void {
   registerCommands(overlayCommands, { override: true });
-
-  registerTypedCommand(
-    "overlay_show",
-    (args) => {
-      // The renderer always passes `collapsed`; a missing flag keeps the ticker.
-      // Explicit show: force semantics bypass the settings.enabled gate.
-      const collapsed =
-        args.collapsed === undefined ? true : requireBool(args.collapsed, "collapsed");
-      presentOverlay(collapsed, { force: true });
-      return null;
-    },
-    { override: true },
-  );
-
-  registerTypedCommand(
-    "overlay_hide",
-    () => {
-      hideOverlay();
-      return null;
-    },
-    { override: true },
-  );
 }

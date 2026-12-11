@@ -312,8 +312,6 @@ export const downloadCommands: Record<string, CommandHandler> = {
   download_torrent_detail: (args) =>
     getDownloadManager().torrentDetail(text(args, "id")),
 
-  download_get_transport: () => getDownloadManager().getTransport(),
-
   download_set_transport: (args) => {
     getDownloadManager().setTransport(flag(args, "utp"));
     return null;
@@ -356,14 +354,10 @@ export const downloadCommands: Record<string, CommandHandler> = {
     return null;
   },
 
-  scheduler_get_config: () => getDownloadManager().getScheduler(),
-
   scheduler_set_config: (args) => {
     getDownloadManager().setScheduler(normalizeSchedulerConfig(args.config));
     return null;
   },
-
-  download_get_settings: () => getDownloadManager().getSettings(),
 
   /**
    * Single authoritative snapshot of every engine-affecting download setting.
