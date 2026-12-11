@@ -2,6 +2,13 @@
 .game-page {
   width: 100%;
   padding: var(--page-padding, var(--space-2xl));
+  /* Clearance for the fixed docked bars (library .game-docked-bar flush at
+   * the bottom; store .store-action-bar floating above it, portaled out of
+   * this subtree so :has() cannot target it). Reserved unconditionally so
+   * the last cards can always scroll clear of the bars. NOTE: --page-padding
+   * is a 3-value shorthand, so it cannot be used inside calc() — use the
+   * bottom spacing token (+88px clearance) directly. */
+  padding-bottom: calc(var(--space-3xl) + 88px);
   box-sizing: border-box;
 }
 
