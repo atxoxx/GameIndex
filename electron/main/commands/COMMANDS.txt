@@ -19,6 +19,7 @@ backup_quick_create
 backup_restore
 backup_save_config
 backup_verify_archive
+backup_wine_prefix
 battlenet_get_settings
 battlenet_is_authenticated
 battlenet_logout
@@ -29,6 +30,8 @@ bigscreen_prefs_get
 bigscreen_prefs_set
 cancel_runner_install
 cancel_scan_exes
+cancel_shader_precompile
+cancel_winetricks_verbs
 capture_audio_end
 capture_audio_push
 capture_clip_info
@@ -57,10 +60,15 @@ check_bios_status
 check_ownership
 check_ownership_for_ids
 check_paths_exist
+check_proton_runner_updates
+check_steam_launch_options_mismatch
+check_wine_prefix_health
 clear_achievements_cache
 clear_game_wine_logs
+clear_shader_cache
 clear_webgame_storage
 clear_wine_prefix
+clone_wine_prefix
 close_download_resolver
 close_launch_splash
 close_preview_webview
@@ -88,12 +96,14 @@ delete_game_note
 delete_game_notes_for_game
 delete_games
 delete_media_file
+delete_orphan_wine_prefix
 delete_orphaned_artwork
 delete_reel
 delete_rom_file
 delete_session
 delete_sessions_for_game
 delete_wine_prefix
+detect_anticheat_problem
 detect_game_size
 detect_game_version
 detect_gpus
@@ -140,6 +150,7 @@ epic_login_with_refresh_token
 epic_logout
 epic_start_login
 epic_sync_library
+export_compatibility_profile
 export_emulators_config
 fetch_achievements
 fetch_available_runners
@@ -173,6 +184,7 @@ get_adaptive_palette
 get_cleanup_settings
 get_collection_games
 get_compatibility_settings
+get_compatibility_system_check
 get_compatibility_system_status
 get_diagnostics_snapshot
 get_exe_file_version
@@ -196,9 +208,11 @@ get_ports_catalog
 get_ports_sync_status
 get_random_store_games
 get_recommended_config
+get_recommended_runner
 get_renderer_settings_snapshot
 get_session_samples
 get_sessions
+get_shader_cache_usage
 get_speedrun_bundle
 get_speedrun_history
 get_speedrun_leaderboard
@@ -217,6 +231,7 @@ get_twitch_viewers
 get_vr_mod_readme
 get_vr_mod_repo
 get_webgame_player_prefs
+get_winetricks_status
 gog_fetch_achievements
 gog_is_authenticated
 gog_logout
@@ -228,8 +243,10 @@ humble_logout
 humble_save_settings
 humble_start_login
 humble_sync_library
+import_compatibility_profile
 import_emulators_config
 insert_session
+inspect_prefix_backup
 install_anticheat_runtimes
 install_compatibility_runner
 install_runner_from_archive
@@ -247,6 +264,8 @@ list_emulator_downloads
 list_emulators
 list_game_artwork
 list_media_files
+list_orphan_wine_prefixes
+list_wine_logs
 list_wine_prefixes
 load_friends_db
 load_game_notes
@@ -376,8 +395,11 @@ popout_open_main_at
 portable_update_apply
 portable_update_cancel
 portable_update_download
+precompile_game_shaders
+preview_compatibility_launch
 read_media_file
 read_text_file
+read_wine_log
 rebuild_watcher_index
 recalc_rom_sizes
 reels_get_snapshot
@@ -389,12 +411,14 @@ relink_sessions_for_game
 remove_clip_from_reel
 rename_reel
 rename_rom_file
+repair_wine_prefix
 reorder_reel
 reposition_preview_webview
 reset_app_settings
 reset_kv_document
 resolve_mounts
 restore_main_window
+restore_wine_prefix
 retro_get_consoles
 retro_get_settings
 retro_save_settings
@@ -420,6 +444,7 @@ rom_saves_status
 rom_scrape_metadata
 run_app_cleanup
 run_wine_tool
+run_winetricks_verbs
 save_achievement
 save_achievements_batch
 save_cleanup_settings
@@ -459,6 +484,7 @@ saves_update_location
 scan_app_cleanup
 scan_emulator_roms
 scan_folders_for_exes
+scan_installed_runners
 scan_leftover_folders
 scan_orphaned_artwork
 scheduler_set_config
@@ -535,6 +561,7 @@ store_installs_list
 store_installs_scan_now
 store_sync_cancel
 sync_local_achievements
+test_compatibility_runner
 test_debrid_key
 torrent_add
 torrent_get_all
