@@ -13,7 +13,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readEpicManifests } from "../stores/epic";
-import { steamManifestFor } from "../stores/steam";
+import { steamManifestPaths } from "../stores/steam";
+import { parseAppManifest } from "../stores/vdf";
 
 export interface DetectedVersion {
   version: string;
@@ -1113,14 +1114,21 @@ async function checkSteamManifest(
 ): Promise<DetectedVersion | null> {
   const appId = parseSteamAppId(query);
   if (appId === null) return null;
-  const manifest = await steamManifestFor(appId);
-  const buildId = manifest?.buildId?.trim();
+  // Presence-only path map (one readdir per library, no per-file reads),
+  // then read only this game's ACF. The previous steamManifestFor() path
+  // re-read and re-parsed every manifest in every library per detect,
+  // which made each game-page open pay a full Steam library scan.
+  const paths = await steamManifestPaths();
+  const manifestPath = paths?.get(appId);
+  if (!manifestPath) return null;
+  const raw = await readSmallTextFile(manifestPath);
+  if (!raw) return null;
+  const parsed = parseAppManifest(raw, appId);
+  const buildId = parsed?.buildId?.trim();
   if (!buildId) return null;
   const version = normalizeVersion(buildId) ?? buildId;
   if (!version || /^0+(?:\.0+)*$/.test(version)) return null;
-  const fingerprint = manifest?.manifestPath
-    ? await fingerprintOf(manifest.manifestPath)
-    : undefined;
+  const fingerprint = await fingerprintOf(manifestPath);
   return detectedVersion(version, "steam_manifest", "build", "high", fingerprint);
 }
 
@@ -1172,6 +1180,26 @@ function extractEpicVersion(parsed: unknown): string | null {
   return null;
 }
 
+// readEpicManifests() reads and parses every .item file; cache the result
+// briefly so back-to-back detects (page opens) don't re-read the whole dir.
+let epicManifestCache: {
+  at: number;
+  promise: Promise<Awaited<ReturnType<typeof readEpicManifests>>>;
+} | null = null;
+
+async function cachedEpicManifests(): Promise<Awaited<ReturnType<typeof readEpicManifests>>> {
+  const now = Date.now();
+  if (epicManifestCache && now - epicManifestCache.at < 60_000) {
+    return epicManifestCache.promise;
+  }
+  const promise = readEpicManifests();
+  epicManifestCache = { at: now, promise };
+  promise.catch(() => {
+    if (epicManifestCache?.promise === promise) epicManifestCache = null;
+  });
+  return promise;
+}
+
 async function checkEpicManifest(
   query: Record<string, unknown>,
   candidateDirs: string[],
@@ -1184,7 +1212,7 @@ async function checkEpicManifest(
       : "");
   if (!epicId && !gameName && candidateDirs.length === 0) return null;
 
-  const { manifests } = await readEpicManifests();
+  const { manifests } = await cachedEpicManifests();
   if (manifests.length === 0) return null;
 
   const squashedGame = scoreTokens(gameName).join("");
@@ -1578,7 +1606,9 @@ async function checkCandidateExes(
     .sort((a, b) => b.score - a.score || b.size - a.size)
     // Read a slightly wider preliminary pool: ProductName (only available
     // after the PE read) can rescore a candidate into the final top 12.
-    .slice(0, 24);
+    // Kept small (and read in parallel below): 24 sequential PE parses on
+    // first detect was a visible stall on game-page open.
+    .slice(0, 10);
 
   interface ScoredVersion {
     version: string;
@@ -1586,9 +1616,12 @@ async function checkCandidateExes(
     fingerprint: string;
   }
   const scored: ScoredVersion[] = [];
-  for (const candidate of preliminary) {
-    const info = await readPeInfo(candidate.path);
-    if (!info?.version || !usableVersion(info.version)) continue;
+  const infos = await Promise.all(
+    preliminary.map((candidate) => readPeInfo(candidate.path).catch(() => null)),
+  );
+  infos.forEach((info, index) => {
+    if (!info?.version || !usableVersion(info.version)) return;
+    const candidate = preliminary[index];
     scored.push({
       version: info.version,
       score: scoreExeCandidate({
@@ -1599,7 +1632,7 @@ async function checkCandidateExes(
       }),
       fingerprint: info.fingerprint,
     });
-  }
+  });
   if (scored.length === 0) return null;
   scored.sort((a, b) => b.score - a.score);
   scored.splice(12);
