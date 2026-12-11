@@ -74,6 +74,43 @@
   margin-top: calc(-1 * var(--space-md));
 }
 
+/* No bar surface behind the strip: the generic sticky fade halo shows
+ * through, and each tab's own pill (below) carries text contrast. */
+.game-page--immersive .game-tabs .ui-subtabs__strip {
+  gap: var(--space-xs);
+}
+
+/* Inactive labels stay at full primary strength: at secondary/muted
+ * levels they wash out on the frosted strip at rest (hover was the only
+ * readable state). Active still reads apart via weight + accent. */
+.game-page--immersive .game-tabs .ui-subtabs__tab:not(.is-active) {
+  color: var(--color-text-primary);
+}
+
+.game-page--immersive .game-tabs .ui-subtabs__tab:not(.is-active) .ui-subtabs__icon,
+.game-page--immersive .game-tabs .ui-subtabs__tab:not(.is-active) .ui-subtabs__count {
+  color: var(--color-text-primary);
+}
+
+/* Stylised label pills: each tab carries a soft theme-surface backing
+ * (dark in dark themes, light in light themes) so the primary text keeps
+ * contrast over any artwork — no ring, no strip bar behind them. */
+.game-page--immersive .game-tabs .ui-subtabs__tab {
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+}
+
+.game-page--immersive .game-tabs .ui-subtabs__tab:hover {
+  background: color-mix(in srgb, var(--color-surface) 68%, transparent);
+}
+
+.game-page--immersive .game-tabs .ui-subtabs__tab.is-active {
+  background:
+    linear-gradient(color-mix(in srgb, var(--ui-subtabs-accent) 16%, transparent), color-mix(in srgb, var(--ui-subtabs-accent) 16%, transparent)),
+    color-mix(in srgb, var(--color-surface-raised) 78%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-subtabs-accent) 38%, transparent);
+}
+
 /* The hero launch chevron menu (.game-quick-actions__menu, z-popover) opens
  * downward over the sticky tab strip, but `.game-hero`'s `isolation: isolate`
  * confines it to the hero's own stacking context — which paints below the
