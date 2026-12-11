@@ -17,6 +17,19 @@
  *   • GPU/FPS/temperature metrics (no vendor SDKs without native code)
  *   • video capture itself (record / replay buffer live in `features/capture`)
  *   • `overlay_detect_game` (needs the library + process enumeration)
+ *
+ * Linux notes:
+ *   • Capabilities follow Chromium's actual display backend (native Wayland
+ *     vs X11/XWayland — see `linuxDisplayServer`), not just the session env:
+ *     forcing `--ozone-platform=x11` on a Wayland desktop gives X11 windows
+ *     that honour always-on-top/click-through/showInactive.
+ *   • Native Wayland in Electron has no always-on-top (KWin script aside),
+ *     no click-through and no non-activating show, and compositors ignore
+ *     client-requested positions. A layer-shell surface would fix this;
+ *     Electron does not expose one, so the HUD degrades instead of forcing.
+ *   • Inside a gamescope compositor a plain toplevel cannot layer over a
+ *     fullscreen game; the HUD never activates there and Steam's own
+ *     overlay is the practical path (see `isGamescopeSession`).
  */
 import { BrowserWindow, Notification, app, globalShortcut, screen } from "electron";
 import os from "node:os";
@@ -68,12 +81,74 @@ import {
 
 export type { OverlayCorner, OverlaySettings };
 
-/** True when Chromium is running with its native Wayland backend. */
+/** True when the desktop *session* is Wayland, whatever backend Chromium picked. */
 function isWaylandSession(): boolean {
   return (
     process.platform === "linux" &&
-    (process.env.XDG_SESSION_TYPE === "wayland" ||
-      Boolean(process.env.WAYLAND_DISPLAY))
+    (Boolean(process.env.WAYLAND_DISPLAY) ||
+      String(process.env.XDG_SESSION_TYPE ?? "").toLowerCase() === "wayland")
+  );
+}
+
+/** Chromium switch value (lowercased, "" when unset/unavailable). */
+function ozoneSwitchValue(name: string): string {
+  try {
+    const commandLine = app.commandLine;
+    if (!commandLine?.hasSwitch?.(name)) return "";
+    return String(commandLine.getSwitchValue?.(name) ?? "").trim().toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+type LinuxDisplayServer = "x11" | "wayland" | "other";
+
+/**
+ * Display server actually backing our windows. Electron ≥38 defaults to
+ * native Wayland on a Wayland session (`--ozone-platform=auto`), but an
+ * explicit `--ozone-platform=x11` (or the ozone-platform-hint switch / the
+ * legacy ELECTRON_OZONE_PLATFORM_HINT env) puts us on XWayland — those are
+ * X11 windows: EWMH always-on-top, click-through and showInactive work,
+ * even though the session is Wayland. Capability reporting and the
+ * show/focus choices below must follow this backend, not the session env,
+ * or XWayland users get a focus-stealing `show()` and false capabilities.
+ */
+function linuxDisplayServer(): LinuxDisplayServer {
+  if (process.platform !== "linux") return "other";
+  const explicit = ozoneSwitchValue("ozone-platform");
+  if (explicit === "wayland") return "wayland";
+  if (explicit === "x11") return "x11";
+  if (explicit && explicit !== "auto") return "other";
+  const hint =
+    ozoneSwitchValue("ozone-platform-hint") ||
+    String(process.env.ELECTRON_OZONE_PLATFORM_HINT ?? "").trim().toLowerCase();
+  if (hint === "wayland") return "wayland";
+  if (hint === "x11") return "x11";
+  // `auto` (the Electron ≥38 default): Wayland session → native, else X11.
+  if (isWaylandSession()) return "wayland";
+  return process.env.DISPLAY ? "x11" : "other";
+}
+
+/** True when Chromium is running with its native Wayland backend. */
+function isNativeWaylandBackend(): boolean {
+  return process.platform === "linux" && linuxDisplayServer() === "wayland";
+}
+
+/**
+ * True inside a gamescope compositor (Steam Deck Gaming Mode, nested
+ * gamescope). Gamescope exports GAMESCOPE_WAYLAND_DISPLAY (and XWayland
+ * variants) to every child it spawns, so this only fires when our own
+ * windows connect to gamescope — a game launched *through* gamescope by
+ * GameIndex does not set these in GameIndex's env. There, a plain Electron
+ * toplevel cannot layer over a fullscreen game and must not fight the
+ * compositor for activation; Steam's overlay is the practical HUD path.
+ */
+function isGamescopeSession(): boolean {
+  return (
+    process.platform === "linux" &&
+    Boolean(
+      process.env.GAMESCOPE_WAYLAND_DISPLAY || process.env.GAMESCOPE_XWAYLAND_DISPLAY,
+    )
   );
 }
 
@@ -139,32 +214,32 @@ export function getOverlayCapabilities(): OverlayCapabilities {
     platform === "windows"
       ? "windows"
       : platform === "linux"
-        ? isWaylandSession()
-          ? "wayland"
-          : process.env.DISPLAY
-            ? "x11"
-            : "other"
+        ? linuxDisplayServer()
         : "other";
-  const desktop = linuxDesktop();
+  const gamescope = isGamescopeSession();
+  const desktop = gamescope ? "gamescope" : linuxDesktop();
   const alwaysOnTop =
-    platform === "windows" || displayServer === "x11"
-      ? "native"
-      : displayServer === "wayland" && desktop === "kde"
-        ? "compositor"
-        : platform === "macos"
-          ? "native"
-          : "limited";
+    gamescope
+      ? "limited"
+      : platform === "windows" || displayServer === "x11"
+        ? "native"
+        : displayServer === "wayland" && desktop === "kde"
+          ? "compositor"
+          : platform === "macos"
+            ? "native"
+            : "limited";
   return {
     platform,
     displayServer,
     desktop,
     alwaysOnTop,
-    // Electron implements setIgnoreMouseEvents on Windows, macOS and X11;
-    // native Wayland has no equivalent.
-    clickThrough: displayServer !== "wayland",
+    // Electron implements setIgnoreMouseEvents on Windows, macOS and X11
+    // (incl. XWayland); the native Wayland backend has no equivalent.
+    clickThrough: displayServer !== "wayland" && !gamescope,
     // setFocusable is a no-op on Linux, so the panel relies on the window
     // manager granting keyboard focus when it is shown interactively.
-    panelFocus: platform !== "linux" || displayServer === "x11",
+    panelFocus:
+      !gamescope && (platform !== "linux" || displayServer === "x11"),
     stackingGuard: platform === "windows" && nativeStackingAvailable(),
     captureExclusion: overlayCaptureProtectionSupported(),
   };
@@ -260,6 +335,8 @@ let sessionRect: NativeRect | null = null;
 let sessionRectAt = 0;
 /** Foreground window captured before the panel stole focus, restored on collapse/hide. */
 let lastForeground: ForegroundWindowInfo | null = null;
+/** One-time gamescope notice (see `isGamescopeSession`). */
+let gamescopeNoticeShown = false;
 
 function startStackingWatch(win: BrowserWindow): void {
   if (stopStackingGuard) return;
@@ -326,6 +403,10 @@ function restoreCapturedForeground(): void {
 function focusOverlayPanel(win: BrowserWindow): void {
   const settings = getOverlaySettings();
   if (settings.panelFocusMode === "never") return;
+  // Gamescope: activating a second toplevel fights the fullscreen game for
+  // focus (or vanishes behind it). Never activate there — a user click in a
+  // nested/windowed gamescope can still grant focus by compositor rules.
+  if (isGamescopeSession()) return;
   captureForegroundFocus(win);
   try {
     win.focus();
@@ -614,6 +695,9 @@ function resolvePosition(settings: OverlaySettings, size: [number, number]): { x
   return { x: Math.round(point.x), y: Math.round(point.y) };
 }
 
+// Native Wayland compositors ignore client-requested toplevel positions
+// (there is no layer-shell in Electron), so corner anchoring / setBounds
+// moves only reliably take effect on X11/XWayland; sizes are honoured.
 function applyGeometry(win: BrowserWindow, settings: OverlaySettings, isCollapsed: boolean): void {
   if (win.isDestroyed()) return;
   // Both presentations share the ticker's minimum width; only their minimum
@@ -662,6 +746,9 @@ function applyInteraction(
   isCollapsed: boolean,
 ): void {
   if (win.isDestroyed()) return;
+  // Native Wayland (Electron 38): unimplemented no-op, and capabilities
+  // already report clickThrough=false there. X11/XWayland honours it, but
+  // Linux ignores `forward`, so a click-through ticker receives no hover.
   try {
     win.setIgnoreMouseEvents(shouldIgnoreCursor(settings, isCollapsed), { forward: true });
   } catch (error) {
@@ -715,11 +802,16 @@ export function createOverlayWindow(): BrowserWindow {
     resizable: true,
     show: false,
     alwaysOnTop: true,
+    // Electron honours skipTaskbar only on darwin/win32; on Linux it is
+    // ignored (the KWin keep-above script sets it on KDE Wayland instead),
+    // so an X11 taskbar/pager entry cannot be suppressed through Electron.
     skipTaskbar: true,
     hasShadow: false,
     // Windows/macOS can flip focusability per presentation. Linux has no
     // runtime setFocusable, so the window is created focusable there and the
-    // collapsed ticker relies on showInactive() not to steal the game.
+    // collapsed ticker relies on showInactive() not to steal the game —
+    // unavailable on the native Wayland backend, where show() may still be
+    // activated by the compositor (no layer-shell in Electron to prevent it).
     focusable: process.platform === "linux",
     backgroundColor: "#00000000",
     title: "GameIndex Overlay",
@@ -761,6 +853,8 @@ export function createOverlayWindow(): BrowserWindow {
     stopStackingWatch();
     armOverlayDispose(win);
   });
+  // The "screen-saver" level is Windows/macOS only; on Linux the flag alone
+  // applies on X11 and is a no-op on native Wayland (KWin script aside).
   win.setAlwaysOnTop(true, "screen-saver");
   if (process.platform === "win32") {
     // Never let the HUD become an ordinary app window: no taskbar entry, no
@@ -791,6 +885,8 @@ export function createOverlayWindow(): BrowserWindow {
       /* unsupported */
     }
   }
+  // X11: sticky/all-workspaces hint. Native Wayland: no-op in Electron
+  // (no workspace protocol); harmless either way.
   if (process.platform !== "win32") {
     try {
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -875,6 +971,12 @@ interface PresentOverlayOptions {
 export function presentOverlay(isCollapsed: boolean, options?: PresentOverlayOptions): void {
   const settings = getOverlaySettings();
   if (!settings.enabled && !options?.force) return;
+  if (isGamescopeSession() && !gamescopeNoticeShown) {
+    gamescopeNoticeShown = true;
+    console.info(
+      "[overlay] gamescope session: HUD will not activate and always-on-top is limited; use Steam's overlay over a fullscreen gamescope game",
+    );
+  }
   collapsed = isCollapsed;
   const win = createOverlayWindow();
 
@@ -885,9 +987,11 @@ export function presentOverlay(isCollapsed: boolean, options?: PresentOverlayOpt
   applyGeometry(win, settings, isCollapsed);
   // Deliberately no focus(): yanking focus from a running game can drop its
   // input. The HUD is always-on-top; clicking the ticker expands it.
-  // `showInactive` is unsupported on native Wayland and can leave the window
-  // hidden, so use a plain show there.
-  if (isWaylandSession()) win.show();
+  // `showInactive` is unsupported on the native Wayland backend and can
+  // leave the window hidden, so use a plain show there. This follows the
+  // *backend*, not the session: on XWayland (forced x11) showInactive is
+  // what keeps the collapsed ticker from activating over the game.
+  if (isNativeWaylandBackend()) win.show();
   else win.showInactive();
   // Some compositors ignore `showInactive`; fall back to a plain show so an
   // enabled overlay is never silently left hidden.
@@ -931,7 +1035,7 @@ export function restoreOverlayPresentation(options?: {
   win.setAlwaysOnTop(true, "screen-saver");
   applyInteraction(win, settings, collapsed);
   if (!win.isVisible()) {
-    if (isWaylandSession()) win.show();
+    if (isNativeWaylandBackend()) win.show();
     else win.showInactive();
     if (!win.isVisible()) win.show();
     win.setAlwaysOnTop(true, "screen-saver");
@@ -998,7 +1102,9 @@ export function setOverlayCollapsed(isCollapsed: boolean): void {
 
 /**
  * Native whole-window alpha for the idle fade. Windows/macOS support this;
- * Linux returns false so the renderer can use its CSS fallback.
+ * on Linux `setOpacity` is a no-op in the bundled Electron 38
+ * (@platform win32,darwin), so return false and let the renderer's CSS
+ * `--overlay-opacity` fallback engage instead.
  */
 export function setOverlayOpacity(opacity: number): boolean {
   const win = getOverlayWindow();
@@ -1426,6 +1532,10 @@ function findDuplicateBinding(
 function hotkeyGateAllows(): boolean {
   const settings = getOverlaySettings();
   if (settings.hotkeyGate !== "foreground-game") return true;
+  // Linux has no foreground-window probe (lib/winStacking is win32-only), so
+  // `foregroundWindowInfo()` is always null and the visible-only fallback
+  // below could never open the HUD from hidden. Allow dispatch instead.
+  if (process.platform === "linux") return true;
   const win = getOverlayWindow();
   const overlayVisible = win?.isVisible() ?? false;
   if (!session) return overlayVisible;
@@ -1777,13 +1887,14 @@ export function setOverlayWindowEffect(enabled: boolean, color: unknown): void {
   persist();
 }
 
-/** Display-server token so the renderer can pick its drag/resize strategy. */
+/**
+ * Backend token so the renderer can pick its drag/resize strategy: CSS
+ * app-region drag works on the X11 backend (incl. XWayland), while native
+ * Wayland needs the renderer's pointer-driven move/resize commands.
+ */
 export function overlayDesktopServer(): string {
   if (process.platform !== "linux") return "other";
-  const sessionType = String(process.env.XDG_SESSION_TYPE ?? "").toLowerCase();
-  if (sessionType === "wayland" || process.env.WAYLAND_DISPLAY) return "wayland";
-  if (sessionType === "x11" || process.env.DISPLAY) return "x11";
-  return "other";
+  return linuxDisplayServer();
 }
 
 // ── Telemetry history ───────────────────────────────────────────────
@@ -2153,6 +2264,7 @@ export function resetOverlaySurfaces(): void {
   stopFollow();
   stopStackingWatch();
   lastForeground = null;
+  gamescopeNoticeShown = false;
   void unloadKwinOverlayKeepAbove?.();
   const win = getOverlayWindow();
   if (win) win.destroy();
