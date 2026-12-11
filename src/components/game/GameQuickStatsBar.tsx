@@ -23,7 +23,6 @@ import {
   IconCalendar,
   IconTag,
   IconPlatform,
-  IconDlc,
 } from "./icons";
 import QuickReceptionCard from "./QuickReceptionCard";
 import QuickStatCard from "./QuickStatCard";
@@ -39,8 +38,6 @@ interface GameQuickStatsBarProps {
   /** Real fetched ProtonDB tier (resolved by GamePage's compat summary);
    *  null/undefined hides the compatibility tile instead of faking it. */
   protonTier?: ProtonDBTier | null;
-  /** Owned/total DLC counts from the page-level DLC fetch, when known. */
-  dlcSummary?: { owned: number; total: number } | null;
 }
 
 function protonTone(tier: ProtonDBTier): "success" | "warning" | "danger" | "default" {
@@ -113,7 +110,6 @@ export default function GameQuickStatsBar({
   isStoreMode = false,
   onSetCost,
   protonTier,
-  dlcSummary,
 }: GameQuickStatsBarProps) {
   const { t, language } = useLanguage();
   const { showDeckVerified } = useSettings();
@@ -304,17 +300,6 @@ export default function GameQuickStatsBar({
       });
     }
 
-    if (!isStoreMode && dlcSummary && dlcSummary.total > 0) {
-      next.push({
-        id: "dlc",
-        label: t("dlc.cardTitle"),
-        icon: <IconDlc size={14} />,
-        value: String(dlcSummary.owned),
-        unit: `/ ${dlcSummary.total}`,
-        detail: t("dlc.owned"),
-      });
-    }
-
     if (
       !isStoreMode &&
       achievementSummary &&
@@ -384,7 +369,6 @@ export default function GameQuickStatsBar({
     versionSource,
     versionCheckedAt,
     emulatorName,
-    dlcSummary,
     achievementSummary,
     language,
     lastPlayedRelative,

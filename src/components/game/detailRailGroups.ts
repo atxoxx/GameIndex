@@ -73,7 +73,6 @@ export const GAME_RAIL_GROUPS: DetailRailGroupDef[] = [
       "gameTimeToBeat",
       "gameSpeedrun",
       "gameValue",
-      "gameDlcCard",
       "gameSteamFeatures",
       "gameProtonDb",
       "gameCrackwatch",

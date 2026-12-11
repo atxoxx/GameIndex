@@ -72,7 +72,6 @@ import SystemRequirementsCard from "../components/game/SystemRequirementsCard";
 import DetailSectionsHiddenNote from "../components/game/DetailSectionsHiddenNote";
 import { WineLogsModal } from "../components/game/wineLogs/WineLogsModal";
 import SteamFeaturesCard from "../components/game/SteamFeaturesCard";
-import GameDlcCard from "../components/game/GameDlcCard";
 import GameSaveBackupCard from "../components/game/GameSaveBackupCard";
 import GameFamilyShareBanner from "../components/game/GameFamilyShareBanner";
 import DetailRail from "../components/game/DetailRail";
@@ -1005,7 +1004,6 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                 sizeUnit={sizeUnit}
                 onSetCost={openCostEditor}
                 protonTier={compat.tier}
-                dlcSummary={dlcSummary}
               />
             </div>
           </PageWidget>
@@ -1164,16 +1162,6 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
                         />
                       </GamePageDeferredMount>
                     );
-                  case "gameDlcCard":
-                    return detailSectionVisible.dlc && heroSteamAppId ? (
-                      <GamePageDeferredMount>
-                        <GameDlcCard
-                          game={game}
-                          storeAppId={heroSteamAppId}
-                          onViewAllDlcs={() => handleTabChange("dlc")}
-                        />
-                      </GamePageDeferredMount>
-                    ) : null;
                   case "gameValue":
                     return (
                       <GamePageDeferredMount>
