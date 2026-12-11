@@ -157,7 +157,12 @@ export interface DownloadSearchOutcome {
 
 /** Same floor the plugin runtime and cached-source search use. */
 export const SEARCH_MATCH_FLOOR = 0.2;
-const DEFAULT_PLUGIN_TIMEOUT_MS = 45_000;
+const DEFAULT_PLUGIN_TIMEOUT_MS = 20_000;
+/** Plugin sandboxes evaluated in parallel per search. Unbounded launches
+ *  (one QuickJS context per plugin, 20+ by default) burst main-thread CPU
+ *  and network at once and made the download modal feel hung on open;
+ *  a small pool keeps the same per-source streaming, just paced. */
+const PLUGIN_SEARCH_CONCURRENCY = 4;
 const MAX_ALIASES = 8;
 
 function errorMessage(error: unknown): string {
@@ -775,9 +780,9 @@ export async function runDownloadSearch(
     }
   })();
 
-  // ── One task per enabled plugin ────────────────────────────────────────
-  const pluginTasks = plugins.map((plugin): Promise<SourceOutcome> => {
-    return (async (): Promise<SourceOutcome> => {
+  // ── One task per enabled plugin, run through a small worker pool ───────
+  const runPlugin = (plugin: DownloadSearchPlugin): Promise<SourceOutcome> =>
+    (async (): Promise<SourceOutcome> => {
       if (isCancelled()) {
         cancelled = true;
         return { rows: [], sourceName: plugin.name };
@@ -866,9 +871,20 @@ export async function runDownloadSearch(
         sourceName: plugin.name,
       });
     })();
-  });
 
-  await Promise.all([sourcesTask, ...pluginTasks]);
+  let nextPluginIndex = 0;
+  const pluginWorker = async (): Promise<void> => {
+    while (nextPluginIndex < plugins.length) {
+      const plugin = plugins[nextPluginIndex++];
+      await runPlugin(plugin);
+    }
+  };
+  const pluginWorkers = Array.from(
+    { length: Math.min(PLUGIN_SEARCH_CONCURRENCY, plugins.length) },
+    () => pluginWorker(),
+  );
+
+  await Promise.all([sourcesTask, ...pluginWorkers]);
 
   // Merge in a deterministic source order (built-in sources first, then plugins
   // by name) rather than completion order, so the final ranking — and the
