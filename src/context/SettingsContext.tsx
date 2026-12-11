@@ -134,6 +134,11 @@ const LS_GAMEPAD_RIGHT_DEADZONE = "gamelib.gamepad_right_deadzone";
 
 // Interface & Navigation (Settings → Appearance)
 const LS_COMMAND_PALETTE_MODE = "gamelib.command_palette_mode";
+const LS_CP_DEFAULT_SCOPE = "gamelib.cp_default_scope";
+const LS_CP_PREVIEW_DEFAULT = "gamelib.cp_preview_default";
+const LS_CP_STORE_SEARCH = "gamelib.cp_store_search";
+const LS_CP_REMEMBER_LAST = "gamelib.cp_remember_last";
+const LS_CP_ENTER_OPENS = "gamelib.cp_enter_opens";
 const LS_NAVBAR_MODE = "gamelib.navbar_mode";
 const LS_UI_DENSITY_MODE = "gamelib.ui_density_mode";
 const LS_UI_SCALE = "gamelib.ui_scale";
@@ -541,6 +546,16 @@ export interface SettingsContextValue {
   // ── Interface & Navigation (Settings → Appearance) ──────────────
   commandPaletteMode: CommandPaletteMode;
   setCommandPaletteMode: (next: CommandPaletteMode) => void;
+  cpDefaultScope: string;
+  setCpDefaultScope: (next: string) => void;
+  cpPreviewDefault: boolean;
+  setCpPreviewDefault: (next: boolean) => void;
+  cpStoreSearchEnabled: boolean;
+  setCpStoreSearchEnabled: (next: boolean) => void;
+  cpRememberLast: boolean;
+  setCpRememberLast: (next: boolean) => void;
+  cpEnterOpensPage: boolean;
+  setCpEnterOpensPage: (next: boolean) => void;
   navbarMode: NavbarMode;
   setNavbarMode: (next: NavbarMode) => void;
   uiDensityMode: UiDensityMode;
@@ -1561,6 +1576,45 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     lsSet(LS_COMMAND_PALETTE_MODE, next);
   }, []);
 
+  const [cpDefaultScope, setCpDefaultScopeState] = useState<string>(() =>
+    lsGet(LS_CP_DEFAULT_SCOPE) ?? "all",
+  );
+  const setCpDefaultScope = useCallback((next: string) => {
+    setCpDefaultScopeState(next);
+    lsSet(LS_CP_DEFAULT_SCOPE, next);
+  }, []);
+
+  const [cpPreviewDefault, setCpPreviewDefaultState] = useState<boolean>(() =>
+    lsGet(LS_CP_PREVIEW_DEFAULT) !== "false",
+  );
+  const setCpPreviewDefault = useCallback((next: boolean) => {
+    setCpPreviewDefaultState(next);
+    lsSet(LS_CP_PREVIEW_DEFAULT, String(next));
+  }, []);
+
+  const [cpStoreSearchEnabled, setCpStoreSearchEnabledState] =
+    useState<boolean>(() => lsGet(LS_CP_STORE_SEARCH) !== "false");
+  const setCpStoreSearchEnabled = useCallback((next: boolean) => {
+    setCpStoreSearchEnabledState(next);
+    lsSet(LS_CP_STORE_SEARCH, String(next));
+  }, []);
+
+  const [cpRememberLast, setCpRememberLastState] = useState<boolean>(() =>
+    lsGet(LS_CP_REMEMBER_LAST) === "true",
+  );
+  const setCpRememberLast = useCallback((next: boolean) => {
+    setCpRememberLastState(next);
+    lsSet(LS_CP_REMEMBER_LAST, String(next));
+  }, []);
+
+  const [cpEnterOpensPage, setCpEnterOpensPageState] = useState<boolean>(() =>
+    lsGet(LS_CP_ENTER_OPENS) === "true",
+  );
+  const setCpEnterOpensPage = useCallback((next: boolean) => {
+    setCpEnterOpensPageState(next);
+    lsSet(LS_CP_ENTER_OPENS, String(next));
+  }, []);
+
   // Compact is the default: the full 12-tab bar is crowded and the
   // secondary pages stay one click away inside the "More" dropdown.
   const [navbarMode, setNavbarModeState] = useState<NavbarMode>(() =>
@@ -2205,6 +2259,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         case LS_COMMAND_PALETTE_MODE:
           setCommandPaletteModeState(value === "simple" ? "simple" : "full");
           break;
+        case LS_CP_DEFAULT_SCOPE:
+          setCpDefaultScopeState(value ?? "all");
+          break;
+        case LS_CP_PREVIEW_DEFAULT:
+          setCpPreviewDefaultState(value !== "false");
+          break;
+        case LS_CP_STORE_SEARCH:
+          setCpStoreSearchEnabledState(value !== "false");
+          break;
+        case LS_CP_REMEMBER_LAST:
+          setCpRememberLastState(value === "true");
+          break;
+        case LS_CP_ENTER_OPENS:
+          setCpEnterOpensPageState(value === "true");
+          break;
         case LS_NAVBAR_MODE:
           setNavbarModeState(value === "full" ? "full" : "compact");
           break;
@@ -2399,6 +2468,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setGamepadRightDeadzone,
       commandPaletteMode,
       setCommandPaletteMode,
+      cpDefaultScope,
+      setCpDefaultScope,
+      cpPreviewDefault,
+      setCpPreviewDefault,
+      cpStoreSearchEnabled,
+      setCpStoreSearchEnabled,
+      cpRememberLast,
+      setCpRememberLast,
+      cpEnterOpensPage,
+      setCpEnterOpensPage,
       navbarMode,
       setNavbarMode,
       uiDensityMode,
@@ -2511,6 +2590,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setGamepadRightDeadzone,
       commandPaletteMode,
       setCommandPaletteMode,
+      cpDefaultScope,
+      setCpDefaultScope,
+      cpPreviewDefault,
+      setCpPreviewDefault,
+      cpStoreSearchEnabled,
+      setCpStoreSearchEnabled,
+      cpRememberLast,
+      setCpRememberLast,
+      cpEnterOpensPage,
+      setCpEnterOpensPage,
       navbarMode,
       setNavbarMode,
       uiDensityMode,

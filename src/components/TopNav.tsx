@@ -147,6 +147,7 @@ export default function TopNav() {
   } = useLayoutSettings();
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteReturnFocusRef = useRef<HTMLElement | null>(null);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const [unseenCommunity, setUnseenCommunity] = useState<number>(() => getUnseenCommunityItems());
   const [moreOpen, setMoreOpen] = useState(false);
@@ -192,7 +193,13 @@ export default function TopNav() {
         // Start the chunk load now so it overlaps the state update; opening
         // is not delayed and the helper dedupes with earlier warm-ups.
         preloadCommandPalette();
-        setPaletteOpen((prev) => !prev);
+        setPaletteOpen((prev) => {
+          if (!prev) {
+            paletteReturnFocusRef.current =
+              document.activeElement as HTMLElement | null;
+          }
+          return !prev;
+        });
       }
     };
     window.addEventListener("keydown", handleGlobalKeyDown, true);
@@ -203,11 +210,29 @@ export default function TopNav() {
   useEffect(() => {
     const openPalette = () => {
       preloadCommandPalette();
-      setPaletteOpen(true);
+      setPaletteOpen((prev) => {
+        if (!prev) {
+          paletteReturnFocusRef.current =
+            document.activeElement as HTMLElement | null;
+        }
+        return true;
+      });
     };
     window.addEventListener("gamelib:open-command-palette", openPalette);
     return () => window.removeEventListener("gamelib:open-command-palette", openPalette);
   }, []);
+
+  // Return focus to whatever opened the palette when it closes. The ref is
+  // null until the first open, so the initial mount never steals focus.
+  useEffect(() => {
+    if (paletteOpen) return;
+    const el = paletteReturnFocusRef.current;
+    if (!el) return;
+    paletteReturnFocusRef.current = null;
+    requestAnimationFrame(() => {
+      if (el.isConnected) el.focus({ preventScroll: true });
+    });
+  }, [paletteOpen]);
 
   // Warm the command-palette chunk on the first real intent so the first
   // Ctrl/Cmd+K opens instantly. The component itself is only mounted while the
@@ -365,6 +390,8 @@ export default function TopNav() {
             {...paletteIntent}
             onClick={() => {
               playTabSound();
+              paletteReturnFocusRef.current =
+                document.activeElement as HTMLElement | null;
               setPaletteOpen(true);
             }}
             title={`${t("topnav.searchPlaceholder")} (Ctrl+K) — ${t("topnav.focusLibrarySearchHint")}`}

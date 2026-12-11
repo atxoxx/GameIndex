@@ -6,6 +6,7 @@ import { useLayoutSettings, useSettings, type DetailSectionKey, type UiScale } f
 import { buildDetailSectionItems } from "./interfaceItems";
 import SettingsSection from "./SettingsSection";
 import SettingsToggleCard from "./SettingsToggleCard";
+import { PALETTE_SCOPES } from "../../components/command-palette/commandPaletteScopes";
 import "./InterfaceDefaults.css";
 
 const UI_SCALE_OPTIONS: { value: UiScale; labelKey: string }[] = [
@@ -57,6 +58,16 @@ export default function InterfaceDefaults() {
     setNavbarMode,
     commandPaletteMode,
     setCommandPaletteMode,
+    cpDefaultScope,
+    setCpDefaultScope,
+    cpPreviewDefault,
+    setCpPreviewDefault,
+    cpStoreSearchEnabled,
+    setCpStoreSearchEnabled,
+    cpRememberLast,
+    setCpRememberLast,
+    cpEnterOpensPage,
+    setCpEnterOpensPage,
     showGameArtBackdrop,
     setShowGameArtBackdrop,
     showHeroTilt,
@@ -136,6 +147,54 @@ export default function InterfaceDefaults() {
                 setCommandPaletteMode(checked ? "simple" : "full")
               }
             />
+            <SettingsToggleCard
+              id="setting-cp-remember-last"
+              title={t("settings.appearance.cpRememberTitle")}
+              desc={t("settings.appearance.cpRememberDesc")}
+              checked={cpRememberLast}
+              onChange={setCpRememberLast}
+            />
+            <SettingsToggleCard
+              id="setting-cp-enter-opens"
+              title={t("settings.appearance.cpEnterTitle")}
+              desc={t("settings.appearance.cpEnterDesc")}
+              checked={cpEnterOpensPage}
+              onChange={setCpEnterOpensPage}
+            />
+            <SettingsToggleCard
+              id="setting-cp-store-search"
+              title={t("settings.appearance.cpStoreTitle")}
+              desc={t("settings.appearance.cpStoreDesc")}
+              checked={cpStoreSearchEnabled}
+              onChange={setCpStoreSearchEnabled}
+            />
+            <SettingsToggleCard
+              id="setting-cp-preview-default"
+              title={t("settings.appearance.cpPreviewTitle")}
+              desc={t("settings.appearance.cpPreviewDesc")}
+              checked={cpPreviewDefault}
+              onChange={setCpPreviewDefault}
+            />
+            <div
+              className="settings-control interface-defaults-control"
+              id="setting-cp-default-scope"
+            >
+              <label className="settings-label" htmlFor="interface-cp-default-scope">
+                {t("settings.appearance.cpDefaultScopeTitle")}
+              </label>
+              <select
+                id="interface-cp-default-scope"
+                className="settings-select"
+                value={cpDefaultScope}
+                onChange={(e) => setCpDefaultScope(e.target.value)}
+              >
+                {PALETTE_SCOPES.map((scope) => (
+                  <option key={scope.id} value={scope.id}>
+                    {t(scope.labelKey)}
+                  </option>
+                ))}
+              </select>
+            </div>
             <SettingsToggleCard
               id="setting-art-backdrop"
               title={t("settings.appearance.artBackdropTitle")}
