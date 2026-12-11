@@ -1,4 +1,4 @@
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode } from "react";
 import type { PaletteItem } from "./commandPaletteTypes";
 import { getMatchRanges } from "./commandPaletteUtils";
 import { thumbVariantUrl } from "../../utils/artworkUrl";
@@ -63,6 +63,7 @@ function CommandPaletteItemRow({
   onActivate,
   onHover,
 }: CommandPaletteItemRowProps) {
+  const primedRef = useRef(false);
   const quickActions = (item.quickActions ?? []).slice(0, MAX_QUICK_ACTIONS);
   const thumb = useMemo(() => thumbVariantUrl(item.thumb) ?? item.thumb, [item.thumb]);
   const originalThumb = item.thumb && thumb !== item.thumb ? item.thumb : null;
@@ -73,7 +74,17 @@ function CommandPaletteItemRow({
       role="option"
       aria-selected={isSelected}
       className={`cp-row${isSelected ? " is-selected" : ""}${item.pinned ? " is-pinned" : ""}`}
-      onClick={() => onActivate(index)}
+      onPointerDown={(event) => {
+        if (event.pointerType === "touch" && !isSelected) primedRef.current = true;
+      }}
+      onClick={() => {
+        if (primedRef.current) {
+          primedRef.current = false;
+          onHover(index);
+          return;
+        }
+        onActivate(index);
+      }}
       onMouseEnter={() => onHover(index)}
     >
       <span className="cp-row-media" aria-hidden="true">

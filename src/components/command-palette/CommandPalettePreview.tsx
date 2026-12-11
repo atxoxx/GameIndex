@@ -1,5 +1,6 @@
 import { memo } from "react";
 import {
+  Building2,
   Calendar,
   Check,
   Clock,
@@ -18,6 +19,7 @@ import {
 import type { PaletteItem } from "./commandPaletteTypes";
 import { formatBytes, formatRelativeTime, formatSummaryParagraphs, itemHasDrawerActions } from "./commandPaletteUtils";
 import { gameDisplayName } from "../../types/game";
+import { thumbVariantUrl } from "../../utils/artworkUrl";
 
 /** Human label for the item's section in the generic preview. */
 const CATEGORY_LABEL_KEYS: Record<string, string> = {
@@ -114,15 +116,39 @@ function CommandPalettePreviewBase({
     if (item.gameData || item.randomGameData) {
       const game = item.gameData ?? item.randomGameData!.game;
       const hero = game.bannerUrl || game.coverArtUrl;
+      const art = thumbVariantUrl(hero) ?? hero;
+      const artFallback = hero && art !== hero ? hero : null;
       const summary = formatSummaryParagraphs(game.description).slice(0, 2);
       const lastPlayed = formatRelativeTime(game.lastPlayed, locale);
+      const developerPublisher = [game.developer, game.publisher].filter(Boolean).join(" · ");
+      const releaseDate = game.releaseDate ? new Date(game.releaseDate) : null;
+      const releaseValue = game.releaseDate
+        ? releaseDate && !isNaN(releaseDate.getTime())
+          ? releaseDate.toLocaleDateString(locale)
+          : (game.releaseDate ?? "")
+        : "";
 
       return (
         <>
           <div className="cp-preview-head">
             <div className="cp-preview-art">
               {hero ? (
-                <img src={hero} alt="" loading="lazy" decoding="async" />
+                <img
+                  key={art}
+                  src={art}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    if (artFallback && image.dataset.thumbFallback !== "1") {
+                      image.dataset.thumbFallback = "1";
+                      image.src = artFallback;
+                    } else {
+                      image.style.visibility = "hidden";
+                    }
+                  }}
+                />
               ) : (
                 <span className="cp-preview-art-fallback">
                   <Play size={22} />
@@ -204,6 +230,20 @@ function CommandPalettePreviewBase({
                   : "—"
               }
             />
+            {developerPublisher && (
+              <Meta
+                icon={<Building2 size={12} />}
+                label={t("commandPalette.inspectorDeveloper")}
+                value={developerPublisher}
+              />
+            )}
+            {game.releaseDate && (
+              <Meta
+                icon={<Calendar size={12} />}
+                label={t("commandPalette.inspectorRelease")}
+                value={releaseValue}
+              />
+            )}
           </div>
 
           {item.achievementStats && item.achievementStats.total > 0 && (
@@ -242,13 +282,31 @@ function CommandPalettePreviewBase({
         ? new Date(store.firstReleaseDate).getFullYear()
         : null;
       const summary = formatSummaryParagraphs(store.summary).slice(0, 3);
+      const storeArt = thumbVariantUrl(store.coverUrl) ?? store.coverUrl;
+      const storeArtFallback =
+        store.coverUrl && storeArt !== store.coverUrl ? store.coverUrl : null;
 
       return (
         <>
           <div className="cp-preview-head">
             <div className="cp-preview-art">
               {store.coverUrl ? (
-                <img src={store.coverUrl} alt="" loading="lazy" decoding="async" />
+                <img
+                  key={storeArt}
+                  src={storeArt ?? undefined}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    if (storeArtFallback && image.dataset.thumbFallback !== "1") {
+                      image.dataset.thumbFallback = "1";
+                      image.src = storeArtFallback;
+                    } else {
+                      image.style.visibility = "hidden";
+                    }
+                  }}
+                />
               ) : (
                 <span className="cp-preview-art-fallback">
                   <Sparkles size={22} />
@@ -486,6 +544,12 @@ function CommandPalettePreviewBase({
               <span>{t("commandPalette.hintActions")}</span>
             </span>
           )
+        )}
+        {item.gameData?.path && (
+          <span className="cp-hint">
+            <kbd className="cp-kbd">Ctrl+O</kbd>
+            <span>{t("commandPalette.openFolder")}</span>
+          </span>
         )}
         {item.pinnable && (
           <span className="cp-hint">
