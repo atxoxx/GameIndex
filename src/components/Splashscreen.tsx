@@ -44,11 +44,14 @@ export const LAUNCH_STEP_KEYS: Record<LaunchStep, string> = {
   6: "splash.launching",
 };
 
-/** Maps Rust `launch-progress` step names to the splash's step index. */
+/** Maps Rust `launch-progress` step names to the splash's step index.
+ *  `compatibilityRunner` (Wine/Proton staging) has no label of its own and
+ *  lands on the starting-game slot. */
 export const STEP_INDEX: Record<string, LaunchStep> = {
   resolvingPaths: 0,
   preLaunchScript: 1,
   elevating: 2,
+  compatibilityRunner: 3,
   startingGame: 3,
   loadingAssets: 4,
   companionApps: 5,
@@ -284,6 +287,8 @@ export default function Splashscreen({
   recordRef.current = record;
 
   const targetStepRef = useRef<LaunchStep>(0);
+  /** Highest real milestone percentage reported by the backend this launch. */
+  const payloadPctRef = useRef(0);
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -328,11 +333,15 @@ export default function Splashscreen({
   useEffect(() => {
     let disposed = false;
     let unlistenFn: (() => void) | undefined;
-    const setup = listen<{ gameId: string; step: string }>(
+    const setup = listen<{ gameId: string; step: string; pct?: number }>(
       "launch-progress",
       (event) => {
         const rec = recordRef.current;
         if (!rec || rec.game.id !== event.payload.gameId) return;
+        const pct = event.payload.pct;
+        if (typeof pct === "number" && Number.isFinite(pct)) {
+          payloadPctRef.current = Math.max(payloadPctRef.current, Math.min(100, pct));
+        }
         const idx = STEP_INDEX[event.payload.step];
         if (idx === undefined || idx <= targetStepRef.current) return;
         targetStepRef.current = idx;
@@ -355,6 +364,7 @@ export default function Splashscreen({
     if (lastResetRef.current !== record.startedAt) {
       lastResetRef.current = record.startedAt;
       targetStepRef.current = 0;
+      payloadPctRef.current = 0;
       displayPctRef.current = 0;
       setDisplayPct(0);
       if (fillRef.current) fillRef.current.style.width = "0%";
@@ -368,7 +378,9 @@ export default function Splashscreen({
     if (!record) return;
     if (record.status === "error") return;
     const target =
-      record.status === "started" ? 100 : STEP_PCT[record.launchStep];
+      record.status === "started"
+        ? 100
+        : Math.min(99, Math.max(STEP_PCT[record.launchStep], payloadPctRef.current));
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       displayPctRef.current = target;
