@@ -147,11 +147,21 @@ export function useGameAccent(
               pixels.push({ r, g, b, w });
             }
           }
-          if (pixels.length === 0) return;
+          if (pixels.length === 0) {
+            // Fully transparent art has no accent of its own — clear any
+            // palette left over from a previous image instead of keeping it.
+            setPalette(null);
+            return;
+          }
 
           const clusters = medianCutQuantize(pixels, 6);
           const chosen = selectGamePalette(clusters);
-          if (!chosen) return;
+          if (!chosen) {
+            // No usable (chromatic, mid-luminance) cluster — same as above:
+            // the previous image's palette must not tint this one.
+            setPalette(null);
+            return;
+          }
 
           const primary = boostSaturation(chosen.primary);
           const result: GameAccentPalette = {
@@ -165,7 +175,9 @@ export function useGameAccent(
 
           setPalette(result);
         } catch {
-          // tainted canvas / decode failure → keep fallback
+          // tainted canvas / decode failure → fall back to no accent rather
+          // than a previous image's palette.
+          setPalette(null);
         }
       },
       () => {

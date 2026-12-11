@@ -623,7 +623,7 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
     // Keyed by identity fields only — a re-render with the same game
     // must not re-run the check (and cache hits already short-circuit).
     // `refreshKey` re-runs the effect deliberately, after clearing the cache.
-  }, [game?.id, game?.installed, game?.name, game?.version, game?.steamAppId, game?.path, game?.detectedExe, refreshKey]);
+  }, [game?.id, game?.installed, game?.name, game?.version, game?.steamAppId, game?.path, game?.detectedExe, game?.platform, game?.sizeRootPath, refreshKey]);
 
   const refresh = useCallback(() => {
     if (!game?.id) return;

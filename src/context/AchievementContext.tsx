@@ -279,17 +279,15 @@ export function AchievementProvider({ children }: { children: ReactNode }) {
     }, 2500);
   }, [refreshOverview]);
 
-  // The summary getter reads through a ref so its identity stays stable:
-  // keying it on the whole `overview` object would mint a new callback on
-  // every refresh. This is safe here (unlike `getGameAchievements` below,
-  // whose identity is the details value's only change signal) because the
-  // overview value still changes whenever `overview` itself changes.
-  const overviewRef = useRef(overview);
-  overviewRef.current = overview;
-
+  // Intentionally keyed on `overview`, like `getGameAchievements` below:
+  // effect consumers (e.g. useDiscordPresence) list this getter in their
+  // dependency arrays as their only overview-change signal, because they
+  // destructure just the getter and call it inside the effect. Stabilizing
+  // it behind a ref would leave those effects unaware that the overview
+  // landed or refreshed, so they would keep serving stale summaries.
   const getAchievementSummary = useCallback(
-    (gameId: string): AchievementSummary | null => overviewRef.current?.summaries[gameId] ?? null,
-    []
+    (gameId: string): AchievementSummary | null => overview?.summaries[gameId] ?? null,
+    [overview]
   );
 
   // NOTE: intentionally keyed on `details`. `getGameAchievements` is read

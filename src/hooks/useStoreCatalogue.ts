@@ -567,13 +567,24 @@ export function useStoreCatalogue(): StoreCatalogue {
       return;
     }
     if (!isAvailabilityFilterActive) return;
-    if (!hasMore || loading) return;
+    // A dispatch that actually fetched flips `loading`; clearing the latch
+    // there lets the next still-empty episode dispatch again (up to the
+    // cap). Without this the latch only ever reset on a non-empty result,
+    // so the cap was unreachable — one auto-fetch per mount.
+    if (loading) {
+      autoEmptyDispatchedRef.current = false;
+      return;
+    }
+    if (!hasMore) return;
     if (games.length === 0) return;
     // Don't auto-load while availability checks are still narrowing the
     // list — "empty so far" during a cold cache is transient, not a real
     // no-match state, and each loadMore here is a wasted catalogue fetch.
     if (isAvailabilityCheckPending) return;
     if (autoEmptyFetchesRef.current >= MAX_AUTO_EMPTY_FETCHES) return;
+    // Latch guards against re-dispatching from dep churn while a dispatch
+    // is a no-op (e.g. useStoreGames' search debounce is pending and
+    // `loading` never flips to clear it above).
     if (autoEmptyDispatchedRef.current) return;
 
     autoEmptyDispatchedRef.current = true;
@@ -590,6 +601,23 @@ export function useStoreCatalogue(): StoreCatalogue {
   ]);
 
   const lastRecordedRef = useRef<string>("");
+
+  // Removing/clearing recents must also clear the settled-query guard:
+  // otherwise re-searching the cleared query is skipped by the guard
+  // below and never recorded again during this mount.
+  const removeRecentSearch = useCallback(
+    (q: string) => {
+      if (q.trim().toLowerCase() === lastRecordedRef.current) {
+        lastRecordedRef.current = "";
+      }
+      recentSearches.remove(q);
+    },
+    [recentSearches]
+  );
+  const clearRecentSearches = useCallback(() => {
+    lastRecordedRef.current = "";
+    recentSearches.clear();
+  }, [recentSearches]);
 
   const onCardClick = useCallback(
     (game: StoreGameSummary) => {
@@ -1015,8 +1043,8 @@ export function useStoreCatalogue(): StoreCatalogue {
     hiddenCount: hiddenGames.count,
     recentlyViewed: recentlyViewed.items,
     recentSearches: recentSearches.searches,
-    removeRecentSearch: recentSearches.remove,
-    clearRecentSearches: recentSearches.clear,
+    removeRecentSearch,
+    clearRecentSearches,
     density,
     setDensity,
     bulkMode,

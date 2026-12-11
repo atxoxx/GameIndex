@@ -62,6 +62,10 @@ export function usePersistedState<T extends string>(
   const setValue = useCallback(
     (next: T | ((prev: T) => T)) => {
       const resolved = typeof next === "function" ? (next as (prev: T) => T)(valueRef.current) : next;
+      // Keep the mirror in step synchronously: `valueRef.current` is only
+      // re-assigned on render, so a second updater call in the same tick
+      // would otherwise resolve against the pre-update value.
+      valueRef.current = resolved;
       setValueState(resolved);
       writeStored(key, resolved);
       lastWrittenRef.current = { key, value: resolved };

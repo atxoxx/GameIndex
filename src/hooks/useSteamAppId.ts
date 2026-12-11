@@ -222,6 +222,9 @@ interface InFlightResolve {
   /** True ONLY for the instance that created the Promise. Followers
    *  get `isLeader: false` so they don't write back to the row. */
   isLeader: boolean;
+  /** True when the lookup itself threw (as opposed to Steam having no
+   *  match): callers must not write the 24h miss cache for failures. */
+  failed?: boolean;
 }
 const inFlightByGameId = new Map<string, Promise<InFlightResolve>>();
 
@@ -236,6 +239,7 @@ function startResolve(
     return existing.then((r) => ({
       appId: r.appId,
       isLeader: false,
+      failed: r.failed,
     }));
   }
   const p = (async (): Promise<InFlightResolve> => {
@@ -253,7 +257,7 @@ function startResolve(
         `[useSteamAppId] Steam appid lookup failed for "${gameName}":`,
         err
       );
-      return { appId: null, isLeader: true };
+      return { appId: null, isLeader: true, failed: true };
     }
   })();
   inFlightByGameId.set(gameId, p);
@@ -360,7 +364,7 @@ export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResul
 
     let cancelled = false;
     startResolve(game.id, game.name)
-      .then(({ appId, isLeader }) => {
+      .then(({ appId, isLeader, failed }) => {
         if (cancelled) return;
         if (appId != null && Number.isFinite(appId)) {
           setPositiveCached(game.id, appId);
@@ -377,7 +381,9 @@ export function useSteamAppId(game: Game | null | undefined): UseSteamAppIdResul
           // doesn't track. Only the leader writes the cache entry
           // since both leaders and followers reach this branch with
           // the same null result; idempotent so it's harmless.
-          setMissCached(game.id, Date.now());
+          // Transport failures are NOT misses: skip the cache so the
+          // next mount retries instead of hiding the badge for 24h.
+          if (!failed) setMissCached(game.id, Date.now());
           setResolved(null);
         }
       })

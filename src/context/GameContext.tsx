@@ -1016,8 +1016,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const addGames = useCallback((newGames: Game[]) => {
     const withIds = newGames.map((g) => ({ ...g, id: g.id || generateId() }));
-    markManyDetailLoaded(withIds.map((g) => g.id));
     setGames((prev) => dedupeGamesById([...prev, ...withIds]));
+    // Mark after the append is queued so the eviction strip queued by the
+    // mark runs against the post-append array and can strip evicted *new*
+    // rows; marking first would strip against the pre-append array and
+    // leave evicted imports holding their heavy fields indefinitely.
+    markManyDetailLoaded(withIds.map((g) => g.id));
     // Refresh the watcher index so the imported games are passively
     // detectable without a restart.
     scheduleWatcherIndexRebuild();
@@ -1164,14 +1168,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // `gamesRef.current = games` above).
   removeGamesRef.current = removeGames;
 
-  // Reads the render-assigned `gamesRef` (assigned during this provider's
-  // render, before any child renders), so a stable identity is safe: callers
-  // in render/effects/handlers all see the current array. Depending on
-  // `games` re-created this on every library mutation and re-ran consumer
-  // effects keyed on it (e.g. AdaptiveThemeSync) for unrelated patches.
+  // Intentionally re-created when `games` changes: wide-context consumers
+  // key memos/effects on this identity as their "library changed" signal
+  // (AdaptiveThemeSync's route artwork, the overlay accent memos), so a
+  // ref-stable identity would freeze those memos on pre-patch rows. Callers
+  // that only *call* getGame use the ref-forwarded `useGameActions()`
+  // surface below, which stays identity-stable and reads fresh state.
   const getGame = useCallback(
-    (id: string) => gamesRef.current.find((g) => g.id === id),
-    []
+    (id: string) => games.find((g) => g.id === id),
+    [games]
   );
 
   const getGames = useCallback(() => gamesRef.current, []);
@@ -1211,6 +1216,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
     // next boot externalized them).
     const newGameId = generateId();
     const imageData = await fetchAllImages(metadata.images, newGameId);
+
+    // Re-check after the awaits above: the duplicate check at entry read a
+    // snapshot that concurrent adds (e.g. a second click, or "add all"
+    // racing this one) may have superseded while artwork was downloading.
+    const existingAfterFetch = gamesRef.current.find(
+      (g) => g.name.toLowerCase().trim() === normName
+    );
+    if (existingAfterFetch) {
+      showToast(t("gameContext.alreadyInLibrary", { name: metadata.title }), "info");
+      return existingAfterFetch.id;
+    }
 
     const newGame: Game = {
       id: newGameId,
@@ -1278,12 +1294,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
     items: { path: string; metadata: GameMetadataResult | null }[]
   ) => {
     const imported: Game[] = [];
-    // Snapshot via ref (same array the old `[games]` closure captured when
-    // this callback was created) to keep the callback identity stable.
-    const currentGames = gamesRef.current;
     for (const item of items) {
       const pathNorm = item.path.toLowerCase().trim();
-      const duplicate = currentGames.find((g) => (g.path || "").toLowerCase().trim() === pathNorm);
+      // Re-read the ref per item (earlier iterations await IPC/image work,
+      // so concurrent appends commit meanwhile) and also check `imported`,
+      // which is not appended until the end — otherwise a path repeated
+      // within the batch itself imports twice.
+      const duplicate =
+        gamesRef.current.find((g) => (g.path || "").toLowerCase().trim() === pathNorm) ??
+        imported.find((g) => (g.path || "").toLowerCase().trim() === pathNorm);
       if (duplicate) {
         continue;
       }
@@ -1367,8 +1386,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
 
     if (imported.length > 0) {
-      markManyDetailLoaded(imported.map((g) => g.id));
       setGames((prev) => [...prev, ...imported]);
+      // Mark after the append is queued (see `addGames`): the eviction
+      // strip must run against the post-append array to reach new rows.
+      markManyDetailLoaded(imported.map((g) => g.id));
       // Refresh the watcher index so the imported exes are passively
       // detectable immediately.
       scheduleWatcherIndexRebuild();

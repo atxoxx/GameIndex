@@ -1240,6 +1240,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   uiSoundVolumeRef.current = uiSoundVolume;
 
   const setUiSoundEnabled = useCallback((next: boolean) => {
+    // Sync the cross-ref now, not at the next render: a second setter (or a
+    // sound played right after this one) in the same tick must see the pair
+    // this call just installed, not the pre-commit values.
+    uiSoundEnabledRef.current = next;
     setUiSoundEnabledState(next);
     lsSet(LS_UI_SOUND_ENABLED, String(next));
     updateSoundConfig(next, uiSoundVolumeRef.current);
@@ -1247,6 +1251,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setUiSoundVolume = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(next)));
+    uiSoundVolumeRef.current = clamped;
     setUiSoundVolumeState(clamped);
     lsSet(LS_UI_SOUND_VOLUME, String(clamped));
     updateSoundConfig(uiSoundEnabledRef.current, clamped);

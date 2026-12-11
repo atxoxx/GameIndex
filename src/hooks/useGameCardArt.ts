@@ -210,7 +210,11 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
   }, [defaultIconUrl, game]);
 
   // Reset the image-failure flags only when the artwork identity changes
-  // (AppID or own cover/icon URL), not on every new `game` object identity.
+  // (AppID, name-keyed animated lookup, or own cover/icon URL), not on
+  // every new `game` object identity. The name is part of the identity:
+  // `useAnimatedGridArt` keys on it when there is no AppID (and the
+  // backend falls back to it when the AppID has no animated grid), so a
+  // failure recorded for one name must not suppress another name's art.
   // Keyed on the pre-fallback URLs (`ownCoverFull`, not the thumb-resolved
   // `ownCover`) so a thumb -> full fallback cannot retrigger the reset.
   useEffect(() => {
@@ -221,7 +225,7 @@ export function useGameCardArt(options: UseGameCardArtOptions): UseGameCardArtRe
     setCoverFailed(false);
     setCoverThumbFailed(false);
     setIconFailed(false);
-  }, [steamAppId, ownCoverFull, ownIcon]);
+  }, [steamAppId, ownCoverFull, ownIcon, gameName]);
 
   const sgdbStaticFull = sgdb?.gridUrl && !sgdbStaticFailed ? sgdb.gridUrl : null;
   // Community grids go up to ~1000×1500; SGDB exposes a small `thumb`

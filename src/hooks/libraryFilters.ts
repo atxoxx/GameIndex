@@ -167,8 +167,11 @@ export const EMPTY_LIBRARY_FILTERS: LibraryFilters = {
  */
 export function parseReleaseYear(releaseDate: string | undefined | null): number | null {
   if (!releaseDate) return null;
-  const head = releaseDate.substring(0, 4);
-  const year = parseInt(head, 10);
+  // The year is not always first ("May 15, 2023", "15 May 2023"), so scan
+  // for the first standalone 4-digit year instead of only the head.
+  const match = releaseDate.match(/\b(\d{4})\b/);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
   if (!Number.isFinite(year) || year < 1970 || year > 2100) return null;
   return year;
 }
@@ -369,7 +372,12 @@ const loweredGenresCache = new WeakMap<Game, string[]>();
 function loweredGenres(game: Game): string[] {
   const cached = loweredGenresCache.get(game);
   if (cached) return cached;
-  const lowered = (game.genres ?? []).map((g) => g.toLowerCase());
+  // Non-string entries can arrive via `genre.name` mappings / JSON rows;
+  // the search index and facet pass both guard falsy genres, so do the same
+  // here instead of throwing on `.toLowerCase()`.
+  const lowered = (game.genres ?? []).map((g) =>
+    typeof g === "string" ? g.toLowerCase() : ""
+  );
   loweredGenresCache.set(game, lowered);
   return lowered;
 }
@@ -385,7 +393,7 @@ const loweredFilterGenresCache = new WeakMap<string[], string[]>();
 function loweredFilterGenres(genres: string[]): string[] {
   const cached = loweredFilterGenresCache.get(genres);
   if (cached) return cached;
-  const lowered = genres.map((g) => g.toLowerCase());
+  const lowered = genres.map((g) => (typeof g === "string" ? g.toLowerCase() : ""));
   loweredFilterGenresCache.set(genres, lowered);
   return lowered;
 }

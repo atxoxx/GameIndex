@@ -353,9 +353,11 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       setFilters((f) => (!f.favoriteOnly ? f : { ...f, favoriteOnly: false })),
     []
   );
+  // Bailouts compare inside the updater, not against `filtersRef`: the ref
+  // only refreshes at render, so a ref check would ignore filter updates
+  // already queued in the same tick and lose this write.
   const replaceFilters = useCallback((next: LibraryFilters) => {
-    if (sameFilters(filtersRef.current, next)) return;
-    setFilters(next);
+    setFilters((f) => (sameFilters(f, next) ? f : next));
   }, []);
   const captureShelfSnapshot = useCallback((shelfId: string) => {
     const existing = shelfSnapshotRef.current;
@@ -369,9 +371,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     const snapshot = shelfSnapshotRef.current;
     if (!snapshot) return;
     if (shelfId && snapshot.shelfId !== shelfId) return;
-    if (!sameFilters(filtersRef.current, snapshot.filters)) {
-      setFilters(snapshot.filters);
-    }
+    setFilters((f) => (sameFilters(f, snapshot.filters) ? f : snapshot.filters));
     setShelfSnapshot(null);
   }, []);
   const clearShelfSnapshot = useCallback(() => setShelfSnapshot(null), []);
@@ -446,8 +446,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     []
   );
   const reset = useCallback(() => {
-    if (sameFilters(filtersRef.current, EMPTY_LIBRARY_FILTERS)) return;
-    setFilters(EMPTY_LIBRARY_FILTERS);
+    setFilters((f) => (sameFilters(f, EMPTY_LIBRARY_FILTERS) ? f : EMPTY_LIBRARY_FILTERS));
   }, []);
 
   const value = useMemo<LibraryFilterContextValue>(

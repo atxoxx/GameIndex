@@ -146,7 +146,19 @@ export function useSourceAvailabilityCache(
     invoke<string>("load_source_cache")
       .then((raw) => {
         const parsed = deserialize(raw);
-        if (parsed.size > 0) setAvailability(parsed);
+        if (parsed.size === 0) return;
+        // A probe that already landed is fresher than the disk copy: keep
+        // it and only add the slugs this session has not resolved yet
+        // (mirrors usePluginAvailabilityCache's hydration merge). Replacing
+        // the map wholesale would silently drop those fresh results.
+        setAvailability((prev) => {
+          if (prev.size === 0) return parsed;
+          const merged = new Map(prev);
+          for (const [slug, entry] of parsed) {
+            if (!merged.has(slug)) merged.set(slug, entry);
+          }
+          return merged;
+        });
       })
       .catch(() => {
         /* no cache yet — start empty */

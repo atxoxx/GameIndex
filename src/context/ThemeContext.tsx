@@ -433,6 +433,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   });
 
+  // Monotonic token for in-flight UI-style pack loads: only the latest
+  // requested style (local switch or cross-window change) may apply, so a
+  // slower pack finishing last cannot overwrite a newer choice.
+  const uiStyleRequestRef = useRef(0);
+
   // Apply theme on mount and on change
   useEffect(() => {
     applyTheme(currentTheme);
@@ -544,10 +549,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const next = event.newValue as UiStyleId;
         if (next && UI_STYLES.some((style) => style.id === next)) {
           // Another window changed the style; load its pack here too before
-          // repainting this renderer.
+          // repainting this renderer. A failed load keeps the current style
+          // on screen instead of switching the attribute to an unloaded pack.
+          const request = ++uiStyleRequestRef.current;
           void loadUiStyle(next)
-            .catch(() => undefined)
-            .then(() => setUiStyleState((prev) => (prev === next ? prev : next)));
+            .then(() => {
+              if (uiStyleRequestRef.current === request) {
+                setUiStyleState((prev) => (prev === next ? prev : next));
+              }
+            })
+            .catch(() => undefined);
         }
         return;
       }
@@ -603,18 +614,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setUiStyle = useCallback(
     (styleId: UiStyleId) => {
       // Load the pack before flipping the attribute, so the new geometry never
-      // paints unstyled for a frame. Repeat switches share the import.
+      // paints unstyled for a frame. Repeat switches share the import. Only
+      // the latest request applies (and persists); a failed load keeps the
+      // previous style on screen.
+      const request = ++uiStyleRequestRef.current;
       void loadUiStyle(styleId)
-        .catch(() => {
-          /* a missing pack keeps the previous style on screen */
-        })
         .then(() => {
+          if (uiStyleRequestRef.current !== request) return;
           setUiStyleState(styleId);
           try {
             localStorage.setItem(UI_STYLE_STORAGE_KEY, styleId);
           } catch {
             /* ignore */
           }
+        })
+        .catch(() => {
+          /* a missing pack keeps the previous style on screen */
         });
     },
     []
