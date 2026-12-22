@@ -45,6 +45,7 @@ const LAUNCH_SPLASH_PARAM = "launch-splash";
 const OVERLAY_PARAM = "overlay";
 const GAME_DETAIL_PARAM = "detail";
 const AUDIO_CAPTURE_PARAM = "audio-capture";
+const VIDEO_CAPTURE_PARAM = "video-capture";
 
 async function bootstrap() {
   const windowParam = new URLSearchParams(window.location.search).get("window");
@@ -116,6 +117,24 @@ async function bootstrap() {
       <React.StrictMode>
         <BootstrapErrorBoundary>
           <AudioCaptureWindow />
+        </BootstrapErrorBoundary>
+      </React.StrictMode>,
+    );
+    return;
+  }
+
+  // The video capture surface is the hidden window behind the Electron/WGC
+  // MediaRecorder backends: it captures the screen with `getDisplayMedia`,
+  // encodes WebM with `MediaRecorder`, and streams chunks to the main process.
+  // It paints nothing and needs no providers or stylesheets.
+  if (windowParam === VIDEO_CAPTURE_PARAM) {
+    const { default: VideoCaptureWindow } = await import(
+      "./components/VideoCaptureWindow"
+    );
+    ReactDOM.createRoot(root).render(
+      <React.StrictMode>
+        <BootstrapErrorBoundary>
+          <VideoCaptureWindow />
         </BootstrapErrorBoundary>
       </React.StrictMode>,
     );

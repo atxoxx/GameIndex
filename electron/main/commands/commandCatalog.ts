@@ -49,6 +49,8 @@ export const COMMAND_CATALOG = [
   "cancel_winetricks_verbs",
   "capture_audio_end",
   "capture_audio_push",
+  "capture_video_end",
+  "capture_video_push",
   "capture_clip_info",
   "capture_delete_clip",
   "capture_get_clip_thumbnail",

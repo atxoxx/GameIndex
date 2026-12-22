@@ -53,6 +53,7 @@ import { registerSavesEngineCommands } from "./savesEngine";
 import { registerBackupCommands } from "./backup";
 import { registerCaptureCommands } from "./capture";
 import { captureAudioCommands } from "./captureAudio";
+import { captureVideoCommands } from "./captureVideo";
 import { registerMediaCommands } from "./media";
 import { registerExtrasCommands } from "./extras";
 import { registerItchCommands } from "./itch";
@@ -94,6 +95,8 @@ export function registerCommandHandlers(): void {
   registerCaptureCommands();
   // Loopback system-audio chunk sink (called from the hidden capture page).
   registerCommands(captureAudioCommands, { override: true });
+  // MediaRecorder video chunk sink (called from the hidden capture page).
+  registerCommands(captureVideoCommands, { override: true });
   registerMediaCommands();
   registerExtrasCommands();
   registerItchCommands();

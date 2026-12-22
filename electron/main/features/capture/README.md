@@ -15,10 +15,13 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 | `media.ts` | Trim/thumbnail argv, thumbnail cache keys |
 | `diskGuard.ts` | Start/stop thresholds for free disk space |
 | `systemAudio.ts` | Windows loopback game audio via a hidden renderer (WebM/Opus) |
+| `mediaRecorder.ts` | Electron/WGC screen recording + in-memory replay ring buffer via a hidden renderer (WebM) |
 | `library.ts` | `clips.json` registry, reels, clips folder (listing/delete/reveal) |
 | `ffmpeg.ts` | Engine discovery + installer, dshow (Windows) / PulseAudio (Linux) device listing, recorder/replay processes, mux/concat/trim helpers |
 | `controller.ts` | One-session state machine, events, app-quit cleanup |
 | `../../commands/capture.ts` | Command registration |
+| `../../commands/captureVideo.ts` | MediaRecorder chunk sink (`capture_video_push` / `capture_video_end`, called from the hidden page) |
+| `src/components/VideoCaptureWindow.tsx` | Hidden `?window=video-capture` page (`getDisplayMedia` + `MediaRecorder`, optional mic mixing) |
 
 ## Storage
 
@@ -37,14 +40,39 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
 
 ## Recording
 
-* Backend: `ffmpeg`, resolved in this order — the binary picked in Settings
-  (`videoFfmpegPath`) → the app-managed copy in `userData/bin` → a bundled
-  `resources/ffmpeg` → `ffmpeg` on `PATH`. The probe (`ffmpeg -version`) is cached
-  for the session and reset by the engine commands (`capture_recheck_ffmpeg`,
-  `capture_set_ffmpeg_path`). `gdigrab` captures the display the HUD/game is on
-  (physical-pixel offset + size, so multi-monitor works), `dshow` supplies audio.
-  Every spawn uses an argv array and `shell: false`; the argv builders live in
-  `args.ts` and are unit-tested.
+* Backends: `videoCaptureBackend` in the overlay settings selects one of three
+  recording engines.
+  * `ffmpeg` (default) — the gdigrab/x11grab + dshow/pulse path described below,
+    resolved in this order — the binary picked in Settings
+    (`videoFfmpegPath`) → the app-managed copy in `userData/bin` → a bundled
+    `resources/ffmpeg` → `ffmpeg` on `PATH`. The probe (`ffmpeg -version`) is
+    cached for the session and reset by the engine commands
+    (`capture_recheck_ffmpeg`, `capture_set_ffmpeg_path`). `gdigrab` captures the
+    display the HUD/game is on (physical-pixel offset + size, so multi-monitor
+    works), `dshow` supplies audio. Every spawn uses an argv array and
+    `shell: false`; the argv builders live in `args.ts` and are unit-tested.
+  * `electron` — Electron/Chromium `MediaRecorder` via a hidden `BrowserWindow`
+    loading `?window=video-capture`. `getDisplayMedia` captures the display the
+    HUD/game is on (the `desktopCapturer` screen source matched to the display
+    id, falling back to the first screen); Windows loopback game audio and/or a
+    Chromium-matched microphone can be mixed through an `AudioContext`.
+    Recording is WebM (VP9/VP8 + Opus, 1 s timeslice) and needs **no ffmpeg**.
+    The page pushes base64 chunks over `capture_video_push` and marks the take
+    complete with `capture_video_end`; recordings are staged as
+    `.recording-<stamp>-<pid>.webm` next to the final clip. Replay mode keeps a
+    capped in-memory ring buffer (~512 MB, chunks older than
+    `replaySeconds + 10 s` dropped); saving writes the WebM header prefix plus
+    the requested trailing window as a `.webm` clip. `setDisplayMediaRequestHandler`
+    is installed only for the take's lifetime (loopback audio only on Windows)
+    and cleared before the hidden window is destroyed.
+  * `wgc` — Windows Graphics Capture. On Windows this uses the same hidden
+    Electron/Chromium capture path (Chromium selects its Windows Graphics
+    Capture screen capturer on supported Windows builds; no global Chromium
+    feature flag is added) and reports backend `wgc`. On non-Windows it is
+    unsupported with the reason "Windows Graphics Capture is only available on
+    Windows". Electron/WGC recording does not need ffmpeg; installing it is
+    optional and only enables duration probing, thumbnails and trimming for the
+    WebM clips.
 * On Linux the same builders emit `x11grab` (`-framerate`, `-video_size`,
   `-i <display>+<x>,<y>`; display from `config.display`/`$DISPLAY`, default
   `:0`) plus `pulse` audio inputs. x11grab has no `draw_mouse` equivalent.
@@ -92,9 +120,11 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
   but out of every capture API (`WDA_EXCLUDEFROMCAPTURE`). `videoHideOverlay`
   (default off) hides the window instead; replay buffers always prefer exclusion
   so an armed buffer does not hide the HUD for the whole session.
-* No ffmpeg → `capture_is_supported` is `false`; start/stop/save commands throw an
-  actionable reason and Settings offers the installer. Nothing is spawned and no
-  file is written.
+* No ffmpeg → with the `ffmpeg` backend `capture_is_supported` is `false`;
+  start/stop/save commands throw an actionable reason and Settings offers the
+  installer. Nothing is spawned and no file is written. The `electron`/`wgc`
+  backends report supported without ffmpeg (WebM output; ffmpeg remains
+  optional for probing, thumbnails and trim).
 * `before-quit` kills the encoder and remuxes synchronously (`spawnSync`) so a
   recording is not lost when the app closes mid-take. A hard crash of the main
   process can still orphan the ffmpeg child (Node cannot put it in a job
@@ -116,7 +146,7 @@ Ported from `1b4a698b:src-tauri/src/capture/` (`mod.rs`, `windows.rs`,
   opened from the OS.
 * Starting a replay buffer while recording finalizes the recording **and emits**
   `capture:clip-saved` (the Rust build dropped the clip silently).
-* The replay buffer is always H.264/MP4 even when `videoFormat` is `webm`
-  (VP9-in-TS is not a reliable concat path).
+* The replay buffer is always H.264/MP4 when recorded with ffmpeg (VP9-in-TS is
+  not a reliable concat path); with the `electron`/`wgc` backends it is WebM.
 * `reels_get_snapshot` returns exactly `{ clips, reels }`; clips are sorted by
   `createdAt` desc, reels by `updatedAt` desc, matching the SQL DAO.

@@ -21,10 +21,13 @@ export const EVENT_FFMPEG_PROGRESS = "capture:ffmpeg-progress";
 /** Where the recorder's ffmpeg binary came from. */
 export type CaptureEngineSource = "settings" | "managed" | "bundled" | "path";
 
+/** Recording backend selected for gameplay capture. */
+export type CaptureBackend = "ffmpeg" | "electron" | "wgc";
+
 /** Result of the one-time ffmpeg probe. */
 export interface CaptureCapabilities {
   supported: boolean;
-  backend: "ffmpeg" | null;
+  backend: CaptureBackend | null;
   /** Command name/path used to spawn the binary (`null` when absent). */
   ffmpeg: string | null;
   ffprobe: string | null;
@@ -53,6 +56,8 @@ export interface FfmpegInstallProgress {
 
 /** The full recorder status shown in Settings → Overlay  Video. */
 export interface CaptureEngineStatus extends CaptureCapabilities {
+  /** Raw ffmpeg availability, independent of the selected capture backend. */
+  ffmpegSupported: boolean;
   platform: "windows" | "linux" | "macos" | "other";
   installing: boolean;
   /** Whether the current session can keep the HUD visible during a capture. */

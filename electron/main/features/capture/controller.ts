@@ -30,6 +30,7 @@ import {
   restoreOverlayPresentation,
   setOverlayCaptureProtection,
 } from "../../surfaces/overlay";
+import type { VideoCaptureBackend } from "../../surfaces/overlaySettings";
 import { resolveCaptureDisplay } from "../../surfaces/overlayCapture";
 import {
   availableEncoders,
@@ -63,6 +64,12 @@ import {
   stopSystemAudioCapture,
   systemAudioSupported,
 } from "./systemAudio";
+import {
+  mediaRecorderSupported,
+  startMediaRecorderCapture,
+  type MediaRecorderHandle,
+  type MediaRecorderMode,
+} from "./mediaRecorder";
 import {
   describeFreeSpace,
   freeBytesAt,
@@ -103,9 +110,44 @@ interface ActiveSystemAudio {
   path: string;
 }
 
+type CaptureRuntimeHandle = CaptureHandle | MediaRecorderHandle;
+
+function isMediaHandle(handle: CaptureRuntimeHandle): handle is MediaRecorderHandle {
+  return "backend" in handle && handle.backend === "media-recorder";
+}
+
+async function stopCaptureHandle(handle: CaptureRuntimeHandle): Promise<void> {
+  if (isMediaHandle(handle)) await handle.stop();
+  else await stopProcess(handle);
+}
+
+async function finalizeCaptureHandle(
+  handle: CaptureRuntimeHandle,
+  caps: CaptureCapabilities,
+): Promise<{ filePath: string; sizeBytes: number }> {
+  if (isMediaHandle(handle)) return handle.finalize();
+  return finalizeRecording(handle, caps);
+}
+
+function clearCaptureReplay(handle: CaptureRuntimeHandle): void {
+  if (isMediaHandle(handle)) handle.clearReplay();
+  else clearReplayBuffer(handle);
+}
+
+async function saveReplayFromHandle(
+  handle: CaptureRuntimeHandle,
+  caps: CaptureCapabilities,
+  outputPath: string,
+  replaySeconds: number,
+): Promise<{ filePath: string; estimatedSeconds: number }> {
+  if (isMediaHandle(handle)) return handle.saveReplay(outputPath, replaySeconds);
+  const result = await saveReplayBuffer(handle, caps, outputPath, replaySeconds);
+  return { filePath: result.filePath, estimatedSeconds: result.estimatedSeconds };
+}
+
 type ActiveRecording = {
   kind: "record";
-  handle: CaptureHandle;
+  handle: CaptureRuntimeHandle;
   startedAt: number;
   outputWidth: number;
   outputHeight: number;
@@ -124,7 +166,7 @@ type ActiveRecording = {
 
 type ActiveReplay = {
   kind: "replay";
-  handle: CaptureHandle;
+  handle: CaptureRuntimeHandle;
   startedAt: number;
   outputWidth: number;
   outputHeight: number;
@@ -228,8 +270,31 @@ function stateSnapshot(): RecordingState {
   return state;
 }
 
+function selectedBackend(): VideoCaptureBackend {
+  return getOverlaySettings().videoCaptureBackend ?? "ffmpeg";
+}
+
+/**
+ * Capabilities for the selected capture backend. Raw ffmpeg probe fields stay
+ * on the result so duration probing/thumbnails can still use ffprobe when it
+ * happens to be installed; platform support for non-ffmpeg backends comes from
+ * the MediaRecorder selector instead.
+ */
+async function engineCapabilities(): Promise<CaptureCapabilities> {
+  const raw = await detectCapabilities();
+  const backend = selectedBackend();
+  if (backend === "electron") {
+    return { ...raw, supported: true, backend: "electron", reason: null };
+  }
+  if (backend === "wgc") {
+    const support = mediaRecorderSupported("wgc");
+    return { ...raw, supported: support.supported, backend: "wgc", reason: support.reason };
+  }
+  return raw;
+}
+
 async function ensureSupported(): Promise<CaptureCapabilities> {
-  const caps = await detectCapabilities();
+  const caps = await engineCapabilities();
   if (!caps.supported) {
     throw new Error(caps.reason ?? "video capture is not supported on this platform");
   }
@@ -406,6 +471,7 @@ async function resolveMicDevice(
 
 async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
   const settings = getOverlaySettings();
+  const backend = selectedBackend();
   const display = captureDisplay();
   const scale = display.scaleFactor || 1;
   const captureWidth = evenSize(display.size.width * scale);
@@ -413,6 +479,41 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
   const resolutionScale = clamp(Number(settings.videoResolutionScale) || 1, 0.25, 1);
   const format = String(settings.videoFormat ?? "mp4").toLowerCase();
   const container = format === "webm" ? "webm" : format === "mkv" ? "mkv" : "mp4";
+  const common = {
+    fps: clamp(Math.round(Number(settings.videoFps) || 60), 15, 240),
+    bitrateKbps: clamp(Math.round(Number(settings.videoBitrateKbps) || 12_000), 1_000, 100_000),
+    resolutionScale,
+    captureWidth,
+    captureHeight,
+    offsetX: Math.round(display.bounds.x * scale),
+    offsetY: Math.round(display.bounds.y * scale),
+    outputWidth: evenSize(captureWidth * resolutionScale),
+    outputHeight: evenSize(captureHeight * resolutionScale),
+    showCursor: Boolean(settings.videoShowCursor),
+    maxClipSeconds: clamp(Math.round(Number(settings.videoMaxClipSeconds) || 0), 0, 86_400),
+    replaySeconds: clamp(Math.round(Number(settings.replayBufferSeconds) || 60), 5, 600),
+    folder: ensureClipFolder(getOverlaySession()?.name?.trim() || "GameIndex"),
+    gameTitle: getOverlaySession()?.name?.trim() || "GameIndex",
+    // Linux capture (x11grab/pulse) branches on these in `args.ts`; harmless
+    // on Windows/macOS, where `platform` keeps the gdigrab/dshow path.
+    platform: process.platform,
+    display: process.env.DISPLAY?.trim() || undefined,
+  };
+
+  if (backend !== "ffmpeg") {
+    // Chromium MediaRecorder always writes WebM; encoder selection and
+    // dshow/pulse device probing are ffmpeg-only. The renderer matches the mic
+    // by Chromium label and captures game audio via loopback.
+    return {
+      ...common,
+      micDevice: settings.videoMicDevice?.trim() || null,
+      gameAudioDevice: null,
+      systemAudio: false,
+      container: "webm",
+      videoEncoder: undefined,
+    };
+  }
+
   const videoEncoder =
     encoders && settings.videoHardwareEncoder !== false
       ? chooseVideoEncoder(encoders, container)
@@ -441,29 +542,12 @@ async function buildConfig(encoders?: Set<string>): Promise<CaptureConfig> {
   }
 
   return {
-    fps: clamp(Math.round(Number(settings.videoFps) || 60), 15, 240),
-    bitrateKbps: clamp(Math.round(Number(settings.videoBitrateKbps) || 12_000), 1_000, 100_000),
-    resolutionScale,
-    captureWidth,
-    captureHeight,
-    offsetX: Math.round(display.bounds.x * scale),
-    offsetY: Math.round(display.bounds.y * scale),
-    outputWidth: evenSize(captureWidth * resolutionScale),
-    outputHeight: evenSize(captureHeight * resolutionScale),
-    showCursor: Boolean(settings.videoShowCursor),
-    maxClipSeconds: clamp(Math.round(Number(settings.videoMaxClipSeconds) || 0), 0, 86_400),
-    replaySeconds: clamp(Math.round(Number(settings.replayBufferSeconds) || 60), 5, 600),
+    ...common,
     micDevice: await micDevicePromise,
     gameAudioDevice,
     systemAudio,
     container,
     videoEncoder,
-    folder: ensureClipFolder(getOverlaySession()?.name?.trim() || "GameIndex"),
-    gameTitle: getOverlaySession()?.name?.trim() || "GameIndex",
-    // Linux capture (x11grab/pulse) branches on these in `args.ts`; harmless
-    // on Windows/macOS, where `platform` keeps the gdigrab/dshow path.
-    platform: process.platform,
-    display: process.env.DISPLAY?.trim() || undefined,
   };
 }
 
@@ -532,12 +616,18 @@ async function finishRecording(
   caps: CaptureCapabilities,
 ): Promise<ClipInfo | null> {
   const endedAt = recording.endedAt ?? Date.now();
-  await stopProcess(recording.handle);
+  await stopCaptureHandle(recording.handle);
   const audio = recording.systemAudio
     ? await stopSystemAudioCapture(recording.systemAudio.takeId)
     : null;
   recording.systemAudio = null;
-  const result = await finalizeRecording(recording.handle, caps);
+  let result: { filePath: string; sizeBytes: number };
+  try {
+    result = await finalizeCaptureHandle(recording.handle, caps);
+  } catch (error) {
+    if (isMediaHandle(recording.handle)) recording.handle.discard();
+    throw error;
+  }
   let filePath = result.filePath;
 
   if (audio) {
@@ -596,6 +686,8 @@ async function finishRecording(
 async function recoverRecording(recording: ActiveRecording): Promise<void> {
   clearDiskWatch(recording);
   recording.endedAt = recording.endedAt ?? Date.now();
+  // Finalization only needs raw ffmpeg helpers (probe/mux) when present; it
+  // must not fail just because the selected backend changed mid-take.
   const caps = await detectCapabilities();
   try {
     const clip = await finishRecording(recording, caps);
@@ -715,6 +807,67 @@ async function startReplayWithFallback(
     : new Error(String(lastErrorValue ?? "no usable video encoder"));
 }
 
+/**
+ * Start a Chromium MediaRecorder take (electron / wgc). Audio capture can fail
+ * after the screen stream is granted (no permission, busy endpoint), so retry
+ * without the microphone, then without game audio, before giving up.
+ */
+async function startMediaRecorderWithFallback(
+  config: CaptureConfig,
+  settings: ReturnType<typeof getOverlaySettings>,
+  backend: MediaRecorderMode,
+  kind: "record" | "replay",
+  outputPath: string,
+): Promise<{ handle: MediaRecorderHandle; warning: string | null }> {
+  const display = captureDisplay();
+  const attempt = (
+    includeGameAudio: boolean,
+    includeMicrophone: boolean,
+  ): Promise<MediaRecorderHandle> =>
+    startMediaRecorderCapture({
+      mode: backend,
+      kind,
+      outputPath,
+      displayId: String(display.id),
+      fps: config.fps,
+      bitrateKbps: config.bitrateKbps,
+      outputWidth: config.outputWidth,
+      outputHeight: config.outputHeight,
+      showCursor: config.showCursor,
+      maxClipSeconds: config.maxClipSeconds,
+      replaySeconds: config.replaySeconds,
+      includeGameAudio,
+      includeMicrophone,
+      gameAudioDevice: settings.videoAudioDevice?.trim() || null,
+      micDevice: settings.videoMicDevice?.trim() || null,
+    });
+
+  const wantGameAudio = Boolean(settings.videoGameAudio);
+  const wantMicrophone = Boolean(settings.videoMicrophone);
+  let lastError: unknown = null;
+  try {
+    return { handle: await attempt(wantGameAudio, wantMicrophone), warning: null };
+  } catch (error) {
+    const firstDetail = messageOf(error);
+    lastError = error;
+    if (wantMicrophone) {
+      try {
+        return { handle: await attempt(wantGameAudio, false), warning: firstDetail };
+      } catch (retryError) {
+        lastError = retryError;
+      }
+    }
+    if (wantGameAudio) {
+      try {
+        return { handle: await attempt(false, false), warning: firstDetail };
+      } catch (retryError) {
+        lastError = retryError;
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "could not start video capture"));
+}
+
 // ── Manual recording ────────────────────────────────────────────────
 export async function startRecording(): Promise<RecordingState> {
   // Starting while a recording runs is a no-op that reports the live state.
@@ -734,7 +887,8 @@ export async function startRecording(): Promise<RecordingState> {
     // Mutually exclusive with the replay buffer.
     if (active?.kind === "replay") await stopReplay();
 
-    const config = await buildConfig(await availableEncoders(caps));
+    const backend = selectedBackend();
+    const config = await buildConfig(backend === "ffmpeg" ? await availableEncoders(caps) : undefined);
     const room = hasRoomForRecording(config.folder);
     if (!room.ok) {
       throw new Error(
@@ -757,9 +911,12 @@ export async function startRecording(): Promise<RecordingState> {
     // contain it. Restored below on spawn failure.
     const overlayExclusion = excludeOverlayFromCapture(false);
     const outputPath = uniqueOutputPath(config.folder, clipFileName("record", config.container));
-    let started: { handle: CaptureHandle; warning: string | null };
+    let started: { handle: CaptureRuntimeHandle; warning: string | null };
     try {
-      started = await startRecordingWithFallback(config, caps, outputPath);
+      started =
+        backend === "ffmpeg"
+          ? await startRecordingWithFallback(config, caps, outputPath)
+          : await startMediaRecorderWithFallback(config, settings, backend, "record", outputPath);
     } catch (error) {
       restoreOverlayExclusion(overlayExclusion);
       lastError = messageOf(error);
@@ -814,9 +971,11 @@ export async function startRecording(): Promise<RecordingState> {
 }
 
 export async function stopRecording(): Promise<ClipInfo | null> {
-  const caps = await ensureSupported();
   const recording = active?.kind === "record" ? active : null;
   if (!recording) return null;
+  // Stop the active handle regardless of which backend is selected now;
+  // raw ffmpeg capabilities only power optional probe/mux helpers.
+  const caps = await detectCapabilities();
 
   recording.stopping = true;
   recording.endedAt = Date.now();
@@ -882,9 +1041,13 @@ export async function startReplay(options?: StartReplayOptions): Promise<Recordi
   try {
     if (active?.kind === "record") await stopRecording();
 
+    const backend = selectedBackend();
+    const baseConfig = await buildConfig(
+      backend === "ffmpeg" ? await availableEncoders(caps) : undefined,
+    );
     const config: CaptureConfig = {
-      ...(await buildConfig(await availableEncoders(caps))),
-      container: "mp4",
+      ...baseConfig,
+      container: backend === "ffmpeg" ? "mp4" : "webm",
     };
     const room = hasRoomForRecording(config.folder);
     if (!room.ok) {
@@ -896,9 +1059,12 @@ export async function startReplay(options?: StartReplayOptions): Promise<Recordi
     // HUD stays visible; when protection is unsupported a replay buffer
     // would otherwise record the HUD for minutes, so hide it regardless.
     const overlayExclusion = excludeOverlayFromCapture(true, true);
-    let started: { handle: CaptureHandle; warning: string | null };
+    let started: { handle: CaptureRuntimeHandle; warning: string | null };
     try {
-      started = await startReplayWithFallback(config, caps, replayBufferRoot());
+      started =
+        backend === "ffmpeg"
+          ? await startReplayWithFallback(config, caps, replayBufferRoot())
+          : await startMediaRecorderWithFallback(config, settings, backend, "replay", "");
     } catch (error) {
       restoreOverlayExclusion(overlayExclusion);
       lastError = messageOf(error);
@@ -950,7 +1116,7 @@ export async function startReplay(options?: StartReplayOptions): Promise<Recordi
           /* best effort */
         }
       }
-      clearReplayBuffer(replay.handle);
+      clearCaptureReplay(replay.handle);
       const detail = replay.handle.stderrTail.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(" ");
       lastError = detail || "the replay buffer stopped unexpectedly";
       notifyHiddenCapture("replay", "failed", lastError);
@@ -984,7 +1150,6 @@ export async function startReplay(options?: StartReplayOptions): Promise<Recordi
 
 export async function stopReplay(): Promise<RecordingState> {
   clearReplayRearmTimer();
-  await ensureSupported();
   const replay = active?.kind === "replay" ? active : null;
   if (!replay) {
     broadcast(stateSnapshot());
@@ -1005,8 +1170,8 @@ export async function stopReplay(): Promise<RecordingState> {
       /* best effort */
     }
   }
-  await stopProcess(replay.handle);
-  clearReplayBuffer(replay.handle);
+  await stopCaptureHandle(replay.handle);
+  clearCaptureReplay(replay.handle);
   restoreOverlay(replay);
   lastError = null;
   broadcast(stateSnapshot());
@@ -1014,16 +1179,22 @@ export async function stopReplay(): Promise<RecordingState> {
 }
 
 export async function saveReplay(): Promise<ClipInfo | null> {
-  const caps = await ensureSupported();
   const replay = active?.kind === "replay" ? active : null;
   if (!replay) return null;
+  // Like stopRecording, saving must follow the active handle even if Settings
+  // switched engines while the buffer was armed.
+  const caps = await detectCapabilities();
 
+  const mediaHandle = isMediaHandle(replay.handle);
   const saveRequestedAt = Date.now();
   const folder = ensureClipFolder(replay.title);
-  const outputPath = uniqueOutputPath(folder, clipFileName("replay", "mp4"));
-  let result: { filePath: string; sizeBytes: number; estimatedSeconds: number };
+  const outputPath = uniqueOutputPath(
+    folder,
+    clipFileName("replay", mediaHandle ? "webm" : "mp4"),
+  );
+  let result: { filePath: string; estimatedSeconds: number };
   try {
-    result = await saveReplayBuffer(replay.handle, caps, outputPath, replay.replaySeconds);
+    result = await saveReplayFromHandle(replay.handle, caps, outputPath, replay.replaySeconds);
   } catch (error) {
     lastError = messageOf(error);
     broadcast(stateSnapshot());
@@ -1032,7 +1203,7 @@ export async function saveReplay(): Promise<ClipInfo | null> {
   }
 
   const probed = await probeDurationMs(result.filePath, caps);
-  if (replay.systemAudio) {
+  if (replay.systemAudio && !mediaHandle) {
     // The saved window ends at the moment the save was requested; slice the
     // loopback track to the same wall-clock span.
     const durationSec = (probed ?? Math.min(replay.replaySeconds, result.estimatedSeconds) * 1_000) / 1_000;
@@ -1182,7 +1353,11 @@ interface TrimClipRequest {
 
 /** Cut a saved clip into a new file, register it and report it. */
 export async function trimClip(request: TrimClipRequest): Promise<ClipInfo> {
-  const caps = await ensureSupported();
+  // Trimming is always ffmpeg; it must not depend on the selected recording backend.
+  const caps = await detectCapabilities();
+  if (!caps.supported) {
+    throw new Error(caps.reason ?? "video capture is not supported on this platform");
+  }
   const input = String(request.path ?? "");
   if (!input || !fs.existsSync(input)) throw new Error("clip not found");
   const details = await getClipDetails(input);
@@ -1256,24 +1431,27 @@ export async function stopForSessionEnd(): Promise<void> {
 // ── Queries ─────────────────────────────────────────────────────────
 /** Current state; a missing encoder is reported through `error`. */
 export async function getCaptureState(): Promise<RecordingState> {
-  const caps = await detectCapabilities();
+  const caps = await engineCapabilities();
   if (!caps.supported) return errorState(caps.reason ?? "video capture is not supported");
   return stateSnapshot();
 }
 
 export async function captureIsSupported(): Promise<boolean> {
-  const caps = await detectCapabilities();
+  const caps = await engineCapabilities();
   return caps.supported;
 }
 
 export async function captureCapabilities(): Promise<CaptureCapabilities> {
-  return detectCapabilities();
+  return engineCapabilities();
 }
 
 
 /** Full recorder status for the Settings → Overlay  Video engine card. */
 export async function captureEngineStatus(): Promise<CaptureEngineStatus> {
-  const caps = await detectCapabilities();
+  const backend = selectedBackend();
+  const caps = await engineCapabilities();
+  // Keep the raw ffmpeg probe around for the optional encoder/update fields.
+  const raw = backend === "ffmpeg" ? caps : await detectCapabilities();
   const platform =
     process.platform === "win32"
       ? "windows"
@@ -1286,15 +1464,17 @@ export async function captureEngineStatus(): Promise<CaptureEngineStatus> {
   const format = String(settings.videoFormat ?? "mp4").toLowerCase();
   const container: CaptureConfig["container"] =
     format === "webm" ? "webm" : format === "mkv" ? "mkv" : "mp4";
-  const encoders = caps.supported ? await availableEncoders(caps) : new Set<string>();
+  const encoders =
+    raw.supported && raw.ffmpeg ? await availableEncoders(raw) : new Set<string>();
   return {
     ...caps,
+    ffmpegSupported: raw.supported,
     platform,
     installing: ffmpegInstalling(),
     captureExclusion: overlayCaptureProtectionSupported(),
     systemAudio: systemAudioSupported(),
-    hardwareEncoder: caps.supported ? chooseVideoEncoder(encoders, container) : null,
-    updateAvailable: caps.supported ? ffmpegUpdateAvailable() : false,
+    hardwareEncoder: raw.supported ? chooseVideoEncoder(encoders, container) : null,
+    updateAvailable: raw.supported ? ffmpegUpdateAvailable() : false,
   };
 }
 
@@ -1360,23 +1540,39 @@ export function stopAllOnQuit(): void {
     discardSystemAudioCapture(capture.systemAudio.takeId);
     capture.systemAudio = null;
   }
+  const handle = capture.handle;
+  if (isMediaHandle(handle)) {
+    // MediaRecorder takes have no child process; the synchronous path closes
+    // the temp file, tears down the hidden window and promotes the recording.
+    if (capture.kind === "record") {
+      try {
+        handle.finalizeSync();
+      } catch (error) {
+        console.error("[capture] could not finalize the recording on quit:", error);
+      }
+    } else {
+      handle.clearReplay();
+    }
+    restoreOverlay(capture);
+    return;
+  }
   try {
-    capture.handle.child.kill();
+    handle.child.kill();
   } catch {
     /* already gone */
   }
-  if (capture.handle.pruneTimer) {
-    clearInterval(capture.handle.pruneTimer);
-    capture.handle.pruneTimer = null;
+  if (handle.pruneTimer) {
+    clearInterval(handle.pruneTimer);
+    handle.pruneTimer = null;
   }
   if (capture.kind === "record") {
     try {
-      finalizeRecordingSync(capture.handle, cachedCapabilities());
+      finalizeRecordingSync(handle, cachedCapabilities());
     } catch (error) {
       console.error("[capture] could not finalize the recording on quit:", error);
     }
   } else {
-    clearReplayBuffer(capture.handle);
+    clearReplayBuffer(handle);
   }
   restoreOverlay(capture);
 }
