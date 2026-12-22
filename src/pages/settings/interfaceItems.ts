@@ -144,6 +144,7 @@ export function buildDetailSectionItems(
     "steamFeatures",
     "dlc",
     "map",
+    "pcgamingwiki",
     "systemRequirements",
     "gameRelations",
     "timeToBeat",

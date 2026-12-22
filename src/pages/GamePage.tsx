@@ -104,6 +104,7 @@ import {
   IconSave,
   IconMap,
   IconImage,
+  IconBookOpen,
   IconChevronLeft,
   IconExternalLink,
 } from "../components/game/icons";
@@ -133,6 +134,9 @@ const GameGalleryTab = lazy(() =>
   import("../components/game/gallery/GameGalleryTab").then((module) => ({
     default: module.GameGalleryTab,
   })),
+);
+const PcgamingWikiTab = lazy(
+  () => import("../components/pcgamingwiki/PcgamingWikiTab"),
 );
 
 // The per-game editor (154 KB: metadata, compatibility, artwork, launch
@@ -168,6 +172,7 @@ type GamePageTab =
   | "mods"
   | "saves"
   | "weblinks"
+  | "pcgamingwiki"
   | "news"
   | "dlc"
   | "map"
@@ -182,6 +187,7 @@ const VALID_TABS = new Set<GamePageTab>([
   "mods",
   "saves",
   "weblinks",
+  "pcgamingwiki",
   "news",
   "dlc",
   "map",
@@ -223,6 +229,7 @@ const DETAIL_SECTION_KEYS: DetailSectionKey[] = [
   "mods",
   "saves",
   "weblinks",
+  "pcgamingwiki",
   "news",
   "map",
 ];
@@ -921,6 +928,11 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
         icon: IconGlobe,
         count: game.websites?.length ?? null,
       },
+      {
+        id: "pcgamingwiki" as const,
+        label: t("game.tab.pcgamingwiki"),
+        icon: IconBookOpen,
+      },
       // A normal detail tab (hidden/reordered in the Layout Studio). When no
       // provider matches it still opens so the user can search by name.
       {
@@ -1452,6 +1464,16 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             searchKey={game.id}
             onResultChange={setMapHasResult}
             visible={effectiveTab === "map" && !editing && !lightboxOpen && !showRemoveConfirm && !wineLogsOpen}
+          />
+        </AsyncSurface>,
+      )}
+
+      {renderTabPanel(
+        "pcgamingwiki",
+        <AsyncSurface active={effectiveTab === "pcgamingwiki"} timeoutMs={10_000} fallback={<GameTabSkeleton count={4} height={190} />}>
+          <PcgamingWikiTab
+            steamAppId={heroSteamAppId ?? game.steamAppId ?? null}
+            title={game.name}
           />
         </AsyncSurface>,
       )}

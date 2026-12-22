@@ -4,6 +4,7 @@
 
 import {
   Activity,
+  BookOpen,
   CircuitBoard,
   Download,
   FileText,
@@ -71,6 +72,7 @@ export const STUDIO_DETAIL_TAB_ICON: Record<DetailTabKey, LucideIcon> = {
   mods: Wrench,
   saves: Save,
   weblinks: Globe,
+  pcgamingwiki: BookOpen,
   news: Newspaper,
   dlc: Puzzle,
   map: MapIcon,

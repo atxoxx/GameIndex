@@ -121,6 +121,7 @@ const GAME_TAB_IMPORTERS: Readonly<Record<string, () => Promise<unknown>>> = {
   weblinks: () => import("../components/WebLinksTab"),
   news: () => import("../components/game/GameNewsTab"),
   map: () => import("../components/game/MapTab"),
+  pcgamingwiki: () => import("../components/pcgamingwiki/PcgamingWikiTab"),
   notes: () => import("../components/game/notes/NotesTab"),
   dlc: () => import("../components/game/dlc/DlcTab"),
   activity: () => import("../components/game/GameActivityTab"),

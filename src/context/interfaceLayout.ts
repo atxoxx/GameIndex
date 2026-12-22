@@ -1040,11 +1040,11 @@ export function normalizeSidebarSectionVisibility(raw: unknown): SidebarSectionV
 export type DetailTabScope = "game" | "store";
 export type DetailTabKey =
   | "overview" | "dlc" | "reviews" | "activity" | "notes"
-  | "achievements" | "mods" | "saves" | "weblinks" | "news" | "map" | "gallery";
+  | "achievements" | "mods" | "saves" | "weblinks" | "pcgamingwiki" | "news" | "map" | "gallery";
 
 export const DETAIL_TABS: Record<DetailTabScope, DetailTabKey[]> = {
-  game: ["overview", "dlc", "reviews", "activity", "gallery", "notes", "achievements", "mods", "saves", "weblinks", "news", "map"],
-  store: ["overview", "dlc", "reviews", "achievements", "weblinks", "news", "map"],
+  game: ["overview", "dlc", "reviews", "activity", "gallery", "notes", "achievements", "mods", "saves", "weblinks", "news", "map", "pcgamingwiki"],
+  store: ["overview", "dlc", "reviews", "achievements", "weblinks", "news", "map", "pcgamingwiki"],
 };
 export const DEFAULT_DETAIL_TAB_ORDER = DETAIL_TABS; // shipped order
 
@@ -1061,6 +1061,7 @@ export const DETAIL_TAB_LABEL_KEY: Record<DetailTabKey, string> = {
   mods: "game.tab.mods",
   saves: "saves.tab",
   weblinks: "game.tab.weblinks",
+  pcgamingwiki: "game.tab.pcgamingwiki",
   news: "game.tab.news",
   map: "game.tab.map",
   gallery: "game.tab.gallery",

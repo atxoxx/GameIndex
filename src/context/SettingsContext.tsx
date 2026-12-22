@@ -262,6 +262,7 @@ export type DetailSectionKey =
   | "mods"
   | "saves"
   | "weblinks"
+  | "pcgamingwiki"
   | "news"
   | "steamFeatures"
   | "dlc"
@@ -877,6 +878,7 @@ const DEFAULT_DETAIL_SECTION_VISIBILITY: DetailSectionVisibility = {
   mods: true,
   saves: true,
   weblinks: true,
+  pcgamingwiki: true,
   news: true,
   steamFeatures: true,
   dlc: true,

@@ -168,6 +168,7 @@ const GAME_HIDDEN_NOTE_SECTIONS: DetailSectionKey[] = [
   "mods",
   "saves",
   "weblinks",
+  "pcgamingwiki",
   "news",
   "map",
 ];
@@ -182,6 +183,7 @@ const STORE_HIDDEN_NOTE_SECTIONS: DetailSectionKey[] = [
   "reviews",
   "achievements",
   "weblinks",
+  "pcgamingwiki",
   "news",
   "map",
 ];

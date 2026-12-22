@@ -32,6 +32,7 @@ import {
   IconNewspaper,
   IconDlc,
   IconMap,
+  IconBookOpen,
   IconExternalLink,
 } from "../components/game/icons";
 import GameHero from "../components/game/GameHero";
@@ -67,6 +68,9 @@ const WebLinksTab = lazy(() => import("../components/weblinks/WebLinksTab"));
 const GameNewsTab = lazy(() => import("../components/game/GameNewsTab"));
 const MapTab = lazy(() => import("../components/game/MapTab"));
 const GameDlcTab = lazy(() => import("../components/game/dlc/DlcTab"));
+const PcgamingWikiTab = lazy(
+  () => import("../components/pcgamingwiki/PcgamingWikiTab"),
+);
 
 /* ------------------------------------------------------------------ */
 /*  Error and Not Found States                                         */
@@ -119,13 +123,22 @@ function StoreGameNotFound() {
 /*  Main Store Game Detail Component                                  */
 /* ------------------------------------------------------------------ */
 
-type StoreTab = "overview" | "reviews" | "achievements" | "weblinks" | "news" | "dlc" | "map";
+type StoreTab =
+  | "overview"
+  | "reviews"
+  | "achievements"
+  | "weblinks"
+  | "pcgamingwiki"
+  | "news"
+  | "dlc"
+  | "map";
 
 const VALID_STORE_TABS = new Set<StoreTab>([
   "overview",
   "reviews",
   "achievements",
   "weblinks",
+  "pcgamingwiki",
   "news",
   "dlc",
   "map",
@@ -495,6 +508,11 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       },
       { id: "news" as const, label: t("game.tab.news"), icon: IconNewspaper },
       { id: "dlc" as const, label: t("game.tab.dlc"), icon: IconDlc },
+      {
+        id: "pcgamingwiki" as const,
+        label: t("game.tab.pcgamingwiki"),
+        icon: IconBookOpen,
+      },
       // A normal detail tab (hidden/reordered in the Layout Studio). When no
       // provider matches it still opens so the user can search by name.
       {
@@ -717,6 +735,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
                 "reviews",
                 "achievements",
                 "weblinks",
+                "pcgamingwiki",
                 "news",
                 "map",
               ]}
@@ -951,6 +970,21 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
               searchKey={gameSlug}
               onResultChange={setMapHasResult}
               visible={effectiveTab === "map" && !lightboxOpen}
+            />
+          </AsyncSurface>
+        </div>
+      )}
+
+      {visitedTabs.has("pcgamingwiki") && (
+        <div hidden={effectiveTab !== "pcgamingwiki"} role="tabpanel" id="game-panel-pcgamingwiki" aria-labelledby="game-tab-pcgamingwiki">
+          <AsyncSurface
+            active={effectiveTab === "pcgamingwiki"}
+            timeoutMs={10_000}
+            fallback={<GameTabSkeleton count={4} height={190} />}
+          >
+            <PcgamingWikiTab
+              steamAppId={steamAppId ?? null}
+              title={data.title}
             />
           </AsyncSurface>
         </div>

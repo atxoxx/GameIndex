@@ -31,6 +31,7 @@ const TAB_DETAIL_KEYS: ReadonlySet<DetailSectionKey> = new Set([
   "achievements",
   "mods",
   "weblinks",
+  "pcgamingwiki",
   "news",
   "map",
 ]);
