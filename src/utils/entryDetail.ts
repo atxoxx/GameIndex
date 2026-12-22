@@ -1,5 +1,6 @@
 import type { AppNotification } from "../state/notificationStore";
 import type { AppTask, TaskEventKind, TaskStatus } from "../state/taskStore";
+import { getActiveLocale } from "../i18n";
 import { formatDateTime } from "./localeFormat";
 
 /**
@@ -107,6 +108,35 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
+const DATE_TIME_FORMAT_OPTIONS: Intl.DateTimeFormatOptions = {
+  dateStyle: "medium",
+  timeStyle: "short",
+};
+const MAX_DATE_TIME_FORMATTERS = 8;
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Cached counterpart of `formatDateTime` for notification rows and details.
+ * Building an `Intl.DateTimeFormat` per call is expensive, and these helpers
+ * run for every row on every clock tick. Invalid dates still return `""`.
+ */
+export function formatEntryDateTime(value: number, locale: string): string {
+  if (!Number.isFinite(value)) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const key = locale || getActiveLocale();
+  let formatter = dateTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(key, DATE_TIME_FORMAT_OPTIONS);
+    if (dateTimeFormatters.size >= MAX_DATE_TIME_FORMATTERS) {
+      const oldest = dateTimeFormatters.keys().next().value;
+      if (oldest !== undefined) dateTimeFormatters.delete(oldest);
+    }
+    dateTimeFormatters.set(key, formatter);
+  }
+  return formatter.format(date);
+}
+
 export type NotificationDayBucket = "today" | "yesterday" | "earlier";
 
 /** Compact relative timestamp for a notification row ("2m ago"). */
@@ -135,18 +165,29 @@ export function notificationRelativeTime(
   });
 }
 
+let cachedDayBucketsNow = Number.NaN;
+let cachedTodayStart = 0;
+let cachedYesterdayStart = 0;
+
 /** Calendar-day bucket used to group rows: Today / Yesterday / Earlier. */
 export function notificationDayBucket(
   at: number,
   now: number,
 ): NotificationDayBucket {
   if (!Number.isFinite(at) || !Number.isFinite(now)) return "earlier";
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  if (at >= today.getTime()) return "today";
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (at >= yesterday.getTime()) return "yesterday";
+  // Grouping calls this once per row with the same `now`; reuse the local
+  // midnight boundaries for that clock value instead of allocating Dates per row.
+  if (now !== cachedDayBucketsNow) {
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    cachedTodayStart = today.getTime();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    cachedYesterdayStart = yesterday.getTime();
+    cachedDayBucketsNow = now;
+  }
+  if (at >= cachedTodayStart) return "today";
+  if (at >= cachedYesterdayStart) return "yesterday";
   return "earlier";
 }
 
@@ -211,11 +252,11 @@ export function notificationFacts(
   const facts: EntryDetailFact[] = [
     { label: t("entryDetail.source"), value: areaLabel(notification.area, t) },
     { label: t("entryDetail.severity"), value: toneLabel(notification.tone, t) },
-    { label: t("entryDetail.logged"), value: formatDateTime(first, locale) },
+    { label: t("entryDetail.logged"), value: formatEntryDateTime(first, locale) },
   ];
 
   if (last !== first) {
-    facts.push({ label: t("entryDetail.updated"), value: formatDateTime(last, locale) });
+    facts.push({ label: t("entryDetail.updated"), value: formatEntryDateTime(last, locale) });
   }
 
   facts.push({
@@ -237,7 +278,7 @@ export function notificationFacts(
   if (notificationIsSnoozed(notification)) {
     facts.push({
       label: t("notifications.fact.snoozedUntil"),
-      value: formatDateTime(notification.snoozedUntil ?? notification.at, locale),
+      value: formatEntryDateTime(notification.snoozedUntil ?? notification.at, locale),
     });
   }
   facts.push({ label: t("entryDetail.reference"), value: `#${notification.id}` });
@@ -286,7 +327,7 @@ export function notificationCopyText(
   if (timeline.length > 0) {
     lines.push("", t("entryDetail.timeline"));
     for (const item of timeline) {
-      lines.push(`- ${formatDateTime(item.at, locale)} · ${item.label}`);
+      lines.push(`- ${formatEntryDateTime(item.at, locale)} · ${item.label}`);
     }
   }
   return lines.join("\n");

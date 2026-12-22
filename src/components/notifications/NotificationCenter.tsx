@@ -56,6 +56,8 @@ import { NotificationRow, notificationActionIcon } from "./NotificationRow";
 
 /** Relative timestamps refresh at most this often while the panel is open. */
 const CLOCK_TICK_MS = 30_000;
+/** Largest delay `setTimeout` accepts without overflowing to an immediate tick. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /** Untagged rows and the "general" producer area share one "General" chip. */
 function canonicalAreaKey(area: string | undefined): string {
@@ -126,6 +128,8 @@ export default function NotificationCenter() {
     setLedgerOpen(false);
     buttonRef.current?.focus();
   }, []);
+
+  const closeLedger = useCallback(() => setLedgerOpen(false), []);
 
   const toggle = () => {
     if (!open) {
@@ -201,21 +205,32 @@ export default function NotificationCenter() {
     };
   }, [open, closeAndRestoreFocus]);
 
-  // Clock ticker only while the panel (or its ledger) is visible: refreshes
-  // relative timestamps and wakes up right when the next snooze comes due.
+  // Clock ticker only while the panel (or its ledger) is visible. Kept in its
+  // own effect so store changes do not reset the tick and the effect never
+  // writes `now` itself (which would re-trigger the effect every render).
   useEffect(() => {
-    if (!open) return;
-    setNow(Date.now());
+    if (!open && !ledgerOpen) return;
+    const timer = window.setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [open, ledgerOpen]);
+
+  // Wake exactly when the next snoozed entry comes due while visible.
+  useEffect(() => {
+    if (!open && !ledgerOpen) return;
     const current = Date.now();
-    let delay = CLOCK_TICK_MS;
+    let delay = Infinity;
     for (const item of notifications) {
       if (typeof item.snoozedUntil === "number" && item.snoozedUntil > current) {
-        delay = Math.min(delay, Math.max(1, item.snoozedUntil - current));
+        delay = Math.min(delay, item.snoozedUntil - current);
       }
     }
-    const timer = window.setTimeout(() => setNow(Date.now()), delay);
+    if (!Number.isFinite(delay)) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.max(1, Math.min(delay, MAX_TIMEOUT_MS)),
+    );
     return () => window.clearTimeout(timer);
-  }, [open, notifications, now]);
+  }, [open, ledgerOpen, notifications, now]);
 
   const runAction = useCallback(
     (action: NotificationAction) => {
@@ -746,7 +761,7 @@ export default function NotificationCenter() {
 
       <EntryLedgerModal
         open={ledgerOpen}
-        onClose={() => setLedgerOpen(false)}
+        onClose={closeLedger}
         title={t("entryDetail.notificationTitle")}
         entries={ledgerEntries}
         emptyLabel={t("notifications.empty")}

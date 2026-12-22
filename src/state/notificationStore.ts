@@ -556,27 +556,28 @@ export function markNotificationRead(id: number, read = true): void {
 /** Mark every current entry as read (the panel's explicit bulk action). */
 export function markAllRead(): void {
   const newestId = items.reduce((max, item) => Math.max(max, item.id), 0);
-  let changed = false;
+  let itemsChanged = false;
   const next = items.map((item) => {
     if (item.read === true) return item;
-    changed = true;
+    itemsChanged = true;
     return { ...item, read: true };
   });
-  if (newestId > lastReadId) {
-    lastReadId = newestId;
-    changed = true;
-  }
-  if (!changed) return;
-  items = next;
+  const markerChanged = newestId > lastReadId;
+  if (!itemsChanged && !markerChanged) return;
+  if (itemsChanged) items = next;
+  if (markerChanged) lastReadId = newestId;
   persist();
   notify();
 }
 
 /** Mark every current entry as unread again (including previously read rows). */
 export function markAllUnread(): void {
-  const needsChange = lastReadId !== 0 || items.some((item) => item.read !== false);
-  if (!needsChange) return;
-  items = items.map((item) => (item.read === false ? item : { ...item, read: false }));
+  const itemsChanged = items.some((item) => item.read !== false);
+  const markerChanged = lastReadId !== 0;
+  if (!itemsChanged && !markerChanged) return;
+  if (itemsChanged) {
+    items = items.map((item) => (item.read === false ? item : { ...item, read: false }));
+  }
   lastReadId = 0;
   persist();
   notify();

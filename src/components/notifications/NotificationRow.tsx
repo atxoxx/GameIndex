@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useToast } from "../../context/ToastContext";
-import { formatDateTime } from "../../utils/localeFormat";
 import {
   areaLabel,
+  formatEntryDateTime,
   notificationIsSnoozed,
   notificationRelativeTime,
 } from "../../utils/entryDetail";
@@ -32,6 +32,8 @@ import {
 const SNOOZE_15M_MS = 15 * 60_000;
 const SNOOZE_1H_MS = 60 * 60_000;
 const SNOOZE_TOMORROW_MS = 24 * 60 * 60_000;
+
+const EMPTY_ACTIONS: NotificationAction[] = [];
 
 /** Show at most this many persisted action buttons inline; the ledger has all. */
 export const MAX_INLINE_NOTIFICATION_ACTIONS = 2;
@@ -74,12 +76,20 @@ function NotificationRowBase({
   const pinned = notification.pinned === true;
   const occurrences = notification.occurrences ?? 1;
   const isSnoozed = notificationIsSnoozed(notification, now);
-  const exactTime = formatDateTime(notification.at, locale);
-  const relativeTime = notificationRelativeTime(notification.at, now, t);
-  const visibleActions = (notification.actions ?? []).slice(
-    0,
-    MAX_INLINE_NOTIFICATION_ACTIONS,
+  const isoTime = useMemo(
+    () => new Date(notification.at).toISOString(),
+    [notification.at],
   );
+  const exactTime = useMemo(
+    () => formatEntryDateTime(notification.at, locale),
+    [notification.at, locale],
+  );
+  const relativeTime = notificationRelativeTime(notification.at, now, t);
+  const notificationActions = notification.actions ?? EMPTY_ACTIONS;
+  const visibleActions =
+    notificationActions.length > MAX_INLINE_NOTIFICATION_ACTIONS
+      ? notificationActions.slice(0, MAX_INLINE_NOTIFICATION_ACTIONS)
+      : notificationActions;
 
   const closeMenu = useCallback(() => setMenuPos(null), []);
 
@@ -146,10 +156,13 @@ function NotificationRowBase({
     setMenuPos(null);
   };
 
-  const snoozeBadgeTime =
-    isSnoozed && typeof notification.snoozedUntil === "number"
-      ? formatDateTime(notification.snoozedUntil, locale)
-      : null;
+  const snoozeBadgeTime = useMemo(
+    () =>
+      isSnoozed && typeof notification.snoozedUntil === "number"
+        ? formatEntryDateTime(notification.snoozedUntil, locale)
+        : null,
+    [isSnoozed, notification.snoozedUntil, locale],
+  );
 
   return (
     <li
@@ -190,7 +203,7 @@ function NotificationRowBase({
           <span aria-hidden="true">·</span>
           <time
             className="notifications-panel__time"
-            dateTime={new Date(notification.at).toISOString()}
+            dateTime={isoTime}
             title={exactTime}
           >
             {relativeTime}
