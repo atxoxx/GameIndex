@@ -193,6 +193,9 @@ export default function ActivityNotificationBridge({
     for (const game of games) map.set(game.id, gameDisplayName(game));
     return map;
   }, [games]);
+  // Session history is the expensive part of the evaluation; only recompute
+  // when sessions change, not on evening/midnight boundaries or window focus.
+  const stats = useMemo(() => computeSessionStats(sessions), [sessions]);
 
   // Wait until the shell is visible AND ActivityContext's deferred session
   // load has had a moment to land, so first-run baselines seed from history
@@ -236,7 +239,6 @@ export default function ActivityNotificationBridge({
       const translate = tRef.current;
       const now = new Date();
       const today = localDayKey(now);
-      const stats = computeSessionStats(sessions);
       const activityLink = { to: "/activity", label: translate("nav.activity") };
 
       // 1) Weekly goal: 50% and 100% milestones, seeded silently per week.
@@ -397,23 +399,21 @@ export default function ActivityNotificationBridge({
 
       // 4) Streak at risk: evening reminder, once per day, only when a streak
       // exists and today has no recorded session yet.
-      const streak = currentDayStreak(stats.activeDays, now);
-      if (
-        now.getHours() >= 20 &&
-        streak >= 1 &&
-        !stats.activeDays.has(today)
-      ) {
-        const riskSeen = readJson<string>(STREAK_RISK_STORAGE_KEY, "");
-        if (riskSeen !== today) {
-          writeJson(STREAK_RISK_STORAGE_KEY, today);
-          notify({
-            message: translate("notifications.producer.streakAtRisk", {
-              count: streak,
-            }),
-            tone: "info",
-            area: "activity",
-            link: activityLink,
-          });
+      if (now.getHours() >= 20 && !stats.activeDays.has(today)) {
+        const streak = currentDayStreak(stats.activeDays, now);
+        if (streak >= 1) {
+          const riskSeen = readJson<string>(STREAK_RISK_STORAGE_KEY, "");
+          if (riskSeen !== today) {
+            writeJson(STREAK_RISK_STORAGE_KEY, today);
+            notify({
+              message: translate("notifications.producer.streakAtRisk", {
+                count: streak,
+              }),
+              tone: "info",
+              area: "activity",
+              link: activityLink,
+            });
+          }
         }
       }
     };
@@ -429,7 +429,7 @@ export default function ActivityNotificationBridge({
       document.removeEventListener("visibilitychange", onResume);
       window.removeEventListener("focus", onResume);
     };
-  }, [ready, sessions, boundaryTick]);
+  }, [ready, sessions, stats, boundaryTick]);
 
   if (runningIds.length === 0) return null;
   return (

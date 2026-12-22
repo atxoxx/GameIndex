@@ -208,16 +208,19 @@ function hydrate(): NotificationPreferences {
   }
 }
 
+function serializePreferences(value: NotificationPreferences): string {
+  return JSON.stringify({ version: STORAGE_VERSION, ...value });
+}
+
 let preferences: NotificationPreferences = hydrate();
+/** Canonical payload of `preferences`, reused to detect no-op commits. */
+let serializedPreferences = serializePreferences(preferences);
 const listeners = new Set<() => void>();
 
-function persist(): void {
+function persist(serialized: string): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(
-      NOTIFICATION_PREFERENCES_STORAGE_KEY,
-      JSON.stringify({ version: STORAGE_VERSION, ...preferences }),
-    );
+    localStorage.setItem(NOTIFICATION_PREFERENCES_STORAGE_KEY, serialized);
   } catch {
     /* storage unavailable — in-memory preferences still apply this session */
   }
@@ -249,9 +252,11 @@ export function useNotificationPreferences(): NotificationPreferences {
 }
 
 function commit(next: NotificationPreferences): void {
-  if (JSON.stringify(next) === JSON.stringify(preferences)) return;
+  const serialized = serializePreferences(next);
+  if (serialized === serializedPreferences) return;
   preferences = next;
-  persist();
+  serializedPreferences = serialized;
+  persist(serialized);
   emitChange();
 }
 

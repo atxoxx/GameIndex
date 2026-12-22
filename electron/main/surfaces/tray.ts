@@ -130,6 +130,9 @@ let unreadCount = 0;
 let capture: CaptureTrayState = idleCaptureState();
 /** Single 5 s ticker that keeps the REC label moving; only alive while recording. */
 let captureTicker: NodeJS.Timeout | null = null;
+/** Last values pushed to the tray so repeated refreshes are no-ops. */
+let lastTooltipText: string | null = null;
+let lastStatusLabel: string | null = null;
 const unsubscribers: Array<() => void> = [];
 
 /** `{key}` substitution, same helper shape the Rust tray used. */
@@ -177,18 +180,27 @@ function currentStatusText(): string {
 }
 
 /** Tooltip variant that also carries the unread-notification count. */
-function tooltipStatusText(): string {
-  const base = currentStatusText();
+function tooltipStatusText(base = currentStatusText()): string {
   return unreadCount > 0 ? `${base} — ${unreadCount} unread` : base;
+}
+
+function applyTrayTooltip(text: string): void {
+  if (!tray || tray.isDestroyed()) return;
+  if (lastTooltipText === text) return;
+  lastTooltipText = text;
+  tray.setToolTip(text);
 }
 
 /** Refresh only the tooltip and the existing status item, without a rebuild. */
 function refreshStatusText(): void {
   if (!tray || tray.isDestroyed()) return;
   const label = currentStatusText();
-  tray.setToolTip(tooltipStatusText());
-  const item = contextMenu?.getMenuItemById("status");
-  if (item) item.label = label;
+  applyTrayTooltip(tooltipStatusText(label));
+  if (lastStatusLabel !== label) {
+    const item = contextMenu?.getMenuItemById("status");
+    if (item) item.label = label;
+    lastStatusLabel = label;
+  }
 }
 
 async function runCaptureAction(action: CaptureActionKey): Promise<void> {
@@ -337,24 +349,31 @@ function buildMenu(): void {
 
   contextMenu = Menu.buildFromTemplate(template);
   tray.setContextMenu(contextMenu);
-  tray.setToolTip(tooltipStatusText());
+  applyTrayTooltip(tooltipStatusText(statusText));
+  lastStatusLabel = statusText;
 }
 
 function applyStrings(payload: unknown): void {
   if (!payload || typeof payload !== "object") return;
   const value = payload as Record<string, unknown>;
   const next: TrayStrings = { ...DEFAULT_STRINGS };
+  let changed = false;
   for (const key of Object.keys(DEFAULT_STRINGS) as Array<keyof TrayStrings>) {
     if (typeof value[key] === "string") next[key] = value[key] as string;
+    if (next[key] !== strings[key]) changed = true;
   }
+  if (!changed) return;
   strings = next;
   buildMenu();
 }
 
 export function installTray(): void {
   if (tray && !tray.isDestroyed()) return;
+  lastTooltipText = null;
+  lastStatusLabel = null;
   tray = new Tray(loadTrayIcon());
   tray.setToolTip(DEFAULT_STRINGS.idle);
+  lastTooltipText = DEFAULT_STRINGS.idle;
   // Left-click acts as "Show GameIndex" so the user can dismiss the menu
   // without an extra click; the context menu stays on right-click.
   tray.on("click", () => revealMainWindow());
@@ -418,6 +437,8 @@ export function destroyTray(): void {
   capture = idleCaptureState();
   unreadCount = 0;
   contextMenu = null;
+  lastTooltipText = null;
+  lastStatusLabel = null;
   for (const unsubscribe of unsubscribers.splice(0)) {
     try {
       unsubscribe();

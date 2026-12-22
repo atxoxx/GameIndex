@@ -221,6 +221,13 @@ export default function NotificationBridge() {
 
   // Native desktop notifications for entries added after mount. Entries that
   // were already in the persisted log at mount are history, not new events.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const maxSeenIdRef = useRef<number | null>(null);
   const skipDesktopIdsRef = useRef<Set<number>>(new Set());
   useEffect(() => {
@@ -241,6 +248,7 @@ export default function NotificationBridge() {
       .slice(-MAX_DESKTOP_PER_BATCH);
     if (fresh.length === 0) return;
 
+    const skipDesktopIds = skipDesktopIdsRef.current;
     const showBatch = async () => {
       let fullscreen = Boolean(document.fullscreenElement);
       try {
@@ -248,28 +256,38 @@ export default function NotificationBridge() {
       } catch {
         /* keep document fullscreen state */
       }
+      if (!mountedRef.current) return;
       setRuntimeNotificationState({ fullscreen });
 
-      for (const item of fresh) {
-        if (skipDesktopIdsRef.current.has(item.id)) continue;
-        const area = normalizeNotificationArea(item.area);
-        if (!shouldShowDesktop(area)) continue;
-        if (
-          area === "downloads" &&
-          item.tone === "success" &&
-          legacyDownloadOsNotifyEnabled()
-        ) {
-          continue;
+      try {
+        for (const item of fresh) {
+          if (!mountedRef.current) break;
+          if (skipDesktopIds.has(item.id)) continue;
+          const area = normalizeNotificationArea(item.area);
+          if (!shouldShowDesktop(area)) continue;
+          if (
+            area === "downloads" &&
+            item.tone === "success" &&
+            legacyDownloadOsNotifyEnabled()
+          ) {
+            continue;
+          }
+          try {
+            await invoke("show_desktop_notification", {
+              title: desktopTitleFor(item, area, tRef.current),
+              body: item.message,
+              silent: true,
+              route: item.link?.to,
+            });
+          } catch {
+            /* desktop notifications unavailable */
+          }
         }
-        try {
-          await invoke("show_desktop_notification", {
-            title: desktopTitleFor(item, area, tRef.current),
-            body: item.message,
-            silent: true,
-            route: item.link?.to,
-          });
-        } catch {
-          /* desktop notifications unavailable */
+      } finally {
+        // `maxSeenIdRef` has advanced past every fresh entry, so their ids
+        // can never be revisited — drop the skip markers to bound the set.
+        for (const id of skipDesktopIds) {
+          if (id <= maxId) skipDesktopIds.delete(id);
         }
       }
     };

@@ -21,6 +21,8 @@ const PLUGIN_ERRORS_KEY = "gamelib.notifications.pluginErrors.v1";
 const EMULATOR_HEALTH_KEY = "gamelib.notifications.emulatorHealth.v1";
 const UPDATE_SEEN_KEY = "gamelib.notifications.updateSeen.v1";
 const UPDATE_READY_KEY = "gamelib.notifications.updateReady.v1";
+/** Bound for remembered terminal task ids so a long session cannot grow forever. */
+const MAX_HANDLED_TASKS = 500;
 
 const TASK_AREA: Readonly<Record<string, NotificationArea>> = {
   import: "imports",
@@ -179,7 +181,18 @@ async function checkPluginHealth(t: Translate): Promise<void> {
         link: { to: "/settings/plugins", label: t("settings.nav.plugins") },
       });
     }
-    writeJson(PLUGIN_ERRORS_KEY, next);
+    const previousKeys = Object.keys(previous);
+    const nextKeys = Object.keys(next);
+    let changed = previousKeys.length !== nextKeys.length;
+    if (!changed) {
+      for (const key of nextKeys) {
+        if (previous[key] !== next[key]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) writeJson(PLUGIN_ERRORS_KEY, next);
   } catch {
     /* plugins_list unavailable — nothing to report */
   }
@@ -249,6 +262,7 @@ export default function AppEventNotifier() {
   const { status: updateStatus, updateInfo } = useUpdate();
 
   // ── Downloads: start / completed / failed ───────────────────────────
+  const mountedAtMsRef = useRef(Date.now());
   const downloadKindsRef = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     const previous = downloadKindsRef.current;
@@ -276,6 +290,13 @@ export default function AppEventNotifier() {
         download.status.kind === "error" ? download.status.message : undefined;
 
       if (before === undefined) {
+        // The queue hydrates from the engine after this component mounts, so
+        // entries added before mount are history, not freshly started events.
+        const historical =
+          Number.isFinite(download.addedAt) &&
+          download.addedAt > 0 &&
+          download.addedAt * 1000 < mountedAtMsRef.current - 1000;
+        if (historical) continue;
         if (now === "downloading" || now === "queued" || now === "fetchingMetadata") {
           notify({
             message: translate("notifications.producer.downloadStarted", { name }),
@@ -371,6 +392,13 @@ export default function AppEventNotifier() {
       handled.add(task.id);
       if (task.status === "cancelled") continue;
       notifyTaskTerminal(task, tRef.current);
+    }
+    // Set iterates in insertion order, so trimming from the front forgets the
+    // oldest completed ids first without ever re-notifying recent ones.
+    while (handled.size > MAX_HANDLED_TASKS) {
+      const oldest = handled.values().next().value as string | undefined;
+      if (oldest === undefined) break;
+      handled.delete(oldest);
     }
   }, [tasks]);
 
@@ -630,9 +658,10 @@ export default function AppEventNotifier() {
   }, []);
 
   // ── Updates available / ready ───────────────────────────────────────
+  const updateVersion = updateInfo?.version;
   useEffect(() => {
     const translate = tRef.current;
-    const version = updateInfo?.version;
+    const version = updateVersion;
     const link: NotificationLink = {
       to: "/settings/general?section=general-updates",
       label: translate("notifications.link.openUpdates"),
@@ -660,7 +689,7 @@ export default function AppEventNotifier() {
         });
       }
     }
-  }, [updateStatus, updateInfo]);
+  }, [updateStatus, updateVersion]);
 
   // ── Deferred health probes (plugins + emulators) ────────────────────
   useEffect(() => {

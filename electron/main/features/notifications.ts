@@ -39,12 +39,27 @@ function sanitizeRoute(value: unknown): string | null {
   return raw;
 }
 
+function disposeNotification(notification: Notification): void {
+  activeNotifications.delete(notification);
+  try {
+    notification.close();
+  } catch {
+    /* already closed or unavailable */
+  }
+  try {
+    notification.removeAllListeners();
+  } catch {
+    /* already torn down */
+  }
+}
+
 function rememberNotification(notification: Notification): void {
   activeNotifications.add(notification);
   while (activeNotifications.size > MAX_ACTIVE_NOTIFICATIONS) {
     const oldest = activeNotifications.values().next().value as Notification | undefined;
     if (!oldest) break;
-    activeNotifications.delete(oldest);
+    // Release the native resource too, not just the JS reference.
+    disposeNotification(oldest);
   }
 }
 
@@ -73,7 +88,6 @@ export function showDesktopNotification(args: ShowDesktopNotificationArgs): bool
       body,
       silent: args.silent !== false,
     });
-    rememberNotification(notification);
     const release = () => {
       activeNotifications.delete(notification);
     };
@@ -90,7 +104,14 @@ export function showDesktopNotification(args: ShowDesktopNotificationArgs): bool
     });
     notification.on("close", release);
     notification.on("failed", release);
-    notification.show();
+    rememberNotification(notification);
+    try {
+      notification.show();
+    } catch (error) {
+      disposeNotification(notification);
+      console.warn("[notifications] could not show desktop notification:", error);
+      return false;
+    }
     return true;
   } catch (error) {
     console.warn("[notifications] could not show desktop notification:", error);
@@ -171,6 +192,8 @@ function buildRedDotPng(size = 16): Buffer {
 }
 
 let defaultOverlayIcon: NativeImage | null = null;
+let cachedCustomOverlayDataUrl: string | null = null;
+let cachedCustomOverlayIcon: NativeImage | null = null;
 
 function getDefaultOverlayIcon(): NativeImage {
   if (!defaultOverlayIcon || defaultOverlayIcon.isEmpty()) {
@@ -181,13 +204,27 @@ function getDefaultOverlayIcon(): NativeImage {
 
 function resolveOverlayIcon(iconDataUrl: unknown): NativeImage {
   if (typeof iconDataUrl === "string" && iconDataUrl.startsWith("data:image/")) {
+    if (
+      cachedCustomOverlayDataUrl === iconDataUrl &&
+      cachedCustomOverlayIcon &&
+      !cachedCustomOverlayIcon.isEmpty()
+    ) {
+      return cachedCustomOverlayIcon;
+    }
     try {
       const custom = nativeImage.createFromDataURL(iconDataUrl);
-      if (!custom.isEmpty()) return custom;
+      if (!custom.isEmpty()) {
+        cachedCustomOverlayDataUrl = iconDataUrl;
+        cachedCustomOverlayIcon = custom;
+        return custom;
+      }
     } catch {
       /* malformed data URL — fall back to the generated dot */
     }
   }
+  // Release any previously cached custom image once the default is used.
+  cachedCustomOverlayDataUrl = null;
+  cachedCustomOverlayIcon = null;
   return getDefaultOverlayIcon();
 }
 
@@ -211,6 +248,12 @@ export interface NotificationBadgeResult {
  *  - Windows taskbar overlay icon (`setOverlayIcon`), cleared at 0
  *  - tray tooltip unread suffix
  */
+let lastOverlayWindowId: number | null = null;
+let lastOverlayKey: string | null = null;
+let lastOverlayResult = false;
+let lastBadgeCount: number | null = null;
+let lastBadgeResult = false;
+
 export function setNotificationBadge(args: {
   count?: unknown;
   iconDataUrl?: unknown;
@@ -221,23 +264,47 @@ export function setNotificationBadge(args: {
 
   const win = getMainWindow();
   if (process.platform === "win32" && win && !win.isDestroyed()) {
-    try {
-      if (count > 0) {
-        win.setOverlayIcon(resolveOverlayIcon(args.iconDataUrl), `${count} unread notifications`);
-      } else {
-        win.setOverlayIcon(null, "");
+    const iconKey =
+      count > 0 && typeof args.iconDataUrl === "string" ? args.iconDataUrl : "";
+    const overlayKey = `${count}\u0000${iconKey}`;
+    if (win.id === lastOverlayWindowId && lastOverlayKey === overlayKey) {
+      overlay = lastOverlayResult;
+    } else {
+      try {
+        if (count > 0) {
+          win.setOverlayIcon(resolveOverlayIcon(args.iconDataUrl), `${count} unread notifications`);
+        } else {
+          win.setOverlayIcon(null, "");
+        }
+        overlay = true;
+        lastOverlayWindowId = win.id;
+        lastOverlayKey = overlayKey;
+        lastOverlayResult = true;
+      } catch (error) {
+        overlay = false;
+        lastOverlayWindowId = null;
+        lastOverlayKey = null;
+        lastOverlayResult = false;
+        console.warn("[notifications] setOverlayIcon failed:", error);
       }
-      overlay = true;
-    } catch (error) {
-      console.warn("[notifications] setOverlayIcon failed:", error);
     }
+  } else {
+    lastOverlayWindowId = null;
+    lastOverlayKey = null;
+    lastOverlayResult = false;
   }
 
   if (typeof app.setBadgeCount === "function") {
-    try {
-      badge = app.setBadgeCount(count);
-    } catch {
-      badge = false;
+    if (lastBadgeCount === count) {
+      badge = lastBadgeResult;
+    } else {
+      try {
+        badge = app.setBadgeCount(count);
+      } catch {
+        badge = false;
+      }
+      lastBadgeCount = count;
+      lastBadgeResult = badge;
     }
   }
 
