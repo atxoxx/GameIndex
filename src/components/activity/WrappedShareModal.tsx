@@ -281,6 +281,44 @@ export function WrappedShareModal({
   subtitle,
   filename,
 }: WrappedShareModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
+
+  // Keep the expensive summary derivation and portal DOM unmounted while the
+  // share dialog is closed.
+  if (!open) return null;
+
+  return (
+    <WrappedShareDialog
+      onClose={onClose}
+      sessions={sessions}
+      games={games}
+      title={title}
+      subtitle={subtitle}
+      filename={filename}
+    />
+  );
+}
+
+function WrappedShareDialog({
+  onClose,
+  sessions,
+  games,
+  title,
+  subtitle,
+  filename,
+}: Omit<WrappedShareModalProps, "open">) {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const titleId = useId();
@@ -334,13 +372,41 @@ export function WrappedShareModal({
       } finally {
         restoreColorGuard();
       }
-      const dataUrl = canvas.toDataURL("image/png");
-      const link = document.createElement("a");
-      link.href = dataUrl;
-      link.download = `${sanitizeFileName(filename)}.png`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      try {
+        let blob: Blob | null = null;
+        if (
+          typeof canvas.toBlob === "function" &&
+          typeof URL !== "undefined" &&
+          typeof URL.createObjectURL === "function"
+        ) {
+          blob = await new Promise<Blob | null>((resolve) => {
+            canvas.toBlob(resolve, "image/png");
+          });
+        }
+        let objectUrl: string | null = null;
+        let href: string;
+        if (blob) {
+          objectUrl = URL.createObjectURL(blob);
+          href = objectUrl;
+        } else {
+          href = canvas.toDataURL("image/png");
+        }
+        try {
+          const link = document.createElement("a");
+          link.href = href;
+          link.download = `${sanitizeFileName(filename)}.png`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        } finally {
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+        }
+      } finally {
+        // Free the 2x canvas bitmap instead of waiting for GC; it can be
+        // several megabytes for the share card.
+        canvas.width = 0;
+        canvas.height = 0;
+      }
       showToast(t("wrapped.share.saved"), "success");
     } catch (error) {
       console.error("Wrapped share export failed:", error);
@@ -362,22 +428,6 @@ export function WrappedShareModal({
   const downloadFocus = useFocusProps(() => {
     void handleDownload();
   });
-
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
 
   return createPortal(
     <div className="act-modal-backdrop" role="presentation" onClick={onClose}>

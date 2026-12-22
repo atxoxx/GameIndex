@@ -152,27 +152,52 @@ export function buildJournalEvents({
 
   const events: JournalEvent[] = [];
   const gameById = new Map(games.map((game) => [game.id, game]));
+  const resolvedNames = new Map<string, string>();
   const resolveGameName = (gameId: string, fallback?: string): string => {
     const game = gameById.get(gameId);
-    if (game) return gameDisplayName(game);
+    if (game) {
+      const cached = resolvedNames.get(gameId);
+      if (cached !== undefined) return cached;
+      const name = gameDisplayName(game);
+      resolvedNames.set(gameId, name);
+      return name;
+    }
     return fallback || gameId;
   };
 
+  // Sessions are touched by several passes below (sorting, first/last play,
+  // milestones, records); cache date parsing and day keys per session object
+  // so large histories are not re-parsed over and over.
+  const timestamps = new Map<GameSession, number>();
+  const days = new Map<GameSession, string>();
+  const tsOf = (session: GameSession): number => {
+    const cached = timestamps.get(session);
+    if (cached !== undefined) return cached;
+    const parsed = timestampOf(session);
+    timestamps.set(session, parsed);
+    return parsed;
+  };
+  const dayOf = (session: GameSession): string => {
+    const cached = days.get(session);
+    if (cached !== undefined) return cached;
+    const day = sessionDayKey(session);
+    days.set(session, day);
+    return day;
+  };
+
   const visibleIds = new Set(sessions.map((session) => session.id));
-  const historyAsc = [...history].sort((a, b) => {
-    const diff = timestampOf(a) - timestampOf(b);
+  const compareSessions = (a: GameSession, b: GameSession) => {
+    const diff = tsOf(a) - tsOf(b);
     return diff !== 0 ? diff : a.id.localeCompare(b.id);
-  });
-  const sortedScoped = [...sessions].sort((a, b) => {
-    const diff = timestampOf(a) - timestampOf(b);
-    return diff !== 0 ? diff : a.id.localeCompare(b.id);
-  });
+  };
+  const historyAsc = [...history].sort(compareSessions);
+  const sortedScoped = history === sessions ? historyAsc : [...sessions].sort(compareSessions);
 
   // ── Session + note events ───────────────────────────────────────────────
   for (const session of sortedScoped) {
-    const day = sessionDayKey(session);
+    const day = dayOf(session);
     if (!isDayInRange(day, range)) continue;
-    const timestamp = timestampOf(session);
+    const timestamp = tsOf(session);
     const name = resolveGameName(session.gameId, session.gameName);
 
     events.push({
@@ -249,13 +274,13 @@ export function buildJournalEvents({
   }
   for (const [gameId, first] of firstByGame) {
     if (!visibleIds.has(first.id)) continue;
-    const day = sessionDayKey(first);
+    const day = dayOf(first);
     if (!isDayInRange(day, range)) continue;
     const name = resolveGameName(gameId, first.gameName);
     events.push({
       id: `firstPlay:${gameId}`,
       type: "game",
-      timestamp: timestampOf(first),
+      timestamp: tsOf(first),
       day,
       titleKey: "activityJournal.event.firstPlay.title",
       descriptionKey: "activityJournal.event.firstPlay.desc",
@@ -276,13 +301,13 @@ export function buildJournalEvents({
     const game = gameById.get(gameId);
     const status = game?.playStatus;
     if (!status || !statuses.includes(status)) continue;
-    const day = sessionDayKey(lastSession);
+    const day = dayOf(lastSession);
     if (!isDayInRange(day, range)) continue;
     const name = resolveGameName(gameId, lastSession.gameName);
     events.push({
       id: `status:${gameId}:${status}`,
       type: "game",
-      timestamp: timestampOf(lastSession),
+      timestamp: tsOf(lastSession),
       day,
       titleKey: "activityJournal.event.status.title",
       descriptionKey: "activityJournal.event.status.desc",
@@ -328,7 +353,7 @@ export function buildJournalEvents({
     events.push({
       id: `milestone:${kind}:${target}:${session.id}`,
       type: "milestone",
-      timestamp: timestampOf(session),
+      timestamp: tsOf(session),
       day,
       titleKey: "activityJournal.event.milestone.title",
       descriptionKey: `activityInsights.milestone.${kind}`,
@@ -340,8 +365,15 @@ export function buildJournalEvents({
     });
   };
 
+  const hoursThresholds = thresholds.get("hours") ?? [];
+  const sessionThresholds = thresholds.get("sessions") ?? [];
+  const gameThresholds = thresholds.get("games") ?? [];
+  const longSessionThresholds = thresholds.get("longSession") ?? [];
+  const dayThresholds = thresholds.get("days") ?? [];
+  const streakThresholds = thresholds.get("streak") ?? [];
+
   for (const session of historyAsc) {
-    const day = sessionDayKey(session);
+    const day = dayOf(session);
     const visible = visibleIds.has(session.id);
     const duration = safeDuration(session);
 
@@ -365,33 +397,33 @@ export function buildJournalEvents({
     sessionCount += 1;
     seenGames.add(session.gameId);
 
-    for (const target of thresholds.get("hours") ?? []) {
+    for (const target of hoursThresholds) {
       const threshold = target * 60;
       if (previousMinutes < threshold && totalMinutes >= threshold) {
         pushMilestone("hours", target, session, day, visible);
       }
     }
-    for (const target of thresholds.get("sessions") ?? []) {
+    for (const target of sessionThresholds) {
       if (previousSessionCount < target && sessionCount >= target) {
         pushMilestone("sessions", target, session, day, visible);
       }
     }
-    for (const target of thresholds.get("games") ?? []) {
+    for (const target of gameThresholds) {
       if (previousGameCount < target && seenGames.size >= target) {
         pushMilestone("games", target, session, day, visible);
       }
     }
-    for (const target of thresholds.get("longSession") ?? []) {
+    for (const target of longSessionThresholds) {
       if (longestSoFar < target && duration >= target) {
         pushMilestone("longSession", target, session, day, visible);
       }
     }
-    for (const target of thresholds.get("days") ?? []) {
+    for (const target of dayThresholds) {
       if (dayIsNew && previousDayCount < target && seenDays.size >= target) {
         pushMilestone("days", target, session, day, visible);
       }
     }
-    for (const target of thresholds.get("streak") ?? []) {
+    for (const target of streakThresholds) {
       if (dayIsNew && previousStreak < target && runStreak >= target) {
         pushMilestone("streak", target, session, day, visible);
       }
@@ -419,7 +451,7 @@ export function buildJournalEvents({
     events.push({
       id: `record:${recordId}:${anchor.id}`,
       type: "record",
-      timestamp: timestampOf(anchor),
+      timestamp: tsOf(anchor),
       day,
       titleKey: "activityJournal.event.record.title",
       descriptionKey,
@@ -433,12 +465,20 @@ export function buildJournalEvents({
 
   const dayGroups = new Map<string, GameSession[]>();
   for (const session of historyAsc) {
-    const day = sessionDayKey(session);
+    const day = dayOf(session);
     const list = dayGroups.get(day);
     if (list) list.push(session);
     else dayGroups.set(day, [session]);
   }
   const sortedDays = [...dayGroups.keys()].sort();
+  const weekKeys = new Map<string, string>();
+  const weekKeyOf = (day: string): string => {
+    const cached = weekKeys.get(day);
+    if (cached !== undefined) return cached;
+    const key = weekStartKey(day);
+    weekKeys.set(day, key);
+    return key;
+  };
 
   let bestLongest = 0;
   let bestDayMinutes = 0;
@@ -451,9 +491,11 @@ export function buildJournalEvents({
   for (const day of sortedDays) {
     const daySessions = dayGroups.get(day) ?? [];
     let dayTotal = 0;
+    const dayGameIds = new Set<string>();
     for (const session of daySessions) {
       const duration = safeDuration(session);
       dayTotal += duration;
+      dayGameIds.add(session.gameId);
 
       if (canLongest && duration > bestLongest && bestLongest > 0) {
         pushRecord(
@@ -469,7 +511,7 @@ export function buildJournalEvents({
       }
       if (duration > bestLongest) bestLongest = duration;
 
-      const weekKey = weekStartKey(day);
+      const weekKey = weekKeyOf(day);
       if (weekKey !== currentWeekKey) {
         currentWeekKey = weekKey;
         currentWeekMinutes = 0;
@@ -491,15 +533,20 @@ export function buildJournalEvents({
       }
     }
 
-    const visibleSessions = daySessions.filter((session) => visibleIds.has(session.id));
-    const anchor = visibleSessions[visibleSessions.length - 1];
+    let anchor: GameSession | undefined;
+    for (let i = daySessions.length - 1; i >= 0; i--) {
+      if (visibleIds.has(daySessions[i].id)) {
+        anchor = daySessions[i];
+        break;
+      }
+    }
+    const distinctGames = dayGameIds.size;
     if (anchor) {
       if (canBiggestDay && dayTotal > bestDayMinutes && bestDayMinutes > 0) {
         pushRecord("biggestDay", anchor, day, "activityJournal.record.biggestDay", {
           value: formatPlayTime(dayTotal),
         });
       }
-      const distinctGames = new Set(daySessions.map((session) => session.gameId)).size;
       if (canMostGamesDay && distinctGames > bestGamesInDay && bestGamesInDay > 0) {
         pushRecord(
           "mostGamesDay",
@@ -511,7 +558,6 @@ export function buildJournalEvents({
       }
     }
     if (dayTotal > bestDayMinutes) bestDayMinutes = dayTotal;
-    const distinctGames = new Set(daySessions.map((session) => session.gameId)).size;
     if (distinctGames > bestGamesInDay) bestGamesInDay = distinctGames;
   }
 

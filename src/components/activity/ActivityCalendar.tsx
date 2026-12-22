@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatPlayTime, type GameSession } from "../../types/game";
@@ -23,6 +31,8 @@ interface CalendarDay {
   dayNumber: number;
   minutes: number;
   sessions: number;
+  level: DayLevel;
+  ariaLabel: string;
 }
 
 function pad2(value: number): string {
@@ -122,18 +132,37 @@ export function ActivityCalendar({
 
   const days = useMemo<CalendarDay[]>(() => {
     const list: CalendarDay[] = [];
+    // One formatter for the whole month instead of constructing a Date and
+    // running Intl formatting for every cell on every render.
+    const dateFormat = new Intl.DateTimeFormat(language, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
     for (let dayNumber = 1; dayNumber <= totalDays; dayNumber++) {
       const day = `${month}-${pad2(dayNumber)}`;
       const stat = dayStats.get(day);
+      const minutes = stat?.minutes ?? 0;
+      const sessions = stat?.sessions ?? 0;
+      const dateLabel = dateFormat.format(new Date(year, monthIndex, dayNumber, 12));
+      const ariaLabel = `${t("activityDash.heatmapCellTitle", {
+        date: dateLabel,
+        hours: Math.round((minutes / 60) * 10) / 10,
+      })} · ${sessions} ${
+        sessions === 1 ? t("activity.sessionOne") : t("activity.sessionsMany")
+      }`;
       list.push({
         day,
         dayNumber,
-        minutes: stat?.minutes ?? 0,
-        sessions: stat?.sessions ?? 0,
+        minutes,
+        sessions,
+        level: levelForMinutes(minutes),
+        ariaLabel,
       });
     }
     return list;
-  }, [month, totalDays, dayStats]);
+  }, [month, year, monthIndex, totalDays, dayStats, language, t]);
 
   const slots = useMemo<(CalendarDay | null)[]>(() => {
     const next: (CalendarDay | null)[] = [];
@@ -175,6 +204,25 @@ export function ActivityCalendar({
   );
 
   const nextDisabled = month >= latestMonth;
+  const handlePrevMonth = useCallback(() => {
+    setMonth((current) => shiftMonth(current, -1));
+  }, []);
+  const handleNextMonth = useCallback(() => {
+    setMonth((current) => {
+      const next = shiftMonth(current, 1);
+      return next > latestMonth ? current : next;
+    });
+  }, [latestMonth]);
+  const handleGridClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (!onSelectDay) return;
+      const target = event.target as HTMLElement | null;
+      const button = target?.closest<HTMLButtonElement>("[data-day]");
+      const day = button?.dataset.day;
+      if (day) onSelectDay(day);
+    },
+    [onSelectDay],
+  );
 
   return (
     <div className="act-calendar">
@@ -183,7 +231,7 @@ export function ActivityCalendar({
           <button
             type="button"
             className="act-calendar__nav"
-            onClick={() => setMonth((current) => shiftMonth(current, -1))}
+            onClick={handlePrevMonth}
             aria-label={t("activityCalendar.prevMonth")}
             title={t("activityCalendar.prevMonth")}
           >
@@ -195,12 +243,7 @@ export function ActivityCalendar({
           <button
             type="button"
             className="act-calendar__nav"
-            onClick={() =>
-              setMonth((current) => {
-                const next = shiftMonth(current, 1);
-                return next > latestMonth ? current : next;
-              })
-            }
+            onClick={handleNextMonth}
             disabled={nextDisabled}
             aria-label={t("activityCalendar.nextMonth")}
             title={t("activityCalendar.nextMonth")}
@@ -222,7 +265,12 @@ export function ActivityCalendar({
         ))}
       </div>
 
-      <div className="act-calendar__grid" role="group" aria-label={monthLabel}>
+      <div
+        className="act-calendar__grid"
+        role="group"
+        aria-label={monthLabel}
+        onClick={handleGridClick}
+      >
         {slots.map((day, index) => {
           if (!day) {
             return (
@@ -233,38 +281,27 @@ export function ActivityCalendar({
               />
             );
           }
-          const level = levelForMinutes(day.minutes);
           const isSelected = selectedDay === day.day;
           const isToday = day.day === todayKey;
           const isFuture = day.day > todayKey;
-          const dateLabel = new Date(`${day.day}T12:00:00`).toLocaleDateString(
-            language,
-            { weekday: "short", month: "short", day: "numeric", year: "numeric" },
-          );
-          const ariaLabel = `${t("activityDash.heatmapCellTitle", {
-            date: dateLabel,
-            hours: Math.round((day.minutes / 60) * 10) / 10,
-          })} · ${day.sessions} ${
-            day.sessions === 1 ? t("activity.sessionOne") : t("activity.sessionsMany")
-          }`;
           return (
             <button
               key={day.day}
               type="button"
+              data-day={day.day}
               className={[
                 "act-calendar__day",
-                `act-calendar__day--${level}`,
+                `act-calendar__day--${day.level}`,
                 isSelected ? "is-selected" : "",
                 isToday ? "is-today" : "",
                 day.sessions > 0 ? "has-sessions" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
-              onClick={() => onSelectDay?.(day.day)}
               disabled={isFuture}
               aria-pressed={isSelected}
-              aria-label={ariaLabel}
-              title={ariaLabel}
+              aria-label={day.ariaLabel}
+              title={day.ariaLabel}
             >
               <span className="act-calendar__day-number">{day.dayNumber}</span>
               {day.sessions > 0 && (

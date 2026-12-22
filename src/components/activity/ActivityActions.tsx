@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   Camera,
   Copy,
@@ -30,7 +31,7 @@ export interface ActivityActionsProps {
  * action stays a labelled button, exports live behind one menu, and the
  * rarely-used utilities sit in an overflow.
  */
-export function ActivityActions({
+export const ActivityActions = memo(function ActivityActions({
   onLogSession,
   onExport,
   onShareRecap,
@@ -191,4 +192,4 @@ export function ActivityActions({
       </Popover>
     </div>
   );
-}
+});

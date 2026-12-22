@@ -275,11 +275,14 @@ export default function ActivityPage() {
     if (aggregation === "day" && rangeDayCount(range) > 366) setAggregation("month");
   }, [aggregation, range, setAggregation]);
 
+  const updateWorkspace = workspace.update;
+  const workspaceFilters = workspace.filters;
+
   const updateFilters = useCallback(
     (patch: Partial<ActivitySessionFilters>) => {
-      workspace.update({ filters: { ...workspace.filters, ...patch } });
+      updateWorkspace({ filters: { ...workspaceFilters, ...patch } });
     },
-    [workspace],
+    [updateWorkspace, workspaceFilters],
   );
 
   const openGame = useCallback(
@@ -296,12 +299,12 @@ export default function ActivityPage() {
   const handleOpenDay = useCallback(
     (day: string) => {
       setSelectedDay(null);
-      workspace.update(
+      updateWorkspace(
         { rangeKey: "custom", from: day, to: day, tab: "sessions" },
         { push: true },
       );
     },
-    [workspace],
+    [updateWorkspace],
   );
 
   const launchGameById = useCallback(
@@ -379,7 +382,7 @@ export default function ActivityPage() {
       });
       showToast(t("activityWs.scope.viewSaved"), "success");
     },
-    [effectiveTab, savedViews, showToast, t, workspace],
+    [effectiveTab, savedViews.save, showToast, t, workspace],
   );
 
   const requestDeleteSession = useCallback((session: GameSession) => {
@@ -405,6 +408,117 @@ export default function ActivityPage() {
     [launchGame],
   );
 
+  const handleToggleRail = useCallback(() => {
+    setRailState((current) => (current === "collapsed" ? "expanded" : "collapsed"));
+  }, [setRailState]);
+  const handleGameChange = useCallback(
+    (gameId: string | null) => updateWorkspace({ gameId }),
+    [updateWorkspace],
+  );
+  const handleRangeChange = useCallback(
+    (rangeKey: typeof workspace.rangeKey) => updateWorkspace({ rangeKey }),
+    [updateWorkspace],
+  );
+  const handleSourceChange = useCallback(
+    (source: string) => updateWorkspace({ source }),
+    [updateWorkspace],
+  );
+  const handleSessionViewChange = useCallback(
+    (sessionView: typeof workspace.sessionView) => updateWorkspace({ sessionView }),
+    [updateWorkspace],
+  );
+  const handleTabChange = useCallback(
+    (tab: typeof workspace.tab) => updateWorkspace({ tab }, { push: true }),
+    [updateWorkspace],
+  );
+  const handleTabIntent = useCallback((tab: typeof workspace.tab) => {
+    if (tab === "performance") preloadActivityPerformance();
+    else if (tab === "wrapped") preloadWrappedView();
+  }, []);
+  const handleOpenWrapped = useCallback(() => {
+    updateWorkspace({ tab: "wrapped" }, { push: true });
+  }, [updateWorkspace]);
+  const handleUseDaily = useCallback(() => setAggregation("day"), [setAggregation]);
+  const handleOpenManualSession = useCallback(() => setManualSessionOpen(true), []);
+  const handleCloseManualSession = useCallback(() => setManualSessionOpen(false), []);
+  const handleOpenExport = useCallback(() => {
+    setExportSessions(null);
+    setExportOpen(true);
+  }, []);
+  const handleCloseExport = useCallback(() => {
+    setExportOpen(false);
+    setExportSessions(null);
+  }, []);
+  const handleOpenRecap = useCallback(() => setRecapOpen(true), []);
+  const handleCloseRecap = useCallback(() => setRecapOpen(false), []);
+  const handleOpenShareCard = useCallback(() => setShareCardOpen(true), []);
+  const handleCloseShareCard = useCallback(() => setShareCardOpen(false), []);
+  const handleOpenCompareGames = useCallback(() => setCompareGamesOpen(true), []);
+  const handleCloseCompareGames = useCallback(() => setCompareGamesOpen(false), []);
+  const handleOpenImport = useCallback(() => setImportOpen(true), []);
+  const handleCloseImport = useCallback(() => setImportOpen(false), []);
+  const handleInspectSession = useCallback(
+    (sessionId: string) => setInspectedSessionId(sessionId),
+    [],
+  );
+  const handleInspectSessionObj = useCallback(
+    (session: GameSession) => setInspectedSessionId(session.id),
+    [],
+  );
+  const handleCloseInspected = useCallback(() => setInspectedSessionId(null), []);
+  const handleCompareSessions = useCallback(
+    (a: GameSession, b: GameSession) => setCompareTarget({ a, b }),
+    [],
+  );
+  const handleCloseCompare = useCallback(() => setCompareTarget(null), []);
+  const handleBatchDelete = useCallback(
+    (list: GameSession[]) => setPendingBatchDelete(list),
+    [],
+  );
+  const handleExportSelected = useCallback((list: GameSession[]) => {
+    setExportSessions(list);
+    setExportOpen(true);
+  }, []);
+  const handleCapturePage = useCallback(() => {
+    void capturePage();
+  }, [capturePage]);
+  const handleCopySummary = useCallback(() => {
+    void copySummary();
+  }, [copySummary]);
+  const handleCancelDeleteSession = useCallback(() => setPendingDeleteSession(null), []);
+  const handleConfirmDeleteSession = useCallback(() => {
+    if (pendingDeleteSession) {
+      deleteSession(pendingDeleteSession.id);
+      if (inspectedSessionId === pendingDeleteSession.id) setInspectedSessionId(null);
+    }
+    setPendingDeleteSession(null);
+  }, [deleteSession, inspectedSessionId, pendingDeleteSession]);
+  const handleCancelDeleteGame = useCallback(() => setPendingDeleteGame(null), []);
+  const handleConfirmDeleteGame = useCallback(() => {
+    if (pendingDeleteGame) {
+      deleteSessionsForGame(pendingDeleteGame.id);
+      if (workspace.gameId === pendingDeleteGame.id) updateWorkspace({ gameId: null });
+      setInspectedSessionId(null);
+    }
+    setPendingDeleteGame(null);
+  }, [deleteSessionsForGame, pendingDeleteGame, updateWorkspace, workspace.gameId]);
+  const handleCancelBatchDelete = useCallback(() => setPendingBatchDelete(null), []);
+  const handleConfirmBatchDelete = useCallback(() => {
+    pendingBatchDelete?.forEach((session) => deleteSession(session.id));
+    setPendingBatchDelete(null);
+    setInspectedSessionId(null);
+  }, [deleteSession, pendingBatchDelete]);
+  const handleCloseLink = useCallback(() => setLinkTarget(null), []);
+  const handleLinkedGame = useCallback(
+    (target: Game) => updateWorkspace({ gameId: target.id }),
+    [updateWorkspace],
+  );
+  const handleCloseAdd = useCallback(() => setAddTarget(null), []);
+  const handleAddedGame = useCallback(
+    (newGame: Game) => updateWorkspace({ gameId: newGame.id }),
+    [updateWorkspace],
+  );
+
   return (
     <div className="activity-page">
       <PageWidget page="activity" widget="activityHeader">
@@ -417,20 +531,13 @@ export default function ActivityPage() {
               <>
                 <DocsHelpButton articleId="activity" />
                 <ActivityActions
-                onLogSession={() => setManualSessionOpen(true)}
-                onExport={() => {
-                  setExportSessions(null);
-                  setExportOpen(true);
-                }}
-                onShareRecap={() => setRecapOpen(true)}
-                onCapturePage={() => void capturePage()}
-                onCopySummary={() => void copySummary()}
-                onImportSessions={() => setImportOpen(true)}
-                  onOpenWrapped={
-                    effectiveTab === "wrapped"
-                      ? undefined
-                      : () => workspace.update({ tab: "wrapped" }, { push: true })
-                  }
+                  onLogSession={handleOpenManualSession}
+                  onExport={handleOpenExport}
+                  onShareRecap={handleOpenRecap}
+                  onCapturePage={handleCapturePage}
+                  onCopySummary={handleCopySummary}
+                  onImportSessions={handleOpenImport}
+                  onOpenWrapped={effectiveTab === "wrapped" ? undefined : handleOpenWrapped}
                 />
               </>
             }
@@ -444,11 +551,8 @@ export default function ActivityPage() {
             ariaLabel={t("nav.activity")}
             items={tabItems}
             value={effectiveTab}
-            onChange={(tab) => workspace.update({ tab }, { push: true })}
-            onTabIntent={(tab) => {
-              if (tab === "performance") preloadActivityPerformance();
-              else if (tab === "wrapped") preloadWrappedView();
-            }}
+            onChange={handleTabChange}
+            onTabIntent={handleTabIntent}
             sticky
             className="activity-page__tabs"
           />
@@ -468,10 +572,10 @@ export default function ActivityPage() {
               selectedGameLabel={selectedGameName}
               isDefaultScope={workspace.isDefaultScope}
               savedViews={savedViews.views}
-              onRangeChange={(rangeKey) => workspace.update({ rangeKey })}
+              onRangeChange={handleRangeChange}
               onCustomRange={workspace.setCustomRange}
-              onSourceChange={(source) => workspace.update({ source })}
-              onGameChange={(gameId) => workspace.update({ gameId })}
+              onSourceChange={handleSourceChange}
+              onGameChange={handleGameChange}
               onReset={workspace.resetScope}
               onApplyView={workspace.applySavedView}
               onSaveView={handleSaveView}
@@ -492,7 +596,7 @@ export default function ActivityPage() {
                   : t("activity.aggregationNoticeMonth", { days: 366 })}
               </span>
               {rangeDayCount(range) <= 366 && (
-                <button type="button" onClick={() => setAggregation("day")}>
+                <button type="button" onClick={handleUseDaily}>
                   {t("activity.useDaily")}
                 </button>
               )}
@@ -509,7 +613,7 @@ export default function ActivityPage() {
             selectedGameId={workspace.gameId}
             selectedGameName={selectedGameName}
             railCollapsed={railState === "collapsed"}
-            onToggleRail={() => setRailState(railState === "collapsed" ? "expanded" : "collapsed")}
+            onToggleRail={handleToggleRail}
             aggregation={aggregation}
             onAggregationChange={setAggregation}
             chartStyle={chartStyle}
@@ -517,19 +621,19 @@ export default function ActivityPage() {
             chartMode={chartMode}
             onChartModeChange={setChartMode}
             goal={goal}
-            onSelectGame={(gameId) => workspace.update({ gameId })}
+            onSelectGame={handleGameChange}
             onOpenGame={openGame}
             onLaunchGame={launchGameById}
             onRequestDeleteGame={requestDeleteGame}
             onRequestLink={requestLink}
             onRequestAdd={requestAdd}
-            onLogSession={() => setManualSessionOpen(true)}
+            onLogSession={handleOpenManualSession}
             selectedDay={selectedDay}
             onSelectDay={handleSelectDay}
-            onInspectSession={(sessionId) => setInspectedSessionId(sessionId)}
+            onInspectSession={handleInspectSession}
             onOpenDay={handleOpenDay}
-            onCompareGames={() => setCompareGamesOpen(true)}
-            onShareCard={() => setShareCardOpen(true)}
+            onCompareGames={handleOpenCompareGames}
+            onShareCard={handleOpenShareCard}
           />
           <div className="activity-overview activity-page__extras">
             <ActivityGoalsPanel
@@ -565,24 +669,21 @@ export default function ActivityPage() {
             filters={workspace.filters}
             onFiltersChange={updateFilters}
             view={workspace.sessionView}
-            onViewChange={(sessionView) => workspace.update({ sessionView })}
+            onViewChange={handleSessionViewChange}
             tempUnit={tempUnit}
             goal={goal}
-            onLogSession={() => setManualSessionOpen(true)}
+            onLogSession={handleOpenManualSession}
             onClearScope={workspace.resetScope}
             sourceFilter={workspace.source}
-            onInspect={(session) => setInspectedSessionId(session.id)}
+            onInspect={handleInspectSessionObj}
             onDelete={requestDeleteSession}
             onRequestLink={requestLink}
             onRequestAdd={requestAdd}
             onLaunchGame={gameForLaunch}
             onOpenGame={openGame}
-            onCompare={(a, b) => setCompareTarget({ a, b })}
-            onBatchDelete={(list) => setPendingBatchDelete(list)}
-            onExportSelected={(list) => {
-              setExportSessions(list);
-              setExportOpen(true);
-            }}
+            onCompare={handleCompareSessions}
+            onBatchDelete={handleBatchDelete}
+            onExportSelected={handleExportSelected}
           />
         )}
 
@@ -595,10 +696,10 @@ export default function ActivityPage() {
             range={range}
             scope={workspace.gameId ? "game" : "all"}
             rangeLabel={rangeLabel}
-            onInspectSession={(sessionId) => setInspectedSessionId(sessionId)}
+            onInspectSession={handleInspectSession}
             onOpenGame={openGame}
             onOpenDay={handleOpenDay}
-            onLogSession={() => setManualSessionOpen(true)}
+            onLogSession={handleOpenManualSession}
           />
         )}
 
@@ -647,7 +748,7 @@ export default function ActivityPage() {
 
       <ManualSessionModal
         isOpen={manualSessionOpen}
-        onClose={() => setManualSessionOpen(false)}
+        onClose={handleCloseManualSession}
         games={games}
       />
 
@@ -655,8 +756,8 @@ export default function ActivityPage() {
         session={inspectedSession}
         game={inspectedGame}
         tempUnit={tempUnit}
-        onClose={() => setInspectedSessionId(null)}
-        onDelete={(session) => requestDeleteSession(session)}
+        onClose={handleCloseInspected}
+        onDelete={requestDeleteSession}
         onLaunchGame={gameForLaunch}
         onOpenGame={openGame}
         onRequestLink={requestLink}
@@ -665,7 +766,7 @@ export default function ActivityPage() {
 
       <ActivityRecapModal
         open={recapOpen}
-        onClose={() => setRecapOpen(false)}
+        onClose={handleCloseRecap}
         sessions={scopedSessions}
         games={games}
         range={range}
@@ -674,10 +775,7 @@ export default function ActivityPage() {
 
       <ActivityExportModal
         open={exportOpen}
-        onClose={() => {
-          setExportOpen(false);
-          setExportSessions(null);
-        }}
+        onClose={handleCloseExport}
         sessions={exportSessions ?? scopedSessions}
         games={games}
         notes={allNotes}
@@ -701,14 +799,8 @@ export default function ActivityPage() {
             : ""
         }
         confirmLabel={t("common.delete")}
-        onCancel={() => setPendingDeleteSession(null)}
-        onConfirm={() => {
-          if (pendingDeleteSession) {
-            deleteSession(pendingDeleteSession.id);
-            if (inspectedSessionId === pendingDeleteSession.id) setInspectedSessionId(null);
-          }
-          setPendingDeleteSession(null);
-        }}
+        onCancel={handleCancelDeleteSession}
+        onConfirm={handleConfirmDeleteSession}
       />
 
       <ConfirmModal
@@ -716,15 +808,8 @@ export default function ActivityPage() {
         title={t("activityDash.deleteEntryTitle")}
         message={t("activityDash.deleteEntryBody", { name: pendingDeleteGame?.name ?? "" })}
         confirmLabel={t("activityDash.deleteEntry")}
-        onCancel={() => setPendingDeleteGame(null)}
-        onConfirm={() => {
-          if (pendingDeleteGame) {
-            deleteSessionsForGame(pendingDeleteGame.id);
-            if (workspace.gameId === pendingDeleteGame.id) workspace.update({ gameId: null });
-            setInspectedSessionId(null);
-          }
-          setPendingDeleteGame(null);
-        }}
+        onCancel={handleCancelDeleteGame}
+        onConfirm={handleConfirmDeleteGame}
       />
 
       <ConfirmModal
@@ -734,17 +819,13 @@ export default function ActivityPage() {
           count: pendingBatchDelete?.length ?? 0,
         })}
         confirmLabel={t("common.delete")}
-        onCancel={() => setPendingBatchDelete(null)}
-        onConfirm={() => {
-          pendingBatchDelete?.forEach((session) => deleteSession(session.id));
-          setPendingBatchDelete(null);
-          setInspectedSessionId(null);
-        }}
+        onCancel={handleCancelBatchDelete}
+        onConfirm={handleConfirmBatchDelete}
       />
 
       <SessionComparisonModal
         isOpen={compareTarget !== null}
-        onClose={() => setCompareTarget(null)}
+        onClose={handleCloseCompare}
         sessions={scopedSessions}
         initialSessionAId={compareTarget?.a.id}
         initialSessionBId={compareTarget?.b.id}
@@ -752,7 +833,7 @@ export default function ActivityPage() {
 
       <GameComparisonModal
         isOpen={compareGamesOpen}
-        onClose={() => setCompareGamesOpen(false)}
+        onClose={handleCloseCompareGames}
         sessions={sourceSessions}
         games={games}
         rangeLabel={rangeLabel}
@@ -760,7 +841,7 @@ export default function ActivityPage() {
 
       <WrappedShareModal
         open={shareCardOpen}
-        onClose={() => setShareCardOpen(false)}
+        onClose={handleCloseShareCard}
         sessions={scopedSessions}
         games={games}
         title={t("activityWs.recap.period")}
@@ -770,7 +851,7 @@ export default function ActivityPage() {
 
       <ActivityImportModal
         open={importOpen}
-        onClose={() => setImportOpen(false)}
+        onClose={handleCloseImport}
         sessions={sessions}
         games={games}
         onOpenGame={openGame}
@@ -779,21 +860,21 @@ export default function ActivityPage() {
       {linkTarget && (
         <LinkGameModal
           isOpen
-          onClose={() => setLinkTarget(null)}
+          onClose={handleCloseLink}
           unlinkedGameId={linkTarget.id}
           unlinkedGameTitle={linkTarget.name}
           games={games}
-          onLinked={(target) => workspace.update({ gameId: target.id })}
+          onLinked={handleLinkedGame}
         />
       )}
 
       {addTarget && (
         <AddActivityGameModal
           isOpen
-          onClose={() => setAddTarget(null)}
+          onClose={handleCloseAdd}
           unlinkedGameId={addTarget.id}
           unlinkedGameTitle={addTarget.name}
-          onAdded={(newGame) => workspace.update({ gameId: newGame.id })}
+          onAdded={handleAddedGame}
         />
       )}
     </div>

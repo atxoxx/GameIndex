@@ -55,8 +55,11 @@ export function GameComparisonModal({
   const selectBId = useId();
 
   const candidates = useMemo(
-    () => buildActivityGameSummaries(sessions, games, t("activityDash.unknownGame")),
-    [sessions, games, t],
+    () =>
+      isOpen
+        ? buildActivityGameSummaries(sessions, games, t("activityDash.unknownGame"))
+        : [],
+    [isOpen, sessions, games, t],
   );
   const candidateIds = useMemo(
     () => candidates.map((candidate) => candidate.id),
@@ -96,7 +99,7 @@ export function GameComparisonModal({
     : (candidateIds[1] ?? candidateIds[0] ?? "");
 
   const comparison = useMemo(() => {
-    if (!effectiveAId || !effectiveBId) return null;
+    if (!isOpen || !effectiveAId || !effectiveBId) return null;
     return buildGameComparison({
       sessions,
       games,
@@ -104,10 +107,10 @@ export function GameComparisonModal({
       gameBId: effectiveBId,
       language,
     });
-  }, [sessions, games, effectiveAId, effectiveBId, language]);
+  }, [isOpen, sessions, games, effectiveAId, effectiveBId, language]);
 
   const rows = useMemo<ComparisonRow[]>(() => {
-    if (!comparison) return [];
+    if (!isOpen || !comparison) return [];
     const { a, b } = comparison;
     const dash = (
       <span className="act-game-compare__empty" title={t("activityCompare.games.noData")}>
@@ -302,7 +305,7 @@ export function GameComparisonModal({
             : dash,
       },
     ];
-  }, [comparison, t, tempUnit, language]);
+  }, [isOpen, comparison, t, tempUnit, language]);
 
   const closeFocus = useFocusProps(onClose);
   const doneFocus = useFocusProps(onClose);

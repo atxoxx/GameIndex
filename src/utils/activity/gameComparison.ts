@@ -60,35 +60,15 @@ export interface BuildGameComparisonOptions {
   language: string;
 }
 
-type SessionMetrics = NonNullable<GameSession["metrics"]>;
-
-function averageMetric(
-  sessions: GameSession[],
-  pick: (metrics: SessionMetrics) => number,
-): number | null {
-  let sum = 0;
-  let count = 0;
-  for (const session of sessions) {
-    if (!session.metrics) continue;
-    const value = pick(session.metrics);
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-      sum += value;
-      count += 1;
-    }
-  }
-  return count > 0 ? sum / count : null;
-}
-
 function buildMetricsForGame(options: {
   gameId: string;
-  sessions: GameSession[];
+  gameSessions: GameSession[];
   gameById: Map<string, Game>;
   scopeTotalMinutes: number;
   language: string;
 }): GameComparisonMetrics {
-  const { gameId, sessions, gameById, scopeTotalMinutes, language } = options;
+  const { gameId, gameSessions, gameById, scopeTotalMinutes, language } = options;
   const game = gameById.get(gameId);
-  const gameSessions = sessions.filter((session) => session.gameId === gameId);
   const fallbackName = gameSessions[0]?.gameName || gameId;
   const gameName = game ? gameDisplayName(game) : fallbackName;
 
@@ -97,7 +77,18 @@ function buildMetricsForGame(options: {
   let lastPlayed: string | null = null;
   let lastPlayedTime = -Infinity;
   const activeDaySet = new Set<string>();
+  let fpsSum = 0;
+  let fpsCount = 0;
+  let cpuSum = 0;
+  let cpuCount = 0;
+  let cpuTempSum = 0;
+  let cpuTempCount = 0;
+  let gpuTempSum = 0;
+  let gpuTempCount = 0;
+  let telemetrySessions = 0;
 
+  // Single pass for totals, telemetry and averages instead of filtering the
+  // game's session list once per metric.
   for (const session of gameSessions) {
     const duration = Number.isFinite(session.durationMin)
       ? Math.max(0, session.durationMin)
@@ -109,6 +100,32 @@ function buildMetricsForGame(options: {
     if (Number.isFinite(time) && time > lastPlayedTime) {
       lastPlayedTime = time;
       lastPlayed = session.date;
+    }
+    const metrics = session.metrics;
+    if (metrics) {
+      if (metrics.avgFps > 0 || metrics.avgCpuUsage > 0 || metrics.avgCpuTemp > 0 || metrics.avgGpuTemp > 0) {
+        telemetrySessions += 1;
+      }
+      const fps = metrics.avgFps;
+      if (typeof fps === "number" && Number.isFinite(fps) && fps > 0) {
+        fpsSum += fps;
+        fpsCount += 1;
+      }
+      const cpu = metrics.avgCpuUsage;
+      if (typeof cpu === "number" && Number.isFinite(cpu) && cpu > 0) {
+        cpuSum += cpu;
+        cpuCount += 1;
+      }
+      const cpuTemp = metrics.avgCpuTemp;
+      if (typeof cpuTemp === "number" && Number.isFinite(cpuTemp) && cpuTemp > 0) {
+        cpuTempSum += cpuTemp;
+        cpuTempCount += 1;
+      }
+      const gpuTemp = metrics.avgGpuTemp;
+      if (typeof gpuTemp === "number" && Number.isFinite(gpuTemp) && gpuTemp > 0) {
+        gpuTempSum += gpuTemp;
+        gpuTempCount += 1;
+      }
     }
   }
 
@@ -134,17 +151,6 @@ function buildMetricsForGame(options: {
     purchaseCost != null && totalMinutes > 0
       ? purchaseCost / (totalMinutes / 60)
       : null;
-
-  const telemetrySessions = gameSessions.filter((session) => {
-    const metrics = session.metrics;
-    if (!metrics) return false;
-    return (
-      metrics.avgFps > 0 ||
-      metrics.avgCpuUsage > 0 ||
-      metrics.avgCpuTemp > 0 ||
-      metrics.avgGpuTemp > 0
-    );
-  }).length;
 
   return {
     gameId,
@@ -176,10 +182,10 @@ function buildMetricsForGame(options: {
           )
         : null,
     completionPct: completion.hasTimeToBeat ? completion.mainStoryPct : null,
-    avgFps: averageMetric(gameSessions, (metrics) => metrics.avgFps),
-    avgCpuUsage: averageMetric(gameSessions, (metrics) => metrics.avgCpuUsage),
-    avgCpuTemp: averageMetric(gameSessions, (metrics) => metrics.avgCpuTemp),
-    avgGpuTemp: averageMetric(gameSessions, (metrics) => metrics.avgGpuTemp),
+    avgFps: fpsCount > 0 ? fpsSum / fpsCount : null,
+    avgCpuUsage: cpuCount > 0 ? cpuSum / cpuCount : null,
+    avgCpuTemp: cpuTempCount > 0 ? cpuTempSum / cpuTempCount : null,
+    avgGpuTemp: gpuTempCount > 0 ? gpuTempSum / gpuTempCount : null,
     telemetrySessions,
     purchaseCost,
     purchaseCurrency,
@@ -203,23 +209,27 @@ export function buildGameComparison({
   language,
 }: BuildGameComparisonOptions): GameComparisonResult {
   const gameById = new Map(games.map((game) => [game.id, game]));
+  const sessionsA: GameSession[] = [];
+  const sessionsB: GameSession[] = [];
   let scopeTotalMinutes = 0;
   for (const session of sessions) {
     if (Number.isFinite(session.durationMin)) {
       scopeTotalMinutes += Math.max(0, session.durationMin);
     }
+    if (session.gameId === gameAId) sessionsA.push(session);
+    if (session.gameId === gameBId) sessionsB.push(session);
   }
   return {
     a: buildMetricsForGame({
       gameId: gameAId,
-      sessions,
+      gameSessions: sessionsA,
       gameById,
       scopeTotalMinutes,
       language,
     }),
     b: buildMetricsForGame({
       gameId: gameBId,
-      sessions,
+      gameSessions: sessionsB,
       gameById,
       scopeTotalMinutes,
       language,

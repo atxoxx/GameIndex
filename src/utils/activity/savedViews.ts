@@ -97,10 +97,20 @@ export function sanitizeSavedViews(raw: unknown): SavedActivityView[] {
   return views;
 }
 
-export function readSavedViews(storage: Storage | undefined = globalThis.localStorage): SavedActivityView[] {
-  if (!storage) return [];
+function resolveStorage(provided?: Storage): Storage | undefined {
+  if (provided) return provided;
   try {
-    const raw = storage.getItem(SAVED_VIEWS_KEY);
+    return typeof globalThis !== "undefined" ? globalThis.localStorage : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function readSavedViews(storage?: Storage): SavedActivityView[] {
+  const target = resolveStorage(storage);
+  if (!target) return [];
+  try {
+    const raw = target.getItem(SAVED_VIEWS_KEY);
     if (!raw) return [];
     return sanitizeSavedViews(JSON.parse(raw));
   } catch {
@@ -110,11 +120,12 @@ export function readSavedViews(storage: Storage | undefined = globalThis.localSt
 
 export function writeSavedViews(
   views: SavedActivityView[],
-  storage: Storage | undefined = globalThis.localStorage,
+  storage?: Storage,
 ): void {
-  if (!storage) return;
+  const target = resolveStorage(storage);
+  if (!target) return;
   try {
-    storage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views.slice(0, MAX_SAVED_VIEWS)));
+    target.setItem(SAVED_VIEWS_KEY, JSON.stringify(views.slice(0, MAX_SAVED_VIEWS)));
   } catch {
     /* Storage may be unavailable or full; the in-memory list still works. */
   }

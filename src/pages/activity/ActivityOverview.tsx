@@ -1,4 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   ArrowLeftRight,
   Calendar,
@@ -150,7 +155,7 @@ export function ActivityOverview({
 }: ActivityOverviewProps) {
   const { t, language } = useLanguage();
   const [heatView, setHeatView] = useState<HeatView>("heatmap");
-  const days = rangeDayCount(range);
+  const days = useMemo(() => rangeDayCount(range), [range]);
   const hasData = scopedSessions.length > 0;
   const gameById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
 
@@ -334,14 +339,38 @@ export function ActivityOverview({
 
   const selectedDaySessions = useMemo(() => {
     if (!selectedDay) return [];
-    return scopedSessions
-      .filter((session) => sessionDayKey(session) === selectedDay)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const matches: { session: GameSession; time: number }[] = [];
+    for (const session of scopedSessions) {
+      if (sessionDayKey(session) === selectedDay) {
+        matches.push({ session, time: Date.parse(session.date) });
+      }
+    }
+    matches.sort((a, b) => b.time - a.time);
+    return matches.map((entry) => entry.session);
   }, [scopedSessions, selectedDay]);
 
   const selectedDayMinutes = useMemo(
     () => selectedDaySessions.reduce((sum, session) => sum + session.durationMin, 0),
     [selectedDaySessions],
+  );
+
+  const handleOpenSelectedDay = useCallback(() => {
+    if (selectedDay) onOpenDay?.(selectedDay);
+  }, [onOpenDay, selectedDay]);
+
+  const handleCloseSelectedDay = useCallback(() => {
+    if (selectedDay) onSelectDay?.(selectedDay);
+  }, [onSelectDay, selectedDay]);
+
+  const handleDaySessionClick = useCallback(
+    (event: ReactMouseEvent<HTMLUListElement>) => {
+      if (!onInspectSession) return;
+      const target = event.target as HTMLElement | null;
+      const button = target?.closest<HTMLButtonElement>("[data-session-id]");
+      const sessionId = button?.dataset.sessionId;
+      if (sessionId) onInspectSession(sessionId);
+    },
+    [onInspectSession],
   );
 
   return (
@@ -571,7 +600,7 @@ export function ActivityOverview({
                         size="sm"
                         type="button"
                         leftIcon={<CalendarDays size={13} />}
-                        onClick={() => onOpenDay(selectedDay ?? "")}
+                        onClick={handleOpenSelectedDay}
                       >
                         {t("activityCalendar.dayPanel.openDay")}
                       </Button>
@@ -581,7 +610,7 @@ export function ActivityOverview({
                         variant="secondary"
                         size="sm"
                         type="button"
-                        onClick={() => onSelectDay(selectedDay ?? "")}
+                        onClick={handleCloseSelectedDay}
                       >
                         {t("common.close")}
                       </Button>
@@ -594,7 +623,7 @@ export function ActivityOverview({
                     {t("activityCalendar.dayPanel.empty")}
                   </p>
                 ) : (
-                  <ul className="activity-day-panel__list">
+                  <ul className="activity-day-panel__list" onClick={handleDaySessionClick}>
                     {selectedDaySessions.map((session) => {
                       const game = gameById.get(session.gameId);
                       const name = game
@@ -605,7 +634,7 @@ export function ActivityOverview({
                           <button
                             type="button"
                             className="activity-day-panel__session"
-                            onClick={() => onInspectSession?.(session.id)}
+                            data-session-id={session.id}
                           >
                             <span className="activity-day-panel__thumb" aria-hidden="true">
                               <GameThumbnail

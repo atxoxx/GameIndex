@@ -9,7 +9,7 @@
 // rather than a second dashboard: this tab exists to be looked at once
 // a year and exported as an image.
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAchievements } from "../../context/AchievementContext";
@@ -37,15 +37,18 @@ interface WrappedViewProps {
 /** Weekday labels, same source as WeeklyHeatmap. */
 function useDayLabels(): string[] {
   const { t } = useLanguage();
-  return [
-    t("activityDash.sun"),
-    t("activityDash.mon"),
-    t("activityDash.tue"),
-    t("activityDash.wed"),
-    t("activityDash.thu"),
-    t("activityDash.fri"),
-    t("activityDash.sat"),
-  ];
+  return useMemo(
+    () => [
+      t("activityDash.sun"),
+      t("activityDash.mon"),
+      t("activityDash.tue"),
+      t("activityDash.wed"),
+      t("activityDash.thu"),
+      t("activityDash.fri"),
+      t("activityDash.sat"),
+    ],
+    [t],
+  );
 }
 
 function heatmapIntensity(minutes: number): string {
@@ -72,16 +75,16 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dayLabels = useDayLabels();
 
-  const yearly = overview?.yearly ?? [];
+  const yearly = overview?.yearly;
   const years = useMemo(
-    () => mergedYears(sessions, yearly.map((y) => y.year)),
+    () => mergedYears(sessions, yearly?.map((y) => y.year) ?? []),
     [sessions, yearly]
   );
   const [year, setYear] = useState<number>(() => years[0] ?? new Date().getFullYear());
   const [shareOpen, setShareOpen] = useState(false);
 
   const stats = useMemo<WrappedYear>(() => {
-    const achForYear = yearly.find((y) => y.year === year)?.count ?? 0;
+    const achForYear = yearly?.find((y) => y.year === year)?.count ?? 0;
     return buildWrappedYear(year, sessions, games, achForYear);
   }, [year, sessions, games, yearly]);
 
@@ -93,13 +96,12 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
   const valueStats = useMemo(() => wrappedValueStats(games), [games]);
   const heat = useMemo(() => yearHeatmapCells(year, sessions), [year, sessions]);
 
-  const monthLabels = useMemo(
-    () =>
-      Array.from({ length: 12 }, (_v, i) =>
-        new Date(2020, i, 1).toLocaleDateString(language, { month: "short" })
-      ),
-    [language]
-  );
+  const monthLabels = useMemo(() => {
+    const monthFormat = new Intl.DateTimeFormat(language, { month: "short" });
+    return Array.from({ length: 12 }, (_v, i) =>
+      monthFormat.format(new Date(2020, i, 1))
+    );
+  }, [language]);
 
   const gameById = useMemo(() => {
     const map = new Map<string, Game>();
@@ -107,34 +109,39 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
     return map;
   }, [games]);
 
+  const heatLeading = useMemo(
+    () => (heat.length === 0 ? 0 : new Date(heat[0].date + "T00:00:00").getDay()),
+    [heat],
+  );
+
   const paddedHeat = useMemo(() => {
     if (heat.length === 0) return [];
-    const leading = new Date(heat[0].date + "T00:00:00").getDay();
-    const pad: (typeof heat[number] | null)[] = Array.from({ length: leading }, () => null);
+    const pad: (typeof heat[number] | null)[] = Array.from({ length: heatLeading }, () => null);
     return pad.concat(heat);
-  }, [heat]);
+  }, [heat, heatLeading]);
 
   const heatMonthLabels = useMemo(() => {
     const list: { col: number; label: string }[] = [];
+    if (heat.length === 0) return list;
+    const monthFormat = new Intl.DateTimeFormat(language, { month: "short" });
     let prevMonth = "";
     heat.forEach((c, i) => {
       const month = c.date.slice(0, 7);
       if (month !== prevMonth) {
-        const leading = new Date(heat[0].date + "T00:00:00").getDay();
         list.push({
-          col: Math.floor((leading + i) / 7),
-          label: new Date(c.date + "T00:00:00").toLocaleDateString(language, { month: "short" }),
+          col: Math.floor((heatLeading + i) / 7),
+          label: monthFormat.format(new Date(c.date + "T00:00:00")),
         });
         prevMonth = month;
       }
     });
     return list;
-  }, [heat, language]);
+  }, [heat, heatLeading, language]);
 
-  const topGames = stats.topGames.slice(0, 10);
+  const topGames = useMemo(() => stats.topGames.slice(0, 10), [stats]);
   const topMinutes = topGames[0]?.minutes ?? 0;
 
-  async function handleSaveImage() {
+  const handleSaveImage = useCallback(async () => {
     const container = containerRef.current;
     if (!container) return;
     try {
@@ -148,7 +155,10 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
     } catch (err) {
       showToast(t("activity.screenshotFailed", { error: String(err) }), "error");
     }
-  }
+  }, [year, t, showToast]);
+
+  const handleOpenShare = useCallback(() => setShareOpen(true), []);
+  const handleCloseShare = useCallback(() => setShareOpen(false), []);
 
   const primaryCurrency = valueStats?.byCurrency[0] ?? null;
 
@@ -212,7 +222,7 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
                 <button
                   type="button"
                   className="wrapped__export"
-                  onClick={() => setShareOpen(true)}
+                  onClick={handleOpenShare}
                   title={t("wrapped.share.button")}
                 >
                   <Share2 size={13} /> {t("wrapped.share.button")}
@@ -400,7 +410,7 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
 
       <WrappedShareModal
         open={shareOpen}
-        onClose={() => setShareOpen(false)}
+        onClose={handleCloseShare}
         sessions={yearSessions}
         games={games}
         title={t("wrapped.title", { year })}

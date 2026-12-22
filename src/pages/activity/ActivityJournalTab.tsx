@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { gameDisplayName, type Game, type GameSession } from "../../types/game";
 import type { ActivityRange } from "../../utils/activity/range";
@@ -44,6 +44,27 @@ const TYPE_LABEL_KEYS: Record<JournalEventType, string> = {
   note: "activityJournal.filter.note",
   game: "activityJournal.filter.game",
 };
+
+function formatDayLabel(day: string, language: string): string {
+  const date = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return day;
+  return date.toLocaleDateString(language, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+interface DecoratedJournalEvent {
+  event: JournalEvent;
+  title: string;
+  description: string;
+  searchable: string;
+  time: string;
+  game?: Game;
+  gameName: string;
+}
 
 function EventGlyph({ icon }: { icon: JournalEventIcon }) {
   switch (icon) {
@@ -100,6 +121,7 @@ export function ActivityJournalTab({
   const noteMap = notes ?? EMPTY_NOTES;
   const gameById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
 
+  const { key: rangeKey, startDate: rangeStart, endDate: rangeEnd } = range;
   const events = useMemo(
     () =>
       buildJournalEvents({
@@ -107,29 +129,38 @@ export function ActivityJournalTab({
         historySessions: history,
         games,
         notes: noteMap,
-        range,
+        range: { key: rangeKey, startDate: rangeStart, endDate: rangeEnd },
         language,
         scope,
       }),
-    [sessions, history, games, noteMap, range, language, scope],
+    [sessions, history, games, noteMap, rangeKey, rangeStart, rangeEnd, language, scope],
   );
 
   const summary = useMemo(() => summarizeJournalEvents(events), [events]);
 
-  const decorated = useMemo(
-    () =>
-      events.map((event) => {
-        const params = event.statusKey
-          ? { ...event.params, status: t(event.statusKey) }
-          : event.params;
-        const title = t(event.titleKey, params);
-        const description = t(event.descriptionKey, params);
-        const searchable = `${title} ${description} ${event.gameName} ${params.tags ?? ""}`
-          .toLocaleLowerCase(language);
-        return { event, title, description, searchable };
-      }),
-    [events, t, language],
-  );
+  const decorated = useMemo<DecoratedJournalEvent[]>(() => {
+    const timeFormat = new Intl.DateTimeFormat(language, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const unknownGame = t("activityDash.unknownGame");
+    return events.map((event) => {
+      const params = event.statusKey
+        ? { ...event.params, status: t(event.statusKey) }
+        : event.params;
+      const title = t(event.titleKey, params);
+      const description = t(event.descriptionKey, params);
+      const searchable = `${title} ${description} ${event.gameName} ${params.tags ?? ""}`
+        .toLocaleLowerCase(language);
+      const date = new Date(event.timestamp);
+      const time = Number.isNaN(date.getTime()) ? "" : timeFormat.format(date);
+      const game = event.gameId ? gameById.get(event.gameId) : undefined;
+      const gameName = game
+        ? gameDisplayName(game)
+        : event.gameName || unknownGame;
+      return { event, title, description, searchable, time, game, gameName };
+    });
+  }, [events, t, language, gameById]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase(language);
@@ -142,7 +173,7 @@ export function ActivityJournalTab({
 
   const visible = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const groups = useMemo(() => {
-    const map = new Map<string, typeof visible>();
+    const map = new Map<string, DecoratedJournalEvent[]>();
     for (const item of visible) {
       const list = map.get(item.event.day);
       if (list) list.push(item);
@@ -151,10 +182,17 @@ export function ActivityJournalTab({
     return Array.from(map.entries());
   }, [visible]);
 
+  const dayLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [day] of groups) map.set(day, formatDayLabel(day, language));
+    return map;
+  }, [groups, language]);
+
   const newCount = useMemo(
     () => events.reduce((count, event) => count + (event.timestamp > lastSeen ? 1 : 0), 0),
     [events, lastSeen],
   );
+  const newBadgeLabel = t("activityJournal.newBadge");
 
   const handleMarkSeen = useCallback(() => {
     const now = Date.now();
@@ -182,23 +220,6 @@ export function ActivityJournalTab({
     },
     [onInspectSession, onOpenGame],
   );
-
-  const formatDayLabel = (day: string): string => {
-    const date = new Date(`${day}T12:00:00`);
-    if (Number.isNaN(date.getTime())) return day;
-    return date.toLocaleDateString(language, {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  const formatEventTime = (timestamp: number): string => {
-    const date = new Date(timestamp);
-    if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
-  };
 
   const eventCountLabel = (type: JournalEventType) => summary.counts[type];
 
@@ -327,71 +348,37 @@ export function ActivityJournalTab({
         />
       ) : (
         <div className="activity-journal__feed">
-          {groups.map(([day, items]) => (
-            <section key={day} className="activity-journal__day" aria-label={formatDayLabel(day)}>
-              <div className="activity-journal__day-head">
-                <h3 className="activity-journal__day-title">{formatDayLabel(day)}</h3>
-                {onOpenDay && (
-                  <button
-                    type="button"
-                    className="activity-journal__day-open"
-                    onClick={() => onOpenDay(day)}
-                  >
-                    <Icons.Calendar size={12} aria-hidden="true" />
-                    {t("activityJournal.openDay")}
-                  </button>
-                )}
-              </div>
-              <div className="activity-journal__day-list">
-                {items.map(({ event, title, description }) => {
-                  const isNew = event.timestamp > lastSeen;
-                  const game = event.gameId ? gameById.get(event.gameId) : undefined;
-                  const gameName = game
-                    ? gameDisplayName(game)
-                    : event.gameName || t("activityDash.unknownGame");
-                  return (
+          {groups.map(([day, items]) => {
+            const dayLabel = dayLabels.get(day) ?? day;
+            return (
+              <section key={day} className="activity-journal__day" aria-label={dayLabel}>
+                <div className="activity-journal__day-head">
+                  <h3 className="activity-journal__day-title">{dayLabel}</h3>
+                  {onOpenDay && (
                     <button
-                      key={event.id}
                       type="button"
-                      className={`activity-journal__event${isNew ? " is-new" : ""}`}
-                      onClick={() => handleOpenEvent(event)}
+                      className="activity-journal__day-open"
+                      onClick={() => onOpenDay(day)}
                     >
-                      <span
-                        className={`activity-journal__icon activity-journal__icon--${event.icon}`}
-                        aria-hidden="true"
-                      >
-                        <EventGlyph icon={event.icon} />
-                      </span>
-                      <span className="activity-journal__thumb" aria-hidden="true">
-                        <GameThumbnail
-                          iconUrl={game?.iconUrl}
-                          coverArtUrl={game?.coverArtUrl}
-                          steamAppId={game?.steamAppId}
-                          name={gameName}
-                          className="activity-journal__thumb-img"
-                        />
-                      </span>
-                      <span className="activity-journal__content">
-                        <span className="activity-journal__title-row">
-                          <span className="activity-journal__event-title">{title}</span>
-                          {isNew && (
-                            <span className="activity-journal__new-badge">
-                              {t("activityJournal.newBadge")}
-                            </span>
-                          )}
-                          <span className="activity-journal__time">
-                            {formatEventTime(event.timestamp)}
-                          </span>
-                        </span>
-                        <span className="activity-journal__desc">{description}</span>
-                        <span className="activity-journal__event-game">{gameName}</span>
-                      </span>
+                      <Icons.Calendar size={12} aria-hidden="true" />
+                      {t("activityJournal.openDay")}
                     </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                  )}
+                </div>
+                <div className="activity-journal__day-list">
+                  {items.map((item) => (
+                    <JournalEventRow
+                      key={item.event.id}
+                      item={item}
+                      isNew={item.event.timestamp > lastSeen}
+                      newBadgeLabel={newBadgeLabel}
+                      onOpen={handleOpenEvent}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
 
           {filtered.length > visibleCount && (
             <div className="activity-journal__more">
@@ -410,5 +397,53 @@ export function ActivityJournalTab({
     </div>
   );
 }
+
+const JournalEventRow = memo(function JournalEventRow({
+  item,
+  isNew,
+  newBadgeLabel,
+  onOpen,
+}: {
+  item: DecoratedJournalEvent;
+  isNew: boolean;
+  newBadgeLabel: string;
+  onOpen: (event: JournalEvent) => void;
+}) {
+  const { event, title, description, time, game, gameName } = item;
+  return (
+    <button
+      type="button"
+      className={`activity-journal__event${isNew ? " is-new" : ""}`}
+      onClick={() => onOpen(event)}
+    >
+      <span
+        className={`activity-journal__icon activity-journal__icon--${event.icon}`}
+        aria-hidden="true"
+      >
+        <EventGlyph icon={event.icon} />
+      </span>
+      <span className="activity-journal__thumb" aria-hidden="true">
+        <GameThumbnail
+          iconUrl={game?.iconUrl}
+          coverArtUrl={game?.coverArtUrl}
+          steamAppId={game?.steamAppId}
+          name={gameName}
+          className="activity-journal__thumb-img"
+        />
+      </span>
+      <span className="activity-journal__content">
+        <span className="activity-journal__title-row">
+          <span className="activity-journal__event-title">{title}</span>
+          {isNew && (
+            <span className="activity-journal__new-badge">{newBadgeLabel}</span>
+          )}
+          <span className="activity-journal__time">{time}</span>
+        </span>
+        <span className="activity-journal__desc">{description}</span>
+        <span className="activity-journal__event-game">{gameName}</span>
+      </span>
+    </button>
+  );
+});
 
 export default ActivityJournalTab;

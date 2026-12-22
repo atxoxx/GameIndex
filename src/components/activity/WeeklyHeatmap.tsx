@@ -12,6 +12,17 @@ interface HeatmapCellData {
   games: string[];
   sessionsCount: number;
   ariaLabel: string;
+  dateLabel: string;
+}
+
+const EMPTY_GAMES: string[] = [];
+
+function intensityForMinutes(minutes: number): string {
+  if (minutes <= 0) return "act-heatmap__cell--empty";
+  if (minutes < 15) return "act-heatmap__cell--low";
+  if (minutes < 45) return "act-heatmap__cell--medium";
+  if (minutes < 120) return "act-heatmap__cell--high";
+  return "act-heatmap__cell--peak";
 }
 
 export interface WeeklyHeatmapProps {
@@ -37,6 +48,7 @@ export function WeeklyHeatmap({
   const { t, language } = useLanguage();
   const [hoveredCell, setHoveredCell] = useState<{
     date: string;
+    dateLabel: string;
     minutes: number;
     games: string[];
     sessionsCount: number;
@@ -62,14 +74,31 @@ export function WeeklyHeatmap({
 
     const list: HeatmapCellData[] = [];
     const end = endDate ? new Date(`${endDate}T00:00:00`) : new Date();
-    const start = new Date(end);
-    start.setDate(start.getDate() - timeframeDays + 1);
+    // One formatter per render pass beats 365 `toLocaleDateString` calls.
+    const ariaDateFormat = new Intl.DateTimeFormat(language, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+    const popoverDateFormat = new Intl.DateTimeFormat(language, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const start = new Date(
+      end.getFullYear(),
+      end.getMonth(),
+      end.getDate() - timeframeDays + 1,
+      12,
+    );
 
     let activeDays = 0;
     for (let i = 0; i < timeframeDays; i++) {
       const date = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`;
       const minutes = dayMap.get(date) || 0;
-      const games = Array.from(dayGames.get(date) || []);
+      const gameSet = dayGames.get(date);
+      const games = gameSet ? Array.from(gameSet) : EMPTY_GAMES;
       const sessCount = daySessCount.get(date) || 0;
       if (minutes > 0) activeDays++;
       // Precomputed once per data change: formatting 365 dates on every
@@ -80,13 +109,10 @@ export function WeeklyHeatmap({
         games,
         sessionsCount: sessCount,
         ariaLabel: t("activityDash.heatmapCellTitle", {
-          date: new Date(`${date}T12:00:00`).toLocaleDateString(language, {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          }),
+          date: ariaDateFormat.format(start),
           hours: Math.round((minutes / 60) * 10) / 10,
         }),
+        dateLabel: popoverDateFormat.format(start),
       });
       start.setDate(start.getDate() + 1);
     }
@@ -140,27 +166,20 @@ export function WeeklyHeatmap({
     const list: { col: number; label: string }[] = [];
     if (cells.length === 0) return list;
     const leading = new Date(cells[0].date + "T00:00:00").getDay();
+    const monthFormat = new Intl.DateTimeFormat(language, { month: "short" });
     let prevMonth = "";
     cells.forEach((c, i) => {
       const month = c.date.slice(0, 7);
       if (month !== prevMonth) {
         list.push({
           col: Math.floor((leading + i) / 7),
-          label: new Date(c.date + "T00:00:00").toLocaleDateString(language, { month: "short" }),
+          label: monthFormat.format(new Date(c.date + "T00:00:00")),
         });
         prevMonth = month;
       }
     });
     return list;
   }, [cells, language]);
-
-  const intensity = (minutes: number) => {
-    if (minutes <= 0) return "act-heatmap__cell--empty";
-    if (minutes < 15) return "act-heatmap__cell--low";
-    if (minutes < 45) return "act-heatmap__cell--medium";
-    if (minutes < 120) return "act-heatmap__cell--high";
-    return "act-heatmap__cell--peak";
-  };
 
   const dayLabels = useMemo(
     () => [
@@ -189,6 +208,7 @@ export function WeeklyHeatmap({
     (cell: HeatmapCellData, clientX: number, clientY: number) => {
       setHoveredCell({
         date: cell.date,
+        dateLabel: cell.dateLabel,
         minutes: cell.minutes,
         games: cell.games,
         sessionsCount: cell.sessionsCount,
@@ -252,7 +272,7 @@ export function WeeklyHeatmap({
                   <HeatmapCell
                     key={cell.date}
                     cell={cell}
-                    className={`act-heatmap__cell ${intensity(cell.minutes)}${isSelected ? " act-heatmap__cell--selected" : ""}`}
+                    className={`act-heatmap__cell ${intensityForMinutes(cell.minutes)}${isSelected ? " act-heatmap__cell--selected" : ""}`}
                     tabIndex={selectable ? 0 : -1}
                     pressed={isSelected}
                     onSelect={handleSelect}
@@ -288,12 +308,7 @@ export function WeeklyHeatmap({
           }}
         >
           <div className="act-heatmap__popover-date">
-            {new Date(hoveredCell.date + "T00:00:00").toLocaleDateString(language, {
-              weekday: "short",
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })}
+            {hoveredCell.dateLabel}
           </div>
           <div className="act-heatmap__popover-time">
             <strong>

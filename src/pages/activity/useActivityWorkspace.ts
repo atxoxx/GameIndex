@@ -32,6 +32,19 @@ function readDay(value: string | null): string {
   return value && DATE_KEY.test(value) ? value : "";
 }
 
+function readFilters(params: URLSearchParams): ActivitySessionFilters {
+  return sanitizeSessionFilters({
+    telemetry: params.get("sData"),
+    duration: params.get("sDur"),
+    sort: params.get("sSort"),
+    dir: params.get("sDir"),
+    density: params.get("sDen"),
+    tag: params.get("sTag") ?? "",
+    minRating: params.get("sRating") ?? "all",
+    query: params.get("sQ") ?? "",
+  });
+}
+
 export interface ActivityWorkspace {
   tab: ActivityTab;
   rangeKey: ActivityRangeKey;
@@ -69,20 +82,7 @@ export function useActivityWorkspace(): ActivityWorkspace {
     ["list", "timeline"],
     "list",
   );
-  const filters = useMemo(
-    () =>
-      sanitizeSessionFilters({
-        telemetry: params.get("sData"),
-        duration: params.get("sDur"),
-        sort: params.get("sSort"),
-        dir: params.get("sDir"),
-        density: params.get("sDen"),
-        tag: params.get("sTag") ?? "",
-        minRating: params.get("sRating") ?? "all",
-        query: params.get("sQ") ?? "",
-      }),
-    [params],
-  );
+  const filters = useMemo(() => readFilters(params), [params]);
 
   const update = useCallback(
     (patch: Partial<ActivityWorkspace>, options?: { push?: boolean }) => {
@@ -104,9 +104,11 @@ export function useActivityWorkspace(): ActivityWorkspace {
             else next.delete("game");
           }
 
-          const nextRange = patch.rangeKey ?? rangeKey;
-          const nextFrom = patch.from ?? from;
-          const nextTo = patch.to ?? to;
+          const nextRange =
+            patch.rangeKey ??
+            readEnum(previous.get("range"), ACTIVITY_RANGE_KEYS, DEFAULT_ACTIVITY_RANGE);
+          const nextFrom = patch.from ?? readDay(previous.get("from"));
+          const nextTo = patch.to ?? readDay(previous.get("to"));
           if (nextRange === "custom") {
             if (nextFrom) next.set("from", nextFrom);
             else next.delete("from");
@@ -118,7 +120,7 @@ export function useActivityWorkspace(): ActivityWorkspace {
           }
 
           if (patch.filters) {
-            const merged = sanitizeSessionFilters({ ...filters, ...patch.filters });
+            const merged = sanitizeSessionFilters({ ...readFilters(previous), ...patch.filters });
             const write = (name: string, value: string, fallback: string) => {
               if (value === fallback) next.delete(name);
               else next.set(name, value);
@@ -142,7 +144,7 @@ export function useActivityWorkspace(): ActivityWorkspace {
         { replace: !options?.push },
       );
     },
-    [filters, from, rangeKey, setParams, to],
+    [setParams],
   );
 
   const setCustomRange = useCallback(
@@ -189,19 +191,36 @@ export function useActivityWorkspace(): ActivityWorkspace {
     !gameId &&
     JSON.stringify(filters) === JSON.stringify(DEFAULT_SESSION_FILTERS);
 
-  return {
-    tab,
-    rangeKey,
-    from,
-    to,
-    source,
-    gameId,
-    filters,
-    sessionView,
-    update,
-    setCustomRange,
-    applySavedView,
-    resetScope,
-    isDefaultScope,
-  };
+  return useMemo<ActivityWorkspace>(
+    () => ({
+      tab,
+      rangeKey,
+      from,
+      to,
+      source,
+      gameId,
+      filters,
+      sessionView,
+      update,
+      setCustomRange,
+      applySavedView,
+      resetScope,
+      isDefaultScope,
+    }),
+    [
+      tab,
+      rangeKey,
+      from,
+      to,
+      source,
+      gameId,
+      filters,
+      sessionView,
+      update,
+      setCustomRange,
+      applySavedView,
+      resetScope,
+      isDefaultScope,
+    ],
+  );
 }
