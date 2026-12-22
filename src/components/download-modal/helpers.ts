@@ -162,8 +162,24 @@ export function mergeDuplicateResults(
     merged.referer = merged.referer ?? loser.referer;
     merged.detailUrl = merged.detailUrl ?? loser.detailUrl;
     merged.uploadDate = merged.uploadDate ?? loser.uploadDate;
-    // A mirror that knows its size can fill in for one that does not.
-    if (!String(merged.fileSize ?? "").trim()) merged.fileSize = loser.fileSize;
+    merged.pluginResultId = merged.pluginResultId ?? loser.pluginResultId ?? null;
+    // A mirror that knows its size/version more authoritatively wins.
+    const rank = (kind: string | undefined): number =>
+      kind === "exact" ? 4 : kind === "stated" ? 3 : kind === "inferred" ? 2 : 1;
+    if (
+      rank(loser.sizeKind) > rank(merged.sizeKind) ||
+      !String(merged.fileSize ?? "").trim()
+    ) {
+      merged.fileSize = loser.fileSize || merged.fileSize;
+      merged.sizeKind = loser.sizeKind ?? merged.sizeKind;
+    }
+    if (
+      rank(loser.versionKind) > rank(merged.versionKind) ||
+      !String(merged.version ?? "").trim()
+    ) {
+      merged.version = loser.version ?? merged.version;
+      merged.versionKind = loser.versionKind ?? merged.versionKind;
+    }
     out[at] = merged;
   }
   return out;
