@@ -18,6 +18,7 @@ import {
   DEFAULT_SEARCH_FILTERS,
   DownloadSearchProgress,
   SEARCH_MATCH_FLOOR,
+  descriptorsForSearch,
   runDownloadSearch,
   type DownloadSearchDeps,
   type DownloadSearchFilters,
@@ -48,6 +49,7 @@ function realDeps(): DownloadSearchDeps {
           id: plugin.id,
           name: plugin.name || plugin.id,
           platformCategory: plugin.platformCategory || "pc",
+          ...(plugin.sourceUrl ? { sourceUrl: plugin.sourceUrl } : {}),
         }));
     },
     async searchPlugin(plugin, query, options) {
@@ -212,7 +214,8 @@ export async function streamDownloadSearch(
   } catch (error) {
     console.warn("[downloads] could not list plugins:", error);
   }
-  const totalSources = 1 + plugins.length;
+  const sourceDescriptors = descriptorsForSearch(plugins, request.filters);
+  const totalSources = sourceDescriptors.length;
 
   const run: SearchRun = { cancelled: false, superseded: false, startedAt: Date.now() };
   if (searchId) activeSearches.set(searchId, run);
@@ -221,9 +224,10 @@ export async function streamDownloadSearch(
     emit(SEARCH_EVENT, event);
   });
 
-  // Immediate frame so the modal shows a 0/N bar instead of an open-ended
-  // spinner while the first (possibly slow) source runs.
-  progress.announceStart();
+  // Immediate frame so the modal shows a 0/N bar and the pending site list
+  // instead of an open-ended spinner while the first (possibly slow) source
+  // runs.
+  progress.announceStart(sourceDescriptors);
 
   try {
     const outcome = await runDownloadSearch(
@@ -234,9 +238,17 @@ export async function streamDownloadSearch(
         matchFloor: SEARCH_MATCH_FLOOR,
         filters: request.filters,
         isCancelled: () => run.cancelled,
-        onSourceFinished: (sourceName, rows) => {
+        onSources: (sources) => {
           if (run.cancelled || run.superseded) return;
-          progress.sourceFinished(sourceName, rows);
+          void sources;
+        },
+        onSourceStatus: (status) => {
+          if (run.cancelled || run.superseded) return;
+          progress.sourceStatus(status);
+        },
+        onSourceFinished: (sourceName, rows, status) => {
+          if (run.cancelled || run.superseded) return;
+          progress.sourceFinished(sourceName, rows, status);
         },
       },
       deps,

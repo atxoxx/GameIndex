@@ -282,6 +282,7 @@ export async function searchDownloadsStream(
   onProgress?: (event: SearchProgressEvent) => void,
   hints?: SearchHints,
   searchIdOverride?: string,
+  options?: { sourceIds?: string[] },
 ): Promise<DownloadSearchResult[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
@@ -299,12 +300,16 @@ export async function searchDownloadsStream(
   }
 
   try {
+    const sourceIds = (options?.sourceIds ?? [])
+      .map((id) => id.trim())
+      .filter(Boolean);
     return await invoke<DownloadSearchResult[]>("search_downloads_stream", {
       query: trimmed,
       steamAppId: steamAppId ?? null,
       searchId,
       releaseYear: hints?.releaseYear ?? null,
       aliases: hints?.aliases?.length ? hints.aliases : null,
+      ...(sourceIds.length > 0 ? { sourceIds } : {}),
     });
   } finally {
     if (unlisten) unlisten();

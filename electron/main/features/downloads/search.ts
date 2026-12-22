@@ -49,6 +49,12 @@ export interface DownloadSearchResult extends MatchedDownload {
   fileList?: { name: string; size: number }[] | null;
   checksums?: { algo: string; value: string }[] | null;
   version?: string | null;
+  /** How authoritative `fileSize` is: exact API/torrent/HEAD, stated, inferred or unknown. */
+  sizeKind?: "exact" | "stated" | "inferred" | "unknown";
+  /** How authoritative `version` is. */
+  versionKind?: "exact" | "stated" | "inferred" | "unknown";
+  /** Raw plugin-side result id for lazy detail lookup. */
+  pluginResultId?: string | null;
   region?: string | null;
   coverUrl?: string | null;
   description?: string | null;
@@ -64,6 +70,26 @@ export interface DownloadSearchResult extends MatchedDownload {
   notice?: string | null;
 }
 
+/** Static descriptor of one search source (plugin or cached built-in sources). */
+export interface DownloadSourceDescriptor {
+  sourceId: string;
+  sourceName: string;
+  provider: "source" | "plugin";
+  platformCategory?: string;
+  /** Plugin homepage/source URL, for the "open site" action on errors. */
+  sourceUrl?: string;
+}
+
+export type DownloadSourceStatusKind = "searching" | "ok" | "empty" | "error";
+
+/** Live per-site state emitted alongside results. */
+export interface DownloadSourceStatus extends DownloadSourceDescriptor {
+  status: DownloadSourceStatusKind;
+  resultCount?: number;
+  durationMs?: number;
+  error?: string | null;
+}
+
 /** `search-downloads-progress` payload (renderer `SearchProgressEvent`). */
 export interface DownloadSearchProgressEvent {
   searchId: string;
@@ -72,6 +98,10 @@ export interface DownloadSearchProgressEvent {
   totalSources: number;
   newResults: DownloadSearchResult[];
   isDone: boolean;
+  /** First frame carries the source list so the UI can render pending sites. */
+  sources?: DownloadSourceDescriptor[];
+  /** Per-site searching/finished updates accumulated since the last frame. */
+  sourceStatuses?: DownloadSourceStatus[];
 }
 
 /** Optional narrowing the renderer may send alongside a search. */
@@ -95,6 +125,7 @@ export interface DownloadSearchPlugin {
   id: string;
   name: string;
   platformCategory: string;
+  sourceUrl?: string;
 }
 
 /** Everything the pipeline needs from the host (injected for testability). */
@@ -138,7 +169,15 @@ export interface DownloadSearchOptions {
    * rows, in completion order. The streaming command forwards these as
    * progress frames.
    */
-  onSourceFinished?: (sourceName: string, rows: DownloadSearchResult[]) => void;
+  onSourceFinished?: (
+    sourceName: string,
+    rows: DownloadSearchResult[],
+    status?: DownloadSourceStatus,
+  ) => void;
+  /** Called when a source starts (status `"searching"`). */
+  onSourceStatus?: (status: DownloadSourceStatus) => void;
+  /** Called once with every source descriptor before work starts. */
+  onSources?: (sources: DownloadSourceDescriptor[]) => void;
 }
 
 export interface DownloadSearchOutcome {
@@ -153,11 +192,78 @@ export interface DownloadSearchOutcome {
   completedSources: number;
   totalSources: number;
   cancelled: boolean;
+  /** Sources that were part of this run. */
+  sources: DownloadSourceDescriptor[];
+  /** Final/observed per-source statuses. */
+  statuses: DownloadSourceStatus[];
 }
 
 /** Same floor the plugin runtime and cached-source search use. */
 export const SEARCH_MATCH_FLOOR = 0.2;
 const DEFAULT_PLUGIN_TIMEOUT_MS = 20_000;
+const BUILTIN_SOURCE_ID = "sources";
+const BUILTIN_SOURCE_DESCRIPTOR: DownloadSourceDescriptor = {
+  sourceId: BUILTIN_SOURCE_ID,
+  sourceName: "Sources",
+  provider: "source",
+  platformCategory: "pc",
+};
+
+function wantedSourceIds(filters: DownloadSearchFilters): Set<string> | null {
+  const ids = filters.sourceIds;
+  if (!ids || ids.length === 0) return null;
+  const out = new Set<string>();
+  for (const id of ids) {
+    const key = String(id ?? "").trim().toLowerCase();
+    if (key) out.add(key);
+  }
+  return out.size > 0 ? out : null;
+}
+
+/** Whether built-in cached sources should run for the requested filters. */
+export function shouldSearchBuiltInSources(filters: DownloadSearchFilters): boolean {
+  const wanted = wantedSourceIds(filters);
+  if (!wanted) return true;
+  return (
+    wanted.has(BUILTIN_SOURCE_ID) ||
+    wanted.has("__sources") ||
+    wanted.has("source") ||
+    wanted.has("all")
+  );
+}
+
+/** Filter the enabled plugin list for a targeted per-site search/retry. */
+export function selectSearchPlugins(
+  plugins: DownloadSearchPlugin[],
+  filters: DownloadSearchFilters,
+): DownloadSearchPlugin[] {
+  const wanted = wantedSourceIds(filters);
+  if (!wanted) return plugins;
+  return plugins.filter((plugin) => {
+    const id = plugin.id.trim().toLowerCase();
+    const name = plugin.name.trim().toLowerCase();
+    return wanted.has(id) || wanted.has(name);
+  });
+}
+
+export function descriptorsForSearch(
+  plugins: DownloadSearchPlugin[],
+  filters: DownloadSearchFilters,
+): DownloadSourceDescriptor[] {
+  const selected = selectSearchPlugins(plugins, filters);
+  const descriptors: DownloadSourceDescriptor[] = [];
+  if (shouldSearchBuiltInSources(filters)) descriptors.push(BUILTIN_SOURCE_DESCRIPTOR);
+  for (const plugin of selected) {
+    descriptors.push({
+      sourceId: plugin.id,
+      sourceName: plugin.name,
+      provider: "plugin",
+      platformCategory: plugin.platformCategory,
+      ...(plugin.sourceUrl ? { sourceUrl: plugin.sourceUrl } : {}),
+    });
+  }
+  return descriptors;
+}
 /** Plugin sandboxes evaluated in parallel per search. Unbounded launches
  *  (one QuickJS context per plugin, 20+ by default) burst main-thread CPU
  *  and network at once and made the download modal feel hung on open;
@@ -205,6 +311,9 @@ export function fromSourceMatch(match: MatchedDownload): DownloadSearchResult {
     fileList: null,
     checksums: null,
     version: null,
+    sizeKind: match.fileSize && match.fileSize.trim() ? "stated" : "unknown",
+    versionKind: "unknown",
+    pluginResultId: null,
     region: null,
     coverUrl: null,
     description: null,
@@ -259,6 +368,9 @@ export function sourceErrorResult(
     fileList: null,
     checksums: null,
     version: null,
+    sizeKind: "unknown",
+    versionKind: "unknown",
+    pluginResultId: null,
     region: null,
     coverUrl: null,
     description: reason,
@@ -298,6 +410,9 @@ export function emptySetupNotice(): DownloadSearchResult {
     fileList: null,
     checksums: null,
     version: null,
+    sizeKind: "unknown",
+    versionKind: "unknown",
+    pluginResultId: null,
     region: null,
     coverUrl: null,
     description: message,
@@ -425,6 +540,12 @@ function mergeInto(kept: DownloadSearchResult, incoming: DownloadSearchResult): 
     if (b === null || b === undefined) return a;
     return Math.max(a, b);
   };
+  const rank = (kind: "exact" | "stated" | "inferred" | "unknown" | undefined): number =>
+    kind === "exact" ? 4 : kind === "stated" ? 3 : kind === "inferred" ? 2 : 1;
+  const loserSizeBetter =
+    rank(loser.sizeKind) > rank(winner.sizeKind) || !String(winner.fileSize ?? "").trim();
+  const loserVersionBetter =
+    rank(loser.versionKind) > rank(winner.versionKind) || !winner.version?.trim();
 
   Object.assign(kept, winner, {
     uris,
@@ -434,7 +555,8 @@ function mergeInto(kept: DownloadSearchResult, incoming: DownloadSearchResult): 
     browserUrl: pick(winner.browserUrl, loser.browserUrl),
     referer: pick(winner.referer, loser.referer),
     detailUrl: pick(winner.detailUrl, loser.detailUrl),
-    fileSize: pick(winner.fileSize, loser.fileSize),
+    fileSize: loserSizeBetter ? pick(loser.fileSize, winner.fileSize) : winner.fileSize,
+    sizeKind: loserSizeBetter ? loser.sizeKind ?? winner.sizeKind : winner.sizeKind,
     uploadDate: pick(winner.uploadDate, loser.uploadDate),
     verified: winner.verified ?? loser.verified ?? null,
     seeds: max(winner.seeds, loser.seeds),
@@ -442,9 +564,11 @@ function mergeInto(kept: DownloadSearchResult, incoming: DownloadSearchResult): 
     matchTitle: pick(winner.matchTitle, loser.matchTitle),
     fileList: winner.fileList ?? loser.fileList ?? null,
     checksums: winner.checksums ?? loser.checksums ?? null,
+    pluginResultId: winner.pluginResultId ?? loser.pluginResultId ?? null,
     // Fill-if-absent identity/detail fields the winner may lack: losing
     // them on merge made distinct editions indistinguishable downstream.
-    version: pick(winner.version, loser.version),
+    version: loserVersionBetter ? pick(loser.version, winner.version) : winner.version,
+    versionKind: loserVersionBetter ? loser.versionKind ?? winner.versionKind : winner.versionKind,
     region: pick(winner.region, loser.region),
     releaseGroup: pick(winner.releaseGroup, loser.releaseGroup),
     recommended: winner.recommended ?? loser.recommended ?? null,
@@ -500,13 +624,19 @@ export function rowMatchesFilters(
   const wanted = filters.sourceIds;
   if (wanted && wanted.length > 0) {
     if (isDiagnosticRow(row)) return true;
+    const needles = wanted
+      .map((entry) => String(entry).trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    if (needles.includes("all")) return true;
+    const builtInRequested = needles.some(
+      (needle) =>
+        needle === "sources" || needle === "__sources" || needle === "source",
+    );
+    if (row.provider !== "plugin" && builtInRequested) return true;
     const haystack = [row.sourceId, row.pluginId ?? "", row.sourceName].map((value) =>
       value.toLowerCase(),
     );
-    const hit = wanted.some((entry) => {
-      const needle = String(entry).trim().toLowerCase();
-      return needle.length > 0 && haystack.includes(needle);
-    });
+    const hit = needles.some((needle) => haystack.includes(needle));
     if (!hit) return false;
   }
   return true;
@@ -593,10 +723,13 @@ export function sortResults(
 export class DownloadSearchProgress {
   private completed = 0;
   private pending: DownloadSearchResult[] = [];
+  private pendingStatuses: DownloadSourceStatus[] = [];
   private timer: NodeJS.Timeout | null = null;
   private lastEmit = 0;
   private lastSource = "";
   private disposed = false;
+  private sources: DownloadSourceDescriptor[] | undefined;
+  private sourcesSent = false;
 
   constructor(
     private readonly searchId: string,
@@ -609,11 +742,25 @@ export class DownloadSearchProgress {
     return this.completed;
   }
 
+  /** Forward a per-source status update (started, or finished via sourceFinished). */
+  sourceStatus(status: DownloadSourceStatus): void {
+    if (this.disposed) return;
+    this.pendingStatuses.push(status);
+    // Searching updates should reach the UI promptly so pending sites show
+    // live activity instead of waiting for the throttle window.
+    if (status.status === "searching") this.flush(false);
+  }
+
   /** Record one finished source and (throttled) notify the renderer. */
-  sourceFinished(sourceName: string, results: DownloadSearchResult[]): void {
+  sourceFinished(
+    sourceName: string,
+    results: DownloadSearchResult[],
+    status?: DownloadSourceStatus,
+  ): void {
     if (this.disposed) return;
     this.completed += 1;
     this.lastSource = sourceName;
+    if (status) this.pendingStatuses.push(status);
     if (results.length > 0) this.pending.push(...results);
     const wait = this.throttleMs - (Date.now() - this.lastEmit);
     if (wait <= 0) {
@@ -640,19 +787,29 @@ export class DownloadSearchProgress {
     this.lastEmit = Date.now();
     // Always leave at least one 100 % frame at the end of the run.
     const total = isDone ? Math.max(this.totalSources, this.completed) : this.totalSources;
-    this.sink({
+    const frame: DownloadSearchProgressEvent = {
       searchId: this.searchId,
       sourceName: this.lastSource,
       completedSources: this.completed,
       totalSources: total,
       newResults,
       isDone,
-    });
+    };
+    if (this.sources && !this.sourcesSent) {
+      frame.sources = this.sources;
+      this.sourcesSent = true;
+    }
+    if (this.pendingStatuses.length > 0) {
+      frame.sourceStatuses = this.pendingStatuses;
+      this.pendingStatuses = [];
+    }
+    this.sink(frame);
   }
 
   /** First frame (0/N) so the UI can render a bar before any source lands. */
-  announceStart(): void {
+  announceStart(sources?: DownloadSourceDescriptor[]): void {
     if (this.disposed) return;
+    if (sources) this.sources = sources;
     this.flush(false);
   }
 
@@ -679,6 +836,7 @@ export class DownloadSearchProgress {
       this.timer = null;
     }
     this.pending = [];
+    this.pendingStatuses = [];
   }
 }
 
@@ -729,6 +887,8 @@ export async function runDownloadSearch(
       completedSources: 0,
       totalSources: 0,
       cancelled: false,
+      sources: [],
+      statuses: [],
     };
   }
 
@@ -745,48 +905,122 @@ export async function runDownloadSearch(
   const timeoutMs = options.pluginTimeoutMs ?? DEFAULT_PLUGIN_TIMEOUT_MS;
   const isCancelled = options.isCancelled ?? (() => false);
 
-  let plugins: DownloadSearchPlugin[] = [];
+  let enabledPlugins: DownloadSearchPlugin[] = [];
   let listError: string | null = null;
   try {
-    plugins = deps.listPlugins();
+    enabledPlugins = deps.listPlugins();
   } catch (error) {
     listError = errorMessage(error);
   }
 
+  const totalPluginCount = enabledPlugins.length;
+  const plugins = selectSearchPlugins(enabledPlugins, filters);
+  const includeBuiltInSources = shouldSearchBuiltInSources(filters);
+  const sourceDescriptors: DownloadSourceDescriptor[] = [];
+  if (includeBuiltInSources) {
+    sourceDescriptors.push({
+      sourceId: BUILTIN_SOURCE_ID,
+      sourceName: "Sources",
+      provider: "source",
+      platformCategory: "pc",
+    });
+  }
+  for (const plugin of plugins) {
+    sourceDescriptors.push({
+      sourceId: plugin.id,
+      sourceName: plugin.name,
+      provider: "plugin",
+      platformCategory: plugin.platformCategory,
+      ...(plugin.sourceUrl ? { sourceUrl: plugin.sourceUrl } : {}),
+    });
+  }
+  options.onSources?.(sourceDescriptors);
+
   const outcomes: SourceOutcome[] = [];
+  const statuses: DownloadSourceStatus[] = [];
   let cancelled = false;
-  const announce = (outcome: SourceOutcome): SourceOutcome => {
+
+  const countResults = (rows: DownloadSearchResult[]): number =>
+    rows.filter(
+      (row) => !row.error && !(row.id ?? "").startsWith("error:") && !row.notice,
+    ).length;
+
+  const reportStatus = (status: DownloadSourceStatus): void => {
+    statuses.push(status);
+    options.onSourceStatus?.(status);
+  };
+
+  const announce = (outcome: SourceOutcome, status: DownloadSourceStatus): SourceOutcome => {
+    statuses.push(status);
     if (cancelled || (options.isCancelled?.() ?? false)) {
       cancelled = true;
     } else {
-      options.onSourceFinished?.(outcome.sourceName, outcome.rows);
+      options.onSourceFinished?.(outcome.sourceName, outcome.rows, status);
     }
     outcomes.push(outcome);
     return outcome;
   };
 
   // ── Cached custom sources ──────────────────────────────────────────────
-  const sourcesTask = (async (): Promise<SourceOutcome> => {
-    try {
-      const rows = (await deps.searchSources(query, aliases, options.releaseYear ?? null))
-        .map(fromSourceMatch)
-        .filter((row) => rowMatchesFilters(row, filters));
-      return announce({ rows, sourceName: "Sources" });
-    } catch (error) {
-      return announce({
-        rows: [sourceErrorResult("Sources", "sources", "source", errorMessage(error))],
-        sourceName: "Sources",
-      });
-    }
-  })();
+  const builtInDescriptor: DownloadSourceDescriptor = {
+    sourceId: BUILTIN_SOURCE_ID,
+    sourceName: "Sources",
+    provider: "source",
+    platformCategory: "pc",
+  };
+  const sourcesTask: Promise<SourceOutcome> | null = includeBuiltInSources
+    ? (async (): Promise<SourceOutcome> => {
+        const startedAt = Date.now();
+        reportStatus({ ...builtInDescriptor, status: "searching" });
+        try {
+          const rows = (await deps.searchSources(query, aliases, options.releaseYear ?? null))
+            .map(fromSourceMatch)
+            .filter((row) => rowMatchesFilters(row, filters));
+          return announce(
+            { rows, sourceName: "Sources" },
+            {
+              ...builtInDescriptor,
+              status: rows.length > 0 ? "ok" : "empty",
+              resultCount: countResults(rows),
+              durationMs: Date.now() - startedAt,
+            },
+          );
+        } catch (error) {
+          const message = errorMessage(error);
+          return announce(
+            {
+              rows: [sourceErrorResult("Sources", "sources", "source", message)],
+              sourceName: "Sources",
+            },
+            {
+              ...builtInDescriptor,
+              status: "error",
+              resultCount: 0,
+              durationMs: Date.now() - startedAt,
+              error: message,
+            },
+          );
+        }
+      })()
+    : null;
 
   // ── One task per enabled plugin, run through a small worker pool ───────
-  const runPlugin = (plugin: DownloadSearchPlugin): Promise<SourceOutcome> =>
-    (async (): Promise<SourceOutcome> => {
+  const runPlugin = (plugin: DownloadSearchPlugin): Promise<SourceOutcome | null> =>
+    (async (): Promise<SourceOutcome | null> => {
       if (isCancelled()) {
         cancelled = true;
-        return { rows: [], sourceName: plugin.name };
+        return null;
       }
+      const descriptor: DownloadSourceDescriptor = {
+        sourceId: plugin.id,
+        sourceName: plugin.name,
+        provider: "plugin",
+        platformCategory: plugin.platformCategory,
+        ...(plugin.sourceUrl ? { sourceUrl: plugin.sourceUrl } : {}),
+      };
+      const startedAt = Date.now();
+      reportStatus({ ...descriptor, status: "searching" });
+
       // Per-call results/errors: the runtime reports this call's failure
       // directly instead of via shared registry state that concurrent
       // searches (modal, update check, availability probes) race on.
@@ -841,35 +1075,60 @@ export async function runDownloadSearch(
           }
         }
       } catch (error) {
-        return announce({
-          rows: [
-            sourceErrorResult(
-              plugin.name,
-              plugin.id,
-              "plugin",
-              errorMessage(error),
-              plugin.platformCategory,
-            ),
-          ],
-          sourceName: plugin.name,
-        });
+        const message = errorMessage(error);
+        return announce(
+          {
+            rows: [
+              sourceErrorResult(
+                plugin.name,
+                plugin.id,
+                "plugin",
+                message,
+                plugin.platformCategory,
+              ),
+            ],
+            sourceName: plugin.name,
+          },
+          {
+            ...descriptor,
+            status: "error",
+            resultCount: 0,
+            durationMs: Date.now() - startedAt,
+            error: message,
+          },
+        );
       }
 
       if (rows.length === 0 && callError) {
-        return announce({
-          rows: [
-            sourceErrorResult(plugin.name, plugin.id, "plugin", callError, plugin.platformCategory),
-          ],
-          sourceName: plugin.name,
-        });
+        return announce(
+          {
+            rows: [
+              sourceErrorResult(plugin.name, plugin.id, "plugin", callError, plugin.platformCategory),
+            ],
+            sourceName: plugin.name,
+          },
+          {
+            ...descriptor,
+            status: "error",
+            resultCount: 0,
+            durationMs: Date.now() - startedAt,
+            error: callError,
+          },
+        );
       }
 
-      return announce({
-        rows: rows
-          .map(fromPluginResult)
-          .filter((row) => rowMatchesFilters(row, filters)),
-        sourceName: plugin.name,
-      });
+      const converted = rows
+        .map(fromPluginResult)
+        .filter((row) => rowMatchesFilters(row, filters));
+      return announce(
+        { rows: converted, sourceName: plugin.name },
+        {
+          ...descriptor,
+          status: converted.length > 0 ? "ok" : "empty",
+          resultCount: countResults(converted),
+          durationMs: Date.now() - startedAt,
+        },
+      );
     })();
 
   let nextPluginIndex = 0;
@@ -884,7 +1143,10 @@ export async function runDownloadSearch(
     () => pluginWorker(),
   );
 
-  await Promise.all([sourcesTask, ...pluginWorkers]);
+  await Promise.all([
+    ...(sourcesTask ? [sourcesTask] : []),
+    ...pluginWorkers,
+  ]);
 
   // Merge in a deterministic source order (built-in sources first, then plugins
   // by name) rather than completion order, so the final ranking — and the
@@ -907,7 +1169,12 @@ export async function runDownloadSearch(
   if (!cancelled && isCancelled()) cancelled = true;
 
   // ── Notice when nothing at all is configured ──────────────────────────
-  if (!cancelled && plugins.length === 0 && rows.length === 0) {
+  if (
+    !cancelled &&
+    totalPluginCount === 0 &&
+    includeBuiltInSources &&
+    rows.length === 0
+  ) {
     const notice = emptySetupNotice();
     rows.push(notice);
     extraResults.push(notice);
@@ -930,7 +1197,9 @@ export async function runDownloadSearch(
     results,
     extraResults,
     completedSources: outcomes.length,
-    totalSources: 1 + plugins.length,
+    totalSources: sourceDescriptors.length,
     cancelled,
+    sources: sourceDescriptors,
+    statuses,
   };
 }
