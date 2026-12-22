@@ -322,8 +322,11 @@ let session: OverlaySession | null = null;
 let tickerAutoFit = true;
 let followTimer: NodeJS.Timeout | null = null;
 let followGeneration = 0;
-let followMonitorOrigin: string | null = null;
 let installed = false;
+/** Suppresses geometry re-application while the user is dragging the HUD. */
+let overlayUserDragging = false;
+/** Fallback timer that persists a drag if Electron never emits `moved`. */
+let overlayMovePersistTimer: NodeJS.Timeout | null = null;
 /** Serializes screenshot captures so two hotkey presses can't interleave. */
 let screenshotInFlight = false;
 /** Native Z-order watchdog while the HUD is on screen (Windows). */
@@ -649,39 +652,43 @@ export function cornerRect(
   return { x: Math.max(x, workArea.x), y: Math.max(y, workArea.y) };
 }
 
-/** An explicit dragged position wins; otherwise anchor to the corner. */
-function resolvePosition(settings: OverlaySettings, size: [number, number]): { x: number; y: number } {
+/**
+ * Pinned position wins; otherwise keep the current top-left, falling back to
+ * the configured corner only when the window is being created (or the user
+ * explicitly asks to re-anchor via `overlay_set_corner`).
+ */
+function resolvePosition(
+  settings: OverlaySettings,
+  size: [number, number],
+  current?: { x: number; y: number } | null,
+): { x: number; y: number } {
   const saved =
     typeof settings.posX === "number" && typeof settings.posY === "number"
       ? { x: settings.posX, y: settings.posY }
       : null;
-  // A dragged position is restored on the monitor it was placed on; only a
-  // corner-anchored HUD follows the cursor's display (the monitor-follow loop
-  // handles that case). When the persisted display fingerprint no longer
-  // matches the display nearest the saved point (monitor removed/rescaled),
-  // the clamp below pulls the position into that display's work area on both
-  // axes instead of stranding the HUD off-screen.
-  let workArea = workAreaForPoint(saved);
-  const fingerprint = settings.posDisplayFingerprint;
-  if (saved && fingerprint) {
-    try {
-      const nearest = screen.getDisplayNearestPoint(saved);
-      const area = nearest.workArea;
-      const mismatch =
-        String(fingerprint.id) !== String(nearest.id) ||
-        fingerprint.scaleFactor !== (nearest.scaleFactor || 1) ||
-        fingerprint.workArea.x !== area.x ||
-        fingerprint.workArea.y !== area.y ||
-        fingerprint.workArea.width !== area.width ||
-        fingerprint.workArea.height !== area.height;
-      if (mismatch) {
-        workArea = { x: area.x, y: area.y, width: area.width, height: area.height };
-      }
-    } catch {
-      /* keep the work-area clamp already computed */
-    }
-  }
   if (saved) {
+    const fingerprint = settings.posDisplayFingerprint;
+    if (fingerprint) {
+      try {
+        // Keep the pinned coordinates verbatim while the display it was placed
+        // on still exists. Fullscreen toggles, resolution/DPI changes and work
+        // area shifts must never drag a manually placed HUD around; only a
+        // removed monitor re-clamps it onto a surviving display below.
+        const stillPresent = screen
+          .getAllDisplays()
+          .some((display) => String(display.id) === String(fingerprint.id));
+        if (stillPresent) {
+          // The live top-left is authoritative when the window already exists:
+          // a native drag may not have reached persistence yet, and the window
+          // must never jump back to the previous saved spot mid-gesture.
+          const target = current ?? saved;
+          return { x: Math.round(target.x), y: Math.round(target.y) };
+        }
+      } catch {
+        /* fall through to the off-screen clamp */
+      }
+    }
+    const workArea = workAreaForPoint(saved);
     return {
       x: Math.round(
         clamp(saved.x, workArea.x, Math.max(workArea.x, workArea.x + workArea.width - size[0])),
@@ -691,15 +698,26 @@ function resolvePosition(settings: OverlaySettings, size: [number, number]): { x
       ),
     };
   }
-  const point = cornerRect(settings.corner, workArea, size, OVERLAY_MARGIN);
+  if (current) {
+    return { x: Math.round(current.x), y: Math.round(current.y) };
+  }
+  const point = cornerRect(settings.corner, workAreaForPoint(null), size, OVERLAY_MARGIN);
   return { x: Math.round(point.x), y: Math.round(point.y) };
 }
 
 // Native Wayland compositors ignore client-requested toplevel positions
 // (there is no layer-shell in Electron), so corner anchoring / setBounds
 // moves only reliably take effect on X11/XWayland; sizes are honoured.
-function applyGeometry(win: BrowserWindow, settings: OverlaySettings, isCollapsed: boolean): void {
+function applyGeometry(
+  win: BrowserWindow,
+  settings: OverlaySettings,
+  isCollapsed: boolean,
+  options?: { reanchor?: boolean },
+): void {
   if (win.isDestroyed()) return;
+  // Do not fight the user's native window drag with a content-fit resize.
+  // Once the drag ends the persisted bounds are re-applied (see finalizeMove).
+  if (overlayUserDragging) return;
   // Both presentations share the ticker's minimum width; only their minimum
   // heights differ. Without this the frameless window had no minimum on Windows.
   const [minWidth, minHeight] = minOverlaySize(isCollapsed);
@@ -709,10 +727,13 @@ function applyGeometry(win: BrowserWindow, settings: OverlaySettings, isCollapse
     /* unsupported */
   }
   const size = overlaySize(settings, isCollapsed);
-  const { x, y } = resolvePosition(settings, size);
   const current = win.getBounds();
-  // Skip the no-op round-trip: the monitor-follow loop re-evaluates this every
-  // few seconds and each native call would otherwise churn the window.
+  const { x, y } = resolvePosition(
+    settings,
+    size,
+    options?.reanchor ? null : { x: current.x, y: current.y },
+  );
+  // Skip the no-op round-trip so repeated geometry passes don't churn the window.
   if (
     Math.abs(current.x - x) <= 2 &&
     Math.abs(current.y - y) <= 2 &&
@@ -939,6 +960,42 @@ export function createOverlayWindow(): BrowserWindow {
     void reapplyKwinOverlayKeepAbove();
   });
 
+  // Native window drag (Windows/macOS app-region drag). `will-move` is only
+  // emitted for user-driven moves, so programmatic `setBounds` calls never set
+  // the drag guard. Persist immediately once the gesture ends so content-fit
+  // resizes, presentation switches or a hide/show cannot snap the HUD back to
+  // its old spot or corner before the renderer's debounced save arrives.
+  const finalizeUserMove = () => {
+    if (overlayMovePersistTimer) {
+      clearTimeout(overlayMovePersistTimer);
+      overlayMovePersistTimer = null;
+    }
+    if (!overlayUserDragging) return;
+    overlayUserDragging = false;
+    saveOverlayBounds();
+    applyGeometry(win, getOverlaySettings(), collapsed);
+  };
+  win.on("will-move", () => {
+    overlayUserDragging = true;
+    if (overlayMovePersistTimer) {
+      clearTimeout(overlayMovePersistTimer);
+      overlayMovePersistTimer = null;
+    }
+  });
+  win.on("moved", () => {
+    if (!overlayUserDragging) return;
+    finalizeUserMove();
+  });
+  win.on("move", () => {
+    if (!overlayUserDragging) return;
+    if (overlayMovePersistTimer) clearTimeout(overlayMovePersistTimer);
+    overlayMovePersistTimer = setTimeout(() => {
+      overlayMovePersistTimer = null;
+      if (overlayUserDragging) finalizeUserMove();
+    }, 800);
+    overlayMovePersistTimer.unref?.();
+  });
+
   win.on("closed", () => {
     overlayWindow = null;
     stopStackingWatch();
@@ -946,6 +1003,11 @@ export function createOverlayWindow(): BrowserWindow {
       clearTimeout(disposeTimer);
       disposeTimer = null;
     }
+    if (overlayMovePersistTimer) {
+      clearTimeout(overlayMovePersistTimer);
+      overlayMovePersistTimer = null;
+    }
+    overlayUserDragging = false;
     stopFollow();
     stopLiveMetrics();
     // The session belongs to the game, not to this window: the 10-minute
@@ -1170,36 +1232,24 @@ export function openOverlaySettings(): void {
   emit("app:navigate", "/settings/overlay");
 }
 
-// ── Monitor follow ──────────────────────────────────────────────────
+// ── Topmost guard (formerly monitor follow) ─────────────────────────
 /**
- * Re-anchor the HUD when the game's monitor changes. One interval per
- * `present`; the generation counter retires the previous one. It exits as soon
- * as the window is gone/hidden, or the user dragged the HUD to a manual
- * position.
+ * Periodically re-assert always-on-top while the HUD is visible. Position is
+ * deliberately never touched here: the HUD stays pinned wherever it was placed
+ * (only a removed monitor re-clamps it in `resolvePosition`).
  */
 function startFollow(): void {
   stopFollow();
   followGeneration += 1;
   const generation = followGeneration;
-  followMonitorOrigin = null;
   followTimer = setInterval(() => {
     const win = getOverlayWindow();
     if (!win || !win.isVisible() || generation !== followGeneration) {
       stopFollow();
       return;
     }
-    const settings = getOverlaySettings();
-    if (settings.posX != null || settings.posY != null) {
-      stopFollow();
-      return;
-    }
     // Keep the HUD above fullscreen games that may have re-claimed topmost.
     win.setAlwaysOnTop(true, "screen-saver");
-    const workArea = targetWorkArea();
-    const origin = `${workArea.x}:${workArea.y}`;
-    if (followMonitorOrigin === origin) return;
-    followMonitorOrigin = origin;
-    applyGeometry(win, settings, collapsed);
   }, 5000);
   followTimer.unref?.();
 }
@@ -1210,7 +1260,6 @@ function stopFollow(): void {
     followTimer = null;
   }
   followGeneration += 1;
-  followMonitorOrigin = null;
 }
 
 // ── Live metrics ────────────────────────────────────────────────────
@@ -1295,44 +1344,24 @@ function spawnLiveMetrics(settings: OverlaySettings): void {
  */
 export function saveOverlayBounds(): void {
   const win = getOverlayWindow();
-  if (!win) return;
+  if (!win || win.isDestroyed() || overlayUserDragging) return;
   const settings = getOverlaySettings();
   const bounds = win.getBounds();
-  const size = overlaySize(settings, collapsed);
-
-  // Programmatic resizes (content auto-fit, a ticker/panel switch) fire the
-  // same move/resize events as a manual drag. Keep the HUD corner-anchored
-  // while it still sits exactly where the corner math puts it, so those events
-  // can't silently pin an absolute position and kill monitor-follow. The
-  // anchor is computed against the display the window itself is on — using the
-  // cursor's display would pin a corner-anchored HUD on a second monitor the
-  // moment the cursor moved to the primary one.
-  const windowArea = workAreaForWindow(win) ?? targetWorkArea();
-  const cornerAnchor = cornerRect(
-    settings.corner,
-    windowArea,
-    size,
-    OVERLAY_MARGIN,
-  );
-  const anchored =
-    settings.posX == null &&
-    settings.posY == null &&
-    Math.abs(bounds.x - Math.round(cornerAnchor.x)) < 2 &&
-    Math.abs(bounds.y - Math.round(cornerAnchor.y)) < 2;
-
   const target = mutableSettings();
-  if (!anchored) {
-    settings.posX = bounds.x;
-    settings.posY = bounds.y;
-    target.posX = bounds.x;
-    target.posY = bounds.y;
-    const fingerprint = displayFingerprintForWindow(win);
-    settings.posDisplayFingerprint = fingerprint;
-    target.posDisplayFingerprint = fingerprint;
-  } else {
-    settings.posDisplayFingerprint = null;
-    target.posDisplayFingerprint = null;
-  }
+
+  // Pin the exact top-left the window is at right now. Resizes, drags and
+  // presentation switches all preserve this top-left, so persisting it on
+  // every geometry change keeps the HUD from snapping back to a corner later.
+  const x = Math.round(bounds.x);
+  const y = Math.round(bounds.y);
+  settings.posX = x;
+  settings.posY = y;
+  target.posX = x;
+  target.posY = y;
+  const fingerprint = displayFingerprintForWindow(win);
+  settings.posDisplayFingerprint = fingerprint;
+  target.posDisplayFingerprint = fingerprint;
+
   // A resize in either presentation changes the one shared width. Keeping the
   // legacy panelWidth mirror in sync also prevents an older saved value from
   // leaking back in after a downgrade or partial restore.
@@ -1403,14 +1432,16 @@ export function moveOverlayBy(dx: number, dy: number): void {
   const deltaY = Number(dy) / scale;
   if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return;
 
-  const current = resolvePosition(settings, size);
+  // Pointer-drag deltas are applied to the live window position (not the
+  // corner anchor), so a HUD pinned by a prior content resize cannot jump.
+  const live = win.getBounds();
   const nextX = clamp(
-    current.x + deltaX,
+    live.x + deltaX,
     workArea.x,
     Math.max(workArea.x, workArea.x + workArea.width - size[0]),
   );
   const nextY = clamp(
-    current.y + deltaY,
+    live.y + deltaY,
     workArea.y,
     Math.max(workArea.y, workArea.y + workArea.height - size[1]),
   );
@@ -1420,11 +1451,11 @@ export function moveOverlayBy(dx: number, dy: number): void {
   const target = mutableSettings();
   target.posX = settings.posX;
   target.posY = settings.posY;
+  applyGeometry(win, settings, collapsed, { reanchor: true });
   const fingerprint = displayFingerprintForWindow(win);
   settings.posDisplayFingerprint = fingerprint;
   target.posDisplayFingerprint = fingerprint;
   persist();
-  applyGeometry(win, settings, collapsed);
 }
 
 /** Resize the HUD to `width` × `height` logical pixels (drag handles). */
@@ -1473,9 +1504,7 @@ export function setOverlayCorner(corner: string): OverlaySettings {
   persist();
   emit(EVENT_SETTINGS, getOverlaySettings());
   const win = getOverlayWindow();
-  if (win) applyGeometry(win, settings, collapsed);
-  // Clearing the dragged position re-arms corner anchoring; the follow loop
-  // exited when the manual position appeared, so respawn it here.
+  if (win) applyGeometry(win, settings, collapsed, { reanchor: true });
   if (win && win.isVisible()) startFollow();
   return getOverlaySettings();
 }
@@ -2168,7 +2197,6 @@ function installDisplayWatchers(): void {
       const win = getOverlayWindow();
       if (!win) return;
       const settings = getOverlaySettings();
-      followMonitorOrigin = null;
       applyGeometry(win, settings, collapsed);
       win.setAlwaysOnTop(true, "screen-saver");
     }, 250);
@@ -2263,6 +2291,11 @@ export function resetOverlaySurfaces(): void {
   stopLiveMetrics();
   stopFollow();
   stopStackingWatch();
+  if (overlayMovePersistTimer) {
+    clearTimeout(overlayMovePersistTimer);
+    overlayMovePersistTimer = null;
+  }
+  overlayUserDragging = false;
   lastForeground = null;
   gamescopeNoticeShown = false;
   void unloadKwinOverlayKeepAbove?.();
