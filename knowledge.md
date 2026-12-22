@@ -380,6 +380,15 @@ asset URLs, KWin integration and memory purge helpers.
   `speedrun` namespace: auto-match 7 days, game bundle 24 hours, records and
   history 6 hours, personal bests/search 1 hour. A manual `Game.speedrunGameId`
   always wins over automatic title/year matching.
+- `features/pcgamingwiki/` backs the `pcgamingwiki` detail tab on Library and
+  Store pages. PCGamingWiki's arbitrary Cargo queries are permission-denied, so
+  the client resolves Steam AppIDs via `action=idlookup` (falling back to
+  `action=opensearch` by title), fetches the page wikitext with
+  `action=parse`, and parses the standard templates into
+  `src/types/pcgamingwiki.ts`. Normalized records live in the metadata cache's
+  `pcgamingwiki` namespace for 7 days; the renderer lazy-loads the tab and
+  forces a refresh by deleting only its cache key. Paths are copyable and open
+  locally only when the current OS can resolve their placeholder-free path.
 
 ### Build and packaging
 
