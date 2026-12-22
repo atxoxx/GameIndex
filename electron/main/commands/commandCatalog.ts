@@ -176,6 +176,7 @@ export const COMMAND_CATALOG = [
   "fetch_hltb_stats",
   "fetch_isthereanydeal_deals",
   "fetch_metacritic_score",
+  "fetch_pcgamingwiki_game",
   "fetch_playtester_game_detail",
   "fetch_playtester_games",
   "fetch_protondb_status",
