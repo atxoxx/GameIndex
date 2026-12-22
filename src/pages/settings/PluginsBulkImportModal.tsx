@@ -159,26 +159,35 @@ export default function PluginsBulkImportModal({
 
         <div className="modal-body bulk-plugins-body">
           <div className="bulk-plugins-warning" role="note">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-              <line x1="12" y1="9" x2="12" y2="13" />
-              <line x1="12" y1="17" x2="12.01" y2="17" />
-            </svg>
-            <span>{t("settings.plugins.securityWarning")}</span>
+            <span className="bulk-plugins-warning-icon" aria-hidden>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
+            </span>
+            <div className="bulk-plugins-warning-text">
+              <p className="bulk-plugins-warning-title">
+                {t("settings.plugins.warningTitle")}
+              </p>
+              <p className="bulk-plugins-warning-body">
+                {t("settings.plugins.securityWarning")}
+              </p>
+            </div>
           </div>
 
           {candidates.length > 0 ? (
             <>
               <div className="bulk-plugins-select-bar">
                 <span className="bulk-plugins-select-count">
+                  <span className="bulk-plugins-select-dot" aria-hidden />
                   {t("settings.plugins.bulkSelectedCount", {
                     count: selectedCount,
                     total: candidates.length,
@@ -186,7 +195,7 @@ export default function PluginsBulkImportModal({
                 </span>
                 <div className="bulk-plugins-select-actions">
                   <Button
-                    variant="ghost"
+                    variant="secondary"
                     size="sm"
                     onClick={() => setAll(!allSelected)}
                     disabled={installing}
@@ -202,8 +211,8 @@ export default function PluginsBulkImportModal({
                 {candidates.map((c) => (
                   <li
                     className={`bulk-plugins-item${
-                      installErrors[c.id] ? " has-error" : ""
-                    }`}
+                      selected[c.id] ? " is-selected" : ""
+                    }${installErrors[c.id] ? " has-error" : ""}`}
                     key={c.id}
                   >
                     <label className="bulk-plugins-item-check">
@@ -213,8 +222,21 @@ export default function PluginsBulkImportModal({
                         disabled={installing}
                         onChange={() => toggle(c.id)}
                       />
-                      <span className="bulk-plugins-item-checkbox" aria-hidden />
+                      <span className="bulk-plugins-item-checkbox" aria-hidden>
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      </span>
                     </label>
+                    <span className="bulk-plugins-item-avatar" aria-hidden>
+                      {(c.name.trim().charAt(0) || "?").toUpperCase()}
+                    </span>
                     <div className="bulk-plugins-item-info">
                       <div className="bulk-plugins-item-title">
                         <span className="bulk-plugins-item-name">{c.name}</span>
@@ -224,19 +246,41 @@ export default function PluginsBulkImportModal({
                           </span>
                         )}
                       </div>
-                      <div className="bulk-plugins-item-sub">
-                        {c.author
-                          ? `${t("settings.plugins.author")}: ${c.author}`
-                          : ""}
-                        {c.author && c.sourceUrl ? " · " : ""}
+                      {c.description && (
+                        <p className="bulk-plugins-item-desc">{c.description}</p>
+                      )}
+                      <div className="bulk-plugins-item-meta">
+                        {c.author && (
+                          <span className="bulk-plugins-meta-chip">
+                            <span className="bulk-plugins-meta-label">
+                              {t("settings.plugins.author")}
+                            </span>
+                            <span className="bulk-plugins-meta-value">
+                              {c.author}
+                            </span>
+                          </span>
+                        )}
                         {c.sourceUrl && (
-                          <span className="bulk-plugins-item-source">
-                            {c.sourceUrl}
+                          <span className="bulk-plugins-meta-chip bulk-plugins-meta-chip--source">
+                            <span className="bulk-plugins-meta-label">
+                              {t("settings.plugins.source")}
+                            </span>
+                            <span
+                              className="bulk-plugins-meta-value bulk-plugins-item-source"
+                              title={c.sourceUrl}
+                            >
+                              {c.sourceUrl}
+                            </span>
                           </span>
                         )}
                       </div>
-                      <div className="bulk-plugins-item-hash">
-                        {t("settings.plugins.hash")}: {hashLabel(c.fileHash)}
+                      <div className="bulk-plugins-item-hash" title={c.fileHash}>
+                        <span className="bulk-plugins-hash-label">
+                          {t("settings.plugins.hash")}
+                        </span>
+                        <code className="bulk-plugins-hash-value">
+                          {hashLabel(c.fileHash)}
+                        </code>
                       </div>
                       {installErrors[c.id] && (
                         <p className="bulk-plugins-item-error" role="alert">
@@ -275,13 +319,16 @@ export default function PluginsBulkImportModal({
         </div>
 
         <div className="modal-footer">
-          <span className="modal-footer-count">
+          <span className="modal-footer-count bulk-plugins-footer-status">
             {installing
               ? t("settings.plugins.bulkInstalling", {
                   done: progress.done,
                   total: progress.total,
                 })
-              : "\u00a0"}
+              : t("settings.plugins.bulkSelectedCount", {
+                  count: selectedCount,
+                  total: candidates.length,
+                })}
           </span>
           <div className="modal-footer-actions">
             <Button variant="ghost" onClick={onClose} disabled={installing}>
