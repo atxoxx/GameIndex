@@ -29,6 +29,13 @@ const MIN_HEIGHT = 600;
 let mainWindow: BrowserWindow | null = null;
 /** Set when the app is genuinely closing (tray "Quit", update relaunch). */
 let forceClose = false;
+/**
+ * Whether this main window instance has completed its one-time boot reveal.
+ * A renderer reload (crash recovery, manual reload, HMR) mounts `WindowReveal`
+ * again and calls `close_splashscreen`; the boot-only path must stay a no-op
+ * after the first reveal or it steals a minimized/hidden window back on screen.
+ */
+let initialRevealDone = false;
 
 /** How long an unresponsive main window is given to recover on its own. */
 const UNRESPONSIVE_GRACE_MS = 3_000;
@@ -162,6 +169,7 @@ export function createMainWindow(): BrowserWindow {
   });
 
   mainWindow = win;
+  initialRevealDone = false;
   setWindowLabel(win, "main");
   attachWindowEvents(win);
   // Tray Show/Hide must follow EVERY main window instance (recreated after
@@ -199,9 +207,19 @@ export function createMainWindow(): BrowserWindow {
   return win;
 }
 
-/** Show, restore and focus the main window (tray click / explicit window actions only). */
-export function revealMainWindow(): void {
+/**
+ * Show, restore and focus the main window.
+ *
+ * Explicit callers (tray Show, overlay "open settings", popout hand-off, app
+ * activation) always reveal. The boot pipeline passes `initial: true` so a
+ * late/repeated splash-close or boot-failsafe — including one re-triggered by
+ * a renderer reload — cannot pop a window the user already minimized/hid.
+ */
+export function revealMainWindow(options: { initial?: boolean } = {}): void {
+  if (options.initial && initialRevealDone) return;
   const win = createMainWindow();
+  if (options.initial && initialRevealDone) return;
+  initialRevealDone = true;
   if (win.isMinimized()) win.restore();
   win.show();
   // Raise attempt (winStacking's probe is HUD-topmost-specific, so the
