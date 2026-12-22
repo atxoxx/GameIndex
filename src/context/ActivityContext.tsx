@@ -13,6 +13,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useGames } from "./GameContext";
 import { afterShellRevealed } from "../utils/reveal";
 import { mapDbSessionsCached, type DbSessionRecord } from "./activitySessions";
+import type {
+  ImportSessionInput,
+  ImportSessionsResult,
+} from "../utils/activity/importSessions";
 import {
   type GameSession,
   type SessionMetrics,
@@ -76,6 +80,12 @@ export interface ActivityActionsContextValue {
     newGameId: string,
     newGameName: string
   ) => Promise<number>;
+  /** Reload the canonical session list from SQLite. */
+  refreshSessions: () => Promise<void>;
+  /** Persist sanitized external-history rows via `import_sessions`, then reload. */
+  importSessions: (records: ImportSessionInput[]) => Promise<ImportSessionsResult>;
+  /** Alias of `importSessions` for additive API naming. */
+  addSessions: (records: ImportSessionInput[]) => Promise<ImportSessionsResult>;
 }
 
 interface ActivityContextType
@@ -507,6 +517,27 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     [reloadSessions]
   );
 
+  const refreshSessions = useCallback(async () => {
+    await reloadSessions();
+  }, [reloadSessions]);
+
+  const importSessions = useCallback(
+    async (records: ImportSessionInput[]): Promise<ImportSessionsResult> => {
+      try {
+        const result = await invoke<ImportSessionsResult>("import_sessions", { records });
+        await reloadSessions();
+        return result;
+      } catch (e) {
+        console.error("Failed to import sessions:", e);
+        await reloadSessions();
+        throw e;
+      }
+    },
+    [reloadSessions]
+  );
+
+  const addSessions = importSessions;
+
   // One bucket per game id, built once per history change. Callers ask for a
   // single game's sessions from a rail / tab, and a linear `sessions.filter`
   // per request became O(games × sessions) on the game page.
@@ -639,7 +670,18 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     deleteSession,
     deleteSessionsForGame,
     relinkSessionsForGame,
-  }), [recordSession, deleteSession, deleteSessionsForGame, relinkSessionsForGame]);
+    refreshSessions,
+    importSessions,
+    addSessions,
+  }), [
+    recordSession,
+    deleteSession,
+    deleteSessionsForGame,
+    relinkSessionsForGame,
+    refreshSessions,
+    importSessions,
+    addSessions,
+  ]);
 
   return (
     <ActivitySessionsContext.Provider value={sessionsValue}>

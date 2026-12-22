@@ -40,6 +40,37 @@ function stringValue(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
+const MAX_IMPORT_RECORDS = 5000;
+const MAX_IMPORT_DURATION_SECONDS = 24 * 60 * 60;
+const MIN_IMPORT_START_MS = Date.UTC(2000, 0, 1);
+const MAX_IMPORT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+interface ImportDedupeRow {
+  gameId: string;
+  gameName: string;
+  startMs: number;
+  endMs: number;
+  durationSeconds: number;
+}
+
+function isDuplicateImport(
+  existing: ImportDedupeRow[],
+  candidate: ImportDedupeRow,
+): boolean {
+  const candidateName = candidate.gameName.trim().toLowerCase();
+  return existing.some((row) => {
+    if (row.gameId !== candidate.gameId) {
+      const rowName = row.gameName.trim().toLowerCase();
+      if (!candidateName || !rowName || rowName !== candidateName) return false;
+    }
+    if (Math.abs(row.startMs - candidate.startMs) <= 60_000) return true;
+    return (
+      Math.abs(row.endMs - candidate.endMs) <= 60_000 &&
+      Math.round(row.durationSeconds) === Math.round(candidate.durationSeconds)
+    );
+  });
+}
+
 export const sessionCommands: Record<string, CommandHandler> = {
   /**
    * Full finished-session history for the Activity page.
@@ -109,6 +140,127 @@ export const sessionCommands: Record<string, CommandHandler> = {
     const id = numeric(args.id);
     if (id === null) return 0;
     return deleteSession(id);
+  },
+
+  /**
+   * Batch import of external history rows (CSV import / manual tooling).
+   *
+   * Every row is validated and sanitized in the main process: non-empty game
+   * id, plausible start timestamp, integer seconds in (0, 24h]. Duplicates
+   * are skipped using the same rule as the renderer preview (same game and
+   * start within ±1 minute, or same end within ±1 minute with equal duration)
+   * and the check also covers earlier rows in the same batch. Returns a
+   * per-input-index result so the renderer can attach notes to inserted ids.
+   */
+  import_sessions: async (args) => {
+    if (!Array.isArray(args.records)) {
+      throw new Error("[INVALID_ARG] import_sessions expects a `records` array");
+    }
+    const rawRecords = args.records as unknown[];
+    if (rawRecords.length > MAX_IMPORT_RECORDS) {
+      throw new Error(
+        `[INVALID_ARG] import_sessions accepts at most ${MAX_IMPORT_RECORDS} records`,
+      );
+    }
+    const now = Date.now();
+    const existing: ImportDedupeRow[] = [];
+    for (const row of listFinishedSessions()) {
+      const startMs = row.startedAtMs;
+      const elapsed = row.elapsedSeconds ?? 0;
+      const endMs = row.endedAtMs ?? startMs + elapsed * 1000;
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+      existing.push({
+        gameId: row.gameId,
+        gameName: row.gameName ?? "",
+        startMs,
+        endMs,
+        durationSeconds: elapsed,
+      });
+    }
+
+    const results: Array<{
+      index: number;
+      id: number | null;
+      reason?: "duplicate" | "invalid";
+    }> = [];
+    let imported = 0;
+    let duplicates = 0;
+    let invalid = 0;
+
+    for (let index = 0; index < rawRecords.length; index += 1) {
+      const raw = rawRecords[index];
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        invalid += 1;
+        results.push({ index, id: null, reason: "invalid" });
+        continue;
+      }
+      const record = raw as Record<string, unknown>;
+      const gameId = stringValue(record.gameId ?? record.game_id).trim().slice(0, 200);
+      const gameName = stringValue(record.gameName ?? record.game_name).trim().slice(0, 300);
+      const startedRaw = numeric(record.startedAtMs ?? record.started_at_ms);
+      const startedAtMs = startedRaw === null ? NaN : Math.trunc(startedRaw);
+      const durationMin = numeric(record.durationMin ?? record.duration_min);
+      const elapsedRaw = numeric(record.elapsedSeconds ?? record.elapsed_seconds);
+      const secondsRaw = durationMin !== null ? durationMin * 60 : elapsedRaw;
+      const elapsedSeconds =
+        secondsRaw === null || !Number.isFinite(secondsRaw)
+          ? NaN
+          : Math.round(secondsRaw);
+
+      if (
+        !gameId ||
+        !Number.isFinite(startedAtMs) ||
+        startedAtMs < MIN_IMPORT_START_MS ||
+        startedAtMs > now + MAX_IMPORT_FUTURE_MS ||
+        !Number.isFinite(elapsedSeconds) ||
+        elapsedSeconds <= 0 ||
+        elapsedSeconds > MAX_IMPORT_DURATION_SECONDS
+      ) {
+        invalid += 1;
+        results.push({ index, id: null, reason: "invalid" });
+        continue;
+      }
+
+      const endedAtMs = startedAtMs + elapsedSeconds * 1000;
+      const candidate: ImportDedupeRow = {
+        gameId,
+        gameName,
+        startMs: startedAtMs,
+        endMs: endedAtMs,
+        durationSeconds: elapsedSeconds,
+      };
+      if (isDuplicateImport(existing, candidate)) {
+        duplicates += 1;
+        results.push({ index, id: null, reason: "duplicate" });
+        continue;
+      }
+
+      const id = startSession({
+        gameId,
+        gameName,
+        startedAtMs,
+        elapsedSeconds,
+        avgFps: null,
+        avgCpu: null,
+        avgGpu: null,
+        avgRam: null,
+        metricsJson: null,
+      });
+      finishSession(id, { endedAtMs, elapsedSeconds });
+      existing.push(candidate);
+      imported += 1;
+      results.push({ index, id });
+
+      if (index % 100 === 99) await yieldToEventLoop();
+    }
+
+    return {
+      imported,
+      skipped: duplicates + invalid,
+      duplicates,
+      invalid,
+      records: results,
+    };
   },
 
   delete_sessions_for_game: (args) =>

@@ -8,6 +8,9 @@ export { Milestones } from "./Milestones";
 export { RecordsStrip } from "./RecordsStrip";
 export { StatBand, StatCell } from "./StatBand";
 export { WeeklyHeatmap } from "./WeeklyHeatmap";
+export type { WeeklyHeatmapProps } from "./WeeklyHeatmap";
+export { ActivityCalendar } from "./ActivityCalendar";
+export type { ActivityCalendarProps } from "./ActivityCalendar";
 export { GameThumbnail } from "./GameThumbnail";
 export { TimeOfDayDistribution } from "./TimeOfDayDistribution";
 export { SessionLengthDistribution } from "./SessionLengthDistribution";
@@ -15,6 +18,14 @@ export { GamerPersonaCard } from "./GamerPersonaCard";
 export { TimeToBeatProgress } from "./TimeToBeatProgress";
 export { ManualSessionModal } from "./ManualSessionModal";
 export { SessionComparisonModal } from "./SessionComparisonModal";
+export { GameComparisonModal } from "./GameComparisonModal";
+export type { GameComparisonModalProps } from "./GameComparisonModal";
+export { WrappedShareModal, buildShareCardSummary, buildShareSummaryText } from "./WrappedShareModal";
+export type {
+  WrappedShareModalProps,
+  ShareCardSummary,
+  ShareCardTopGame,
+} from "./WrappedShareModal";
 export { LinkGameModal } from "./LinkGameModal";
 export { AddActivityGameModal } from "./AddActivityGameModal";
 export { DayOfWeekDistribution } from "./DayOfWeekDistribution";

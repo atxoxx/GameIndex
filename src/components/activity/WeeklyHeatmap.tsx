@@ -21,6 +21,8 @@ export interface WeeklyHeatmapProps {
    *  pass their own end so the grid does not always finish on today. */
   endDate?: string;
   onSelectDate?: (date: string) => void;
+  /** Alias for `onSelectDate` for calendar drill-down callers. */
+  onSelectDay?: (date: string) => void;
   selectedDate?: string | null;
 }
 
@@ -29,6 +31,7 @@ export function WeeklyHeatmap({
   timeframeDays = 365,
   endDate,
   onSelectDate,
+  onSelectDay,
   selectedDate,
 }: WeeklyHeatmapProps) {
   const { t, language } = useLanguage();
@@ -174,9 +177,13 @@ export function WeeklyHeatmap({
 
   // Stable cell callbacks: cells are memoised, so hover state changes in this
   // component must not hand every cell a new handler identity.
+  const selectable = Boolean(onSelectDate || onSelectDay);
   const handleSelect = useCallback(
-    (date: string) => onSelectDate?.(date),
-    [onSelectDate],
+    (date: string) => {
+      onSelectDate?.(date);
+      onSelectDay?.(date);
+    },
+    [onSelectDate, onSelectDay],
   );
   const handleHover = useCallback(
     (cell: HeatmapCellData, clientX: number, clientY: number) => {
@@ -246,7 +253,8 @@ export function WeeklyHeatmap({
                     key={cell.date}
                     cell={cell}
                     className={`act-heatmap__cell ${intensity(cell.minutes)}${isSelected ? " act-heatmap__cell--selected" : ""}`}
-                    tabIndex={onSelectDate ? 0 : -1}
+                    tabIndex={selectable ? 0 : -1}
+                    pressed={isSelected}
                     onSelect={handleSelect}
                     onHover={handleHover}
                     onLeave={handleLeave}
@@ -331,6 +339,7 @@ const HeatmapCell = memo(function HeatmapCell({
   cell,
   className,
   tabIndex,
+  pressed,
   onSelect,
   onHover,
   onLeave,
@@ -338,6 +347,7 @@ const HeatmapCell = memo(function HeatmapCell({
   cell: HeatmapCellData;
   className: string;
   tabIndex: number;
+  pressed: boolean;
   onSelect: (date: string) => void;
   onHover: (cell: HeatmapCellData, clientX: number, clientY: number) => void;
   onLeave: () => void;
@@ -347,6 +357,8 @@ const HeatmapCell = memo(function HeatmapCell({
       type="button"
       className={className}
       aria-label={cell.ariaLabel}
+      aria-pressed={pressed}
+      title={cell.ariaLabel}
       onClick={() => onSelect(cell.date)}
       tabIndex={tabIndex}
       onMouseEnter={(e) => {
@@ -354,6 +366,11 @@ const HeatmapCell = memo(function HeatmapCell({
         onHover(cell, rect.left + rect.width / 2, rect.top);
       }}
       onMouseLeave={onLeave}
+      onFocus={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        onHover(cell, rect.left + rect.width / 2, rect.top);
+      }}
+      onBlur={onLeave}
     />
   );
 });
