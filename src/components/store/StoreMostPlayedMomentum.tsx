@@ -33,12 +33,12 @@ function openExternal(url: string): void {
 }
 
 function deltaLabel(delta: MostPlayedDelta, formatAbs: (value: number) => string): string {
+  if (delta.currentDelta === 0) return "0%";
   if (delta.percent !== null) {
     const sign = delta.percent > 0 ? "+" : "";
     return `${sign}${delta.percent}%`;
   }
-  if (delta.currentDelta === 0) return "0";
-  const sign = delta.currentDelta > 0 ? "+" : "−";
+  const sign = delta.currentDelta > 0 ? "+" : "-";
   return `${sign}${formatAbs(Math.abs(delta.currentDelta))}`;
 }
 
@@ -226,7 +226,7 @@ export default function StoreMostPlayedMomentum({
             const nearPeak = metric.ratio >= NEAR_PEAK_RATIO;
             const cooling = metric.ratio < COOLING_RATIO;
             const delta = metric.delta;
-            const changeText = delta ? deltaLabel(delta, formatAbs) : "—";
+            const changeText = delta ? deltaLabel(delta, formatAbs) : "-";
             const changeTone =
               !delta || delta.currentDelta === 0
                 ? "neutral"
