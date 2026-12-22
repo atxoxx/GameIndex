@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   Plus,
   Sparkles,
+  Upload,
 } from "lucide-react";
 import { Button } from "../ui";
 import { Popover } from "../ui/Popover";
@@ -18,6 +19,8 @@ export interface ActivityActionsProps {
   onCapturePage: () => void;
   onCopySummary: () => void;
   onOpenWrapped?: () => void;
+  /** Opens the history import / data-cleanup dialog. */
+  onImportSessions?: () => void;
   /** Hides labels on narrow surfaces (game tab header). */
   compact?: boolean;
 }
@@ -34,6 +37,7 @@ export function ActivityActions({
   onCapturePage,
   onCopySummary,
   onOpenWrapped,
+  onImportSessions,
   compact = false,
 }: ActivityActionsProps) {
   const { t } = useLanguage();
@@ -131,6 +135,27 @@ export function ActivityActions({
       >
         {(close) => (
           <>
+            {onImportSessions && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ui-popover__item"
+                  onClick={() => {
+                    close();
+                    onImportSessions();
+                  }}
+                >
+                  <span className="ui-popover__item-icon">
+                    <Upload size={15} />
+                  </span>
+                  <span className="ui-popover__item-label">
+                    {t("activityImport.title")}
+                  </span>
+                </button>
+                <div className="ui-popover__separator" role="separator" />
+              </>
+            )}
             <button
               type="button"
               role="menuitem"

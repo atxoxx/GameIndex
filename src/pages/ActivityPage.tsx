@@ -1,6 +1,6 @@
 import { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, History, LayoutDashboard, Sparkles } from "lucide-react";
+import { BarChart3, BookOpen, History, LayoutDashboard, Sparkles } from "lucide-react";
 import { useActivity } from "../context/ActivityContext";
 import { useGames } from "../context/GameContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -22,10 +22,17 @@ import { ActivityRecapModal } from "../components/activity/ActivityRecapModal";
 import { ActivityExportModal } from "../components/activity/ActivityExportModal";
 import { ManualSessionModal } from "../components/activity/ManualSessionModal";
 import { SessionComparisonModal } from "../components/activity/SessionComparisonModal";
+import { GameComparisonModal } from "../components/activity/GameComparisonModal";
+import { WrappedShareModal } from "../components/activity/WrappedShareModal";
+import { ActivityGoalsPanel } from "../components/activity/ActivityGoalsPanel";
+import { ActivityForecastPanel } from "../components/activity/ActivityForecastPanel";
+import { ActivityCostPanel } from "../components/activity/ActivityCostPanel";
+import { ActivityImportModal } from "../components/activity/ActivityImportModal";
 import { LinkGameModal } from "../components/activity/LinkGameModal";
 import { AddActivityGameModal } from "../components/activity/AddActivityGameModal";
 import { ActivityOverview } from "./activity/ActivityOverview";
 import { ActivitySessionsTab } from "./activity/ActivitySessionsTab";
+import { ActivityJournalTab } from "./activity/ActivityJournalTab";
 import { useActivityWorkspace } from "./activity/useActivityWorkspace";
 import { useSavedActivityViews } from "./activity/useSavedActivityViews";
 import { useWeeklyGoal } from "./activity/useWeeklyGoal";
@@ -53,6 +60,7 @@ import {
 import "../styles/activity.css";
 import "./activity/ActivityPage.css";
 import "../styles/activity-workspace.css";
+import "../styles/activity-journal.css";
 import {
   preloadActivityPerformance,
   preloadWrappedView,
@@ -83,6 +91,7 @@ export default function ActivityPage() {
   const workspace = useActivityWorkspace();
   const savedViews = useSavedActivityViews();
   const goal = useWeeklyGoal(sessions);
+  const allNotes = getAllNotes();
 
   const [manualSessionOpen, setManualSessionOpen] = useState(false);
   const [pendingDeleteSession, setPendingDeleteSession] = useState<GameSession | null>(null);
@@ -95,6 +104,10 @@ export default function ActivityPage() {
   const [recapOpen, setRecapOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportSessions, setExportSessions] = useState<GameSession[] | null>(null);
+  const [compareGamesOpen, setCompareGamesOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   const [aggregation, setAggregation] = usePersistedState<PlaytimeAggregation>(
     "gamelib.activity.overview.aggregation_v2",
@@ -218,6 +231,11 @@ export default function ActivityPage() {
         count: scopedSessions.length,
       },
       {
+        id: "journal" as const,
+        label: t("activity.tab.journal"),
+        icon: BookOpen,
+      },
+      {
         id: "performance" as const,
         label: t("activity.tab.performance"),
         icon: BarChart3,
@@ -269,6 +287,21 @@ export default function ActivityPage() {
       navigate(`/library/${gameId}`);
     },
     [navigate],
+  );
+
+  const handleSelectDay = useCallback((day: string) => {
+    setSelectedDay((current) => (current === day ? null : day));
+  }, []);
+
+  const handleOpenDay = useCallback(
+    (day: string) => {
+      setSelectedDay(null);
+      workspace.update(
+        { rangeKey: "custom", from: day, to: day, tab: "sessions" },
+        { push: true },
+      );
+    },
+    [workspace],
   );
 
   const launchGameById = useCallback(
@@ -392,6 +425,7 @@ export default function ActivityPage() {
                 onShareRecap={() => setRecapOpen(true)}
                 onCapturePage={() => void capturePage()}
                 onCopySummary={() => void copySummary()}
+                onImportSessions={() => setImportOpen(true)}
                   onOpenWrapped={
                     effectiveTab === "wrapped"
                       ? undefined
@@ -490,7 +524,34 @@ export default function ActivityPage() {
             onRequestLink={requestLink}
             onRequestAdd={requestAdd}
             onLogSession={() => setManualSessionOpen(true)}
+            selectedDay={selectedDay}
+            onSelectDay={handleSelectDay}
+            onInspectSession={(sessionId) => setInspectedSessionId(sessionId)}
+            onOpenDay={handleOpenDay}
+            onCompareGames={() => setCompareGamesOpen(true)}
+            onShareCard={() => setShareCardOpen(true)}
           />
+          <div className="activity-overview activity-page__extras">
+            <ActivityGoalsPanel
+              sessions={sessions}
+              games={games}
+              range={range}
+              onOpenGame={openGame}
+            />
+            <ActivityForecastPanel
+              sessions={scopedSessions}
+              allSessions={sessions}
+              games={games}
+              range={range}
+              onOpenGame={openGame}
+            />
+            <ActivityCostPanel
+              sessions={scopedSessions}
+              games={games}
+              range={range}
+              onOpenGame={openGame}
+            />
+          </div>
           </>
         )}
 
@@ -522,6 +583,22 @@ export default function ActivityPage() {
               setExportSessions(list);
               setExportOpen(true);
             }}
+          />
+        )}
+
+        {effectiveTab === "journal" && (
+          <ActivityJournalTab
+            sessions={scopedSessions}
+            historySessions={scopedHistory}
+            games={games}
+            notes={allNotes}
+            range={range}
+            scope={workspace.gameId ? "game" : "all"}
+            rangeLabel={rangeLabel}
+            onInspectSession={(sessionId) => setInspectedSessionId(sessionId)}
+            onOpenGame={openGame}
+            onOpenDay={handleOpenDay}
+            onLogSession={() => setManualSessionOpen(true)}
           />
         )}
 
@@ -603,7 +680,7 @@ export default function ActivityPage() {
         }}
         sessions={exportSessions ?? scopedSessions}
         games={games}
-        notes={getAllNotes()}
+        notes={allNotes}
         range={range}
         fileBase={exportSessions ? "sessions" : "activity"}
       />
@@ -671,6 +748,32 @@ export default function ActivityPage() {
         sessions={scopedSessions}
         initialSessionAId={compareTarget?.a.id}
         initialSessionBId={compareTarget?.b.id}
+      />
+
+      <GameComparisonModal
+        isOpen={compareGamesOpen}
+        onClose={() => setCompareGamesOpen(false)}
+        sessions={sourceSessions}
+        games={games}
+        rangeLabel={rangeLabel}
+      />
+
+      <WrappedShareModal
+        open={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        sessions={scopedSessions}
+        games={games}
+        title={t("activityWs.recap.period")}
+        subtitle={rangeLabel}
+        filename={`gameindex_activity_${range.startDate}_${range.endDate}`}
+      />
+
+      <ActivityImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        sessions={sessions}
+        games={games}
+        onOpenGame={openGame}
       />
 
       {linkTarget && (

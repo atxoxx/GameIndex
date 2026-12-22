@@ -9,11 +9,12 @@ import {
   type ActivitySessionFilters,
 } from "./sessionQuery";
 
-export type ActivityTab = "overview" | "sessions" | "performance" | "wrapped";
+export type ActivityTab = "overview" | "sessions" | "journal" | "performance" | "wrapped";
 
 export const ACTIVITY_TABS: readonly ActivityTab[] = [
   "overview",
   "sessions",
+  "journal",
   "performance",
   "wrapped",
 ];

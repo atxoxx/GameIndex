@@ -10,11 +10,12 @@
 // a year and exported as an image.
 
 import { useMemo, useRef, useState } from "react";
+import { Share2 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAchievements } from "../../context/AchievementContext";
 import { formatPlayTime, formatCost, type Game, type GameSession } from "../../types/game";
 import BarChart from "../../components/charts/BarChart";
-import { GameThumbnail, EmptyState } from "../../components/activity";
+import { GameThumbnail, EmptyState, WrappedShareModal } from "../../components/activity";
 import * as Icons from "./Icons";
 import { captureAndSaveScreenshot } from "../../utils/screenshot";
 import { useToast } from "../../context/ToastContext";
@@ -77,11 +78,17 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
     [sessions, yearly]
   );
   const [year, setYear] = useState<number>(() => years[0] ?? new Date().getFullYear());
+  const [shareOpen, setShareOpen] = useState(false);
 
   const stats = useMemo<WrappedYear>(() => {
     const achForYear = yearly.find((y) => y.year === year)?.count ?? 0;
     return buildWrappedYear(year, sessions, games, achForYear);
   }, [year, sessions, games, yearly]);
+
+  const yearSessions = useMemo(
+    () => sessions.filter((session) => session.date?.slice(0, 4) === String(year)),
+    [sessions, year],
+  );
 
   const valueStats = useMemo(() => wrappedValueStats(games), [games]);
   const heat = useMemo(() => yearHeatmapCells(year, sessions), [year, sessions]);
@@ -202,6 +209,14 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
                     ))}
                   </select>
                 )}
+                <button
+                  type="button"
+                  className="wrapped__export"
+                  onClick={() => setShareOpen(true)}
+                  title={t("wrapped.share.button")}
+                >
+                  <Share2 size={13} /> {t("wrapped.share.button")}
+                </button>
                 <button
                   type="button"
                   className="wrapped__export"
@@ -382,6 +397,16 @@ export default function WrappedView({ sessions, games }: WrappedViewProps) {
           )}
         </>
       )}
+
+      <WrappedShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        sessions={yearSessions}
+        games={games}
+        title={t("wrapped.title", { year })}
+        subtitle={t("activity.tab.wrapped")}
+        filename={`gameindex_wrapped_${year}`}
+      />
     </div>
   );
 }

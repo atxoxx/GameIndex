@@ -77,6 +77,9 @@ export function useActivityWorkspace(): ActivityWorkspace {
         sort: params.get("sSort"),
         dir: params.get("sDir"),
         density: params.get("sDen"),
+        tag: params.get("sTag") ?? "",
+        minRating: params.get("sRating") ?? "all",
+        query: params.get("sQ") ?? "",
       }),
     [params],
   );
@@ -125,6 +128,13 @@ export function useActivityWorkspace(): ActivityWorkspace {
             write("sSort", merged.sort, DEFAULT_SESSION_FILTERS.sort);
             write("sDir", merged.dir, DEFAULT_SESSION_FILTERS.dir);
             write("sDen", merged.density, DEFAULT_SESSION_FILTERS.density);
+            write("sTag", merged.tag ?? "", DEFAULT_SESSION_FILTERS.tag ?? "");
+            write(
+              "sRating",
+              merged.minRating ?? "all",
+              DEFAULT_SESSION_FILTERS.minRating ?? "all",
+            );
+            write("sQ", merged.query ?? "", DEFAULT_SESSION_FILTERS.query ?? "");
           }
 
           return next;

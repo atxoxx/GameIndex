@@ -1,25 +1,31 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
+  ArrowLeftRight,
   Calendar,
+  CalendarDays,
   Clock,
   Gamepad2,
   Plus,
+  Share2,
   Target,
   TrendingUp,
   Zap,
 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import type { Game, GameSession } from "../../types/game";
-import { formatPlayTime } from "../../types/game";
+import { formatPlayTime, gameDisplayName } from "../../types/game";
 import PageWidget from "../../components/PageWidget";
 import { Button, Panel, StatBand, type StatBandItem } from "../../components/ui";
 import DonutChart from "../../components/charts/DonutChart";
 import {
+  ActivityCalendar,
   BacklogCompletionHub,
   DayOfWeekDistribution,
+  GameThumbnail,
   GamerPersonaCard,
   Milestones,
   RecordsStrip,
+  Segmented,
   SessionLengthDistribution,
   TimeOfDayDistribution,
   WeeklyHeatmap,
@@ -30,6 +36,7 @@ import {
   buildSessionLengthDistribution,
   buildTimeOfDayDistribution,
 } from "../../components/activity";
+import type { SegmentedOption } from "../../components/activity";
 import { computeDelta, type Delta } from "../../components/activity/insights";
 import { ActivityGameRail } from "../../components/activity/ActivityGameRail";
 import { ActivityGoalRing } from "../../components/activity/ActivityGoalRing";
@@ -40,7 +47,7 @@ import type { ActivityGameSummary } from "../../utils/activity/scoping";
 import type { ActivityRange } from "../../utils/activity/range";
 import { rangeDayCount } from "../../utils/activity/range";
 import { buildRangeComparison } from "../../utils/activity/comparison";
-import { longestDayStreak, sessionDayKey } from "../../utils/activity/sessionTime";
+import { longestDayStreak, sessionDayKey, formatSessionClockRange } from "../../utils/activity/sessionTime";
 import type { PlaytimeAggregation } from "../../utils/activity/chartSeries";
 import type { WeeklyGoalProgress } from "../../utils/activity/weeklyGoal";
 
@@ -78,7 +85,16 @@ export interface ActivityOverviewProps {
   onRequestLink: (gameId: string, name: string) => void;
   onRequestAdd: (gameId: string, name: string) => void;
   onLogSession: () => void;
+  /** Selected heatmap/calendar day for the inline day-detail panel. */
+  selectedDay?: string | null;
+  onSelectDay?: (day: string) => void;
+  onInspectSession?: (sessionId: string) => void;
+  onOpenDay?: (day: string) => void;
+  onCompareGames?: () => void;
+  onShareCard?: () => void;
 }
+
+type HeatView = "heatmap" | "calendar";
 
 /** Stable formatter identity so the memoised donut charts can bail out. */
 const formatDonutHours = (value: number) => `${Math.round(value * 10) / 10}h`;
@@ -125,8 +141,15 @@ export function ActivityOverview({
   onRequestLink,
   onRequestAdd,
   onLogSession,
+  selectedDay,
+  onSelectDay,
+  onInspectSession,
+  onOpenDay,
+  onCompareGames,
+  onShareCard,
 }: ActivityOverviewProps) {
   const { t, language } = useLanguage();
+  const [heatView, setHeatView] = useState<HeatView>("heatmap");
   const days = rangeDayCount(range);
   const hasData = scopedSessions.length > 0;
   const gameById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
@@ -289,6 +312,38 @@ export function ActivityOverview({
 
   const heatmapDays = Math.min(365, days);
 
+  const heatViewOptions = useMemo<SegmentedOption<HeatView>[]>(
+    () => [
+      { value: "heatmap", label: t("activityCalendar.heatmap") },
+      { value: "calendar", label: t("activityCalendar.calendar") },
+    ],
+    [t],
+  );
+
+  const selectedDayLabel = useMemo(() => {
+    if (!selectedDay) return "";
+    const date = new Date(`${selectedDay}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return selectedDay;
+    return date.toLocaleDateString(language, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+  }, [selectedDay, language]);
+
+  const selectedDaySessions = useMemo(() => {
+    if (!selectedDay) return [];
+    return scopedSessions
+      .filter((session) => sessionDayKey(session) === selectedDay)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [scopedSessions, selectedDay]);
+
+  const selectedDayMinutes = useMemo(
+    () => selectedDaySessions.reduce((sum, session) => sum + session.durationMin, 0),
+    [selectedDaySessions],
+  );
+
   return (
     <div className="activity-overview">
       <PageWidget page="activity" widget="activityKpis">
@@ -407,6 +462,32 @@ export function ActivityOverview({
 
       <PageWidget page="activity" widget="activityBreakdown">
         <div className="ui-item-activityBreakdown activity-overview__breakdown">
+          {(onCompareGames || onShareCard) && (
+            <div className="activity-overview__quick-actions">
+              {onCompareGames && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  leftIcon={<ArrowLeftRight size={14} />}
+                  onClick={onCompareGames}
+                >
+                  {t("activityCompare.games.trigger")}
+                </Button>
+              )}
+              {onShareCard && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  leftIcon={<Share2 size={14} />}
+                  onClick={onShareCard}
+                >
+                  {t("wrapped.share.button")}
+                </Button>
+              )}
+            </div>
+          )}
           <Panel heading={t("activityDash.platformBreakdown")}>
             {platformSlices.length > 0 ? (
               <DonutChart
@@ -431,14 +512,127 @@ export function ActivityOverview({
           </Panel>
           <Panel
             className="activity-overview__heatmap"
-            heading={t("activityDash.weeklyHeatmap")}
+            heading={
+              heatView === "calendar"
+                ? t("activityCalendar.title")
+                : t("activityDash.weeklyHeatmap")
+            }
             icon={<Calendar size={15} />}
+            actions={
+              <Segmented
+                size="sm"
+                ariaLabel={t("activityCalendar.viewToggle")}
+                value={heatView}
+                onChange={setHeatView}
+                options={heatViewOptions}
+              />
+            }
           >
-            <WeeklyHeatmap
-              sessions={scopedSessions}
-              timeframeDays={heatmapDays}
-              endDate={range.endDate}
-            />
+            {heatView === "heatmap" ? (
+              <WeeklyHeatmap
+                sessions={scopedSessions}
+                timeframeDays={heatmapDays}
+                endDate={range.endDate}
+                selectedDate={selectedDay ?? null}
+                onSelectDay={onSelectDay}
+              />
+            ) : (
+              <ActivityCalendar
+                sessions={scopedSessions}
+                selectedDay={selectedDay ?? null}
+                onSelectDay={onSelectDay}
+              />
+            )}
+
+            {selectedDay && (
+              <section
+                className="activity-day-panel"
+                aria-label={t("activityCalendar.dayPanel.title", {
+                  date: selectedDayLabel,
+                })}
+              >
+                <div className="activity-day-panel__head">
+                  <div className="activity-day-panel__heading">
+                    <span className="activity-day-panel__eyebrow">
+                      {t("activityCalendar.dayPanel.eyebrow")}
+                    </span>
+                    <h3 className="activity-day-panel__title">{selectedDayLabel}</h3>
+                    <span className="activity-day-panel__summary">
+                      {t("activityCalendar.dayPanel.summary", {
+                        sessions: selectedDaySessions.length,
+                        time: formatPlayTime(selectedDayMinutes),
+                      })}
+                    </span>
+                  </div>
+                  <div className="activity-day-panel__head-actions">
+                    {onOpenDay && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        type="button"
+                        leftIcon={<CalendarDays size={13} />}
+                        onClick={() => onOpenDay(selectedDay ?? "")}
+                      >
+                        {t("activityCalendar.dayPanel.openDay")}
+                      </Button>
+                    )}
+                    {onSelectDay && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        onClick={() => onSelectDay(selectedDay ?? "")}
+                      >
+                        {t("common.close")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {selectedDaySessions.length === 0 ? (
+                  <p className="activity-day-panel__empty">
+                    {t("activityCalendar.dayPanel.empty")}
+                  </p>
+                ) : (
+                  <ul className="activity-day-panel__list">
+                    {selectedDaySessions.map((session) => {
+                      const game = gameById.get(session.gameId);
+                      const name = game
+                        ? gameDisplayName(game)
+                        : session.gameName || t("activityDash.unknownGame");
+                      return (
+                        <li key={session.id}>
+                          <button
+                            type="button"
+                            className="activity-day-panel__session"
+                            onClick={() => onInspectSession?.(session.id)}
+                          >
+                            <span className="activity-day-panel__thumb" aria-hidden="true">
+                              <GameThumbnail
+                                iconUrl={game?.iconUrl}
+                                coverArtUrl={game?.coverArtUrl}
+                                steamAppId={game?.steamAppId}
+                                name={name}
+                                className="activity-day-panel__thumb-img"
+                              />
+                            </span>
+                            <span className="activity-day-panel__session-info">
+                              <span className="activity-day-panel__session-name">
+                                {name}
+                              </span>
+                              <span className="activity-day-panel__session-meta">
+                                {formatSessionClockRange(session, language)} ·{" "}
+                                {formatPlayTime(session.durationMin)}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
           </Panel>
         </div>
       </PageWidget>
