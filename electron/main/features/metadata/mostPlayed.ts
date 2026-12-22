@@ -18,6 +18,7 @@ const CHARTS_URL =
   "https://api.steampowered.com/ISteamChartsService/GetGamesByConcurrentPlayers/v1/";
 const STORE_API = "https://store.steampowered.com/api/appdetails";
 const CACHE_NAMESPACE = "steam";
+const CHART_CACHE_KEY = "most-played:chart:v2";
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const ENRICH_CONCURRENCY = 6;
@@ -37,10 +38,21 @@ interface ChartsPayload {
   };
 }
 
+interface AppGenre {
+  id?: string | number;
+  description?: string;
+}
+
 interface AppBasic {
   name?: string;
   header_image?: string;
   capsule_image?: string;
+  is_free?: boolean;
+  genres?: AppGenre[];
+  release_date?: {
+    coming_soon?: boolean;
+    date?: string;
+  };
 }
 
 interface AppDetailsPayload {
@@ -54,6 +66,9 @@ interface AppMeta {
   name: string;
   headerUrl: string | null;
   capsuleUrl: string | null;
+  isFree: boolean;
+  genres: string[];
+  releaseYear: number | null;
 }
 
 interface ChartEntry {
@@ -61,6 +76,11 @@ interface ChartEntry {
   appId: number;
   currentPlayers: number;
   peakPlayers: number;
+}
+
+interface ChartPayload {
+  lastUpdate: number | null;
+  entries: ChartEntry[];
 }
 
 export interface MostPlayedRequest {
@@ -77,19 +97,32 @@ function toFiniteNumber(value: unknown): number | null {
   return null;
 }
 
+function parseReleaseYear(date: string | undefined): number | null {
+  if (!date) return null;
+  const match = /\b(19|20)\d{2}\b/.exec(date);
+  if (!match) return null;
+  const year = Number.parseInt(match[0], 10);
+  return Number.isFinite(year) ? year : null;
+}
+
 async function fetchAppMeta(appId: number): Promise<AppMeta | null> {
-  const cacheKey = `mp-app:${appId}`;
+  const cacheKey = `mp-app:v2:${appId}`;
   const hit = cacheGet<AppMeta>(CACHE_NAMESPACE, cacheKey, APP_DETAILS_TTL_MS);
   if (hit !== undefined) return hit;
   try {
     const payload = await httpJson<AppDetailsPayload>(
-      `${STORE_API}?appids=${appId}&filters=basic&cc=us&l=en`,
+      `${STORE_API}?appids=${appId}&filters=basic,genres,release_date&cc=us&l=en`,
       { timeoutMs: 8_000, retries: 1 },
     );
     const wrapper = payload?.[String(appId)];
     const data = wrapper?.success && wrapper.data ? wrapper.data : undefined;
     const name = data?.name?.trim();
     if (!name) return null;
+    const genres = Array.isArray(data?.genres)
+      ? data.genres
+          .map((genre) => genre?.description?.trim() ?? "")
+          .filter(Boolean)
+      : [];
     const meta: AppMeta = {
       name,
       headerUrl:
@@ -98,6 +131,9 @@ async function fetchAppMeta(appId: number): Promise<AppMeta | null> {
       capsuleUrl:
         data?.capsule_image ??
         `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/capsule_231x87.jpg`,
+      isFree: data?.is_free === true,
+      genres,
+      releaseYear: parseReleaseYear(data?.release_date?.date),
     };
     cacheSet(CACHE_NAMESPACE, cacheKey, meta);
     return meta;
@@ -126,7 +162,7 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function loadMostPlayed(limit: number): Promise<MostPlayedResponse> {
+async function fetchChartEntries(): Promise<ChartPayload> {
   const payload = await httpJson<ChartsPayload>(CHARTS_URL, {
     timeoutMs: 15_000,
     retries: 1,
@@ -151,47 +187,13 @@ async function loadMostPlayed(limit: number): Promise<MostPlayedResponse> {
       peakPlayers: peak,
     });
   }
-  const capped = entries.slice(0, limit);
-  if (capped.length === 0) {
+  if (entries.length === 0) {
     throw new Error("Steam most-played chart returned no valid apps");
   }
-
-  const deadline = Date.now() + 20_000;
-  const metas = await mapWithConcurrency(
-    capped,
-    ENRICH_CONCURRENCY,
-    (entry) =>
-      Date.now() > deadline
-        ? Promise.resolve(null)
-        : fetchAppMeta(entry.appId),
-  );
-  const games: MostPlayedGame[] = [];
-  for (let index = 0; index < capped.length; index += 1) {
-    const entry = capped[index];
-    const meta = metas[index];
-    if (!entry || !meta) continue;
-    games.push({
-      rank: entry.rank,
-      appId: entry.appId,
-      name: meta.name,
-      currentPlayers: entry.currentPlayers,
-      peakPlayers: entry.peakPlayers,
-      headerUrl: meta.headerUrl,
-      capsuleUrl: meta.capsuleUrl,
-      storeUrl: `https://store.steampowered.com/app/${entry.appId}/`,
-      steamDbUrl: `https://steamdb.info/app/${entry.appId}/charts/`,
-    });
-  }
-  if (games.length === 0) {
-    throw new Error("Steam store details are unavailable for the most-played chart");
-  }
-
   const lastUpdateRaw = toFiniteNumber(payload?.response?.last_update);
   return {
-    source: "steam",
-    fetchedAt: Date.now(),
     lastUpdate: lastUpdateRaw !== null ? lastUpdateRaw * 1000 : null,
-    games,
+    entries: entries.slice(0, MAX_LIMIT),
   };
 }
 
@@ -203,9 +205,53 @@ export async function fetchMostPlayedSteamGames(
     MAX_LIMIT,
     Math.max(1, Math.trunc(Number.isFinite(requested) ? requested : DEFAULT_LIMIT)),
   );
-  const cacheKey = `most-played:${limit}`;
-  if (request.forceRefresh) cacheDelete(CACHE_NAMESPACE, cacheKey);
-  return cached(CACHE_NAMESPACE, cacheKey, TTL.mostPlayed, () =>
-    loadMostPlayed(limit),
+  if (request.forceRefresh) cacheDelete(CACHE_NAMESPACE, CHART_CACHE_KEY);
+  const chart = await cached(
+    CACHE_NAMESPACE,
+    CHART_CACHE_KEY,
+    TTL.mostPlayed,
+    fetchChartEntries,
   );
+  const capped = chart.entries.slice(0, limit);
+
+  const deadline = Date.now() + 20_000;
+  const metas = await mapWithConcurrency(
+    capped,
+    ENRICH_CONCURRENCY,
+    (entry) =>
+      Date.now() > deadline
+        ? Promise.resolve(null)
+        : fetchAppMeta(entry.appId),
+  );
+
+  const games: MostPlayedGame[] = [];
+  for (let index = 0; index < capped.length; index += 1) {
+    const entry = capped[index];
+    const meta = metas[index];
+    if (!entry || !meta) continue;
+    games.push({
+      rank: entry.rank,
+      appId: entry.appId,
+      name: meta.name,
+      currentPlayers: entry.currentPlayers,
+      peakPlayers: entry.peakPlayers,
+      isFree: meta.isFree,
+      genres: meta.genres,
+      releaseYear: meta.releaseYear,
+      headerUrl: meta.headerUrl,
+      capsuleUrl: meta.capsuleUrl,
+      storeUrl: `https://store.steampowered.com/app/${entry.appId}/`,
+      steamDbUrl: `https://steamdb.info/app/${entry.appId}/charts/`,
+    });
+  }
+  if (games.length === 0) {
+    throw new Error("Steam store details are unavailable for the most-played chart");
+  }
+
+  return {
+    source: "steam",
+    fetchedAt: Date.now(),
+    lastUpdate: chart.lastUpdate,
+    games,
+  };
 }

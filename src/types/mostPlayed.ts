@@ -11,6 +11,10 @@ export interface MostPlayedGame {
   name: string;
   currentPlayers: number;
   peakPlayers: number;
+  /** Steam store metadata used by the Insights tab. */
+  isFree: boolean;
+  genres: string[];
+  releaseYear: number | null;
   headerUrl: string | null;
   capsuleUrl: string | null;
   storeUrl: string;
