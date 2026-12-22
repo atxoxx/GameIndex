@@ -727,6 +727,8 @@ export const TTL = {  /** Live Steam player counts. */
   launchbox: 24 * 60 * 60_000,
   /** ProtonDB summaries. */
   protondb: 12 * 60 * 60_000,
+  /** PCGamingWiki game pages (structured wiki data changes slowly). */
+  pcgamingwiki: 7 * 24 * 60 * 60_000,
   /** Live Twitch viewers for one category (Helix allows generous polling). */
   twitchViewers: 2 * 60_000,
   /** MMO Stats daily estimates — one row per day, site caches for an hour. */
