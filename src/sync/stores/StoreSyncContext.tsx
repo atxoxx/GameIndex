@@ -26,7 +26,7 @@ import { useEpicIntegration } from "../../pages/settings/useEpicIntegration";
 import { useGogIntegration } from "../../pages/settings/useGogIntegration";
 import { useSteamIntegration } from "../../pages/settings/useSteamIntegration";
 import { loadStoreSyncStatus } from "./syncStatus";
-import { pushNotification } from "../../state/notificationStore";
+import { notify } from "../../state/notify";
 import { startTask, type TaskHandle } from "../../state/taskStore";
 import { readJson, writeJson } from "../../utils/persistedJson";
 import { afterShellRevealed } from "../../utils/reveal";
@@ -168,6 +168,8 @@ async function runAutosyncStore(
 }
 
 interface StoreSyncTaskOptions {
+  /** Stable store key used by the failure notification's retry action. */
+  storeId: CloudAutosyncStore;
   /** Human store name, interpolated into `tasks.storeSync`. */
   label: string;
   isSyncing: boolean;
@@ -188,6 +190,7 @@ interface StoreSyncTaskOptions {
  * hydrated from localStorage.
  */
 function useStoreSyncTask({
+  storeId,
   label,
   isSyncing,
   progress,
@@ -213,6 +216,20 @@ function useStoreSyncTask({
   cancelRef.current = cancel;
   const syncNowRef = useRef(syncNow);
   syncNowRef.current = syncNow;
+
+  // Quick-action dispatch for the persistent failure notification's Retry
+  // button (`event` action → CustomEvent on window).
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ target?: unknown }>).detail;
+      if (detail && detail.target === `store-sync:retry:${storeId}`) {
+        void syncNowRef.current();
+      }
+    };
+    window.addEventListener("gameindex:notification-action", onAction);
+    return () =>
+      window.removeEventListener("gameindex:notification-action", onAction);
+  }, [storeId]);
 
   const storeTitle = () => tRef.current("tasks.storeSync", { store: label });
   const integrationsLink = () => ({
@@ -264,12 +281,20 @@ function useStoreSyncTask({
         handle.fail(error);
         // Errors should survive the panel closing; ordinary successful
         // interval passes stay silent.
-        pushNotification({
+        notify({
           message: `${storeTitle()}: ${error}`,
           tone: "error",
           area: "store-sync",
           detail: error,
           link: integrationsLink(),
+          actions: [
+            {
+              id: `retry-${storeId}`,
+              label: tRef.current("entryDetail.retry"),
+              kind: "event",
+              target: `store-sync:retry:${storeId}`,
+            },
+          ],
         });
         return;
       }
@@ -318,6 +343,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
   // Background work surface: every store sync appears in the activity centre
   // with live progress and a working cancel button.
   useStoreSyncTask({
+    storeId: "steam",
     label: "Steam",
     isSyncing: steam.isSyncing,
     progress: steam.syncProgress,
@@ -326,6 +352,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
     syncNow: () => void steam.handleSyncNow(),
   });
   useStoreSyncTask({
+    storeId: "epic",
     label: "Epic",
     isSyncing: epic.isEpicSyncing,
     progress: epic.syncProgress,
@@ -334,6 +361,7 @@ export function StoreSyncProvider({ children }: { children: ReactNode }) {
     syncNow: () => void epic.handleEpicSync(),
   });
   useStoreSyncTask({
+    storeId: "gog",
     label: "GOG",
     isSyncing: gog.isGogSyncing,
     progress: gog.syncProgress,

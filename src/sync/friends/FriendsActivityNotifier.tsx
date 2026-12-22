@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useLanguage } from "../../context/LanguageContext";
-import { pushNotification } from "../../state/notificationStore";
+import { notify } from "../../state/notify";
 import { afterShellRevealed } from "../../utils/reveal";
 import {
   diffFriendActivity,
@@ -89,7 +89,7 @@ export default function FriendsActivityNotifier() {
             event,
             tRef.current,
           );
-          pushNotification({
+          notify({
             message,
             tone: "info",
             area: "friends",

@@ -57,6 +57,7 @@ export interface TabMeta {
 const TAB_ORDER: SettingsTab[] = [
   "overview",
   "general",
+  "notifications",
   "appearance",
   "interface",
   "hardware",
@@ -184,6 +185,96 @@ export function buildSettingsCatalog(
           keywords:
             "linux steam deck proton protondb wine compatibility verified runners prefix",
           essential: false,
+        },
+      ],
+    },
+    notifications: {
+      tab: "notifications",
+      labelKey: "settings.nav.notifications",
+      descKey: "settings.notifications.desc",
+      keywords:
+        "notifications alerts desktop native os toast bell sound quiet hours do not disturb badge unread taskbar tray retention history log digest export clear test per area channels",
+      icon: <BellIcon />,
+      sections: [
+        {
+          id: "notifications-general",
+          labelKey: "settings.notifications.section.general",
+          keywords:
+            "master desktop notifications native os alert badge unread taskbar overlay tray tooltip test notification",
+          icon: <BellIcon />,
+          settings: [
+            {
+              id: "setting-notifications-desktop",
+              labelKey: "settings.notifications.desktopTitle",
+            },
+            {
+              id: "setting-notifications-badge",
+              labelKey: "settings.notifications.badgeTitle",
+            },
+            {
+              id: "setting-notifications-test",
+              labelKey: "settings.notifications.testTitle",
+            },
+          ],
+        },
+        {
+          id: "notifications-areas",
+          labelKey: "settings.notifications.section.areas",
+          keywords:
+            "per area channels matrix bell desktop sound general store sync friends downloads imports metadata backup updates watchdog plugins emulators capture activity mute",
+        },
+        {
+          id: "notifications-quiet",
+          labelKey: "settings.notifications.section.quiet",
+          keywords:
+            "quiet hours do not disturb schedule overnight start end suppress pause gaming running game fullscreen focus",
+          settings: [
+            {
+              id: "setting-notifications-quiet-hours",
+              labelKey: "settings.notifications.quietHoursTitle",
+            },
+            {
+              id: "setting-notifications-quiet-start",
+              labelKey: "settings.notifications.quietStart",
+            },
+            {
+              id: "setting-notifications-quiet-end",
+              labelKey: "settings.notifications.quietEnd",
+            },
+            {
+              id: "setting-notifications-suppress-game",
+              labelKey: "settings.notifications.suppressGameTitle",
+            },
+            {
+              id: "setting-notifications-suppress-fullscreen",
+              labelKey: "settings.notifications.suppressFullscreenTitle",
+            },
+          ],
+        },
+        {
+          id: "notifications-history",
+          labelKey: "settings.notifications.section.history",
+          keywords:
+            "notification log history retention days keep forever export copy clear area counts daily digest while you were away summary",
+          icon: <ListIcon />,
+          settings: [
+            {
+              id: "setting-notifications-retention",
+              labelKey: "settings.notifications.retentionTitle",
+            },
+            {
+              id: "setting-notifications-digest",
+              labelKey: "settings.notifications.digestTitle",
+            },
+            {
+              id: "setting-notifications-export",
+              labelKey: "settings.notifications.exportTitle",
+            },
+            {
+              id: "setting-notifications-clear",
+              labelKey: "settings.notifications.clearByAreaTitle",
+            },
+          ],
         },
       ],
     },
@@ -979,6 +1070,12 @@ export function buildSettingsCatalog(
           icon: <GlobeIcon />,
         },
         {
+          tab: "notifications",
+          label: t("settings.nav.notifications"),
+          hint: t("settings.nav.notifications.hint"),
+          icon: <BellIcon />,
+        },
+        {
           tab: "hardware",
           label: t("settings.nav.hardware"),
           hint: t("settings.nav.hardware.hint"),
@@ -1078,6 +1175,7 @@ const TAB_GROUP: Record<SettingsTab, string> = {
   downloads: "downloads",
   plugins: "downloads",
   general: "system",
+  notifications: "system",
   hardware: "system",
   privacy: "system",
   backup: "system",

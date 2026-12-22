@@ -63,6 +63,7 @@ import { registerVrModCommands } from "./vrMods";
 import { registerUpdaterCommands } from "./updater";
 import { registerSpeedrunCommands } from "./speedrun";
 import { registerPcgamingwikiCommands } from "./pcgamingwiki";
+import { registerNotificationCommands } from "./notifications";
 
 export function registerCommandHandlers(): void {
   registerCommands(settingsCommands, { override: true });
@@ -106,6 +107,7 @@ export function registerCommandHandlers(): void {
   registerUpdaterCommands();
   registerSpeedrunCommands();
   registerPcgamingwikiCommands();
+  registerNotificationCommands();
   registerStubCommands();
   // IPC was registered earlier in boot (index.ts); flip the readiness gate
   // only now that the full table + stubs exist.

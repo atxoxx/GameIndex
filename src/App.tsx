@@ -18,6 +18,9 @@ import HandheldModeBridge from "./components/HandheldModeBridge";
 import { useRunningIds } from "./context/GameContext";
 import { useToast } from "./context/ToastContext";
 import { listen } from "@tauri-apps/api/event";
+import NotificationBridge from "./components/notifications/NotificationBridge";
+import AppEventNotifier from "./components/notifications/AppEventNotifier";
+import ActivityNotificationBridge from "./components/notifications/ActivityNotificationBridge";
 import { useBigScreen } from "./context/BigScreenContext";
 import {
   SidebarCollapseProvider,
@@ -233,6 +236,9 @@ function AppShell() {
       {!isBigScreen && <AppContextMenu />}
       <HandheldModeBridge />
       <WatchdogHealBridge />
+      <NotificationBridge />
+      <AppEventNotifier />
+      <ActivityNotificationBridge />
       {/* Renders only itself and only while a stall hint is visible, so it
           cannot re-render the shell it is watching. Mounted once here rather
           than per page. */}

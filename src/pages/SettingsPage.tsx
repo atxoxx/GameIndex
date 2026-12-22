@@ -40,6 +40,7 @@ const PrivacyTab = lazy(() => import("./settings/PrivacyTab"));
 const BackupTab = lazy(() => import("./settings/BackupTab"));
 const SavesTab = lazy(() => import("./settings/SavesTab"));
 const DiagnosticsTab = lazy(() => import("./settings/DiagnosticsTab"));
+const NotificationsTab = lazy(() => import("./settings/NotificationsTab"));
 const OverlayTab = lazy(() => import("./settings/OverlayTab"));
 const CompatibilityTab = lazy(() => import("./settings/CompatibilityTab"));
 
@@ -216,6 +217,7 @@ function SettingsShell() {
                 <SettingsOverviewTab integrations={integrations} />
               )}
               {displayTab === "general" && <GeneralTab />}
+              {displayTab === "notifications" && <NotificationsTab />}
               {displayTab === "appearance" && <AppearanceTab />}
               {displayTab === "interface" && <InterfaceTab />}
               {displayTab === "hardware" && <HardwareTab />}

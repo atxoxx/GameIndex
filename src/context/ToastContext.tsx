@@ -13,9 +13,20 @@ import {
 } from "./createPersistentContext";
 import { useLanguage } from "./LanguageContext";
 import { playNotificationSound } from "../utils/soundEffects";
-import { pushNotification } from "../state/notificationStore";
+import { notify, shouldPlaySound } from "../state/notify";
+import type { NotificationArea } from "../state/notificationPreferences";
+import type { NotificationLink } from "../state/notificationStore";
 
 export type ToastType = "success" | "error" | "info" | "warning";
+
+export interface ToastOptions {
+  /** Notification area used for sound/desktop preferences and logging. */
+  area?: NotificationArea;
+  /** Also log success/info toasts to the notification centre (default: false). */
+  persist?: boolean;
+  detail?: string;
+  link?: NotificationLink;
+}
 
 export interface Toast {
   id: number;
@@ -26,7 +37,7 @@ export interface Toast {
 }
 
 interface ToastContextType {
-  showToast: (message: string, type: ToastType) => void;
+  showToast: (message: string, type: ToastType, options?: ToastOptions) => void;
 }
 
 const ToastContext = createPersistentContext<ToastContextType | null>("__gamelib_toast_context__", null);
@@ -46,30 +57,44 @@ function toastKey(message: string, type: ToastType): string {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const showToast = useCallback((message: string, type: ToastType) => {
-    playNotificationSound();
-    // Warnings and errors are the toasts users need to be able to re-read
-    // after the toast expires (failed syncs, blocked launches). Logging every
-    // success/info toast ("Copied", "Saved") would turn the bell into noise;
-    // features that want those can call pushNotification directly.
-    if (type === "warning" || type === "error") {
-      pushNotification({ message, tone: type });
-    }
-    const id = nextToastId++;
-    setToasts((prev) => {
-      const key = toastKey(message, type);
-      const existing = prev.find((t) => toastKey(t.message, t.type) === key);
-      // A repeat of a toast we already show is a refresh, not a new entry: keep it
-      // in place and bump its nonce so the countdown restarts from full.
-      const next = existing
-        ? prev.map((t) => (t === existing ? { ...t, nonce: id } : t))
-        : [...prev, { id, message, type, nonce: id }];
-      // Full stack: the oldest toast is pushed out to make room.
-      return next.length > MAX_VISIBLE_TOASTS
-        ? next.slice(next.length - MAX_VISIBLE_TOASTS)
-        : next;
-    });
-  }, []);
+  const showToast = useCallback(
+    (message: string, type: ToastType, options?: ToastOptions) => {
+      const area = options?.area ?? "general";
+      // Warnings and errors are the toasts users need to be able to re-read
+      // after the toast expires (failed syncs, blocked launches). Logging every
+      // success/info toast ("Copied", "Saved") would turn the bell into noise;
+      // features that want those can opt in with `persist` or call notify().
+      const shouldPersist =
+        type === "warning" || type === "error" || options?.persist === true;
+      if (shouldPersist) {
+        // notify() applies the area's Bell/Sound channels and plays the chime.
+        notify({
+          message,
+          tone: type,
+          area,
+          detail: options?.detail,
+          link: options?.link,
+        });
+      } else if (shouldPlaySound(area)) {
+        playNotificationSound();
+      }
+      const id = nextToastId++;
+      setToasts((prev) => {
+        const key = toastKey(message, type);
+        const existing = prev.find((t) => toastKey(t.message, t.type) === key);
+        // A repeat of a toast we already show is a refresh, not a new entry: keep it
+        // in place and bump its nonce so the countdown restarts from full.
+        const next = existing
+          ? prev.map((t) => (t === existing ? { ...t, nonce: id } : t))
+          : [...prev, { id, message, type, nonce: id }];
+        // Full stack: the oldest toast is pushed out to make room.
+        return next.length > MAX_VISIBLE_TOASTS
+          ? next.slice(next.length - MAX_VISIBLE_TOASTS)
+          : next;
+      });
+    },
+    [],
+  );
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));

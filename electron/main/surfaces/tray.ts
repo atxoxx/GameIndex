@@ -124,6 +124,8 @@ let strings: TrayStrings = { ...DEFAULT_STRINGS };
 let contextMenu: Electron.Menu | null = null;
 /** Currently running game name, from `game-started` / `game-exited`. */
 let playing: string | null = null;
+/** Unread notification count, from the `set_notification_badge` command. */
+let unreadCount = 0;
 /** Live capture status, from `capture:state`. */
 let capture: CaptureTrayState = idleCaptureState();
 /** Single 5 s ticker that keeps the REC label moving; only alive while recording. */
@@ -174,11 +176,17 @@ function currentStatusText(): string {
     : strings.idle || DEFAULT_STRINGS.idle;
 }
 
+/** Tooltip variant that also carries the unread-notification count. */
+function tooltipStatusText(): string {
+  const base = currentStatusText();
+  return unreadCount > 0 ? `${base} — ${unreadCount} unread` : base;
+}
+
 /** Refresh only the tooltip and the existing status item, without a rebuild. */
 function refreshStatusText(): void {
   if (!tray || tray.isDestroyed()) return;
   const label = currentStatusText();
-  tray.setToolTip(label);
+  tray.setToolTip(tooltipStatusText());
   const item = contextMenu?.getMenuItemById("status");
   if (item) item.label = label;
 }
@@ -329,7 +337,7 @@ function buildMenu(): void {
 
   contextMenu = Menu.buildFromTemplate(template);
   tray.setContextMenu(contextMenu);
-  tray.setToolTip(statusText);
+  tray.setToolTip(tooltipStatusText());
 }
 
 function applyStrings(payload: unknown): void {
@@ -391,9 +399,24 @@ export function refreshTrayMenu(): void {
   buildMenu();
 }
 
+/**
+ * Reflect the renderer's unread notification count in the tray tooltip.
+ * Additive: never touches click/show behaviour or the menu items.
+ */
+export function setTrayUnreadCount(count: number): void {
+  const next =
+    typeof count === "number" && Number.isFinite(count)
+      ? Math.max(0, Math.floor(count))
+      : 0;
+  if (next === unreadCount) return;
+  unreadCount = next;
+  if (tray && !tray.isDestroyed()) refreshStatusText();
+}
+
 export function destroyTray(): void {
   stopCaptureTicker();
   capture = idleCaptureState();
+  unreadCount = 0;
   contextMenu = null;
   for (const unsubscribe of unsubscribers.splice(0)) {
     try {

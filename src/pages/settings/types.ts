@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 export type SettingsTab =
   | "overview"
   | "general"
+  | "notifications"
   | "appearance"
   | "interface"
   | "hardware"
