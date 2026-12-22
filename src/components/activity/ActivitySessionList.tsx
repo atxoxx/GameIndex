@@ -30,7 +30,8 @@ import {
   sortSessions,
   type ActivitySessionFilters,
   type SessionSortField,
-} from "../../utils/activity/sessionQuery";import {
+} from "../../utils/activity/sessionQuery";
+import {
   formatSessionClockRange,
   formatSessionDay,
   groupSessionsByDay,
@@ -101,10 +102,20 @@ export function ActivitySessionList({
 }: ActivitySessionListProps) {
   const { t, language } = useLanguage();
   const { getAllNotes } = useSessionNotes();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => filters.query ?? "");
+  // When the persisted filter carries a query (saved view / URL later), pick
+  // it up without fighting local typing while an unwired parent drops it.
+  const lastExternalQueryRef = useRef(filters.query ?? "");
+  useEffect(() => {
+    const external = filters.query ?? "";
+    if (external === lastExternalQueryRef.current) return;
+    lastExternalQueryRef.current = external;
+    setQuery(external);
+  }, [filters.query]);
   // Search narrows the whole session list; keep the keystroke on the urgent
   // path and let the filter/sort pass run at transition priority.
   const deferredQuery = useDeferredValue(query);
+  const effectiveQuery = deferredQuery.trim() ? deferredQuery : (filters.query ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(60);
@@ -114,8 +125,8 @@ export function ActivitySessionList({
   const notes = useMemo(() => getAllNotes(), [getAllNotes]);
 
   const filtered = useMemo(
-    () => filterSessions(sessions, { query: deferredQuery, filters, notes }),
-    [sessions, deferredQuery, filters, notes],
+    () => filterSessions(sessions, { query: effectiveQuery, filters, notes }),
+    [sessions, effectiveQuery, filters, notes],
   );
   const sorted = useMemo(() => sortSessions(filtered, filters), [filtered, filters]);
 
@@ -200,6 +211,27 @@ export function ActivitySessionList({
 
   const activeFilters = countActiveSessionFilters(filters);
   const chips = activeFilterChips(filters);
+  const chipPatch = (key: (typeof chips)[number]["key"]): Partial<ActivitySessionFilters> => {
+    switch (key) {
+      case "telemetry":
+        return { telemetry: "all" };
+      case "duration":
+        return { duration: "all" };
+      case "tag":
+        return { tag: "" };
+      case "minRating":
+        return { minRating: "all" };
+    }
+  };
+  const clearAllFilters = (): Partial<ActivitySessionFilters> => ({
+    telemetry: "all",
+    duration: "all",
+    sort: "date",
+    dir: "desc",
+    tag: "",
+    minRating: "all",
+    query: "",
+  });
 
   const groups = useMemo(() => {
     if (filters.sort !== "date") return null;
@@ -254,14 +286,25 @@ export function ActivitySessionList({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onBlur={() => {
+              if ((filters.query ?? "") !== query) onFiltersChange({ query });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (filters.query ?? "") !== query) {
+                onFiltersChange({ query });
+              }
+            }}
             placeholder={t("activityWs.sessions.searchPlaceholder")}
             aria-label={t("activityWs.sessions.searchPlaceholder")}
           />
-          {query && (
+          {(query || filters.query) && (
             <button
               type="button"
               className="activity-session-search__clear"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                onFiltersChange({ query: "" });
+              }}
               aria-label={t("activityWs.sessions.clearSearch")}
             >
               <X size={13} />
@@ -332,16 +375,12 @@ export function ActivitySessionList({
             <div className="activity-session-subbar__chips">
               {chips.map((chip) => (
                 <span key={chip.key} className="activity-session-filters__chip">
-                  {t(chip.labelKey)}
+                  {t(chip.labelKey, chip.vars)}
                   <button
                     type="button"
                     className="activity-session-filters__chip-remove"
                     aria-label={t("activityWs.sessions.clearFilters")}
-                    onClick={() =>
-                      onFiltersChange(
-                        chip.key === "telemetry" ? { telemetry: "all" } : { duration: "all" },
-                      )
-                    }
+                    onClick={() => onFiltersChange(chipPatch(chip.key))}
                   >
                     <X size={11} />
                   </button>
@@ -350,9 +389,7 @@ export function ActivitySessionList({
               <button
                 type="button"
                 className="activity-session-subbar__clear"
-                onClick={() =>
-                  onFiltersChange({ telemetry: "all", duration: "all", sort: "date", dir: "desc" })
-                }
+                onClick={() => onFiltersChange(clearAllFilters())}
               >
                 {t("activityWs.sessions.clearFilters")}
               </button>
@@ -439,13 +476,13 @@ export function ActivitySessionList({
           <div className="activity-session-empty__actions">
             {sessions.length === 0
               ? emptyAction
-              : activeFilters > 0 || query ? (
+              : activeFilters > 0 || effectiveQuery.trim() ? (
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={() => {
                       setQuery("");
-                      onFiltersChange({ telemetry: "all", duration: "all" });
+                      onFiltersChange(clearAllFilters());
                     }}
                   >
                     {t("activityWs.sessions.clearFilters")}
