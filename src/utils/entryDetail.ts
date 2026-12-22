@@ -32,6 +32,19 @@ const AREA_KEYS: Record<string, string> = {
   emulators: "entryDetail.area.emulators",
   downloads: "entryDetail.area.downloads",
   friends: "entryDetail.area.friends",
+  imports: "notifications.area.imports",
+  general: "entryDetail.general",
+  activity: "notifications.area.activity",
+  achievements: "notifications.area.achievements",
+  saves: "notifications.area.saves",
+  backup: "notifications.area.backup",
+  updates: "notifications.area.updates",
+  watchdog: "notifications.area.watchdog",
+  plugins: "notifications.area.plugins",
+  capture: "notifications.area.capture",
+  settings: "notifications.area.settings",
+  library: "notifications.area.library",
+  system: "notifications.area.system",
 };
 
 const TONE_KEYS: Record<string, string> = {
@@ -90,6 +103,64 @@ export function formatEntryDuration(ms: number, t: Translate): string {
   return t("entryDetail.durationSeconds", { count: seconds });
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+
+export type NotificationDayBucket = "today" | "yesterday" | "earlier";
+
+/** Compact relative timestamp for a notification row ("2m ago"). */
+export function notificationRelativeTime(
+  at: number,
+  now: number,
+  t: Translate,
+): string {
+  if (!Number.isFinite(at) || !Number.isFinite(now)) {
+    return t("notifications.relative.justNow");
+  }
+  const diff = Math.max(0, now - at);
+  if (diff < MINUTE_MS) return t("notifications.relative.justNow");
+  if (diff < HOUR_MS) {
+    return t("notifications.relative.minutesAgo", {
+      count: Math.floor(diff / MINUTE_MS),
+    });
+  }
+  if (diff < DAY_MS) {
+    return t("notifications.relative.hoursAgo", {
+      count: Math.floor(diff / HOUR_MS),
+    });
+  }
+  return t("notifications.relative.daysAgo", {
+    count: Math.floor(diff / DAY_MS),
+  });
+}
+
+/** Calendar-day bucket used to group rows: Today / Yesterday / Earlier. */
+export function notificationDayBucket(
+  at: number,
+  now: number,
+): NotificationDayBucket {
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return "earlier";
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  if (at >= today.getTime()) return "today";
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (at >= yesterday.getTime()) return "yesterday";
+  return "earlier";
+}
+
+/** Snoozed entries are hidden from the active list until `snoozedUntil`. */
+export function notificationIsSnoozed(
+  notification: AppNotification,
+  now: number = Date.now(),
+): boolean {
+  return (
+    typeof notification.snoozedUntil === "number" &&
+    notification.snoozedUntil > now
+  );
+}
+
 /** Oldest-first timeline for one notification (survives reloads with it). */
 export function notificationTimeline(
   notification: AppNotification,
@@ -145,6 +216,29 @@ export function notificationFacts(
 
   if (last !== first) {
     facts.push({ label: t("entryDetail.updated"), value: formatDateTime(last, locale) });
+  }
+
+  facts.push({
+    label: t("notifications.fact.readState"),
+    value:
+      notification.read === true
+        ? t("notifications.fact.read")
+        : t("notifications.fact.unread"),
+  });
+  if (notification.pinned === true) {
+    facts.push({ label: t("notifications.fact.pinned"), value: t("notifications.fact.yes") });
+  }
+  if ((notification.occurrences ?? 1) > 1) {
+    facts.push({
+      label: t("notifications.fact.occurrences"),
+      value: `×${notification.occurrences ?? 1}`,
+    });
+  }
+  if (notificationIsSnoozed(notification)) {
+    facts.push({
+      label: t("notifications.fact.snoozedUntil"),
+      value: formatDateTime(notification.snoozedUntil ?? notification.at, locale),
+    });
   }
   facts.push({ label: t("entryDetail.reference"), value: `#${notification.id}` });
   return facts;
