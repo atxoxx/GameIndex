@@ -15,6 +15,7 @@ import {
   MemoryStick,
   Mic,
   Monitor,
+  MonitorPlay,
   Sliders,
   StickyNote,
   Thermometer,
@@ -53,7 +54,9 @@ import "../../styles/overlay-settings.css";
 /** Recorder engine status returned by `capture_get_engine`. */
 interface CaptureEngineStatus {
   supported: boolean;
-  backend: "ffmpeg" | null;
+  /** Raw ffmpeg probe result; absent in older mocks/builds. */
+  ffmpegSupported?: boolean;
+  backend: "ffmpeg" | "electron" | "wgc" | null;
   ffmpeg: string | null;
   ffprobe: string | null;
   version: string | null;
@@ -674,7 +677,27 @@ export default function OverlayTab() {
     ffmpegProgress.percent !== undefined
       ? Math.round(ffmpegProgress.percent)
       : null;
-  const engineReady = Boolean(engine?.supported);
+  // Capture method picked in Advanced → Video capture. Defaults to FFmpeg so
+  // older persisted settings (or a backend without the field) keep working.
+  const captureBackend = settings.videoCaptureBackend ?? "ffmpeg";
+  // WGC is a Windows-only API; while the engine probe is still pending treat
+  // the platform as unknown and keep the option selectable.
+  const wgcAvailable = engine === null || engine.platform === "windows";
+  // Test recording follows the selected engine: FFmpeg needs the probed
+  // binary (reported separately from the selected-backend status, so switching
+  // engines doesn't leave a stale "ready" state), Electron MediaRecorder is
+  // built in, and WGC is Windows-only.
+  const ffmpegReady = engine?.ffmpegSupported ?? Boolean(engine?.supported);
+  const engineReady =
+    captureBackend === "ffmpeg"
+      ? ffmpegReady
+      : captureBackend === "wgc"
+        ? wgcAvailable
+        : true;
+  const captureBackendOptionClass = (id: "ffmpeg" | "electron" | "wgc") =>
+    `overlay-capture-backend-option${captureBackend === id ? " active" : ""}${
+      id === "wgc" && !wgcAvailable ? " is-unavailable" : ""
+    }`;
   // A resumed download keeps the bytes already on disk; telling the user
   // makes an otherwise oddly fast start look intentional.
   const resumingInstall =
@@ -1183,125 +1206,142 @@ export default function OverlayTab() {
           </div>
 
           <div className="overlay-settings-grid">
-            <div className="hw-card">
-              <div className="hw-card-head">
-                <label className="hw-card-label">
-                  {t("settings.overlay.engineTitle")}
-                </label>
-                <div className="overlay-settings-inline-actions">
-                  {engine?.updateAvailable ? (
-                    <span className="hw-card-value">
-                      {t("settings.overlay.engineUpdateAvailable")}
-                    </span>
+            {captureBackend === "ffmpeg" ? (
+              <div className="hw-card">
+                <div className="hw-card-head">
+                  <label className="hw-card-label">
+                    {t("settings.overlay.engineTitle")}
+                  </label>
+                  <div className="overlay-settings-inline-actions">
+                      {engine?.updateAvailable ? (
+                        <span className="hw-card-value">
+                          {t("settings.overlay.engineUpdateAvailable")}
+                        </span>
+                      ) : null}
+                      {engine ? (
+                        <span className="hw-card-value">
+                          {engineReady
+                            ? t("settings.overlay.engineReady")
+                            : t("settings.overlay.engineMissing")}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <p className="hw-card-help">{t("settings.overlay.engineDesc")}</p>
+
+                  {installing ? (
+                    <p className="hw-card-help overlay-settings-progress">
+                      {engineProgressText}
+                    </p>
                   ) : null}
-                  {engine ? (
-                    <span className="hw-card-value">
-                      {engineReady
-                        ? t("settings.overlay.engineReady")
-                        : t("settings.overlay.engineMissing")}
-                    </span>
+
+                  <div className="overlay-settings-actions">
+                    {engine && engine.platform !== "windows" ? (
+                      <p className="hw-card-help">
+                        {t("settings.overlay.engineWindowsOnly")}
+                      </p>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={!engine || installing || engineBusy || !engine.canInstall}
+                        onClick={installEngine}
+                      >
+                        {installing
+                          ? installPercent !== null
+                            ? t("settings.overlay.engineDownloading", {
+                                percent: installPercent,
+                              })
+                            : t("settings.overlay.engineInstalling")
+                          : engine?.updateAvailable
+                            ? t("settings.overlay.engineUpdate")
+                            : t("settings.overlay.engineInstall")}
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={installing || engineBusy}
+                      onClick={pickEngine}
+                    >
+                      {t("settings.overlay.enginePick")}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={installing || engineBusy}
+                      onClick={recheckEngine}
+                    >
+                      {t("settings.overlay.engineRecheck")}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {captureBackend === "electron"
+                        ? t("settings.overlay.electronSettingsTitle")
+                        : t("settings.overlay.wgcSettingsTitle")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">
+                    {captureBackend === "electron"
+                      ? t("settings.overlay.electronSettingsDesc")
+                      : t("settings.overlay.wgcSettingsDesc")}
+                  </p>
+                </div>
+              )}
+
+              <div className="hw-card">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.testRecordingTitle")}
+                    </label>
+                    {testClip ? (
+                      <span className="hw-card-value">
+                        {formatClipDuration(testClip.durationMs)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.testRecordingDesc")}
+                  </p>
+                  <div className="overlay-settings-actions">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      isLoading={testClipBusy}
+                      disabled={!engineReady || testClipBusy}
+                      onClick={recordTestClip}
+                    >
+                      {testClipBusy
+                        ? t("settings.overlay.testRecordingBusy")
+                        : t("settings.overlay.testRecordingStart")}
+                    </Button>
+                    {testClip ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={testClipBusy}
+                        onClick={() => openTestClipFolder(testClip.filePath)}
+                      >
+                        {t("settings.overlay.testRecordingOpen")}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {testClip ? (
+                    <p
+                      className="hw-card-help overlay-settings-result"
+                      title={testClip.filePath}
+                    >
+                      {t("settings.overlay.testRecordingDone", {
+                        file: testClip.fileName,
+                        duration: formatClipDuration(testClip.durationMs),
+                      })}
+                    </p>
                   ) : null}
                 </div>
-              </div>
-              <p className="hw-card-help">{t("settings.overlay.engineDesc")}</p>
-
-              {installing ? (
-                <p className="hw-card-help overlay-settings-progress">
-                  {engineProgressText}
-                </p>
-              ) : null}
-
-              <div className="overlay-settings-actions">
-                {engine && engine.platform !== "windows" ? (
-                  <p className="hw-card-help">
-                    {t("settings.overlay.engineWindowsOnly")}
-                  </p>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={!engine || installing || engineBusy || !engine.canInstall}
-                    onClick={installEngine}
-                  >
-                    {installing
-                      ? installPercent !== null
-                        ? t("settings.overlay.engineDownloading", {
-                            percent: installPercent,
-                          })
-                        : t("settings.overlay.engineInstalling")
-                      : engine?.updateAvailable
-                        ? t("settings.overlay.engineUpdate")
-                        : t("settings.overlay.engineInstall")}
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={installing || engineBusy}
-                  onClick={pickEngine}
-                >
-                  {t("settings.overlay.enginePick")}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={installing || engineBusy}
-                  onClick={recheckEngine}
-                >
-                  {t("settings.overlay.engineRecheck")}
-                </Button>
-              </div>
-            </div>
-
-            <div className="hw-card">
-              <div className="hw-card-head">
-                <label className="hw-card-label">
-                  {t("settings.overlay.testRecordingTitle")}
-                </label>
-                {testClip ? (
-                  <span className="hw-card-value">
-                    {formatClipDuration(testClip.durationMs)}
-                  </span>
-                ) : null}
-              </div>
-              <p className="hw-card-help">
-                {t("settings.overlay.testRecordingDesc")}
-              </p>
-              <div className="overlay-settings-actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  isLoading={testClipBusy}
-                  disabled={!engineReady || testClipBusy}
-                  onClick={recordTestClip}
-                >
-                  {testClipBusy
-                    ? t("settings.overlay.testRecordingBusy")
-                    : t("settings.overlay.testRecordingStart")}
-                </Button>
-                {testClip ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={testClipBusy}
-                    onClick={() => openTestClipFolder(testClip.filePath)}
-                  >
-                    {t("settings.overlay.testRecordingOpen")}
-                  </Button>
-                ) : null}
-              </div>
-              {testClip ? (
-                <p
-                  className="hw-card-help overlay-settings-result"
-                  title={testClip.filePath}
-                >
-                  {t("settings.overlay.testRecordingDone", {
-                    file: testClip.fileName,
-                    duration: formatClipDuration(testClip.durationMs),
-                  })}
-                </p>
-              ) : null}
-            </div>
           </div>
         </div>
       </SettingsSection>
@@ -1651,77 +1691,249 @@ export default function OverlayTab() {
             </div>
 
             <div className="overlay-settings-stack">
-              <div className="hw-card overlay-settings-span-full">
+              <div className="hw-card overlay-settings-span-full overlay-capture-backend-card">
                 <div className="hw-card-head">
                   <label className="hw-card-label">
-                    {t("settings.overlay.engineTitle")}
+                    {t("settings.overlay.captureBackendTitle")}
                   </label>
                 </div>
-
-                {engine ? (
-                  <div className="overlay-settings-stack overlay-settings-stack--tight">
-                    <p className="hw-card-help">
-                      {t("settings.overlay.engineStatus")}:{" "}
-                      <strong>
-                        {engineReady
-                          ? t("settings.overlay.engineReady")
-                          : t("settings.overlay.engineMissing")}
-                      </strong>
-                      {engine.source
-                        ? ` · ${t(ENGINE_SOURCE_KEYS[engine.source])}`
-                        : ""}
-                    </p>
-                    {engine.version ? (
-                      <p className="hw-card-help">{engine.version}</p>
-                    ) : null}
-                    <p className="hw-card-help">
-                      {t("settings.overlay.engineSystemAudio")}:{" "}
-                      <strong>
-                        {engine.systemAudio
-                          ? t("settings.overlay.engineSystemAudioReady")
-                          : t("settings.overlay.engineSystemAudioUnavailable")}
-                      </strong>
-                    </p>
-                    {engine.hardwareEncoder ? (
-                      <p className="hw-card-help">
-                        {t("settings.overlay.engineEncoder")}:{" "}
-                        <strong>{encoderLabel(engine.hardwareEncoder)}</strong>
-                      </p>
-                    ) : null}
-                    {engine.ffmpeg ? (
-                      <p
-                        className="hw-card-help overlay-settings-engine-binary"
-                        title={engine.ffmpeg}
-                      >
-                        {t("settings.overlay.engineBinary")}: {engine.ffmpeg}
-                      </p>
-                    ) : null}
-                    {!engineReady && engine.reason ? (
-                      <p className="hw-card-help">{engine.reason}</p>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="overlay-settings-actions">
-                  {engine?.configuredPath ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={installing || engineBusy}
-                      onClick={() => setEnginePath(null)}
-                    >
-                      {t("settings.overlay.engineAuto")}
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant="tertiary"
-                    size="sm"
-                    onClick={() => void openUrl("https://ffmpeg.org/")}
+                <p className="hw-card-help">
+                  {t("settings.overlay.captureBackendDesc")}
+                </p>
+                <div
+                  className="overlay-capture-backend-options"
+                  role="radiogroup"
+                  aria-label={t("settings.overlay.captureBackendGroupLabel")}
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={captureBackend === "ffmpeg"}
+                    className={captureBackendOptionClass("ffmpeg")}
+                    onClick={() => update({ videoCaptureBackend: "ffmpeg" })}
                   >
-                    {t("settings.overlay.engineLearn")}
-                  </Button>
+                    <span className="overlay-capture-backend-option-head">
+                      <span
+                        className="overlay-capture-backend-option-icon"
+                        aria-hidden="true"
+                      >
+                        <Clapperboard />
+                      </span>
+                      <span className="overlay-capture-backend-option-title">
+                        {t("settings.overlay.captureBackendFfmpeg")}
+                      </span>
+                    </span>
+                    <span className="overlay-capture-backend-option-desc">
+                      {t("settings.overlay.captureBackendFfmpegDesc")}
+                    </span>
+                    <span className="overlay-capture-backend-option-tradeoffs">
+                      <span className="overlay-capture-backend-option-line overlay-capture-backend-option-line--pros">
+                        <span className="overlay-capture-backend-option-tag">
+                          {t("settings.overlay.captureBackendPros")}
+                        </span>
+                        {t("settings.overlay.captureBackendFfmpegPros")}
+                      </span>
+                      <span className="overlay-capture-backend-option-line overlay-capture-backend-option-line--cons">
+                        <span className="overlay-capture-backend-option-tag">
+                          {t("settings.overlay.captureBackendCons")}
+                        </span>
+                        {t("settings.overlay.captureBackendFfmpegCons")}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={captureBackend === "electron"}
+                    className={captureBackendOptionClass("electron")}
+                    onClick={() => update({ videoCaptureBackend: "electron" })}
+                  >
+                    <span className="overlay-capture-backend-option-head">
+                      <span
+                        className="overlay-capture-backend-option-icon"
+                        aria-hidden="true"
+                      >
+                        <MonitorPlay />
+                      </span>
+                      <span className="overlay-capture-backend-option-title">
+                        {t("settings.overlay.captureBackendElectron")}
+                      </span>
+                    </span>
+                    <span className="overlay-capture-backend-option-desc">
+                      {t("settings.overlay.captureBackendElectronDesc")}
+                    </span>
+                    <span className="overlay-capture-backend-option-tradeoffs">
+                      <span className="overlay-capture-backend-option-line overlay-capture-backend-option-line--pros">
+                        <span className="overlay-capture-backend-option-tag">
+                          {t("settings.overlay.captureBackendPros")}
+                        </span>
+                        {t("settings.overlay.captureBackendElectronPros")}
+                      </span>
+                      <span className="overlay-capture-backend-option-line overlay-capture-backend-option-line--cons">
+                        <span className="overlay-capture-backend-option-tag">
+                          {t("settings.overlay.captureBackendCons")}
+                        </span>
+                        {t("settings.overlay.captureBackendElectronCons")}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={captureBackend === "wgc"}
+                    disabled={!wgcAvailable}
+                    aria-describedby={
+                      wgcAvailable
+                        ? undefined
+                        : "overlay-capture-backend-wgc-unavailable"
+                    }
+                    className={captureBackendOptionClass("wgc")}
+                    onClick={() => update({ videoCaptureBackend: "wgc" })}
+                  >
+                    <span className="overlay-capture-backend-option-head">
+                      <span
+                        className="overlay-capture-backend-option-icon"
+                        aria-hidden="true"
+                      >
+                        <Monitor />
+                      </span>
+                      <span className="overlay-capture-backend-option-title">
+                        {t("settings.overlay.captureBackendWgc")}
+                      </span>
+                      <span className="overlay-capture-backend-badge">
+                        {t("settings.overlay.captureBackendWindowsOnly")}
+                      </span>
+                    </span>
+                    <span className="overlay-capture-backend-option-desc">
+                      {t("settings.overlay.captureBackendWgcDesc")}
+                    </span>
+                    {!wgcAvailable ? (
+                      <span
+                        className="overlay-capture-backend-unavailable"
+                        id="overlay-capture-backend-wgc-unavailable"
+                      >
+                        {t("settings.overlay.captureBackendWgcUnavailable")}
+                      </span>
+                    ) : null}
+                    <span className="overlay-capture-backend-option-tradeoffs">
+                      <span className="overlay-capture-backend-option-line overlay-capture-backend-option-line--pros">
+                        <span className="overlay-capture-backend-option-tag">
+                          {t("settings.overlay.captureBackendPros")}
+                        </span>
+                        {t("settings.overlay.captureBackendWgcPros")}
+                      </span>
+                      <span className="overlay-capture-backend-option-line overlay-capture-backend-option-line--cons">
+                        <span className="overlay-capture-backend-option-tag">
+                          {t("settings.overlay.captureBackendCons")}
+                        </span>
+                        {t("settings.overlay.captureBackendWgcCons")}
+                      </span>
+                    </span>
+                  </button>
                 </div>
               </div>
+
+              {captureBackend === "ffmpeg" ? (
+                <div className="hw-card overlay-settings-span-full">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.engineTitle")}
+                    </label>
+                  </div>
+
+                  {engine ? (
+                    <div className="overlay-settings-stack overlay-settings-stack--tight">
+                      <p className="hw-card-help">
+                        {t("settings.overlay.engineStatus")}:{" "}
+                        <strong>
+                          {engineReady
+                            ? t("settings.overlay.engineReady")
+                            : t("settings.overlay.engineMissing")}
+                        </strong>
+                        {engine.source
+                          ? ` · ${t(ENGINE_SOURCE_KEYS[engine.source])}`
+                          : ""}
+                      </p>
+                      {engine.version ? (
+                        <p className="hw-card-help">{engine.version}</p>
+                      ) : null}
+                      <p className="hw-card-help">
+                        {t("settings.overlay.engineSystemAudio")}:{" "}
+                        <strong>
+                          {engine.systemAudio
+                            ? t("settings.overlay.engineSystemAudioReady")
+                            : t("settings.overlay.engineSystemAudioUnavailable")}
+                        </strong>
+                      </p>
+                      {engine.hardwareEncoder ? (
+                        <p className="hw-card-help">
+                          {t("settings.overlay.engineEncoder")}:{" "}
+                          <strong>{encoderLabel(engine.hardwareEncoder)}</strong>
+                        </p>
+                      ) : null}
+                      {engine.ffmpeg ? (
+                        <p
+                          className="hw-card-help overlay-settings-engine-binary"
+                          title={engine.ffmpeg}
+                        >
+                          {t("settings.overlay.engineBinary")}: {engine.ffmpeg}
+                        </p>
+                      ) : null}
+                      {!engineReady && engine.reason ? (
+                        <p className="hw-card-help">{engine.reason}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="overlay-settings-actions">
+                    {engine?.configuredPath ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={installing || engineBusy}
+                        onClick={() => setEnginePath(null)}
+                      >
+                        {t("settings.overlay.engineAuto")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="tertiary"
+                      size="sm"
+                      onClick={() => void openUrl("https://ffmpeg.org/")}
+                    >
+                      {t("settings.overlay.engineLearn")}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {captureBackend === "electron" ? (
+                <div className="hw-card overlay-settings-span-full">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.electronSettingsTitle")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.electronSettingsDesc")}
+                  </p>
+                </div>
+              ) : null}
+
+              {captureBackend === "wgc" ? (
+                <div className="hw-card overlay-settings-span-full">
+                  <div className="hw-card-head">
+                    <label className="hw-card-label">
+                      {t("settings.overlay.wgcSettingsTitle")}
+                    </label>
+                  </div>
+                  <p className="hw-card-help">
+                    {t("settings.overlay.wgcSettingsDesc")}
+                  </p>
+                </div>
+              ) : null}
 
               <div className="hw-card overlay-settings-span-full">
                 <div className="hw-card-head">
@@ -1735,27 +1947,29 @@ export default function OverlayTab() {
               </div>
 
               <div className="overlay-settings-grid">
-                <div className="hw-card">
-                  <div className="hw-card-head">
-                    <label className="hw-card-label">
-                      {t("settings.overlay.videoFormatTitle")}
-                    </label>
+                {captureBackend === "ffmpeg" ? (
+                  <div className="hw-card">
+                    <div className="hw-card-head">
+                      <label className="hw-card-label">
+                        {t("settings.overlay.videoFormatTitle")}
+                      </label>
+                    </div>
+                    <p className="hw-card-help">
+                      {t("settings.overlay.videoFormatDesc")}
+                    </p>
+                    <OverlayFieldChips
+                      className="settings-segmented hw-seg"
+                      role="group"
+                      ariaLabel={t("settings.overlay.videoFormatTitle")}
+                      options={["mp4", "mkv", "webm"].map((fmt) => ({
+                        id: fmt,
+                        label: fmt.toUpperCase(),
+                      }))}
+                      value={settings.videoFormat}
+                      onChange={(videoFormat) => update({ videoFormat })}
+                    />
                   </div>
-                  <p className="hw-card-help">
-                    {t("settings.overlay.videoFormatDesc")}
-                  </p>
-                  <OverlayFieldChips
-                    className="settings-segmented hw-seg"
-                    role="group"
-                    ariaLabel={t("settings.overlay.videoFormatTitle")}
-                    options={["mp4", "mkv", "webm"].map((fmt) => ({
-                      id: fmt,
-                      label: fmt.toUpperCase(),
-                    }))}
-                    value={settings.videoFormat}
-                    onChange={(videoFormat) => update({ videoFormat })}
-                  />
-                </div>
+                ) : null}
 
                 <SettingsToggleCard
                   title={t("settings.overlay.videoSoundTitle")}
@@ -1764,12 +1978,14 @@ export default function OverlayTab() {
                   onChange={(on) => update({ videoSound: on })}
                 />
 
-                <SettingsToggleCard
-                  title={t("settings.overlay.videoHardwareTitle")}
-                  desc={t("settings.overlay.videoHardwareDesc")}
-                  checked={settings.videoHardwareEncoder ?? true}
-                  onChange={(on) => update({ videoHardwareEncoder: on })}
-                />
+                {captureBackend === "ffmpeg" ? (
+                  <SettingsToggleCard
+                    title={t("settings.overlay.videoHardwareTitle")}
+                    desc={t("settings.overlay.videoHardwareDesc")}
+                    checked={settings.videoHardwareEncoder ?? true}
+                    onChange={(on) => update({ videoHardwareEncoder: on })}
+                  />
+                ) : null}
 
                 <SettingsToggleCard
                   title={t("settings.overlay.videoAutoArmTitle")}
@@ -1972,7 +2188,8 @@ export default function OverlayTab() {
                   onChange={(on) => update({ videoMicrophone: on })}
                 />
 
-                <div className="hw-duo overlay-settings-span-full">
+                {captureBackend === "ffmpeg" ? (
+                  <div className="hw-duo overlay-settings-span-full">
                   <div className="hw-card">
                     <div className="hw-card-head">
                       <label className="hw-card-label">
@@ -2025,6 +2242,7 @@ export default function OverlayTab() {
                     </select>
                   </div>
                 </div>
+                ) : null}
 
                 <SettingsToggleCard
                   title={t("settings.overlay.videoShowCursor")}
