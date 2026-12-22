@@ -209,6 +209,7 @@ export const COMMAND_CATALOG = [
   "get_launch_splash_state",
   "get_launcher_settings",
   "get_mmo_estimate",
+  "get_most_played_games",
   "get_platform",
   "get_port_cover",
   "get_port_covers",

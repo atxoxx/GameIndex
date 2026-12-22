@@ -729,6 +729,8 @@ export const TTL = {  /** Live Steam player counts. */
   protondb: 12 * 60 * 60_000,
   /** PCGamingWiki game pages (structured wiki data changes slowly). */
   pcgamingwiki: 7 * 24 * 60 * 60_000,
+  /** Store "Most played" Steam chart (Steam updates it every few minutes). */
+  mostPlayed: 5 * 60_000,
   /** Live Twitch viewers for one category (Helix allows generous polling). */
   twitchViewers: 2 * 60_000,
   /** MMO Stats daily estimates — one row per day, site caches for an hour. */

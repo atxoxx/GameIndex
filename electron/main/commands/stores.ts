@@ -67,6 +67,7 @@ import {
 } from "../features/stores/steamApi";
 import { getSteamFamilyGroup } from "../features/stores/steam";
 import { fetchItchOwnedGamesViaApi } from "../features/itch/browse";
+import { fetchMostPlayedSteamGames } from "../features/metadata/mostPlayed";
 import {
   beginSyncJob,
   cancelSyncJob,
@@ -497,6 +498,12 @@ const commands: Record<string, CommandHandler> = {
   get_store_game_detail: (args) => getStoreGameDetail(argString(args, "slug")),
   get_random_store_games: (args) =>
     getRandomStoreGames(positiveInt(argNumber(args, "limit"), 10)),
+  get_most_played_games: (args) => {
+    const rawForce = args.forceRefresh ?? args.force_refresh;
+    const forceRefresh = rawForce === true || rawForce === "true";
+    const limit = positiveInt(argNumber(args, "limit"), 50) || 50;
+    return fetchMostPlayedSteamGames({ limit, forceRefresh });
+  },
 
   // `store_artwork_file` is registered once, by the metadata workstream
   // (`commands/metadata.ts` → `features/metadata/artwork.ts`), which owns the
