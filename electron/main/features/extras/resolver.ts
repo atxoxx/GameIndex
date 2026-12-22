@@ -460,8 +460,9 @@ function emitDownloadIntercepted(session: ResolverSession, filename: string): vo
 function focusOwnerWindow(session: ResolverSession): void {
   const owner = session.ownerWindow;
   if (!owner || owner.isDestroyed()) return;
-  if (owner.isMinimized()) owner.restore();
-  owner.show();
+  // Background capture confirmations must not restore/show a window the user
+  // minimized or hid; only bring an already-visible window forward.
+  if (!owner.isVisible() || owner.isMinimized()) return;
   owner.focus();
 }
 

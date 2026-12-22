@@ -6,8 +6,9 @@
  * the renderer has hydrated, and close-to-tray aware.
  *
  * "Minimize on launch" is honoured where it actually applies: when a game
- * starts, not at boot (see `installMainWindowLifecycle`). `restore_on_exit`
- * brings the window back when the last tracked session ends.
+ * starts, not at boot (see `installMainWindowLifecycle`). A hidden/minimized
+ * window is only revealed again by an explicit user action (tray click/Show),
+ * never automatically by game lifecycle events or notifications.
  */
 import { BrowserWindow } from "electron";
 import { onEvent, setWindowLabel } from "../ipc";
@@ -28,8 +29,6 @@ const MIN_HEIGHT = 600;
 let mainWindow: BrowserWindow | null = null;
 /** Set when the app is genuinely closing (tray "Quit", update relaunch). */
 let forceClose = false;
-/** The launcher hid the window for a game launch; restore-on-exit may undo it. */
-let hiddenForLaunch = false;
 
 /** How long an unresponsive main window is given to recover on its own. */
 const UNRESPONSIVE_GRACE_MS = 3_000;
@@ -200,10 +199,9 @@ export function createMainWindow(): BrowserWindow {
   return win;
 }
 
-/** Show, restore and focus the main window (tray click, second instance, …). */
+/** Show, restore and focus the main window (tray click / explicit window actions only). */
 export function revealMainWindow(): void {
   const win = createMainWindow();
-  hiddenForLaunch = false;
   if (win.isMinimized()) win.restore();
   win.show();
   // Raise attempt (winStacking's probe is HUD-topmost-specific, so the
@@ -221,20 +219,12 @@ export function hideMainWindowForLaunch(): void {
   const win = getMainWindow();
   if (!win || !win.isVisible()) return;
   win.hide();
-  hiddenForLaunch = true;
-}
-
-/** Restore the window after the last session, when `restore_on_exit` allows. */
-export function restoreMainWindowAfterLaunch(): void {
-  if (!hiddenForLaunch) return;
-  hiddenForLaunch = false;
-  if (!getAppSetting("restore_on_exit")) return;
-  revealMainWindow();
 }
 
 /**
- * Game lifecycle wiring for the window: hide on launch, restore on exit.
- * Subscribed once from `createSurfaces()`.
+ * Game lifecycle wiring for the window: hide on launch. Game exit never reveals
+ * the window automatically — only an explicit tray click / Show action may
+ * bring a minimized/hidden window back.
  */
 let lifecycleUnsubscribes: Array<() => void> = [];
 
@@ -244,14 +234,6 @@ export function installMainWindowLifecycle(): void {
     onEvent("game-started", () => {
       if (!getAppSetting("minimize_on_launch")) return;
       hideMainWindowForLaunch();
-    }),
-    onEvent("game-exited", (payload) => {
-      const value =
-        payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-      // Another session is still running: leave the window as the user left it.
-      const remaining = typeof value.remainingGameName === "string" ? value.remainingGameName : "";
-      if (remaining) return;
-      restoreMainWindowAfterLaunch();
     }),
   ];
 }

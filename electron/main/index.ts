@@ -60,9 +60,8 @@ app.setName("GameIndex");
 
 const singleInstance = app.requestSingleInstanceLock();
 
-/** Boot completion + a second-instance reveal requested before surfaces existed. */
+/** Boot completion flag for the boot watchdog. */
 let bootCompleted = false;
-let pendingReveal = false;
 let bootWatchdogTimer: NodeJS.Timeout | null = null;
 let bootWatchdogFired = false;
 const BOOT_WATCHDOG_MS = 20_000;
@@ -70,20 +69,9 @@ const BOOT_WATCHDOG_MS = 20_000;
 if (!singleInstance) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!bootCompleted) {
-      // Surfaces do not exist yet: remember the reveal and consume it once
-      // boot completes (see the end of the whenReady flow below).
-      pendingReveal = true;
-      return;
-    }
-    try {
-      getSurfaces().revealMainWindow();
-    } catch {
-      pendingReveal = true;
-    }
-  });
-
+  // No second-instance reveal: Windows can emit it when a toast notification is
+  // activated or the app is launched again while minimized/in the tray. Only an
+  // explicit tray click / Show action may bring the main window back.
   app
     .whenReady()
     .then(async () => {
@@ -154,14 +142,6 @@ if (!singleInstance) {
       if (bootWatchdogTimer) {
         clearTimeout(bootWatchdogTimer);
         bootWatchdogTimer = null;
-      }
-      if (pendingReveal) {
-        pendingReveal = false;
-        try {
-          getSurfaces().revealMainWindow();
-        } catch (revealError) {
-          console.warn("[main] pending second-instance reveal failed:", revealError);
-        }
       }
     })
     .catch((error: unknown) => {

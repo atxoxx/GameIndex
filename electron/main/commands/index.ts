@@ -149,6 +149,12 @@ const surfaceCommands: Record<string, CommandHandler> = {
     return null;
   },
   restore_main_window: () => {
+    const win = getSurfaces().getMainWindow();
+    // Launch-failure / splash cleanup must not resurrect a window the user
+    // minimized or hid. Only a still-visible window may be raised.
+    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) {
+      return null;
+    }
     getSurfaces().revealMainWindow();
     return null;
   },
