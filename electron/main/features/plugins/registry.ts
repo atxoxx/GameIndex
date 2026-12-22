@@ -131,6 +131,7 @@ export function normalizePluginDocument(value: PluginDocument): PluginDocument {
         id,
         name: typeof row.name === "string" ? row.name : id,
         version: "",
+        apiVersion: 1,
         author: "",
         description: "",
         sourceUrl: "",

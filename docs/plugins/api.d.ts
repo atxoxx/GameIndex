@@ -53,6 +53,8 @@ interface PluginDescriptor {
   name: string;
   /** Semver string, e.g. "1.0.0". */
   version: string;
+  /** Plugin API generation: 1 = search only, 2 = optional lazy detail(). */
+  apiVersion?: number;
   /** Author / maintainer. */
   author: string;
   /** One-line description of what the plugin searches. */
@@ -98,6 +100,17 @@ interface PluginDescriptor {
     config?: Record<string, unknown>,
     context?: PluginSearchContext,
   ) => PluginResult[];
+  /**
+   * Optional lazy detail hook (API v2). Called when the user selects a result
+   * from `search()`. Return a partial {@link PluginResult} patch with exact
+   * size/version/mirrors/checksums/file list; omitted fields keep the search
+   * row values.
+   */
+  detail?: (
+    result: PluginResult,
+    config?: Record<string, unknown>,
+    context?: PluginSearchContext,
+  ) => Partial<PluginResult> | void;
 }
 
 /** Extra, optional hints for one search. */
@@ -135,6 +148,9 @@ interface PluginChecksum {
   value: string;
 }
 
+/** How authoritative a size/version value is. */
+type MetadataBasis = "exact" | "stated" | "inferred" | "unknown";
+
 /** A single search hit returned from `search`. Every field except the ones
  *  you choose to populate is optional — the host tolerates partial results. */
 interface PluginResult {
@@ -146,6 +162,8 @@ interface PluginResult {
   size?: string | number;
   /** Exact size in bytes, for sorting/filtering. */
   sizeBytes?: number;
+  /** Basis for the size value (`exact` API/torrent/HEAD, `stated` page, ...). */
+  sizeKind?: MetadataBasis;
   /** BitTorrent v1 infohash (lowercase hex). */
   infohash?: string;
   /** `magnet:` URI. */
@@ -184,6 +202,8 @@ interface PluginResult {
   checksums?: PluginChecksum[];
   /** Build / release version string. */
   version?: string;
+  /** Basis for the version value. */
+  versionKind?: MetadataBasis;
   /** Region code, e.g. "USA", "EUR", "JPN". */
   region?: string;
   /** Cover-art URL. */
@@ -305,6 +325,22 @@ declare function parseHtml(
 // ---------------------------------------------------------------------------
 // Misc
 // ---------------------------------------------------------------------------
+
+/** Pure parsing helpers injected into every sandbox (API v2). */
+declare namespace gi {
+  function decodeEntities(value: unknown): string;
+  function stripTags(value: unknown): string;
+  function formatBytes(bytes: number): string;
+  function toBytes(num: string | number, unit: string): number | null;
+  function parseSize(value: unknown): { text: string; bytes: number } | null;
+  function versionFromTitle(title: unknown): string;
+  function releaseGroupFromText(text: unknown): string;
+  function cleanTitle(title: unknown): string;
+  function absUrl(href: unknown, base?: string): string;
+  function epochFromIso(iso: unknown): number | null;
+  function isChallengePage(html: unknown): boolean;
+  function extractReleaseMeta(input: unknown): Partial<PluginResult>;
+}
 
 /** Block the current search for `ms` milliseconds. */
 declare function sleep(ms: number): void;

@@ -18,7 +18,10 @@ import fs from "node:fs";
 import { httpBuffer, httpText } from "../../lib/http";
 import { redactErrorText, recordBreadcrumb } from "../diagnostics/crashLog";
 import {
+  PLUGIN_DETAIL_UNAVAILABLE,
   evaluatePluginSource,
+  normalizeRawResult,
+  runPluginDetail,
   runPluginSearch,
   type FetchBytesFn,
   type FetchTorrentFn,
@@ -47,9 +50,11 @@ import {
   normalizeTitle,
 } from "./scoring";
 import type {
+  MetadataBasis,
   PluginAvailabilityHit,
   PluginBulkToggleResult,
   PluginCandidate,
+  PluginDetailResponse,
   PluginDownloadResult,
   PluginInfo,
   PluginRawResult,
@@ -69,6 +74,23 @@ const PLUGIN_CACHE_MAX_ENTRIES = 64;
  */
 const EMPTY_RESULT_TTL_MS = 60 * 1000;
 const MAX_ALIASES = 8;
+const MAX_RECENT_RAW_RESULTS = 1_000;
+const MAX_DETAIL_CACHE_ENTRIES = 500;
+
+function rawResultKeyOf(raw: PluginRawResult): string {
+  const id = raw.id?.trim();
+  if (id) return id;
+  const url = raw.url?.trim();
+  if (url) return url;
+  return `${raw.title ?? ""}\u0000${raw.version ?? ""}`;
+}
+
+function basisRank(kind: MetadataBasis | undefined): number {
+  if (kind === "exact") return 4;
+  if (kind === "stated") return 3;
+  if (kind === "inferred") return 2;
+  return 1;
+}
 /** A `.torrent` bigger than this is not a real release. */
 const MAX_TORRENT_BYTES = 8 * 1024 * 1024;
 const MAX_TORRENT_FILE_ENTRIES = 2_000;
@@ -194,6 +216,12 @@ export class PluginRuntime {
    * file, so re-hashing it every time was pure repeat CPU.
    */
   private readonly sourceHashCache = new Map<string, { source: string; hash: string }>();
+  /** Raw rows remembered from searches so `detail()` receives the original row. */
+  private readonly recentRawResults = new Map<string, { at: number; raw: PluginRawResult }>();
+  /** Enriched raw rows from successful detail() calls. */
+  private readonly detailRawCache = new Map<string, { at: number; raw: PluginRawResult }>();
+  /** Plugins seen without a detail() hook; avoids re-evaluating them per select. */
+  private readonly detailUnsupported = new Set<string>();
 
   constructor(options: PluginRuntimeOptions) {
     this.logger = options.logger ?? ((...args) => console.warn(...args));
@@ -506,6 +534,109 @@ export class PluginRuntime {
   }
 
   /**
+   * Resolve lazy detail for one selected result.
+   *
+   * Calls the plugin's optional `detail(result, config, context)` hook in a
+   * fresh sandbox, merges the returned patch over the original raw row, caches
+   * the enriched row and returns the converted download result. Plugins
+   * without a detail hook resolve to `{ supported: false, error: null }`.
+   */
+  async resolveDetail(
+    pluginId: string,
+    options: {
+      resultId?: string | null;
+      result?: Partial<PluginDownloadResult> | null;
+      query?: string;
+      aliases?: readonly string[];
+      releaseYear?: number | null;
+    } = {},
+  ): Promise<PluginDetailResponse> {
+    const record = this.registry.get(pluginId);
+    if (!record || !record.enabled) {
+      return { result: null, error: "Plugin is not available", supported: false };
+    }
+    if (this.detailUnsupported.has(record.id)) {
+      return { result: null, error: null, supported: false };
+    }
+
+    const aliases = normalizeAliases(options.aliases, options.query ?? "");
+    const releaseYear =
+      typeof options.releaseYear === "number" && Number.isFinite(options.releaseYear)
+        ? Math.trunc(options.releaseYear)
+        : null;
+
+    const resultId = typeof options.resultId === "string" ? options.resultId.trim() : "";
+    let baseRaw: PluginRawResult | null = null;
+    if (resultId) {
+      const remembered = this.recentRawResults.get(`${record.id}\u0000${resultId}`);
+      if (remembered) baseRaw = remembered.raw;
+    }
+    if (!baseRaw && options.result && typeof options.result === "object") {
+      baseRaw = rawFromDisplayResult(record.id, options.result, resultId);
+    }
+    if (!baseRaw) {
+      return { result: null, error: "Result not found for detail lookup", supported: true };
+    }
+
+    const baseKey = rawResultKeyOf(baseRaw);
+    const cacheKey = `${record.id}\u0000${baseKey}`;
+    const ttl = this.cacheTtlMs(record);
+
+    let enriched: PluginRawResult | null = null;
+    const cached = this.detailRawCache.get(cacheKey);
+    if (cached && ttl > 0 && Date.now() - cached.at < ttl) {
+      enriched = cached.raw;
+    }
+
+    if (!enriched) {
+      try {
+        const source = this.registry.readSource(record.id);
+        const manifest = await this.manifestFor(record, source);
+        enriched = await runPluginDetail({
+          pluginId: record.id,
+          source,
+          manifest,
+          result: baseRaw,
+          query: options.query ?? baseRaw.title ?? "",
+          aliases: [...aliases],
+          releaseYear,
+          config: this.registry.configValues(record.id),
+          limits: this.limits,
+          httpText: this.httpText,
+          fetchTorrent: this.fetchTorrent,
+          fetchBytes: this.fetchBytes,
+          logger: (line) => this.logger(line),
+        });
+        this.detailRawCache.set(cacheKey, { at: Date.now(), raw: enriched });
+        this.pruneMap(this.detailRawCache, MAX_DETAIL_CACHE_ENTRIES);
+        this.rememberRawResult(record.id, enriched);
+        this.clearError(record.id);
+      } catch (error) {
+        const message = messageOf(error);
+        if (message.includes(PLUGIN_DETAIL_UNAVAILABLE)) {
+          this.detailUnsupported.add(record.id);
+          return { result: null, error: null, supported: false };
+        }
+        this.logger(`[plugins] detail ${record.id} failed: ${message}`);
+        this.recordError(record.id, message);
+        return { result: null, error: message, supported: true };
+      }
+    }
+
+    if (!enriched) {
+      return { result: null, error: "Detail lookup returned no result", supported: true };
+    }
+    const converted = toDownloadResult(
+      record,
+      enriched,
+      options.query ?? enriched.matchTitle ?? enriched.title ?? "",
+      aliases,
+      releaseYear,
+    );
+    return { result: converted, error: null, supported: true };
+  }
+
+  /**
    * Probe every enabled plugin for one game and report per-plugin hit counts
    * for the Store's availability filter. Never rejects as a whole: a plugin
    * that errors is reported in its own row.
@@ -623,12 +754,37 @@ export class PluginRuntime {
   /** Invalidate cached results for one plugin (config/toggle/remove). */
   invalidate(id: string): void {
     this.sourceHashCache.delete(id);
+    this.detailUnsupported.delete(id);
     const prefix = `${id}\u0000`;
     for (const key of [...this.cache.keys()]) {
       if (key.startsWith(prefix)) this.cache.delete(key);
     }
     for (const key of [...this.inFlight.keys()]) {
       if (key.startsWith(prefix)) this.inFlight.delete(key);
+    }
+    for (const key of [...this.recentRawResults.keys()]) {
+      if (key.startsWith(prefix)) this.recentRawResults.delete(key);
+    }
+    for (const key of [...this.detailRawCache.keys()]) {
+      if (key.startsWith(prefix)) this.detailRawCache.delete(key);
+    }
+  }
+
+  private rememberRawResult(pluginId: string, raw: PluginRawResult): void {
+    const key = `${pluginId}\u0000${rawResultKeyOf(raw)}`;
+    this.recentRawResults.set(key, { at: Date.now(), raw: { ...raw } });
+    this.pruneMap(this.recentRawResults, MAX_RECENT_RAW_RESULTS);
+  }
+
+  private rememberRawResults(pluginId: string, rows: readonly PluginRawResult[]): void {
+    for (const raw of rows) this.rememberRawResult(pluginId, raw);
+  }
+
+  private pruneMap<T extends { at: number }>(map: Map<string, T>, maxEntries: number): void {
+    while (map.size > maxEntries) {
+      const oldest = map.keys().next();
+      if (oldest.done) break;
+      map.delete(oldest.value);
     }
   }
 
@@ -831,7 +987,10 @@ export class PluginRuntime {
       if (cached) {
         const entryTtl =
           cached.results.length > 0 ? ttl : Math.min(ttl, EMPTY_RESULT_TTL_MS);
-        if (Date.now() - cached.at < entryTtl) return cached.results;
+        if (Date.now() - cached.at < entryTtl) {
+          this.rememberRawResults(record.id, cached.results);
+          return cached.results;
+        }
       }
     }
 
@@ -849,6 +1008,7 @@ export class PluginRuntime {
         aliases,
         releaseYear,
       );
+      this.rememberRawResults(record.id, results);
 
       if (ttl > 0) {
         const now = Date.now();
@@ -1019,6 +1179,56 @@ export class PluginRuntime {
   }
 }
 
+/**
+ * Rebuild a raw plugin row from a renderer display row when the original raw
+ * search row is no longer in memory (e.g. after an app restart). Plugins only
+ * receive the fields they returned in `search()`, so this keeps the common
+ * id/title/url/version/size/mirror fields available to `detail()`.
+ */
+function rawFromDisplayResult(
+  pluginId: string,
+  row: Partial<PluginDownloadResult>,
+  fallbackId: string,
+): PluginRawResult {
+  const uris = Array.isArray(row.uris) ? row.uris.filter((uri): uri is string => typeof uri === "string") : [];
+  const directUrls = uris.filter((uri) => !uri.startsWith("magnet:"));
+  const rawInput: Record<string, unknown> = {
+    id: row.pluginResultId ?? fallbackId ?? "",
+    title: row.title ?? "",
+    size: row.fileSize ?? "",
+    sizeKind: row.sizeKind,
+    version: row.version ?? undefined,
+    versionKind: row.versionKind,
+    releaseGroup: row.releaseGroup ?? undefined,
+    coverUrl: row.coverUrl ?? undefined,
+    description: row.description ?? undefined,
+    url: row.detailUrl ?? undefined,
+    magnet: row.magnet ?? undefined,
+    torrentUrl: row.torrentUrl ?? undefined,
+    infohash: row.infohash ?? undefined,
+    directUrls: directUrls.length > 0 ? directUrls : undefined,
+    browserUrl: row.browserUrl ?? undefined,
+    referer: row.referer ?? undefined,
+    platform: row.platform ?? undefined,
+    matchTitle: row.matchTitle ?? undefined,
+    seeds: row.seeds ?? undefined,
+    peers: row.peers ?? undefined,
+    verified: row.verified ?? undefined,
+    recommended: row.recommended ?? undefined,
+    fileList: row.fileList ?? undefined,
+    checksums: row.checksums ?? undefined,
+    region: row.region ?? undefined,
+    provenance: row.provenance ?? undefined,
+  };
+  return (
+    normalizeRawResult(rawInput) ?? {
+      id: row.pluginResultId ?? `${pluginId}:unknown`,
+      title: row.title ?? "",
+      size: row.fileSize ?? "",
+    }
+  );
+}
+
 function toInfo(record: PluginRecord): PluginInfo {
   return {
     id: record.id,
@@ -1074,6 +1284,10 @@ export function toDownloadResult(
   const platformCategory = normalizePlatformCategory(record.platformCategory);
   const declaredSize = typeof raw.size === "string" ? raw.size.trim() : "";
   const fileSize = declaredSize || formatBytes(raw.sizeBytes);
+  const sizeKind: MetadataBasis =
+    raw.sizeKind ?? (fileSize ? "stated" : "unknown");
+  const versionKind: MetadataBasis =
+    raw.versionKind ?? (raw.version?.trim() ? "stated" : "unknown");
 
   return {
     id: `${record.id}:${raw.id ?? ""}`,
@@ -1081,6 +1295,9 @@ export function toDownloadResult(
     sourceId: record.id,
     title: raw.title ?? "",
     fileSize,
+    sizeKind,
+    versionKind,
+    pluginResultId: raw.id?.trim() ? raw.id : null,
     uris,
     magnet,
     uploadDate,
@@ -1134,6 +1351,11 @@ function mergeInto(kept: PluginDownloadResult, incoming: PluginDownloadResult): 
   const uris = [...winner.uris];
   for (const uri of loser.uris) if (uri && !uris.includes(uri)) uris.push(uri);
 
+  const loserSizeBetter =
+    basisRank(loser.sizeKind) > basisRank(winner.sizeKind) || !winner.fileSize.trim();
+  const loserVersionBetter =
+    basisRank(loser.versionKind) > basisRank(winner.versionKind) || !winner.version?.trim();
+
   Object.assign(kept, winner, {
     uris,
     seeds: max(winner.seeds, loser.seeds),
@@ -1144,10 +1366,13 @@ function mergeInto(kept: PluginDownloadResult, incoming: PluginDownloadResult): 
     referer: winner.referer ?? loser.referer,
     detailUrl: winner.detailUrl ?? loser.detailUrl,
     uploadDate: winner.uploadDate ?? loser.uploadDate,
-    // A duplicate listing that knows its size can fill in for one that does not.
-    fileSize: winner.fileSize && winner.fileSize.trim() ? winner.fileSize : loser.fileSize,
+    // A duplicate listing that knows its size more authoritatively wins.
+    fileSize: loserSizeBetter ? loser.fileSize || winner.fileSize : winner.fileSize,
+    sizeKind: loserSizeBetter ? loser.sizeKind : winner.sizeKind,
+    version: loserVersionBetter ? loser.version ?? winner.version : winner.version,
+    versionKind: loserVersionBetter ? loser.versionKind : winner.versionKind,
+    pluginResultId: winner.pluginResultId ?? loser.pluginResultId,
     // Fill-if-absent identity/detail fields from the loser.
-    version: winner.version ?? loser.version,
     region: winner.region ?? loser.region,
     releaseGroup: winner.releaseGroup ?? loser.releaseGroup,
     recommended: winner.recommended ?? loser.recommended,

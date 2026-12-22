@@ -388,6 +388,7 @@ export const COMMAND_CATALOG = [
   "plugins_install",
   "plugins_list",
   "plugins_remove",
+  "plugins_resolve_detail",
   "plugins_set_all_enabled",
   "plugins_set_config",
   "plugins_test_search",

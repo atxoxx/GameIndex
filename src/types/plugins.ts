@@ -9,6 +9,9 @@
 
 import type { MatchedDownload } from "./source";
 
+/** How authoritative a size/version value is. */
+export type MetadataBasis = "exact" | "stated" | "inferred" | "unknown";
+
 /**
  * One user-configurable field declared by a plugin's manifest
  * (`manifest.config`). Mirrors the Rust `PluginConfigField`. `secret`
@@ -36,6 +39,8 @@ export interface PluginConfigField {
  * clients.
  */
 export interface PluginManifest {
+  /** Plugin API generation: 1 = search only, 2 = optional lazy detail(). */
+  apiVersion?: number;
   /** User-configurable settings declared by the plugin. */
   config?: PluginConfigField[];
   /** Optional icon URL / data URI shown in the plugins UI. */
@@ -121,6 +126,8 @@ export interface PluginRawResult {
   title?: string;
   size?: string;
   sizeBytes?: number;
+  /** Basis for the size value (`exact` API/torrent/HEAD, `stated` page, ...). */
+  sizeKind?: MetadataBasis;
   infohash?: string;
   magnet?: string;
   torrentUrl?: string;
@@ -143,6 +150,8 @@ export interface PluginRawResult {
   fileList?: { name: string; size: number }[];
   checksums?: { algo: string; value: string }[];
   version?: string;
+  /** Basis for the version value (`exact`, `stated`, `inferred`, `unknown`). */
+  versionKind?: MetadataBasis;
   region?: string;
   coverUrl?: string;
   description?: string;
@@ -220,6 +229,12 @@ export interface DownloadSearchResult extends MatchedDownload {
   checksums?: { algo: string; value: string }[];
   /** Explicit release version, preferred over heuristics from `title`. */
   version?: string;
+  /** How authoritative `fileSize` is: exact API/torrent/HEAD, stated, inferred or unknown. */
+  sizeKind?: MetadataBasis;
+  /** How authoritative `version` is. */
+  versionKind?: MetadataBasis;
+  /** Raw plugin-side result id for lazy `plugins_resolve_detail` calls. */
+  pluginResultId?: string | null;
   /** Target region / language release (e.g. "EUR", "USA", "JP"). */
   region?: string;
   /** Cover art URL shown in the detail inspector spotlight. */
@@ -238,6 +253,26 @@ export interface DownloadSearchResult extends MatchedDownload {
   notice?: string | null;
 }
 
+/** Static descriptor of one search source (plugin or built-in cached sources). */
+export interface SearchSourceDescriptor {
+  sourceId: string;
+  sourceName: string;
+  provider: "source" | "plugin";
+  platformCategory?: string;
+  /** Plugin homepage/source URL, used by the "open site" action on errors. */
+  sourceUrl?: string;
+}
+
+export type SearchSourceStatusKind = "searching" | "ok" | "empty" | "error";
+
+/** Live per-site state emitted alongside results. */
+export interface SearchSourceStatus extends SearchSourceDescriptor {
+  status: SearchSourceStatusKind;
+  resultCount?: number;
+  durationMs?: number;
+  error?: string | null;
+}
+
 export interface SearchProgressEvent {
   searchId: string;
   sourceName: string;
@@ -245,5 +280,17 @@ export interface SearchProgressEvent {
   totalSources: number;
   newResults: DownloadSearchResult[];
   isDone: boolean;
+  /** First frame carries the source list so the wizard can render pending sites. */
+  sources?: SearchSourceDescriptor[];
+  /** Per-site updates accumulated since the previous frame. */
+  sourceStatuses?: SearchSourceStatus[];
+}
+
+/** Answer of the lazy plugin detail lookup (`plugins_resolve_detail`). */
+export interface PluginDetailResponse {
+  result: DownloadSearchResult | null;
+  error: string | null;
+  /** False when the plugin does not define an optional detail() hook. */
+  supported: boolean;
 }
 

@@ -20,6 +20,8 @@ export interface PluginManifest {
   id: string;
   name: string;
   version: string;
+  /** Plugin API generation: 1 = search only, 2 = optional lazy detail(). */
+  apiVersion: number;
   author: string;
   description: string;
   sourceUrl: string;
@@ -127,6 +129,7 @@ export function normalizeManifest(raw: unknown): PluginManifest {
     id,
     name,
     version,
+    apiVersion: Math.max(1, Math.floor(asNumber(input.apiVersion) ?? 1)),
     author: asString(input.author).trim(),
     description: asString(input.description).trim(),
     sourceUrl: asString(input.sourceUrl).trim(),
@@ -145,9 +148,11 @@ export function normalizeManifest(raw: unknown): PluginManifest {
   if (ttl !== undefined && ttl >= 0) {
     manifest.cacheTtlSecs = Math.floor(ttl);
   }
-  // `search` is a live function inside the sandbox and never part of the
-  // stored manifest; `config` has already been reduced to the safe subset.
+  // `search`/`detail` are live functions inside the sandbox and never part
+  // of the stored manifest; `config` has already been reduced to the safe
+  // subset.
   delete manifest.search;
+  delete manifest.detail;
   return manifest;
 }
 
@@ -169,5 +174,6 @@ export function declaredConfigKeys(manifest: PluginManifest | null | undefined):
 export function toStoredManifest(manifest: PluginManifest): PluginManifest {
   const clone = JSON.parse(JSON.stringify(manifest)) as PluginManifest;
   delete clone.search;
+  delete clone.detail;
   return clone;
 }

@@ -41,7 +41,8 @@ import dns from "node:dns/promises";
 import net from "node:net";
 
 import { normalizeManifest, type PluginManifest } from "./manifest";
-import type { PluginRawResult } from "./types";
+import { PLUGIN_HELPER_SOURCE } from "./helpers";
+import type { MetadataBasis, PluginRawResult } from "./types";
 import { parseFeed } from "./xml";
 import { cheerioSync, loadQuickJs } from "../../lib/lazyDeps";
 import { redactErrorText, stripUrlQuery } from "../diagnostics/crashLog";
@@ -144,8 +145,11 @@ export interface SandboxOptions {
 interface SandboxState {
   manifest: PluginManifest | null;
   hasSearch: boolean;
+  hasDetail: boolean;
   requests: number;
 }
+
+export const PLUGIN_DETAIL_UNAVAILABLE = "Plugin does not define detail()";
 
 interface SandboxSession {
   context: QuickJSAsyncContext;
@@ -513,7 +517,7 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
   runtime.setInterruptHandler(shouldInterruptAfterDeadline(deadline));
   const timeLeft = (): number => deadline - Date.now();
 
-  const state: SandboxState = { manifest: null, hasSearch: false, requests: 0 };
+  const state: SandboxState = { manifest: null, hasSearch: false, hasDetail: false, requests: 0 };
   const controller = new AbortController();
   let disposed = false;
   let inFlight: Promise<unknown> | null = null;
@@ -1003,6 +1007,19 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
         searchHandle.dispose();
       }
 
+      const detailHandle = context.getProp(descriptor, "detail");
+      try {
+        const detailType = context.typeof(detailHandle);
+        if (detailType === "function") {
+          context.setProp(context.global, "__pluginDetail", detailHandle);
+          state.hasDetail = true;
+        } else if (detailType !== "undefined" && detailType !== "null") {
+          throw new Error("plugin descriptor `detail` must be a function when provided");
+        }
+      } finally {
+        detailHandle.dispose();
+      }
+
       const read = (key: string): unknown => {
         const property = context.getProp(descriptor, key);
         try {
@@ -1012,10 +1029,17 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
         }
       };
 
+      const declaredApiVersion = read("apiVersion");
       state.manifest = normalizeManifest({
         id: read("id"),
         name: read("name"),
         version: read("version"),
+        apiVersion:
+          typeof declaredApiVersion === "number" && Number.isFinite(declaredApiVersion)
+            ? declaredApiVersion
+            : state.hasDetail
+              ? 2
+              : 1,
         author: read("author"),
         description: read("description"),
         sourceUrl: read("sourceUrl"),
@@ -1072,6 +1096,16 @@ async function openSandbox(options: SandboxOptions): Promise<SandboxSession> {
     throw new Error(`install sandbox globals: ${message}`);
   }
   wrappers.value.dispose();
+
+  // Pure helper prelude: defines `globalThis.gi` for every plugin.
+  const helpers = await context.evalCodeAsync(PLUGIN_HELPER_SOURCE, "plugin-helpers.js");
+  if (isFail(helpers)) {
+    const message = describeThrown(context, helpers.error);
+    helpers.error.dispose();
+    await dispose();
+    throw new Error(`install plugin helpers: ${message}`);
+  }
+  helpers.value.dispose();
 
   const evaluate = async (
     code: string,
@@ -1261,14 +1295,110 @@ export async function runPluginSearch(
     }
     return parsed
       .slice(0, MAX_PLUGIN_RESULTS)
-      .map(normalizeRawResult)
+      .map((row) => normalizeRawResult(row))
       .filter((row): row is PluginRawResult => row !== null);
   } finally {
     await sandbox.dispose();
   }
 }
 
+export interface RunDetailOptions extends RunSearchOptions {
+  /** The raw search row the plugin's `detail()` hook receives. */
+  result: PluginRawResult;
+}
+
+/**
+ * Run the optional `detail(result, config, context)` hook in a fresh sandbox.
+ * Returns the original example row merged with the returned patch, or throws
+ * PLUGIN_DETAIL_UNAVAILABLE when the plugin only implements `search()`.
+ */
+export async function runPluginDetail(options: RunDetailOptions): Promise<PluginRawResult> {
+  const timeoutMs = options.limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const sandbox = await openSandbox({
+    ...options,
+    network: {
+      allowNetwork: true,
+      allowedHosts: options.manifest.allowedHosts,
+      rateLimitMs: options.manifest.rateLimitMs,
+    },
+    limits: { ...options.limits, timeoutMs },
+  });
+
+  try {
+    await sandbox.evaluate(options.source, "plugin.js", timeoutMs);
+    if (!sandbox.state.manifest) {
+      throw new Error("plugin did not call definePlugin");
+    }
+    if (!sandbox.state.hasDetail) {
+      throw new Error(PLUGIN_DETAIL_UNAVAILABLE);
+    }
+
+    const resultHandle = sandbox.context.newString(JSON.stringify(options.result));
+    sandbox.context.setProp(sandbox.context.global, "__pluginResultJson", resultHandle);
+    resultHandle.dispose();
+
+    const configHandle = sandbox.context.newString(JSON.stringify(options.config ?? {}));
+    sandbox.context.setProp(sandbox.context.global, "__pluginConfigJson", configHandle);
+    configHandle.dispose();
+
+    const contextHandle = sandbox.context.newString(
+      JSON.stringify({
+        aliases: Array.isArray(options.aliases)
+          ? options.aliases
+              .filter((alias): alias is string => typeof alias === "string")
+              .map((alias) => alias.trim())
+              .filter(Boolean)
+              .slice(0, 8)
+          : [],
+        releaseYear:
+          typeof options.releaseYear === "number" && Number.isFinite(options.releaseYear)
+            ? Math.trunc(options.releaseYear)
+            : null,
+      }),
+    );
+    sandbox.context.setProp(sandbox.context.global, "__pluginContextJson", contextHandle);
+    contextHandle.dispose();
+
+    const text = await sandbox.evaluate(
+      `(function () {
+        var result = JSON.parse(__pluginResultJson);
+        var patch = __pluginDetail(result, JSON.parse(__pluginConfigJson), JSON.parse(__pluginContextJson));
+        if (patch == null) patch = {};
+        if (typeof patch !== "object" || Array.isArray(patch)) {
+          throw new Error("plugin detail() must return an object");
+        }
+        return JSON.stringify(patch);
+      })()`,
+      "plugin-detail.js",
+      timeoutMs,
+    );
+
+    let parsed: unknown;
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch (error) {
+      throw new Error(`parse plugin detail result: ${errorMessage(error)}`);
+    }
+    return normalizeRawResult(parsed, options.result) ?? options.result;
+  } finally {
+    await sandbox.dispose();
+  }
+}
+
 // ── Tolerant result normalisation ─────────────────────────────────────────
+
+const METADATA_BASES: ReadonlySet<string> = new Set([
+  "exact",
+  "stated",
+  "inferred",
+  "unknown",
+]);
+
+export function normalizeMetadataBasis(value: unknown): MetadataBasis | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  return METADATA_BASES.has(normalized) ? (normalized as MetadataBasis) : undefined;
+}
 
 function asString(value: unknown, max = 20_000): string {
   if (typeof value === "string") return clip(value, max);
@@ -1303,63 +1433,102 @@ function asStringArray(value: unknown, limit = Number.POSITIVE_INFINITY): string
   return out.length > 0 ? out : undefined;
 }
 
-function normalizeRawResult(value: unknown): PluginRawResult | null {
+/**
+ * Normalise one raw result (search row) or a lazy detail patch.
+ *
+ * When `base` is supplied, only fields present in `value` overwrite it — that
+ * is how `detail()` returns a patch while `runPluginDetail` still emits a
+ * complete row.
+ */
+export function normalizeRawResult(
+  value: unknown,
+  base?: PluginRawResult | null,
+): PluginRawResult | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
+    return base ? { ...base } : null;
   }
   const input = value as Record<string, unknown>;
-  const row: PluginRawResult = {
-    id: asString(input.id, 500),
-    title: asString(input.title),
-    size: asString(input.size, 200),
-  };
+  const fields: Partial<PluginRawResult> = {};
+  const has = (key: string): boolean =>
+    Object.prototype.hasOwnProperty.call(input, key) &&
+    input[key] !== undefined &&
+    input[key] !== null;
 
+  if (has("id")) {
+    const id = asString(input.id, 500);
+    if (id) fields.id = id;
+  }
+  if (has("title")) {
+    const title = asString(input.title);
+    if (title) fields.title = title;
+  }
+  if (has("size")) {
+    const size = asString(input.size, 200);
+    if (size) fields.size = size;
+  }
   const sizeBytes = asOptionalNumber(input.sizeBytes);
-  if (sizeBytes !== undefined) row.sizeBytes = sizeBytes;
+  if (sizeBytes !== undefined) fields.sizeBytes = sizeBytes;
+  const sizeKind = normalizeMetadataBasis(input.sizeKind);
+  if (sizeKind) fields.sizeKind = sizeKind;
+  else if (
+    (fields.size || fields.sizeBytes !== undefined) &&
+    (!base?.sizeKind || base.sizeKind === "unknown")
+  ) {
+    fields.sizeKind = "stated";
+  }
+
   const infohash = asOptionalString(input.infohash, 200);
-  if (infohash) row.infohash = infohash;
+  if (infohash) fields.infohash = infohash;
   const magnet = asOptionalString(input.magnet, 8_000);
-  if (magnet) row.magnet = magnet;
+  if (magnet) fields.magnet = magnet;
   const torrentUrl = asOptionalString(input.torrentUrl, 4_000);
-  if (torrentUrl) row.torrentUrl = torrentUrl;
+  if (torrentUrl) fields.torrentUrl = torrentUrl;
   const seeds = asOptionalNumber(input.seeds);
-  if (seeds !== undefined) row.seeds = seeds;
+  if (seeds !== undefined) fields.seeds = seeds;
   const peers = asOptionalNumber(input.peers);
-  if (peers !== undefined) row.peers = peers;
+  if (peers !== undefined) fields.peers = peers;
   const uploadDate = asOptionalNumber(input.uploadDate);
-  if (uploadDate !== undefined) row.uploadDate = uploadDate;
+  if (uploadDate !== undefined) fields.uploadDate = uploadDate;
   const uploadDateIso = asOptionalString(input.uploadDateIso, 100);
-  if (uploadDateIso) row.uploadDateIso = uploadDateIso;
+  if (uploadDateIso) fields.uploadDateIso = uploadDateIso;
   const verified = asOptionalBoolean(input.verified);
-  if (verified !== undefined) row.verified = verified;
+  if (verified !== undefined) fields.verified = verified;
   const url = asOptionalString(input.url, 4_000);
-  if (url) row.url = url;
+  if (url) fields.url = url;
   const category = asOptionalString(input.category, 200);
-  if (category) row.category = category;
+  if (category) fields.category = category;
   const platform = asOptionalString(input.platform, 200);
-  if (platform) row.platform = platform;
+  if (platform) fields.platform = platform;
   const directUrls = asStringArray(input.directUrls, MAX_DIRECT_URLS);
-  if (directUrls) row.directUrls = directUrls;
+  if (directUrls) fields.directUrls = directUrls;
   const provenance = asOptionalString(input.provenance, 500);
-  if (provenance) row.provenance = provenance;
+  if (provenance) fields.provenance = provenance;
   const referer = asOptionalString(input.referer, 4_000);
-  if (referer) row.referer = referer;
+  if (referer) fields.referer = referer;
   const browserUrl = asOptionalString(input.browserUrl, 4_000);
-  if (browserUrl) row.browserUrl = browserUrl;
+  if (browserUrl) fields.browserUrl = browserUrl;
   const matchTitle = asOptionalString(input.matchTitle);
-  if (matchTitle) row.matchTitle = matchTitle;
+  if (matchTitle) fields.matchTitle = matchTitle;
   const version = asOptionalString(input.version, 200);
-  if (version) row.version = version;
+  if (version) fields.version = version;
+  const versionKind = normalizeMetadataBasis(input.versionKind);
+  if (versionKind) fields.versionKind = versionKind;
+  else if (
+    fields.version &&
+    (!base?.versionKind || base.versionKind === "unknown")
+  ) {
+    fields.versionKind = "stated";
+  }
   const region = asOptionalString(input.region, 100);
-  if (region) row.region = region;
+  if (region) fields.region = region;
   const coverUrl = asOptionalString(input.coverUrl, 4_000);
-  if (coverUrl) row.coverUrl = coverUrl;
+  if (coverUrl) fields.coverUrl = coverUrl;
   const description = asOptionalString(input.description, 40_000);
-  if (description) row.description = description;
+  if (description) fields.description = description;
   const releaseGroup = asOptionalString(input.releaseGroup, 300);
-  if (releaseGroup) row.releaseGroup = releaseGroup;
+  if (releaseGroup) fields.releaseGroup = releaseGroup;
   const recommended = asOptionalBoolean(input.recommended);
-  if (recommended !== undefined) row.recommended = recommended;
+  if (recommended !== undefined) fields.recommended = recommended;
 
   if (Array.isArray(input.fileList)) {
     const fileList = input.fileList
@@ -1373,7 +1542,7 @@ function normalizeRawResult(value: unknown): PluginRawResult | null {
         size: asOptionalNumber(entry.size) ?? 0,
       }))
       .filter((entry) => entry.name.length > 0);
-    if (fileList.length > 0) row.fileList = fileList;
+    if (fileList.length > 0) fields.fileList = fileList;
   }
   if (Array.isArray(input.checksums)) {
     const checksums = input.checksums
@@ -1387,8 +1556,14 @@ function normalizeRawResult(value: unknown): PluginRawResult | null {
         value: asString(entry.value, 300),
       }))
       .filter((entry) => entry.algo.length > 0 && entry.value.length > 0);
-    if (checksums.length > 0) row.checksums = checksums;
+    if (checksums.length > 0) fields.checksums = checksums;
   }
 
-  return row;
+  if (base) return { ...base, ...fields };
+  return {
+    id: fields.id ?? "",
+    title: fields.title ?? "",
+    size: fields.size ?? "",
+    ...fields,
+  };
 }

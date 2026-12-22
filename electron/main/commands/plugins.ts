@@ -6,10 +6,10 @@
  *
  * Implemented here:
  *   plugins_import_file, plugins_install, plugins_list, plugins_toggle,
- *   plugins_set_all_enabled, plugins_remove, plugins_set_config,
- *   plugins_clear_config, plugins_config_status, plugins_test_search,
- *   plugins_check_availability, save_plugin_availability_cache,
- *   load_plugin_availability_cache
+ *   plugins_set_all_enabled, plugins_remove, plugins_resolve_detail,
+ *   plugins_set_config, plugins_clear_config, plugins_config_status,
+ *   plugins_test_search, plugins_check_availability,
+ *   save_plugin_availability_cache, load_plugin_availability_cache
  */
 import { registerCommands, type CommandHandler } from "../ipc";
 import { readDocumentText, writeDocumentText } from "../state/db/documents";
@@ -17,6 +17,7 @@ import {
   getPluginRuntime,
   type InstallPluginArgs,
   type PluginCandidate,
+  type PluginDownloadResult,
 } from "../features/plugins";
 
 /** Renderer-owned availability map, now a `kv.db` document. */
@@ -67,6 +68,41 @@ export const pluginCommands: Record<string, CommandHandler> = {
   plugins_remove: (args) => {
     getPluginRuntime().remove(idArg(args));
     return null;
+  },
+
+  /**
+   * Lazy detail lookup for one search result. The plugin's optional
+   * `detail(result, config, context)` hook returns a patch (size/version/
+   * mirrors/checksums/files) that the runtime merges into the raw row.
+   */
+  plugins_resolve_detail: (args) => {
+    const pluginId =
+      typeof args.pluginId === "string"
+        ? args.pluginId.trim()
+        : typeof args.id === "string"
+          ? args.id.trim()
+          : "";
+    if (!pluginId) throw new Error("Expected a plugin id");
+    const resultId = typeof args.resultId === "string" ? args.resultId : null;
+    const result =
+      args.result && typeof args.result === "object" && !Array.isArray(args.result)
+        ? (args.result as Partial<PluginDownloadResult>)
+        : null;
+    const query = typeof args.query === "string" ? args.query : "";
+    const aliases = Array.isArray(args.aliases)
+      ? args.aliases.filter((alias): alias is string => typeof alias === "string")
+      : [];
+    const releaseYear =
+      typeof args.releaseYear === "number" && Number.isFinite(args.releaseYear)
+        ? args.releaseYear
+        : null;
+    return getPluginRuntime().resolveDetail(pluginId, {
+      resultId,
+      result,
+      query,
+      aliases,
+      releaseYear,
+    });
   },
 
   plugins_set_config: (args) => {

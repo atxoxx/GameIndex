@@ -110,8 +110,9 @@ Every sandbox pre-declares these globals. Full signatures and types live in
 | `httpGetBytes(url, referer?)` | `string` | Binary body, base64-encoded. |
 | `httpGetTorrent(url, referer?)` | `{name, totalSize, infohash, files}` | Fetch/parse a `.torrent` (or resolve a magnet). |
 | `parseHtml(html, selector, limit?)` | `{text, html, attrs}[]` | CSS-selector HTML extraction. |
+| `gi.*` | varies | Pure parsing helpers (size/version/title/entity/URL/meta extraction); no I/O. |
 | `sleep(ms)` | `void` | Block the current search briefly. |
-| `definePlugin(descriptor)` | `void` | Register the manifest + `search`. Call exactly once. |
+| `definePlugin(descriptor)` | `void` | Register the manifest + `search` (and optional `detail`). Call exactly once. |
 
 `httpGetXml` returns a fixed shape:
 
@@ -209,6 +210,7 @@ more lets the host merge, sort and download more accurately.
 | `title` | string | Display title. |
 | `size` | string \| number | Human-readable size, e.g. `"1.5 GB"`. |
 | `sizeBytes` | number | Exact size in bytes (sorting/filtering). |
+| `sizeKind` | `"exact" \| "stated" \| "inferred" \| "unknown"` | How authoritative the size is (API/torrent/HEAD vs page vs title guess). |
 | `infohash` | string | BitTorrent v1 infohash (lowercase hex). |
 | `magnet` | string | `magnet:` URI. |
 | `torrentUrl` | string | Direct `.torrent` URL. |
@@ -228,6 +230,7 @@ more lets the host merge, sort and download more accurately.
 | `fileList` | `{name, size}[]` | Files contained in the release. |
 | `checksums` | `{algo, value}[]` | Checksums computed by the plugin. |
 | `version` | string | Build / release version. |
+| `versionKind` | `"exact" \| "stated" \| "inferred" \| "unknown"` | How authoritative the version is. |
 | `region` | string | Region code (`"USA"`, `"EUR"`, `"JPN"`). |
 | `coverUrl` | string | Cover-art URL. |
 | `description` | string | Long-form description. |
@@ -256,7 +259,13 @@ schema.
 | `homepage` | | string | Project homepage. |
 | `capabilities` | | string[] | Declared capability flags. |
 | `config` | | object | JSON-Schema-like user settings. |
+| `apiVersion` | | number | Plugin API generation; `2` enables the optional lazy `detail(result, config, context)` hook (defaults to 2 when `detail` is present). |
 | `search` | ✅ | function | `search(query, config, context) -> PluginResult[]`; `context.aliases` carries alternative titles and `context.releaseYear` the known year. |
+| `detail` | | function | Optional lazy detail hook: receives a search row and returns a partial result patch with exact size/version/mirrors/checksums/files. |
+
+### Lazy detail (API v2)
+
+Keep `search()` fast and lightweight. When the user selects or expands a result, the host evaluates the plugin in a fresh sandbox and calls `detail(result, config, context)`; the returned patch is merged over the original row, cached per result, and converted with the same scoring rules. Use `sizeKind` / `versionKind` (`"exact"` for API/torrent/HEAD values, `"stated"` for page text, `"inferred"` for title parsing) so the modal can label where metadata came from.
 
 ## Authoring checklist
 

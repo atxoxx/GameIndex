@@ -8,12 +8,19 @@
  */
 import type { PluginManifest } from "./manifest";
 
+/** How authoritative a size/version value is. */
+export type MetadataBasis = "exact" | "stated" | "inferred" | "unknown";
+
 /** One result row from a plugin's `search()`; every field is optional. */
 export interface PluginRawResult {
   id: string;
   title: string;
   size: string;
   sizeBytes?: number;
+  /** Where the size came from (`exact` API/torrent/HEAD, `stated` page, ...). */
+  sizeKind?: MetadataBasis;
+  /** Where the version came from. */
+  versionKind?: MetadataBasis;
   infohash?: string;
   magnet?: string;
   torrentUrl?: string;
@@ -92,6 +99,10 @@ export interface PluginDownloadResult {
   sourceId: string;
   title: string;
   fileSize: string;
+  sizeKind?: MetadataBasis;
+  versionKind?: MetadataBasis;
+  /** Raw plugin-side result id, used to resolve lazy detail. */
+  pluginResultId?: string | null;
   uris: string[];
   magnet: string | null;
   uploadDate: string | null;
@@ -168,4 +179,14 @@ export interface PluginSearchOptions {
    *  (cleaned/alias retries fetch with one query, judged against the
    *  user's original title). */
   scoreQuery?: string;
+}
+
+/** Result of a lazy `plugins_resolve_detail` call. */
+export interface PluginDetailResponse {
+  /** Enriched, converted result; null when unavailable or unsupported. */
+  result: PluginDownloadResult | null;
+  /** Error message when the plugin's detail() failed. */
+  error: string | null;
+  /** False when the plugin does not define an optional detail() hook. */
+  supported: boolean;
 }
