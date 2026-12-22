@@ -14,7 +14,7 @@ import {
   revealMainWindow,
   uninstallMainWindowLifecycle,
 } from "./mainWindow";
-import { createBootSplash, closeBootSplash, getSplashWindow, reportBootProgress } from "./splash";
+import { createBootSplash, closeBootSplash, reportBootProgress } from "./splash";
 import {
   closeLaunchSplash,
   getLaunchSplashState,
@@ -69,12 +69,12 @@ export async function createSurfaces(): Promise<AppSurfaces> {
       if (startupSplash) {
         reportBootProgress(50);
         createBootSplash();
-        // Never strand the user behind a splash that failed to load.
+        // Never strand the user behind a splash that failed to load. The
+        // initial-only reveal keeps a late failsafe from resurrecting a
+        // window that was already shown and then minimized/hidden.
         setTimeout(() => {
-          if (getSplashWindow()) {
-            closeBootSplash();
-            revealMainWindow();
-          }
+          closeBootSplash();
+          revealMainWindow({ initial: true });
         }, BOOT_SPLASH_FAILSAFE_MS);
       }
 
@@ -87,13 +87,17 @@ export async function createSurfaces(): Promise<AppSurfaces> {
       // recreated windows get it too — not just this first one.)
 
       if (!startupSplash) {
-        if (main.isVisible()) return;
-        main.once("ready-to-show", () => {
-          if (!main.isDestroyed()) main.show();
-        });
+        if (main.isVisible()) {
+          revealMainWindow({ initial: true });
+          return;
+        }
+        const showInitialWindow = () => {
+          if (!main.isDestroyed()) revealMainWindow({ initial: true });
+        };
+        main.once("ready-to-show", showInitialWindow);
         // If the page is already loaded (fast local file), ready-to-show may
         // have fired before we attached the listener.
-        if (!main.webContents.isLoading()) main.show();
+        if (!main.webContents.isLoading()) showInitialWindow();
       }
     },
 
@@ -102,7 +106,10 @@ export async function createSurfaces(): Promise<AppSurfaces> {
     closeSplashscreen() {
       reportBootProgress(100);
       closeBootSplash();
-      revealMainWindow();
+      // Boot reveal is one-shot. A renderer reload (crash recovery, manual
+      // reload, HMR) mounts WindowReveal again and calls this command; it must
+      // not pop a minimized/hidden window back on screen.
+      revealMainWindow({ initial: true });
     },
 
     openLaunchSplash: (args: LaunchSplashArgs) => openLaunchSplash(args),
