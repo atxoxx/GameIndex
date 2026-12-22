@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -21,6 +22,7 @@ import { useOptionalGames } from "../../context/GameContext";
 import { WishlistContext } from "../../context/WishlistContext";
 import { formatDateTime } from "../../utils/localeFormat";
 import { normalizeTitle } from "../../utils/gameTitle";
+import { slugify } from "../../types/game";
 import { Button } from "../ui";
 import type {
   MostPlayedGame,
@@ -69,6 +71,7 @@ export default function StoreMostPlayedModal({
   onClose,
 }: StoreMostPlayedModalProps) {
   const { t, language } = useLanguage();
+  const navigate = useNavigate();
   const gameCtx = useOptionalGames();
   const wishlistCtx = useContext(WishlistContext);
 
@@ -190,21 +193,25 @@ export default function StoreMostPlayedModal({
     };
   }, [loadGames]);
 
-  const ownedAppIds = useMemo(() => {
-    const ids = new Set<number>();
+  const ownedByAppId = useMemo(() => {
+    const ids = new Map<number, string>();
     for (const game of gameCtx?.games ?? []) {
-      if (typeof game.steamAppId === "number" && game.steamAppId > 0) {
-        ids.add(game.steamAppId);
+      if (
+        typeof game.steamAppId === "number" &&
+        game.steamAppId > 0 &&
+        !ids.has(game.steamAppId)
+      ) {
+        ids.set(game.steamAppId, game.id);
       }
     }
     return ids;
   }, [gameCtx?.games]);
 
-  const ownedTitles = useMemo(() => {
-    const titles = new Set<string>();
+  const ownedByTitle = useMemo(() => {
+    const titles = new Map<string, string>();
     for (const game of gameCtx?.games ?? []) {
       const key = normalizeTitle(game.name);
-      if (key) titles.add(key);
+      if (key && !titles.has(key)) titles.set(key, game.id);
     }
     return titles;
   }, [gameCtx?.games]);
@@ -233,17 +240,19 @@ export default function StoreMostPlayedModal({
     const map = new Map<number, MostPlayedOwnership>();
     for (const game of games) {
       const titleKey = normalizeTitle(game.name);
+      const libraryGameId =
+        ownedByAppId.get(game.appId) ??
+        (titleKey.length > 0 ? ownedByTitle.get(titleKey) : undefined);
       map.set(game.appId, {
-        owned:
-          ownedAppIds.has(game.appId) ||
-          (titleKey.length > 0 && ownedTitles.has(titleKey)),
+        owned: libraryGameId !== undefined,
         wishlisted:
           wishlistAppIds.has(game.appId) ||
           (titleKey.length > 0 && wishlistTitles.has(titleKey)),
+        libraryGameId,
       });
     }
     return map;
-  }, [games, ownedAppIds, ownedTitles, wishlistAppIds, wishlistTitles]);
+  }, [games, ownedByAppId, ownedByTitle, wishlistAppIds, wishlistTitles]);
 
   const updatedAt = lastUpdate ?? fetchedAt;
   const updatedLabel = updatedAt
@@ -261,6 +270,18 @@ export default function StoreMostPlayedModal({
   const handleToggleGame = useCallback((appId: number) => {
     setSelectedAppId((current) => (current === appId ? null : appId));
   }, []);
+  const handleOpenGamePage = useCallback(
+    (game: MostPlayedGame, state?: MostPlayedOwnership) => {
+      onCloseRef.current();
+      if (state?.libraryGameId) {
+        navigate(`/library/${encodeURIComponent(state.libraryGameId)}`);
+        return;
+      }
+      const slug = slugify(game.name);
+      navigate(`/store/${slug || encodeURIComponent(game.name)}`);
+    },
+    [navigate],
+  );
 
   return createPortal(
     <div className="store-mp-scrim" onClick={onClose}>
@@ -364,6 +385,7 @@ export default function StoreMostPlayedModal({
                   ownership={ownership}
                   selectedAppId={selectedAppId}
                   onToggleGame={handleToggleGame}
+                  onOpenGame={handleOpenGamePage}
                   updatedLabel={updatedLabel}
                 />
               )}
@@ -375,6 +397,7 @@ export default function StoreMostPlayedModal({
                   snapshotAt={snapshotAt}
                   selectedAppId={selectedAppId}
                   onToggleGame={handleToggleGame}
+                  onOpenGame={handleOpenGamePage}
                 />
               )}
               {activeTab === "insights" && <StoreMostPlayedInsights games={games} />}

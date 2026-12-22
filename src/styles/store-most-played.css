@@ -427,12 +427,12 @@
 
 .store-mp-list-head,
 .store-mp-row {
-  grid-template-columns: 40px minmax(0, 1.5fr) minmax(120px, 1fr) minmax(120px, 1fr) 92px;
+  grid-template-columns: 40px minmax(0, 1.5fr) minmax(120px, 1fr) minmax(120px, 1fr) 124px;
 }
 
 .store-mp-momentum-head,
 .store-mp-momentum-row {
-  grid-template-columns: 40px minmax(0, 1.5fr) minmax(110px, 0.8fr) minmax(150px, 1fr) minmax(72px, auto) 64px;
+  grid-template-columns: 40px minmax(0, 1.5fr) minmax(110px, 0.8fr) minmax(150px, 1fr) minmax(72px, auto) 92px;
 }
 
 .store-mp-list-head,
@@ -1213,7 +1213,7 @@
 
   .store-mp-list-head,
   .store-mp-row {
-    grid-template-columns: 34px minmax(0, 1fr) minmax(84px, 0.7fr) 92px;
+    grid-template-columns: 34px minmax(0, 1fr) minmax(84px, 0.7fr) 124px;
     gap: var(--space-sm);
   }
 
@@ -1224,7 +1224,7 @@
 
   .store-mp-momentum-head,
   .store-mp-momentum-row {
-    grid-template-columns: 34px minmax(0, 1fr) minmax(90px, 0.8fr) minmax(110px, 1fr) 64px;
+    grid-template-columns: 34px minmax(0, 1fr) minmax(90px, 0.8fr) minmax(110px, 1fr) 92px;
     gap: var(--space-sm);
   }
 
@@ -1262,12 +1262,12 @@
 
   .store-mp-list-head,
   .store-mp-row {
-    grid-template-columns: 28px minmax(0, 1fr) minmax(72px, 0.6fr) 92px;
+    grid-template-columns: 28px minmax(0, 1fr) minmax(72px, 0.6fr) 124px;
   }
 
   .store-mp-momentum-head,
   .store-mp-momentum-row {
-    grid-template-columns: 28px minmax(0, 1fr) minmax(100px, 1fr) 64px;
+    grid-template-columns: 28px minmax(0, 1fr) minmax(100px, 1fr) 92px;
   }
 
   .store-mp-momentum-head span:nth-child(3),

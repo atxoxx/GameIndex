@@ -3,6 +3,7 @@ import type { MostPlayedGame } from "../../types/mostPlayed";
 export interface MostPlayedOwnership {
   owned: boolean;
   wishlisted: boolean;
+  libraryGameId?: string;
 }
 
 export interface MostPlayedDelta {

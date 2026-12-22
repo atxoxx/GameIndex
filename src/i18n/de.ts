@@ -12636,6 +12636,7 @@ export const de: TranslationDict = {
   "store.mostPlayed.source": "Quelle: Offizielle Steam-Charts · SteamDB-Links",
   "store.mostPlayed.openSteamDb": "Auf SteamDB öffnen",
   "store.mostPlayed.openSteam": "Auf Steam öffnen",
+  "store.mostPlayed.openGameIndex": "Spielseite in GameIndex öffnen",
   "store.mostPlayed.noMatches": "Keine Spiele passen zu „{query}“.",
   "store.mostPlayed.noFilterMatches": "Keine Spiele passen zu diesem Filter.",
   "store.mostPlayed.footerHint": "Live-Spielerzahlen aus Steams offizieller Meistgespielt-Liste. Öffne eine Zeile in SteamDB für tiefere Statistiken.",

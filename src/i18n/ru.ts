@@ -12637,6 +12637,7 @@ export const ru: TranslationDict = {
   "store.mostPlayed.source": "Источник: официальные графики Steam · ссылки SteamDB",
   "store.mostPlayed.openSteamDb": "Открыть на SteamDB",
   "store.mostPlayed.openSteam": "Открыть в Steam",
+  "store.mostPlayed.openGameIndex": "Открыть страницу игры в GameIndex",
   "store.mostPlayed.noMatches": "Нет игр по запросу «{query}».",
   "store.mostPlayed.noFilterMatches": "Нет игр, подходящих под этот фильтр.",
   "store.mostPlayed.footerHint": "Актуальное число игроков из официального рейтинга Steam. Откройте строку в SteamDB, чтобы увидеть подробную статистику.",

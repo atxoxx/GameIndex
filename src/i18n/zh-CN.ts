@@ -12636,6 +12636,7 @@ export const zhCN: TranslationDict = {
   "store.mostPlayed.source": "来源：Steam 官方榜单 · SteamDB 链接",
   "store.mostPlayed.openSteamDb": "在 SteamDB 上打开",
   "store.mostPlayed.openSteam": "在 Steam 上打开",
+  "store.mostPlayed.openGameIndex": "在 GameIndex 中打开游戏页面",
   "store.mostPlayed.noMatches": "没有与“{query}”匹配的游戏。",
   "store.mostPlayed.noFilterMatches": "没有符合此筛选条件的游戏。",
   "store.mostPlayed.footerHint": "实时玩家数来自 Steam 官方最受欢迎榜单。点击任意行可在 SteamDB 查看更详细的统计。",

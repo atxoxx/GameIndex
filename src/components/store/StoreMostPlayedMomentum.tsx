@@ -1,6 +1,13 @@
 import { useMemo } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronDown, ExternalLink, Flame, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  ChevronDown,
+  ExternalLink,
+  Flame,
+  MonitorPlay,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { formatDateTime, formatNumber } from "../../utils/localeFormat";
 import type { MostPlayedGame } from "../../types/mostPlayed";
@@ -26,6 +33,7 @@ export interface StoreMostPlayedMomentumProps {
   snapshotAt: number | null;
   selectedAppId: number | null;
   onToggleGame: (appId: number) => void;
+  onOpenGame: (game: MostPlayedGame, ownership?: MostPlayedOwnership) => void;
 }
 
 function openExternal(url: string): void {
@@ -53,6 +61,7 @@ export default function StoreMostPlayedMomentum({
   snapshotAt,
   selectedAppId,
   onToggleGame,
+  onOpenGame,
 }: StoreMostPlayedMomentumProps) {
   const { t, language } = useLanguage();
 
@@ -310,6 +319,18 @@ export default function StoreMostPlayedMomentum({
                     {changeText}
                   </span>
                   <div className="store-mp-actions">
+                    <button
+                      type="button"
+                      className="store-mp-icon-btn"
+                      title={t("store.mostPlayed.openGameIndex")}
+                      aria-label={t("store.mostPlayed.openGameIndex")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpenGame(game, state);
+                      }}
+                    >
+                      <MonitorPlay size={14} aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       className="store-mp-icon-btn"

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ExternalLink,
   Globe,
+  MonitorPlay,
   Search,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ export interface StoreMostPlayedLeaderboardProps {
   ownership: ReadonlyMap<number, MostPlayedOwnership>;
   selectedAppId: number | null;
   onToggleGame: (appId: number) => void;
+  onOpenGame: (game: MostPlayedGame, ownership?: MostPlayedOwnership) => void;
   updatedLabel: string | null;
 }
 
@@ -44,6 +46,7 @@ export default function StoreMostPlayedLeaderboard({
   ownership,
   selectedAppId,
   onToggleGame,
+  onOpenGame,
   updatedLabel,
 }: StoreMostPlayedLeaderboardProps) {
   const { t, language } = useLanguage();
@@ -320,6 +323,18 @@ export default function StoreMostPlayedLeaderboard({
                       </span>
                     </div>
                     <div className="store-mp-actions">
+                      <button
+                        type="button"
+                        className="store-mp-icon-btn"
+                        title={t("store.mostPlayed.openGameIndex")}
+                        aria-label={t("store.mostPlayed.openGameIndex")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpenGame(game, state);
+                        }}
+                      >
+                        <MonitorPlay size={14} aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         className="store-mp-icon-btn"
