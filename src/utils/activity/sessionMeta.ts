@@ -77,21 +77,85 @@ export function sanitizeScreenshots(value: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
+function readFileAsDataUrl(file: File, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("aborted"));
+      return;
+    }
     const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("read failed"));
-    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+    let settled = false;
+    const cleanup = () => {
+      reader.onload = null;
+      reader.onerror = null;
+      reader.onabort = null;
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const onAbort = () => {
+      try {
+        reader.abort();
+      } catch {
+        /* already finished */
+      }
+      fail(new Error("aborted"));
+    };
+    reader.onload = () => {
+      if (settled) return;
+      if (typeof reader.result === "string") {
+        settled = true;
+        cleanup();
+        resolve(reader.result);
+      } else {
+        fail(new Error("read failed"));
+      }
+    };
+    reader.onerror = () => fail(reader.error ?? new Error("read failed"));
+    reader.onabort = () => fail(new Error("aborted"));
+    signal?.addEventListener("abort", onAbort, { once: true });
     reader.readAsDataURL(file);
   });
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, signal?: AbortSignal): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("aborted"));
+      return;
+    }
     const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("image decode failed"));
+    let settled = false;
+    const cleanup = () => {
+      image.onload = null;
+      image.onerror = null;
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      image.src = "";
+      reject(new Error("aborted"));
+    };
+    image.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(image);
+    };
+    image.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      image.src = "";
+      reject(new Error("image decode failed"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     image.src = src;
   });
 }
@@ -102,39 +166,63 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * fits under `MAX_SCREENSHOT_DATA_URL_LENGTH` (~120 KB), keeping localStorage
  * usage bounded. Returns null when the file is not a usable raster image.
  */
-export async function downscaleScreenshotFile(file: File): Promise<string | null> {
+export async function downscaleScreenshotFile(
+  file: File,
+  signal?: AbortSignal,
+): Promise<string | null> {
   if (!file || typeof file.type !== "string" || !file.type.startsWith("image/")) return null;
   if (file.type === "image/svg+xml") return null;
   if (file.size > 20 * 1024 * 1024) return null;
   if (typeof document === "undefined") return null;
+  if (signal?.aborted) return null;
   try {
-    const source = await readFileAsDataUrl(file);
-    const image = await loadImage(source);
-    if (!image.naturalWidth || !image.naturalHeight) return null;
+    const source = await readFileAsDataUrl(file, signal);
+    if (signal?.aborted) return null;
+    const image = await loadImage(source, signal);
+    if (signal?.aborted) {
+      image.src = "";
+      return null;
+    }
+    if (!image.naturalWidth || !image.naturalHeight) {
+      image.src = "";
+      return null;
+    }
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) {
+      image.src = "";
+      return null;
+    }
 
     let maxSide = 960;
     let quality = 0.74;
     let last: string | null = null;
-    for (let attempt = 0; attempt < 7; attempt += 1) {
-      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-      const width = Math.max(1, Math.round(image.naturalWidth * scale));
-      const height = Math.max(1, Math.round(image.naturalHeight * scale));
-      canvas.width = width;
-      canvas.height = height;
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, width, height);
-      context.drawImage(image, 0, 0, width, height);
-      const dataUrl = canvas.toDataURL("image/jpeg", quality);
-      last = dataUrl;
-      if (isValidScreenshotDataUrl(dataUrl)) return dataUrl;
-      maxSide = Math.round(maxSide * 0.8);
-      quality = Math.max(0.4, quality - 0.06);
+    try {
+      for (let attempt = 0; attempt < 7; attempt += 1) {
+        if (signal?.aborted) return null;
+        const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+        const width = Math.max(1, Math.round(image.naturalWidth * scale));
+        const height = Math.max(1, Math.round(image.naturalHeight * scale));
+        canvas.width = width;
+        canvas.height = height;
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, width, height);
+        context.drawImage(image, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        last = dataUrl;
+        if (isValidScreenshotDataUrl(dataUrl)) return dataUrl;
+        maxSide = Math.round(maxSide * 0.8);
+        quality = Math.max(0.4, quality - 0.06);
+      }
+      return last && isValidScreenshotDataUrl(last) ? last : null;
+    } finally {
+      // Release the decoded bitmap and the canvas backing store immediately
+      // instead of waiting for GC.
+      image.src = "";
+      canvas.width = 0;
+      canvas.height = 0;
     }
-    return last && isValidScreenshotDataUrl(last) ? last : null;
   } catch {
     return null;
   }

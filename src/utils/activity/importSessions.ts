@@ -597,6 +597,98 @@ function cellAt(cells: string[], index: number): string {
   return (cells[index] ?? "").trim();
 }
 
+const MS_PER_MINUTE = 60_000;
+const DUPLICATE_WINDOW_MS = 60_000;
+
+interface ImportDedupeEntry {
+  gameId: string;
+  nameKey: string;
+  startMs: number;
+  endMs: number;
+  durationMin: number;
+}
+
+interface ImportDedupeBuckets {
+  byStart: Map<number, ImportDedupeEntry[]>;
+  byEnd: Map<number, ImportDedupeEntry[]>;
+}
+
+function pushBucket(
+  map: Map<number, ImportDedupeEntry[]>,
+  bucket: number,
+  entry: ImportDedupeEntry,
+): void {
+  const list = map.get(bucket);
+  if (list) list.push(entry);
+  else map.set(bucket, [entry]);
+}
+
+function addDedupeEntry(index: Map<string, ImportDedupeBuckets>, entry: ImportDedupeEntry): void {
+  const keys: string[] = [];
+  if (entry.gameId) keys.push(`id:${entry.gameId}`);
+  if (entry.nameKey) keys.push(`name:${entry.nameKey}`);
+  const startBucket = Math.floor(entry.startMs / DUPLICATE_WINDOW_MS);
+  const endBucket = Math.floor(entry.endMs / DUPLICATE_WINDOW_MS);
+  for (const key of keys) {
+    let buckets = index.get(key);
+    if (!buckets) {
+      buckets = { byStart: new Map(), byEnd: new Map() };
+      index.set(key, buckets);
+    }
+    pushBucket(buckets.byStart, startBucket, entry);
+    pushBucket(buckets.byEnd, endBucket, entry);
+  }
+}
+
+function hasDuplicateInIndex(
+  index: Map<string, ImportDedupeBuckets>,
+  candidate: ImportDedupeEntry,
+  matchedNameKey: string,
+  rawNameKey: string,
+): boolean {
+  const keys: string[] = [];
+  if (candidate.gameId) keys.push(`id:${candidate.gameId}`);
+  if (matchedNameKey) keys.push(`name:${matchedNameKey}`);
+  if (rawNameKey && rawNameKey !== matchedNameKey) keys.push(`name:${rawNameKey}`);
+  if (keys.length === 0) return false;
+  const startBucket = Math.floor(candidate.startMs / DUPLICATE_WINDOW_MS);
+  const endBucket = Math.floor(candidate.endMs / DUPLICATE_WINDOW_MS);
+  const sameGame = (entry: ImportDedupeEntry): boolean =>
+    entry.gameId === candidate.gameId ||
+    (entry.nameKey !== "" && entry.nameKey === matchedNameKey) ||
+    (rawNameKey !== "" && entry.nameKey === rawNameKey);
+  for (const key of keys) {
+    const buckets = index.get(key);
+    if (!buckets) continue;
+    for (let delta = -1; delta <= 1; delta += 1) {
+      const list = buckets.byStart.get(startBucket + delta);
+      if (!list) continue;
+      for (const entry of list) {
+        if (
+          sameGame(entry) &&
+          Math.abs(entry.startMs - candidate.startMs) <= DUPLICATE_WINDOW_MS
+        ) {
+          return true;
+        }
+      }
+    }
+    for (let delta = -1; delta <= 1; delta += 1) {
+      const list = buckets.byEnd.get(endBucket + delta);
+      if (!list) continue;
+      for (const entry of list) {
+        if (
+          sameGame(entry) &&
+          Math.abs(entry.endMs - candidate.endMs) <= DUPLICATE_WINDOW_MS &&
+          entry.durationMin === candidate.durationMin
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /** Build the validation/matching/dedupe preview for every CSV row. */
 export function buildImportPreview({
   table,
@@ -606,26 +698,19 @@ export function buildImportPreview({
   manualGameIds = {},
 }: BuildImportPreviewOptions): ImportPreviewResult {
   const lookup = buildGameLookup(games);
-  const existing: Array<{
-    gameId: string;
-    nameKey: string;
-    startMs: number;
-    endMs: number;
-    durationMin: number;
-  }> = [];
+  const dedupeIndex = new Map<string, ImportDedupeBuckets>();
   for (const session of sessions) {
     if (!Number.isFinite(session.durationMin) || session.durationMin <= 0) continue;
     const endMs = Date.parse(session.date);
     if (!Number.isFinite(endMs)) continue;
-    existing.push({
+    addDedupeEntry(dedupeIndex, {
       gameId: session.gameId,
       nameKey: normalizeGameName(session.gameName),
-      startMs: endMs - session.durationMin * 60_000,
+      startMs: endMs - session.durationMin * MS_PER_MINUTE,
       endMs,
       durationMin: session.durationMin,
     });
   }
-  const accepted: typeof existing = [];
 
   const rows: ImportPreviewRow[] = [];
   const summary: ImportPreviewSummary = {
@@ -638,6 +723,7 @@ export function buildImportPreview({
 
   const hasManual = (rowIndex: number) =>
     Object.prototype.hasOwnProperty.call(manualGameIds, rowIndex);
+  const matchCache = new Map<string, { game: Game; method: ImportMatchMethod } | null>();
 
   for (let rowIndex = 0; rowIndex < table.rows.length; rowIndex += 1) {
     const record = table.rows[rowIndex];
@@ -663,11 +749,16 @@ export function buildImportPreview({
         }
       }
     } else {
-      const match = matchWithLookup(lookup, {
-        gameName,
-        gameId: gameIdText,
-        steamAppId,
-      });
+      const cacheKey = `${gameIdText}\u0000${steamAppId ?? ""}\u0000${gameName}`;
+      let match = matchCache.get(cacheKey);
+      if (match === undefined && !matchCache.has(cacheKey)) {
+        match = matchWithLookup(lookup, {
+          gameName,
+          gameId: gameIdText,
+          steamAppId,
+        });
+        matchCache.set(cacheKey, match);
+      }
       if (match) {
         matchedGame = match.game;
         matchMethod = match.method;
@@ -708,17 +799,19 @@ export function buildImportPreview({
     if (status === "ready" && matchedGame && startedAtMs !== null && endedAtMs !== null && durationMin !== null) {
       const nameKey = normalizeGameName(gameName);
       const matchedNameKey = normalizeGameName(gameDisplayName(matchedGame) || matchedGame.name);
-      const isSameGame = (entry: { gameId: string; nameKey: string }) =>
-        entry.gameId === matchedGame!.id ||
-        (entry.nameKey !== "" && entry.nameKey === matchedNameKey) ||
-        (nameKey !== "" && entry.nameKey === nameKey);
-      const isDuplicate = (entry: { startMs: number; endMs: number; durationMin: number }) =>
-        Math.abs(entry.startMs - startedAtMs) <= 60_000 ||
-        (Math.abs(entry.endMs - endedAtMs) <= 60_000 && entry.durationMin === durationMin);
-      if (existing.some((entry) => isSameGame(entry) && isDuplicate(entry))) {
-        status = "duplicate";
-        reason = "duplicate";
-      } else if (accepted.some((entry) => isSameGame(entry) && isDuplicate(entry))) {
+      const duplicate = hasDuplicateInIndex(
+        dedupeIndex,
+        {
+          gameId: matchedGame.id,
+          nameKey: nameKey || matchedNameKey,
+          startMs: startedAtMs,
+          endMs: endedAtMs,
+          durationMin,
+        },
+        matchedNameKey,
+        nameKey,
+      );
+      if (duplicate) {
         status = "duplicate";
         reason = "duplicate";
       }
@@ -731,9 +824,11 @@ export function buildImportPreview({
       endedAtMs !== null &&
       durationMin !== null
     ) {
-      accepted.push({
+      addDedupeEntry(dedupeIndex, {
         gameId: matchedGame?.id ?? "",
-        nameKey: normalizeGameName(gameName || (matchedGame ? gameDisplayName(matchedGame) : "")),
+        nameKey: normalizeGameName(
+          gameName || (matchedGame ? gameDisplayName(matchedGame) : ""),
+        ),
         startMs: startedAtMs,
         endMs: endedAtMs,
         durationMin,

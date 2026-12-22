@@ -110,6 +110,10 @@ function hasExternalChange(): boolean {
 }
 
 function syncFromExternal(): void {
+  // Polling is a fallback for same-window writes through the legacy weekly
+  // key (storage events only fire in other windows). Skip while the window is
+  // hidden and resync when it becomes visible/focused.
+  if (typeof document !== "undefined" && document.hidden) return;
   if (!hasExternalChange()) return;
   getActivityGoalsSnapshot();
   emit();
@@ -122,6 +126,10 @@ function handleStorageEvent(event: StorageEvent): void {
   syncFromExternal();
 }
 
+function handleWake(): void {
+  syncFromExternal();
+}
+
 function attachWatchers(): void {
   if (typeof window === "undefined") return;
   if (watcherTimer === null) {
@@ -129,6 +137,10 @@ function attachWatchers(): void {
   }
   if (!storageListenerAttached) {
     window.addEventListener("storage", handleStorageEvent);
+    window.addEventListener("focus", handleWake);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleWake);
+    }
     storageListenerAttached = true;
   }
 }
@@ -141,6 +153,10 @@ function detachWatchers(): void {
   }
   if (storageListenerAttached) {
     window.removeEventListener("storage", handleStorageEvent);
+    window.removeEventListener("focus", handleWake);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleWake);
+    }
     storageListenerAttached = false;
   }
 }
@@ -166,12 +182,18 @@ export function writeActivityGoals(
   });
   if (!target) return next;
   const raw = JSON.stringify(next);
-  try {
-    target.setItem(ACTIVITY_GOALS_KEY, raw);
-  } catch {
-    /* quota/private mode — in-memory store below still notifies consumers */
+  const previousRaw = readRaw(target, ACTIVITY_GOALS_KEY);
+  if (previousRaw !== raw) {
+    try {
+      target.setItem(ACTIVITY_GOALS_KEY, raw);
+    } catch {
+      /* quota/private mode — in-memory store below still notifies consumers */
+    }
   }
-  writeWeeklyGoal(next.weeklyTargetMin, target);
+  const legacyDesired = next.weeklyTargetMin > 0 ? String(Math.round(next.weeklyTargetMin)) : null;
+  if (readRaw(target, WEEKLY_GOAL_KEY) !== legacyDesired) {
+    writeWeeklyGoal(next.weeklyTargetMin, target);
+  }
   const legacyRaw = readRaw(target, WEEKLY_GOAL_KEY);
   const isDefault = target === defaultStorage();
   if (isDefault) {
@@ -192,6 +214,7 @@ export function updateActivityGoals(
   const target = storage ?? defaultStorage();
   const current = computeGoals(target);
   const next = updater(current);
+  if (next === current) return current;
   return writeActivityGoals({ ...next, updatedAt: Date.now() }, target);
 }
 
@@ -283,19 +306,28 @@ export function removePerGameGoal(id: string, storage?: Storage): void {
 }
 
 export function setMonthlyCompletedTarget(count: number, storage?: Storage): void {
-  const target = sanitizeTargetInt(count, MAX_MONTHLY_COMPLETED_TARGET);
-  updateActivityGoals((goals) => ({ ...goals, monthlyCompletedTarget: target }), storage);
+  const target = storage ?? defaultStorage();
+  const next = sanitizeTargetInt(count, MAX_MONTHLY_COMPLETED_TARGET);
+  const current = computeGoals(target);
+  if (current.monthlyCompletedTarget === next) return;
+  updateActivityGoals((goals) => ({ ...goals, monthlyCompletedTarget: next }), target);
 }
 
 export function setStreakTarget(unit: StreakUnit, target: number, storage?: Storage): void {
+  const storageTarget = storage ?? defaultStorage();
   const cleanUnit: StreakUnit = unit === "weekly" ? "weekly" : "daily";
   const cleanTarget = sanitizeTargetInt(target, MAX_STREAK_TARGET);
+  const current = computeGoals(storageTarget);
+  const nextUnit = cleanTarget > 0 ? cleanUnit : current.streakTarget.unit;
+  if (current.streakTarget.unit === nextUnit && current.streakTarget.target === cleanTarget) {
+    return;
+  }
   updateActivityGoals(
     (goals) => ({
       ...goals,
-      streakTarget: { unit: cleanTarget > 0 ? cleanUnit : goals.streakTarget.unit, target: cleanTarget },
+      streakTarget: { unit: nextUnit, target: cleanTarget },
     }),
-    storage,
+    storageTarget,
   );
 }
 

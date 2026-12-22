@@ -16,7 +16,6 @@ import {
   sessionStartDate,
 } from "./sessionTime";
 import {
-  minutesThisWeek,
   startOfWeek,
   weekWindow,
 } from "./weeklyGoal";
@@ -76,24 +75,33 @@ export interface TimeToBeatForecast {
   status: "onTrack" | "limited" | "noPace";
 }
 
-function buildGameSessionIndex(sessions: GameSession[]): Map<
-  string,
-  { minutes: number; count: number; entries: Array<{ endMs: number; minutes: number }> }
-> {
-  const map = new Map<string, { minutes: number; count: number; entries: Array<{ endMs: number; minutes: number }> }>();
+interface GameSessionIndexEntry {
+  minutes: number;
+  count: number;
+  recentMinutes: number;
+  recentCount: number;
+}
+
+function buildGameSessionIndex(
+  sessions: GameSession[],
+  recentCutoff: number,
+): Map<string, GameSessionIndexEntry> {
+  const map = new Map<string, GameSessionIndexEntry>();
   for (const session of sessions) {
     if (!Number.isFinite(session.durationMin) || session.durationMin <= 0) continue;
-    const end = sessionEndDate(session);
-    const endMs = end.getTime();
+    const endMs = sessionEndDate(session).getTime();
     if (!Number.isFinite(endMs)) continue;
     let entry = map.get(session.gameId);
     if (!entry) {
-      entry = { minutes: 0, count: 0, entries: [] };
+      entry = { minutes: 0, count: 0, recentMinutes: 0, recentCount: 0 };
       map.set(session.gameId, entry);
     }
     entry.minutes += session.durationMin;
     entry.count += 1;
-    entry.entries.push({ endMs, minutes: session.durationMin });
+    if (endMs >= recentCutoff) {
+      entry.recentMinutes += session.durationMin;
+      entry.recentCount += 1;
+    }
   }
   return map;
 }
@@ -109,7 +117,7 @@ export function buildTimeToBeatForecasts(
   const nowMs = now.getTime();
   const recentCutoff = nowMs - RECENT_WINDOW_DAYS * 86_400_000;
   const today = startOfLocalDay(now);
-  const index = buildGameSessionIndex(allSessions);
+  const index = buildGameSessionIndex(allSessions, recentCutoff);
   const out: TimeToBeatForecast[] = [];
 
   for (const game of games) {
@@ -130,12 +138,10 @@ export function buildTimeToBeatForecasts(
         ? Math.max(1, Math.min(999, Math.ceil(remainingMinutes / averageSessionMinutes)))
         : null;
 
-    const recent = entry
-      ? entry.entries.filter((item) => item.endMs >= recentCutoff)
-      : [];
-    const recentMinutes = Math.round(recent.reduce((sum, item) => sum + item.minutes, 0));
+    const recentCount = entry?.recentCount ?? 0;
+    const recentMinutes = Math.round(entry?.recentMinutes ?? 0);
     const recentDailyMinutes = recentMinutes / RECENT_WINDOW_DAYS;
-    const enoughData = recent.length >= 2 && recentMinutes >= 30 && recentDailyMinutes > 0;
+    const enoughData = recentCount >= 2 && recentMinutes >= 30 && recentDailyMinutes > 0;
     let projectedDays: number | null = null;
     let projectedDate: string | null = null;
     if (enoughData) {
@@ -147,7 +153,7 @@ export function buildTimeToBeatForecasts(
     }
     const status: TimeToBeatForecast["status"] = enoughData
       ? "onTrack"
-      : recent.length > 0
+      : recentCount > 0
         ? "limited"
         : "noPace";
 
@@ -160,7 +166,7 @@ export function buildTimeToBeatForecasts(
       progressPct: Math.min(100, Math.round((playedMinutes / targetMinutes) * 100)),
       averageSessionMinutes,
       sessionsNeeded,
-      recentSessions: recent.length,
+      recentSessions: recentCount,
       recentMinutes,
       recentDailyMinutes: Math.round(recentDailyMinutes * 10) / 10,
       projectedDays,
@@ -192,24 +198,32 @@ export interface GenreInsight {
 
 export function buildGenreInsight(sessions: GameSession[], games: Game[]): GenreInsight | null {
   if (sessions.length === 0 || games.length === 0) return null;
-  const gameById = new Map(games.map((game) => [game.id, game]));
+  const genresByGame = new Map<string, string[]>();
+  for (const game of games) {
+    const genres = game.genres;
+    if (!genres || genres.length === 0) continue;
+    const seen = new Set<string>();
+    const cleaned: string[] = [];
+    for (const raw of genres) {
+      const label = raw.trim();
+      if (!label) continue;
+      const key = label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cleaned.push(label);
+    }
+    if (cleaned.length > 0) genresByGame.set(game.id, cleaned);
+  }
   const totals = new Map<string, number>();
   let periodMinutes = 0;
   for (const session of sessions) {
     const minutes = Number.isFinite(session.durationMin) ? Math.max(0, session.durationMin) : 0;
     if (minutes <= 0) continue;
     periodMinutes += minutes;
-    const game = gameById.get(session.gameId);
-    const genres = game?.genres;
-    if (!genres || genres.length === 0) continue;
-    const seen = new Set<string>();
-    for (const raw of genres) {
-      const genre = raw.trim();
-      if (!genre) continue;
-      const key = genre.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      totals.set(genre, (totals.get(genre) ?? 0) + minutes);
+    const genres = genresByGame.get(session.gameId);
+    if (!genres) continue;
+    for (const label of genres) {
+      totals.set(label, (totals.get(label) ?? 0) + minutes);
     }
   }
   if (totals.size === 0 || periodMinutes <= 0) return null;
@@ -335,30 +349,77 @@ export interface MonthlyPace {
   completedList: CompletedGameEvidence[];
 }
 
-function recentDailyAverageMinutes(sessions: GameSession[], now: Date): number {
-  const cutoff = now.getTime() - 28 * 86_400_000;
-  let minutes = 0;
-  for (const session of sessions) {
-    if (!Number.isFinite(session.durationMin) || session.durationMin <= 0) continue;
-    const end = sessionEndDate(session).getTime();
-    if (Number.isFinite(end) && end >= cutoff && end <= now.getTime() + 60_000) {
-      minutes += session.durationMin;
+const EMPTY_FORECAST_SESSIONS: GameSession[] = [];
+
+interface PaceScan {
+  weekMinutes: number;
+  /** Recent (last 28 days) minutes per day. */
+  recentDailyMinutes: number;
+  monthMinutes: number;
+  monthSessionCount: number;
+  monthDays: Set<string>;
+  latestSessionByGame: Map<string, number>;
+}
+
+/** Single pass over history for everything the weekly/monthly pace cards and
+ *  completed-games list need, parsing each session date once. */
+function scanPaceSessions(
+  allSessions: GameSession[],
+  now: Date,
+  weekStart: string,
+  weekEnd: string,
+  monthPrefix: string,
+): PaceScan {
+  const nowMs = now.getTime();
+  const cutoff = nowMs - 28 * 86_400_000;
+  const recentUpperBound = nowMs + 60_000;
+  const scan: PaceScan = {
+    weekMinutes: 0,
+    recentDailyMinutes: 0,
+    monthMinutes: 0,
+    monthSessionCount: 0,
+    monthDays: new Set<string>(),
+    latestSessionByGame: new Map<string, number>(),
+  };
+  for (const session of allSessions) {
+    const end = sessionEndDate(session);
+    const endMs = end.getTime();
+    if (!Number.isFinite(endMs)) continue;
+    if (endMs > 0) {
+      const previous = scan.latestSessionByGame.get(session.gameId);
+      if (previous === undefined || endMs > previous) {
+        scan.latestSessionByGame.set(session.gameId, endMs);
+      }
+    }
+    const durationValid = Number.isFinite(session.durationMin) && session.durationMin > 0;
+    if (durationValid && endMs >= cutoff && endMs <= recentUpperBound) {
+      scan.recentDailyMinutes += session.durationMin;
+    }
+    const day = localDayKey(end);
+    if (day >= weekStart && day <= weekEnd) {
+      scan.weekMinutes += session.durationMin;
+    }
+    if (durationValid && day.startsWith(monthPrefix)) {
+      scan.monthMinutes += session.durationMin;
+      scan.monthSessionCount += 1;
+      scan.monthDays.add(day);
     }
   }
-  return minutes / 28;
+  scan.recentDailyMinutes /= 28;
+  return scan;
 }
 
 function buildWeeklyPace(
-  allSessions: GameSession[],
   weeklyTargetMin: number,
   now: Date,
+  scan: PaceScan,
 ): WeeklyPace {
   const week = weekWindow(now);
-  const minutes = Math.max(0, Math.round(minutesThisWeek(allSessions, now)));
+  const minutes = Math.max(0, Math.round(scan.weekMinutes));
   const target = Math.max(0, Math.round(weeklyTargetMin));
   const remaining = target > 0 ? Math.max(0, target - minutes) : 0;
   const reached = target > 0 && minutes >= target;
-  const recentDaily = recentDailyAverageMinutes(allSessions, now);
+  const recentDaily = scan.recentDailyMinutes;
   const dayIndex = (now.getDay() + 6) % 7;
   const daysLeft = 6 - dayIndex;
   const projectedMinutes =
@@ -381,40 +442,35 @@ function buildWeeklyPace(
 }
 
 function buildMonthlyPace(
-  allSessions: GameSession[],
   games: Game[],
   goals: ActivityGoals | undefined,
   now: Date,
+  scan: PaceScan,
 ): MonthlyPace {
   const month = monthKey(now);
-  const prefix = `${month}-`;
-  let minutes = 0;
-  let sessionCount = 0;
-  const days = new Set<string>();
-  for (const session of allSessions) {
-    if (!Number.isFinite(session.durationMin) || session.durationMin <= 0) continue;
-    const day = sessionDayKey(session);
-    if (!day.startsWith(prefix)) continue;
-    minutes += session.durationMin;
-    sessionCount += 1;
-    days.add(day);
-  }
+  const minutes = scan.monthMinutes;
+  const sessionCount = scan.monthSessionCount;
   const daysElapsed = now.getDate();
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const daysLeft = Math.max(0, daysInMonth - daysElapsed);
-  const recentDaily = recentDailyAverageMinutes(allSessions, now);
+  const recentDaily = scan.recentDailyMinutes;
   const projectedMinutes =
     recentDaily > 0 || minutes > 0
       ? Math.round(minutes + recentDaily * daysLeft)
       : null;
-  const completedList = completedGamesInMonth(games, allSessions, month);
+  const completedList = completedGamesInMonth(
+    games,
+    EMPTY_FORECAST_SESSIONS,
+    month,
+    scan.latestSessionByGame,
+  );
   const completedTarget = goals?.monthlyCompletedTarget ?? 0;
   const completedGames = completedList.length;
   return {
     month,
     minutes: Math.round(minutes),
     sessions: sessionCount,
-    activeDays: days.size,
+    activeDays: scan.monthDays.size,
     dailyAverage: Math.round(minutes / Math.max(1, daysElapsed)),
     projectedMinutes,
     daysLeftAfterToday: daysLeft,
@@ -542,14 +598,25 @@ export interface ForecastInsightsInput {
   now?: Date;
 }
 
-export interface ForecastInsights {
-  timeToBeat: TimeToBeatForecast[];
+export interface ForecastPeriodInsightsInput {
+  sessions: GameSession[];
+  allSessions: GameSession[];
+  games: Game[];
+  range: ActivityRange;
+}
+
+export interface ForecastTimeInsightsInput {
+  allSessions: GameSession[];
+  games: Game[];
+  goals?: ActivityGoals;
+  now?: Date;
+}
+
+export interface ForecastPeriodInsights {
   genre: GenreInsight | null;
   bestDay: RoutineInsight | null;
   bestDaypart: RoutineInsight | null;
   bestHour: { hour: number; minutes: number; sharePct: number } | null;
-  weeklyPace: WeeklyPace;
-  monthlyPace: MonthlyPace;
   comparison: PeriodComparison | null;
   fpsByDaypart: FpsByDaypart[];
   sessionLengthTelemetry: SessionLengthTelemetry | null;
@@ -557,17 +624,21 @@ export interface ForecastInsights {
   periodMinutes: number;
 }
 
-export function buildForecastInsights(input: ForecastInsightsInput): ForecastInsights {
-  const now = input.now ?? new Date();
+export interface ForecastTimeInsights {
+  timeToBeat: TimeToBeatForecast[];
+  weeklyPace: WeeklyPace;
+  monthlyPace: MonthlyPace;
+}
+
+export interface ForecastInsights extends ForecastPeriodInsights, ForecastTimeInsights {}
+
+/** Range-scoped insights that do not depend on the current clock. */
+export function buildForecastPeriodInsights(
+  input: ForecastPeriodInsightsInput,
+): ForecastPeriodInsights {
   const periodSessions = filterSessionsToRange(input.sessions, input.range);
   const routine = buildRoutineStats(periodSessions);
   const genre = buildGenreInsight(periodSessions, input.games);
-  const weeklyPace = buildWeeklyPace(
-    input.allSessions,
-    input.goals?.weeklyTargetMin ?? 0,
-    now,
-  );
-  const monthlyPace = buildMonthlyPace(input.allSessions, input.games, input.goals, now);
   let comparison: PeriodComparison | null = null;
   try {
     comparison = buildRangeComparison(input.allSessions, input.range);
@@ -575,13 +646,10 @@ export function buildForecastInsights(input: ForecastInsightsInput): ForecastIns
     comparison = null;
   }
   return {
-    timeToBeat: buildTimeToBeatForecasts(input.allSessions, input.games, now),
     genre,
     bestDay: routine.bestDay,
     bestDaypart: routine.bestDaypart,
     bestHour: routine.bestHour,
-    weeklyPace,
-    monthlyPace,
     comparison,
     fpsByDaypart: buildFpsByDaypart(periodSessions),
     sessionLengthTelemetry: buildSessionLengthTelemetry(periodSessions),
@@ -593,6 +661,33 @@ export function buildForecastInsights(input: ForecastInsightsInput): ForecastIns
         0,
       ),
     ),
+  };
+}
+
+/** Clock-dependent projections and pace cards. */
+export function buildForecastTimeInsights(
+  input: ForecastTimeInsightsInput,
+): ForecastTimeInsights {
+  const now = input.now ?? new Date();
+  const week = weekWindow(now);
+  const scan = scanPaceSessions(
+    input.allSessions,
+    now,
+    week.startDate,
+    week.endDate,
+    `${monthKey(now)}-`,
+  );
+  return {
+    timeToBeat: buildTimeToBeatForecasts(input.allSessions, input.games, now),
+    weeklyPace: buildWeeklyPace(input.goals?.weeklyTargetMin ?? 0, now, scan),
+    monthlyPace: buildMonthlyPace(input.games, input.goals, now, scan),
+  };
+}
+
+export function buildForecastInsights(input: ForecastInsightsInput): ForecastInsights {
+  return {
+    ...buildForecastPeriodInsights(input),
+    ...buildForecastTimeInsights(input),
   };
 }
 

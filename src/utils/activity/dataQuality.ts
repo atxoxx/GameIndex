@@ -50,6 +50,7 @@ interface IntervalEntry {
   session: GameSession;
   startMs: number;
   endMs: number;
+  gameName: string;
 }
 
 /**
@@ -126,7 +127,7 @@ export function analyzeDataQuality(sessions: GameSession[], games: Game[]): Data
     const startMs = endMs - session.durationMin * 60_000;
     const key = groupKeyFor(session);
     const list = groups.get(key);
-    const entry: IntervalEntry = { session, startMs, endMs };
+    const entry: IntervalEntry = { session, startMs, endMs, gameName };
     if (list) list.push(entry);
     else groups.set(key, [entry]);
   }
@@ -153,7 +154,7 @@ export function analyzeDataQuality(sessions: GameSession[], games: Game[]): Data
         const sameDuration =
           Math.round(previous.session.durationMin) === Math.round(current.session.durationMin);
         const sameStartMinute = Math.abs(previous.startMs - current.startMs) <= DUPLICATE_WINDOW_MS;
-        const gameName = gameNameFor(current);
+        const gameName = current.gameName;
         if (sameDuration && sameStartMinute) {
           pushIssue({
             id: `duplicate:${previous.session.id}:${current.session.id}`,

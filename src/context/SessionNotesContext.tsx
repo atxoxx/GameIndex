@@ -99,6 +99,21 @@ function saveAll(all: Record<string, SessionNote>) {
   }
 }
 
+/** Writes are only expensive once the map carries large screenshot payloads. */
+const DEFERRED_SAVE_CHAR_THRESHOLD = 40_000;
+
+function hasLargeNotePayload(all: Record<string, SessionNote>): boolean {
+  let chars = 0;
+  for (const note of Object.values(all)) {
+    chars += note.note.length + 64;
+    if (note.screenshots) {
+      for (const shot of note.screenshots) chars += shot.length;
+    }
+    if (chars > DEFERRED_SAVE_CHAR_THRESHOLD) return true;
+  }
+  return false;
+}
+
 function withOptional<T extends object, K extends keyof T>(
   target: T,
   key: K,
@@ -113,24 +128,76 @@ function withOptional<T extends object, K extends keyof T>(
 export function SessionNotesProvider({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState<Record<string, SessionNote>>(() => loadAll());
 
+  // Latest notes behind a ref so `getNote` keeps a stable identity and
+  // synchronous updates (e.g. `addScreenshot`'s return value) see prior edits
+  // from the same handler before React re-renders.
+  const notesRef = useRef(notes);
+  const initialNotesRef = useRef(notes);
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<Record<string, SessionNote> | null>(null);
+
+  const flushSave = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (pending) saveAll(pending);
+  }, []);
+
+  // Persisting the full notes map once it carries screenshot data URLs is
+  // debounced; rapid edits coalesce into one JSON.stringify + localStorage
+  // write, and unmount/pagehide flush the pending snapshot. Small text-only
+  // maps are cheap and still persist immediately.
   useEffect(() => {
-    saveAll(notes);
+    if (notes === initialNotesRef.current) return;
+    if (typeof window === "undefined" || !hasLargeNotePayload(notes)) {
+      if (typeof window !== "undefined" && saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingSaveRef.current = null;
+      saveAll(notes);
+      return;
+    }
+    pendingSaveRef.current = notes;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      const pending = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      if (pending) saveAll(pending);
+    }, 250);
   }, [notes]);
 
-  // Latest notes behind a ref so `getNote` keeps a stable identity;
-  // `getAllNotes` below still keys on `notes`, so the context value
-  // changes (and consumers re-read) whenever any note changes.
-  const notesRef = useRef(notes);
-  notesRef.current = notes;
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const onPageHide = () => flushSave();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushSave();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onPageHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flushSave();
+    };
+  }, [flushSave]);
 
   const updateNote = useCallback(
-    (sessionId: string, updater: (current: SessionNote) => SessionNote) => {
-      setNotes((prev) => {
-        const next = { ...prev };
-        const current = next[sessionId] ?? EMPTY_SESSION_NOTE;
-        next[sessionId] = updater(current);
-        return next;
-      });
+    (sessionId: string, updater: (current: SessionNote) => SessionNote): boolean => {
+      const previous = notesRef.current;
+      const current = previous[sessionId] ?? EMPTY_SESSION_NOTE;
+      const updated = updater(current);
+      if (updated === current) return false;
+      const next = { ...previous, [sessionId]: updated };
+      notesRef.current = next;
+      setNotes(next);
+      return true;
     },
     [],
   );
@@ -143,42 +210,63 @@ export function SessionNotesProvider({ children }: { children: ReactNode }) {
   );
 
   const setTags = useCallback((sessionId: string, tags: string[]) => {
-    updateNote(sessionId, (current) => ({ ...current, tags: sanitizeTags(tags) }));
+    const clean = sanitizeTags(tags);
+    updateNote(sessionId, (current) => {
+      const existing = current.tags;
+      if (
+        existing.length === clean.length &&
+        existing.every((tag, index) => tag === clean[index])
+      ) {
+        return current;
+      }
+      return { ...current, tags: clean };
+    });
   }, [updateNote]);
 
   const setNote = useCallback((sessionId: string, note: string) => {
-    updateNote(sessionId, (current) => ({
-      ...current,
-      note: typeof note === "string" ? note.slice(0, MAX_SESSION_NOTE_LENGTH) : "",
-    }));
+    const clean = typeof note === "string" ? note.slice(0, MAX_SESSION_NOTE_LENGTH) : "";
+    updateNote(sessionId, (current) =>
+      current.note === clean ? current : { ...current, note: clean },
+    );
   }, [updateNote]);
 
   const setRating = useCallback((sessionId: string, rating: number | undefined) => {
+    const clean = sanitizeRating(rating);
     updateNote(sessionId, (current) =>
-      withOptional(current, "rating", sanitizeRating(rating)),
+      current.rating === clean
+        ? current
+        : withOptional(current, "rating", clean),
     );
   }, [updateNote]);
 
   const setMood = useCallback((sessionId: string, mood: SessionMood | undefined) => {
-    updateNote(sessionId, (current) => withOptional(current, "mood", sanitizeMood(mood)));
+    const clean = sanitizeMood(mood);
+    updateNote(sessionId, (current) =>
+      current.mood === clean
+        ? current
+        : withOptional(current, "mood", clean),
+    );
   }, [updateNote]);
 
   const setCompanions = useCallback((sessionId: string, companions: string) => {
+    const clean = sanitizeCompanions(companions);
     updateNote(sessionId, (current) =>
-      withOptional(current, "companions", sanitizeCompanions(companions)),
+      current.companions === clean
+        ? current
+        : withOptional(current, "companions", clean),
     );
   }, [updateNote]);
 
   const addScreenshot = useCallback((sessionId: string, dataUrl: string): boolean => {
     if (!isValidScreenshotDataUrl(dataUrl)) return false;
-    updateNote(sessionId, (note) => {
+    return updateNote(sessionId, (note) => {
       const existing = note.screenshots ?? [];
       if (existing.length >= MAX_SESSION_SCREENSHOTS) return note;
       if (existing.includes(dataUrl)) return note;
       const screenshots = sanitizeScreenshots([...existing, dataUrl]);
+      if (!screenshots || screenshots.length === existing.length) return note;
       return withOptional(note, "screenshots", screenshots);
     });
-    return true;
   }, [updateNote]);
 
   const removeScreenshot = useCallback((sessionId: string, index: number) => {

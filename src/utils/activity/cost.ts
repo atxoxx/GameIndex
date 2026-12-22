@@ -124,15 +124,18 @@ export function buildCostValueStats(input: CostStatsInput): CostValueStats {
 
   const resolved = new Map<string, ResolvedPurchaseCost>();
   const gamesWithCosts: Game[] = [];
+  const pricedGamesById = new Map<string, Game>();
   for (const game of games) {
     const cost = resolveGameCost(game, knownPrices);
     if (cost) {
-      resolved.set(game.id, cost);
-      gamesWithCosts.push({
+      const pricedGame: Game = {
         ...game,
         purchaseCost: cost.cost,
         purchaseCurrency: cost.currency,
-      });
+      };
+      resolved.set(game.id, cost);
+      pricedGamesById.set(game.id, pricedGame);
+      gamesWithCosts.push(pricedGame);
     } else {
       gamesWithCosts.push(game);
     }
@@ -192,17 +195,16 @@ export function buildCostValueStats(input: CostStatsInput): CostValueStats {
 
   // Monthly library additions based on `addedAt` (not a payment ledger).
   const additionsMap = new Map<string, MonthlyAddition>();
-  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const earliestMonthStart = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+  const earliestMonthMs = new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime();
+  const nextMonthMs = new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime();
   for (const game of games) {
     const cost = resolved.get(game.id);
     if (!cost) continue;
     const addedAt = game.addedAt;
     if (typeof addedAt !== "number" || !Number.isFinite(addedAt) || addedAt <= 0) continue;
+    if (addedAt < earliestMonthMs || addedAt >= nextMonthMs) continue;
     const addedDate = new Date(addedAt);
     if (Number.isNaN(addedDate.getTime())) continue;
-    const monthStart = new Date(addedDate.getFullYear(), addedDate.getMonth(), 1);
-    if (monthStart < earliestMonthStart || monthStart > currentMonthStart) continue;
     const month = monthKeyOfDate(addedDate);
     const key = `${month}\u0000${cost.currency}`;
     const existing = additionsMap.get(key);
@@ -231,7 +233,7 @@ export function buildCostValueStats(input: CostStatsInput): CostValueStats {
     if (!cost) continue;
     const periodMinutes = periodMinutesByGame.get(game.id) ?? 0;
     if (periodMinutes <= 0) continue;
-    const gameWithCost: Game = {
+    const gameWithCost: Game = pricedGamesById.get(game.id) ?? {
       ...game,
       purchaseCost: cost.cost,
       purchaseCurrency: cost.currency,

@@ -332,11 +332,7 @@ export function monthKey(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-export function completedGamesInMonth(
-  games: Game[],
-  sessions: GameSession[],
-  month: string = monthKey(),
-): CompletedGameEvidence[] {
+function buildLatestSessionByGame(sessions: GameSession[]): Map<string, number> {
   const latestSessionByGame = new Map<string, number>();
   for (const session of sessions) {
     const time = sessionEndDate(session).getTime();
@@ -344,10 +340,20 @@ export function completedGamesInMonth(
     const previous = latestSessionByGame.get(session.gameId);
     if (previous === undefined || time > previous) latestSessionByGame.set(session.gameId, time);
   }
+  return latestSessionByGame;
+}
+
+export function completedGamesInMonth(
+  games: Game[],
+  sessions: GameSession[],
+  month: string = monthKey(),
+  latestSessionByGame?: Map<string, number>,
+): CompletedGameEvidence[] {
+  const latest = latestSessionByGame ?? buildLatestSessionByGame(sessions);
   const out: CompletedGameEvidence[] = [];
   for (const game of games) {
     if (game.playStatus !== "completed") continue;
-    const day = inferCompletionDay(game, latestSessionByGame);
+    const day = inferCompletionDay(game, latest);
     if (!day || !day.startsWith(`${month}-`)) continue;
     out.push({ gameId: game.id, gameName: gameDisplayName(game), day });
   }
@@ -365,11 +371,9 @@ function activeDayKeys(sessions: GameSession[]): Set<string> {
   return days;
 }
 
-/** Consecutive weeks with at least one played day, counting the current week
- *  if active or otherwise the week before it. */
-export function currentWeekStreak(sessions: GameSession[], today = new Date()): number {
+function currentWeekStreakFromDays(days: Set<string>, today: Date): number {
   const activeWeeks = new Set<number>();
-  for (const day of activeDayKeys(sessions)) {
+  for (const day of days) {
     const parsed = parseLocalDayKey(day);
     if (!parsed) continue;
     activeWeeks.add(startOfWeek(parsed).getTime());
@@ -387,6 +391,12 @@ export function currentWeekStreak(sessions: GameSession[], today = new Date()): 
     cursor = addLocalDays(cursor, -7);
   }
   return run;
+}
+
+/** Consecutive weeks with at least one played day, counting the current week
+ *  if active or otherwise the week before it. */
+export function currentWeekStreak(sessions: GameSession[], today = new Date()): number {
+  return currentWeekStreakFromDays(activeDayKeys(sessions), today);
 }
 
 function progressPercent(current: number, target: number): number {
@@ -428,6 +438,24 @@ export function perGameGoalCards(
 ): GoalProgressCard[] {
   if (goals.perGame.length === 0) return [];
   const nowMs = now.getTime();
+  // Index sessions per game once (sorted by end time) so each goal scans only
+  // its own game's sessions instead of filtering the whole history per goal.
+  const entriesByGame = new Map<string, Array<{ endMs: number; durationMin: number }>>();
+  for (const session of sessions) {
+    if (!Number.isFinite(session.durationMin) || session.durationMin <= 0) continue;
+    const endMs = sessionEndDate(session).getTime();
+    if (!Number.isFinite(endMs)) continue;
+    let list = entriesByGame.get(session.gameId);
+    if (!list) {
+      list = [];
+      entriesByGame.set(session.gameId, list);
+    }
+    list.push({ endMs, durationMin: session.durationMin });
+  }
+  for (const list of entriesByGame.values()) {
+    list.sort((a, b) => a.endMs - b.endMs);
+  }
+
   const cards: GoalProgressCard[] = [];
   for (const goal of goals.perGame) {
     const deadlineEnd = goal.deadline
@@ -439,22 +467,17 @@ export function perGameGoalCards(
         })()
       : Number.POSITIVE_INFINITY;
 
-    const matching = sessions
-      .filter((session) => {
-        if (session.gameId !== goal.gameId) return false;
-        if (!Number.isFinite(session.durationMin) || session.durationMin <= 0) return false;
-        const end = sessionEndDate(session).getTime();
-        if (!Number.isFinite(end)) return false;
-        return end >= goal.createdAt && end <= deadlineEnd;
-      })
-      .sort((a, b) => sessionEndDate(a).getTime() - sessionEndDate(b).getTime());
-
+    const entries = entriesByGame.get(goal.gameId);
     let current = 0;
     let crossedAt: number | undefined;
-    for (const session of matching) {
-      current += session.durationMin;
-      if (crossedAt === undefined && current >= goal.targetMinutes) {
-        crossedAt = sessionEndDate(session).getTime();
+    if (entries) {
+      for (const entry of entries) {
+        if (entry.endMs < goal.createdAt) continue;
+        if (entry.endMs > deadlineEnd) break;
+        current += entry.durationMin;
+        if (crossedAt === undefined && current >= goal.targetMinutes) {
+          crossedAt = entry.endMs;
+        }
       }
     }
     current = Math.round(current);
@@ -481,15 +504,16 @@ export function perGameGoalCards(
   return cards;
 }
 
-export function monthlyCompletedCard(
+function buildMonthlyCompletedCard(
   goals: ActivityGoals,
   sessions: GameSession[],
   games: Game[],
-  now = new Date(),
+  now: Date,
+  latestSessionByGame: Map<string, number>,
 ): GoalProgressCard | null {
   if (goals.monthlyCompletedTarget <= 0) return null;
   const month = monthKey(now);
-  const current = completedGamesInMonth(games, sessions, month).length;
+  const current = completedGamesInMonth(games, sessions, month, latestSessionByGame).length;
   const reached = current >= goals.monthlyCompletedTarget;
   return {
     id: "monthlyCompleted",
@@ -505,15 +529,25 @@ export function monthlyCompletedCard(
   };
 }
 
-export function streakGoalCard(
+export function monthlyCompletedCard(
   goals: ActivityGoals,
   sessions: GameSession[],
+  games: Game[],
   now = new Date(),
+): GoalProgressCard | null {
+  if (goals.monthlyCompletedTarget <= 0) return null;
+  return buildMonthlyCompletedCard(goals, sessions, games, now, buildLatestSessionByGame(sessions));
+}
+
+function buildStreakGoalCard(
+  goals: ActivityGoals,
+  activeDays: Set<string>,
+  now: Date,
 ): GoalProgressCard | null {
   if (goals.streakTarget.target <= 0) return null;
   const unit: StreakUnit = goals.streakTarget.unit;
   const current =
-    unit === "weekly" ? currentWeekStreak(sessions, now) : currentDayStreak(activeDayKeys(sessions), now);
+    unit === "weekly" ? currentWeekStreakFromDays(activeDays, now) : currentDayStreak(activeDays, now);
   const reached = current >= goals.streakTarget.target;
   let periodKey = `${unit}:${localDayKey(now)}`;
   if (reached) {
@@ -539,6 +573,15 @@ export function streakGoalCard(
   };
 }
 
+export function streakGoalCard(
+  goals: ActivityGoals,
+  sessions: GameSession[],
+  now = new Date(),
+): GoalProgressCard | null {
+  if (goals.streakTarget.target <= 0) return null;
+  return buildStreakGoalCard(goals, activeDayKeys(sessions), now);
+}
+
 export function buildGoalProgress(
   goals: ActivityGoals,
   sessions: GameSession[],
@@ -548,11 +591,21 @@ export function buildGoalProgress(
   const cards: GoalProgressCard[] = [];
   const weekly = weeklyGoalCard(goals, sessions, now);
   if (weekly) cards.push(weekly);
-  cards.push(...perGameGoalCards(goals, sessions, now));
-  const monthly = monthlyCompletedCard(goals, sessions, games, now);
-  if (monthly) cards.push(monthly);
-  const streak = streakGoalCard(goals, sessions, now);
-  if (streak) cards.push(streak);
+  for (const card of perGameGoalCards(goals, sessions, now)) cards.push(card);
+  if (goals.monthlyCompletedTarget > 0) {
+    const monthly = buildMonthlyCompletedCard(
+      goals,
+      sessions,
+      games,
+      now,
+      buildLatestSessionByGame(sessions),
+    );
+    if (monthly) cards.push(monthly);
+  }
+  if (goals.streakTarget.target > 0) {
+    const streak = buildStreakGoalCard(goals, activeDayKeys(sessions), now);
+    if (streak) cards.push(streak);
+  }
   return cards;
 }
 

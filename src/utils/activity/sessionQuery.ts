@@ -113,6 +113,46 @@ export function matchesDuration(minutes: number, filter: DurationFilter): boolea
   return minutes > 120;
 }
 
+interface SessionSearchFields {
+  gameNameLower: string;
+  dayKey: string;
+}
+
+const sessionSearchCache = new WeakMap<GameSession, SessionSearchFields>();
+
+function sessionSearchFields(session: GameSession): SessionSearchFields {
+  let cached = sessionSearchCache.get(session);
+  if (!cached) {
+    cached = {
+      gameNameLower: session.gameName.toLowerCase(),
+      dayKey: sessionDayKey(session),
+    };
+    sessionSearchCache.set(session, cached);
+  }
+  return cached;
+}
+
+interface NoteSearchFields {
+  noteLower: string;
+  tagsLower: string[];
+  companionsLower: string;
+}
+
+const noteSearchCache = new WeakMap<SessionNoteLike, NoteSearchFields>();
+
+function noteSearchFields(note: SessionNoteLike): NoteSearchFields {
+  let cached = noteSearchCache.get(note);
+  if (!cached) {
+    cached = {
+      noteLower: (note.note ?? "").toLowerCase(),
+      tagsLower: (note.tags ?? []).map((tag) => tag.toLowerCase()),
+      companionsLower: (note.companions ?? "").toLowerCase(),
+    };
+    noteSearchCache.set(note, cached);
+  }
+  return cached;
+}
+
 function noteHasContent(note: SessionNoteLike | undefined): boolean {
   if (!note) return false;
   return Boolean(
@@ -163,11 +203,15 @@ export function filterSessions(
     }
 
     if (!q) return true;
-    if (session.gameName.toLowerCase().includes(q)) return true;
-    if (sessionDayKey(session).includes(q)) return true;
-    if (note?.note?.toLowerCase().includes(q)) return true;
-    if (note?.tags?.some((tag) => tag.toLowerCase().includes(q))) return true;
-    if (note?.companions?.toLowerCase().includes(q)) return true;
+    const search = sessionSearchFields(session);
+    if (search.gameNameLower.includes(q)) return true;
+    if (search.dayKey.includes(q)) return true;
+    if (note) {
+      const noteSearch = noteSearchFields(note);
+      if (noteSearch.noteLower.includes(q)) return true;
+      if (noteSearch.tagsLower.some((tag) => tag.includes(q))) return true;
+      if (noteSearch.companionsLower.includes(q)) return true;
+    }
     return false;
   });
 }
@@ -177,19 +221,35 @@ export function sortSessions(
   filters: Pick<ActivitySessionFilters, "sort" | "dir">,
 ): GameSession[] {
   const direction = filters.dir === "asc" ? 1 : -1;
-  const score = (session: GameSession): number => {
-    switch (filters.sort) {
+  const sort = filters.sort;
+  // Decorate once so each session's date is parsed (or metric read) once
+  // instead of on every O(n log n) comparator call.
+  const scored = new Array<{ session: GameSession; score: number }>(sessions.length);
+  for (let index = 0; index < sessions.length; index += 1) {
+    const session = sessions[index];
+    let score: number;
+    switch (sort) {
       case "duration":
-        return session.durationMin;
+        score = session.durationMin;
+        break;
       case "fps":
-        return session.metrics?.avgFps ?? 0;
+        score = session.metrics?.avgFps ?? 0;
+        break;
       case "gpuTemp":
-        return session.metrics?.avgGpuTemp ?? 0;
+        score = session.metrics?.avgGpuTemp ?? 0;
+        break;
       default:
-        return new Date(session.date).getTime();
+        score = new Date(session.date).getTime();
+        break;
     }
-  };
-  return [...sessions].sort((a, b) => (score(a) - score(b)) * direction);
+    scored[index] = { session, score };
+  }
+  scored.sort((a, b) => (a.score - b.score) * direction);
+  const out = new Array<GameSession>(scored.length);
+  for (let index = 0; index < scored.length; index += 1) {
+    out[index] = scored[index].session;
+  }
+  return out;
 }
 
 /** Tags used by any session note, for the filter menu's tag picker. */

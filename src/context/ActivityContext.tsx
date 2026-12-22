@@ -213,6 +213,8 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const [selectedGpu, setSelectedGpu] = useState<GpuInfo | null>(readCachedSelectedGpu);
   const [totalRamGb, setTotalRamGb] = useState<number>(16);
   const initializedRef = useRef(false);
+  const reloadSeqRef = useRef(0);
+  const importQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   // Keep a ref to selectedGpu so the event listener always sees the latest value
   const selectedGpuRef = useRef<GpuInfo | null>(null);
@@ -231,6 +233,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
+    let cancelled = false;
 
     // Load the canonical session history from the SQLite `sessions` table
     // (written atomically by the backend's `finish_session` on every game
@@ -246,6 +249,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     const loadSessions = async () => {
       try {
         const records: DbSessionRecord[] = await invoke("get_sessions");
+        if (cancelled) return;
         const mapped = mapDbSessionsCached(records);
         if (mapped.length > 0) {
           setSessions(mapped);
@@ -254,15 +258,18 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       } catch {
         // DB read failed — fall through to migration / fresh start.
       }
+      if (cancelled) return;
 
       const legacy: GameSession[] = [];
       try {
         const raw = (await invoke<string>("load_sessions")) || "[]";
+        if (cancelled) return;
         const parsed: GameSession[] = JSON.parse(raw);
         if (Array.isArray(parsed)) legacy.push(...parsed);
       } catch {
         // Corrupt legacy file — ignore.
       }
+      if (cancelled) return;
       if (legacy.length === 0) {
         const ls = localStorage.getItem("gamelib-sessions");
         if (ls) {
@@ -276,11 +283,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       }
       if (legacy.length > 0) {
         for (const s of legacy) {
+          if (cancelled) return;
           await importLegacySession(s);
         }
         localStorage.removeItem("gamelib-sessions");
         try {
           const records: DbSessionRecord[] = await invoke("get_sessions");
+          if (cancelled) return;
           const mapped = mapDbSessionsCached(records);
           setSessions(mapped);
         } catch {
@@ -299,6 +308,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       try {
         // Try to detect real GPUs via the Rust backend
         const detected: GpuInfo[] = await invoke("detect_gpus");
+        if (cancelled) return;
         if (detected.length > 0) {
           loadedGpus = detected;
           setAvailableGpus(detected);
@@ -308,6 +318,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
           setAvailableGpus(loadedGpus);
         }
       } catch {
+        if (cancelled) return;
         // Backend unavailable or non-Windows — use cached data
         if (savedGpus) {
           try {
@@ -318,6 +329,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
           }
         }
       }
+      if (cancelled) return;
 
       // Load selected GPU after GPUs are available
       const savedGpuId = localStorage.getItem("gamelib-selected-gpu");
@@ -332,11 +344,11 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       // Query total system RAM and hold it in React state (no localStorage).
       try {
         const totalRamGbResult = await invoke("get_system_ram_gb");
-        if (typeof totalRamGbResult === "number" && totalRamGbResult > 0) {
+        if (!cancelled && typeof totalRamGbResult === "number" && totalRamGbResult > 0) {
           setTotalRamGb(totalRamGbResult);
         }
       } catch (e) {
-        console.error("Failed to query total RAM from backend", e);
+        if (!cancelled) console.error("Failed to query total RAM from backend", e);
       }
     };
     const cancelGpusReveal = afterShellRevealed(() => {
@@ -344,6 +356,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     }, 2500);
 
     return () => {
+      cancelled = true;
       cancelSessionsReveal();
       cancelGpusReveal();
       // Allow StrictMode's setup/cleanup/setup cycle to schedule again.
@@ -361,15 +374,18 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   // `game-exited` event fires, so a reload picks it up atomically —
   // no client-side JSON write, no risk of a truncated file.
   const reloadSessions = useCallback(async () => {
+    const requestId = ++reloadSeqRef.current;
     try {
       const records: DbSessionRecord[] = await invoke("get_sessions");
+      // A newer reload or optimistic mutation superseded this response.
+      if (requestId !== reloadSeqRef.current) return;
       const mapped = mapDbSessionsCached(records);
       // Fresh rows are summaries — drop the hydration marks so any visible
       // chart re-fetches its samples against the new history.
       hydratedSamplesRef.current.clear();
       setSessions(mapped);
     } catch (e) {
-      console.error("Failed to reload sessions:", e);
+      if (requestId === reloadSeqRef.current) console.error("Failed to reload sessions:", e);
     }
   }, []);
 
@@ -443,7 +459,9 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
 
   // ─── Listen for game-exited events to automatically record sessions ──────
   useEffect(() => {
-    const unlisten = listen<GameExitEvent>("game-exited", (event) => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen<GameExitEvent>("game-exited", (event) => {
       const { gameId, elapsedSeconds } = event.payload;
       const game = gamesRef.current.find((g) => g.id === gameId);
       if (!game) return;
@@ -452,9 +470,20 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       if (durationMin < 1) return; // Ignore sessions shorter than 1 minute
 
       recordSessionRef.current();
-    });
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch((error) => {
+        console.error("Failed to listen for game-exited events:", error);
+      });
     return () => {
-      unlisten.then((fn) => fn());
+      disposed = true;
+      if (unlisten) {
+        unlisten();
+        unlisten = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Subscribe once — refs keep values fresh
@@ -462,6 +491,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const deleteSession = useCallback(
     async (sessionId: string) => {
       // Optimistic local removal; reconcile from the DB.
+      reloadSeqRef.current += 1;
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
       try {
         const id = parseInt(sessionId, 10);
@@ -480,6 +510,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const deleteSessionsForGame = useCallback(
     async (gameId: string) => {
       // Optimistic local removal; reconcile from the DB.
+      reloadSeqRef.current += 1;
       setSessions((prev) => prev.filter((s) => s.gameId !== gameId));
       try {
         await invoke("delete_sessions_for_game", { gameId });
@@ -495,6 +526,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const relinkSessionsForGame = useCallback(
     async (oldGameId: string, newGameId: string, newGameName: string): Promise<number> => {
       // Optimistic local update; reconcile from the DB on failure.
+      reloadSeqRef.current += 1;
       setSessions((prev) =>
         prev.map((s) =>
           s.gameId === oldGameId ? { ...s, gameId: newGameId, gameName: newGameName } : s
@@ -523,14 +555,27 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
 
   const importSessions = useCallback(
     async (records: ImportSessionInput[]): Promise<ImportSessionsResult> => {
+      // Serialize overlapping imports so two callers cannot interleave their
+      // backend batches / reloads.
+      const previous = importQueueRef.current;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      importQueueRef.current = gate;
+      await previous;
       try {
-        const result = await invoke<ImportSessionsResult>("import_sessions", { records });
-        await reloadSessions();
-        return result;
-      } catch (e) {
-        console.error("Failed to import sessions:", e);
-        await reloadSessions();
-        throw e;
+        try {
+          const result = await invoke<ImportSessionsResult>("import_sessions", { records });
+          await reloadSessions();
+          return result;
+        } catch (e) {
+          console.error("Failed to import sessions:", e);
+          await reloadSessions();
+          throw e;
+        }
+      } finally {
+        release();
       }
     },
     [reloadSessions]

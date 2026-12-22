@@ -45,30 +45,101 @@ const MAX_IMPORT_DURATION_SECONDS = 24 * 60 * 60;
 const MIN_IMPORT_START_MS = Date.UTC(2000, 0, 1);
 const MAX_IMPORT_FUTURE_MS = 24 * 60 * 60 * 1000;
 
+const IMPORT_DUPLICATE_WINDOW_MS = 60_000;
+
 interface ImportDedupeRow {
   gameId: string;
-  gameName: string;
+  nameKey: string;
   startMs: number;
   endMs: number;
   durationSeconds: number;
 }
 
-function isDuplicateImport(
-  existing: ImportDedupeRow[],
-  candidate: ImportDedupeRow,
-): boolean {
-  const candidateName = candidate.gameName.trim().toLowerCase();
-  return existing.some((row) => {
-    if (row.gameId !== candidate.gameId) {
-      const rowName = row.gameName.trim().toLowerCase();
-      if (!candidateName || !rowName || rowName !== candidateName) return false;
+interface ImportDedupeBuckets {
+  byStart: Map<number, ImportDedupeRow[]>;
+  byEnd: Map<number, ImportDedupeRow[]>;
+}
+
+type ImportDedupeIndex = Map<string, ImportDedupeBuckets>;
+
+function pushImportBucket(
+  map: Map<number, ImportDedupeRow[]>,
+  bucket: number,
+  row: ImportDedupeRow,
+): void {
+  const list = map.get(bucket);
+  if (list) list.push(row);
+  else map.set(bucket, [row]);
+}
+
+function addImportDedupeRow(index: ImportDedupeIndex, row: ImportDedupeRow): void {
+  const keys: string[] = [];
+  if (row.gameId) keys.push(`id:${row.gameId}`);
+  if (row.nameKey) keys.push(`name:${row.nameKey}`);
+  const startBucket = Math.floor(row.startMs / IMPORT_DUPLICATE_WINDOW_MS);
+  const endBucket = Math.floor(row.endMs / IMPORT_DUPLICATE_WINDOW_MS);
+  for (const key of keys) {
+    let buckets = index.get(key);
+    if (!buckets) {
+      buckets = { byStart: new Map(), byEnd: new Map() };
+      index.set(key, buckets);
     }
-    if (Math.abs(row.startMs - candidate.startMs) <= 60_000) return true;
+    pushImportBucket(buckets.byStart, startBucket, row);
+    pushImportBucket(buckets.byEnd, endBucket, row);
+  }
+}
+
+/** Same-game + ±1 minute start match, or ±1 minute end match with equal
+ *  duration. Uses per-game minute buckets so a large history is not scanned
+ *  linearly for every imported row. */
+function isDuplicateImport(index: ImportDedupeIndex, candidate: ImportDedupeRow): boolean {
+  const keys: string[] = [];
+  if (candidate.gameId) keys.push(`id:${candidate.gameId}`);
+  if (candidate.nameKey) keys.push(`name:${candidate.nameKey}`);
+  if (keys.length === 0) return false;
+  const sameGame = (row: ImportDedupeRow): boolean => {
+    if (row.gameId === candidate.gameId) return true;
     return (
-      Math.abs(row.endMs - candidate.endMs) <= 60_000 &&
-      Math.round(row.durationSeconds) === Math.round(candidate.durationSeconds)
+      candidate.nameKey !== "" &&
+      row.nameKey !== "" &&
+      row.nameKey === candidate.nameKey
     );
-  });
+  };
+  const startBucket = Math.floor(candidate.startMs / IMPORT_DUPLICATE_WINDOW_MS);
+  const endBucket = Math.floor(candidate.endMs / IMPORT_DUPLICATE_WINDOW_MS);
+  const candidateDuration = Math.round(candidate.durationSeconds);
+  for (const key of keys) {
+    const buckets = index.get(key);
+    if (!buckets) continue;
+    for (let delta = -1; delta <= 1; delta += 1) {
+      const byStart = buckets.byStart.get(startBucket + delta);
+      if (byStart) {
+        for (const row of byStart) {
+          if (
+            sameGame(row) &&
+            Math.abs(row.startMs - candidate.startMs) <= IMPORT_DUPLICATE_WINDOW_MS
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+    for (let delta = -1; delta <= 1; delta += 1) {
+      const byEnd = buckets.byEnd.get(endBucket + delta);
+      if (byEnd) {
+        for (const row of byEnd) {
+          if (
+            sameGame(row) &&
+            Math.abs(row.endMs - candidate.endMs) <= IMPORT_DUPLICATE_WINDOW_MS &&
+            Math.round(row.durationSeconds) === candidateDuration
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 export const sessionCommands: Record<string, CommandHandler> = {
@@ -163,15 +234,15 @@ export const sessionCommands: Record<string, CommandHandler> = {
       );
     }
     const now = Date.now();
-    const existing: ImportDedupeRow[] = [];
+    const dedupeIndex: ImportDedupeIndex = new Map();
     for (const row of listFinishedSessions()) {
       const startMs = row.startedAtMs;
       const elapsed = row.elapsedSeconds ?? 0;
       const endMs = row.endedAtMs ?? startMs + elapsed * 1000;
       if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
-      existing.push({
+      addImportDedupeRow(dedupeIndex, {
         gameId: row.gameId,
-        gameName: row.gameName ?? "",
+        nameKey: (row.gameName ?? "").trim().toLowerCase(),
         startMs,
         endMs,
         durationSeconds: elapsed,
@@ -224,12 +295,12 @@ export const sessionCommands: Record<string, CommandHandler> = {
       const endedAtMs = startedAtMs + elapsedSeconds * 1000;
       const candidate: ImportDedupeRow = {
         gameId,
-        gameName,
+        nameKey: gameName.trim().toLowerCase(),
         startMs: startedAtMs,
         endMs: endedAtMs,
         durationSeconds: elapsedSeconds,
       };
-      if (isDuplicateImport(existing, candidate)) {
+      if (isDuplicateImport(dedupeIndex, candidate)) {
         duplicates += 1;
         results.push({ index, id: null, reason: "duplicate" });
         continue;
@@ -247,7 +318,7 @@ export const sessionCommands: Record<string, CommandHandler> = {
         metricsJson: null,
       });
       finishSession(id, { endedAtMs, elapsedSeconds });
-      existing.push(candidate);
+      addImportDedupeRow(dedupeIndex, candidate);
       imported += 1;
       results.push({ index, id });
 
