@@ -55,6 +55,8 @@ capture_stop_recording
 capture_stop_replay
 capture_toggle_recording
 capture_trim_clip
+capture_video_end
+capture_video_push
 check_all_bios_status
 check_bios_status
 check_ownership
@@ -145,11 +147,14 @@ enrich_emulator_metadata
 ensure_artwork_thumbnails
 epic_fetch_achievements
 epic_finish_login
+epic_get_free_games
 epic_is_authenticated
 epic_login_with_refresh_token
 epic_logout
+epic_queue_playtime
 epic_start_login
 epic_sync_library
+epic_upload_playtime
 export_compatibility_profile
 export_emulators_config
 fetch_achievements
@@ -237,8 +242,10 @@ get_winetricks_status
 gog_fetch_achievements
 gog_is_authenticated
 gog_logout
+gog_queue_playtime
 gog_start_login
 gog_sync_library
+gog_upload_playtime
 humble_get_settings
 humble_is_authenticated
 humble_logout
@@ -254,6 +261,7 @@ install_compatibility_runner
 install_runner_from_archive
 install_winetricks_verb
 is_autostart_enabled
+itch_get_owned_games
 itch_get_settings
 itch_is_authenticated
 itch_logout
@@ -414,8 +422,8 @@ relink_sessions_for_game
 remove_clip_from_reel
 rename_reel
 rename_rom_file
-repair_wine_prefix
 reorder_reel
+repair_wine_prefix
 reposition_preview_webview
 reset_app_settings
 reset_kv_document
@@ -547,11 +555,14 @@ start_emulator_install
 steam_connect
 steam_get_family_group
 steam_get_family_share_info
+steam_get_friends_presence
 steam_get_game_dlcs
 steam_get_session
+steam_get_wishlist
 steam_launch_options
 steam_logout
 steam_mark_dlcs_owned
+steam_resolve_vanity
 steam_set_dlc_watch
 steam_sync_games
 steam_toggle_dlc_owned
