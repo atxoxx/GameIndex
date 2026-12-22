@@ -1,11 +1,13 @@
 import { useMemo } from "react";
-import { AlertTriangle, ChevronRight, Globe, RefreshCw, Server } from "lucide-react";
+import { AlertTriangle, ChevronRight, Globe, RefreshCw, Server, Zap } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import type { SearchSourceDescriptor, SearchSourceStatus } from "../../../types/plugins";
 import { Button } from "../../ui";
-import type { DisplayMatch } from "../types";
+import type { CacheCheckStatus, DisplayMatch } from "../types";
 import type { SourceReliability } from "../reliability";
 import { rankByRecommendation } from "../ranking";
+import { cacheMagnetFor } from "../cacheCheck";
+import { cacheStatusLabelKey } from "../statusLabels";
 import {
   actionKindLabelKey,
   basisLabelKey,
@@ -34,10 +36,13 @@ export function SiteStep({
   searchError,
   reliabilityFor,
   expert,
+  allDebridConfigured,
+  cacheStatuses,
   onSelectAllSites,
   onSelectSite,
   onRetrySource,
   onOpenUrl,
+  onOpenDebridSettings,
   onRetryAll,
 }: {
   sources: SearchSourceDescriptor[];
@@ -47,10 +52,15 @@ export function SiteStep({
   searchError: string | null;
   reliabilityFor: (sourceName: string) => SourceReliability | undefined;
   expert: boolean;
+  /** True when the configured debrid provider is AllDebrid with an API key. */
+  allDebridConfigured: boolean;
+  /** Per-match AllDebrid cache verdicts (absent for matches without a magnet). */
+  cacheStatuses: Map<string, CacheCheckStatus>;
   onSelectAllSites: () => void;
   onSelectSite: (sourceId: string) => void;
   onRetrySource: (sourceId: string) => void;
   onOpenUrl: (url: string) => void;
+  onOpenDebridSettings?: () => void;
   onRetryAll: () => void;
 }) {
   const { t } = useLanguage();
@@ -143,10 +153,29 @@ export function SiteStep({
           </Button>
         </div>
       )}
-      <div className="dlw-section-head">
+      <div className="dlw-section-head dlw-site-head">
         <div>
           <h3 className="dlw-section-title">{t("downloadModal.wizardSiteTitle")}</h3>
           <p className="dlw-section-hint">{t("downloadModal.wizardSelectSiteHint")}</p>
+        </div>
+        <div
+          className={`dlw-debrid-status${allDebridConfigured ? " is-ready" : " is-missing"}`}
+        >
+          <span className="dlw-debrid-status-dot" aria-hidden />
+          <span className="dlw-debrid-status-text">
+            {allDebridConfigured
+              ? t("downloadModal.allDebridConfigured")
+              : t("downloadModal.allDebridNotConfigured")}
+          </span>
+          {!allDebridConfigured && onOpenDebridSettings && (
+            <button
+              type="button"
+              className="dlw-debrid-status-btn"
+              onClick={onOpenDebridSettings}
+            >
+              {t("downloadModal.debridSetupButton")}
+            </button>
+          )}
         </div>
       </div>
 
@@ -178,6 +207,19 @@ export function SiteStep({
           const action = best ? releaseActions(best)[0] : null;
           const version = best ? versionInfoOf(best) : null;
           const sizeKind = best ? sizeBasisOf(best) : "unknown";
+          const cacheable = Boolean(best && cacheMagnetFor(best));
+          const cacheStatus: CacheCheckStatus | "unavailable" | null = best
+            ? cacheable
+              ? (cacheStatuses.get(best.id) ?? "checking")
+              : "unavailable"
+            : null;
+          const showDebridChip = Boolean(best && (allDebridConfigured || cacheable));
+          const cacheLabel =
+            cacheStatus === "unavailable"
+              ? t("downloadModal.allDebridNoTorrent")
+              : cacheStatus
+                ? t(cacheStatusLabelKey(cacheStatus))
+                : "";
           return (
             <div
               key={descriptor.sourceId}
@@ -228,6 +270,25 @@ export function SiteStep({
                         {action && (
                           <span className="dlw-chip">{t(actionKindLabelKey(action.kind))}</span>
                         )}
+                        {showDebridChip &&
+                          (allDebridConfigured ? (
+                            <span
+                              className={`dlw-chip dlw-cache-chip dlw-cache-chip--${cacheStatus ?? "checking"}`}
+                            >
+                              {cacheStatus === "checking" ? (
+                                <span className="dlw-spinner dlw-spinner--xs" aria-hidden />
+                              ) : (
+                                <Zap size={11} aria-hidden />
+                              )}
+                              <span className="dlw-cache-chip-provider">AllDebrid</span>
+                              <span>{cacheLabel}</span>
+                            </span>
+                          ) : (
+                            <span className="dlw-chip dlw-cache-chip dlw-cache-chip--unconfigured">
+                              <Zap size={11} aria-hidden />
+                              <span>{t("downloadModal.allDebridNotConfigured")}</span>
+                            </span>
+                          ))}
                       </span>
                     </>
                   ) : isSearching ? (

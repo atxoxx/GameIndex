@@ -491,12 +491,21 @@ export default function DownloadWizardModal({
     () => debridProvider !== "none" && Boolean(debridApiKey),
     [debridProvider, debridApiKey],
   );
+  const allDebridConfigured = useMemo(
+    () =>
+      debridProvider.trim().toLowerCase() === "alldebrid" &&
+      Boolean(debridApiKey.trim()),
+    [debridProvider, debridApiKey],
+  );
   const cacheProbesAvailable = debridConfigured && cacheCapableProvider(debridProvider);
   const rowCacheStatuses = useRowCacheChecks({
     matches: allMatches,
     provider: debridProvider,
     apikey: debridApiKey,
-    enabled: expert && cacheProbesAvailable,
+    // The site step surfaces AllDebrid cache status per torrent source, so
+    // probes run there even in Simple mode. Expert mode keeps them running
+    // through the release list as before.
+    enabled: cacheProbesAvailable && (expert || (wizardStep === "site" && allDebridConfigured)),
     limit: 60,
   });
   const selectedCacheStatus: CacheCheckStatus =
@@ -1746,6 +1755,8 @@ export default function DownloadWizardModal({
                 searchError={search.searchError}
                 reliabilityFor={reliability.get}
                 expert={expert}
+                allDebridConfigured={allDebridConfigured}
+                cacheStatuses={rowCacheStatuses}
                 onSelectAllSites={() => {
                   setSelectedSiteId("all");
                   setSelectedId(null);
@@ -1756,6 +1767,9 @@ export default function DownloadWizardModal({
                 onOpenUrl={(url) => {
                   void openUrl(url).catch((error) => console.error("Failed to open site:", error));
                 }}
+                onOpenDebridSettings={() =>
+                  navigate("/settings/downloads?section=downloads-debrid")
+                }
                 onRetryAll={() => search.runSearch()}
               />
             )}
