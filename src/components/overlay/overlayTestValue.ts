@@ -52,6 +52,7 @@ export const baseOverlaySettings: OverlaySettings = {
   videoEnabled: true,
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
+  videoCaptureBackend: "ffmpeg",
   videoFps: 60,
   videoBitrateKbps: 12000,
   videoResolutionScale: 1,

@@ -31,6 +31,7 @@ export const OVERLAY_SETTING_KEYS = [
   "videoEnabled",
   "videoHotkey",
   "replayHotkey",
+  "videoCaptureBackend",
   "videoFps",
   "videoBitrateKbps",
   "videoCountdownMs",

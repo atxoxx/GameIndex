@@ -20,6 +20,9 @@ import { createSqliteStore } from "../state/sqliteStore";
 
 export type OverlayCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
+/** Gameplay capture backend selected in Settings. */
+export type VideoCaptureBackend = "ffmpeg" | "electron" | "wgc";
+
 export interface OverlaySettings {
   enabled: boolean;
   hotkey: string;
@@ -83,6 +86,8 @@ export interface OverlaySettings {
   videoEnabled: boolean;
   videoHotkey: string;
   replayHotkey: string;
+  /** Chosen gameplay capture backend. */
+  videoCaptureBackend: VideoCaptureBackend;
   /** Explicit ffmpeg.exe override picked in Settings (null = auto-discover). */
   videoFfmpegPath: string | null;
   /** Prefer a hardware H.264 encoder (NVENC/AMF/QSV) when ffmpeg offers one. */
@@ -199,6 +204,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoEnabled: true,
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
+  videoCaptureBackend: "ffmpeg",
   videoFfmpegPath: null,
   videoHardwareEncoder: true,
   videoReplayAutoArm: false,
@@ -367,6 +373,12 @@ export function normalizeOverlaySettings(
   merged.posDisplayFingerprint = normalizeFingerprint(merged.posDisplayFingerprint);
   merged.panelFocusMode = merged.panelFocusMode === "never" ? "never" : "always";
   merged.hotkeyGate = merged.hotkeyGate === "foreground-game" ? "foreground-game" : "always";
+  merged.videoCaptureBackend =
+    merged.videoCaptureBackend === "ffmpeg" ||
+    merged.videoCaptureBackend === "electron" ||
+    merged.videoCaptureBackend === "wgc"
+      ? merged.videoCaptureBackend
+      : DEFAULT_OVERLAY_SETTINGS.videoCaptureBackend;
   merged.videoFfmpegPath = trimmedStringOrNull(merged.videoFfmpegPath);
   merged.videoHardwareEncoder = merged.videoHardwareEncoder !== false;
   merged.videoReplayAutoArm = merged.videoReplayAutoArm === true;

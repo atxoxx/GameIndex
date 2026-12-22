@@ -46,6 +46,9 @@ export type OverlayDensity = "compact" | "comfortable";
 /** Background treatment shared by the ticker and the expanded panel. */
 export type OverlayBackground = "glass" | "solid" | "dim";
 
+/** Gameplay capture backend selected in Settings. */
+export type VideoCaptureBackend = "ffmpeg" | "electron" | "wgc";
+
 /** Mirrors the backend `OverlaySettings` serde shape (camelCase). */
 export interface OverlaySettings {
   enabled: boolean;
@@ -119,6 +122,8 @@ export interface OverlaySettings {
   videoEnabled: boolean;
   videoHotkey: string;
   replayHotkey: string;
+  /** Chosen gameplay capture backend. */
+  videoCaptureBackend: VideoCaptureBackend;
   /** Explicit ffmpeg.exe override; null = auto-discover in the backend. */
   videoFfmpegPath?: string | null;
   /** Prefer a hardware H.264 encoder when ffmpeg offers one. */
@@ -481,6 +486,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   videoEnabled: true,
   videoHotkey: "Shift+F2",
   replayHotkey: "Shift+F3",
+  videoCaptureBackend: "ffmpeg",
   videoFfmpegPath: null,
   videoHardwareEncoder: true,
   videoReplayAutoArm: false,
@@ -557,6 +563,13 @@ export function normalizeOverlaySettings(
   if (typeof merged.guidesEnabled !== "boolean") merged.guidesEnabled = true;
   if (merged.panelFocusMode !== "never") merged.panelFocusMode = "always";
   if (!merged.hotkeyGate) merged.hotkeyGate = "always";
+  if (
+    merged.videoCaptureBackend !== "ffmpeg" &&
+    merged.videoCaptureBackend !== "electron" &&
+    merged.videoCaptureBackend !== "wgc"
+  ) {
+    merged.videoCaptureBackend = "ffmpeg";
+  }
   return merged;
 }
 
