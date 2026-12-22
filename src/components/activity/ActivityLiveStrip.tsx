@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Gamepad2, ExternalLink, X } from "lucide-react";
 import { useGames, useLiveElapsed, useRunningGames } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -107,6 +107,7 @@ export function ActivityLiveStrip({ onOpenGame }: ActivityLiveStripProps) {
   const running = useRunningGames();
   const elapsed = useLiveElapsed();
   const launchRef = useRef<Map<string, number>>(new Map());
+  const gameById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
 
   useEffect(() => {
     const active = new Set(running);
@@ -136,7 +137,7 @@ export function ActivityLiveStrip({ onOpenGame }: ActivityLiveStripProps) {
       </span>
       <div className="activity-live__entries">
         {visible.map((gameId) => {
-          const game = games.find((candidate) => candidate.id === gameId);
+          const game = gameById.get(gameId);
           return (
             <LiveEntry
               key={gameId}

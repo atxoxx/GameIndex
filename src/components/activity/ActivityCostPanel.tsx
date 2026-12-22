@@ -83,19 +83,28 @@ export function ActivityCostPanel({
   const [tab, setTab] = useState<CostTab>("summary");
   const [visibleGames, setVisibleGames] = useState(25);
 
+  const { startDate, endDate } = range;
+
   const stats = useMemo(
-    () => buildCostValueStats({ sessions, games, range, knownPrices }),
-    [sessions, games, range, knownPrices],
+    () =>
+      buildCostValueStats({
+        sessions,
+        games,
+        range: { startDate, endDate },
+        knownPrices,
+      }),
+    [sessions, games, startDate, endDate, knownPrices],
   );
 
-  const distributionMax = useMemo(
-    () => stats.distribution.reduce((max, bucket) => Math.max(max, bucket.count), 0),
-    [stats.distribution],
-  );
-  const ratedGames = useMemo(
-    () => stats.distribution.reduce((sum, bucket) => sum + bucket.count, 0),
-    [stats.distribution],
-  );
+  const { distributionMax, ratedGames } = useMemo(() => {
+    let max = 0;
+    let sum = 0;
+    for (const bucket of stats.distribution) {
+      if (bucket.count > max) max = bucket.count;
+      sum += bucket.count;
+    }
+    return { distributionMax: max, ratedGames: sum };
+  }, [stats.distribution]);
   const groupedAdditions = useMemo(() => {
     const map = new Map<string, typeof stats.monthlyAdditions>();
     for (const entry of stats.monthlyAdditions) {

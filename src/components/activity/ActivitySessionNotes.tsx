@@ -63,10 +63,36 @@ export function ActivitySessionNotes({ sessionId, action }: ActivitySessionNotes
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
   const [processingShot, setProcessingShot] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const screenshotsDraftRef = useRef<string[]>(noteData.screenshots ?? []);
+  const activeShotJobRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeShotJobRef.current?.abort();
+      activeShotJobRef.current = null;
+    };
+  }, []);
+
+  const replaceScreenshotsDraft = (next: string[]) => {
+    screenshotsDraftRef.current = next;
+    setScreenshotsDraft(next);
+  };
+
+  const abortScreenshotJob = () => {
+    activeShotJobRef.current?.abort();
+    activeShotJobRef.current = null;
+    setProcessingShot(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
   // Switching to another session while the editor is open should show that
   // session's note, not carry the previous draft across.
   useEffect(() => {
+    activeShotJobRef.current?.abort();
+    activeShotJobRef.current = null;
     const fresh = getNote(sessionId);
     setEditing(false);
     setDraft(fresh.note);
@@ -75,31 +101,37 @@ export function ActivitySessionNotes({ sessionId, action }: ActivitySessionNotes
     setRatingDraft(fresh.rating);
     setMoodDraft(fresh.mood);
     setCompanionsDraft(fresh.companions ?? "");
-    setScreenshotsDraft(fresh.screenshots ?? []);
+    screenshotsDraftRef.current = fresh.screenshots ?? [];
+    setScreenshotsDraft(screenshotsDraftRef.current);
     setScreenshotError(null);
     setProcessingShot(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const beginEditing = () => {
+    abortScreenshotJob();
     setDraft(noteData.note);
     setTagsDraft(noteData.tags);
     setTagInput("");
     setRatingDraft(noteData.rating);
     setMoodDraft(noteData.mood);
     setCompanionsDraft(noteData.companions ?? "");
-    setScreenshotsDraft(noteData.screenshots ?? []);
+    screenshotsDraftRef.current = noteData.screenshots ?? [];
+    setScreenshotsDraft(screenshotsDraftRef.current);
     setScreenshotError(null);
     setEditing(true);
   };
 
   const cancelEditing = () => {
+    abortScreenshotJob();
     setEditing(false);
     setDraft(noteData.note);
     setTagsDraft(noteData.tags);
     setRatingDraft(noteData.rating);
     setMoodDraft(noteData.mood);
     setCompanionsDraft(noteData.companions ?? "");
-    setScreenshotsDraft(noteData.screenshots ?? []);
+    screenshotsDraftRef.current = noteData.screenshots ?? [];
+    setScreenshotsDraft(screenshotsDraftRef.current);
     setScreenshotError(null);
   };
 
@@ -109,13 +141,14 @@ export function ActivitySessionNotes({ sessionId, action }: ActivitySessionNotes
     setRating(sessionId, ratingDraft);
     setMood(sessionId, moodDraft);
     setCompanions(sessionId, companionsDraft);
+    const latestShots = screenshotsDraftRef.current;
     const existing = noteData.screenshots ?? [];
     for (let index = existing.length - 1; index >= 0; index -= 1) {
-      if (!screenshotsDraft.includes(existing[index])) {
+      if (!latestShots.includes(existing[index])) {
         removeScreenshot(sessionId, index);
       }
     }
-    for (const shot of screenshotsDraft) {
+    for (const shot of latestShots) {
       if (!existing.includes(shot)) addScreenshot(sessionId, shot);
     }
     setEditing(false);
@@ -138,37 +171,44 @@ export function ActivitySessionNotes({ sessionId, action }: ActivitySessionNotes
 
   const handleScreenshotFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    activeShotJobRef.current?.abort();
+    const controller = new AbortController();
+    activeShotJobRef.current = controller;
     setScreenshotError(null);
     setProcessingShot(true);
-    let count = screenshotsDraft.length;
     try {
       for (const file of Array.from(files)) {
-        if (count >= MAX_SESSION_SCREENSHOTS) {
+        if (controller.signal.aborted || !mountedRef.current) return;
+        if (screenshotsDraftRef.current.length >= MAX_SESSION_SCREENSHOTS) {
           setScreenshotError(t("sessionNotes.screenshotsLimit", { max: MAX_SESSION_SCREENSHOTS }));
           break;
         }
-        const dataUrl = await downscaleScreenshotFile(file);
+        const dataUrl = await downscaleScreenshotFile(file, controller.signal);
+        if (controller.signal.aborted || !mountedRef.current) return;
         if (!dataUrl) {
           setScreenshotError(t("sessionNotes.screenshotFailed"));
           continue;
         }
-        if (screenshotsDraft.includes(dataUrl)) continue;
-        setScreenshotsDraft((previous) => {
-          if (previous.length >= MAX_SESSION_SCREENSHOTS || previous.includes(dataUrl)) {
-            return previous;
-          }
-          return [...previous, dataUrl];
-        });
-        count += 1;
+        const latest = screenshotsDraftRef.current;
+        if (latest.includes(dataUrl)) continue;
+        if (latest.length >= MAX_SESSION_SCREENSHOTS) {
+          setScreenshotError(t("sessionNotes.screenshotsLimit", { max: MAX_SESSION_SCREENSHOTS }));
+          break;
+        }
+        replaceScreenshotsDraft([...latest, dataUrl]);
       }
     } finally {
-      setProcessingShot(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (activeShotJobRef.current === controller) activeShotJobRef.current = null;
+      if (mountedRef.current && !controller.signal.aborted) {
+        setProcessingShot(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
     }
   };
 
   const removeDraftScreenshot = (index: number) => {
-    setScreenshotsDraft((previous) => previous.filter((_, i) => i !== index));
+    const next = screenshotsDraftRef.current.filter((_, i) => i !== index);
+    replaceScreenshotsDraft(next);
   };
 
   const hasExtras = Boolean(

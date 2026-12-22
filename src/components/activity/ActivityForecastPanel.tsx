@@ -16,9 +16,10 @@ import { useActivityGoals } from "../../state/activityGoals";
 import type { Game, GameSession } from "../../types/game";
 import { formatPlayTime } from "../../types/game";
 import type { ActivityRange, ActivityRangeKey } from "../../utils/activity/range";
-import { parseLocalDayKey } from "../../utils/activity/range";
+import { localDayKey, parseLocalDayKey } from "../../utils/activity/range";
 import {
-  buildForecastInsights,
+  buildForecastPeriodInsights,
+  buildForecastTimeInsights,
   forecastWeekdayLabel,
   resolveForecastRange,
   type ForecastDaypart,
@@ -110,25 +111,60 @@ export function ActivityForecastPanel({
   const { goals } = useActivityGoals();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 5 * 60_000);
-    return () => window.clearInterval(timer);
+    if (typeof document === "undefined") return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setNow(new Date());
+    }, 5 * 60_000);
+    const onVisibility = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
-  const resolvedRange = useMemo<ActivityRange>(
-    () => resolveForecastRange(range, now),
-    [range, now],
-  );
-  const insights = useMemo(
+  // `resolveForecastRange` only uses date-level fields of `now`; keying on the
+  // local day keeps the range (and every period-scoped insight) stable across
+  // the 5-minute ticker.
+  const todayKey = localDayKey(now);
+  const hasRange = range !== undefined;
+  const rangeStartDate = range?.startDate;
+  const rangeEndDate = range?.endDate;
+  const rangeKey = range?.key;
+  const resolvedRange = useMemo<ActivityRange>(() => {
+    const dayAnchor = parseLocalDayKey(todayKey) ?? new Date();
+    return resolveForecastRange(
+      hasRange
+        ? { startDate: rangeStartDate, endDate: rangeEndDate, key: rangeKey }
+        : undefined,
+      dayAnchor,
+    );
+  }, [hasRange, rangeStartDate, rangeEndDate, rangeKey, todayKey]);
+  const periodInsights = useMemo(
     () =>
-      buildForecastInsights({
+      buildForecastPeriodInsights({
         sessions,
         allSessions,
         games,
         range: resolvedRange,
+      }),
+    [sessions, allSessions, games, resolvedRange],
+  );
+  const timeInsights = useMemo(
+    () =>
+      buildForecastTimeInsights({
+        allSessions,
+        games,
         goals,
         now,
       }),
-    [sessions, allSessions, games, resolvedRange, goals, now],
+    [allSessions, games, goals, now],
+  );
+  const insights = useMemo(
+    () => ({ ...periodInsights, ...timeInsights }),
+    [periodInsights, timeInsights],
   );
 
   const topForecasts = insights.timeToBeat.slice(0, 6);

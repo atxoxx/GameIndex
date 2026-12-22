@@ -27,6 +27,7 @@ import {
   type ImportColumnMapping,
   type ImportDelimiter,
   type ImportField,
+  type ImportPreviewResult,
   type ImportPreviewRow,
   type ImportRowReason,
   type CsvTable,
@@ -72,6 +73,15 @@ const EMPTY_QUALITY_REPORT: DataQualityReport = {
   issues: [],
   truncated: false,
 };
+
+const EMPTY_PREVIEW: ImportPreviewResult = {
+  rows: [],
+  summary: { total: 0, ready: 0, invalid: 0, duplicate: 0, unmatched: 0 },
+};
+
+const CSV_PARSE_DEBOUNCE_MS = 180;
+/** Small pastes parse immediately; larger histories wait for typing to settle. */
+const CSV_EAGER_PARSE_CHARS = 20_000;
 
 const FIELD_LABEL_KEYS: Record<ImportField, string> = {
   date: "activityImport.field.date",
@@ -124,6 +134,7 @@ export function ActivityImportModal({
 
   // ── Import state ──────────────────────────────────────────────────────────
   const [csvText, setCsvText] = useState("");
+  const [deferredCsv, setDeferredCsv] = useState("");
   const [delimiter, setDelimiter] = useState<ImportDelimiter | "auto">("auto");
   const [hasHeader, setHasHeader] = useState(true);
   const [manualMapping, setManualMapping] = useState<Partial<ImportColumnMapping>>({});
@@ -132,15 +143,37 @@ export function ActivityImportModal({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const importingRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Parsing up to 5000 CSV rows is synchronous and comparatively expensive;
+  // debounce it away from every keystroke. Timers are cleared on text change,
+  // close and unmount.
+  useEffect(() => {
+    if (!open || !csvText || csvText === deferredCsv) return;
+    const timer = window.setTimeout(() => setDeferredCsv(csvText), CSV_PARSE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, csvText, deferredCsv]);
 
   const table = useMemo(
     () =>
-      open && csvText.trim()
-        ? parseCsv(csvText, { delimiter, hasHeader })
+      open && deferredCsv.trim()
+        ? parseCsv(deferredCsv, { delimiter, hasHeader })
         : EMPTY_TABLE,
-    [open, csvText, delimiter, hasHeader],
+    [open, deferredCsv, delimiter, hasHeader],
   );
   const hasCsv = open && csvText.trim().length > 0;
+  const parsePending = open && csvText !== deferredCsv;
+  const tableReady = hasCsv && !parsePending && table.rows.length > 0;
   const autoMapping = useMemo(() => autoMapColumns(table.headers), [table.headers]);
   const mapping = useMemo<ImportColumnMapping>(
     () => ({ ...autoMapping, ...manualMapping }),
@@ -148,13 +181,10 @@ export function ActivityImportModal({
   );
   const preview = useMemo(
     () =>
-      hasCsv && table.rows.length > 0
+      tableReady
         ? buildImportPreview({ table, mapping, games, sessions, manualGameIds })
-        : {
-            rows: [],
-            summary: { total: 0, ready: 0, invalid: 0, duplicate: 0, unmatched: 0 },
-          },
-    [hasCsv, table, mapping, games, sessions, manualGameIds],
+        : EMPTY_PREVIEW,
+    [tableReady, table, mapping, games, sessions, manualGameIds],
   );
   const rowsLimited = preview.rows.slice(0, previewLimit);
 
@@ -171,6 +201,8 @@ export function ActivityImportModal({
       return;
     }
     setCsvText(value);
+    if (!value) setDeferredCsv("");
+    else if (value.length <= CSV_EAGER_PARSE_CHARS) setDeferredCsv(value);
     resetImportInputs();
   };
 
@@ -184,16 +216,19 @@ export function ActivityImportModal({
     }
     try {
       const text = await file.text();
+      if (!mountedRef.current || !openRef.current) return;
       if (text.length > MAX_CSV_CHARS) {
         setImportError(t("activityImport.error.tooLarge"));
         return;
       }
       setCsvText(text);
+      setDeferredCsv(text);
       setDelimiter("auto");
       setHasHeader(true);
       resetImportInputs();
       setTab("import");
     } catch {
+      if (!mountedRef.current || !openRef.current) return;
       setImportError(t("activityImport.error.readFile"));
     }
   };
@@ -203,12 +238,13 @@ export function ActivityImportModal({
   };
 
   const handleImport = async () => {
-    if (importing) return;
+    if (importingRef.current) return;
     const readyRows = preview.rows.filter((row) => row.status === "ready");
     const inputs = readyRows
       .map((row) => previewRowToInput(row))
       .filter((input): input is NonNullable<typeof input> => input !== null);
     if (inputs.length === 0) return;
+    importingRef.current = true;
     setImporting(true);
     setImportError(null);
     try {
@@ -223,6 +259,7 @@ export function ActivityImportModal({
           setTags(id, [row.source.trim().slice(0, 32)]);
         }
       }
+      if (!mountedRef.current) return;
       if (result.imported > 0) {
         showToast(
           t("activityImport.imported", {
@@ -232,16 +269,20 @@ export function ActivityImportModal({
           result.skipped > 0 ? "warning" : "success",
         );
         setCsvText("");
+        setDeferredCsv("");
         resetImportInputs();
       } else {
         showToast(t("activityImport.nothingImported"), "warning");
       }
     } catch (error) {
       console.error("Failed to import sessions:", error);
-      setImportError(t("activityImport.error.importFailed", { error: String(error) }));
-      showToast(t("activityImport.error.importFailed", { error: String(error) }), "error");
+      if (mountedRef.current) {
+        setImportError(t("activityImport.error.importFailed", { error: String(error) }));
+        showToast(t("activityImport.error.importFailed", { error: String(error) }), "error");
+      }
     } finally {
-      setImporting(false);
+      importingRef.current = false;
+      if (mountedRef.current) setImporting(false);
     }
   };
 
@@ -310,12 +351,12 @@ export function ActivityImportModal({
         }),
         "success",
       );
-      dismissIssue(issue.id);
+      if (mountedRef.current) dismissIssue(issue.id);
     } catch (error) {
       console.error("Failed to relink sessions:", error);
       showToast(t("activityCleanup.relinkFailed", { error: String(error) }), "error");
     } finally {
-      setRelinkingIssueId(null);
+      if (mountedRef.current) setRelinkingIssueId(null);
     }
   };
 
@@ -325,6 +366,8 @@ export function ActivityImportModal({
       setPendingDelete(null);
       setRelinkingIssueId(null);
       setImportError(null);
+      setDeferredCsv("");
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }, [open]);
 
@@ -476,7 +519,7 @@ export function ActivityImportModal({
                   <span className="activity-import-hint">
                     {t("activityImport.formatHint")}
                   </span>
-                  {table.truncated && (
+                  {!parsePending && table.truncated && (
                     <p className="activity-import-warning" role="note">
                       {t("activityImport.truncated")}
                     </p>
@@ -488,7 +531,7 @@ export function ActivityImportModal({
                   )}
                 </section>
 
-                {hasCsv && table.rows.length > 0 && (
+                {tableReady && (
                   <>
                     <section className="activity-import-mapping" aria-label={t("activityImport.mappingLabel")}>
                       <h3 className="activity-import-section-title">

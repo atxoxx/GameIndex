@@ -19,6 +19,7 @@ import { formatPlayTime, gameDisplayName } from "../../types/game";
 import {
   achievementsFromProgress,
   buildGoalProgress,
+  goalHistoryDedupeKey,
   weeklyProgressFromGoals,
   type GoalProgressCard,
   type GoalUnit,
@@ -102,24 +103,63 @@ export function ActivityGoalsPanel({
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
+    const refresh = () => {
+      if (typeof document === "undefined" || !document.hidden) setNow(new Date());
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    if (typeof document === "undefined") {
+      return () => window.clearInterval(timer);
+    }
+    const onVisibility = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const cards = useMemo(
     () => buildGoalProgress(goals, sessions, games, now),
     [goals, sessions, games, now],
   );
-  const weeklyProgress = useMemo(
-    () => weeklyProgressFromGoals(goals, sessions, now),
-    [goals, sessions, now],
+  const weeklyCard = useMemo(
+    () => cards.find((card) => card.kind === "weekly") ?? null,
+    [cards],
   );
+  const otherCards = useMemo(
+    () => cards.filter((card) => card.kind !== "weekly"),
+    [cards],
+  );
+  const weeklyProgress = useMemo(() => {
+    if (!weeklyCard) return weeklyProgressFromGoals(goals, sessions, now);
+    const minutes = weeklyCard.current;
+    const target = weeklyCard.target;
+    return {
+      targetMin: target,
+      minutes,
+      remainingMin: Math.max(0, target - minutes),
+      percent: weeklyCard.percent,
+      reached: weeklyCard.reached,
+    };
+  }, [weeklyCard, goals, sessions, now]);
   const achievements = useMemo(() => achievementsFromProgress(cards), [cards]);
+  const recordedHistoryKeys = useMemo(
+    () => new Set(goals.history.map(goalHistoryDedupeKey)),
+    [goals.history],
+  );
   useEffect(() => {
-    if (achievements.length > 0) {
-      persistGoalHistory(achievements);
-    }
-  }, [achievements]);
+    if (achievements.length === 0) return;
+    // The minute ticker recomputes `cards` (and therefore `achievements`) with
+    // fresh `achievedAt` timestamps; skip persistence when every reached goal
+    // is already in the bounded history log.
+    const hasPending = achievements.some(
+      (achievement) => !recordedHistoryKeys.has(goalHistoryDedupeKey(achievement)),
+    );
+    if (!hasPending) return;
+    persistGoalHistory(achievements);
+  }, [achievements, recordedHistoryKeys]);
 
   const sortedGames = useMemo(
     () =>
@@ -257,8 +297,6 @@ export function ActivityGoalsPanel({
     else if (card.kind === "weekly") setWeeklyTarget(0);
   };
 
-  const weeklyCard = cards.find((card) => card.kind === "weekly");
-  const otherCards = cards.filter((card) => card.kind !== "weekly");
   const visibleHistory = goals.history.slice(0, historyLimit);
   const activeCount = cards.length;
 

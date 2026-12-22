@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, NotebookPen, Pause, Play, Plus, Square, Trash2 } from "lucide-react";
 import { useGameActions } from "../../context/GameContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -44,8 +44,12 @@ export function useLiveBreakTimer(
   const [accumulatedMs, setAccumulatedMs] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const [reminderDismissed, setReminderDismissed] = useState(false);
+  const launchKeyRef = useRef(`${gameId}\u0000${launchAt}`);
 
   useEffect(() => {
+    const key = `${gameId}\u0000${launchAt}`;
+    if (key === launchKeyRef.current) return;
+    launchKeyRef.current = key;
     setPaused(false);
     setPausedAt(null);
     setAccumulatedMs(0);
@@ -123,6 +127,24 @@ function LiveNotesPanel({
   );
   const [draft, setDraft] = useState("");
   const [copying, setCopying] = useState(false);
+  const mountedRef = useRef(true);
+  const launchKeyRef = useRef(`${gameId}\u0000${launchAt}`);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const key = `${gameId}\u0000${launchAt}`;
+    if (key === launchKeyRef.current) return;
+    launchKeyRef.current = key;
+    setNotes(liveNotesForLaunch(readLiveNotes(), gameId, launchAt));
+    setDraft("");
+    setCopying(false);
+  }, [gameId, launchAt]);
 
   const add = () => {
     const entry = addLiveNote({
@@ -144,12 +166,13 @@ function LiveNotesPanel({
       const ok = await copyTextToClipboard(
         formatLiveNotesForCopy(notes, language, gameName),
       );
+      if (!mountedRef.current) return;
       showToast(
         ok ? t("activityLive.notesCopied") : t("activityLive.notesCopyFailed"),
         ok ? "success" : "error",
       );
     } finally {
-      setCopying(false);
+      if (mountedRef.current) setCopying(false);
     }
   };
 
@@ -260,6 +283,14 @@ export function ActivityLiveControls({
   const { forceCloseGame } = useGameActions();
   const [confirmStop, setConfirmStop] = useState(false);
   const [closing, setClosing] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const stop = async () => {
     if (!game || closing) return;
@@ -267,8 +298,10 @@ export function ActivityLiveControls({
     try {
       await forceCloseGame(game);
     } finally {
-      setClosing(false);
-      setConfirmStop(false);
+      if (mountedRef.current) {
+        setClosing(false);
+        setConfirmStop(false);
+      }
     }
   };
 

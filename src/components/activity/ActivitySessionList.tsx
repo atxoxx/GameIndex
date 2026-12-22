@@ -24,6 +24,7 @@ import { formatPlayTime, gameDisplayName } from "../../types/game";
 import type { TempUnit } from "../../context/SettingsContext";
 import { formatTemp } from "../../utils/temp";
 import {
+  DEFAULT_SESSION_FILTERS,
   activeFilterChips,
   countActiveSessionFilters,
   filterSessions,
@@ -124,16 +125,27 @@ export function ActivitySessionList({
   const gameById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
   const notes = useMemo(() => getAllNotes(), [getAllNotes]);
 
-  const filtered = useMemo(
-    () => filterSessions(sessions, { query: effectiveQuery, filters, notes }),
-    [sessions, effectiveQuery, filters, notes],
+  // Only the filtering fields participate in `filtered`; density/sort/dir
+  // changes must not re-filter the list or reset the visible window.
+  const { telemetry, duration, tag, minRating, sort, dir } = filters;
+  const filterCriteria = useMemo(
+    () => ({ ...DEFAULT_SESSION_FILTERS, telemetry, duration, tag, minRating }),
+    [telemetry, duration, tag, minRating],
   );
-  const sorted = useMemo(() => sortSessions(filtered, filters), [filtered, filters]);
+  const filtered = useMemo(
+    () => filterSessions(sessions, { query: effectiveQuery, filters: filterCriteria, notes }),
+    [sessions, effectiveQuery, filterCriteria, notes],
+  );
+  const sorted = useMemo(
+    () => sortSessions(filtered, { sort, dir }),
+    [filtered, sort, dir],
+  );
 
   // Day headers must total the whole filtered day, not just the rows inside
   // the current render window.
   const dayTotals = useMemo(() => {
     const totals = new Map<string, { count: number; minutes: number }>();
+    if (sort !== "date") return totals;
     for (const session of filtered) {
       const key = sessionDayKey(session);
       const current = totals.get(key) ?? { count: 0, minutes: 0 };
@@ -142,7 +154,7 @@ export function ActivitySessionList({
       totals.set(key, current);
     }
     return totals;
-  }, [filtered]);
+  }, [filtered, sort]);
 
   useEffect(() => {
     setVisibleLimit(60);
@@ -155,8 +167,9 @@ export function ActivitySessionList({
   }, [expandedId, filtered]);
 
   useEffect(() => {
-    const ids = new Set(filtered.map((session) => session.id));
     setSelected((previous) => {
+      if (previous.size === 0) return previous;
+      const ids = new Set(filtered.map((session) => session.id));
       let changed = false;
       const next = new Set<string>();
       for (const id of previous) {
@@ -234,9 +247,9 @@ export function ActivitySessionList({
   });
 
   const groups = useMemo(() => {
-    if (filters.sort !== "date") return null;
+    if (sort !== "date") return null;
     return groupSessionsByDay(visible);
-  }, [filters.sort, visible]);
+  }, [sort, visible]);
 
   const rows = (items: GameSession[]) =>
     items.map((session) => {
