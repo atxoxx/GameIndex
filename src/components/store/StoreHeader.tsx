@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { BarChart3, CheckSquare, Eye, EyeOff, Shuffle } from "lucide-react";
+import { BarChart3, CheckSquare, Eye, EyeOff, Shuffle, TrendingUp } from "lucide-react";
 import type { StoreCatalogue } from "../../hooks/useStoreCatalogue";
 import { useLanguage } from "../../context/LanguageContext";
 import type { StoreGameSummary } from "../../types/game";
 import { formatNumber } from "../../utils/localeFormat";
 import StoreSurpriseModal from "./StoreSurpriseModal";
+import StoreMostPlayedModal from "./StoreMostPlayedModal";
 import { DocsHelpButton } from "../docs/DocsHelp";
 
 interface StoreHeaderProps {
@@ -17,11 +18,12 @@ interface StoreHeaderProps {
  * Store page header: the title block plus the page-level action cluster.
  * Density lives in the sticky command bar, so the header keeps only the
  * actions that are not part of the browsing flow: bulk selection, the
- * compare tray, surprise-me, and the dismissed-games toggle.
+ * compare tray, surprise-me, most-played, and the dismissed-games toggle.
  */
 export default function StoreHeader({ catalogue: c, onPickGame }: StoreHeaderProps) {
   const { t, language } = useLanguage();
   const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const [mostPlayedOpen, setMostPlayedOpen] = useState(false);
 
   const compareCount = c.compareGames.length;
   const resultCount = c.sourceFilterChipCount ?? c.displayedGames.length;
@@ -88,6 +90,17 @@ export default function StoreHeader({ catalogue: c, onPickGame }: StoreHeaderPro
             <span>{t("store.header.surprise")}</span>
           </button>
 
+          <button
+            type="button"
+            className="store-header-action-btn"
+            onClick={() => setMostPlayedOpen(true)}
+            aria-label={t("store.mostPlayed.title")}
+            title={t("store.mostPlayed.title")}
+          >
+            <TrendingUp size={14} aria-hidden="true" />
+            <span>{t("store.header.mostPlayed")}</span>
+          </button>
+
           {c.hiddenCount > 0 && (
             <button
               type="button"
@@ -128,6 +141,10 @@ export default function StoreHeader({ catalogue: c, onPickGame }: StoreHeaderPro
             onPickGame(game);
           }}
         />
+      )}
+
+      {mostPlayedOpen && (
+        <StoreMostPlayedModal onClose={() => setMostPlayedOpen(false)} />
       )}
     </header>
   );
