@@ -32,7 +32,7 @@ import {
   type PlayStatus,
 } from "../types/game";
 import type { ShelfRules } from "../types/shelf";
-import { useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
+import { usePrefetchOnIntent } from "../utils/preload";
 import {
   preloadEditGameModal,
   preloadFolderScanModal,
@@ -373,9 +373,9 @@ export default function LibraryPage() {
   const exportIntent = usePrefetchOnIntent(preloadLibraryExportModal);
   const shelfIntent = usePrefetchOnIntent(preloadShelfBuilderModal);
   const filterIntent = usePrefetchOnIntent(preloadLibraryFilterPopover);
-  // Edit Game is the most-used heavy dialog on this page: warm it once the grid
-  // has had its idle beat, without waiting for a right-click.
-  useIdlePrefetch(preloadEditGameModal, 3000);
+  // Edit Game is warmed on hover/focus and when the card context menu opens
+  // (see handleGameContextMenu), not on an idle timer: the first game-page
+  // click should not race a heavy 186 KB editor chunk parse.
 
   const isLibraryEmpty = games.length === 0;
   /** The stat band reports the whole library, hidden entries included. */

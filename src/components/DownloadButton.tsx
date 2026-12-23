@@ -14,7 +14,7 @@
 
 import { lazy, useState, type CSSProperties } from "react";
 import { useLanguage } from "../context/LanguageContext";
-import { useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
+import { usePrefetchOnIntent } from "../utils/preload";
 import { preloadDownloadModal } from "../utils/preloads";
 import AsyncSurface from "./AsyncSurface";
 
@@ -65,11 +65,12 @@ export default function DownloadButton({
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
 
-  // The button sits on game/store detail pages, so a click is a strong signal
-  // but not the first one: warm the flow on hover/focus and, failing that,
-  // shortly after the page settles.
+  // The button sits on game/store detail pages. Warm the flow only on
+  // explicit intent (hover/focus/pointer-down) - the modal chunk carries a
+  // large JS + CSS graph, and loading it shortly after every game page opens
+  // could freeze the first open. Clicking the button still lazy-loads it
+  // behind AsyncSurface's fallback.
   const prefetch = usePrefetchOnIntent(preloadDownloadModal);
-  useIdlePrefetch(preloadDownloadModal, 2500);
 
   const buttonLabel = updateAvailable ? t("downloads.updateAvailable") : label;
   const buttonTitle = updateAvailable

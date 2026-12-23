@@ -33,7 +33,6 @@ import { useAchievements } from "../context/AchievementContext";
 import { SidebarCollapseContext } from "../context/SidebarCollapseContext";
 import { gameDisplayName, type StoreGameSummary } from "../types/game";
 import { playTabSound } from "../utils/soundEffects";
-import { preloadDownloadModal } from "../utils/preloads";
 import type { PaletteCategory, PaletteGroup } from "./command-palette/commandPaletteTypes";
 import {
   calculateLibraryStats,
@@ -246,12 +245,11 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     inputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  // Sound and the download chunk are warm-up work: run them after the first
-  // paint so they never compete with the palette's opening frame.
+  // Play the palette chime once the palette is mounted. The download modal
+  // chunk is intentionally not preloaded here: it only loads when the user
+  // actually picks the download action from the palette.
   useEffect(() => {
     playTabSound();
-    const timer = window.setTimeout(preloadDownloadModal, 400);
-    return () => window.clearTimeout(timer);
   }, []);
 
   // Escape backs out one layer: sub-modals, then a peeked preview, then the

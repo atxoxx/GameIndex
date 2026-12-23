@@ -137,8 +137,9 @@ function AppShell() {
       if (started || document.hidden) return;
       started = true;
       cancel = scheduleIdleRoutePreloading();
-      // Dialogs are the other half of perceived speed: the command palette and
-      // the download/editor modals should already be parsed when first asked.
+      // Warm the command palette; heavy dialogs (download and edit-game)
+      // stay intent-only so they never parse during first launch or a game
+      // page's first open.
       cancelCore = scheduleCorePrefetch();
     };
     const onVisible = () => {

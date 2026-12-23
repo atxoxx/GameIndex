@@ -139,15 +139,10 @@ export function preloadGameTab(tab: string | undefined | null): void {
 /**
  * Warm the dialogs users open most, after the shell is interactive.
  * Ordered by expected first use; spaced so no burst competes with a render.
+ * The download and edit-game modals are intentionally excluded: their chunks
+ * carry large JS + CSS graphs and are warmed on intent from their buttons,
+ * so opening the app or a game page never parses them in the background.
  */
 export function scheduleCorePrefetch(): () => void {
-  return scheduleIdlePrefetch(
-    [
-      preloadCommandPalette,
-      preloadDownloadModal,
-      preloadEditGameModal,
-    ],
-    5_000,
-    800,
-  );
+  return scheduleIdlePrefetch([preloadCommandPalette], 5_000, 800);
 }

@@ -32,7 +32,7 @@ import {
 } from "../context/interfaceLayout";
 import { useActivitySessions } from "../context/ActivityContext";
 import { EDIT_GAME_TABS, type EditGameTab } from "../components/game/editGameTabs";import PageWidget from "../components/PageWidget";
-import { preloadOnce, useIdlePrefetch, usePrefetchOnIntent } from "../utils/preload";
+import { preloadOnce, usePrefetchOnIntent } from "../utils/preload";
 import {
   preloadEditGameModal,
   preloadGameTab,
@@ -451,11 +451,11 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
   const [editFocus, setEditFocus] = useState<"purchaseCost" | "steamAppId" | null>(null);
   const editing = editTab !== null;
 
-  // The editor is by far the heaviest dialog this page opens. Hover/focus on
-  // an edit action or one idle beat after the page settles should leave it
-  // parsed, so the click swaps the section instead of waiting on the chunk.
+  // The editor is by far the heaviest dialog this page opens. Warm it only
+  // on explicit intent (hover/focus on an edit action or the hero context
+  // menu) - loading its chunk automatically while the game page is still
+  // settling made the first open noticeably heavier.
   const editIntent = usePrefetchOnIntent(preloadEditGameModal);
-  useIdlePrefetch(preloadEditGameModal, 3500);
   const [wineLogsOpen, setWineLogsOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
