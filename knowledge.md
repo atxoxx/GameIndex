@@ -294,11 +294,15 @@ These are the load-bearing rules from the 2026-11-24 structural pass:
   cache parses; `saves_list_backups` reconciles async with event-loop yields
   (`reconcileLegacySnapshotsAsync`); the scoped gallery loads its cache
   chunked (`loadScreenshotCacheChunked`) and delayed past mount in scoped
-  mode. The hero update check (`useGameUpdateCheck`) is likewise deferred
-  6 s/idle — its `search_downloads` + `detect_game_version` commands do
-  sync-heavy main work (plugin/source codec loads, catalogue-wide scoring in
-  `searchSourcesAsync`, which yields between slices) and froze the window
-  when fired on mount. Keep new first-touch work on those paths, not on
+  mode. The hero update check (`useGameUpdateCheck`) is cache-only on
+  detail pages (`{ auto: false }`) and live-checks only via the explicit
+  "Check for updates" refresh: its `search_downloads` +
+  `detect_game_version` commands do sync-heavy main work (plugin/source
+  codec loads, catalogue-wide scoring in `searchSourcesAsync`, which yields
+  between slices) and froze the window when fired on game-page open. Heavy
+  dialog chunks (DownloadModal ~161 KB JS + 128 KB CSS, EditGameModal
+  ~186 KB JS) are intent-only prefetches - never idle-warm them on boot or
+  from a detail page. Keep new first-touch work on those paths, not on
   mount/click.
 - **Game-page hot reads:** a game-scoped `useGallery` skips the library-wide
   id/name maps (the Profile gallery is the only consumer of `album.game`), and
