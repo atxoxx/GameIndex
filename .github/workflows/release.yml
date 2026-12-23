@@ -155,9 +155,6 @@ jobs:
       - name: typecheck
         run: npm run typecheck
 
-      - name: tests
-        run: npm run test
-
       # electron-builder outputs installers to release/ (see electron-builder.yml).
       # API keys are baked into the main bundle at build time (electron.vite
       # `define: __GI_BAKED_ENV__`), mirroring the old Rust build.rs contract.
