@@ -44,6 +44,7 @@
     "minimatch": "^11.0.22",
     "plist": "^6.0.1",
     "tar": "^8.1.12",
+    "node-gyp": "^13.2.0",
     "cross-spawn": "^7.1.2",
     "app-builder-lib": {
       "semver": "^7.8.6"
