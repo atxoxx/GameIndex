@@ -7,8 +7,10 @@
   "description": "A unified game library application",
   "author": "GameIndex",
   "desktopName": "gameindex.desktop",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
-    "postinstall": "node scripts/ensure-electron.mjs",
     "dev": "vite",
     "dev:electron": "electron-vite dev",
     "build": "electron-vite build",
@@ -31,14 +33,37 @@
     "adm-zip": "^0.6.1",
     "better-sqlite3": "^13.1.1",
     "cheerio": "^1.2.0",
-    "electron-updater": "^6.8.11",
+    "cheerio-select": "file:vendor/cheerio-select",
+    "electron-updater": "^6.8.12",
     "koffi": "^3.3.8",
     "parse-torrent": "^11.0.24",
     "quickjs-emscripten": "^0.32.0",
     "webtorrent": "^3.0.21"
   },
   "overrides": {
-    "minimatch": "^11.0.3",
+    "minimatch": "^11.0.22",
+    "plist": "^6.0.1",
+    "tar": "^8.1.12",
+    "cross-spawn": "^7.1.2",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "boolbase": "^2.0.0",
+    "cheerio-select": "$cheerio-select",
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domhandler": "^6.0.1",
+    "dom-serializer": "^3.2.0",
+    "domelementtype": "^3.0.0",
+    "domutils": "^4.1.2",
+    "htmlparser2": "^12.0.0",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
+    "parse5-parser-stream": "^8.1.1",
+    "ip": "npm:@bybrave/ip2@3.1.0",
     "postcss": "^8.5.26",
     "source-map-js": "^1.2.2",
     "undici": "^7.30.1"
@@ -57,8 +82,8 @@
     "@types/react-dom": "^19.1.6",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.6.0",
-    "electron": "^38.0.0",
-    "electron-builder": "^26.0.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.1",
     "electron-vite": "^4.0.0",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
@@ -71,16 +96,15 @@
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.8",
     "jsdom": "^29.1.1",
     "typescript": "~5.8.3",
     "typescript-eslint": "^8.67.0",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12",
     "ws": "^8.23.0"
   },
   "allowScripts": {
-    "electron@38.8.6": true,
     "koffi@3.3.8": true,
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true,

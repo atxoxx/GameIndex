@@ -287,7 +287,7 @@ const surfaceCommands: Record<string, CommandHandler> = {
       setLinuxAutostart(enabled);
       return null;
     }
-    app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: false });
+    app.setLoginItemSettings({ openAtLogin: enabled });
     return null;
   },
 };

@@ -13,6 +13,7 @@
 import {
   app,
   clipboard,
+  ClipboardItem,
   desktopCapturer,
   nativeImage,
   screen,
@@ -436,7 +437,11 @@ export async function writeCapture(
 
   if (settings.screenshotCopyToClipboard) {
     try {
-      clipboard.writeImage(frame.image);
+      await clipboard.write([
+        new ClipboardItem({
+          "image/png": new Blob([frame.image.toPNG()], { type: "image/png" }),
+        }),
+      ]);
     } catch (error) {
       console.warn("[overlay] clipboard image write failed:", error);
     }

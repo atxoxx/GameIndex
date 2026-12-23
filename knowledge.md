@@ -17,7 +17,7 @@
 
 | Task | Command |
 | --- | --- |
-| Install | `npm install` (postinstall runs `scripts/ensure-electron.mjs`) |
+| Install | `npm install` (Electron downloads its binary lazily on first use) |
 | Develop the desktop app | `npm run dev:electron` — electron-vite dev server, window at `localhost:1420` |
 | Develop UI only | `npm run dev` — renderer/Vite without the Electron shell; native APIs are shimmed/stubbed |
 | Build bundles | `npm run build` → `out/main`, `out/preload`, `out/renderer` |

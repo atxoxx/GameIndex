@@ -1,0 +1,40 @@
+{
+    "type": "commonjs",
+    "name": "cheerio-select",
+    "description": "CSS selector engine supporting jQuery selectors",
+    "version": "2.1.1",
+    "author": "Felix Boehm <me@feedic.com>",
+    "funding": {
+        "url": "https://github.com/sponsors/fb55",
+        "type": "github"
+    },
+    "license": "BSD-2-Clause",
+    "sideEffects": false,
+    "repository": {
+        "type": "git",
+        "url": "git://github.com/cheeriojs/cheerio-select.git"
+    },
+    "directories": {
+        "lib": "lib/"
+    },
+    "main": "lib/index.js",
+    "types": "lib/index.d.ts",
+    "module": "lib/esm/index.js",
+    "exports": {
+        "import": "./lib/esm/index.js",
+        "require": "./lib/index.js"
+    },
+    "files": [
+        "lib/**/*"
+    ],
+    "dependencies": {
+        "boolbase": "^2.0.0",
+        "css-select": "^7.0.0",
+        "css-what": "^8.1.0",
+        "domhandler": "^6.0.1",
+        "domutils": "^4.1.2"
+    },
+    "engines": {
+        "node": ">=20.19.0"
+    }
+}

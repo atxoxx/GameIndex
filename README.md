@@ -343,7 +343,7 @@ GameIndex/
 
 | Layer | Choices |
 |---|---|
-| **Desktop** | Electron 38, electron-vite 4, electron-builder 26, electron-updater |
+| **Desktop** | Electron 45, electron-vite 4, electron-builder 26, electron-updater |
 | **Renderer** | React 19, TypeScript 5.8, React Router 7, Vite 7, lucide-react, custom CSS design tokens |
 | **Data** | better-sqlite3 with one SQLite database per domain, plus Electron `safeStorage` for secrets |
 | **Networking** | Native fetch plus Electron's Chromium network stack where a site requires it, cheerio for HTML parsing, custom cookie jars per integration |

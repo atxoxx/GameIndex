@@ -669,7 +669,7 @@ export function registerIpcHandlers(): void {
     // else goes through `background`/`plugin:*` commands we do not ship.
     if (cmd === "plugin:clipboard-manager|write_text") {
       const text = (args as { text?: unknown } | undefined)?.text;
-      clipboard.writeText(String(text ?? ""));
+      await clipboard.writeText(String(text ?? ""));
       return;
     }
     if (cmd === "plugin:app|version") {
@@ -725,6 +725,6 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("gi:clipboard-text", (_event, text: string) => {
-    clipboard.writeText(String(text ?? ""));
+    return clipboard.writeText(String(text ?? ""));
   });
 }
