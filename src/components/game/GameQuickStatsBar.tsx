@@ -115,7 +115,7 @@ function GameQuickStatsBar({
   const { showDeckVerified } = useSettings();
   const effectiveSteamAppId = steamAppIdProp !== undefined ? steamAppIdProp : game.steamAppId;
   const { data: steamStats } = useSteamGameStats(effectiveSteamAppId ?? undefined);
-  const gameUpdate = useGameUpdateCheck(game);
+  const gameUpdate = useGameUpdateCheck(game, { auto: false });
   const { displayVersion, latestVersion, updateAvailable, source: versionSource, checkedAt: versionCheckedAt } =
     resolveGameVersionDisplay(game, gameUpdate.installedVersion, gameUpdate.latestVersion, gameUpdate.status, {
       source: gameUpdate.source,

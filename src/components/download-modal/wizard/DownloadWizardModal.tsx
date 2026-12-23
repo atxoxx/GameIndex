@@ -171,7 +171,7 @@ export default function DownloadWizardModal({
       ) ?? null,
     [games, gameId, gameName],
   );
-  const { installedVersion } = useGameUpdateCheck(currentGame);
+  const { installedVersion } = useGameUpdateCheck(currentGame, { auto: false });
 
   const gameHints = useMemo(() => {
     const yearText = currentGame?.releaseDate?.trim().match(/(19|20)\d{2}/)?.[0];

@@ -57,7 +57,7 @@ function GameLaunchActions({
   // For installed games, a background check surfaces a "Update
   // available" label on the DownloadButton when the sources carry a
   // newer version than the installed exe.
-  const { status: updateStatus } = useGameUpdateCheck(game);
+  const { status: updateStatus } = useGameUpdateCheck(game, { auto: false });
   const isRunning = runningGameIds.includes(game.id);
   // Watcher-reported grace period (process gone, but may be a launcher
   // hand-off) — show "Closing…" instead of "Running" during the window.

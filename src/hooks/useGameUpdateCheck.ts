@@ -1,9 +1,13 @@
 // Per-game update check for installed games.
 //
-// Runs once per game page visit: detects the installed version locally
-// (store manifests / exe / manual record entry via `detect_game_version`),
-// searches the download sources for the same title, and compares the
-// newest version found in the results against the installed one. The
+// Detects the installed version locally (store manifests / exe / manual
+// record entry via `detect_game_version`), searches the download sources for
+// the same title, and compares the newest version found in the results
+// against the installed one. Game/store detail pages mount this cache-only
+// (`{ auto: false }`) so opening a page never triggers the heavy automatic
+// plugin-runtime + source search; the explicit "Check for updates" button
+// calls `refresh()` to run the live check. Callers that pass no options keep
+// the deferred automatic check. The
 // outcome feeds the "Update available" label on the DownloadButton and
 // the version rows in the Info card. Build-number detections are never
 // compared against marketing titles — that stays "unknown".
@@ -356,7 +360,22 @@ async function runUpdateCheck(
   return entry;
 }
 
-export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateResult {
+export interface GameUpdateCheckOptions {
+  /**
+   * Allow the hook to run its automatic local detect + download-source search
+   * after the idle window. Callers on the game/store detail pages pass `false`
+   * so opening a page never kicks off the cold plugin-runtime / catalogue work
+   * in the background (which blocked the main thread); cached results still
+   * paint immediately and an explicit `refresh()` always runs the full check.
+   */
+  auto?: boolean;
+}
+
+export function useGameUpdateCheck(
+  game: Game | null | undefined,
+  options: GameUpdateCheckOptions = {},
+): GameUpdateResult {
+  const auto = options.auto !== false;
   const [result, setResult] = useState<Omit<GameUpdateResult, "refresh">>({
     status: "idle",
     installedVersion: null,
@@ -448,13 +467,18 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       return;
     }
 
-    // Optimistic initial state: preserve any known version (explicit or cached) immediately
+    // Optimistic initial state: preserve any known version (explicit or cached) immediately.
+    // Without an automatic check there is nothing in flight to wait for, so an
+    // uncached row reports "unknown" (and keeps the manual refresh enabled)
+    // instead of a permanent "checking" state.
     const optimisticInstalled = explicitVersion || cached?.installedVersion || null;
     const optimisticLatest = cached?.latestVersion || null;
     const optimisticStatus: GameUpdateStatus =
       optimisticInstalled && optimisticLatest
         ? deriveUpdateStatus(optimisticInstalled, optimisticLatest, cached?.kind)
-        : "checking";
+        : auto || refreshKey > 0
+          ? "checking"
+          : "unknown";
 
     setResult({
       status: optimisticStatus,
@@ -594,7 +618,7 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       // store/exe scan before the page settled.
       if (refreshKey > 0 || searchImmediately) {
         startSearchPhase(detected);
-      } else {
+      } else if (auto) {
         cancelScheduled = deferAfterDelayToIdle(() => startSearchPhase(detected), 6_000, 4_000);
       }
     };
@@ -605,7 +629,7 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
       detectInstalledVersionOnce(target).then((detected) => {
         if (!cancelled) applyDetected(detected);
       });
-    } else {
+    } else if (auto) {
       // Auto mounts: the optimistic cache above already paints instantly;
       // run the (deduped) local detect in the same deferred idle window
       // as the search phase, then search immediately after it lands.
@@ -623,7 +647,7 @@ export function useGameUpdateCheck(game: Game | null | undefined): GameUpdateRes
     // Keyed by identity fields only — a re-render with the same game
     // must not re-run the check (and cache hits already short-circuit).
     // `refreshKey` re-runs the effect deliberately, after clearing the cache.
-  }, [game?.id, game?.installed, game?.name, game?.version, game?.steamAppId, game?.path, game?.detectedExe, game?.platform, game?.sizeRootPath, refreshKey]);
+  }, [game?.id, game?.installed, game?.name, game?.version, game?.steamAppId, game?.path, game?.detectedExe, game?.platform, game?.sizeRootPath, refreshKey, auto]);
 
   const refresh = useCallback(() => {
     if (!game?.id) return;

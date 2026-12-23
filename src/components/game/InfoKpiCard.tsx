@@ -197,7 +197,7 @@ function InfoKpiCard({
   // Installed-version detection + download-source update check. The hero
   // DownloadButton runs the same hook for this game; the module-level
   // in-flight dedupe keeps it to one source search per page visit.
-  const update = useGameUpdateCheck(game);
+  const update = useGameUpdateCheck(game, { auto: false });
   const {
     status: updateStatus,
     installedVersion,
@@ -813,7 +813,7 @@ export const GameInfoEssentialsStrip = memo(function GameInfoEssentialsStrip({
   sizeUnit: SizeUnit;
 }) {
   const { t, language } = useLanguage();
-  const update = useGameUpdateCheck(game);
+  const update = useGameUpdateCheck(game, { auto: false });
   const {
     status: updateStatus,
     installedVersion: hookInstalledVersion,
