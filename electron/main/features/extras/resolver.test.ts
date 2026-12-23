@@ -189,6 +189,7 @@ function browserSession(): FakeBrowserSession {
 type FakeOwnerWindow = {
   id: number;
   isDestroyed: ReturnType<typeof vi.fn>;
+  isVisible: ReturnType<typeof vi.fn>;
   isMinimized: ReturnType<typeof vi.fn>;
   restore: ReturnType<typeof vi.fn>;
   show: ReturnType<typeof vi.fn>;
@@ -245,6 +246,7 @@ describe("GameIndex Browser capture", () => {
     h.ownerWindow = {
       id: 1,
       isDestroyed: vi.fn(() => false),
+      isVisible: vi.fn(() => true),
       isMinimized: vi.fn(() => false),
       restore: vi.fn(),
       show: vi.fn(),
@@ -536,7 +538,7 @@ describe("GameIndex Browser capture", () => {
       "Game.zip",
     )!;
 
-    expect(ownerWindow().show).toHaveBeenCalled();
+    expect(ownerWindow().show).not.toHaveBeenCalled();
     expect(ownerWindow().focus).toHaveBeenCalled();
     expect(h.emitTo).toHaveBeenCalledWith(
       h.ownerWindow,

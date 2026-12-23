@@ -331,6 +331,65 @@ export function ReleaseStep({
         </div>
       </div>
 
+      {releases.length > 0 && (
+        <div className="dlw-sort-bar">
+          <button
+            type="button"
+            className={`dlw-sort-btn${filters.sortBy === "name_asc" ? " is-active" : ""}`}
+            aria-label={t("downloadModal.columnRelease")}
+            aria-pressed={filters.sortBy === "name_asc"}
+            onClick={() => onFiltersChange({ sortBy: "name_asc" })}
+          >
+            {t("downloadModal.columnRelease")}
+          </button>
+          <button
+            type="button"
+            className={`dlw-sort-btn${
+              filters.sortBy === "size_desc" || filters.sortBy === "size_asc"
+                ? " is-active"
+                : ""
+            }`}
+            aria-label={t("downloadModal.detailSize")}
+            aria-pressed={filters.sortBy === "size_desc" || filters.sortBy === "size_asc"}
+            onClick={() =>
+              onFiltersChange({
+                sortBy: filters.sortBy === "size_desc" ? "size_asc" : "size_desc",
+              })
+            }
+          >
+            {t("downloadModal.detailSize")}
+          </button>
+          <button
+            type="button"
+            className={`dlw-sort-btn${filters.sortBy === "seeds" ? " is-active" : ""}`}
+            aria-label={t("downloadModal.columnSeeds")}
+            aria-pressed={filters.sortBy === "seeds"}
+            onClick={() => onFiltersChange({ sortBy: "seeds" })}
+          >
+            {t("downloadModal.columnSeeds")}
+          </button>
+          <button
+            type="button"
+            className={`dlw-sort-btn${
+              filters.sortBy === "recommended" ||
+              filters.sortBy === "relevance" ||
+              filters.sortBy === "cached"
+                ? " is-active"
+                : ""
+            }`}
+            aria-label={t("downloadModal.columnMatch")}
+            aria-pressed={
+              filters.sortBy === "recommended" ||
+              filters.sortBy === "relevance" ||
+              filters.sortBy === "cached"
+            }
+            onClick={() => onFiltersChange({ sortBy: "recommended" })}
+          >
+            {t("downloadModal.columnMatch")}
+          </button>
+        </div>
+      )}
+
       {expert && totalCount > 0 && (
         <div className="dlw-expert-toolbar">
           <DownloadToolbar

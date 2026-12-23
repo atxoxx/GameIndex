@@ -206,7 +206,7 @@ export async function downscaleScreenshotFile(
         const height = Math.max(1, Math.round(image.naturalHeight * scale));
         canvas.width = width;
         canvas.height = height;
-        context.fillStyle = "#ffffff";
+        context.fillStyle = "rgb(255, 255, 255)";
         context.fillRect(0, 0, width, height);
         context.drawImage(image, 0, 0, width, height);
         const dataUrl = canvas.toDataURL("image/jpeg", quality);

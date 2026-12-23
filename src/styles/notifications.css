@@ -523,7 +523,7 @@
 
 .notifications-panel__occurrences {
   flex-shrink: 0;
-  padding: 1px var(--space-2xs);
+  padding: var(--space-4xs) var(--space-2xs);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-text-muted) 16%, transparent);
   color: var(--color-text-secondary);

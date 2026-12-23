@@ -354,10 +354,7 @@ function WrappedShareDialog({
         const width = element.scrollWidth;
         const height = element.scrollHeight;
         canvas = await html2canvas(element, {
-          backgroundColor: resolveColorForCapture(
-            "var(--color-bg-secondary)",
-            "#14161f",
-          ),
+          backgroundColor: resolveColorForCapture("var(--color-bg-secondary)"),
           scale: 2,
           logging: false,
           useCORS: true,

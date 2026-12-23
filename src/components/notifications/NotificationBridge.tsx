@@ -34,14 +34,19 @@ function localDayKey(date: Date): string {
 }
 
 function isSafeAppRoute(route: unknown): route is string {
-  return (
-    typeof route === "string" &&
-    route.length > 0 &&
-    route.length <= 512 &&
-    route.startsWith("/") &&
-    !route.startsWith("//") &&
-    !/[\s#\\\u0000-\u001f]/.test(route)
-  );
+  if (
+    typeof route !== "string" ||
+    route.length === 0 ||
+    route.length > 512 ||
+    !route.startsWith("/") ||
+    route.startsWith("//")
+  ) {
+    return false;
+  }
+  for (let index = 0; index < route.length; index += 1) {
+    if (route.charCodeAt(index) < 0x20) return false;
+  }
+  return !/[\s#\\]/.test(route);
 }
 
 /**

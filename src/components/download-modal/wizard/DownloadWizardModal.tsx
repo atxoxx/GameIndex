@@ -22,6 +22,7 @@ import { useDeferredVisibleInterval } from "../../useDeferredVisibleInterval";
 import { Button } from "../../ui";
 import { ConfirmModal } from "../../ui/ConfirmModal";
 import type { OwnershipResult, PostAction } from "../../../types/download";
+import type { SearchSourceDescriptor } from "../../../types/plugins";
 import type { ResolverTorrentSelectionRequest } from "../../../../shared/resolver";
 import {
   browserOnlyHoster,
@@ -443,6 +444,27 @@ export default function DownloadWizardModal({
     if (search.matches.some((match) => match.id === browserTorrentMatch.id)) return search.matches;
     return [browserTorrentMatch, ...search.matches];
   }, [browserTorrentMatch, search.matches]);
+
+  const displaySources = useMemo<SearchSourceDescriptor[]>(() => {
+    if (search.notice && search.matches.length === 0) return [];
+    if (search.sources.length > 0) return search.sources;
+    // A cache-hit search can finish before its progress frame is delivered, so
+    // fall back to the source identities carried by the returned rows instead
+    // of showing "no sources" while results are already available.
+    const byId = new Map<string, SearchSourceDescriptor>();
+    for (const match of search.matches) {
+      const sourceId = siteKeyOfMatch(match);
+      if (byId.has(sourceId)) continue;
+      const isPlugin = match.provider === "plugin";
+      byId.set(sourceId, {
+        sourceId,
+        sourceName: isPlugin ? match.sourceName || sourceId : "Sources",
+        provider: isPlugin ? "plugin" : "source",
+        platformCategory: match.platformCategory,
+      });
+    }
+    return Array.from(byId.values());
+  }, [search.matches, search.notice, search.sources]);
 
   const selectedMatch = useMemo(
     () => allMatches.find((match) => match.id === selectedId) ?? null,
@@ -1537,8 +1559,6 @@ export default function DownloadWizardModal({
   // ── Derived display values ──────────────────────────────────────────
   const canGoRelease = selectedSiteId !== null;
   const canGoDownload = selectedMatch !== null;
-  const displaySources =
-    search.notice && search.matches.length === 0 ? [] : search.sources;
   const visibleSourceCount = displaySources.length;
   const descriptionSiteLabel = selectedSiteName;
   const resolverCapture = resolver.capture;

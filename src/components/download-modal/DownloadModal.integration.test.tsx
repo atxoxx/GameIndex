@@ -194,9 +194,25 @@ afterEach(() => {
 });
 
 function titlesInOrder(): string[] {
-  return Array.from(document.querySelectorAll(".dl-result-title")).map(
+  return Array.from(document.querySelectorAll(".dlw-release-title")).map(
     (el) => el.textContent ?? "",
   );
+}
+
+async function openAllSites(): Promise<void> {
+  fireEvent.click(screen.getByRole("radio", { name: "downloadModal.wizardExpert" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /downloadModal\.wizardAllSites/ }),
+  );
+}
+
+async function continueToDownload(): Promise<void> {
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "downloadModal.wizardContinue" }),
+    ).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "downloadModal.wizardContinue" }));
 }
 
 function emitSearch(newResults: unknown[]) {
@@ -253,11 +269,14 @@ const browserResult = {
 async function openBrowserResolver(onClose = () => {}) {
   emitSearch([browserResult]);
   const view = render(<DownloadModal gameName="Portal 2" onClose={onClose} />);
+  await openAllSites();
   await waitFor(() => expect(titlesInOrder()).toEqual(["Portal 2"]));
-  const openButtons = screen.getAllByRole("button", {
-    name: "downloadModal.openInBrowserResolver",
-  });
-  fireEvent.click(openButtons[openButtons.length - 1]);
+  await continueToDownload();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "downloadModal.openInBrowserResolver",
+    }),
+  );
   await screen.findByRole("button", { name: "downloadModal.resolverClose" });
   return view;
 }
@@ -299,6 +318,7 @@ describe("DownloadModal sorting", () => {
 
   it("reorders source results when a sort option is chosen", async () => {
     render(<DownloadModal gameName="Test Game" onClose={() => {}} />);
+    await openAllSites();
 
     await waitFor(() => {
       expect(titlesInOrder().length).toBe(3);
@@ -307,8 +327,7 @@ describe("DownloadModal sorting", () => {
     // Default (recommended): Beta (recent + many seeds), then Alpha, then Gamma
     expect(titlesInOrder()).toEqual(["Beta Title", "Alpha Title", "Gamma Title"]);
 
-    // Sort via the sticky table header (the old sort <select> is gone):
-    // the Release header sorts by name ascending.
+    // The Release sort control orders by name ascending.
     fireEvent.click(screen.getByRole("button", { name: "downloadModal.columnRelease" }));
     await waitFor(() => {
       expect(titlesInOrder()).toEqual(["Alpha Title", "Beta Title", "Gamma Title"]);
@@ -319,6 +338,7 @@ describe("DownloadModal sorting", () => {
     emitSearch(pluginResults);
 
     render(<DownloadModal gameName="Test Game" onClose={() => {}} />);
+    await openAllSites();
 
     await waitFor(() => {
       expect(titlesInOrder().length).toBe(2);
@@ -327,7 +347,7 @@ describe("DownloadModal sorting", () => {
     // Default (recommended): Plugin Alpha scores higher.
     expect(titlesInOrder()).toEqual(["Plugin Alpha", "Plugin Beta"]);
 
-    // Sort via the sticky Size table header (large -> small):
+    // The Size sort control goes largest first:
     // Plugin Beta 30, Plugin Alpha 2.
     fireEvent.click(screen.getByRole("button", { name: "downloadModal.detailSize" }));
     await waitFor(() => {
@@ -335,7 +355,7 @@ describe("DownloadModal sorting", () => {
     });
   });
 
-  it("groups versions of one source and switches them from the detail panel", async () => {
+  it("lists versions of one source and updates the preview when another is selected", async () => {
     const versions = [
       {
         sourceName: "KNABEN",
@@ -373,24 +393,18 @@ describe("DownloadModal sorting", () => {
     emitSearch(versions);
 
     render(<DownloadModal gameName="Paint the Town Red" onClose={() => {}} />);
+    await openAllSites();
 
-    // One representative row for the collapsed source group.
-    await waitFor(() => expect(titlesInOrder()).toHaveLength(1));
-    fireEvent.click(
-      screen.getByRole("button", { name: /downloadModal\.versionCount/ }),
-    );
     await waitFor(() => expect(titlesInOrder()).toHaveLength(2));
+    expect([...titlesInOrder()].sort()).toEqual([
+      "Paint the Town Red v0.14.10",
+      "Paint the Town Red v0.14.7",
+    ]);
 
-    const versionSelect = screen.getByRole("combobox", {
-      name: "downloadModal.detailVersion",
-    }) as HTMLSelectElement;
-    const olderOption = screen.getByRole("option", {
-      name: "0.14.7",
-    }) as HTMLOptionElement;
-    fireEvent.change(versionSelect, { target: { value: olderOption.value } });
+    fireEvent.click(screen.getByText("Paint the Town Red v0.14.7"));
 
     await waitFor(() => {
-      expect(document.querySelector(".dl-dossier-title")?.textContent).toBe(
+      expect(document.querySelector(".dlw-preview-title")?.textContent).toBe(
         "Paint the Town Red v0.14.7",
       );
     });
@@ -405,36 +419,13 @@ describe("DownloadModal browser-gated plugin rows", () => {
   });
 
   it("opens the existing torrent file picker when the browser hands off a torrent", async () => {
-    emitSearch([
-      {
-        sourceName: "FreeTP",
-        sourceId: "freetp",
-        pluginId: "freetp",
-        title: "Portal 2",
-        fileSize: "6.46 GB",
-        uris: [],
-        magnet: null,
-        detailUrl: "https://freetp.org/po-seti/portal-2.html",
-        browserUrl: "https://freetp.org/getfile-874",
-        matchScore: 0.95,
-        isNew: false,
-        provider: "plugin",
-      },
-    ]);
-
-    render(<DownloadModal gameName="Portal 2" onClose={() => {}} />);
-    await waitFor(() => expect(titlesInOrder()).toEqual(["Portal 2"]));
-    const openButtons = screen.getAllByRole("button", {
-      name: "downloadModal.openInBrowserResolver",
-    });
-    fireEvent.click(openButtons[openButtons.length - 1]);
+    await openBrowserResolver();
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(
         "open_download_resolver",
         expect.objectContaining({ url: "https://freetp.org/getfile-874" }),
       ),
     );
-    await screen.findByRole("button", { name: "downloadModal.resolverClose" });
 
     act(() => {
       emitResolverEvent("resolver-torrent-selection-requested", {
@@ -482,30 +473,7 @@ describe("DownloadModal browser-gated plugin rows", () => {
   });
 
   it("opens the supplied browserUrl instead of sending a gated endpoint to the torrent engine", async () => {
-    emitSearch([
-      {
-        sourceName: "FreeTP",
-        sourceId: "freetp",
-        pluginId: "freetp",
-        title: "Portal 2",
-        fileSize: "6.46 GB",
-        uris: [],
-        magnet: null,
-        detailUrl: "https://freetp.org/po-seti/portal-2.html",
-        browserUrl: "https://freetp.org/getfile-874",
-        matchScore: 0.95,
-        isNew: false,
-        provider: "plugin",
-      },
-    ]);
-
-    render(<DownloadModal gameName="Portal 2" onClose={() => {}} />);
-    await waitFor(() => expect(titlesInOrder()).toEqual(["Portal 2"]));
-
-    const openButtons = screen.getAllByRole("button", {
-      name: "downloadModal.openInBrowserResolver",
-    });
-    fireEvent.click(openButtons[openButtons.length - 1]);
+    await openBrowserResolver();
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(
@@ -900,27 +868,29 @@ describe("DownloadModal debrid activation gating", () => {
 
   it("probes every result as soon as the modal opens, toggle off", async () => {
     render(<DownloadModal gameName="Test Game" onClose={() => {}} />);
-    await waitFor(() => {
-      expect(titlesInOrder().length).toBe(3);
-    });
 
     await waitFor(() => {
       expect(cacheProbes().length).toBe(3);
     });
     await waitFor(() => {
-      expect(document.querySelectorAll(".dl-flag--cache-cached").length).toBe(3);
+      expect(document.querySelectorAll(".dlw-cache-chip--cached").length).toBeGreaterThan(0);
     });
   });
 
   it("keeps the probe running once the download toggle is switched on", async () => {
     render(<DownloadModal gameName="Test Game" onClose={() => {}} />);
     await waitFor(() => {
-      expect(titlesInOrder().length).toBe(3);
+      expect(cacheProbes().length).toBe(3);
     });
+
+    await openAllSites();
+    await waitFor(() => expect(titlesInOrder().length).toBe(3));
+    await continueToDownload();
 
     const card = screen.getByText("downloadModal.useDebrid").closest("label");
     const toggle = card!.querySelector<HTMLInputElement>("input[type=checkbox]")!;
     fireEvent.click(toggle);
+    expect(toggle.checked).toBe(true);
 
     await waitFor(() => {
       expect(

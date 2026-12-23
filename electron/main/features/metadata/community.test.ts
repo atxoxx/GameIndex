@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const httpJson = vi.fn();
 const httpText = vi.fn();
@@ -33,6 +33,17 @@ beforeEach(() => {
 });
 
 describe("MMO Stats provider", () => {
+  beforeEach(() => {
+    // The CSV fixtures are historical rows; pin "now" so their 30-day expiry
+    // does not depend on the calendar day the suite runs.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-24T12:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("maps only verified slugs and never guesses", () => {
     expect(mmoStatsSlug("World of Warcraft")).toBe("world-of-warcraft");
     expect(mmoStatsSlug("World of Warcraft®")).toBe("world-of-warcraft");

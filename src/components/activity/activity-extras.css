@@ -1076,7 +1076,7 @@
 .activity-cost-unpriced svg,
 .activity-cost-note svg {
   flex-shrink: 0;
-  margin-top: 2px;
+  margin-top: var(--space-3xs);
 }
 
 .activity-cost-muted {
@@ -1889,7 +1889,7 @@
 .activity-note__summary-stars {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  gap: var(--space-4xs);
   color: var(--color-text-muted);
 }
 

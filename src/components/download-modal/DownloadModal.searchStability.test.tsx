@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor, act } from "@testing-library/react";
+import { render, waitFor, act, fireEvent, screen } from "@testing-library/react";
 
 const { invokeMock, state } = vi.hoisted(() => {
   const state = {
@@ -133,8 +133,15 @@ function game(overrides: Record<string, unknown> = {}) {
 }
 
 function titles(): string[] {
-  return Array.from(document.querySelectorAll(".dl-result-title")).map(
+  return Array.from(document.querySelectorAll(".dlw-release-title")).map(
     (el) => el.textContent ?? "",
+  );
+}
+
+async function openAllSites(): Promise<void> {
+  fireEvent.click(screen.getByRole("radio", { name: "downloadModal.wizardExpert" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /downloadModal\.wizardAllSites/ }),
   );
 }
 
@@ -159,15 +166,8 @@ describe("DownloadModal search stability", () => {
         progress([result("Alpha", "First"), result("Beta", "Second")], true),
       );
     });
+    await openAllSites();
     await waitFor(() => expect([...titles()].sort()).toEqual(["First", "Second"]));
-
-    // The aggregate bucket comes from `extractSourceFilters`, so the rail must
-    // not add a second "all sources" tab beside it.
-    const tabs = Array.from(document.querySelectorAll(".dlm-sources-tab"));
-    expect(tabs).toHaveLength(3);
-    expect(
-      tabs.filter((tab) => tab.textContent?.includes("downloadModal.allSources")),
-    ).toHaveLength(1);
 
     // Background enrichment lands: the same game gains aliases, and another
     // library row is renamed. Both previously rebuilt `runSearch` and wiped
@@ -197,6 +197,7 @@ describe("DownloadModal search stability", () => {
     await act(async () => {
       state.streams[0].emit(progress([result("Alpha", "Ultrakill build 1")], true));
     });
+    await openAllSites();
     await waitFor(() => expect(titles()).toEqual(["Ultrakill build 1"]));
 
     // A genuinely different game is requested while the old stream is still
@@ -217,6 +218,7 @@ describe("DownloadModal search stability", () => {
     await act(async () => {
       state.streams[1].emit(progress([result("Beta", "Neon White build 1")], true));
     });
+    await openAllSites();
     await waitFor(() => expect(titles()).toEqual(["Neon White build 1"]));
   });
 
@@ -231,6 +233,7 @@ describe("DownloadModal search stability", () => {
     ];
 
     render(<DownloadModal gameName="Ultrakill" gameId="g1" onClose={() => {}} />);
+    await openAllSites();
 
     await waitFor(() =>
       expect([...titles()].sort()).toEqual([

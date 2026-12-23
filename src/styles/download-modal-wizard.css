@@ -686,6 +686,34 @@
   padding: 0;
 }
 
+.dlw-sort-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.dlw-sort-btn {
+  padding: var(--space-2xs) var(--space-sm);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dlw-sort-btn:hover {
+  color: var(--color-text-primary);
+  border-color: var(--border-strong, rgba(255, 255, 255, 0.24));
+}
+
+.dlw-sort-btn.is-active {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
 .dlw-release-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.9fr);
