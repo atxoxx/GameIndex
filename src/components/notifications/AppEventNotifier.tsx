@@ -11,6 +11,7 @@ import { notify } from "../../state/notify";
 import type { NotificationAction, NotificationLink } from "../../state/notificationStore";
 import type { NotificationArea } from "../../state/notificationPreferences";
 import { afterShellRevealed } from "../../utils/reveal";
+import { deferAfterDelayToIdle } from "../../utils/idle";
 import { readJson, writeJson } from "../../utils/persistedJson";
 import { shouldSurfaceFailure, type WatchdogFailure } from "../watchdog/heal";
 import type { PluginInfo } from "../../types/plugins";
@@ -692,12 +693,21 @@ export default function AppEventNotifier() {
   }, [updateStatus, updateVersion]);
 
   // ── Deferred health probes (plugins + emulators) ────────────────────
+  // Stay off the shell-reveal / first-click window: plugins_list boots the
+  // plugin runtime and emulator_health_scan walks ROM rows on disk, both of
+  // which can otherwise collide with the user's first game-page open.
   useEffect(() => {
-    const cancel = afterShellRevealed(() => {
-      void checkPluginHealth(tRef.current);
-      void checkEmulatorHealth(tRef.current);
+    let cancelProbe: (() => void) | null = null;
+    const cancelReveal = afterShellRevealed(() => {
+      cancelProbe = deferAfterDelayToIdle(() => {
+        void checkPluginHealth(tRef.current);
+        void checkEmulatorHealth(tRef.current);
+      }, 10_000, 4_000);
     });
-    return cancel;
+    return () => {
+      cancelReveal();
+      cancelProbe?.();
+    };
   }, []);
 
   return null;
