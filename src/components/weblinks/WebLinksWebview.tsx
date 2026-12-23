@@ -4,6 +4,7 @@ import { LogicalSize, LogicalPosition } from "@tauri-apps/api/dpi";
 import { invoke } from "@tauri-apps/api/core";
 import { useLanguage } from "../../context/LanguageContext";
 import { useWebviewContentFilterEnabled } from "../../context/SettingsContext";
+import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { OpenExternalIcon, SteamIcon } from "./WebLinksIcons";
 import type { SourceDef, SteamSectionDef } from "./types";
 import type { Game } from "../../types/game";
@@ -31,6 +32,8 @@ interface WebLinksWebviewProps {
   url: string;
   game: Game;
   visible?: boolean;
+  /** Active tab/window; false tears down the child webview to free RAM. */
+  active?: boolean;
   activeSourceDef: SourceDef;
   activeSteamSection?: SteamSectionDef;
   steamSubDisabled: boolean;
@@ -53,6 +56,7 @@ export default function WebLinksWebview({
   url,
   game,
   visible = true,
+  active = true,
   activeSourceDef,
   activeSteamSection,
   steamSubDisabled,
@@ -70,6 +74,8 @@ export default function WebLinksWebview({
 }: WebLinksWebviewProps) {
   const { t } = useLanguage();
   const contentFilterEnabled = useWebviewContentFilterEnabled();
+  const documentVisible = useDocumentVisible();
+  const keepAlive = active && documentVisible;
   const containerRef = useRef<HTMLDivElement>(null);
   const [webviewReady, setWebviewReady] = useState(false);
   const [webviewInst, setWebviewInst] = useState<Webview | null>(null);
@@ -148,7 +154,7 @@ export default function WebLinksWebview({
   // since native webviews composite above DOM content and z-index can't win.
   useEffect(() => {
     if (!webviewInst) return;
-    const isVis = visible && !menuOpen;
+    const isVis = visible && keepAlive && !menuOpen;
     invoke("set_preview_webview_visible", {
       label: webviewInst.label,
       visible: isVis,
@@ -158,7 +164,7 @@ export default function WebLinksWebview({
     } else {
       webviewInst.hide().catch((e) => console.error("Error hiding webview:", e));
     }
-  }, [webviewInst, visible, menuOpen]);
+  }, [webviewInst, visible, keepAlive, menuOpen]);
 
   // Apply zoom level via JS evaluation
   useEffect(() => {
@@ -236,7 +242,7 @@ export default function WebLinksWebview({
     }
 
     async function initWebview() {
-      if (steamSubDisabled || !url) {
+      if (!keepAlive || steamSubDisabled || !url) {
         await closeAllPreviewWebviews();
         return;
       }
@@ -310,7 +316,7 @@ export default function WebLinksWebview({
         closeAllPreviewWebviews();
       }
     };
-  }, [url, steamSubDisabled, reloadNonce, contentFilterEnabled]);
+  }, [url, steamSubDisabled, reloadNonce, contentFilterEnabled, keepAlive]);
 
   return (
     <div className="wl-preview wl-preview-standard">

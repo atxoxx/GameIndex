@@ -34,6 +34,8 @@ interface MapTabProps {
   onResultChange?: (hasResults: boolean) => void;
   /** Hide the native webview while a DOM modal sits above it. */
   visible?: boolean;
+  /** Active tab/window; false tears down the child webview to free RAM. */
+  active?: boolean;
 }
 
 /**
@@ -52,6 +54,7 @@ export default function MapTab({
   searchKey,
   onResultChange,
   visible = true,
+  active = true,
 }: MapTabProps) {
   const { t } = useLanguage();
   const contentFilterEnabled = useWebviewContentFilterEnabled();
@@ -102,6 +105,7 @@ export default function MapTab({
     expandedFrameRef,
     expanded,
     visible: visible && !searchOpen,
+    active,
     reloadNonce,
     contentFilterEnabled,
   });

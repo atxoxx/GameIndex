@@ -90,4 +90,24 @@ describe("embedded webview lifecycle", () => {
     expect(owner.listenerCount("closed")).toBe(0);
     expect(h.webviewOp!("exists", { label: "second" })).toBe(false);
   });
+
+  it("closes preview renderers when the owner window is hidden or minimized", () => {
+    const owner = h.owner as EventEmitter;
+    const create = (label: string) => h.commands.create_preview_webview({
+      label,
+      url: "https://example.com/",
+      window: "main",
+      contentFilter: false,
+    });
+
+    create("hidden");
+    expect(h.webviewOp!("exists", { label: "hidden" })).toBe(true);
+    owner.emit("hide");
+    expect(h.webviewOp!("exists", { label: "hidden" })).toBe(false);
+
+    create("minimized");
+    expect(h.webviewOp!("exists", { label: "minimized" })).toBe(true);
+    owner.emit("minimize");
+    expect(h.webviewOp!("exists", { label: "minimized" })).toBe(false);
+  });
 });

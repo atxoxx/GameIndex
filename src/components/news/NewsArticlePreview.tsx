@@ -11,6 +11,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { usePresenceActivity } from "../../context/PresenceContext";
 import { useWebviewContentFilterEnabled } from "../../context/SettingsContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
+import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { dismissWebviewConsent, useEmbeddedWebviewNav } from "../../hooks/useEmbeddedWebviewNav";
 import WebviewControls from "../webview/WebviewControls";
 import { Button } from "../ui";
@@ -51,6 +52,7 @@ export default function NewsArticlePreview({
 }: NewsArticlePreviewProps) {
   const { t, language } = useLanguage();
   const contentFilterEnabled = useWebviewContentFilterEnabled();
+  const documentVisible = useDocumentVisible();
   // Discord presence: an open article is a more specific state than "browsing
   // the news page". The owner string keeps this preview from clearing a hint
   // another surface published.
@@ -314,7 +316,7 @@ export default function NewsArticlePreview({
   // `webviewUrl` also covers links opened from inside the article body, so the
   // child webview is recreated (and navigates) when that URL changes.
   useEffect(() => {
-    if (!webviewUrl) return;
+    if (!webviewUrl || !documentVisible) return;
 
     let active = true;
     setWebviewReady(false);
@@ -407,7 +409,7 @@ export default function NewsArticlePreview({
         }).catch(() => {});
       }
     };
-  }, [webviewUrl, handleKeyDown, previewMode, contentFilterEnabled, reloadNonce]);
+  }, [webviewUrl, handleKeyDown, previewMode, contentFilterEnabled, reloadNonce, documentVisible]);
 
   // Geometry sync
   useEffect(() => {

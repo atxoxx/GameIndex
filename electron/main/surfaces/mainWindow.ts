@@ -186,7 +186,7 @@ export function createMainWindow(): BrowserWindow {
 
   // A tray-resident / minimize-on-launch window keeps decoded images, compiled
   // scripts and V8 heap pages resident forever. Once the window has been hidden
-  // for a minute, drop the rebuildable caches (see lib/memoryPurge.ts).
+  // briefly, drop the rebuildable caches (see lib/memoryPurge.ts).
   installWindowMemoryPurge(win);
 
   win.on("close", (event) => {

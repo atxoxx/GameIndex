@@ -50,6 +50,7 @@ const DEFAULT_STATE: WebLinksTabState = {
 export default function WebLinksTab({
   game,
   visible = true,
+  active = true,
   onWebsitesChange,
 }: WebLinksTabProps) {
   const { t } = useLanguage();
@@ -269,6 +270,7 @@ export default function WebLinksTab({
           url={browser.webviewUrl}
           game={game}
           visible={visible}
+          active={active}
           activeSourceDef={browser.activeSourceDef}
           activeSteamSection={
             browser.isSteamActive

@@ -23,6 +23,7 @@ import {
 import { useToast } from "./ToastContext";
 import { useLanguage } from "./LanguageContext";
 import { useSplash } from "./SplashContext";
+import { useMemoryPurge } from "../hooks/useMemoryPurge";
 import { usePersistence } from "./game/usePersistence";
 import { DETAIL_GAME_FIELDS, stripHeavyGameFields } from "../utils/gameDetailFields";
 import { useWatcherIndex } from "./game/useWatcherIndex";
@@ -344,7 +345,7 @@ function rebaseGameDetail(
  * in SQLite; eviction only drops the in-memory merge, and revisiting the game
  * refetches it.
  */
-const DETAIL_CACHE_MAX = 16;
+const DETAIL_CACHE_MAX = 8;
 
 export function GameProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast();
@@ -432,9 +433,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const evictDetailOverflow = useCallback(
-    (keepId?: string) => {
-      const evicted = findDetailEvictions(keepId);
+  const stripEvictedDetailRows = useCallback(
+    (evicted: Set<string>) => {
       if (evicted.size === 0) return;
       setGames((prev) => {
         // `map` unconditionally allocated a new library array (waking every
@@ -451,8 +451,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return next ?? prev;
       });
     },
-    [findDetailEvictions, setGames]
+    [setGames]
   );
+
+  const evictDetailOverflow = useCallback(
+    (keepId?: string) => {
+      stripEvictedDetailRows(findDetailEvictions(keepId));
+    },
+    [findDetailEvictions, stripEvictedDetailRows]
+  );
+
+  // A hidden window has no visible game page to protect: keep only the
+  // selected record's heavy media and release every other detail payload so
+  // long browsing sessions do not pin old screenshots/videos in RAM.
+  const releaseInactiveDetailCache = useCallback(() => {
+    const map = detailLoadedIdsRef.current;
+    const keep = selectedGameIdRef.current;
+    const evicted = new Set<string>();
+    for (const id of Array.from(map.keys())) {
+      if (id === keep) continue;
+      map.delete(id);
+      evicted.add(id);
+    }
+    stripEvictedDetailRows(evicted);
+  }, [stripEvictedDetailRows]);
+
+  useMemoryPurge(releaseInactiveDetailCache);
 
   const markDetailLoaded = useCallback(
     (id: string) => {
@@ -995,7 +1019,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // row that looked incomplete on every launch: it re-hit IGDB/HLTB for games
   // that had already been enriched but lack optional relations, and each item
   // loads its full detail record, which evicts the open game page's media after
-  // ~16 rows (the "screenshots vanish after a few seconds" bug). The queue also
+  // ~8 rows (the "screenshots vanish after a few seconds" bug). The queue also
   // produced hundreds of full-library state updates while the user was already
   // scrolling the game page.
   //

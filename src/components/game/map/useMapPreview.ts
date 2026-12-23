@@ -3,6 +3,7 @@ import { Webview } from "@tauri-apps/api/webview";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { invoke } from "@tauri-apps/api/core";
 import { currentWindowLabel } from "../../../utils/windowLabel";
+import { useDocumentVisible } from "../../../hooks/useDocumentVisible";
 
 const MAP_WEBVIEW_PREFIX = "mapgenie-preview-";
 
@@ -29,6 +30,8 @@ interface MapPreviewOptions {
   expanded: boolean;
   /** The native webview composites above the DOM; hide it behind modals. */
   visible: boolean;
+  /** Active tab/window; false tears down the child webview to free RAM. */
+  active: boolean;
   reloadNonce: number;
   contentFilterEnabled: boolean;
 }
@@ -48,20 +51,24 @@ export function useMapPreview({
   expandedFrameRef,
   expanded,
   visible,
+  active,
   reloadNonce,
   contentFilterEnabled,
 }: MapPreviewOptions) {
   const [webview, setWebview] = useState<Webview | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const documentVisible = useDocumentVisible();
+  const keepAlive = active && documentVisible;
 
   // (Re)create the native webview whenever the selected URL changes.
   useEffect(() => {
-    let active = true;
+    let alive = true;
     let local: Webview | null = null;
 
-    if (!url) {
+    if (!url || !keepAlive) {
       setStatus("loading");
       setWebview(null);
+      void closeMapWebviews();
       return;
     }
 
@@ -69,7 +76,7 @@ export function useMapPreview({
 
     async function init() {
       await closeMapWebviews();
-      if (!active || !containerRef.current) return;
+      if (!alive || !containerRef.current) return;
 
       const rect = containerRef.current.getBoundingClientRect();
       const label = MAP_WEBVIEW_PREFIX + Math.random().toString(36).slice(2, 9);
@@ -88,7 +95,7 @@ export function useMapPreview({
         const created = await Webview.getByLabel(label);
         if (!created) throw new Error("map webview was not created");
 
-        if (!active) {
+        if (!alive) {
           invoke("close_preview_webview", { label }).catch(() => {});
           created.close().catch(() => {});
           return;
@@ -99,14 +106,14 @@ export function useMapPreview({
         setStatus("ready");
       } catch (err) {
         console.error("Failed to create map webview:", err);
-        if (active) setStatus("error");
+        if (alive) setStatus("error");
       }
     }
 
     init();
 
     return () => {
-      active = false;
+      alive = false;
       setWebview(null);
       if (local) {
         invoke("close_preview_webview", { label: local.label }).catch(() => {});
@@ -115,7 +122,7 @@ export function useMapPreview({
         closeMapWebviews();
       }
     };
-  }, [url, contentFilterEnabled, reloadNonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [url, contentFilterEnabled, reloadNonce, keepAlive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the native view glued to the DOM frame as the page scrolls/resizes.
   useEffect(() => {
@@ -166,12 +173,13 @@ export function useMapPreview({
   // Native webviews composite above the DOM, so hide while a modal is open.
   useEffect(() => {
     if (!webview) return;
+    const isVisible = visible && keepAlive;
     invoke("set_preview_webview_visible", {
       label: webview.label,
-      visible,
+      visible: isVisible,
     }).catch(() => {});
-    (visible ? webview.show() : webview.hide()).catch(() => {});
-  }, [webview, visible]);
+    (isVisible ? webview.show() : webview.hide()).catch(() => {});
+  }, [webview, visible, keepAlive]);
 
   return { webview, status };
 }

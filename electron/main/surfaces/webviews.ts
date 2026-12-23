@@ -57,6 +57,7 @@ interface EmbeddedWebview {
 const webviews = new Map<string, EmbeddedWebview>();
 /** FIFO of live labels, oldest first. */
 const order: string[] = [];
+const watchedOwners = new WeakSet<BrowserWindow>();
 
 function scaleFactorForView(entry: EmbeddedWebview): number {
   const owner = getWindowByLabel(entry.ownerLabel);
@@ -74,7 +75,21 @@ function addToOwner(view: WebContentsView, ownerLabel: string): BrowserWindow {
     throw new Error(`[webviews] owner window "${ownerLabel}" not found`);
   }
   owner.contentView.addChildView(view);
+  watchOwnerVisibility(owner, ownerLabel);
   return owner;
+}
+
+/**
+ * Hidden/minimized app windows must not leave remote preview renderers behind.
+ * The renderer tears its own views down on visibilitychange; this native guard
+ * closes them synchronously even if the page is busy or frozen.
+ */
+function watchOwnerVisibility(owner: BrowserWindow, ownerLabel: string): void {
+  if (watchedOwners.has(owner)) return;
+  watchedOwners.add(owner);
+  const closeAll = () => closeWebviewsForOwner(ownerLabel);
+  owner.on("hide", closeAll);
+  owner.on("minimize", closeAll);
 }
 
 function resolveSize(size: { width: number; height: number }): {

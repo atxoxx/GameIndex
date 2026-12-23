@@ -33,7 +33,7 @@ import { BrowserWindow, powerMonitor, WebContentsView } from "electron";
 import { emitTo } from "../ipc";
 
 /** How long the main window stays hidden before its caches are dropped. */
-const HIDE_PURGE_DELAY_MS = 60_000;
+const HIDE_PURGE_DELAY_MS = 15_000;
 
 /** Nudge V8 in a main world; `--expose-gc` makes `gc` available there. */
 function runGc(contents: Electron.WebContents): void {

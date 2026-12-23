@@ -115,7 +115,7 @@ describe("window memory purge", () => {
     installWindowMemoryPurge(win as never, { dropHttpCache: false });
 
     win.emit("hide");
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(15_000);
 
     expect(h.emitTo).toHaveBeenCalledWith(win, "gi:purge-memory");
     expect(win.webContents.executeJavaScript).toHaveBeenCalledOnce();

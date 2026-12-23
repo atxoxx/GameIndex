@@ -310,7 +310,7 @@ export interface OverlaySession {
 let overlayWindow: BrowserWindow | null = null;
 /** Frees the whole HUD renderer when the window has stayed hidden for a while. */
 let disposeTimer: NodeJS.Timeout | null = null;
-const OVERLAY_DISPOSE_AFTER_MS = 10 * 60_000;
+const OVERLAY_DISPOSE_AFTER_MS = 30_000;
 let store: OverlayStore | null = null;
 let collapsed = true;
 let session: OverlaySession | null = null;
@@ -791,11 +791,9 @@ function armOverlayDispose(win: BrowserWindow): void {
   disposeTimer = setTimeout(() => {
     disposeTimer = null;
     if (win.isDestroyed() || win.isVisible()) return;
-    // A running game session keeps the HUD warm: destroying it mid-game
-    // would turn the next hotkey press into a cold boot and the recreated
-    // HUD would have lost the session replay. The idle-desktop dispose
-    // (no session) is unaffected and still frees the renderer.
-    if (session) return;
+    // A hidden HUD is not in use: free its renderer even during a game session.
+    // presentOverlay() recreates the window and replays the session state, so
+    // the next hotkey press restores the same presentation from disk.
     win.destroy();
   }, OVERLAY_DISPOSE_AFTER_MS);
   disposeTimer.unref?.();
@@ -858,7 +856,7 @@ export function createOverlayWindow(): BrowserWindow {
   attachWindowEvents(win);
   // The HUD must render at full rate while on screen, but a hidden HUD (game
   // exited, hotkey-hidden) has no reason to keep its animations and timers
-  // running at full speed. After ten hidden minutes the renderer is destroyed
+  // running at full speed. After a short idle delay the renderer is destroyed
   // outright; the next present recreates it, so a long desktop day does not
   // pay for a HUD that only appears during games.
   win.on("show", () => {
@@ -1010,11 +1008,11 @@ export function createOverlayWindow(): BrowserWindow {
     overlayUserDragging = false;
     stopFollow();
     stopLiveMetrics();
-    // The session belongs to the game, not to this window: the 10-minute
+    // The session belongs to the game, not to this window: the hidden-HUD
     // dispose may have closed it while the game is still running, and wiping
-    // the session here made the recreated HUD believe no game was tracked
-    // until the next lifecycle event. `setSession(null)` on real game exit is
-    // the only place that clears it.
+    // the session here would make the recreated HUD believe no game was
+    // tracked until the next lifecycle event. `setSession(null)` on real game
+    // exit is the only place that clears it.
     emit(EVENT_CLOSED, null);
   });
 
@@ -2149,19 +2147,14 @@ function onGameExited(payload: unknown): void {
   }
   setSession(null);
   // A recording/replay buffer makes no sense once the game is gone; telemetry
-  // and the HUD go with it. The window stays warm so the next launch is cheap.
+  // and the HUD go with it. A hidden HUD is disposed so its renderer does not
+  // linger in RAM between sessions.
   stopLiveMetrics();
   stopFollow();
   const win = getOverlayWindow();
   if (win) {
     if (win.isVisible()) hideOverlayWindow(win);
-    else {
-      // Hiding during a session schedules disposal, but the active-session
-      // guard lets that timer expire without destroying the HUD. If the HUD was
-      // already hidden on exit, no new hide event will arrive, so start the idle
-      // countdown explicitly.
-      armOverlayDispose(win);
-    }
+    else armOverlayDispose(win);
   }
 }
 

@@ -169,21 +169,32 @@ describe("overlay disposal lifecycle", () => {
     vi.useRealTimers();
   });
 
+  it("disposes a hidden HUD during a game session and keeps the session state", async () => {
+    installOverlay();
+    createOverlayWindow();
+    presentOverlay(true, { force: true });
+    hideOverlay();
+    h.events.get("game-started")!({ gameId: "game-1", pid: 123 });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.destroy).toHaveBeenCalledOnce();
+    // The recreated ticker still needs the active session descriptor.
+    expect(getOverlaySession()?.gameId).toBe("game-1");
+
+    h.events.get("game-exited")!({});
+    expect(getOverlaySession()).toBeNull();
+  });
+
   it("re-arms disposal after exit when the HUD was already hidden", async () => {
     installOverlay();
     createOverlayWindow();
     hideOverlay();
     h.events.get("game-started")!({ gameId: "game-1", pid: 123 });
-
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(h.destroy).not.toHaveBeenCalled();
-    expect(getOverlaySession()?.gameId).toBe("game-1");
-
     h.events.get("game-exited")!({});
-    expect(getOverlaySession()).toBeNull();
-    expect(h.destroy).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(h.destroy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(h.destroy).toHaveBeenCalledOnce();
   });
 

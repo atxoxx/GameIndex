@@ -21,6 +21,7 @@ import { ArrowUpRight, Globe, X } from "lucide-react";
 
 import { Button } from "../../components/ui/Button";
 import { useLanguage } from "../../context/LanguageContext";
+import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { currentWindowLabel } from "../../utils/windowLabel";
 import "./PortLinkPreview.css";
 
@@ -61,6 +62,8 @@ export default function PortLinkPreview({
   onClose,
 }: PortLinkPreviewProps) {
   const { t } = useLanguage();
+  const documentVisible = useDocumentVisible();
+  const keepAlive = visible && documentVisible;
   const frameRef = useRef<HTMLDivElement | null>(null);
   const [webview, setWebview] = useState<Webview | null>(null);
   const [phase, setPhase] = useState<PreviewPhase>("loading");
@@ -70,9 +73,16 @@ export default function PortLinkPreview({
     void openUrl(url);
   };
 
-  // Creation. Keyed on the URL only: switching tabs hides/shows the same view
-  // instead of paying for a reload, and closing the panel unmounts this tree.
+  // Creation. Hidden tabs and minimized windows tear the native view down so
+  // an unread preview never pins a Chromium renderer in memory; showing the
+  // panel again lazily recreates it.
   useEffect(() => {
+    if (!url || !keepAlive) {
+      setPhase("loading");
+      setWebview(null);
+      return;
+    }
+
     let active = true;
     let created: Webview | null = null;
     let unlistenError: (() => void) | null = null;
@@ -162,7 +172,7 @@ export default function PortLinkPreview({
       // resolves; the label must stay reserved until then so a replacement
       // never races it.
     };
-  }, [url]);
+  }, [url, keepAlive]);
 
   // Visibility. `set_preview_webview_visible` also flips the native view's
   // flag in the main process; show/hide keep the API-level state in sync.
@@ -170,18 +180,18 @@ export default function PortLinkPreview({
     if (!webview) return;
     void invoke("set_preview_webview_visible", {
       label: webview.label,
-      visible,
+      visible: keepAlive,
     }).catch(() => {});
-    if (visible) void webview.show().catch(() => {});
+    if (keepAlive) void webview.show().catch(() => {});
     else void webview.hide().catch(() => {});
-  }, [webview, visible]);
+  }, [webview, keepAlive]);
 
   // Geometry: keep the native view on the frame's rectangle. The modal body is
   // a nested scroller, so scroll events are heard in the capture phase; bursts
   // are coalesced into one IPC round per animation frame.
   useEffect(() => {
     const frame = frameRef.current;
-    if (!frame || !webview || !visible) return;
+    if (!frame || !webview || !keepAlive) return;
 
     let raf = 0;
     const apply = () => {
@@ -227,7 +237,7 @@ export default function PortLinkPreview({
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [webview, visible]);
+  }, [webview, keepAlive]);
 
   return (
     <section className="ports-preview" aria-label={t("ports.preview.title")}>

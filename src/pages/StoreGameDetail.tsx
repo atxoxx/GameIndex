@@ -10,6 +10,7 @@ import { usePresence } from "../context/PresenceContext";
 import { useSettings, useLayoutSettings, useDetailTabOrder, useDetailTopBarLayout, type DetailSectionKey } from "../context/SettingsContext";
 import { isDetailTopBarKeyAvailable } from "../context/interfaceLayout";
 import { useSizeUnit } from "../hooks/useSizeUnit";
+import { useMemoryPurge } from "../hooks/useMemoryPurge";
 import { setActiveGameArtwork } from "../utils/activeGameArtwork";
 import { normalizeTitle } from "../utils/gameTitle";
 import PageWidget from "../components/PageWidget";
@@ -231,6 +232,14 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
       return next;
     });
   }, [effectiveTab]);
+
+  // Drop hidden tab trees once the window has been hidden long enough to be
+  // purged; the active tab stays mounted and hidden tabs remount on demand.
+  useMemoryPurge(() => {
+    setVisitedTabs((previous) =>
+      previous.size === 1 && previous.has(effectiveTab) ? previous : new Set([effectiveTab]),
+    );
+  });
 
   // Provider catalogues are expensive and only the Map tab consumes them.
   // The persisted result still paints the tab badge before activation.
@@ -923,6 +932,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
             <WebLinksTab
               game={mockGame}
               visible={effectiveTab === "weblinks" && !lightboxOpen}
+              active={effectiveTab === "weblinks"}
             />
           </AsyncSurface>
         </div>
@@ -970,6 +980,7 @@ export default function StoreGameDetail({ hideBackLink = false }: { hideBackLink
               searchKey={gameSlug}
               onResultChange={setMapHasResult}
               visible={effectiveTab === "map" && !lightboxOpen}
+              active={effectiveTab === "map"}
             />
           </AsyncSurface>
         </div>

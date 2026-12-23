@@ -3,7 +3,10 @@ import type { Game } from "../../types/game";
 
 export interface WebLinksTabProps {
   game: Game;
+  /** Visible to the user; false while obscured by an in-page modal/popover. */
   visible?: boolean;
+  /** Active tab/window; false releases the native preview webview from RAM. */
+  active?: boolean;
   onWebsitesChange?: (websites: string[]) => void;
 }
 

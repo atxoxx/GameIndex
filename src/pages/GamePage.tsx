@@ -38,6 +38,7 @@ import {
   preloadGameTab,
 } from "../utils/preloads";
 import { useSizeUnit } from "../hooks/useSizeUnit";
+import { useMemoryPurge } from "../hooks/useMemoryPurge";
 import { useSteamAppId } from "../hooks/useSteamAppId";
 import { fetchSteamDlc } from "../components/game/useSteamDlc";
 import { deferAfterDelayToIdle } from "../utils/idle";
@@ -540,6 +541,14 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
       return next;
     });
   }, [effectiveTab]);
+
+  // Hidden tabs keep DOM/media/state for cheap switching; once the window is
+  // truly idle in the tray, drop them and remount lazily on the next tab visit.
+  useMemoryPurge(() => {
+    setVisitedTabs((previous) =>
+      previous.size === 1 && previous.has(effectiveTab) ? previous : new Set([effectiveTab]),
+    );
+  });
 
   const panelRefs = useRef(new Map<GamePageTab, HTMLDivElement | null>());
   const previousTabRef = useRef<GamePageTab>(effectiveTab);
@@ -1403,6 +1412,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
           <WebLinksTab
             game={game}
             visible={effectiveTab === "weblinks" && !editing && !lightboxOpen && !showRemoveConfirm && !wineLogsOpen}
+            active={effectiveTab === "weblinks"}
             onWebsitesChange={handleWebsitesChange}
           />
         </AsyncSurface>,
@@ -1464,6 +1474,7 @@ function GameDetail({ game, hideBackLink = false }: { game: Game; hideBackLink?:
             searchKey={game.id}
             onResultChange={setMapHasResult}
             visible={effectiveTab === "map" && !editing && !lightboxOpen && !showRemoveConfirm && !wineLogsOpen}
+            active={effectiveTab === "map"}
           />
         </AsyncSurface>,
       )}

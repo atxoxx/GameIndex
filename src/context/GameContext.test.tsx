@@ -816,11 +816,11 @@ describe("GameProvider mergeGames", () => {
     const byId = new Map(result.current.games.games.map((game) => [game.id, game]));
     expect(byId.get("game-a")?.screenshots).toEqual(["https://example.test/game-a.png"]);
     expect(byId.get("game-1")?.screenshots).toBeUndefined();
-    expect(byId.get("game-2")?.screenshots).toBeUndefined();
-    expect(byId.get("game-3")?.screenshots).toEqual(["https://example.test/game-3.png"]);
+    expect(byId.get("game-10")?.screenshots).toBeUndefined();
+    expect(byId.get("game-11")?.screenshots).toEqual(["https://example.test/game-11.png"]);
     expect(result.current.games.isGameDetailLoaded("game-a")).toBe(true);
     expect(result.current.games.isGameDetailLoaded("game-1")).toBe(false);
-    expect(result.current.games.isGameDetailLoaded("game-3")).toBe(true);
+    expect(result.current.games.isGameDetailLoaded("game-11")).toBe(true);
   });
 });
 
@@ -1005,7 +1005,7 @@ describe("detail cache residency", () => {
     fireEvent.click(screen.getByText("load-all"));
     await flush(100);
 
-    // 18 detail loads against a 16-entry cache: the selected game must not be
+    // 18 detail loads against an 8-entry cache: the selected game must not be
     // the one evicted, or its media section would vanish while it is open.
     expect(screen.getByTestId("detail-shot")).toHaveTextContent("shot-game-a.png");
   });
