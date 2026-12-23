@@ -24,18 +24,18 @@ const htmlPath = existsSync(join(root, "out", "renderer", "index.html"))
   ? join(root, "out", "renderer", "index.html")
   : join(root, "dist", "index.html");
 
-// Budgets are ~15% above the measured 2026-12 build in out/renderer/assets:
-// first-paint 1,095,997 B raw (index stub 9,826 + App 210,991 + largest
-// shared persistedJson 682,876 + react-vendor 192,304) / 312,875 B gzip;
-// total JS 11,477,989 B raw / 3,226,105 B gzip (per-file gzip summed);
-// total CSS 3,753,199 B; largest locale ru 867,118 B. The gate catches a
-// lost lazy-split or an accidental eager import, not normal churn, so keep
-// the ~15% headroom rather than recalibrating on every growth batch.
+// Budgets leave headroom above the measured 2026-12 2.9.0 build in
+// out/renderer/assets: first-paint 1,208,825 B raw / 341,628 B gzip;
+// total JS 12,877,352 B raw / 3,604,044 B gzip (per-file gzip summed);
+// total CSS 3,895,409 B; largest locale ru 1,024,591 B. The gate catches a
+// lost lazy-split or an accidental eager import, not normal churn. The ru
+// dictionary grew with the Activity/Notification translations, so its budget
+// keeps ~15% headroom for future translation batches.
 const BUDGETS = {
   firstPaint: 1_260_000,
   firstPaintGzip: 360_000,
   // ru is the largest base dictionary (2-byte Cyrillic UTF-8; next is fr).
-  locale: 1_000_000,
+  locale: 1_180_000,
   total: 13_200_000,
   totalGzip: 3_710_000,
   css: 4_320_000,
